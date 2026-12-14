@@ -80,8 +80,7 @@ namespace. The three runnable surfaces:
 | Polars query | `lf.rheon.fit_predict(...)` | `load_state=` | `save_state=` |
 | `rheon` command line | `rheon --config bank.toml` | `--load-state` / `load_state` | `--save-state` / `save_state` |
 
-States are versioned msgpack, written atomically, and portable across macOS, Linux, and
-Windows. The `rheon-bank` Rust crate (git dependency at a release tag) runs the same bank
+States are versioned msgpack, written atomically, pin resolved defaults on save (schema 74), and stay portable across macOS, Linux, and Windows. The `rheon-bank` Rust crate (git dependency at a release tag) runs the same bank
 bit-for-bit on the same state files from `rheon.spec.to_json(specs)` (`cargo doc -p rheon-bank --open`).
 It also computes `with_windows` (`Windows`) and the Fourier terms (`ops::fourier`,
 `ops::calendar_fourier`), so a Rust service builds the features a Python bank was fitted
@@ -105,7 +104,8 @@ on, bit for bit.
 - [Frame namespaces](https://rheon-dev.github.io/rheon/namespaces.html): `lf.rheon.*`, `df.rheon.*`
 - [Evaluation](https://rheon-dev.github.io/rheon/eval.html) · [Grams](https://rheon-dev.github.io/rheon/gram.html) · [Correlation](https://rheon-dev.github.io/rheon/corr.html) · [Simulation](https://rheon-dev.github.io/rheon/sim.html)
 - [Stream transforms](https://rheon-dev.github.io/rheon/stream.html): `rp.stream.merge`, `refresh_time`, `bars`, `with_windows`, `embargo`, `save_checkpoint`, `load_checkpoint`
-- [Window operators](https://rheon-dev.github.io/rheon/ops.html) in `lf.rheon.with_windows(*exprs, clock=...)`: `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile` (`reverse=True` looks ahead; `fit_predict` requires `embargo >= window_size`), `ewm_var`, `ewm_std`, `ewm_moments`; `rolling_max`, `rolling_min`, `rolling_quantile`, `rolling_rank`; `cross_mean`, `cross_std`, `cross_quantile`, `cross_rank`, `cross_ref`; `ewm_profile`, `stl`, `mstl`; `clock_step`, `clock_lag`, `clock_drift`, `run_length`, `increment`, `tick_sign`; element-wise `fourier`, `calendar_fourier`, `bspline`, `natural_spline`, `hinge`, `interactions`, `invert`, `unknown`, `norm_cdf`, `active_time`, `in_periods`
+- [Window operators](https://rheon-dev.github.io/rheon/ops.html) in `lf.rheon.with_windows(*exprs, clock=...)`: `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile` (`reverse=True` looks ahead, requiring `embargo >= window_size` in `fit_predict`), `ewm_var`, `ewm_std`, `ewm_moments`, `rolling_max`, `rolling_min`, `rolling_quantile`, `rolling_rank`, `cross_mean`, `cross_std`, `cross_quantile`, `cross_rank`, `cross_ref`, `ewm_profile`, `stl`, `mstl`, `clock_step`, `clock_lag`, `clock_drift`, `run_length`, `increment`, `tick_sign`.
+- Stateless `rp.ops` features: `fourier`, `calendar_fourier`, `bspline`, `natural_spline`, `hinge`, `interactions`, `invert`, `unknown`, `norm_cdf`, `active_time`, `in_periods`.
 
 ## Tutorials
 

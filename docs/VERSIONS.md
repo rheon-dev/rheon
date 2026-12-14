@@ -117,7 +117,7 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 | surface | what is API | how a change would break you |
 |---|---|---|
 | output field names, the largest surface | every field read from a spec's output column (`out["m"].struct.field("pred_y")`), such as `pred_y__r0.000001@h100`, `resid_y__r0.5@h100`, `abs_resid_q0.95_y0`, and `weight_sum@h500` — formed from ridge values, half-life suffixes, feature-set labels, quantile levels, and target names | renaming a suffix or formatting a float differently triggers `StructFieldNotFoundError` at runtime |
-| the spec constructors | all forty-seven `rheon.spec` builders, every keyword name, and every default (all parameters are keyword-only, so argument order is not API) | passing a renamed keyword fails with an error naming the current spelling ([How an old name is refused](#how-an-old-name-is-refused)) |
+| the spec constructors | all forty-nine `rheon.spec` builders, every keyword name, and every default (all parameters are keyword-only, so argument order is not API) | passing a renamed keyword fails with an error naming the current spelling ([How an old name is refused](#how-an-old-name-is-refused)) |
 | defaults | every default value, whether assigned in Python builders or resolved in Rust from `None` | silent numeric drift without any error, worse than a loud failure |
 | state files and the TOML config | state file layout and schema version, plus every key in run configs, specs, and model sections | previously valid state files or configs are refused |
 
@@ -151,11 +151,13 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 | `withheld_reason` | typed as `Categorical` with one shared reason list instead of per-spec `Enum` types | no setting; string values are unchanged |
 | `emit_specification` or `emit_tails` on `ftrl`, or on `sgd` with `loss="logistic"` or `"poisson"` | refused with an error naming the switch, because mean-dependent residual variance caused rejection on every row | no setting; omit the switch |
 
-**Caps added in 2.1.0 to existing 2.0.0 features warn at their default value and refuse only when configured explicitly.** Existing 2.0.0 calls therefore keep running apart from the refused diagnostic switches above. Caps that refuse at their default wait for the next major release.
+**Caps added in 2.1.0 to existing 2.0.0 features warn at their default value and refuse only when configured explicitly.** Existing 2.0.0 calls therefore keep running apart from those refused diagnostic switches. Caps that refuse at their default wait for the next major release.
 
 ### Defaults changed in a minor release
 
-**Eight defaults changed across minor releases by maintainer decision, departing from [What each kind of release may change](#what-each-kind-of-release-may-change).** Each entry appears in the CHANGELOG with its measured numeric impact and provides a parameter to restore prior behavior:
+**By maintainer decision, several minor releases moved specific defaults, departing from [What each kind of release may change](#what-each-kind-of-release-may-change).** Each entry appears in the CHANGELOG with its measured numeric impact and names the parameter that restores the previous default where one applies.
+
+**Starting in 2.2.0 (schema 74), saved banks pin every resolved default so minor-release default changes apply only to newly constructed banks.** A saved bank records all thirty-six resolved spec, model, and diagnostic defaults in its file. States saved by releases 1.0 through 2.1.0 (schemas 61 through 73) load with 2.1.0 defaults pinned automatically and continue under their original rules ([State files across releases](#state-files-across-releases)):
 
 | parameter | release | old default | new default | to set the old default |
 |---|---|---|---|---|
@@ -167,6 +169,26 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 | `refit_budget` | 1.5.0 | 256 MiB | 320 MiB | `refit_budget=256` |
 | `corrchange(kind="window")`'s `permute_every_rows` | 1.5.0 | 50 | `window_rows` | `permute_every_rows=50` |
 | `marginal`'s `bin_warm_rows` | 2.1.0 | 1,000 | `ceil(125 · bins² / 32)`, at least `bins`, capped to `bin_budget` capacity (1,000 at 16 bins) | `bin_warm_rows=1000` |
+| `ridge` on unstandardized mean-scale `ewridge`, `huber`, `quantile` | 2.2.0 | `1e-6` absolute | variance-relative `ridge_factor * c_ii` (`ridge_factor=1e-6`) | `ridge=1e-6` |
+| `ftrl`'s `standardize`, `l2`, and `max_step` | 2.2.0 | `standardize=False`, `l2=1.0`, uncapped step | `standardize=True`, `l2=0.0`, `max_step=1.0` | `standardize=False, l2=1.0` |
+| `sgd`'s `schedule` and `learning_rate` under finite decay | 2.2.0 | `schedule="constant"`, `learning_rate=0.01` | `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0` | `schedule="constant", learning_rate=0.01` |
+| `ew_cov` and `ew_class` `shrinkage_target` | 2.2.0 | `"identity"` (`μ I`) | `"diagonal"` (`diag(S)`) | `shrinkage_target="identity"` |
+| `dependence`'s `measures` | 2.2.0 | `["mi"]` | `["mi_mm"]` | `measures=["mi"]` |
+| `krls`'s `gamma` on nonlinear kernels | 2.2.0 | `1 / k` absolute | `None` (automatic per-feature quantile scale freeze, `scale_drift_factor=4.0`) | `gamma=1 / k` |
+| `gmm`'s `reg_covar` | 2.2.0 | `1e-6` absolute | `"scale"` (`1e-6 * var_f` per feature, or `1e-6 * mean(var_f)` for `"spherical"`) | `reg_covar=1e-6` |
+| `bandit(policy="linucb")`'s `alpha` | 2.2.0 | `1.0` unscaled | `"auto"` (simultaneous Student-`t` via `confidence=0.95`, standardized prior, per-arm RSS `sigma_hat`) | `alpha=1.0` (fixes `alpha` in posterior SDs) |
+| `half_space_trees`' `limits` | 2.2.0 | `[0.0, 1.0]` per feature | `None` (learned weighted `(q05, q95)` bounds from the withheld first window) | `limits={f: (0.0, 1.0), ...}` |
+| `hoeffding_tree_classifier`'s `split_test` (`merit_preprune=True`) | 2.2.0 | `"hoeffding"` | `"class_means"` (one-way ANOVA `F`-test with Hoeffding fallback) | `split_test="hoeffding"` |
+| `hoeffding_tree_regressor`'s `radius` and `leaf_relative_accuracy` | 2.2.0 | `radius=0.25`, `leaf_relative_accuracy=0.0078123...` | `radius=None` (adaptive `(8 / max_slots) * sd_f`), `leaf_relative_accuracy=None` (`0.02` when `"quantile"` active) | `radius=0.25`, `leaf_relative_accuracy=0.007812341058161014` |
+| `bocpd`'s `prior_level` and `mean_precision_prior` | 2.2.0 | `prior_level="fixed"`, `mean_precision_prior=1.0` | `prior_level="birth"`, `mean_precision_prior=0.01` when `mean_prior` is omitted | `prior_level="fixed", mean_precision_prior=1.0` |
+| `hac_kernel` under a declared horizon | 2.2.0 | `"bartlett"` | `"truncated"` (floored by Bartlett at `2h`) | `hac_kernel="bartlett"` |
+| `error_inflation_form` (`ewridge`, `ar`, `vector_ar`, `hawkes`) | 2.2.0 | `"in_sample"` | `"bound"` (finite-sample Kish bound, deflated `sigma`, noise-scale `se_coef` on `ewridge`/`ar`) | `error_inflation_form="in_sample"` |
+| `selection_half_life` and `average_eta` | 2.2.0 | `"own"` and `1.0` | geometric mean of finite grid half-lives and `"auto"` (`R / 2`) | `selection_half_life="own", average_eta=1.0` |
+| `emit_drift` (Page-Hinkley, CUSUM, KSWIN) | 2.2.0 | PH `cap=inf, drift_threshold=20.0`; CUSUM `5.0`, `autocorr_adjust=False`; KSWIN `alpha=0.005`, `100`/`30` | PH `cap=4.0, drift_threshold=8.0`; CUSUM `~8.05` (`1e-4`), `autocorr_adjust=True`; KSWIN `alpha=1e-4`, `min_effect_size=0.32` (`291`/`97`) | pass old `drift_threshold` and `drift_options` explicitly |
+| `rcov(kind="kernel")`'s `iv_floor` | 2.2.0 | `1.0` (raw `iv_sparse`) | `None` (two-step Parzen-kernel IV pilot) | `iv_floor=1.0` |
+| `rp.ops.ewm_quantile`'s `center` | 2.2.0 | `0.0` | `"first"` (shift-equivariant per stretch) | `center=0.0` |
+| `rp.eval.diebold_mariano` / `clark_west`'s `reference`, and `giacomini_white`'s `lags` | 2.2.0 | `reference="normal"`, `giacomini_white` `lags=0` | `reference=None` (`"fixed-b"` when `lags > 0`, `"normal"` at `0`); `giacomini_white` `lags=None` (`0` at `horizon=1`, `2 * horizon` above 1) | `reference="normal"` and explicit `lags` |
+| `amf_regressor` and `amf_classifier` `max_state_bytes` | 2.2.0 | 256 KiB | 64 MiB per group | `max_state_bytes=262_144` |
 
 **`huber_scale` moved from `"rms"` to `"mad"` in 1.3.0.** Huber loss caps each row's pull at `huber_delta` times this scale in `huber` and `sgd(loss="huber")`. One extreme outlier inflates `"rms"`, widening the threshold and pulling fits toward ordinary least squares. By contrast, `"mad"` shifts only by the outlier's weight regardless of residual magnitude ([`huber`](models/regression.md#huber--robust-regression) compares measured slopes). Passing `huber_scale="rms"` restores 1.2.0 outputs bit for bit, and states saved under `"rms"` continue under `"rms"`.
 
@@ -184,6 +206,38 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 
 **`marginal`'s `bin_warm_rows` scaled with `bins` in 2.1.0.** Quantile bin edges at probability `q` estimated from `n` rows carry rank error `sqrt(q (1 - q) / n)`, peaking at the median. Holding every edge within a quarter bin requires `ceil(125 · bins² / 32)` rows. That equals 1,000 at the default 16 bins, drops to 63 rows at 4 bins, and rises to 16,000 rows at 64 bins (where 1,000 rows left the median edge half a bin off). If `bin_budget` cannot fit that count, the bank caps it with a warning. Passing `bin_warm_rows=1000` restores the fixed count.
 
+**Unstandardized mean-scale `ridge` became variance-relative in 2.2.0.** On `ewridge`, `huber`, and `quantile`, a fixed `ridge=1e-6` over-regularized small-variance features like basis-point returns while under-regularizing large-scale features. Omitting `ridge` now adds `ridge_factor * c_ii` per feature (`ridge_factor=1e-6` by default), keeping regularization scale-invariant across columns. Passing `ridge=1e-6` restores an absolute penalty.
+
+**`ftrl` enabled `standardize=True`, set `l2=0.0`, added `max_step=1.0`, and fixed decayed scaling in 2.2.0.** Raw unstandardized features broke FTRL's shared step size across mixed feature scales, and a fixed `l2=1.0` shrank small-scale slopes severely. Under finite decay, logistic fits now accumulate the predictable Fisher weight `p(1 - p)` and squared-loss fits scale `alpha` by each target's EW spread `s_y`. Passing `standardize=False` and `l2=1.0` restores the previous parameter defaults.
+
+**`sgd` under finite decay switched to `schedule="inv_scaling"`, `power=1.0`, and `learning_rate=1.0` in 2.2.0.** When both `schedule` and `learning_rate` are omitted beside a finite `half_life` or `lam < 1`, the inverse-scaling schedule converges cleanly instead of oscillating under a fixed step size. Passing `schedule="constant"` and `learning_rate=0.01` restores the previous schedule.
+
+**`ew_cov` and `ew_class` shrinkage moved `shrinkage_target` from `"identity"` to `"diagonal"` in 2.2.0.** Shrinking toward the scaled identity `μ I` pulled heterogeneous feature variances toward their average and distorted scales. Shrinking toward `diag(S)` preserves per-feature variances while excluding diagonal self-variance from the intensity numerator. Passing `shrinkage_target="identity"` restores the previous target.
+
+**`dependence`'s default `measures` moved from `["mi"]` to `["mi_mm"]` in 2.2.0.** Plug-in histogram mutual information carries a positive finite-sample bias proportional to `(B - 1) / (2 n)` for `B` active bins. The Miller-Madow estimator removes that leading bias term at negligible cost. Passing `measures=["mi"]` restores plug-in mutual information.
+
+**Nonlinear `krls` switched omitted `gamma` to automatic quantile scale freezing in 2.2.0.** The fixed rule `gamma = 1 / k` depended on raw feature units and broke whenever feature variances differed from 1. Omitting `gamma` now freezes per-feature scales from dyadic block-mean `MiniDigest` quantile sketches (`scale_precision=0.25`) and warns once if post-freeze variance drifts past `scale_drift_factor=4.0`. Passing `gamma=1 / k` restores a fixed kernel width.
+
+**`gmm`'s `reg_covar` moved from `1e-6` absolute to `"scale"` in 2.2.0.** A fixed floor of `1e-6` swamped covariances on sub-basis-point features and failed to guard huge-scale features. Default `reg_covar="scale"` adds `1e-6 * var_f` per feature (or `1e-6 * mean(var_f)` under `"spherical"`). Passing `reg_covar=1e-6` restores an absolute floor.
+
+**`bandit(policy="linucb")` switched `alpha` to `"auto"` with standardized priors and exact per-arm noise scale in 2.2.0.** The fixed `alpha=1.0` used unscaled priors and pooled recursive residuals that inflated exploration widths on large-intercept rewards. Default `alpha="auto"` computes simultaneous-over-arms Student-`t` quantiles controlled by `confidence=0.95`, centers the intercept on the reward mean, and reads exact per-arm ridge RSS `sigma_hat`. Passing an explicit float fixes `alpha` in posterior standard deviations.
+
+**`half_space_trees` switched omitted `limits` from `[0.0, 1.0]` to learned first-window bounds in 2.2.0.** Features outside `[0.0, 1.0]` collapsed onto boundary leaves unless the caller supplied manual ranges. Omitting `limits` now withholds the first tumbling window, learns weighted `(q05, q95)` feature bounds expanded symmetrically, and starts scoring afterward. Passing explicit `limits={f: (0.0, 1.0), ...}` restores fixed bounds.
+
+**`hoeffding_tree_classifier` moved `split_test` to `"class_means"` under `merit_preprune=True`, and `hoeffding_tree_regressor` made `radius` and `leaf_relative_accuracy` adaptive in 2.2.0.** On `hoeffding_tree_classifier`, the one-way ANOVA `F`-test with Hoeffding fallback separates shifted class distributions faster while holding false splits under `delta` (pass `split_test="hoeffding"` to restore). On `hoeffding_tree_regressor`, omitted `radius` resolves to `(8 / max_slots) * sd_f` from weighted quantiles (pass `radius=0.25` to restore) and `leaf_relative_accuracy=None` resolves to `0.02` when `"quantile"` intervals are active (pass `leaf_relative_accuracy=0.007812341058161014` to restore).
+
+**`bocpd` moved `prior_level` to `"birth"` and `mean_precision_prior` to `0.01` when `mean_prior` is omitted in 2.2.0.** Anchoring every new run at the stream's global origin penalized genuine level shifts when the series drifted away from its starting mean. Setting `prior_level="birth"` centers each new run on its opening observation with a weak `0.01` precision prior. Passing `prior_level="fixed"` and `mean_precision_prior=1.0` restores the previous prior.
+
+**`hac_kernel` defaulted to `"truncated"` under a declared horizon, and `error_inflation_form` defaulted to `"bound"` in 2.2.0.** Under a declared horizon `h`, the truncated kernel weighs lags inside `h` at 1 without Bartlett's linear taper bias while flooring at Bartlett `2h` for positive semi-definiteness (pass `hac_kernel="bartlett"` to restore). On `ewridge`, `ar`, `vector_ar`, and `hawkes`, `error_inflation_form="bound"` gates predictions on the finite-sample Kish inflation bound, deflates `sigma` residuals by `eps`, and scales `se_coef` on `ewridge` and `ar` by the deflated noise standard deviation `sqrt(S)` (pass `error_inflation_form="in_sample"` to restore).
+
+**Grid selection and averaging moved `selection_half_life` to the geometric-mean half-life and `average_eta` to `"auto"` in 2.2.0.** Ranking slots on each slot's own `sigma` compared different smoothing horizons unfairly, and fixed `average_eta=1.0` under-sharpened large grids. Defaulting to the geometric mean of the grid's finite half-lives puts every slot on one scoring clock, and `average_eta="auto"` scales sharpness as `R / 2` from scored rows. Passing `selection_half_life="own"` and `average_eta=1.0` restores the previous behavior.
+
+**Three drift detectors tightened default thresholds and false-alarm controls in 2.2.0.** Page-Hinkley caps standardized increments at `cap=4.0` and derives `drift_threshold=8.0` from `(delta, cap)` so outliers do not cause spurious alarms. CUSUM sets `drift_threshold` near `8.05` (`false_alarm_rate=1e-4`) and enables `autocorr_adjust=True` to divide by the estimated AR(1) long-run factor. KSWIN sets `alpha=1e-4` and derives `stat_size=97` and `window_rows=291` from `min_effect_size=0.32`. Pass explicit `drift_threshold` and `drift_options` keys to restore 2.1.0 settings.
+
+**`rcov(kind="kernel")` adopted a two-step Parzen-kernel IV pilot, and `rp.ops.ewm_quantile` moved `center` to `"first"` in 2.2.0.** In `rcov`, omitting `iv_floor` replaces raw `iv_sparse` with a small-sample-adjusted two-step Parzen pilot (`iv_floor=1.0` restores raw `iv_sparse`). In `rp.ops.ewm_quantile`, `center="first"` preserves quantile accuracy on high-level shifted series (`center=0.0` restores zero centering for ratio-scale series).
+
+**`rp.eval` moved to fixed-b and horizon-aware defaults, and AMF forests increased default `max_state_bytes` to 64 MiB in 2.2.0.** In `rp.eval`, `diebold_mariano` and `clark_west` default `reference` to `"fixed-b"` when `lags > 0` (`reference="normal"` restores normal limits), and `giacomini_white` defaults `lags` to `0` at `horizon=1` and `2 * horizon` for larger horizons. Finally, `amf_regressor` and `amf_classifier` default `max_state_bytes` to 64 MiB per group so forests match batch Mondrian accuracy without hitting the 256 KiB cap (`max_state_bytes=262_144` restores 256 KiB).
+
 ### How an old name is refused
 
 **Version 2.0 refuses all deprecated aliases with errors naming their current spelling.** Every renamed parameter, function, keyword, or call form that emitted `PolarsOnlineDeprecationWarning` in 1.x fails in 2.0. Output fields and frame columns renamed at 1.0.0 were never aliased, and spec parameters renamed through 2026-10-07 were refused already.
@@ -194,7 +248,7 @@ Old spec-builder keywords, spec-dict keys, TOML keys, and string parameter value
 
 ### Names that changed
 
-**Every symbol renamed or removed since 0.x maps to one current spelling or replacement.** Older notes and CHANGELOG sections use the names of their release era, written below with `po.` for 1.x and `rp.` (`rheon.polars`) or `rheon.` for 2.x. Major renames occurred on 2026-10-02 (aligning parameters and outputs with Polars), 2026-10-11 (aligning clustering, mixture, and changepoint parameters with scikit-learn), and 1.0.0 (unifying output-field and column grammar), alongside four API removals. In 2.0, passing any renamed parameter or alias fails with an error naming its current replacement ([How an old name is refused](#how-an-old-name-is-refused)):
+**Every symbol renamed or removed since 0.x maps to one current spelling or replacement.** Older notes and CHANGELOG sections use the names of their release era, written in this table with `po.` for 1.x and `rp.` (`rheon.polars`) or `rheon.` for 2.x. Major renames occurred on 2026-10-02 (aligning parameters and outputs with Polars), 2026-10-11 (aligning clustering, mixture, and changepoint parameters with scikit-learn), and 1.0.0 (unifying output-field and column grammar), alongside four API removals. In 2.0, passing any renamed parameter or alias fails with an error naming its current replacement ([How an old name is refused](#how-an-old-name-is-refused)):
 
 | a dated section or record says | the name now | changed in |
 |---|---|---|
@@ -252,14 +306,17 @@ Old spec-builder keywords, spec-dict keys, TOML keys, and string parameter value
 | `po.gram.subset(cols=)`; `lars_path`'s and `lars_paths`' `max_steps`; `po.corr.matrix` | `columns=`; `max_iter`; `rheon.gram.correlation` | 1.0.0 |
 | the command `online`, and its variable `ONLINE_TIMING` | `rheon`, and `RHEON_TIMING`, on at `1` only | 1.0.0, then 2.0.0 |
 | `rp.ewm_mean`, `rp.ewm_quantile`, `rp.ewm_rate`, `rp.ewm_std`, `rp.ewm_sum`, `rp.ewm_var` and `rp.increment`, at the root of `rheon.polars` | `rp.ops.ewm_mean` and the rest; the root names warn until the next major release | 2026-11-24 |
+| `hoeffding_tree_regressor`'s `model_selector_decay` | `leaf_selector_decay` (pre-74 saved states translate on load) | 2.2.0 |
 
 ### State files across releases
 
 **State files saved by 1.0 or newer load in every subsequent 1.x and 2.x release, whereas 0.x state files do not load in 1.0+.** A [state](GLOSSARY.md#saving-and-serving) holds everything a bank has learned. Every schema change ships a migration loader back to 1.0's schema 61. Pre-1.0 releases wrote older schemas: 14 (0.10.0), 17 (0.11.1), 19 (0.12.0), and 20 (0.13.0). Version 1.0+ refuses those files with an error directing you to refit on the input ([A bank's state and resuming it](explanation/state-and-resuming.md)).
 
+**Starting in 2.2.0 (schema 74), every saved bank records its thirty-six resolved defaults so upgrades never silently shift a resumed run.** When a schema-74 bank loads in a newer release, it reads its pinned defaults rather than new code defaults. Pre-74 banks (schemas 61 through 73, saved by releases 1.0 through 2.1.0) load with 2.1.0's defaults pinned automatically and emit a notice whenever a pinned default differs from current code defaults. Runtime resource caps (`max_state_bytes`, `max_total_bytes`, budgets, `shards`, `gram_threads`, `max_held_rows`) and target definitions (`horizon_rows`, `horizon_span`, `robust_se_lags`) stay unpinned so the loading environment controls memory and threading.
+
 **Frozen reference state files in the test suite verify three guarantees for unchanged computations.** Current-layout fixtures load, resume bit for bit, and re-save byte for byte. Previous-layout fixtures migrate through their loaders, resume bit for bit, and re-save as exact current-layout bytes. See [Why a state loads in later versions](explanation/state-and-resuming.md#why-a-state-loads-in-later-versions) for how migration loaders preserve continuity.
 
-**When a release changes how a model computes, most pre-change states keep their original rule and resume bit for bit.** Releases with tolerance or behavior differences note them in the CHANGELOG, and those through 1.5.0 are summarized here:
+**When a release changes how a model computes, most pre-change states keep their original rule and resume bit for bit.** Releases with tolerance or behavior differences note them in the CHANGELOG, and those through 2.2.0 are summarized here:
 
 | a state saved by | holding | how it goes on after the load |
 |---|---|---|
@@ -276,6 +333,10 @@ Old spec-builder keywords, spec-dict keys, TOML keys, and string parameter value
 | 1.4.0 or earlier | a bank under the default `refit_budget` | the groups it gave up stay given up, every group it holds continues to the bit, and a group it first sees after the load refits until 320 MiB is reserved |
 | 1.5.0 or earlier | a window run's state, or a window formula inside a bank's state | it loads and saves back the same bytes, and continues within 1e-12 relative, not to the bit, once a row after the load has a gap of a hundredth of a half-life or more (a row's held mass is taken from the discount's own `exp2` from there up). A gap below that, and `ewm_sum`, `ewm_rate` and `ewm_quantile`, are as before |
 | 1.5.0 or earlier | a window run's state, or a window formula inside a bank's state, whose call has an `ewm_sum` with the default `min_samples` | it is refused as another call, since the default of a sum is now 0 and the state's call says 1. An expression that says `min_samples=1` resumes it, with its nulls where a window holds no value |
+| 2.1.0 or earlier | any bank state (`schema 61`–`73`) | loads through schema 74 with 2.1.0's resolved defaults pinned and continues bit for bit across all pinned settings, apart from the specific computational transitions in the rows that follow |
+| 2.1.0 or earlier | `corrchange(kind="sequential")` saved mid-monitoring | resumes the in-progress monitoring stretch with fallback autocorrelation factor `ac_h = 1`, then adopts the pooled lag-0 variance calibration on the next baseline window |
+| 2.1.0 or earlier | `emit_breaks` under a declared horizon, or studentized / `cusum_sq` | resets its long-run factor under a declared horizon and applies the Student-`t` PIT and chi-square transform on subsequent rows |
+| 2.1.0 or earlier | `kalman` under decay, decayed `ftrl`, `glm` mid-buffer, or `emit_robust_se` | `kalman` continues under the discount transition (`P ← S P S`, linear `q · d`), decayed `ftrl` continues with the aged opening prior and unpenalized intercept, `glm` mid-buffer applies the waiting-level and cut-step gate, and robust SE bread includes the fit penalty |
 
 **Window-run states, `refresh_time` states, pipeline checkpoints, and formula targets inside bank states obey the exact same contract.**
 

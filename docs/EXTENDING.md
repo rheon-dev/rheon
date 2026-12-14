@@ -438,11 +438,11 @@ added to the lists it belongs in:
 
 | predicate | the models today | what it decides |
 |---|---|---|
-| `has_error_inflation` | `ewridge`, `rls`, `kalman`, `lasso` | the noise gate, `max_error_inflation` |
-| `has_row_error_inflation` | `ewridge`, `rls`, `kalman` | `emit_error_inflation` and `emit_influence`; the recursive residual of `emit_breaks` and `emit_tails` stands 1 in for the inflation without it |
-| `has_se_coef` | `ewridge`, `rls`, `kalman` | `emit_se_coef` |
-| `has_robust_se` | `ewridge`, `rls` | `emit_robust_se`, the least-squares sandwich |
-| `has_support_coef` | `ewridge`, `huber`, `quantile` | the `support_coef` field beside `coef` |
+| `has_error_inflation` | `ewridge`, `rls`, linear-Gaussian `kalman`, `lasso`, `glm`, `ar`, `vector_ar`, `hawkes` | the noise gate, `max_error_inflation` |
+| `has_row_error_inflation` | unbounded `ewridge`, `rls`, linear-Gaussian `kalman`, `glm` | `emit_error_inflation` (and, on linear least-squares models via `has_linear_leverage`, `emit_influence`, `emit_cooks_distance`, `emit_dfbetas`, and recursive residuals for `emit_breaks`, `emit_tails`, and `"hc2"`) |
+| `has_se_coef` | unbounded `ewridge`, `rls`, `kalman`, `ar`, unpenalized `vector_ar` | `emit_se_coef` |
+| `has_robust_se` | unconstrained unbounded `ewridge`, unconstrained `rls`, `huber` (Huber norm), `quantile` | `emit_robust_se`, the robust sandwich |
+| `has_support_coef` | unbounded `ewridge`, `huber`, `quantile` | the `support_coef` field beside `coef` |
 
 **Give a new family its own reason for each refusal.** A model refused one
 of these readings says why in the refusal. `no_noise_statistic` and the
@@ -924,8 +924,8 @@ until `docs/FEATURES.md` has the builder's line.
 `test_every_model_has_a_section` and `test_no_field_is_left_undocumented`.
 
 **Bump the model count wherever it is spelled out.** Grep for the current
-count in words and figures (for example, `forty-seven`, `47 model`, and
-`all 47`). The count appears in these files:
+count in words and figures (for example, `forty-nine`, `49 model`, and
+`all 49`). The count appears in these files:
 
 | file | where | check |
 |---|---|---|

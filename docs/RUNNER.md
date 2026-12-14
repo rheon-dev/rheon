@@ -76,7 +76,7 @@ Standard error carries the interactive progress line on terminals, timing breakd
 
 ## The configuration file
 
-A TOML configuration file defines input and output paths, runtime options, and `[[specs]]` tables. Every top-level key except `[[specs]]`, `keep_columns`, and `max_total_bytes` has a corresponding command-line flag that overrides it. Boolean flags `--predict`, `--skip-learned`, and `--clock-runs-on` enable their keys, while `--no-output` clears `output`. All examples except the closed-groups run (`blocks.toml`) use `job.toml` below (see [examples/bank.toml](../examples/bank.toml) for a multi-spec template):
+A TOML configuration file defines input and output paths, runtime options, and `[[specs]]` tables. Every top-level key except `[[specs]]`, `keep_columns`, and `max_total_bytes` has a corresponding command-line flag that overrides it. Boolean flags `--predict`, `--skip-learned`, and `--clock-runs-on` enable their keys, while `--no-output` clears `output`. All examples except the closed-groups run (`blocks.toml`) use this `job.toml` (see [examples/bank.toml](../examples/bank.toml) for a multi-spec template):
 
 ```toml
 input = "ticks.parquet"      # streamed chunk by chunk; format inferred from extension

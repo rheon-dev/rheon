@@ -118,4 +118,4 @@ A grid search succeeded when the returned table contains a `"choice"` row for ev
 |---|---|---|
 | raises `ValueError` naming row counts and the grid point with the fewest predictions | the initial selection window holds `n // (n_splits + 1)` rows (plus up to `n_splits` remainder rows) minus `gap`, and only rows where every grid point predicts count — a long warm-up (`min_weight`, `warm_rows`) left zero usable rows | reduce `n_splits` to lengthen the first window, shrink `gap`, shorten the warm-up, or feed more rows |
 | `"choice"` error is higher than rank-1 error | earlier spans chose a different grid point than the overall winner (as in [the Holt recipe](how-to/choose-holts-smoothing.md#choose-the-half-lives-from-the-streams-own-errors)) | report the `"choice"` error — it reflects true out-of-sample selection |
-| `"choice"` error equals rank-1 error | every span selected the same grid point (as in the half-life recipe above) | report either figure |
+| `"choice"` error equals rank-1 error | every span selected the same grid point (as in the half-life recipe) | report either figure |

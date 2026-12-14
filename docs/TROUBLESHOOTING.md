@@ -113,17 +113,17 @@ Predictions are null for two distinct reasons. First, a row with a null, NaN, or
 
 **Watch for `ReadinessWarning` once `settled_frac >= 0.95`.** The bank emits a one-time `ReadinessWarning` if a coefficient stays ridge-dominated (`support_coef < 0.5`) or if `min_weight` / `max_error_inflation` will still withhold every row one half-life ahead at the observed arrival rate.
 
-Every `withheld_reason` value appears below in exact gate precedence order, followed by the two per-target `dist_fit` codes:
+Every `withheld_reason` value appears in this table in exact gate precedence order, followed by the two per-target `dist_fit` codes:
 
 | `withheld_reason` code | models | what it means | first action |
 |---|---|---|---|
 | `below_min_settled_frac` | all decaying models | `settled_frac < min_settled_frac` | wait for more elapsed clock time or lower `min_settled_frac` |
 | `below_min_weight` | all models with `min_weight` | `weight_sum` (or per-target `weight_sum_<t>`) is below `min_weight` | wait for more weight, enable `emit_target_weight=True`, or lower `min_weight` |
-| `above_max_error_inflation` | `ewridge`, `rls`, `lasso`, `kalman`, `ar`, `vector_ar`, `hawkes` | estimation error inflates prediction error past `max_error_inflation` | increase `half_life`, reduce feature count, add `ridge`, or increase `max_error_inflation` |
-| `below_warm_rows` | `kmeans`, `hmm`, `bocpd`, `garch`, `dcc`, `holt`, `kalman`, `deco`, `sarima` | model is still collecting initial seeding or startup rows | wait until `warm_rows` / `warm_span` completes or lower `warm_rows` |
+| `above_max_error_inflation` | `ewridge`, `rls`, `lasso`, `kalman`, `glm`, `ar`, `vector_ar`, `hawkes` | estimation error inflates prediction error past `max_error_inflation` | increase `half_life`, reduce feature count, add `ridge`, or increase `max_error_inflation` |
+| `below_warm_rows` | `kmeans`, `hmm`, `bocpd`, `garch`, `dcc`, `dist_fit`, `holt`, `kalman`, `deco`, `sarima`, `half_space_trees` (learned bounds), `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor` | model is still collecting initial seeding, learned-bounds, or startup rows | wait until `warm_rows` / `warm_span` or the first window completes, or lower `warm_rows` |
 | `ill_conditioned` | `ewridge`, `krls`, `gmm` | normal equations, kernel matrix, or covariance matrix is near-singular | set `standardize=True`, add positive `ridge`, remove duplicate features, or inspect `bank.check()` |
 | `unstable_rate` | `sgd` (legacy saved states) | step size exceeded stability bound in an older saved state | lower `learning_rate` or refit with current per-step capping |
-| `not_identified` | `garch`, `hawkes`, `kalman`, `glm`, `isotonic`, `krls`, `sarima`, `ar` | observed rows do not yet identify parameters, query lies outside observed `isotonic` support, or hard window emptied | gather more rows, shorten `gap_cap` below `window_size`, or adjust link/model settings |
+| `not_identified` | `garch`, `hawkes`, `kalman`, `glm`, `isotonic`, `krls`, `sarima`, `ar`, `vector_ar`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor` | observed rows do not yet identify parameters, query lies outside observed `isotonic` support, or hard window emptied | gather more rows, shorten `gap_cap` below `window_size`, or adjust link/model settings |
 | `scale_ratio_moved` | `corrchange` | two columns' scale ratio drifted inside the span, so the correlation flag is withheld | check for variance shifts or standardize inputs first |
 | `not_separated` | `pca`, `gmm` | eigenvalue pair has not separated from its neighbor (`pca`) or component failed `delta_bic` (`gmm`) | gather more rows or reduce component count `n_components` |
 | `level_beyond_sample` | `tdigest`, `ddsketch` | requested quantile level lies beyond `1 / (n + 1)` or `n / (n + 1)` | wait for more rows or query less extreme quantile levels |
@@ -131,9 +131,9 @@ Every `withheld_reason` value appears below in exact gate precedence order, foll
 | `target_not_positive` | `holt` (multiplicative season) | target or updated level/seasonal factor was `<= 0` (prediction still emitted; row not learned) | shift series strictly positive or switch to additive season |
 | `not_converged` | `gmm`, `garch`, `dcc`, `sarima`, `dist_fit` (`withheld_reason_<t>`) | startup optimizer did not reach its optimum yet, so model keeps buffering | feed more rows, verify input scaling, or pick a simpler family/order |
 | `above_max_state_bytes` | `gmm`, `sarima` | startup buffer hit its `max_state_bytes` share before fitting succeeded | increase `max_state_bytes` (at most `max_total_bytes`) or lower startup window |
-| `outside_link_range` | `glm` | linear index left valid domain (for example, `<= 0` on inverse/power link, or beyond `±30` on log link) | rescale target by a power of ten or add regularization/clipping |
-| `on_bound` | `sarima` | startup estimate hit a stationarity or invertibility boundary (unit root) | increase differencing order `d` / `D`, or add a constant feature for the mean |
-| `level_collapsed` | `ddsketch` | queried quantile fell inside the collapsed smallest-magnitude bucket at `max_state_bytes` | increase `max_state_bytes` or `relative_accuracy` |
+| `outside_link_range` | `glm`, nonlinear `kalman` | linear index left valid domain (for example, `<= 0` on inverse/power link, or beyond `±30` on log link) | rescale target by a power of ten or add regularization/clipping |
+| `on_bound` | `sarima`, `glm` | startup estimate hit a stationarity or invertibility boundary (`sarima`) or an active coefficient bound (`glm`) | increase differencing order `d` / `D`, add a constant feature, or check bounds |
+| `level_collapsed` | `ddsketch`, `hoeffding_tree_regressor` | queried quantile fell inside a collapsed tail or center bucket at the cap | increase `max_state_bytes` or `relative_accuracy` / `leaf_relative_accuracy` |
 | `inherited_label_window` | every windowed model under `label_clock` | the bank was loaded from a file an earlier version saved, and its window still holds rows that version kept by their label time (`summary()`'s `label_window_inherited`) | wait: once those rows have left the window, outputs resume as a fresh run's; or refit the bank on its input |
 | `shape_unidentified` / `level_not_converged` | `dist_fit` (`withheld_reason_<t>`) | tail-shape parameter is not yet identified or quantile inversion did not converge | gather more rows or use a lighter-parameter family such as `"normal"` or `"t"` |
 

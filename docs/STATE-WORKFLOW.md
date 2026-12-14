@@ -50,8 +50,9 @@ Each lifecycle step maps directly between Python and the command line, backed by
 | buffered rows waiting on an `embargo` or `label_clock` | learns each held row as soon as its target matures |
 | open windows and buffered rows for each [formula target](GLOSSARY.md#fitting-a-model) | resumes with active forward windows intact, learning each row once its window closes and its embargo expires |
 | unread closed-group rows | preserves pending rows so `closed_groups()` still returns them after reload |
+| pinned resolved defaults (schema 74+) | records all thirty-six resolved spec, model, and diagnostic defaults so future minor-release default changes apply only to newly constructed banks ([State files across releases](VERSIONS.md#state-files-across-releases)) |
 
-The recipe below saves two specs mid-stream: `late` holds each row under a 50-unit `embargo`, and `window` predicts a 20-unit forward target whose windows are still open at the split point. Resuming on the second file reproduces an uninterrupted pass with zero difference:
+This recipe saves two specs mid-stream: `late` holds each row under a 50-unit `embargo`, and `window` predicts a 20-unit forward target whose windows are still open at the split point. Resuming on the second file reproduces an uninterrupted pass with zero difference:
 
 ```python
 import numpy as np

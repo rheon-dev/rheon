@@ -558,7 +558,7 @@ never rides on the essentials, whatever they said.
 | before every push, always | `./scripts/gate.sh --extended` | every test but the soak tests and the oracle grids |
 | every push to `main` and every pull request | `ci.yml` on Linux and Windows | every test but the soak tests and the oracle grids, and the essentials nowhere |
 | weekly and on dispatch | `ci.yml` on Linux, macOS and Windows | the same suite; macOS is not in a push's run, since its runners are scarce and bill at ten times Linux's rate, and the whole suite has passed on macOS arm64 locally before the push |
-| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | the mutants selection ([below](#mutation-runs-test-a-selection)): every Rust test, the ignored ones included, but those 66 the `mutants` profile names, against each mutant of the changed lines |
+| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | the mutants selection ([Mutation runs test a selection](#mutation-runs-test-a-selection)): every Rust test, the ignored ones included, but those 66 the `mutants` profile names, against each mutant of the changed lines |
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
 | before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
