@@ -4165,7 +4165,45 @@ fn run_instance(
         if !deflates || !inst.model.get().spread_inflation_into(&mut sc.eps) {
             sc.eps.clear();
         }
+        // The noise gate's verdict is read only where something can see
+        // it. On a row whose every target is below its `min_weight` the
+        // floor withholds every prediction first and names the row, so the
+        // verdict reaches nothing but the gate's wait for its "not met"
+        // notice ([`withheld_for`]), which neither starts nor moves before
+        // the stream is 95% settled while no run is counting. There the
+        // read is skipped: under the bound statistic its ratio cannot be
+        // settled by the `edf` bound until Kish's size passes twice the
+        // coefficients, so on a wide fit's warm-up each solve's `O(k³)`
+        // shares were taken for a verdict nothing read (2.2.0 release
+        // benchmark: `ewridge` at 1,000 features, 72 of 72 solves' shares
+        // taken in 2,000 rows, 52 of them below `min_weight`). Only for a
+        // fit whose weights before the step are the ones the step reports:
+        // a learned row of `ewridge` with no window, no prior and no read
+        // at the row's stamp. The outputs, the state and every notice are
+        // the same bits.
+        let gate_moot = max_infl.is_finite()
+            && learn
+            && plan.direct()
+            && !plan.outside
+            && has_min_weight
+            && !kish_min_weight
+            && !reads_at_stamp
+            && pre_row.is_none()
+            && inst.notified.gate_since.is_none()
+            && !settled_enough(learned)
+            && matches!(
+                inst.model.get(),
+                AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
+            )
+            && inst.model.get().target_n_eff_into(&mut sc.tn)
+            && !sc.tn.is_empty()
+            && sc
+                .tn
+                .iter()
+                .enumerate()
+                .all(|(tj, &w)| step_n_eff_below(w, min_weight, tj));
         let has_infl = max_infl.is_finite()
+            && !gate_moot
             && inst.model.get().error_inflation_gate_with_prior_into(
                 xs,
                 (score_d, w),
@@ -4512,6 +4550,10 @@ fn run_instance(
                     weight
                 };
                 let below = step_n_eff_below(gate_val, min_weight, tj);
+                debug_assert!(
+                    below || !gate_moot,
+                    "the noise gate was skipped on a row the min_weight floor does not withhold"
+                );
                 if below {
                     group.fill(f64::NAN);
                     if is_kalman {
