@@ -695,23 +695,25 @@ def rcov(
         is refused there.
     ``noise_stride``, ``iv_stride``, ``iv_floor``
         The strides of two subsampled grids, defaults 1 (every return) and
-        20, each at least 1. The dense one gives the noise variance
-        ``rcov_omega2``, deliberately biased upward as Barndorff-Nielsen,
-        Hansen, Lunde and Shephard accept, and the sparse one the integrated
-        variance ``rcov_iv_sparse``, each averaged over the stride's offsets.
-        Both are reported under every kind, and an automatic bandwidth reads
-        them through the two-scale de-biased variance
-        ``max(rcov_iv_sparse - 2 * n_sparse * rcov_omega2, iv_floor *
-        rcov_iv_sparse)``, where ``n_sparse`` is the mean completed step count
-        per live offset of the sparse grid. ``iv_floor`` (default 0.05, in
-        ``(0, 1]``) bounds how small that de-biased variance can fall relative
-        to ``rcov_iv_sparse``, capping the de-biasing factor at
-        ``1 / iv_floor``: a smaller floor allows stronger noise subtraction on
-        long, noisy blocks at the risk of noisier variance estimates and wider
-        bandwidth swings when ``2 * n_sparse * rcov_omega2`` nears
-        ``rcov_iv_sparse``, while a larger floor keeps the bandwidth more
-        conservative (``iv_floor = 1.0`` disables de-biasing and reads raw
-        ``rcov_iv_sparse``). ``iv_floor`` applies only under ``"kernel"`` with
+        20, each at least 1. Under ``"kernel"`` with automatic bandwidth,
+        ``iv_stride`` must be greater than ``noise_stride`` so the sparse grid
+        is coarser than the dense noise grid and the two grids separate signal
+        from noise. The dense grid gives the noise variance ``rcov_omega2``,
+        deliberately biased upward as Barndorff-Nielsen, Hansen, Lunde and
+        Shephard accept, and the sparse grid gives the integrated variance
+        ``rcov_iv_sparse``, each averaged over the stride's offsets. Both are
+        reported under every kind. Under automatic bandwidth with ``iv_floor``
+        left out (the default), the bandwidth starts from the two-scale
+        de-biased variance
+        ``(rcov_iv_sparse - 2 * n_sparse * rcov_omega2) / (1 - n_sparse /
+        n_dense)`` floored at ``rcov_omega2`` (matching the ring's
+        ``xi <= 1`` bound), then refines ``IV`` twice by evaluating the
+        non-negative Parzen kernel diagonal on the lagged products already in
+        state (*Bandwidth* in Notes). Passing an explicit ``iv_floor`` in
+        ``(0, 1]`` replaces that kernel pilot with the fractional floor
+        ``max((rcov_iv_sparse - 2 * n_sparse * rcov_omega2) / (1 - n_sparse /
+        n_dense), iv_floor * rcov_iv_sparse)`` (or raw ``rcov_iv_sparse`` when
+        ``iv_floor = 1.0``). ``iv_floor`` applies only under ``"kernel"`` with
         automatic bandwidth, and is refused under other kinds or beside an
         explicit ``bandwidth``.
 
@@ -765,9 +767,10 @@ def rcov(
       ``"parzen"``;
     - an automatic bandwidth without ``block_rows``, and ``"preavg"`` with
       neither ``block_rows`` nor ``preavg_rows``;
-    - a ``block_rows``, ``jitter`` or stride of 0, a ``theta`` that is not
-      finite or not above 0, and an ``iv_floor`` that is not finite, not above
-      0 or above 1;
+    - a ``block_rows``, ``jitter`` or stride of 0, an ``iv_stride`` at or
+      below ``noise_stride`` under an automatic bandwidth, a ``theta`` that is
+      not finite or not above 0, and an ``iv_floor`` that is not finite, not
+      above 0 or above 1;
     - a ``max_bandwidth`` below a fixed ``bandwidth``, an ``iv_floor`` beside
       a fixed ``bandwidth``, and a ``preavg_rows`` below 2, or below 3 under
       ``psd = False``;
@@ -893,12 +896,19 @@ def rcov(
 
     **Bandwidth.** Left out, ``bandwidth`` is Barndorff-Nielsen, Hansen,
     Lunde and Shephard's
-    ``H = ceil(c* xi^(4/5) n^(3/5))`` with ``c* = 3.5134``, computed per
-    feature with ``xi^2 = omega2 / iv_eff`` where
-    ``iv_eff = max(iv_sparse - 2 * n_sparse * omega2, iv_floor * iv_sparse)``
-    removes the sparse grid's iid noise bias using the mean completed step
-    count ``n_sparse`` per live offset (default ``iv_floor = 0.05``), averaged
-    over the features, and 1 where no feature has one.
+    ``H = ceil(c* xi^(4/5) n^(3/5))`` with ``c* = 3.5134``, averaged over the
+    features (and 1 where no feature has one). By default (``iv_floor`` left
+    out), an initial bandwidth ``H_0`` is computed from
+    ``xi^2 = omega2 / max(iv_ts, omega2)`` using the small-sample two-scale
+    variance ``iv_ts = (iv_sparse - 2 * n_sparse * omega2) / (1 - n_sparse /
+    n_dense)`` (where ``n_sparse`` and ``n_dense`` are the mean completed step
+    counts per live offset of the sparse and dense grids), then refined twice
+    by reading the diagonal of the non-negative Parzen kernel already held in
+    state: ``IV_1 = diag(K(H_0))`` gives ``H_1`` from
+    ``omega2 / max(IV_1, omega2)``, and ``IV_2 = diag(K(H_1))`` gives the
+    final ``H``. Passing an explicit ``iv_floor`` in ``(0, 1]`` uses
+    ``iv_eff = max(iv_ts, iv_floor * iv_sparse)`` directly (or raw
+    ``iv_sparse`` at ``iv_floor = 1.0``).
 
     **Pre-averaging.** ``theta`` sets the window and nothing else: the bias
     term and its rescaling read theta from the window actually run,

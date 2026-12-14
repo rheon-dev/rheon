@@ -34,7 +34,21 @@
 
 use serde::{Deserialize, Serialize};
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 /// The two-sided CUSUM on one stream: the module doc has the equations.
+///
+/// When `autocorr_adjust` is enabled, the detector also maintains an
+/// exponentially weighted lag-1 autocorrelation estimate `rho = s_lag / s_sq`
+/// over consecutive standardized residuals and divides each incoming `z` by
+/// the exact AR(1) long-run standard deviation factor
+/// `sqrt((1 + rho_pos) / (1 - rho_pos))` with `rho_pos = rho.clamp(0.0, 0.99)`.
+/// Clipping at `0.0` from below ensures negative autocorrelation never loosens
+/// the test. All four adjustment fields default to inactive/zero and are
+/// omitted from serialization when inactive so pre-schema-74 and unadjusted
+/// states keep their exact four-field wire form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cusum {
     /// The reference value `k`, in units of the scale.
@@ -45,15 +59,55 @@ pub struct Cusum {
     up: f64,
     /// `C⁻`.
     down: f64,
+    /// Scale CUSUM increments by the AR(1) long-run standard deviation factor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    autocorr_adjust: bool,
+    /// Previous finite standardized residual `z_{t-1}` for lag-1 pairing;
+    /// cleared on gaps/session breaks (`clear_lags`) and resets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prev_z: Option<f64>,
+    /// Decayed sum of adjacent products `Σ λ^{t-i} z_{i-1} z_i`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    s_lag: f64,
+    /// Decayed sum of pair mean squares `Σ λ^{t-i} ½(z_{i-1}² + z_i²)`.
+    /// By AM-GM, `|s_lag| <= s_sq` holds on every step.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    s_sq: f64,
 }
 
 impl Cusum {
+    /// An unadjusted two-sided tabular CUSUM (`autocorr_adjust = false`),
+    /// implementing Page's (1954) recursion directly.
     pub fn new(k: f64, h: f64) -> Self {
+        Self::with_autocorr_adjust(k, h, false)
+    }
+
+    /// A two-sided tabular CUSUM with optional AR(1) long-run variance scaling.
+    pub fn with_autocorr_adjust(k: f64, h: f64, autocorr_adjust: bool) -> Self {
         Self {
             k,
             h,
             up: 0.0,
             down: 0.0,
+            autocorr_adjust,
+            prev_z: None,
+            s_lag: 0.0,
+            s_sq: 0.0,
+        }
+    }
+
+    /// Whether AR(1) long-run variance scaling is enabled.
+    pub fn autocorr_adjust(&self) -> bool {
+        self.autocorr_adjust
+    }
+
+    /// Current exponentially weighted lag-1 autocorrelation estimate `rho` in
+    /// `[-1, 1]`, or `0.0` when disabled or before any pair has been folded.
+    pub fn autocorr(&self) -> f64 {
+        if self.autocorr_adjust && self.s_sq > 0.0 {
+            (self.s_lag / self.s_sq).clamp(-1.0, 1.0)
+        } else {
+            0.0
         }
     }
 
@@ -64,7 +118,8 @@ impl Cusum {
 
     /// Whether a restored state keeps the shape every row relies on: `k`
     /// finite and at least 0 and `h` finite and above 0, as a spec takes
-    /// them, and both sums finite and at least 0.
+    /// them, both sums finite and at least 0, and finite autocorrelation
+    /// moments with `s_sq >= 0`.
     pub fn sound(&self) -> bool {
         self.k.is_finite()
             && self.k >= 0.0
@@ -74,30 +129,92 @@ impl Cusum {
             && self.up >= 0.0
             && self.down.is_finite()
             && self.down >= 0.0
+            && self.prev_z.is_none_or(f64::is_finite)
+            && self.s_lag.is_finite()
+            && self.s_sq.is_finite()
+            && self.s_sq >= 0.0
     }
 
+    /// Reset all mutable state (sums and autocorrelation moments) to fresh.
     pub fn reset(&mut self) {
         self.up = 0.0;
         self.down = 0.0;
+        self.prev_z = None;
+        self.s_lag = 0.0;
+        self.s_sq = 0.0;
     }
 
-    /// Feed one standardized error `z`, `d` clock units after the one before.
-    /// Returns whether either sum passed `h`, and then starts both again.
+    /// A step of the clock with no error to score: decay the autocorrelation
+    /// moments by `lam` while preserving lag pairing (so a zero-weight row with
+    /// `lam = 1.0` leaves the detector bit-identical).
+    pub fn age(&mut self, lam: f64) {
+        if self.autocorr_adjust {
+            self.s_lag *= lam;
+            self.s_sq *= lam;
+        }
+    }
+
+    /// Break adjacency across a clock gap (`gap_cap`) or session boundary:
+    /// drops `prev_z` while keeping the learned autocorrelation moments.
+    pub fn clear_lags(&mut self) {
+        self.prev_z = None;
+    }
+
+    /// Feed one standardized error `z`, `d` clock units after the one before,
+    /// without decay (`lam = 1.0`).
+    pub fn update(&mut self, z: f64, d: f64) -> bool {
+        self.update_with_decay(z, d, 1.0)
+    }
+
+    /// Feed one standardized error `z`, `d` clock units after the one before,
+    /// with autocorrelation decay factor `lam`. Returns whether either sum
+    /// passed `h`, clearing both sums on a flag.
     ///
     /// A step of 0 adds nothing to either sum, whatever `z`: `0 · ∞` would
     /// be NaN, which `max(0, ·)` read as 0 and so wiped both.
-    pub fn update(&mut self, z: f64, d: f64) -> bool {
+    pub fn update_with_decay(&mut self, z: f64, d: f64, lam: f64) -> bool {
         if d == 0.0 {
             return false;
         }
-        self.up = (self.up + d * (z - self.k)).max(0.0);
-        self.down = (self.down + d * (-z - self.k)).max(0.0);
-        if self.up > self.h || self.down > self.h {
-            self.reset();
-            true
+        let z_eff = if self.autocorr_adjust && self.s_sq > 0.0 {
+            let rho_pos = (self.s_lag / self.s_sq).clamp(0.0, 0.99);
+            if rho_pos > 0.0 {
+                let factor = ((1.0 + rho_pos) / (1.0 - rho_pos)).sqrt();
+                z / factor
+            } else {
+                z
+            }
         } else {
-            false
+            z
+        };
+        self.up = (self.up + d * (z_eff - self.k)).max(0.0);
+        self.down = (self.down + d * (-z_eff - self.k)).max(0.0);
+        let flagged = self.up > self.h || self.down > self.h;
+        if flagged {
+            self.up = 0.0;
+            self.down = 0.0;
         }
+        if self.autocorr_adjust {
+            self.s_lag *= lam;
+            self.s_sq *= lam;
+            if let Some(prev) = self.prev_z {
+                let prod = prev * z;
+                let sq = 0.5 * prev * prev + 0.5 * z * z;
+                if prod.is_finite() && sq.is_finite() {
+                    let new_lag = self.s_lag + prod;
+                    let new_sq = self.s_sq + sq;
+                    if new_lag.is_finite() && new_sq.is_finite() {
+                        self.s_lag = new_lag;
+                        self.s_sq = new_sq;
+                    } else {
+                        self.s_lag = 0.5 * self.s_lag + 0.5 * prod;
+                        self.s_sq = 0.5 * self.s_sq + 0.5 * sq;
+                    }
+                }
+            }
+            self.prev_z = (z * z).is_finite().then_some(z);
+        }
+        flagged
     }
 }
 
@@ -277,5 +394,109 @@ mod tests {
             assert_eq!(a.update(z, 0.5), b.update(z, 0.5));
         }
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn drf02_autocorr_adjust_calibrates_ar1_clips_negative_and_roundtrips() {
+        let h = crate::cusum_threshold(crate::DEFAULT_DRIFT_FALSE_ALARM_RATE, 0.5).unwrap();
+        let lam = (-1.0f64 / 200.0).exp2();
+
+        // 1. AR(1) rho = 0.3 and 0.5: unadjusted spikes far past 1e-4, adjusted holds near/below target.
+        for &(rho, min_unadj) in &[(0.3f64, 120usize), (0.5f64, 400usize)] {
+            let mut g = SplitMix64::new((rho * 1000.0) as u64 + 17);
+            let s = (1.0 - rho * rho).sqrt();
+            let mut raw = Cusum::new(0.5, h);
+            let mut adj = Cusum::with_autocorr_adjust(0.5, h, true);
+            let mut z = normal(&mut g);
+            let (mut f_raw, mut f_adj) = (0usize, 0usize);
+            for _ in 0..200_000 {
+                z = rho * z + s * normal(&mut g);
+                f_raw += usize::from(raw.update_with_decay(z, 1.0, lam));
+                f_adj += usize::from(adj.update_with_decay(z, 1.0, lam));
+            }
+            assert!(
+                f_raw >= min_unadj,
+                "rho={rho}: unadjusted flags {f_raw} too low"
+            );
+            assert!(
+                f_adj <= 30,
+                "rho={rho}: adjusted flags {f_adj} / 200k still inflated (raw={f_raw})"
+            );
+            assert!(
+                (adj.autocorr() - rho).abs() < 0.25,
+                "rho={rho}: estimated {}",
+                adj.autocorr()
+            );
+        }
+
+        // 2. Negative autocorrelation clips at 0 so the test is never loosened (matches raw).
+        let mut raw_neg = Cusum::new(0.5, 5.0);
+        let mut adj_neg = Cusum::with_autocorr_adjust(0.5, 5.0, true);
+        for i in 0..400 {
+            let z = if i % 2 == 0 { 1.2 } else { -1.2 };
+            assert_eq!(
+                raw_neg.update_with_decay(z, 1.0, lam),
+                adj_neg.update_with_decay(z, 1.0, lam),
+                "step {i}"
+            );
+            assert_eq!(raw_neg.sums(), adj_neg.sums());
+        }
+        assert!(adj_neg.autocorr() < -0.9);
+
+        // 3. Unadjusted omits new fields (legacy 4-field wire form); adjusted roundtrips to the bit.
+        let unadj_js = serde_json::to_string(&raw_neg).unwrap();
+        assert!(!unadj_js.contains("autocorr_adjust"), "{unadj_js}");
+        assert!(!unadj_js.contains("prev_z"), "{unadj_js}");
+        assert!(!unadj_js.contains("s_lag"), "{unadj_js}");
+        assert!(!unadj_js.contains("s_sq"), "{unadj_js}");
+        let back_legacy: Cusum = serde_json::from_str(&unadj_js).unwrap();
+        assert!(!back_legacy.autocorr_adjust());
+        assert_eq!(back_legacy, raw_neg);
+
+        let mut a = Cusum::with_autocorr_adjust(0.5, h, true);
+        let mut g = SplitMix64::new(99);
+        let mut z = 0.0;
+        for _ in 0..300 {
+            z = 0.4 * z + 0.916_515_139 * normal(&mut g);
+            a.update_with_decay(z, 1.0, lam);
+        }
+        let mp = rmp_serde::to_vec_named(&a).unwrap();
+        let mut b: Cusum = rmp_serde::from_slice(&mp).unwrap();
+        assert_eq!(a, b);
+        for _ in 0..1000 {
+            z = 0.4 * z + 0.916_515_139 * normal(&mut g);
+            assert_eq!(
+                a.update_with_decay(z, 1.0, lam),
+                b.update_with_decay(z, 1.0, lam)
+            );
+        }
+        assert_eq!(a, b);
+
+        // 4. age(1.0) is a no-op, clear_lags drops prev_z while keeping moments, reset restores fresh,
+        // overflow stays finite, and sound() catches damaged autocorr fields.
+        let before = a.clone();
+        a.age(1.0);
+        assert_eq!(a, before);
+        let rho_before = a.autocorr();
+        a.clear_lags();
+        assert!(a.prev_z.is_none());
+        assert_eq!(a.autocorr(), rho_before);
+
+        assert!(a.update_with_decay(f64::MAX, 1.0, 1.0));
+        assert!(a.sound());
+        assert!(a.prev_z.is_none());
+
+        a.reset();
+        assert_eq!(a, Cusum::with_autocorr_adjust(0.5, h, true));
+
+        let mut bad = before.clone();
+        bad.prev_z = Some(f64::NAN);
+        assert!(!bad.sound());
+        let mut bad = before.clone();
+        bad.s_lag = f64::INFINITY;
+        assert!(!bad.sound());
+        let mut bad = before.clone();
+        bad.s_sq = -1.0;
+        assert!(!bad.sound());
     }
 }

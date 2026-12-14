@@ -37,10 +37,12 @@ const KEPT: &[(&str, u32)] = &[
     ("bank_robust_se_warming", 73),
 ];
 
-/// The kept files pinned to Bartlett under a horizon on the clock: their
-/// readers keep another kernel's sums than the current fixture's, so they
-/// are held to tier (a) alone.
-const PINNED: &[&str] = &["bank_calibration_clock_embargo"];
+/// The kept files pinned to pre-schema-74 defaults (`hac_kernel` Bartlett on
+/// `bank_calibration_clock_embargo`; CUSUM `autocorr_adjust = false` on
+/// `bank_drift_kinds`): their readers/detectors carry another form than the
+/// current fixture's, so they are held to tier (a) alone while their
+/// continuation outputs stay bit-identical.
+const PINNED: &[&str] = &["bank_calibration_clock_embargo", "bank_drift_kinds"];
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
     schema <= 73 && KEPT.iter().any(|&(n, from)| n == name && schema >= from)

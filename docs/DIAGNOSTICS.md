@@ -397,13 +397,15 @@ Using the exact variance also avoids false alarms when feature volatility change
 
 **One `false_alarm_rate` knob calibrates detectors to a shared Gaussian null rate (`1e-4` per row).** Without a clock column, `drift_options={"false_alarm_rate": r}` sets the per-row Gaussian target directly across detectors that carry a rate parameter (and is refused alongside the concrete threshold, `alpha`, or `delta` it replaces):
 
-| `drift_kind` | default settings | `false_alarm_rate` mapping | Gaussian null (flags / 100k rows) | Student-t(3) null (flags / 100k rows) |
-|---|---|---|---|---|
-| `"page_hinkley"` | `cap=4.0`, `drift_delta=0.5`, `drift_threshold=8.0` | Wald exponent inversion for capped half-normal (`3.93` at `1e-4`, `5.14` at `1e-5`, `6.34` at `1e-6`) | `~0.004` (`~4e-8` / row; 0 in 200k) | `0.1–1.2` (`~1e-5` / row) |
-| `"cusum"` | `drift_delta=0.5`, `drift_threshold ≈ 8.05` (`1e-4`) | Siegmund two-sided Gaussian ARL inversion | `~10` (`1e-4` / row) | `~100` |
-| `"kswin"` | `alpha=1e-4`, `window_rows=100`, `stat_size=30` | sets `alpha` directly | `~6–8` (rank-based) | `~6–8` (distribution-free) |
-| `"adwin"` | `delta=0.002`, `range="window"` | sets `delta` directly | `~0` | `~0` |
-| `"ddm"` / `"eddm"` | `drift_sigmas=3.0` / `beta=0.9` | not applicable (refused; tune `drift_sigmas` or `beta`) | depends on `error_above` | depends on `error_above` |
+| `drift_kind` | default settings | `false_alarm_rate` mapping | Gaussian null (flags / 100k rows) | Student-t(3) null (flags / 100k rows) | AR(1) `rho=0.3` null (flags / 100k rows) |
+|---|---|---|---|---|---|
+| `"page_hinkley"` | `cap=4.0`, `drift_delta=0.5`, `drift_threshold=8.0` | Wald exponent inversion for capped half-normal (`3.93` at `1e-4`, `5.14` at `1e-5`, `6.34` at `1e-6`) | `~0.004` (`~4e-8` / row; 0 in 200k) | `0.1–1.2` (`~1e-5` / row) | `~0.02–0.3` |
+| `"cusum"` | `drift_delta=0.5`, `drift_threshold ≈ 8.05` (`1e-4`), `autocorr_adjust=True` | Siegmund two-sided Gaussian ARL inversion, with EW lag-1 AR(1) long-run SD scaling | `~4–10` (`≤ 1e-4` / row) | `~100` | `~3` (`~170–185` if `autocorr_adjust=False`) |
+| `"kswin"` | `alpha=1e-4`, `min_effect_size=0.32` → `stat_size=97`, `window_rows=291` | sets `alpha` and scales `stat_size = ceil(ln(2 / alpha) / min_effect_size^2)` (`window_rows = 3 * stat_size`) | `~4–8` (rank-based) | `~4–8` (distribution-free) | `~5–12` |
+| `"adwin"` | `delta=0.002`, `range="window"` | sets `delta` directly | `~0` | `~0` | `~0` |
+| `"ddm"` / `"eddm"` | `drift_sigmas=3.0` / `beta=0.9` | not applicable (refused; tune `drift_sigmas` or `beta`) | depends on `error_above` | depends on `error_above` | depends on `error_above` |
+
+Siegmund's CUSUM calibration assumes white Gaussian residuals. Under positive lag-1 autocorrelation `rho`, long-run variance scales by `(1 + rho) / (1 - rho)`. That inflates unadjusted CUSUM (`autocorr_adjust=False`) to roughly 17× its target at `rho = 0.3` and nearly 100× at `rho = 0.6`. The default `autocorr_adjust=True` estimates each slot's exponentially weighted lag-1 autocorrelation `rho`, clipped to `[0, 0.99]` so negative correlation never loosens the test. Standardized residuals are then divided by `sqrt((1 + rho_pos) / (1 - rho_pos))`, holding serially correlated streams near or below the target false-alarm rate.
 
 Page-Hinkley keeps `cap=4.0` and `drift_threshold=8.0` as its default at `drift_delta=0.5` rather than `3.93` so heavy-tailed `t(3)` streams stay near `1e-5` per row rather than spiking under fat tails. When `drift_delta` or `cap` is overridden without `drift_threshold` or `false_alarm_rate`, the default threshold scales via the capped half-normal Wald exponent to match that Gaussian null rate. Uncapped `cap=float("inf")` has no finite-variance heavy-tail bound, so set `drift_threshold` explicitly when heavy tails are expected. Pass `drift_options={"false_alarm_rate": 1e-4}` when Gaussian residuals are guaranteed and faster detection is preferred. Lowering `false_alarm_rate` or `cap`, or increasing `drift_threshold`, trades slower detection for fewer false alarms.
 

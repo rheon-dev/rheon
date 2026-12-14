@@ -152,9 +152,11 @@ def test_vol01_rcov_auto_bandwidth_tracks_bnhls_and_numpy_oracle(
 
 
 def test_vol01_iv_floor_keyword_refusals_and_both_sides_of_default() -> None:
-    """``iv_floor`` defaults to 0.05 (bit-identical to omitted), is refused
-    outside ``(0, 1]`` or beside fixed ``bandwidth`` / non-kernel kinds naming
-    ``iv_floor``, and moves ``H`` monotonically across ``0.01 < 0.05 < 0.5 < 1.0``."""
+    """Explicit ``iv_floor`` is refused outside ``(0, 1]`` or beside fixed
+    ``bandwidth`` / non-kernel kinds naming ``iv_floor``, moves ``H``
+    monotonically across ``0.01 < 0.05 < 0.5 < 1.0``, and omitted ``iv_floor``
+    runs the 2-step Parzen pilot which escapes the 0.05 floor cap on heavy-noise
+    blocks."""
     common = dict(features=["r"], group="b", group_close="monotone", block_rows=23_400, psd=False)
     for bad in (0.0, -0.1, 1.01, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="iv_floor"):
@@ -166,7 +168,8 @@ def test_vol01_iv_floor_keyword_refusals_and_both_sides_of_default() -> None:
         rp.spec.rcov("rk", bandwidth=10, iv_floor=0.05, **common)
 
     # At high noise (xi^2 = 0.05), RV_sparse - 2*n_sparse*omega2 <= 0 so the
-    # floor binds strictly on both sides of the 0.05 default.
+    # fractional floor binds strictly across 0.01..1.0 while the default Parzen
+    # pilot rises to track the true noise-to-signal ratio (~444 vs ~219).
     df, _ = _simulate_noisy_blocks(23_400, 5e-2, 1, seed=55)
     out = {}
     for label, kw in (
@@ -180,14 +183,66 @@ def test_vol01_iv_floor_keyword_refusals_and_both_sides_of_default() -> None:
         bank.fit(df)
         out[label] = bank.closed_groups("rk").row(0, named=True)
 
-    assert out["default"]["rcov_bandwidth_used"] == out["0.05"]["rcov_bandwidth_used"]
-    assert out["default"]["rcov"] == out["0.05"]["rcov"]
+    assert out["default"]["rcov_bandwidth_used"] > out["0.05"]["rcov_bandwidth_used"] + 100
     assert (
         out["0.01"]["rcov_bandwidth_used"]
         > out["0.05"]["rcov_bandwidth_used"]
         > out["0.5"]["rcov_bandwidth_used"]
         > out["1.0"]["rcov_bandwidth_used"]
     )
+
+
+@pytest.mark.parametrize(("xi2", "seed"), [(3e-2, 201), (1e-1, 202)])
+def test_rvl01_parzen_pilot_beats_fractional_floor_on_heavy_noise(xi2: float, seed: int) -> None:
+    """Under heavy noise (`n * xi^2 > 190`), the 2-step Parzen pilot tracks
+    BNHLS's optimal bandwidth and sharply reduces RMSE vs `iv_floor=0.05`."""
+    n = 23_400
+    blocks = 12
+    df, _ = _simulate_noisy_blocks(n, xi2, blocks, seed)
+    common = dict(features=["r"], group="b", group_close="monotone", block_rows=n, psd=False)
+    bank = rp.ModelBank(
+        [
+            rp.spec.rcov("pilot", **common),
+            rp.spec.rcov("floor05", iv_floor=0.05, **common),
+        ]
+    )
+    bank.fit(df)
+    p_rows = bank.closed_groups("pilot")
+    f_rows = bank.closed_groups("floor05")
+
+    h_true = math.ceil(C_STAR * (xi2**0.4) * ((n - 2) ** 0.6))
+    p_h = float(np.mean([r["rcov_bandwidth_used"] for r in p_rows.iter_rows(named=True)]))
+    p_rk = np.array([r["rcov"][0] for r in p_rows.iter_rows(named=True)])
+    f_rk = np.array([r["rcov"][0] for r in f_rows.iter_rows(named=True)])
+    rmse_p = math.sqrt(float(np.mean((p_rk - 1.0) ** 2)))
+    rmse_f = math.sqrt(float(np.mean((f_rk - 1.0) ** 2)))
+
+    assert abs(p_h / h_true - 1.0) <= 0.12, (xi2, p_h, h_true)
+    assert rmse_p < rmse_f * 0.85, (xi2, rmse_p, rmse_f)
+
+
+def test_rvl02_stride_refusal_and_small_sample_factor() -> None:
+    """Automatic bandwidth refuses `iv_stride <= noise_stride` naming both
+    strides, and explicit `iv_floor` divides the two-scale estimator by
+    `1 - n_sparse / n_dense`."""
+    common = dict(features=["r"], group="b", group_close="monotone", block_rows=4_680, psd=False)
+    for ns, is_ in ((1, 1), (4, 4), (6, 2)):
+        with pytest.raises(ValueError, match="iv_stride") as exc:
+            rp.spec.rcov("rk", noise_stride=ns, iv_stride=is_, **common)
+        assert "noise_stride" in str(exc.value)
+    # Fixed bandwidth and plain/preavg still accept arbitrary positive strides.
+    rp.spec.rcov("rk_fix", bandwidth=5, noise_stride=4, iv_stride=1, **common)
+    rp.spec.rcov("rk_pl", kind="plain", noise_stride=4, iv_stride=1, **common)
+    rp.spec.rcov("rk_pa", kind="preavg", noise_stride=4, iv_stride=1, **common)
+
+    # Small-sample factor at iv_stride=2, xi^2=1e-3: H stays near BNHLS's 36.
+    df, _ = _simulate_noisy_blocks(4_680, 1e-3, 16, seed=211)
+    spec = rp.spec.rcov("rk", iv_stride=2, iv_floor=0.05, **common)
+    bank = rp.ModelBank([spec])
+    bank.fit(df)
+    hs = [r["rcov_bandwidth_used"] for r in bank.closed_groups("rk").iter_rows(named=True)]
+    h_true = math.ceil(C_STAR * (1e-3**0.4) * (4_678**0.6))
+    assert abs(float(np.mean(hs)) / h_true - 1.0) <= 0.12, (float(np.mean(hs)), h_true)
 
 
 @pytest.mark.parametrize(

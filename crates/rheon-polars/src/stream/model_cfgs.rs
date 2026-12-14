@@ -1601,7 +1601,7 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
     let resolved_iv_floor = if iv_floor.is_some() {
         *iv_floor
     } else if kind == RcovKind::Kernel && bandwidth.is_none() {
-        Some(spec.rcov_iv_floor_or_default())
+        spec.rcov_iv_floor_or_default()
     } else {
         None
     };

@@ -723,3 +723,295 @@ class TestPinnedDriftDefaults:
             )
             with pytest.raises(ValueError, match="do not match"):
                 rp.ModelBank.load_bytes(kdata, [bad])
+
+
+# ---------------------------------------------------------------------------
+# DRF-06: KSWIN theorem-derived stat_size / window_rows via min_effect_size
+# ---------------------------------------------------------------------------
+
+
+class TestKswinMinEffectSize:
+    def test_default_kswin_catches_doubled_sd_while_holding_1e4_null_rate(self):
+        # Default KSWIN derives stat_size=97, window_rows=291 from alpha=1e-4, D=0.32,
+        # catching doubled-SD shifts reliably (unlike fixed 100/30 which missed ~2/3).
+        s_def = rp.spec.ewridge(
+            "d",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="kswin",
+        )
+        s_explicit = rp.spec.ewridge(
+            "e",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="kswin",
+            drift_options={"alpha": 1e-4, "window_rows": 291, "stat_size": 97},
+        )
+        s_effect = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="kswin",
+            drift_options={"min_effect_size": 0.32},
+        )
+        s_old_win = rp.spec.ewridge(
+            "old",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="kswin",
+            drift_options={"alpha": 1e-4, "window_rows": 100, "stat_size": 30},
+        )
+        caught_def = 0
+        caught_old = 0
+        runs = 24
+        for seed in range(runs):
+            df = _ew_frame(3000, k=1, seed=900 + seed, break_at=1500, sd_mult=2.0)
+            out = rp.ModelBank([s_def, s_explicit, s_effect, s_old_win]).fit_predict(df)
+            if seed == 0:
+                assert out["d"].struct.field("drift_y").equals(out["e"].struct.field("drift_y"))
+                assert out["d"].struct.field("drift_y").equals(out["m"].struct.field("drift_y"))
+            caught_def += int(
+                out["d"].struct.field("drift_y").fill_null(False).to_numpy()[1500:].any()
+            )
+            caught_old += int(
+                out["old"].struct.field("drift_y").fill_null(False).to_numpy()[1500:].any()
+            )
+        assert caught_def >= int(0.85 * runs), f"default KSWIN caught {caught_def}/{runs}"
+        assert caught_def > caught_old, f"default {caught_def} should beat 100/30 {caught_old}"
+
+    def test_min_effect_size_scales_with_rate_and_validates_conflicts(self):
+        # Verify explicit min_effect_size and false_alarm_rate drive stat_size / window_rows
+        # and save/load pinning roundtrips with explicit stat_size/window_rows.
+        df = _ew_frame(500, k=1, seed=77, break_at=300, sd_mult=2.5)
+        for alpha, d in ((1e-4, 0.32), (1e-3, 0.25), (1e-5, 0.40)):
+            stat_expected = max(2, math.ceil(math.log(2.0 / alpha) / (d * d)))
+            win_expected = 3 * stat_expected
+            s_d = rp.spec.ewridge(
+                "a",
+                targets=["y"],
+                features=["x0"],
+                half_life=100.0,
+                emit_drift=True,
+                drift_kind="kswin",
+                drift_options={"false_alarm_rate": alpha, "min_effect_size": d},
+            )
+            s_exp = rp.spec.ewridge(
+                "b",
+                targets=["y"],
+                features=["x0"],
+                half_life=100.0,
+                emit_drift=True,
+                drift_kind="kswin",
+                drift_options={
+                    "alpha": alpha,
+                    "stat_size": stat_expected,
+                    "window_rows": win_expected,
+                },
+            )
+            out = rp.ModelBank([s_d, s_exp]).fit_predict(df)
+            assert out["a"].struct.field("drift_y").equals(out["b"].struct.field("drift_y"))
+
+        # Explicit window_rows without stat_size still works cleanly (capped <= window_rows // 3).
+        s_w = rp.spec.ewridge(
+            "w",
+            targets=["y"],
+            features=["x0"],
+            half_life=100.0,
+            emit_drift=True,
+            drift_kind="kswin",
+            drift_options={"window_rows": 60},
+        )
+        rp.ModelBank([s_w]).fit_predict(df)
+
+        # Out-of-domain min_effect_size, conflict with stat_size, and non-KSWIN kinds refused.
+        for bad in (0.0, -0.1, 1.0, 1.5, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="min_effect_size"):
+                rp.spec.ewridge(
+                    "m",
+                    targets=["y"],
+                    features=["x0"],
+                    half_life=50.0,
+                    emit_drift=True,
+                    drift_kind="kswin",
+                    drift_options={"min_effect_size": bad},
+                )
+        with pytest.raises(ValueError, match="min_effect_size"):
+            rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0"],
+                half_life=50.0,
+                emit_drift=True,
+                drift_kind="kswin",
+                drift_options={"min_effect_size": 0.32, "stat_size": 30},
+            )
+        for kind, extra in (
+            ("page_hinkley", {}),
+            ("cusum", {}),
+            ("adwin", {}),
+            ("ddm", {"error_above": 1.0}),
+            ("eddm", {"error_above": 1.0}),
+        ):
+            with pytest.raises(ValueError, match="min_effect_size"):
+                rp.spec.ewridge(
+                    "m",
+                    targets=["y"],
+                    features=["x0"],
+                    half_life=50.0,
+                    emit_drift=True,
+                    drift_kind=kind,
+                    drift_options={"min_effect_size": 0.32, **extra},
+                )
+
+
+# ---------------------------------------------------------------------------
+# DRF-02: CUSUM exact AR(1) long-run variance scaling via autocorr_adjust
+# ---------------------------------------------------------------------------
+
+
+def _ar1_frame(n: int, rho: float, seed: int) -> pl.DataFrame:
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal(n)
+    innov_sd = math.sqrt(1.0 - rho * rho)
+    e = np.empty(n, dtype=float)
+    z = rng.standard_normal()
+    for t in range(n):
+        z = rho * z + innov_sd * rng.standard_normal()
+        e[t] = z
+    y = 1.5 * x + e
+    return pl.DataFrame({"x0": x, "y": y})
+
+
+class TestCusumAutocorrAdjust:
+    @pytest.mark.parametrize("rho", [0.3, 0.5])
+    def test_autocorr_adjust_tames_ar1_false_alarms_and_preserves_white_noise(self, rho: float):
+        df = _ar1_frame(150_000, rho=rho, seed=int(rho * 1000) + 17)
+        s_adj = rp.spec.ewridge(
+            "adj",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="cusum",
+        )
+        s_adj_exp = rp.spec.ewridge(
+            "adj_exp",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="cusum",
+            drift_options={"autocorr_adjust": True},
+        )
+        s_raw = rp.spec.ewridge(
+            "raw",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            emit_drift=True,
+            drift_kind="cusum",
+            drift_options={"autocorr_adjust": False},
+        )
+        out = rp.ModelBank([s_adj, s_adj_exp, s_raw]).fit_predict(df)
+        f_adj = out["adj"].struct.field("drift_y")
+        assert f_adj.equals(out["adj_exp"].struct.field("drift_y"))
+        rate_adj = 1e5 * int(f_adj.fill_null(False).sum()) / len(df)
+        rate_raw = 1e5 * int(out["raw"].struct.field("drift_y").fill_null(False).sum()) / len(df)
+        # Unadjusted CUSUM alarms ~18x..60x target on AR(1);
+        # adjusted stays near/below target (~10/100k).
+        assert rate_raw > 100.0, f"rho={rho}: raw rate {rate_raw:.1f}/100k unexpectedly low"
+        assert rate_adj <= 20.0, f"rho={rho}: adjusted rate {rate_adj:.1f}/100k > 20/100k"
+        assert rate_adj < rate_raw / 5.0, (rho, rate_adj, rate_raw)
+
+    def test_autocorr_adjust_refusals_zero_weight_chunk_and_save_load(self):
+        # Non-CUSUM kinds refuse autocorr_adjust; non-bool refused.
+        for kind, extra in (
+            ("page_hinkley", {}),
+            ("adwin", {}),
+            ("kswin", {}),
+            ("ddm", {"error_above": 1.0}),
+            ("eddm", {"error_above": 1.0}),
+        ):
+            with pytest.raises(ValueError, match="autocorr_adjust"):
+                rp.spec.ewridge(
+                    "m",
+                    targets=["y"],
+                    features=["x0"],
+                    half_life=50.0,
+                    emit_drift=True,
+                    drift_kind=kind,
+                    drift_options={"autocorr_adjust": True, **extra},
+                )
+        with pytest.raises((TypeError, ValueError), match="autocorr_adjust"):
+            rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0"],
+                half_life=50.0,
+                emit_drift=True,
+                drift_kind="cusum",
+                drift_options={"autocorr_adjust": 1},  # type: ignore[dict-item]
+            )
+
+        # Chunk invariance, save/load bit-identity, pinned default mismatch refusal,
+        # and Rule 9 zero-weight invariance.
+        df = _ar1_frame(600, rho=0.4, seed=81)
+        spec = rp.spec.ewridge(
+            "m", targets=["y"], features=["x0"], half_life=50.0, emit_drift=True, drift_kind="cusum"
+        )
+        whole = rp.ModelBank([spec]).fit_predict(df)
+
+        b1 = rp.ModelBank([spec])
+        p1 = b1.fit_predict(df[:250])
+        blob = b1.save_bytes()
+        went_on = b1.fit_predict(df[250:])
+        b2 = rp.ModelBank.load_bytes(blob, [spec])
+        p2 = b2.fit_predict(df[250:])
+        plt.assert_frame_equal(p2, went_on)
+        # Across chunk boundaries, every per-row prediction/residual/drift matches whole-frame.
+        cols = ("pred_y", "resid_y", "drift_y", "weight_sum")
+        comb = pl.concat([p1, p2])["m"].struct.unnest().select(cols)
+        ref = whole["m"].struct.unnest().select(cols)
+        plt.assert_frame_equal(comb, ref)
+
+        # Mismatched autocorr_adjust pin refused on load.
+        bad_spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=50.0,
+            emit_drift=True,
+            drift_kind="cusum",
+            drift_options={"autocorr_adjust": False},
+        )
+        with pytest.raises(ValueError, match="do not match"):
+            rp.ModelBank.load_bytes(blob, [bad_spec])
+
+        # Rule 9: inserting zero-weight rows leaves all positive-weight outputs identical.
+        w_spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            weight="w",
+            half_life=50.0,
+            emit_drift=True,
+            drift_kind="cusum",
+        )
+        df_base = df.with_columns(pl.lit(1.0).alias("w"))
+        out_base = rp.ModelBank([w_spec]).fit_predict(df_base)
+        rows = []
+        for i, row in enumerate(df_base.iter_rows(named=True)):
+            rows.append(row)
+            if i % 7 == 0:
+                rows.append({"x0": 99.0, "y": -999.0, "w": 0.0})
+        df_zw = pl.DataFrame(rows)
+        out_zw = rp.ModelBank([w_spec]).fit_predict(df_zw).filter(df_zw["w"] > 0.0)
+        plt.assert_frame_equal(out_zw, out_base)

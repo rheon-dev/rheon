@@ -96,7 +96,14 @@ impl DriftDetector {
                     false
                 }
             }
-            Self::Cusum(c) => scaled && c.update(ratio(r), d),
+            Self::Cusum(c) => {
+                if scaled {
+                    c.update_with_decay(ratio(r), d, lam)
+                } else {
+                    c.age(lam);
+                    false
+                }
+            }
             Self::Adwin(a) => a.update(r.abs()),
             Self::Kswin(k) => k.update(r.abs()),
             Self::Ddm(e) => e.error(r, scale).is_some_and(|x| e.detector.update(x)),
@@ -104,11 +111,21 @@ impl DriftDetector {
         }
     }
 
-    /// A step of the clock with nothing to read: Page-Hinkley's mean ages by
-    /// `lam`; no other kind keeps a clock.
+    /// A step of the clock with nothing to read: Page-Hinkley's mean and
+    /// CUSUM's autocorrelation moments age by `lam`; no other kind keeps a clock.
     pub fn age(&mut self, lam: f64) {
-        if let Self::PageHinkley(p) = self {
-            p.age(lam);
+        match self {
+            Self::PageHinkley(p) => p.age(lam),
+            Self::Cusum(c) => c.age(lam),
+            _ => {}
+        }
+    }
+
+    /// Break adjacency across a clock gap (`gap_cap`) or session boundary:
+    /// drops CUSUM's lag-1 partner while preserving its learned moments.
+    pub fn clear_lags(&mut self) {
+        if let Self::Cusum(c) = self {
+            c.clear_lags();
         }
     }
 
@@ -292,7 +309,7 @@ mod tests {
         }
         assert!(k.restores_as(&fresh));
         let mut v = serde_json::to_value(&k).unwrap();
-        v["Kswin"]["stat_size"] = serde_json::json!(60);
+        v["Kswin"]["stat_size"] = serde_json::json!(150);
         assert!(
             !serde_json::from_value::<DriftDetector>(v)
                 .unwrap()

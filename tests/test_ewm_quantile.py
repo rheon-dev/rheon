@@ -119,17 +119,32 @@ def within(got: list[float | None], want: list[float | None]) -> list[tuple[int,
 CLOCK = {"clock": "t", "gap_cap": 1e9}
 
 
+def _first_anchor(df: pl.DataFrame, col: str = "x") -> float:
+    vals = df[col].drop_nulls().to_numpy()
+    for v in vals:
+        if math.isfinite(float(v)):
+            return float(v)
+    return 0.0
+
+
 @pytest.mark.parametrize("q", [0.02, 0.25, 0.5, 0.8, 0.99])
 def test_the_running_quantile_is_numpys_weighted_quantile(q: float) -> None:
     """With no window every row since the start counts, decayed: through a
     level shift, nulls, zeros and repeated stamps, every row is within the
-    sketch's accuracy of numpy's weighted quantile, and the level shift
+    sketch's accuracy of numpy's weighted quantile under both the default
+    ``center="first"`` and explicit ``center=0.0``, and the level shift
     shows (the median crosses to the new level within a few half-lives)."""
     df = stream(600, 1, shift_at=300)
-    out = rp.stream.with_windows(
-        df, y=rp.ops.ewm_quantile("x", quantile=q, half_life=4.0), **CLOCK
-    )["y"].to_list()
-    assert within(out, oracle(df, q, half_life=4.0)) == []
+    res = rp.stream.with_windows(
+        df,
+        y=rp.ops.ewm_quantile("x", quantile=q, half_life=4.0),
+        y0=rp.ops.ewm_quantile("x", quantile=q, half_life=4.0, center=0.0),
+        **CLOCK,
+    )
+    want = oracle(df, q, half_life=4.0)
+    out = res["y"].to_list()
+    assert _within_centered(out, want, _first_anchor(df)) == []
+    assert within(res["y0"].to_list(), want) == []
     if q == 0.5:
         assert out[290] < 10 and out[-1] > 40, (out[290], out[-1])
 
@@ -141,12 +156,18 @@ def test_a_windowed_quantile_is_numpys_over_the_rows_a_window_holds(closed: str,
     ``closed``, each weighed by its decay: rows leaving it take their weight
     with them, so the quantile after the shift is the new level's alone."""
     df = stream(500, 2, shift_at=250)
-    out = rp.stream.with_windows(
+    res = rp.stream.with_windows(
         df,
         y=rp.ops.ewm_quantile("x", quantile=q, half_life=6.0, window_size=15.0, closed=closed),
+        y0=rp.ops.ewm_quantile(
+            "x", quantile=q, half_life=6.0, window_size=15.0, closed=closed, center=0.0
+        ),
         **CLOCK,
-    )["y"].to_list()
-    assert within(out, oracle(df, q, half_life=6.0, window=15.0, closed=closed)) == []
+    )
+    want = oracle(df, q, half_life=6.0, window=15.0, closed=closed)
+    out = res["y"].to_list()
+    assert _within_centered(out, want, _first_anchor(df)) == []
+    assert within(res["y0"].to_list(), want) == []
     # Once the window holds only rows after the shift, the median is the new
     # level's.
     if q == 0.5:
@@ -162,23 +183,35 @@ def test_a_quantile_looking_ahead_is_numpys_over_the_rows_after(closed: str) -> 
     """``reverse=True``: the rows after each row, at most ``window_size``
     later, each weighing ``lam**(t_j - t)``."""
     df = stream(400, 3, shift_at=200)
-    out = rp.stream.with_windows(
+    res = rp.stream.with_windows(
         df,
         y=rp.ops.ewm_quantile(
             "x", quantile=0.3, half_life=3.0, window_size=8.0, closed=closed, reverse=True
         ),
+        y0=rp.ops.ewm_quantile(
+            "x",
+            quantile=0.3,
+            half_life=3.0,
+            window_size=8.0,
+            closed=closed,
+            reverse=True,
+            center=0.0,
+        ),
         **CLOCK,
-    )["y"].to_list()
+    )
     want = oracle(df, 0.3, half_life=3.0, window=8.0, closed=closed, forward=True)
-    assert within(out, want) == []
+    out = res["y"].to_list()
+    assert _within_centered(out, want, _first_anchor(df)) == []
+    assert within(res["y0"].to_list(), want) == []
     assert sum(v is not None for v in out) > 300
 
 
 def test_an_even_window_is_the_rolling_quantile_and_the_ew_mad_is_statsmodels_mad() -> None:
     """``half_life=inf`` weighs the window evenly. On a unit clock a window
     of 101 holds the last 101 rows, and the recipe -- the median of ``|r|``
-    over ``Φ⁻¹(3/4)`` -- is statsmodels' MAD about 0 of those rows, within
-    the sketch's accuracy; the constant is scipy's ``norm.ppf(0.75)``."""
+    over ``Φ⁻¹(3/4)`` with ``center=0.0`` -- is statsmodels' MAD about 0 of
+    those rows, within the sketch's relative accuracy; the constant is scipy's
+    ``norm.ppf(0.75)``."""
     assert abs(norm.ppf(0.75) - Z75) <= 1e-15
     rng = np.random.default_rng(4)
     r = rng.standard_normal(1500) * 2.0
@@ -187,7 +220,7 @@ def test_an_even_window_is_the_rolling_quantile_and_the_ew_mad_is_statsmodels_ma
     out = rp.stream.with_windows(
         df,
         scale=rp.ops.ewm_quantile(
-            pl.col("r").abs(), quantile=0.5, half_life=math.inf, window_size=101.0
+            pl.col("r").abs(), quantile=0.5, half_life=math.inf, window_size=101.0, center=0.0
         )
         / Z75,
         **CLOCK,
@@ -236,8 +269,8 @@ def test_nulls_count_for_nothing_and_min_samples_counts_values() -> None:
         **CLOCK,
     )
     a, b = out["a"].to_list(), out["b"].to_list()
-    assert within(a, [5.0, 5.0, 1.0, 1.0, 3.0]) == []
-    assert b[:2] == [None, None] and within(b[2:], [1.0, 1.0, 3.0]) == []
+    assert _within_centered(a, [5.0, 5.0, 1.0, 1.0, 3.0], 5.0) == []
+    assert b[:2] == [None, None] and _within_centered(b[2:], [1.0, 1.0, 3.0], 5.0) == []
 
 
 def mixed() -> dict[str, pl.Expr]:
@@ -346,9 +379,17 @@ _GRID = [
 LEVELS = (0.01, 0.1, 0.25, 1 / math.pi, 0.5, 0.75, 0.9, 0.99)
 
 
-def _levels(df: pl.DataFrame, input: Any, qs: Any, *, closed: str, ahead: bool) -> list[list[Any]]:
+def _levels(
+    df: pl.DataFrame,
+    input: Any,
+    qs: Any,
+    *,
+    closed: str,
+    ahead: bool,
+    center: float | str = "first",
+) -> list[list[Any]]:
     """Each level's column, one call, looking back or ahead."""
-    kw: dict[str, Any] = {"half_life": 4.0, "window_size": 9.0, "closed": closed}
+    kw: dict[str, Any] = {"half_life": 4.0, "window_size": 9.0, "closed": closed, "center": center}
     out = rp.stream.with_windows(
         df,
         **{
@@ -401,9 +442,11 @@ def test_the_quantile_scales_with_its_input_and_mirrors_with_its_sign(
     ``e``, which no such share meets."""
     df = stream(400, seed)
     qs = (1 / (3 * math.pi), 1 / math.pi, 1 / math.e, 2 / math.e)
+    anchor = _first_anchor(df)
     for ahead in (False, True):
         kw = {"closed": closed, "ahead": ahead}
         base = _levels(df, "x", qs, **kw)
+        base0 = _levels(df, "x", qs, **kw, center=0.0)
         assert sum(v is not None for v in base[0]) > 300
         for c in (2.0, 0.25, 2.0**40, 2.0**-30, 3.0, 1e-6, 1e6):
             for q, a, b in zip(qs, base, _levels(df, pl.col("x") * c, qs, **kw), strict=True):
@@ -412,6 +455,15 @@ def test_the_quantile_scales_with_its_input_and_mirrors_with_its_sign(
                 if math.log2(c).is_integer():
                     assert all(v == c * u for u, v in pairs), (ahead, c, q)
                 else:
+                    assert all(
+                        abs(v - c * u) <= 2 * ALPHA * abs(c * (u - anchor)) + 1e-12 * abs(c * u)
+                        for u, v in pairs
+                    ), (ahead, c, q)
+            if not math.log2(c).is_integer():
+                for q, a, b in zip(
+                    qs, base0, _levels(df, pl.col("x") * c, qs, **kw, center=0.0), strict=True
+                ):
+                    pairs = [(u, v) for u, v in zip(a, b, strict=True) if u is not None]
                     assert all(abs(v - c * u) <= 2 * ALPHA * abs(c * u) for u, v in pairs), (
                         ahead,
                         c,
@@ -446,14 +498,14 @@ def _within_centered(
 
 
 def test_center_repairs_offset_price_series_and_random_walk() -> None:
-    """On an interval-scale series far from zero (price 100, sd 0.05), default
-    ``center=0.0`` quantizes in ~1% of the level (6–10 sd error), whereas
-    ``center=100.0`` and ``center="first"`` keep median error <= 0.01 sd
-    against ``numpy.quantile(..., method="inverted_cdf", weights=...)``.
-    On a random walk from 100 (step 0.01), ``center="first"`` cuts median
-    error below 0.02 sd while respecting the exact ``ALPHA * |x - c|`` bound
-    on every read. Zero-mean returns stay accurate and bit-identical at
-    ``center=0.0``."""
+    """On an interval-scale series far from zero (price 100, sd 0.05), explicit
+    ``center=0.0`` quantizes in ~1% of the level (6–10 sd error), whereas the
+    default ``center="first"`` and explicit ``center=100.0`` keep median error
+    <= 0.01 sd against ``numpy.quantile(..., method="inverted_cdf", weights=...)``.
+    On a random walk from 100 (step 0.01), the default cuts median error below
+    0.02 sd while respecting the exact ``ALPHA * |x - c|`` bound on every read.
+    Zero-mean returns stay accurate under both default and ``center=0.0``, and
+    default matches explicit ``center="first"`` to the bit."""
     rng = np.random.default_rng(3)
     n = 4_000
     w_len = 1_000
@@ -467,7 +519,7 @@ def test_center_repairs_offset_price_series_and_random_walk() -> None:
     out_p = rp.stream.with_windows(
         df_p,
         q50_zero=rp.ops.ewm_quantile(
-            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center=0.0
         ),
         q05_fixed=rp.ops.ewm_quantile(
             "x", quantile=0.05, half_life=math.inf, window_size=float(w_len), center=100.0
@@ -479,15 +531,15 @@ def test_center_repairs_offset_price_series_and_random_walk() -> None:
             "x", quantile=0.95, half_life=math.inf, window_size=float(w_len), center=100.0
         ),
         q05_first=rp.ops.ewm_quantile(
-            "x", quantile=0.05, half_life=math.inf, window_size=float(w_len), center="first"
+            "x", quantile=0.05, half_life=math.inf, window_size=float(w_len)
         ),
         q50_first=rp.ops.ewm_quantile(
-            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center="first"
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
         ),
         q95_first=rp.ops.ewm_quantile(
-            "x", quantile=0.95, half_life=math.inf, window_size=float(w_len), center="first"
+            "x", quantile=0.95, half_life=math.inf, window_size=float(w_len)
         ),
-        q50_decayed=rp.ops.ewm_quantile("x", quantile=0.5, half_life=200.0, center="first"),
+        q50_decayed=rp.ops.ewm_quantile("x", quantile=0.5, half_life=200.0),
         **CLOCK,
     )
     err_zero, err_fixed, err_first, err_decayed = [], [], [], []
@@ -526,10 +578,10 @@ def test_center_repairs_offset_price_series_and_random_walk() -> None:
     out_rw = rp.stream.with_windows(
         df_rw,
         q50_zero=rp.ops.ewm_quantile(
-            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center=0.0
         ),
         q50_first=rp.ops.ewm_quantile(
-            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center="first"
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
         ),
         **CLOCK,
     )
@@ -546,17 +598,32 @@ def test_center_repairs_offset_price_series_and_random_walk() -> None:
     assert float(np.median(rw_zero)) > 1.0
     assert float(np.median(rw_first)) < 0.02
 
-    # 3. Zero-mean returns: default and explicit center=0.0 match to the bit
-    df_r = pl.DataFrame({"t": t, "x": ret})
+    # 3. Default matches explicit center="first" to the bit; shift x + 1e4 stays within <= 0.01 sd
+    df_r = pl.DataFrame({"t": t, "x": ret, "x_shift": ret + 1e4})
     out_r = rp.stream.with_windows(
         df_r,
         dflt=rp.ops.ewm_quantile("x", quantile=0.5, half_life=200.0, window_size=float(w_len)),
-        zero=rp.ops.ewm_quantile(
-            "x", quantile=0.5, half_life=200.0, window_size=float(w_len), center=0.0
+        first=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=200.0, window_size=float(w_len), center="first"
+        ),
+        shifted=rp.ops.ewm_quantile(
+            "x_shift", quantile=0.5, half_life=200.0, window_size=float(w_len)
+        ),
+        shifted_zero=rp.ops.ewm_quantile(
+            "x_shift", quantile=0.5, half_life=200.0, window_size=float(w_len), center=0.0
         ),
         **CLOCK,
     )
-    assert out_r["dflt"].equals(out_r["zero"])
+    assert out_r["dflt"].equals(out_r["first"])
+    shift_err = [
+        abs((out_r["shifted"][i] - 1e4) - out_r["dflt"][i]) / 1e-3 for i in range(w_len, n, 100)
+    ]
+    zero_err = [
+        abs((out_r["shifted_zero"][i] - 1e4) - out_r["dflt"][i]) / 1e-3
+        for i in range(w_len, n, 100)
+    ]
+    assert max(shift_err) <= 0.01, max(shift_err)
+    assert float(np.median(zero_err)) > 1000.0, float(np.median(zero_err))
 
 
 @pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
@@ -640,7 +707,9 @@ def test_center_first_is_shift_invariant_and_matches_manual_shift() -> None:
             "xs", quantile=0.5, half_life=10.0, window_size=25.0, center=shift
         ),
         manual=shift
-        + rp.ops.ewm_quantile(pl.col("xs") - shift, quantile=0.5, half_life=10.0, window_size=25.0),
+        + rp.ops.ewm_quantile(
+            pl.col("xs") - shift, quantile=0.5, half_life=10.0, window_size=25.0, center=0.0
+        ),
         **CLOCK,
     )
     for ca, cb in (("a", "b"), ("fwd_a", "fwd_b")):
@@ -873,9 +942,9 @@ def test_center_chunk_and_save_load_invariance_and_formula_target(rows: int, tmp
         assert pl.concat([out1, out2]).equals(whole)
 
 
-def test_center_default_equals_zero_and_domain_refusals() -> None:
-    """Default, ``center=0.0``, ``center=0``, and ``center=-0.0`` share the
-    exact same expression key and bit-identical outputs; non-finite numbers,
+def test_center_default_equals_first_and_domain_refusals() -> None:
+    """Default matches explicit ``center="first"``; ``center=0.0``, ``0``, and
+    ``-0.0`` share the same zero-centered expression key; non-finite numbers,
     booleans, unrecognized strings, and other types are refused naming
     ``center``."""
     e_default = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0)
@@ -884,14 +953,10 @@ def test_center_default_equals_zero_and_domain_refusals() -> None:
     e_neg0 = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=-0.0)
     e_fixed = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=100.0)
     e_first = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center="first")
+    assert e_default.meta.output_name() == e_first.meta.output_name()
+    assert e_zero.meta.output_name() == e_int0.meta.output_name() == e_neg0.meta.output_name()
     assert (
-        e_default.meta.output_name()
-        == e_zero.meta.output_name()
-        == e_int0.meta.output_name()
-        == e_neg0.meta.output_name()
-    )
-    assert (
-        len({e_default.meta.output_name(), e_fixed.meta.output_name(), e_first.meta.output_name()})
+        len({e_default.meta.output_name(), e_fixed.meta.output_name(), e_zero.meta.output_name()})
         == 3
     )
 

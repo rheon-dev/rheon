@@ -4045,6 +4045,10 @@ fn run_instance(
                 if let Some(c) = inst.checks.as_deref_mut() {
                     c.clear_lags();
                 }
+                // And CUSUM's lag-1 autocorrelation partner.
+                if let Some(d) = inst.drift.as_deref_mut() {
+                    d.iter_mut().for_each(DriftDetector::clear_lags);
+                }
             }
             // Each session is one cluster of the cluster-robust member
             // (review 584, M10-3).

@@ -128,9 +128,13 @@ fn a_shift_is_flagged_and_the_ring_restarts_or_keeps_the_newest() {
         let at = (0..200)
             .position(|_| k.update(lcg(&mut s) + 0.8))
             .expect("a shift of 0.8 on a unit range is found");
-        assert!(at < 40, "{at} rows");
+        assert!(at < cfg.stat_size, "{at} rows");
         let left = k.window().len();
-        assert_eq!(left, if restart { 0 } else { 30 }, "restart {restart}");
+        assert_eq!(
+            left,
+            if restart { 0 } else { cfg.stat_size },
+            "restart {restart}"
+        );
     }
 }
 
@@ -209,10 +213,11 @@ fn a_saved_detector_goes_on_to_the_bit() {
 #[test]
 fn the_state_is_its_ring() {
     let mut s = 1u64;
-    let mut k = full(KswinCfg::default(), &mut s);
+    let cfg = KswinCfg::default();
+    let mut k = full(cfg, &mut s);
     for _ in 0..500 {
         k.update(lcg(&mut s));
-        assert!(k.window().len() <= 100);
+        assert!(k.window().len() <= cfg.window_size);
     }
     assert_eq!(Kswin::state_bytes(100), 848);
     assert_eq!(Kswin::state_bytes(1000), 8048);
@@ -222,8 +227,9 @@ fn the_state_is_its_ring() {
 /// both ends, and each other shape bound on its own.
 #[test]
 fn a_restored_levels_shape_is_checked_at_both_ends() {
+    let cfg = KswinCfg::default();
     let with = |f: &dyn Fn(&mut Kswin)| {
-        let mut k = Kswin::new(KswinCfg::default());
+        let mut k = Kswin::new(cfg);
         f(&mut k);
         k.sound()
     };
@@ -234,9 +240,14 @@ fn a_restored_levels_shape_is_checked_at_both_ends() {
     assert!(with(&|k| k.alpha = 1.0 - f64::EPSILON));
     assert!(!with(&|k| k.alpha = f64::NAN));
     assert!(!with(&|k| k.stat_size = 0));
-    assert!(with(&|k| k.stat_size = 50) && !with(&|k| k.stat_size = 51));
-    assert!(with(&|k| k.window = (0..100).map(f64::from).collect()));
-    assert!(!with(&|k| k.window = (0..101).map(f64::from).collect()));
+    let half = cfg.window_size / 2;
+    assert!(with(&|k| k.stat_size = half) && !with(&|k| k.stat_size = half + 1));
+    assert!(with(
+        &|k| k.window = (0..cfg.window_size).map(|i| i as f64).collect()
+    ));
+    assert!(!with(
+        &|k| k.window = (0..=cfg.window_size).map(|i| i as f64).collect()
+    ));
     // Twice a sample past what a `usize` holds is no ring's size (review
     // 2026-11-23, HAWKES-1).
     assert!(!with(&|k| k.stat_size = usize::MAX / 2 + 1));

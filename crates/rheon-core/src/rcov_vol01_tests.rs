@@ -205,13 +205,13 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
         "{err}"
     );
 
-    // Default `None` is bit-identical to explicit `Some(0.05)`, and both sides
-    // of the default (`0.01 < 0.05 < 0.5 < 1.0`) move `H` monotonically on a
-    // noisy block where the `0.05` floor binds.
+    // Explicit `iv_floor` moves `H` monotonically across `0.01 < 0.05 < 0.5 < 1.0`,
+    // while default `None` (2-step Parzen pilot) escapes the fractional floor
+    // on heavy-noise blocks.
     let n = 23_400usize;
     let mut rng = 777u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let eff_sd = (1.0 / n as f64).sqrt();
-    let noise_sd = 0.01f64.sqrt();
+    let noise_sd = 0.05f64.sqrt();
     let mut eff = [0.0, 0.0];
     let mut prev = [noise_sd * normal(&mut rng), noise_sd * normal(&mut rng)];
     let mut rows = Vec::with_capacity(n);
@@ -239,17 +239,20 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
     };
 
     let def = run(None);
-    let exp05 = run(Some(DEFAULT_IV_FLOOR));
-    assert_eq!(def.bandwidth_used, exp05.bandwidth_used);
-    assert_eq!(def.rcov, exp05.rcov);
-
+    let h_pilot = def.bandwidth_used.unwrap();
     let h01 = run(Some(0.01)).bandwidth_used.unwrap();
-    let h05 = def.bandwidth_used.unwrap();
+    let h05 = run(Some(DEFAULT_IV_FLOOR)).bandwidth_used.unwrap();
     let h50 = run(Some(0.50)).bandwidth_used.unwrap();
     let h100 = run(Some(1.0)).bandwidth_used.unwrap();
     assert!(
         h01 > h05 && h05 > h50 && h50 > h100,
         "expected H(0.01) > H(0.05) > H(0.5) > H(1.0), got {h01} > {h05} > {h50} > {h100}"
+    );
+    // At xi^2 = 0.05, n = 23_400, true H is ~444; the 0.05 fractional floor caps
+    // H around ~219 whereas the default Parzen pilot tracks the real noise ratio.
+    assert!(
+        h_pilot > h05 + 100,
+        "expected pilot H ({h_pilot}) to rise well above 0.05 floor cap ({h05})"
     );
 
     // At `xi2 = 1e-4` (low noise), `0.05` vs `1.0` leaves kernel mean essentially unchanged (< 1%).
@@ -331,4 +334,170 @@ fn vol01_pre_schema_74_auto_bandwidth_state_pins_raw_sparse_iv() {
     // Schema-74 saved state keeps de-biasing.
     let restored_74 = Rcov::restore(&m.state()).unwrap();
     assert_eq!(restored_74.estimate(), est_new);
+}
+
+#[test]
+fn rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias() {
+    // At n = 23_400 with xi^2 = 3e-2 and 1e-1, `iv_floor = 0.05` pins H ~ 218
+    // regardless of noise, leaving large upward bias. The default 2-step Parzen
+    // pilot tracks BNHLS's optimal H within 12% and cuts RMSE sharply.
+    let n = 23_400usize;
+    let paths = 16usize;
+    for &(xi2, seed) in &[(3e-2f64, 301u64), (1e-1f64, 302u64)] {
+        let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let eff_sd = (1.0 / n as f64).sqrt();
+        let noise_sd = xi2.sqrt();
+        let h_true = (parzen_c_star() * xi2.powf(0.4) * ((n - 2) as f64).powf(0.6)).ceil();
+
+        let mut se_pilot = 0.0;
+        let mut se_floor = 0.0;
+        let mut sum_h_pilot = 0.0;
+        let mut sum_h_floor = 0.0;
+        for _ in 0..paths {
+            let mut eff_p = 0.0;
+            let mut prev_obs = noise_sd * normal(&mut rng);
+            let mut rets = Vec::with_capacity(n);
+            for _ in 0..n {
+                eff_p += eff_sd * normal(&mut rng);
+                let obs = eff_p + noise_sd * normal(&mut rng);
+                rets.push(obs - prev_obs);
+                prev_obs = obs;
+            }
+            let base = RcovCfg {
+                n_features: 1,
+                kind: RcovKind::Kernel,
+                kernel: "parzen".into(),
+                bandwidth: None,
+                jitter: 2,
+                theta: 1.0,
+                psd: false,
+                block_rows: Some(n),
+                max_bandwidth: None,
+                preavg_rows: None,
+                noise_stride: 1,
+                iv_stride: 20,
+                iv_floor: None,
+            };
+            let mut mp = Rcov::new(base.clone()).unwrap();
+            let mut mf = Rcov::new(RcovCfg {
+                iv_floor: Some(DEFAULT_IV_FLOOR),
+                ..base
+            })
+            .unwrap();
+            for &r in &rets {
+                mp.push(&[r]);
+                mf.push(&[r]);
+            }
+            let ep = mp.estimate();
+            let ef = mf.estimate();
+            let rp = ep.rcov.unwrap()[0];
+            let rf = ef.rcov.unwrap()[0];
+            se_pilot += (rp - 1.0).powi(2);
+            se_floor += (rf - 1.0).powi(2);
+            sum_h_pilot += ep.bandwidth_used.unwrap() as f64;
+            sum_h_floor += ef.bandwidth_used.unwrap() as f64;
+        }
+        let rmse_pilot = (se_pilot / paths as f64).sqrt();
+        let rmse_floor = (se_floor / paths as f64).sqrt();
+        let h_pilot = sum_h_pilot / paths as f64;
+        let h_floor = sum_h_floor / paths as f64;
+        assert!(
+            (h_pilot / h_true - 1.0).abs() <= 0.12,
+            "xi2={xi2}: pilot H={h_pilot:.1} vs true H={h_true:.0} (floor H={h_floor:.1})"
+        );
+        assert!(
+            rmse_pilot < rmse_floor * 0.85,
+            "xi2={xi2}: expected pilot RMSE ({rmse_pilot:.3}) well below 0.05 floor RMSE ({rmse_floor:.3})"
+        );
+    }
+}
+
+#[test]
+fn rvl02_stride_refusal_and_two_scale_small_sample_factor() {
+    let base = RcovCfg {
+        n_features: 1,
+        kind: RcovKind::Kernel,
+        kernel: "parzen".into(),
+        bandwidth: None,
+        jitter: 2,
+        theta: 1.0,
+        psd: false,
+        block_rows: Some(4_680),
+        max_bandwidth: None,
+        preavg_rows: None,
+        noise_stride: 1,
+        iv_stride: 20,
+        iv_floor: None,
+    };
+
+    // Automatic bandwidth refuses iv_stride <= noise_stride naming both.
+    for (ns, is) in [(1, 1), (5, 5), (10, 4)] {
+        let err = RcovCfg {
+            noise_stride: ns,
+            iv_stride: is,
+            ..base.clone()
+        }
+        .validate()
+        .unwrap_err();
+        assert!(
+            err.contains("iv_stride") && err.contains("noise_stride"),
+            "({ns}, {is}): expected refusal naming both strides, got: {err}"
+        );
+    }
+    // Fixed bandwidth and non-kernel kinds still accept arbitrary positive strides.
+    assert!(
+        RcovCfg {
+            bandwidth: Some(5),
+            noise_stride: 4,
+            iv_stride: 1,
+            ..base.clone()
+        }
+        .validate()
+        .is_ok()
+    );
+    for kind in [RcovKind::Plain, RcovKind::Preavg] {
+        assert!(
+            RcovCfg {
+                kind,
+                noise_stride: 4,
+                iv_stride: 1,
+                ..base.clone()
+            }
+            .validate()
+            .is_ok()
+        );
+    }
+
+    // Small-sample factor `1 / (1 - n_s / n_d)` at iv_stride = 2 on xi^2 = 1e-3:
+    // without the factor, IV was halved and H inflated to ~50 vs BNHLS's 36.
+    let n = 4_680usize;
+    let xi2 = 1e-3f64;
+    let h_true = (parzen_c_star() * xi2.powf(0.4) * ((n - 2) as f64).powf(0.6)).ceil();
+    let mut rng = 888u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let eff_sd = (1.0 / n as f64).sqrt();
+    let noise_sd = xi2.sqrt();
+    let mut sum_h = 0.0;
+    let paths = 24usize;
+    for _ in 0..paths {
+        let mut eff_p = 0.0;
+        let mut prev_obs = noise_sd * normal(&mut rng);
+        let mut m = Rcov::new(RcovCfg {
+            iv_stride: 2,
+            iv_floor: Some(DEFAULT_IV_FLOOR),
+            ..base.clone()
+        })
+        .unwrap();
+        for _ in 0..n {
+            eff_p += eff_sd * normal(&mut rng);
+            let obs = eff_p + noise_sd * normal(&mut rng);
+            m.push(&[obs - prev_obs]);
+            prev_obs = obs;
+        }
+        sum_h += m.estimate().bandwidth_used.unwrap() as f64;
+    }
+    let h_mean = sum_h / paths as f64;
+    assert!(
+        (h_mean / h_true - 1.0).abs() <= 0.12,
+        "iv_stride=2 with small-sample factor: H_mean={h_mean:.1} vs H_true={h_true:.0}"
+    );
 }

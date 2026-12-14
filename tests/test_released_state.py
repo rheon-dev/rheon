@@ -1544,9 +1544,22 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             elif kind == "cusum":
                 if s.get("clock") is None and s.get("drift_threshold") is None:
                     extra["drift_threshold"] = 5.0
-            elif kind == "kswin" and "alpha" not in opts:
-                opts["alpha"] = 0.005
-                extra["drift_options"] = opts
+                if "autocorr_adjust" not in opts:
+                    opts["autocorr_adjust"] = False
+                    extra["drift_options"] = opts
+            elif kind == "kswin":
+                changed = False
+                if "alpha" not in opts and "false_alarm_rate" not in opts:
+                    opts["alpha"] = 0.005
+                    changed = True
+                if "window_rows" not in opts:
+                    opts["window_rows"] = 100
+                    changed = True
+                if "stat_size" not in opts and "min_effect_size" not in opts:
+                    opts["stat_size"] = 30
+                    changed = True
+                if changed:
+                    extra["drift_options"] = opts
         if (
             model.get("type") == "krls"
             and model.get("kernel") != "linear"

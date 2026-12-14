@@ -357,10 +357,9 @@ impl StridedRv {
     }
 }
 
-/// Default positivity floor on the two-scale de-biased sparse integrated
-/// variance used by `rcov`'s automatic bandwidth (`IV = max(RV_sparse -
-/// 2 * n_sparse * omega2, iv_floor * RV_sparse)`): caps the de-biasing factor
-/// at `1 / 0.05 = 20` (review 2026-12-11, VOL-01).
+/// Reference positivity floor fraction when a caller explicitly passes
+/// `iv_floor` instead of the default 2-step Parzen-kernel IV pilot
+/// (review 2026-12-11, VOL-01 / RVL-01).
 pub const DEFAULT_IV_FLOOR: f64 = 0.05;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -401,9 +400,11 @@ pub struct RcovCfg {
     /// Subsampling stride for the sparse integrated variance `IV̂` and the
     /// quarticity (default 20). At most `2^20`.
     pub iv_stride: usize,
-    /// Positivity floor fraction in `(0, 1]` on the two-scale de-biased
-    /// sparse integrated variance used by automatic bandwidth (`None` uses
-    /// [`DEFAULT_IV_FLOOR`] = `0.05`; `Some(1.0)` reads raw `iv_sparse`).
+    /// Optional positivity floor fraction in `(0, 1]` on the two-scale
+    /// de-biased sparse integrated variance used by automatic bandwidth.
+    /// `None` (the default) runs the 2-step Parzen-kernel IV pilot with
+    /// structural floor `IV >= omega^2` (`xi <= 1`); `Some(1.0)` reads raw
+    /// `iv_sparse`; `Some(f)` for `0 < f < 1` applies `f * RV_sparse`.
     /// `"kernel"` with automatic bandwidth only; omitted when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iv_floor: Option<f64>,
@@ -659,7 +660,8 @@ impl RcovCfg {
             if !(floor.is_finite() && floor > 0.0 && floor <= 1.0) {
                 no.refuse(format!(
                     "rcov: iv_floor must be finite, above 0 and at most 1, but it is {floor}. \
-                     Set iv_floor to a value in (0, 1] such as 0.05, or leave it out for 0.05."
+                     Set iv_floor to a value in (0, 1] such as 0.05, or leave it out for the \
+                     automatic kernel pilot."
                 ));
             }
         }
@@ -725,6 +727,21 @@ impl RcovCfg {
         no.take(within_block("jitter", self.jitter, None, cap));
         no.take(within_block("noise_stride", self.noise_stride, None, cap));
         no.take(within_block("iv_stride", self.iv_stride, None, cap));
+        let most = ring_most(cap);
+        if self.kind == RcovKind::Kernel
+            && self.bandwidth.is_none()
+            && self.noise_stride <= most
+            && self.iv_stride <= most
+            && self.iv_stride <= self.noise_stride
+        {
+            no.refuse(format!(
+                "rcov: iv_stride must be greater than noise_stride under automatic bandwidth, \
+                 but iv_stride is {} and noise_stride is {}: the sparse grid must be coarser than \
+                 the dense noise grid so the two grids separate signal from noise. Increase \
+                 iv_stride above {}, lower noise_stride, or give bandwidth.",
+                self.iv_stride, self.noise_stride, self.noise_stride
+            ));
+        }
         // Only an automatic bandwidth's ring can be past the ceiling here: a
         // given `bandwidth` or `max_bandwidth` is the ring, held to it above.
         if let (Some(h), Some(b)) = (self.ring_rows(), self.block_rows)
@@ -1206,7 +1223,7 @@ impl Rcov {
                     add_lagged_products(&mut gamma, &y, &self.fin, k);
                 }
                 let n_eff = self.emitted as i64 + i64::from(closes || fuses);
-                let h = self.bandwidth(n_eff as f64).min(max_bandwidth);
+                let h = self.bandwidth(n_eff as f64, &gamma, max_bandwidth);
                 let mut out = vec![0.0; k * k];
                 for lag in 0..=h {
                     let w = parzen(lag as f64 / (h as f64 + 1.0));
@@ -1306,43 +1323,137 @@ impl Rcov {
         }
     }
 
+    /// Diagonal of the Parzen realized kernel `K(h)` from `gamma` already in
+    /// state: `K(h)_{ii} = Gamma_{0,ii} + 2 * sum_{lag=1..=h} k(lag/(h+1)) * Gamma_{lag,ii}`.
+    fn parzen_diag(gamma: &[f64], k: usize, h: usize) -> Vec<f64> {
+        let mut diag: Vec<f64> = (0..k).map(|i| gamma[i * k + i]).collect();
+        for lag in 1..=h {
+            let w = 2.0 * parzen(lag as f64 / (h as f64 + 1.0));
+            let block = lag * k * k;
+            for (i, d) in diag.iter_mut().enumerate() {
+                *d += w * gamma[block + i * k + i];
+            }
+        }
+        diag
+    }
+
     /// The bandwidth for a block of `n` effective returns: the configured
-    /// one, or BNHLS's `H = ⌈c*·ξ̂^{4/5}·n^{3/5}⌉` averaged over features,
-    /// using the two-scale de-biased sparse integrated variance
-    /// `IV = max(RV_sparse − 2·n̄_sparse·ω̂², iv_floor·RV_sparse)`
-    /// (review 2026-12-11, VOL-01).
-    fn bandwidth(&self, n: f64) -> usize {
+    /// one, or BNHLS's `H = ⌈c*·ξ̂^{4/5}·n^{3/5}⌉` averaged over features.
+    ///
+    /// By default (`iv_floor: None`), starts from the two-scale de-biased
+    /// sparse integrated variance `(RV_sparse − 2·n̄_sparse·ω̂²) / (1 −
+    /// n̄_sparse / n̄_dense)` floored at `ω̂²` (`ξ ≤ 1`), then runs two
+    /// Parzen-kernel pilot evaluations `IV_1 = diag(K(H_0)) -> H_1` and
+    /// `IV_2 = diag(K(H_1)) -> H_2` on `gamma` already in state (`O(H·k)`,
+    /// review 2026-12-11, RVL-01 / RVL-02). With an explicit `iv_floor`, uses
+    /// raw `RV_sparse` at `1.0` or the fractional floor `iv_floor·RV_sparse`
+    /// on the two-scale de-biased variance below `1.0`.
+    fn bandwidth(&self, n: f64, gamma: &[f64], max_bandwidth: usize) -> usize {
         if let Some(h) = self.cfg.bandwidth {
-            return h;
+            return h.min(max_bandwidth);
         }
         let omega2 = self.dense.noise();
-        let iv = self.sparse.mean_rv();
+        let iv_sparse = self.sparse.mean_rv();
         let n_sparse = self.sparse.mean_count();
-        let floor = self.cfg.iv_floor.unwrap_or(DEFAULT_IV_FLOOR);
+        let n_dense = self.dense.mean_count();
+        let ts_denom = 1.0 - n_sparse / n_dense;
         let c = parzen_c_star();
-        let per: Vec<f64> = omega2
-            .iter()
-            .zip(&iv)
-            .map(|(w, v)| {
-                if *v > 0.0 && w.is_finite() && *w >= 0.0 {
-                    let iv_eff = if floor == 1.0 {
-                        *v
+        let n_pow = n.powf(0.6);
+
+        let h_from_iv = |ivs: &[f64]| -> usize {
+            let mut sum = 0.0;
+            let mut count = 0usize;
+            for (&w, &iv) in omega2.iter().zip(ivs) {
+                if iv > 0.0 && iv.is_finite() && w.is_finite() && w >= 0.0 {
+                    let xi2 = w / iv;
+                    let h = c * xi2.sqrt().powf(0.8) * n_pow;
+                    if h.is_finite() {
+                        sum += h;
+                        count += 1;
+                    }
+                }
+            }
+            if count == 0 {
+                1.min(max_bandwidth)
+            } else {
+                ((sum / count as f64).ceil().max(1.0) as usize).min(max_bandwidth)
+            }
+        };
+
+        let debiased = |w: f64, v: f64| -> f64 {
+            if ts_denom > 0.0 && ts_denom.is_finite() {
+                (v - 2.0 * n_sparse * w) / ts_denom
+            } else {
+                0.0
+            }
+        };
+
+        if let Some(floor) = self.cfg.iv_floor {
+            let iv_eff: Vec<f64> = omega2
+                .iter()
+                .zip(&iv_sparse)
+                .map(|(&w, &v)| {
+                    if v > 0.0 && v.is_finite() && w.is_finite() && w >= 0.0 {
+                        if floor == 1.0 {
+                            v
+                        } else {
+                            let deb = debiased(w, v);
+                            if deb.is_finite() {
+                                deb.max(floor * v)
+                            } else {
+                                f64::NAN
+                            }
+                        }
                     } else {
-                        (*v - 2.0 * n_sparse * *w).max(floor * *v)
-                    };
-                    let xi2 = *w / iv_eff;
-                    c * xi2.sqrt().powf(0.8) * n.powf(0.6)
+                        f64::NAN
+                    }
+                })
+                .collect();
+            return h_from_iv(&iv_eff);
+        }
+
+        let iv0: Vec<f64> = omega2
+            .iter()
+            .zip(&iv_sparse)
+            .map(|(&w, &v)| {
+                if v > 0.0 && v.is_finite() && w.is_finite() && w >= 0.0 {
+                    let deb = debiased(w, v);
+                    if deb.is_finite() {
+                        deb.max(w)
+                    } else {
+                        f64::NAN
+                    }
                 } else {
                     f64::NAN
                 }
             })
-            .filter(|v| v.is_finite())
             .collect();
-        if per.is_empty() {
-            return 1;
-        }
-        let mean = per.iter().sum::<f64>() / per.len() as f64;
-        (mean.ceil().max(1.0)) as usize
+        let h0 = h_from_iv(&iv0);
+        let k = self.k();
+        let iv1: Vec<f64> = Self::parzen_diag(gamma, k, h0)
+            .into_iter()
+            .zip(&omega2)
+            .map(|(d, &w)| {
+                if d.is_finite() && w.is_finite() && w >= 0.0 {
+                    d.max(w)
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect();
+        let h1 = h_from_iv(&iv1);
+        let iv2: Vec<f64> = Self::parzen_diag(gamma, k, h1)
+            .into_iter()
+            .zip(&omega2)
+            .map(|(d, &w)| {
+                if d.is_finite() && w.is_finite() && w >= 0.0 {
+                    d.max(w)
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect();
+        h_from_iv(&iv2)
     }
 }
 
@@ -2484,13 +2595,16 @@ mod tests {
 
     #[test]
     fn the_auto_bandwidth_is_its_formula() {
-        // One column, and two, where `H` is the mean of the columns' own.
+        // One column, and two, where `H` is the mean of the columns' own:
+        // verify both the explicit fractional floor (two-scale with small-sample
+        // factor) and the default 2-step Parzen-kernel IV pilot.
         for k in [1usize, 2] {
             let n = 400usize;
             let rows = returns(n, k, 29, 0.5);
             let mut m = Rcov::new(RcovCfg {
                 bandwidth: None,
                 block_rows: Some(n),
+                iv_floor: Some(DEFAULT_IV_FLOOR),
                 ..cfg(k, RcovKind::Kernel)
             })
             .unwrap();
@@ -2498,11 +2612,13 @@ mod tests {
             let e = m.estimate();
             let (w, v) = (e.omega2.unwrap(), e.iv_sparse.unwrap());
             let n_sparse = m.sparse.mean_count();
+            let n_dense = m.dense.mean_count();
+            let denom = 1.0 - n_sparse / n_dense;
             let per: Vec<f64> = w
                 .iter()
                 .zip(&v)
                 .map(|(&w, &v)| {
-                    let iv_eff = (v - 2.0 * n_sparse * w).max(DEFAULT_IV_FLOOR * v);
+                    let iv_eff = ((v - 2.0 * n_sparse * w) / denom).max(DEFAULT_IV_FLOOR * v);
                     parzen_c_star() * (w / iv_eff).sqrt().powf(0.8) * (e.n as f64).powf(0.6)
                 })
                 .collect();
@@ -2514,6 +2630,48 @@ mod tests {
             );
             assert_eq!(e.bandwidth_used, Some(want), "k = {k}");
             assert!(w.iter().chain(&v).all(|x| *x > 0.0), "k = {k}");
+
+            // Default (`iv_floor: None`): 2-step Parzen pilot matches direct evaluation.
+            let mut mp = Rcov::new(RcovCfg {
+                bandwidth: None,
+                block_rows: Some(n),
+                iv_floor: None,
+                ..cfg(k, RcovKind::Kernel)
+            })
+            .unwrap();
+            feed(&mut mp, &rows);
+            let ep = mp.estimate();
+            let h_from = |ivs: &[f64]| -> usize {
+                let s: f64 = w
+                    .iter()
+                    .zip(ivs)
+                    .map(|(&wi, &iv)| {
+                        parzen_c_star() * (wi / iv).sqrt().powf(0.8) * (ep.n as f64).powf(0.6)
+                    })
+                    .sum();
+                ((s / k as f64).ceil().max(1.0) as usize).min(max_bandwidth as usize)
+            };
+            let iv0: Vec<f64> = w
+                .iter()
+                .zip(&v)
+                .map(|(&wi, &vi)| ((vi - 2.0 * n_sparse * wi) / denom).max(wi))
+                .collect();
+            let h0 = h_from(&iv0);
+            let mut gamma = mp.gamma.clone();
+            add_lagged_products(&mut gamma, &mp.trail(), &mp.fin, k);
+            let iv1: Vec<f64> = Rcov::parzen_diag(&gamma, k, h0)
+                .into_iter()
+                .zip(&w)
+                .map(|(d, &wi)| d.max(wi))
+                .collect();
+            let h1 = h_from(&iv1);
+            let iv2: Vec<f64> = Rcov::parzen_diag(&gamma, k, h1)
+                .into_iter()
+                .zip(&w)
+                .map(|(d, &wi)| d.max(wi))
+                .collect();
+            let h2 = h_from(&iv2) as i64;
+            assert_eq!(ep.bandwidth_used, Some(h2), "pilot k = {k}");
         }
     }
 

@@ -541,6 +541,7 @@ _DRIFT_OPTION_TYPES: dict[str, Any] = {
             "drift_sigmas",
             "beta",
             "alpha",
+            "min_effect_size",
         ),
         float,
     ),
@@ -559,6 +560,7 @@ _DRIFT_OPTION_TYPES: dict[str, Any] = {
         ),
         int,
     ),
+    "autocorr_adjust": bool,
     "restart": bool,
     "range": float | Literal["window"],
 }

@@ -1961,11 +1961,11 @@
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   rcov(block_rows=100, features=['x0', 'x1'], group='g', group_close='monotone'):
+    derived.iv_pilot = true
     derived.max_bandwidth = 56
     derived.preavg_rows = 16
     model.bandwidth = null
     model.block_rows = 100
-    model.iv_floor = 0.05
     model.iv_stride = 20
     model.jitter = 2
     model.kernel = "parzen"
@@ -2222,6 +2222,7 @@
     model.kind = "sequential"
     model.monitor_rows = 20
   rcov(block_rows=100, features=['x0', 'x1'], group='g', group_close='monotone', kind='preavg'), the lines that differ from rcov's:
+    derived.iv_pilot = false
     derived.max_bandwidth = 0
     model.kind = "preavg"
   bocpd(features=['x0', 'x1'], robust_beta=0.1), the lines that differ from bocpd's:
@@ -2851,7 +2852,7 @@
     ewm_mean(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False, adjust: 'bool | None' = None) -> 'pl.Expr'
     ewm_moments(legs: 'Mapping[str | tuple[str, float | Duration], int]', *, half_life: 'float | Duration', kind: "Literal['central', 'raw', 'standardized', 'cumulant']" = 'central', bias: 'bool | None' = None, window_size: 'float | Duration | None' = None, lag_tolerance: 'float | Duration | None' = None, partial: "Literal['keep', 'null', 'drop'] | None" = None, ties: "Literal['instant', 'prefix']" = 'instant') -> 'pl.Expr'
     ewm_profile(input: 'str | pl.Expr', *, period: 'float | Duration', half_life: 'float | Duration', bins: 'int | None' = None, harmonics: 'int | None' = None, stat: "Literal['mean', 'var', 'std', 'quantile']" = 'mean', quantile: 'float | None' = None, window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', offset: 'float | Duration | None' = None, weight: 'str | pl.Expr | None' = None, min_samples: 'int' = 1, bias: 'bool | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
-    ewm_quantile(input: 'str | pl.Expr', *, quantile: 'float', half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False, center: "float | Literal['first']" = 0.0) -> 'pl.Expr'
+    ewm_quantile(input: 'str | pl.Expr', *, quantile: 'float', half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False, center: "float | Literal['first']" = 'first') -> 'pl.Expr'
     ewm_rate(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False) -> 'pl.Expr'
     ewm_std(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, bias: 'bool' = False) -> 'pl.Expr'
     ewm_sum(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 0, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False) -> 'pl.Expr'
@@ -4637,10 +4638,10 @@
     white_interaction_terms
   drift_options, by drift_kind:
     adwin: delta, false_alarm_rate, grace_period, max_buckets, max_state_bytes, max_width, min_window_length, range, restart, scan_every_rows
-    cusum: false_alarm_rate
+    cusum: autocorr_adjust, false_alarm_rate
     ddm: drift_sigmas, error_above, error_above_sigma, warm_start
     eddm: beta, error_above, error_above_sigma, warm_start
-    kswin: alpha, false_alarm_rate, max_state_bytes, restart, seed, stat_size, window_rows
+    kswin: alpha, false_alarm_rate, max_state_bytes, min_effect_size, restart, seed, stat_size, window_rows
     page_hinkley: cap, false_alarm_rate
   [specs.model], by type:
     amf_classifier: classes, dirichlet, max_nodes, max_state_bytes, n_estimators, seed, split_pure, step, use_aggregation
