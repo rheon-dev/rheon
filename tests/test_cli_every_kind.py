@@ -1698,6 +1698,7 @@ CASES: list[Case] = [
             "half_life": float("inf"),
             "kernel": "laplacian",
             "scale_precision": 0.25,
+            "scale_drift_factor": 6.0,
             "window_rows": 30,
         },
     ),
@@ -2602,6 +2603,20 @@ CASES += [
             "ridge": 0.5,
             "seed": 7,
             "max_state_bytes": 262_144,
+        },
+    ),
+    Case(
+        "bandit_auto",
+        "bandit",
+        {
+            **STREAM2,
+            "features": F3,
+            "arm": "lab",
+            "arms": ["down", "up"],
+            "reward": "y",
+            "policy": "linucb",
+            "alpha": "auto",
+            "confidence": 0.9,
         },
     ),
     Case(

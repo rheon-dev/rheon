@@ -41,6 +41,8 @@ pub(super) fn frozen() -> Case {
         restore: restore::<Krls>,
         n_features: K,
         targets: Targets::Linear(2),
-        before: 80,
+        // `cases/mod.rs` alternates a +2.0 feature shift every 12 rows (period 24),
+        // so the block-based scale test waits past several cycles before freezing.
+        before: 260,
     }
 }

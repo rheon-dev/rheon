@@ -177,6 +177,7 @@
     reward
     policy = 'linucb'
     alpha = None
+    confidence = None
     epsilon = None
     ridge = 1.0
     seed = None
@@ -641,6 +642,7 @@
     kernel = 'rbf'
     gamma = None
     scale_precision = None
+    scale_drift_factor = None
     degree = None
     coef0 = None
     ridge = 1.0
@@ -4651,7 +4653,7 @@
     amf_regressor: max_nodes, max_state_bytes, n_estimators, seed, step, step_scale, use_aggregation
     ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, spacing, window_budget, window_size
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
-    bandit: alpha, arms, epsilon, max_state_bytes, policy, ridge, seed
+    bandit: alpha, arms, confidence, epsilon, max_state_bytes, policy, ridge, seed
     bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prior_level, prune_below, robust_beta, warm_rows, warm_span
     corrchange: alpha, alpha_adjust, bandwidth, boundary_gamma, change_action, crit, emit_n_flagged, kind, max_state_bytes, monitor_rows, monitor_span, n_perm, norm, perm_block, permute_every, permute_every_rows, scalar, seed, window_rows, window_size
     dcc: alpha, asymmetric, beta, dist, gamma, margin_warm_rows, margin_warm_span, margins, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
@@ -4678,7 +4680,7 @@
     isotonic: closed, increasing, max_state_bytes, out_of_bounds, window_rows, window_size, y_max, y_min
     kalman: coef_half_life, coef_prior, covariance_form, dispersion, emit_loglik, emit_mahal, emit_smoothed_se, family, filter, forecast_spans, link, max_state_bytes, obs_var, p0, q, revert_half_life, share_p, smooth_lag, smooth_span, standardize, ukf_alpha, ukf_beta, ukf_kappa, ukf_noise, ukf_rule, var_power
     kmeans: centers, dead_frac, emit_distances, emit_inertia, init, learn, n_clusters, scale_floor, seed, split_merge, split_merge_every, split_merge_every_rows, standardize, update_every, update_every_rows, warm_rows, warm_span
-    krls: ald_threshold, closed, coef0, degree, emit_n_atoms, gamma, kernel, max_atoms, max_state_bytes, ridge, scale_precision, window_rows, window_size
+    krls: ald_threshold, closed, coef0, degree, emit_n_atoms, gamma, kernel, max_atoms, max_state_bytes, ridge, scale_drift_factor, scale_precision, window_rows, window_size
     lasso: closed, l1_ratio, max_iter, max_rows_between_snapshots, max_rows_between_solves, penalties, positive, select_half_life, snapshot_every, solve_every, target_gaps, tol, window_budget, window_size
     marginal: bin_budget, bin_edges, bin_huber_delta, bin_refit_rows, bin_refit_span, bin_rule, bin_stat, bin_warm_rows, bin_warm_span, bins, closed, cross_lags, feature_moments, lags, max_rows_between_snapshots, refit_budget, serial_rule, shards, snapshot_every, window_budget, window_lags, window_size
     micro: beta_mu, eps, macro_link, max_clusters, max_rows_between_prunes, prune_every, scale_floor, standardize

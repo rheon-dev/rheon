@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use super::{ModelKind, Num, Spec};
 
 /// A `bandit` exploration scale: a non-negative finite number of posterior
-/// standard deviations (`Fixed`), or `"auto"` (`sqrt(2 ln(1 + W))`,
-/// `linucb`'s default).
+/// standard deviations (`Fixed`), or `"auto"` (simultaneous Student-t upper
+/// quantile `t_{nu}(1 - (1 - confidence) / (2 * K))`, `linucb`'s default).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AlphaPin {
     Fixed(Num),
@@ -65,11 +65,17 @@ pub struct BanditSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<String>,
     /// Exploration scale in posterior standard deviations (`>= 0` or `"auto"`
-    /// for `"linucb"`): defaults to `"auto"` (`sqrt(2 ln(1 + W))`) for
-    /// `"linucb"` and `1.0` for `"lints"`. Refused when
-    /// `policy = "epsilon_greedy"`, and `"auto"` is refused for `"lints"`.
+    /// for `"linucb"`): defaults to `"auto"` (simultaneous Student-t upper
+    /// quantile `t_{nu}(1 - (1 - confidence) / (2 * K))`) for `"linucb"` and
+    /// `1.0` for `"lints"`. Refused when `policy = "epsilon_greedy"`, and
+    /// `"auto"` is refused for `"lints"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaPin>,
+    /// Simultaneous confidence level in `(0, 1)` for `policy = "linucb"` when
+    /// `alpha` is absent or `"auto"` (default `0.95`). Refused outside `(0, 1)`,
+    /// beside an explicit numeric `alpha`, or for policies other than `"linucb"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
     /// Uniform exploration probability in `[0, 1]` for `"epsilon_greedy"`; default `0.1`.
     /// Refused when `policy` is `"linucb"` or `"lints"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +245,7 @@ pub fn bandit_cfg(
         max_state_bytes: spec.model_state_cap(),
         alpha_auto,
         scale_free,
+        confidence: b.confidence,
     };
     cfg.validate()?;
     Ok(cfg)

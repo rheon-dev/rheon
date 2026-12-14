@@ -986,6 +986,7 @@ fn bandit_dominant_arm_golden() {
         max_state_bytes: None,
         alpha_auto: false,
         scale_free: false,
+        confidence: None,
     })
     .unwrap();
     let true_w = [[0.5, 2.0, -0.5], [-0.2, -1.5, 1.0], [0.1, 0.2, 0.3]];

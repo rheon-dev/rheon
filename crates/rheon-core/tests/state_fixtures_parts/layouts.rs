@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 423] = [
+    const FORMS: [(&str, &[&str]); 428] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1052,11 +1052,32 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "bandit_scale_free",
             &["model", "Bandit", "equi", "reward_mean"],
         ),
-        (
-            "bandit_scale_free",
-            &["model", "Bandit", "equi", "sigma_var"],
-        ),
+        ("bandit_scale_free", &["model", "Bandit", "equi", "arm_syy"]),
         ("bandit_scale_free", &["model", "Bandit", "equi", "arm_w"]),
+        (
+            "krls_auto_warming",
+            &[
+                "model", "Krls", "scale", "Warming", "features", "0", "blocks",
+            ],
+        ),
+        (
+            "krls_auto_warming",
+            &[
+                "model", "Krls", "scale", "Warming", "features", "0", "diffs",
+            ],
+        ),
+        (
+            "krls_auto_frozen",
+            &["model", "Krls", "scale", "Frozen", "inv_sd"],
+        ),
+        (
+            "krls_auto_frozen",
+            &["model", "Krls", "scale", "Frozen", "center"],
+        ),
+        (
+            "krls_auto_frozen",
+            &["model", "Krls", "scale", "Frozen", "drift_var"],
+        ),
         // `half_space_trees`: latest and reference tumbling mass arrays.
         ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
         ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),

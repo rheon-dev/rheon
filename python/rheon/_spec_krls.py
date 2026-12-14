@@ -21,6 +21,7 @@ def krls(
     kernel: Literal["rbf", "laplacian", "poly", "linear"] = "rbf",
     gamma: float | None = None,
     scale_precision: float | None = None,
+    scale_drift_factor: float | None = None,
     degree: int | None = None,
     coef0: float | None = None,
     ridge: float = 1.0,
@@ -90,27 +91,36 @@ def krls(
         product scale for ``"poly"``; finite and above 0. An explicit
         ``gamma`` acts in the features' raw units (matching scikit-learn's
         ``KernelRidge(gamma=gamma)``). Left unset, ``krls`` uses
-        ``gamma = 1 / len(features)`` on per-feature standardized coordinates
-        ``x_j / sqrt(v_j)`` (for ``"rbf"``, ``exp(-(1/k) sum_j (x_j - y_j)² /
-        v_j)``; for ``"laplacian"``, ``exp(-(1/k) sum_j |x_j - y_j| /
-        sqrt(v_j))``; for ``"poly"``, ``((1/k) sum_j (x_j y_j / v_j) + coef0)
-        ** degree``). Each feature variance ``v_j`` is learned from the opening
-        positive-weight rows and frozen permanently once every feature meets
-        ``scale_precision``, keeping the dictionary's kernel matrix consistent
-        over the rest of the stream. Refused when ``kernel="linear"`` or beside
-        ``scale_precision``.
+        ``gamma = 1 / len(features)`` on per-feature standardized coordinates:
+        ``(x_j - y_j) / s_j`` for ``"rbf"`` and ``"laplacian"`` and centered
+        ``(x_j - c_j) / s_j`` for ``"poly"``, where ``c_j`` and ``s_j`` are
+        each feature's frozen robust median and spread. Scales are learned
+        from the opening positive-weight rows and frozen permanently once
+        every non-constant feature meets ``scale_precision`` (a constant
+        feature beside varying ones freezes with inverse scale ``0``),
+        keeping the dictionary's kernel matrix consistent over the rest of the
+        stream. Refused when ``kernel="linear"`` or beside ``scale_precision``
+        or ``scale_drift_factor``.
     ``scale_precision``
-        Target standard error of ``ln v_j`` at which per-feature scales freeze
-        when ``gamma`` is unset; finite and above 0, default ``0.25``. The
-        scale freezes once every feature has positive variance and satisfies
-        ``sqrt((beta*_j - 1) / n_kish) <= scale_precision``, where ``n_kish``
-        is Kish's effective count of positive-weight rows and ``beta*_j - 1``
-        is the feature's finite-sample shrunk fourth-moment excess. Trades
-        opening rows withheld (``not_identified``, zero atoms admitted) against
-        frozen length-scale error: ``0.25`` freezes near 32 Gaussian Kish rows
-        (or 128 rows at kurtosis 9); ``0.125`` waits roughly 4 times longer for
-        about 3% tighter scale error. Refused beside an explicit ``gamma`` or
-        when ``kernel="linear"``.
+        Target standard error of ``ln s_j`` at which per-feature scales freeze
+        when ``gamma`` is unset; finite and above 0, default ``0.25``. During
+        warm-up, each feature keeps bounded robust quantile sketches across
+        dyadic blocks and freezes once the block-jackknife and serial-dependence
+        uncertainty in ``ln s_j`` falls to ``scale_precision``. Using robust
+        quantiles resists early outliers and rare indicator columns while
+        waiting on persistent features until their stationary spread stabilizes.
+        Opening rows before the freeze withhold predictions
+        (``not_identified``, zero atoms admitted). Refused beside an explicit
+        ``gamma`` or when ``kernel="linear"``.
+    ``scale_drift_factor``
+        Post-freeze feature variance-ratio threshold above which ``krls``
+        emits a one-time :class:`~rheon.ReadinessWarning` when ``gamma`` is
+        unset; above ``1.0`` or ``float("inf")`` to disable the warning,
+        default ``4.0``. After scales freeze, a slow variance tracker monitors
+        each active feature and warns once if any feature's tracked variance
+        grows or shrinks past ``scale_drift_factor`` relative to its frozen
+        scale. Refused beside an explicit ``gamma`` or when
+        ``kernel="linear"``.
     ``degree``
         Polynomial degree for ``kernel="poly"``; integer at least 1, default
         ``3``. Refused for any other kernel.
@@ -208,9 +218,11 @@ def krls(
 
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
     problem for an unknown ``kernel``, ``gamma`` / ``scale_precision`` /
-    ``degree`` / ``coef0`` on a kernel that does not take them,
-    ``scale_precision`` beside an explicit ``gamma``, non-positive or
-    non-finite ``ridge``, ``gamma``, or ``scale_precision``, ``degree < 1``,
+    ``scale_drift_factor`` / ``degree`` / ``coef0`` on a kernel that does not
+    take them, ``scale_precision`` or ``scale_drift_factor`` beside an explicit
+    ``gamma``, non-positive or non-finite ``ridge``, ``gamma``, or
+    ``scale_precision``, ``scale_drift_factor <= 1`` or ``NaN``,
+    ``degree < 1``,
     ``coef0 < 0``, ``max_atoms < 1``, ``ald_threshold`` outside ``[0, 1)``,
     ``window_rows < 1``, non-positive or non-finite ``window_size``, both
     windows together, ``closed="both"`` without ``window_size``, ALD
@@ -323,6 +335,7 @@ def krls(
         "kernel": None if kernel == "rbf" else kernel,
         "gamma": gamma,
         "scale_precision": scale_precision,
+        "scale_drift_factor": scale_drift_factor,
         "degree": degree,
         "coef0": coef0,
         "ridge": None if ridge == 1.0 else ridge,

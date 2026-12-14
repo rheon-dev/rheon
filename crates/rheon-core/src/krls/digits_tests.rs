@@ -39,6 +39,7 @@ fn the_kernels_rounding_count_is_its_closed_form() {
                 degree: 3,
                 coef0: 0.0,
                 inv_sd: None,
+                center: None,
             };
             assert_eq!(kernel_rounding(kern, n), n as f64 + 5.0, "n {n}");
         }
@@ -49,6 +50,7 @@ fn the_kernels_rounding_count_is_its_closed_form() {
                 degree,
                 coef0: 1.0,
                 inv_sd: None,
+                center: None,
             };
             let d = f64::from(degree);
             let want = d * (n as f64 + 3.0) + 2.0 * (d + 1.0).log2().ceil() + 4.0;

@@ -117,7 +117,8 @@ Control the kernel family, length scale, dictionary budget, and forgetting mode 
 | parameter | default | effect |
 |---|---|---|
 | `kernel` | `"rbf"` | Similarity function: `"rbf"` (Gaussian), `"laplacian"`, `"poly"` (with `degree=3`, `coef0=1.0`), or `"linear"`. |
-| `gamma` | `None` (standardized `1 / len(features)`) | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`. When omitted, `krls` learns per-feature scales until their relative standard error falls below `scale_precision` (`0.25` by default) and applies `1 / len(features)` to standardized features; pass a positive float to pin an explicit scale without scale warm-up. |
+| `gamma` | `None` (standardized `1 / len(features)`) | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`. When omitted, `krls` learns robust per-feature scales until uncertainty in `ln s_j` falls below `scale_precision` (`0.25` by default) and applies `1 / len(features)` to standardized features (centered for `"poly"`); pass a positive float to pin an explicit scale without scale warm-up. |
+| `scale_drift_factor` | `4.0` (when `gamma=None`) | Post-freeze variance-ratio threshold above which a one-time `ReadinessWarning` is emitted; set `float("inf")` to disable the notice. Refused beside explicit `gamma` or `kernel="linear"`. |
 | `ridge` | `1.0` | L2 regularization penalty (scikit-learn's `alpha`); increase it on noisier targets. |
 | `max_atoms` | `100` | Maximum ALD dictionary size (refused in sliding-window mode); checked against `max_state_bytes` (`256 KiB` default). |
 | `ald_threshold` | `1e-3` | Relative projection-residual cutoff in `[0, 1)` deciding when a row joins the dictionary (refused in sliding-window mode). |

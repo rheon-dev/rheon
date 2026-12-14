@@ -11,6 +11,8 @@ zero-weight invariance.
 
 from __future__ import annotations
 
+import json
+import warnings
 from typing import Any
 
 import numpy as np
@@ -18,6 +20,7 @@ import polars as pl
 import pytest
 from sklearn.kernel_ridge import KernelRidge
 
+import rheon
 from rheon import polars as rp
 
 TIER = "essential"
@@ -131,12 +134,12 @@ class TestKrlsScaleInvariance:
         p1 = o1["pred_y"].drop_nulls().to_numpy()
         assert np.max(np.abs(p0 - p1)) < 1e-8
 
-    def test_poly_kernel_scale_invariance(self) -> None:
+    def test_poly_kernel_scale_and_shift_invariance(self) -> None:
         n = 250
         feats = ["x0", "x1"]
         outs = []
-        for scales in [(1.0, 1.0), (1e-3, 1e3)]:
-            df = _friedman_scaled(n, scales, seed=91)
+        for scales, shift in [((1.0, 1.0), 0.0), ((1e-3, 1e3), 0.0), ((1.0, 1.0), 1e6)]:
+            df = _friedman_scaled(n, scales, seed=91, shift=shift)
             spec = rp.spec.krls(
                 "k",
                 targets=["y"],
@@ -149,17 +152,19 @@ class TestKrlsScaleInvariance:
                 emit_n_atoms=True,
             )
             outs.append(rp.ModelBank([spec]).fit_predict(df).unnest("k"))
-        assert _first_served_row(outs[0]) == _first_served_row(outs[1])
-        assert outs[0]["n_atoms"].to_list() == outs[1]["n_atoms"].to_list()
-        p0 = outs[0]["pred_y"].drop_nulls().to_numpy()
-        p1 = outs[1]["pred_y"].drop_nulls().to_numpy()
-        assert np.max(np.abs(p0 - p1)) < 1e-9
+        for idx, out in enumerate(outs[1:], start=1):
+            assert _first_served_row(outs[0]) == _first_served_row(out), idx
+            assert outs[0]["n_atoms"].to_list() == out["n_atoms"].to_list(), idx
+            p0 = outs[0]["pred_y"].drop_nulls().to_numpy()
+            pi = out["pred_y"].drop_nulls().to_numpy()
+            assert np.max(np.abs(p0 - pi)) < 1e-7, idx
 
 
 class TestKrlsScaleFreezeCondition:
     def test_gaussian_heavy_tailed_and_precision_freeze_timing(self) -> None:
-        """Gaussian freezes near n_kish ~ 32, kurtosis ~ 9 waits far longer
-        (~128), and ``scale_precision=0.125`` waits ~4x longer than ``0.25``."""
+        """Robust quantile freeze settles promptly on Gaussian and heavy-tailed
+        i.i.d. data, and ``scale_precision=0.125`` waits roughly 3x-4x longer
+        than ``0.25``."""
         gauss_025: list[int] = []
         gauss_0125: list[int] = []
         heavy_025: list[int] = []
@@ -242,28 +247,41 @@ class TestKrlsScaleFreezeCondition:
         med_g25 = float(np.median(gauss_025))
         med_g125 = float(np.median(gauss_0125))
         med_h25 = float(np.median(heavy_025))
-        # First served row is one after the freeze row (n_kish ~ 32 => row 31 => served 32).
-        assert 28 <= med_g25 <= 40, med_g25
-        assert 110 <= med_g125 <= 155, med_g125
-        assert 3.2 <= med_g125 / med_g25 <= 4.8, (med_g125, med_g25)
-        assert 95 <= med_h25 <= 165, med_h25
+        assert 30 <= med_g25 <= 60, med_g25
+        assert 100 <= med_g125 <= 220, med_g125
+        assert 2.2 <= med_g125 / med_g25 <= 5.0, (med_g125, med_g25)
+        assert 30 <= med_h25 <= 90, med_h25
 
     def test_constant_and_binary_features_handled_cleanly(self) -> None:
-        """Constant feature stays ``not_identified`` with 0 atoms; clean 2-point
-        binary feature does not collapse at row 2 or divide by zero."""
-        n = 100
-        df_const = pl.DataFrame(
-            {"x0": np.full(n, 5.0), "x1": np.linspace(-1.0, 1.0, n), "y": np.zeros(n)}
+        """An all-constant stream stays ``not_identified``; a constant feature
+        beside a varying feature passes through with zero inverse scale and
+        does not stall the model; an alternating binary feature freezes cleanly."""
+        n = 160
+        # All-constant stays withheld forever.
+        df_all_const = pl.DataFrame(
+            {"x0": np.full(n, 5.0), "x1": np.full(n, -2.0), "y": np.zeros(n)}
         )
         spec = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], emit_n_atoms=True)
-        out_c = rp.ModelBank([spec]).fit_predict(df_const).unnest("k")
-        assert _first_served_row(out_c) is None
-        assert all(a == 0 for a in out_c["n_atoms"].to_list())
+        out_ac = rp.ModelBank([spec]).fit_predict(df_all_const).unnest("k")
+        assert _first_served_row(out_ac) is None
+        assert all(a == 0 for a in out_ac["n_atoms"].to_list())
         assert all(
-            r == "not_identified" for r in out_c["withheld_reason"].cast(pl.String).to_list()
+            r == "not_identified" for r in out_ac["withheld_reason"].cast(pl.String).to_list()
         )
 
-        # Clean alternating binary feature {0, 1}: b2 = 1.0, must not freeze at row 2.
+        # Constant feature beside a varying Gaussian feature freezes promptly
+        # and predicts accurately instead of holding the model silent.
+        rng = np.random.default_rng(77)
+        x1 = rng.standard_normal(n)
+        y = np.sin(x1) + 0.3 * x1**2
+        df_mixed = pl.DataFrame({"x0": np.full(n, 5.0), "x1": x1, "y": y})
+        out_m = rp.ModelBank([spec]).fit_predict(df_mixed).unnest("k")
+        first_m = _first_served_row(out_m)
+        assert first_m is not None and first_m < 90, first_m
+        rmse_m = float(np.sqrt(np.mean(out_m["resid_y"].tail(60).to_numpy() ** 2)))
+        assert rmse_m < 0.2, rmse_m
+
+        # Clean alternating binary feature {0, 1}: must not freeze at row 2 or divide by zero.
         df_bin = pl.DataFrame(
             {
                 "x0": np.array([float(i % 2) for i in range(n)]),
@@ -278,6 +296,140 @@ class TestKrlsScaleFreezeCondition:
         first_b = _first_served_row(out_b)
         assert first_b is not None and first_b >= 10, first_b
         assert np.all(np.isfinite(out_b["pred_y"].slice(first_b).to_numpy()))
+
+    def test_persistent_ar1_tail_rmse_matches_explicit_gamma(self) -> None:
+        """On strongly persistent AR(1) features (phi=0.95 and 0.995), default
+        ``krls`` waits until the stationary spread settles and matches explicit
+        ``gamma=0.5`` tail RMSE over 10,000 rows."""
+        n = 10_000
+        for phi in (0.0, 0.95, 0.995):
+            innov = float(np.sqrt(1.0 - phi * phi))
+            for seed in (60, 61, 62, 63):
+                rng = np.random.default_rng(seed)
+                x = np.zeros((n, 2))
+                e = rng.standard_normal((n, 2)) * innov
+                x[0] = rng.standard_normal(2)
+                for i in range(1, n):
+                    x[i] = phi * x[i - 1] + e[i]
+                y = np.sin(x[:, 0]) + 0.5 * x[:, 1] ** 2 + 0.1 * rng.standard_normal(n)
+                df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+
+                s_auto = rp.spec.krls(
+                    "k", targets=["y"], features=["x0", "x1"], ridge=0.1, max_atoms=60
+                )
+                s_pin = rp.spec.krls(
+                    "k",
+                    targets=["y"],
+                    features=["x0", "x1"],
+                    gamma=0.5,
+                    ridge=0.1,
+                    max_atoms=60,
+                )
+                o_auto = rp.ModelBank([s_auto]).fit_predict(df).unnest("k")
+                o_pin = rp.ModelBank([s_pin]).fit_predict(df).unnest("k")
+
+                first = _first_served_row(o_auto)
+                assert first is not None and first < n - 1000, (phi, seed, first)
+                if phi >= 0.99:
+                    assert first >= 400, (phi, seed, first)
+                rmse_auto = float(np.sqrt(np.mean(o_auto["resid_y"].tail(1000).to_numpy() ** 2)))
+                rmse_pin = float(np.sqrt(np.mean(o_pin["resid_y"].tail(1000).to_numpy() ** 2)))
+                assert rmse_auto < 0.20 and rmse_auto <= 1.65 * rmse_pin, (
+                    phi,
+                    seed,
+                    first,
+                    rmse_auto,
+                    rmse_pin,
+                )
+
+    def test_early_outlier_and_rare_indicator_do_not_stall_freeze(self) -> None:
+        """A single M=100 early outlier or a rare 1% indicator column beside a
+        Gaussian feature does not lock up scale warm-up."""
+        rng = np.random.default_rng(515)
+        n = 250
+        x0 = rng.standard_normal(n)
+        x0[5] = 100.0
+        x1 = rng.standard_normal(n)
+        y = np.sin(np.clip(x0, -5.0, 5.0)) + 0.5 * x1**2 + 0.05 * rng.standard_normal(n)
+        df_out = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+        spec = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], ridge=0.1, max_atoms=60)
+        out = rp.ModelBank([spec]).fit_predict(df_out).unnest("k")
+        first = _first_served_row(out)
+        assert first is not None and first <= 100, first
+        rmse = float(np.sqrt(np.mean(out["resid_y"].tail(100).to_numpy() ** 2)))
+        assert rmse < 0.25, rmse
+
+        # Rare 1% indicator beside Gaussian: freezes promptly instead of ~16/p = 1600 rows,
+        # and does not emit a false contraction drift warning.
+        flag = np.zeros(n)
+        flag[17] = 1.0
+        flag[140] = 1.0
+        df_rare = pl.DataFrame({"x0": flag, "x1": x1, "y": 1.5 * flag + np.sin(x1)})
+        with warnings.catch_warnings(record=True) as w_rare:
+            warnings.simplefilter("always")
+            out_r = rp.ModelBank([spec]).fit_predict(df_rare).unnest("k")
+        first_r = _first_served_row(out_r)
+        assert first_r is not None and first_r <= 100, first_r
+        assert not [w for w in w_rare if issubclass(w.category, rheon.ReadinessWarning)]
+
+    def test_post_freeze_scale_drift_warning_and_disable(self) -> None:
+        """A sustained variance jump or drop past ``scale_drift_factor`` emits
+        one ``ReadinessWarning``; save/load preserves the latch, a single gross
+        outlier does not false-alarm, and ``scale_drift_factor=inf`` silences it."""
+        rng = np.random.default_rng(909)
+        n_warm = 120
+        n_shift = 350
+        x0_w = rng.standard_normal(n_warm)
+        x1_w = rng.standard_normal(n_warm)
+        df_warm = pl.DataFrame({"x0": x0_w, "x1": x1_w, "y": np.sin(x0_w) + 0.3 * x1_w})
+
+        x0_up = rng.standard_normal(n_shift) * float(np.sqrt(6.0))
+        x1_up = rng.standard_normal(n_shift)
+        df_up = pl.DataFrame({"x0": x0_up, "x1": x1_up, "y": np.sin(x0_up) + 0.3 * x1_up})
+
+        spec = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], max_atoms=40)
+        bank = rp.ModelBank([spec])
+        with warnings.catch_warnings(record=True) as w_warm:
+            warnings.simplefilter("always")
+            bank.fit_predict(df_warm)
+        assert not [w for w in w_warm if issubclass(w.category, rheon.ReadinessWarning)]
+
+        with warnings.catch_warnings(record=True) as w_up:
+            warnings.simplefilter("always")
+            bank.fit_predict(df_up)
+        drift_w = [w for w in w_up if issubclass(w.category, rheon.ReadinessWarning)]
+        assert len(drift_w) == 1
+        assert "x0" in str(drift_w[0].message)
+        assert "scale_drift_factor" in str(drift_w[0].message)
+
+        # Save/load preserves the one-time warning latch.
+        reloaded = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[spec])
+        with warnings.catch_warnings(record=True) as w_after:
+            warnings.simplefilter("always")
+            reloaded.fit_predict(df_up)
+        assert not [w for w in w_after if issubclass(w.category, rheon.ReadinessWarning)]
+
+        # Single post-freeze gross outlier must NOT false-alarm.
+        bank_spike = rp.ModelBank([spec])
+        bank_spike.fit_predict(df_warm)
+        x0_sp = rng.standard_normal(120)
+        x0_sp[0] = 1e4
+        x1_sp = rng.standard_normal(120)
+        df_sp = pl.DataFrame({"x0": x0_sp, "x1": x1_sp, "y": np.sin(x1_sp)})
+        with warnings.catch_warnings(record=True) as w_sp:
+            warnings.simplefilter("always")
+            bank_spike.fit_predict(df_sp)
+        assert not [w for w in w_sp if issubclass(w.category, rheon.ReadinessWarning)]
+
+        # `scale_drift_factor=float("inf")` disables warnings completely.
+        spec_inf = rp.spec.krls(
+            "k", targets=["y"], features=["x0", "x1"], max_atoms=40, scale_drift_factor=float("inf")
+        )
+        bank_inf = rp.ModelBank([spec_inf])
+        with warnings.catch_warnings(record=True) as w_inf:
+            warnings.simplefilter("always")
+            bank_inf.fit_predict(pl.concat([df_warm, df_up]))
+        assert not [w for w in w_inf if issubclass(w.category, rheon.ReadinessWarning)]
 
 
 class TestKrlsStandardizedOracle:
@@ -308,7 +460,8 @@ class TestKrlsStandardizedOracle:
             weight="w",
             **kw,
         )
-        out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+        bank = rp.ModelBank([spec])
+        out = bank.fit_predict(df).unnest("k")
         first = _first_served_row(out)
         assert first is not None and first >= 20, first
         # Freeze occurred on row `freeze = first - 1` (using rows `0..=freeze`).
@@ -316,14 +469,31 @@ class TestKrlsStandardizedOracle:
         assert out["n_atoms"][freeze] == 0
         assert out["n_atoms"][first] == 1
 
+        # Read the frozen per-feature inverse scales and centers from state JSON.
+        def _find_frozen(obj: Any) -> dict[str, Any] | None:
+            if isinstance(obj, dict):
+                frozen_val = obj.get("Frozen")
+                if isinstance(frozen_val, dict) and "inv_sd" in frozen_val:
+                    return frozen_val
+                for val in obj.values():
+                    found = _find_frozen(val)
+                    if found is not None:
+                        return found
+            elif isinstance(obj, list):
+                for item in obj:
+                    found = _find_frozen(item)
+                    if found is not None:
+                        return found
+            return None
+
+        frozen = _find_frozen(json.loads(bank.write_json()))
+        assert frozen is not None
+        inv_sd = np.asarray(frozen["inv_sd"], dtype=float)
+        center = np.asarray(frozen["center"], dtype=float)
+
         x = df.select(["x0", "x1", "x2"]).to_numpy()
         y = df["y"].to_numpy()
-        # Weighted variance over rows 0..=freeze (same rows that froze the scales).
-        wf = w[: freeze + 1]
-        xf = x[: freeze + 1]
-        mu = np.sum(xf * wf[:, None], axis=0) / np.sum(wf)
-        var = np.sum(((xf - mu) ** 2) * wf[:, None], axis=0) / np.sum(wf)
-        xs = x / np.sqrt(var)
+        xs = (x - center) * inv_sd if kernel == "poly" else x * inv_sd
 
         worst = 0.0
         for i in range(first, df.height):
@@ -401,6 +571,22 @@ class TestKrlsScaleContractsAndRefusals:
             rp.spec.krls("m", **base, gamma=0.5, scale_precision=0.25)
         with pytest.raises(ValueError, match="scale_precision"):
             rp.spec.krls("m", **base, kernel="linear", scale_precision=0.25)
+
+    def test_scale_drift_factor_refusals(self) -> None:
+        base: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"]}
+        for bad in (1.0, 0.5, 0.0, -2.0, float("-inf"), float("nan")):
+            with pytest.raises(ValueError, match="scale_drift_factor"):
+                rp.spec.krls("m", **base, scale_drift_factor=bad)
+        for bad_bool in (True, False):
+            with pytest.raises((TypeError, ValueError), match="scale_drift_factor"):
+                rp.spec.krls("m", **base, scale_drift_factor=bad_bool)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="scale_drift_factor"):
+            rp.spec.krls("m", **base, gamma=0.5, scale_drift_factor=4.0)
+        with pytest.raises(ValueError, match="scale_drift_factor"):
+            rp.spec.krls("m", **base, kernel="linear", scale_drift_factor=4.0)
+        # Positive finite > 1 and +inf are accepted.
+        rp.spec.krls("m", **base, scale_drift_factor=2.5)
+        rp.spec.krls("m", **base, scale_drift_factor=float("inf"))
 
     def test_pinned_default_spelled_out_and_moved(self) -> None:
         df = _friedman_scaled(80, (1e-2, 1e2), seed=606)

@@ -18,6 +18,7 @@ fn equi_cfg(policy: BanditPolicy) -> BanditCfg {
         max_state_bytes: None,
         alpha_auto: policy == BanditPolicy::Linucb,
         scale_free: true,
+        confidence: None,
     }
 }
 
@@ -29,28 +30,45 @@ fn sample_x(t: usize) -> [f64; 3] {
     ]
 }
 
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    ((*s >> 11) as f64) / ((1u64 << 53) as f64)
+}
+
+fn normal(s: &mut u64) -> f64 {
+    let u1 = lcg(s).max(1e-15);
+    let u2 = lcg(s);
+    (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+}
+
 /// Independent dense oracle for scale-free bandit: tracks exact weighted
-/// pooled feature means/variances, pooled reward mean, and recursive-residual
-/// variance, and solves each arm's standardized system `A_std = ridge * I +
-/// sum w u u'` via `crate::oracle::solve` / `quad_form` (LU, no shared math).
+/// pooled feature means/variances, pooled reward mean, and exact per-arm ridge
+/// RSS / effective df (`sigma_hat = sqrt(sum RSS_a / (W - sum df_a))`), and
+/// solves each arm's standardized system `A_std = ridge * I + sum w u u'` via
+/// `crate::oracle::solve` / `quad_form` (LU, no shared math).
 #[test]
 fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
     for fit_intercept in [true, false] {
-        for policy in [BanditPolicy::Linucb, BanditPolicy::EpsilonGreedy] {
+        for &(policy, alpha_auto, conf) in &[
+            (BanditPolicy::Linucb, false, None),
+            (BanditPolicy::Linucb, true, Some(0.95)),
+            (BanditPolicy::EpsilonGreedy, false, None),
+        ] {
             let hl = 14.0;
             let ridge = 1.3;
             let mut b = Bandit::new(BanditCfg {
                 fit_intercept,
                 decay: Decay::Halflife(hl),
                 ridge,
-                alpha: 2.0,
-                alpha_auto: false,
+                alpha: if alpha_auto { 0.0 } else { 2.0 },
+                alpha_auto,
+                confidence: conf,
                 ..equi_cfg(policy)
             })
             .unwrap();
             let mut hist: Vec<([f64; 3], f64, usize, f64)> = Vec::new();
-            let mut sig_num = 0.0_f64;
-            let mut sig_den = 0.0_f64;
             for t in 0..100 {
                 let x = sample_x(t);
                 let arm = if t < 30 { t % 4 } else { t % 3 };
@@ -112,47 +130,71 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                     u
                 };
                 let u_q = make_u(&x);
-                let sigma_hat = if sig_den * lam > 0.0 && sig_num > 0.0 {
-                    Some((sig_num / sig_den).sqrt())
+                let mut arm_stats = Vec::with_capacity(4);
+                let mut rss_tot = 0.0_f64;
+                let mut df_tot = 0.0_f64;
+                for a in 0..4 {
+                    if ak == 0 {
+                        arm_stats.push((m_r, 0.0));
+                        continue;
+                    }
+                    let mut gram = vec![0.0; ak * ak];
+                    for i in 0..ak {
+                        gram[i * ak + i] = ridge;
+                    }
+                    let mut rhs = vec![0.0; ak];
+                    let mut syy = 0.0_f64;
+                    let mut w_a = 0.0_f64;
+                    for &(hx, hy, ha, hw) in &hist {
+                        if ha != a {
+                            continue;
+                        }
+                        let ew = hw * lam;
+                        w_a += ew;
+                        let yc = hy - m_r;
+                        syy += ew * yc * yc;
+                        let hu = make_u(&hx);
+                        for i in 0..ak {
+                            rhs[i] += ew * yc * hu[i];
+                            for j in 0..ak {
+                                gram[i * ak + j] += ew * hu[i] * hu[j];
+                            }
+                        }
+                    }
+                    let theta = oracle::solve(&gram, &rhs);
+                    let mc: f64 = u_q.iter().zip(&theta).map(|(p, q)| p * q).sum();
+                    let h = oracle::quad_form(&gram, &u_q);
+                    if w_a > 0.0 {
+                        let fitted_ss: f64 = rhs.iter().zip(&theta).map(|(r, th)| r * th).sum();
+                        let pen_ss: f64 = theta.iter().map(|th| th * th).sum::<f64>() * ridge;
+                        rss_tot += (syy - fitted_ss - pen_ss).max(0.0);
+                        let mut tr_inv = 0.0;
+                        for i in 0..ak {
+                            let mut e = vec![0.0; ak];
+                            e[i] = 1.0;
+                            let col = oracle::solve(&gram, &e);
+                            tr_inv += col[i];
+                        }
+                        df_tot += ((ak as f64) - ridge * tr_inv).clamp(0.0, ak as f64);
+                    }
+                    arm_stats.push((m_r + mc, h));
+                }
+                let nu = w_tot - df_tot;
+                let sigma_hat = if nu > 0.0 && rss_tot > 0.0 {
+                    Some((rss_tot / nu).sqrt())
                 } else {
                     None
                 };
-                let mut logged_mean = m_r;
-                let mut logged_h = 0.0;
-                for a in 0..4 {
-                    let (mean, h) = if ak == 0 {
-                        (m_r, 0.0)
-                    } else {
-                        let mut gram = vec![0.0; ak * ak];
-                        for i in 0..ak {
-                            gram[i * ak + i] = ridge;
-                        }
-                        let mut rhs = vec![0.0; ak];
-                        for &(hx, hy, ha, hw) in &hist {
-                            if ha != a {
-                                continue;
-                            }
-                            let ew = hw * lam;
-                            let hu = make_u(&hx);
-                            for i in 0..ak {
-                                rhs[i] += ew * (hy - m_r) * hu[i];
-                                for j in 0..ak {
-                                    gram[i * ak + j] += ew * hu[i] * hu[j];
-                                }
-                            }
-                        }
-                        let theta = oracle::solve(&gram, &rhs);
-                        let mc: f64 = u_q.iter().zip(&theta).map(|(p, q)| p * q).sum();
-                        let h = oracle::quad_form(&gram, &u_q);
-                        (m_r + mc, h)
-                    };
-                    if a == arm {
-                        logged_mean = mean;
-                        logged_h = h;
-                    }
+                let alpha_use = if alpha_auto {
+                    let c = conf.unwrap_or(DEFAULT_BANDIT_CONFIDENCE);
+                    crate::special::student_t_isf((1.0 - c) / (2.0 * 4.0), nu.max(1.0))
+                } else {
+                    2.0
+                };
+                for (a, &(mean, h)) in arm_stats.iter().enumerate() {
                     let want = match policy {
                         BanditPolicy::Linucb => match sigma_hat {
-                            Some(sig) if ak > 0 => mean + 2.0 * sig * h.sqrt(),
+                            Some(sig) if ak > 0 => mean + alpha_use * sig * h.sqrt(),
                             _ => mean,
                         },
                         BanditPolicy::EpsilonGreedy => mean,
@@ -160,17 +202,9 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                     };
                     assert!(
                         (step.pred[2 + a] - want).abs() <= 1e-10 * want.abs().max(1.0),
-                        "icpt={fit_intercept} {policy:?} t={t} arm={a}: got {} want {want}",
+                        "icpt={fit_intercept} {policy:?} auto={alpha_auto} t={t} arm={a}: got {} want {want}",
                         step.pred[2 + a]
                     );
-                }
-                // Update oracle history and recursive residual variance.
-                sig_num *= lam;
-                sig_den *= lam;
-                if !fit_intercept || w_tot > 0.0 {
-                    let e = y - logged_mean;
-                    sig_num += w * (e * e) / (1.0 + logged_h);
-                    sig_den += w;
                 }
                 for r in &mut hist {
                     r.3 *= lam;
@@ -302,14 +336,13 @@ fn unidentified_sigma_pulls_arms_in_turn_and_constant_feature_enters_late() {
         ..equi_cfg(BanditPolicy::Linucb)
     })
     .unwrap();
-    // Constant rewards and constant x1 for 6 rows: sigma_hat stays 0, so arms
+    // Constant rewards and constant x1 for 6 rows: sigma_hat stays None, so arms
     // are pulled strictly in turn 0, 1, 2, 0, 1, 2.
     for t in 0..6 {
         let x = [if t % 2 == 0 { 1.0 } else { -1.0 }, 5.0];
         let pred = b.predict(&x, 1.0);
         let chosen = pred.pred[0] as usize;
         assert_eq!(chosen, t % 3, "row {t}: expected arm {}", t % 3);
-        // x1 has zero spread, so its slope must be exactly 0.
         for coef in b.coefficients() {
             assert_eq!(coef[2], 0.0, "constant feature x1 must have 0 slope");
         }
@@ -363,7 +396,8 @@ fn abandoned_arm_reverts_to_pooled_mean_and_prior_width() {
         assert!(st.pred.iter().all(|v| v.is_finite()), "row {t}");
     }
     let eq = b.equi.as_ref().unwrap();
-    let sig = eq.sigma_var.sqrt();
+    let lam = Decay::Halflife(20.0).factor(1.0);
+    let (sig, _) = b.sigma_hat_and_df_at(lam).unwrap();
     let p = b.predict(&[0.0], 1.0);
     // Arm 1 is forgotten: mean == m_r, width == 1 / sqrt(ridge) = 1.
     let want = eq.reward_mean + 2.0 * sig * 1.0;
@@ -372,22 +406,125 @@ fn abandoned_arm_reverts_to_pooled_mean_and_prior_width() {
         "abandoned arm score {} vs {want}",
         p.pred[3]
     );
-    // Because arm 1 reverted to "an average arm" with full prior width while
-    // arm 0 narrowed, arm 1's UCB rises above arm 0's to re-probe it.
     assert!(
         p.pred[3] > p.pred[2],
         "abandoned arm UCB should exceed logged arm"
     );
 }
 
+/// Exact ridge RSS `sigma_hat` does not inflate with a strong common context
+/// signal `S`: `sigma_hat(S=100) / sigma_hat(0)` stays close to `1.0`.
+#[test]
+fn sigma_hat_is_invariant_to_common_context_signal_strength() {
+    for fit_intercept in [true, false] {
+        let mut seed = 42u64;
+        let n = 2_000;
+        let xs: Vec<f64> = (0..n).map(|_| normal(&mut seed)).collect();
+        let eps: Vec<f64> = (0..n).map(|_| normal(&mut seed)).collect();
+
+        let run = |sig_s: f64| -> f64 {
+            let mut b = Bandit::new(BanditCfg {
+                n_features: 1,
+                n_arms: 2,
+                fit_intercept,
+                ..equi_cfg(BanditPolicy::Linucb)
+            })
+            .unwrap();
+            for i in 0..n {
+                let arm = (i % 2) as f64;
+                let y = sig_s * xs[i] + eps[i];
+                b.step(&[xs[i]], &[Some(y), Some(arm)], 1.0, 1.0);
+            }
+            b.sigma_hat().unwrap()
+        };
+
+        let s0 = run(0.0);
+        assert!(
+            (s0 - 1.0).abs() < 0.08,
+            "icpt={fit_intercept}: s0={s0} far from 1.0"
+        );
+        for &sig_s in &[1.0, 10.0, 100.0] {
+            let ss = run(sig_s);
+            let ratio = ss / s0;
+            assert!(
+                (0.98..=1.06).contains(&ratio),
+                "icpt={fit_intercept} S={sig_s}: sigma_hat={ss}, s0={s0}, ratio={ratio}"
+            );
+        }
+    }
+}
+
+/// `alpha="auto"` computes the exact simultaneous Student-t upper quantile
+/// `t_{nu}(1 - (1 - confidence) / (2 * A))` across confidence levels and arm counts.
+#[test]
+fn alpha_auto_matches_exact_simultaneous_student_t_quantile() {
+    for &n_arms in &[2usize, 5, 10] {
+        for &conf in &[0.80_f64, 0.95, 0.99] {
+            let mut seed = 91u64;
+            let mut b_auto = Bandit::new(BanditCfg {
+                n_features: 2,
+                n_arms,
+                alpha: 0.0,
+                alpha_auto: true,
+                confidence: Some(conf),
+                ..equi_cfg(BanditPolicy::Linucb)
+            })
+            .unwrap();
+            let mut b_unit = Bandit::new(BanditCfg {
+                n_features: 2,
+                n_arms,
+                alpha: 1.0,
+                alpha_auto: false,
+                confidence: None,
+                ..equi_cfg(BanditPolicy::Linucb)
+            })
+            .unwrap();
+            let mut b_greedy = Bandit::new(BanditCfg {
+                n_features: 2,
+                n_arms,
+                alpha: 0.0,
+                alpha_auto: false,
+                confidence: None,
+                ..equi_cfg(BanditPolicy::Linucb)
+            })
+            .unwrap();
+
+            for t in 0..80 {
+                let x = [normal(&mut seed), normal(&mut seed)];
+                let arm = (t % n_arms) as f64;
+                let y = 0.5 * x[0] - 0.3 * x[1] + 0.5 * normal(&mut seed);
+                b_auto.step(&x, &[Some(y), Some(arm)], 1.0, 1.0);
+                b_unit.step(&x, &[Some(y), Some(arm)], 1.0, 1.0);
+                b_greedy.step(&x, &[Some(y), Some(arm)], 1.0, 1.0);
+            }
+            let (_, nu) = b_auto.sigma_hat_and_df_at(1.0).unwrap();
+            let want_alpha =
+                crate::special::student_t_isf((1.0 - conf) / (2.0 * n_arms as f64), nu.max(1.0));
+            let q = [0.7, -0.4];
+            let pa = b_auto.predict(&q, 1.0);
+            let pu = b_unit.predict(&q, 1.0);
+            let pg = b_greedy.predict(&q, 1.0);
+            for a in 0..n_arms {
+                let w_unit = pu.pred[2 + a] - pg.pred[2 + a];
+                let w_auto = pa.pred[2 + a] - pg.pred[2 + a];
+                let ratio = w_auto / w_unit;
+                assert!(
+                    (ratio - want_alpha).abs() <= 1e-12 * want_alpha,
+                    "arms={n_arms} conf={conf} arm={a}: got {ratio} want {want_alpha}"
+                );
+            }
+        }
+    }
+}
+
 /// `state_bytes` accounts for `EquiState`, and `restore` refuses damaged
-/// `EquiState` or mismatched `scale_free`/`alpha_auto` configurations.
+/// `EquiState` or mismatched `scale_free`/`alpha_auto`/`confidence` settings.
 #[test]
 fn scale_free_state_bytes_and_restore_checks() {
     let c = equi_cfg(BanditPolicy::Linucb);
     let k = c.k_total() as u64;
     let per_arm = 8 * 2 * (k * (k + 1) / 2 + k + 1);
-    let equi_bytes = 8 * (3 * c.n_features as u64 + 5 + c.n_arms as u64);
+    let equi_bytes = 8 * (3 * c.n_features as u64 + 3 + 2 * c.n_arms as u64);
     assert_eq!(c.state_bytes(), c.n_arms as u64 * per_arm + 24 + equi_bytes);
 
     let mut b = Bandit::new(c).unwrap();
@@ -400,9 +537,14 @@ fn scale_free_state_bytes_and_restore_checks() {
     bad.equi = None;
     assert!(Bandit::restore(&bad.state()).is_err());
 
-    // Negative sigma_var.
+    // Negative arm_syy.
     let mut bad = b.clone();
-    bad.equi.as_mut().unwrap().sigma_var = -1.0;
+    bad.equi.as_mut().unwrap().arm_syy[0] = -1.0;
+    assert!(Bandit::restore(&bad.state()).is_err());
+
+    // Wrong arm_syy shape.
+    let mut bad = b.clone();
+    bad.equi.as_mut().unwrap().arm_syy.pop();
     assert!(Bandit::restore(&bad.state()).is_err());
 
     // Wrong arm_w shape.
@@ -426,4 +568,36 @@ fn scale_free_state_bytes_and_restore_checks() {
         })
         .is_err()
     );
+
+    // confidence validation refusals.
+    for bad_c in [0.0, -0.1, 1.0, 1.5, f64::INFINITY, f64::NAN] {
+        let err = Bandit::new(BanditCfg {
+            confidence: Some(bad_c),
+            ..equi_cfg(BanditPolicy::Linucb)
+        })
+        .unwrap_err();
+        assert!(err.contains("confidence"), "bad_c={bad_c}: {err}");
+    }
+    // confidence refused with numeric alpha.
+    assert!(
+        Bandit::new(BanditCfg {
+            alpha: 2.0,
+            alpha_auto: false,
+            confidence: Some(0.95),
+            ..equi_cfg(BanditPolicy::Linucb)
+        })
+        .unwrap_err()
+        .contains("confidence")
+    );
+    // confidence refused on Lints and EpsilonGreedy.
+    for p in [BanditPolicy::Lints, BanditPolicy::EpsilonGreedy] {
+        assert!(
+            Bandit::new(BanditCfg {
+                confidence: Some(0.95),
+                ..equi_cfg(p)
+            })
+            .unwrap_err()
+            .contains("confidence")
+        );
+    }
 }

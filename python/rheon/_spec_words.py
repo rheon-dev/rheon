@@ -255,6 +255,7 @@ _INF_OK: dict[str, frozenset[str]] = {
     # alone fires it (task 538).
     "kmeans": frozenset({"update_every", "split_merge_every"}),
     "corrchange": frozenset({"permute_every"}),
+    "krls": frozenset({"scale_drift_factor"}),
 }
 
 
@@ -363,6 +364,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "kernel",
             "gamma",
             "scale_precision",
+            "scale_drift_factor",
             "degree",
             "coef0",
             "ridge",
@@ -565,7 +567,9 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         }
     ),
     "power_variation": frozenset({"window_rows", "window_size", "closed", "max_state_bytes"}),
-    "bandit": frozenset({"policy", "alpha", "epsilon", "ridge", "seed", "max_state_bytes"}),
+    "bandit": frozenset(
+        {"policy", "alpha", "confidence", "epsilon", "ridge", "seed", "max_state_bytes"}
+    ),
     "half_space_trees": frozenset(
         {"n_trees", "height", "window_rows", "window_size", "limits", "seed", "max_state_bytes"}
     ),

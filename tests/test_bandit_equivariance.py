@@ -19,10 +19,12 @@ What is held, and why:
   fit_intercept=False)`` fitted on pooled-standardized active features and
   pooled-centred rewards matches ``bandit``'s posterior mean and unscaled
   coefficients to round-off at equal weights.
-- **Adaptive ``alpha="auto"`` (``sqrt(2 ln(1 + W))``), fixed ``alpha``, ``lints``
-  default ``alpha=1.0``, and ``A^-1`` forgetting under ``half_life=500``**:
-  non-stationary best-arm swaps recover because unpulled arm widths grow back
-  toward the prior.
+- **Adaptive ``alpha="auto"`` (simultaneous Student-t upper quantile at
+  ``confidence``, default ``0.95``), exact ridge RSS ``sigma_hat``, fixed
+  ``alpha``, ``lints`` default ``alpha=1.0``, and ``A^-1`` forgetting under
+  ``half_life=500``**: non-stationary best-arm swaps recover because unpulled
+  arm widths grow back toward the prior, strong common context signals do not
+  inflate ``sigma_hat``, and Student-t widths beat UCB1-like widths on regret.
 - **Chunk invariance, zero-weight rows, and save/load round-trip** under the
   new defaults.
 """
@@ -30,12 +32,12 @@ What is held, and why:
 from __future__ import annotations
 
 import io
-import math
 from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
+from scipy import stats
 from sklearn.linear_model import Ridge
 
 from rheon import polars as rp
@@ -405,8 +407,13 @@ class TestSklearnRidgeOracle:
 
 
 class TestAlphaDefaultsAndForgetting:
-    def test_linucb_default_alpha_auto_matches_sqrt_2_ln_1_plus_w(self) -> None:
-        df = _logged_frame(80, seed=6)
+    @pytest.mark.parametrize("confidence", [None, 0.80, 0.95, 0.99])
+    def test_linucb_default_alpha_auto_matches_simultaneous_student_t_quantile(
+        self, confidence: float | None
+    ) -> None:
+        df = _logged_frame(90, seed=6)
+        conf_val = 0.95 if confidence is None else confidence
+        extra_conf: dict[str, Any] = {} if confidence is None else {"confidence": confidence}
         s_default = rp.spec.bandit(
             "b",
             features=["x0", "x1", "x2"],
@@ -415,6 +422,7 @@ class TestAlphaDefaultsAndForgetting:
             reward="r",
             policy="linucb",
             half_life=float("inf"),
+            **extra_conf,
         )
         s_auto = rp.spec.bandit(
             "b",
@@ -425,6 +433,7 @@ class TestAlphaDefaultsAndForgetting:
             policy="linucb",
             alpha="auto",
             half_life=float("inf"),
+            **extra_conf,
         )
         s_two = rp.spec.bandit(
             "b",
@@ -454,16 +463,155 @@ class TestAlphaDefaultsAndForgetting:
         for col in ("score", *(f"score_{a}" for a in ARMS)):
             assert np.array_equal(o_def[col].to_numpy(), o_auto[col].to_numpy())
 
-        # From row 2 onward (after sigma_hat is identified), the exploration
-        # bonus ratio (auto - mean) / (two - mean) equals sqrt(2 ln(1 + W)) / 2.
-        for t in range(5, len(df)):
-            w_tot = float(t)
-            want_ratio = math.sqrt(2.0 * math.log1p(w_tot)) / 2.0
+        # Compute exact pooled residual df `nu = W - sum_a df_a` from rows 0..t-1
+        # and verify (auto - mean) / (two - mean) == t_{max(1, nu)}(1 - (1 - conf)/(2K)) / 2.
+        X_all = np.column_stack([df[f].to_numpy() for f in ("x0", "x1", "x2")])
+        a_all = np.array(df["action"].to_list())
+        for t in (20, 40, 65, 89):
+            X_prev = X_all[:t]
+            m = X_prev.mean(axis=0)
+            s = X_prev.std(axis=0, ddof=0)
+            U_prev = np.column_stack([np.ones(t), (X_prev - m) / s])
+            ak = U_prev.shape[1]
+            df_tot = 0.0
+            for a in ARMS:
+                mask = a_all[:t] == a
+                if not np.any(mask):
+                    continue
+                A = np.eye(ak) + U_prev[mask].T @ U_prev[mask]
+                df_tot += float(ak - np.trace(np.linalg.inv(A)))
+            nu = max(1.0, float(t) - df_tot)
+            want_alpha = float(stats.t.isf((1.0 - conf_val) / (2.0 * len(ARMS)), nu))
+            want_ratio = want_alpha / 2.0
             for a in ARMS:
                 b_auto = o_auto[f"score_{a}"][t] - o_zero[f"score_{a}"][t]
                 b_two = o_two[f"score_{a}"][t] - o_zero[f"score_{a}"][t]
                 assert b_two > 0.0
-                assert b_auto / b_two == pytest.approx(want_ratio, rel=1e-12)
+                assert b_auto / b_two == pytest.approx(want_ratio, rel=1e-10)
+
+    def test_sigma_hat_invariant_to_common_context_signal_strength(self) -> None:
+        """Exact ridge RSS ``sigma_hat`` does not inflate when a strong context
+        signal ``S * x0`` is common to all arms."""
+        rng = np.random.default_rng(1211)
+        n = 2_000
+        x0 = rng.standard_normal(n)
+        eps = rng.standard_normal(n)
+        actions = ["a" if i % 2 == 0 else "b" for i in range(n)]
+        query = pl.DataFrame({"x0": [1.0]})
+
+        def width_at(signal_s: float) -> float:
+            df = pl.DataFrame({"x0": x0, "action": actions, "r": signal_s * x0 + eps})
+            s_unit = rp.spec.bandit(
+                "b",
+                features=["x0"],
+                arm="action",
+                arms=["a", "b"],
+                reward="r",
+                policy="linucb",
+                alpha=1.0,
+                half_life=float("inf"),
+            )
+            s_zero = rp.spec.bandit(
+                "b",
+                features=["x0"],
+                arm="action",
+                arms=["a", "b"],
+                reward="r",
+                policy="linucb",
+                alpha=0.0,
+                half_life=float("inf"),
+            )
+            b1 = rp.ModelBank([s_unit])
+            b0 = rp.ModelBank([s_zero])
+            b1.fit_predict(df)
+            b0.fit_predict(df)
+            p1 = b1.predict(query).unnest("b")["score_a"][0]
+            p0 = b0.predict(query).unnest("b")["score_a"][0]
+            return float(p1 - p0)
+
+        w0 = width_at(0.0)
+        assert w0 > 0.0
+        for sig_s in (1.0, 10.0, 100.0):
+            ratio = width_at(sig_s) / w0
+            assert 0.98 <= ratio <= 1.06, (sig_s, ratio)
+
+    @pytest.mark.parametrize("half_life", [float("inf"), 500.0])
+    def test_student_t_auto_alpha_beats_ucb1_width_on_closed_loop_regret(
+        self, half_life: float
+    ) -> None:
+        """Simultaneous Student-t ``alpha="auto"`` beats an inflated UCB1-scale
+        exploration multiplier (``alpha=4.0``) on closed-loop contextual regret
+        both without decay and under ``half_life=500``."""
+        arms = [f"a{i}" for i in range(5)]
+        T = 1_500
+        d = 3
+        auto_regrets: list[float] = []
+        ucb1_regrets: list[float] = []
+        for seed in range(3):
+            rng = np.random.default_rng(700 + seed)
+            true_theta = rng.standard_normal((len(arms), d)) * 0.6
+            X = rng.standard_normal((T, d))
+            eps = rng.standard_normal(T) * 0.5
+            for _label, alpha_kw, out_list in [
+                ("auto", {"alpha": "auto"}, auto_regrets),
+                ("ucb1", {"alpha": 4.0}, ucb1_regrets),
+            ]:
+                spec = rp.spec.bandit(
+                    "b",
+                    features=[f"x{j}" for j in range(d)],
+                    arm="action",
+                    arms=arms,
+                    reward="r",
+                    weight="w",
+                    policy="linucb",
+                    half_life=half_life,
+                    **alpha_kw,
+                )
+                bank = rp.ModelBank([spec])
+                regret = 0.0
+                for t in range(T):
+                    row_x = {f"x{j}": [float(X[t, j])] for j in range(d)}
+                    probe = pl.DataFrame(
+                        {**row_x, "action": [None], "r": [None], "w": [0.0]},
+                        schema={
+                            **{f"x{j}": pl.Float64 for j in range(d)},
+                            "action": pl.String,
+                            "r": pl.Float64,
+                            "w": pl.Float64,
+                        },
+                    )
+                    chosen = bank.fit_predict(probe).unnest("b")["arm"][0]
+                    ai = arms.index(chosen)
+                    means = true_theta @ X[t]
+                    regret += float(np.max(means) - means[ai])
+                    rew = float(means[ai] + eps[t])
+                    obs = pl.DataFrame({**row_x, "action": [chosen], "r": [rew], "w": [1.0]})
+                    bank.fit_predict(obs)
+                out_list.append(regret)
+        assert float(np.mean(auto_regrets)) < float(np.mean(ucb1_regrets)), (
+            half_life,
+            auto_regrets,
+            ucb1_regrets,
+        )
+
+    def test_confidence_validation_and_exclusivity(self) -> None:
+        base: dict[str, Any] = dict(
+            features=["x0"], arm="action", arms=["a", "b"], reward="r", half_life=50.0
+        )
+        for bad in (0.0, -0.5, 1.0, 1.2, float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError, match="confidence"):
+                rp.ModelBank([rp.spec.bandit("b", confidence=bad, **base)])
+        for bad_bool in (True, False):
+            with pytest.raises((TypeError, ValueError), match="confidence"):
+                rp.spec.bandit("b", confidence=bad_bool, **base)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="confidence"):
+            rp.ModelBank([rp.spec.bandit("b", alpha=2.0, confidence=0.95, **base)])
+        with pytest.raises(ValueError, match="confidence"):
+            rp.ModelBank([rp.spec.bandit("b", policy="lints", confidence=0.95, **base)])
+        with pytest.raises(ValueError, match="confidence"):
+            rp.ModelBank([rp.spec.bandit("b", policy="epsilon_greedy", confidence=0.95, **base)])
+        rp.ModelBank([rp.spec.bandit("b", confidence=0.9, **base)])
+        rp.ModelBank([rp.spec.bandit("b", alpha="auto", confidence=0.9, **base)])
 
     def test_lints_default_alpha_is_one_and_refuses_auto(self) -> None:
         df = _logged_frame(60, seed=7)

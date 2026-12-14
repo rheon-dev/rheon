@@ -1829,6 +1829,7 @@ fn krls_golden() {
             kernel: KernelKind::Rbf,
             gamma: None,
             scale_precision: None,
+            scale_drift_factor: None,
             degree: None,
             coef0: None,
             ridge: 0.5,
@@ -1849,6 +1850,7 @@ fn krls_golden() {
             kernel: KernelKind::Poly,
             gamma: None,
             scale_precision: None,
+            scale_drift_factor: None,
             degree: Some(2),
             coef0: Some(1.0),
             ridge: 1.0,
@@ -1869,6 +1871,7 @@ fn krls_golden() {
             kernel: KernelKind::Laplacian,
             gamma: None,
             scale_precision: None,
+            scale_drift_factor: None,
             degree: None,
             coef0: None,
             ridge: 0.5,
@@ -1909,6 +1912,7 @@ fn krls_decayed_golden() {
         kernel: KernelKind::Rbf,
         gamma: None,
         scale_precision: None,
+        scale_drift_factor: None,
         degree: None,
         coef0: None,
         ridge: 0.5,
@@ -3322,6 +3326,7 @@ fn bandit_signature(policy: BanditPolicy) -> Vec<f64> {
         max_state_bytes: None,
         alpha_auto: false,
         scale_free: false,
+        confidence: None,
     })
     .unwrap();
     let mut got = Vec::new();
