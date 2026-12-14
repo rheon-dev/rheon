@@ -28,8 +28,8 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::repeated_weights;
 use crate::hoeffding_tree_regressor::qo::{
-    ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar,
-    kish_n,
+    KISH_SCHEDULE_SLACK, ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES,
+    QoObserver, TargetVar, incremental_kish_n, kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
@@ -47,8 +47,8 @@ const ARF_REG_MEMBER_FIXED_BYTES: u64 = 48;
 const ARF_REG_TREE_HEADER_BYTES: u64 = 24;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const ARF_REG_BRANCH_BYTES: u64 = 20;
-/// Packed fixed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last` = 40, `depth: u16` = 2, `flags: u8` = 1).
-const ARF_REG_LEAF_FIXED_BYTES: u64 = 43;
+/// Packed fixed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last`, `last_w2` = 48, `depth: u16` = 2, `flags: u8` = 1).
+const ARF_REG_LEAF_FIXED_BYTES: u64 = 51;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -407,6 +407,11 @@ struct ArfRegLeaf {
     linear: Option<LeafLinear>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_radii: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
+    )]
+    last_split_attempt_w2: f64,
     #[serde(skip)]
     kish_guard: ObsKishGuard,
 }
@@ -435,6 +440,7 @@ impl ArfRegLeaf {
             obs: None,
             linear,
             pending_radii: if active { pending_radii } else { Vec::new() },
+            last_split_attempt_w2: 0.0,
             kish_guard: ObsKishGuard::default(),
         }
     }
@@ -610,6 +616,7 @@ impl ArfRegTree {
                 lf.pending_radii.clear();
                 lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
+                lf.last_split_attempt_w2 = 0.0;
             }
         }
     }
@@ -635,13 +642,17 @@ impl ArfRegTree {
             let (w, w2) = obs[0].total_w_w2();
             (w, w2, obs[0].slots.len())
         };
-        let n_obs = kish_n(w_obs, w2_obs);
         let lf = &mut self.leaves[li];
-        if n_obs < lf.last_split_attempt {
-            lf.last_split_attempt = n_obs;
+        if w_obs < lf.last_split_attempt {
+            lf.last_split_attempt = w_obs;
         }
-        let last = lf.last_split_attempt;
-        if (n_obs - last) >= cfg.grace_period {
+        if w2_obs < lf.last_split_attempt_w2 {
+            lf.last_split_attempt_w2 = w2_obs;
+        }
+        let w_at = lf.last_split_attempt;
+        let w2_at = lf.last_split_attempt_w2;
+        let n_inc = incremental_kish_n(w_obs, w2_obs, w_at, w2_at);
+        if n_inc >= cfg.grace_period * KISH_SCHEDULE_SLACK {
             if !self.try_split(
                 li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
             ) {
@@ -653,20 +664,20 @@ impl ArfRegTree {
                     }
                     _ => (w_obs, w2_obs, n_slots),
                 };
-                let n_post = kish_n(w_post, w2_post);
-                lf.last_split_attempt = n_post;
+                lf.last_split_attempt = w_post;
+                lf.last_split_attempt_w2 = w2_post;
                 lf.kish_guard.arm(
                     w_post,
                     w2_post,
-                    n_post,
-                    n_post,
+                    w_post,
+                    w2_post,
                     cfg.grace_period,
                     slots_post,
                 );
             }
         } else {
             lf.kish_guard
-                .arm(w_obs, w2_obs, n_obs, last, cfg.grace_period, n_slots);
+                .arm(w_obs, w2_obs, w_at, w2_at, cfg.grace_period, n_slots);
         }
     }
 
@@ -1010,6 +1021,7 @@ impl ArfRegTree {
                         lf.stats_w2 == 0.0
                     })
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
                 || (lf.active && lf.capped)
                 || lf.subspace.len() != m
             {

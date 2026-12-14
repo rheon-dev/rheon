@@ -6,7 +6,8 @@
 use rheon_core::{
     AmRules, AmRulesCfg, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures, ArfRegressor,
     ArfRegressorCfg, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg,
-    LeafPrediction, RegLeafPrediction,
+    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
+    HoeffdingTreeRegressorCfg, LeafPrediction, OnlineModel, RegLeafPrediction,
 };
 
 fn lcg(s: &mut u64) -> f64 {
@@ -504,4 +505,269 @@ fn amrules_wires_w2_n_min_m_min_and_scale_invariance() {
     assert_eq!(r1, r64);
     assert_eq!(a1, a64);
     assert_eq!(p1, p64);
+}
+
+/// KISH-01: under exponentially growing weights `w_t = exp(t / tau)` where
+/// whole-leaf Kish size saturates at `2 * tau`, incremental Kish scheduling
+/// `(W - W_at)^2 / (W2 - W2_at) >= grace_period` keeps releasing split
+/// attempts after the signal turns on across all 7 tree/rule models.
+#[test]
+fn kish01_exponentially_growing_weights_keep_splitting_across_all_tree_models() {
+    // Signal turns on at row 2,500 after whole-leaf Kish size has saturated at
+    // 2 * tau = 600 (tau = 300, default grace_period = 200).
+    let n = 8_000usize;
+    let switch = 2_500usize;
+    let tau = 300.0_f64;
+    let mut s = 2026_1213u64;
+    let rows: Vec<([f64; 3], f64, f64, f64)> = (0..n)
+        .map(|i| {
+            let x = [normal(&mut s), normal(&mut s), normal(&mut s)];
+            let sig = if i < switch {
+                0.0
+            } else if x[0] > 0.0 {
+                2.5
+            } else {
+                -2.5
+            };
+            let y = sig + 0.4 * normal(&mut s);
+            let cls = if y > 0.0 { 1.0 } else { 0.0 };
+            let w = (i as f64 / tau).exp();
+            (x, y, cls, w)
+        })
+        .collect();
+
+    // 1. HoeffdingTreeRegressor
+    let mut htr = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 3,
+        n_targets: 1,
+        grace_period: 200.0,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut tail_sq = 0.0;
+    let mut tail_n = 0usize;
+    for (i, &(x, y, _, w)) in rows.iter().enumerate() {
+        let p = htr.step(&x, &[Some(y)], 1.0, w).pred[0];
+        if i >= n - 2_000 && p.is_finite() {
+            tail_sq += (y - p).powi(2);
+            tail_n += 1;
+        }
+    }
+    let rmse = (tail_sq / tail_n as f64).sqrt();
+    assert!(
+        htr.n_leaves(0) >= 2,
+        "HTR froze under growing weights (leaves={})",
+        htr.n_leaves(0)
+    );
+    assert!(rmse < 0.8, "HTR tail RMSE too high: {rmse:.4}");
+
+    // 2. HoeffdingTreeClassifier
+    let mut htc = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 3,
+        n_classes: 2,
+        grace_period: 200.0,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, _, cls, w) in &rows {
+        htc.step(&x, &[Some(cls)], 1.0, w);
+    }
+    assert!(
+        htc.n_leaves() >= 2,
+        "HTC froze under growing weights (leaves={})",
+        htc.n_leaves()
+    );
+
+    // 3. HatRegressor
+    let mut hat_r = HatRegressor::new(HatRegressorCfg {
+        n_features: 3,
+        n_targets: 1,
+        grace_period: 200.0,
+        seed: 7,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, y, _, w) in &rows {
+        hat_r.step(&x, &[Some(y)], 1.0, w);
+    }
+    assert!(
+        hat_r.total_leaves() >= 2,
+        "HatRegressor froze under growing weights (leaves={})",
+        hat_r.total_leaves()
+    );
+
+    // 4. HatClassifier
+    let mut hat_c = HatClassifier::new(HatClassifierCfg {
+        n_features: 3,
+        n_classes: 2,
+        grace_period: 200.0,
+        seed: 7,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, _, cls, w) in &rows {
+        hat_c.step(&x, &[Some(cls)], 1.0, w);
+    }
+    assert!(
+        hat_c.n_leaves() >= 2,
+        "HatClassifier froze under growing weights (leaves={})",
+        hat_c.n_leaves()
+    );
+
+    // 5. ArfRegressor
+    let mut arf_r = ArfRegressor::new(ArfRegressorCfg {
+        n_features: 3,
+        n_targets: 1,
+        n_models: 3,
+        max_features: ArfMaxFeatures::Count(3),
+        grace_period: 200.0,
+        seed: 11,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, y, _, w) in &rows {
+        arf_r.step(&x, &[Some(y)], 1.0, w);
+    }
+    assert!(
+        arf_r.total_leaves() > 3,
+        "ArfRegressor froze under growing weights (leaves={})",
+        arf_r.total_leaves()
+    );
+
+    // 6. ArfClassifier
+    let mut arf_c = ArfClassifier::new(ArfClassifierCfg {
+        n_features: 3,
+        n_classes: 2,
+        n_models: 3,
+        max_features: ArfMaxFeatures::Count(3),
+        grace_period: 200.0,
+        seed: 11,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, _, cls, w) in &rows {
+        arf_c.step(&x, &[Some(cls)], 1.0, w);
+    }
+    assert!(
+        arf_c.total_leaves() > 3,
+        "ArfClassifier froze under growing weights (leaves={})",
+        arf_c.total_leaves()
+    );
+
+    // 7. AmRules
+    let mut amr = AmRules::new(AmRulesCfg {
+        n_features: 3,
+        n_targets: 1,
+        n_min: 200.0,
+        drift_delta: None,
+        ..Default::default()
+    })
+    .unwrap();
+    for &(x, y, _, w) in &rows {
+        amr.step(&x, &[Some(y)], 1.0, w);
+    }
+    assert!(
+        amr.n_rules(0).unwrap() >= 1,
+        "AmRules froze under growing weights (rules={})",
+        amr.n_rules(0).unwrap()
+    );
+
+    // Also verify faster growth w_t = exp(t / 50) with grace_period = 50 (< 2*tau = 100).
+    let mut fast_htr = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 3,
+        n_targets: 1,
+        grace_period: 50.0,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut s2 = 5050u64;
+    for i in 0..2_000 {
+        let x = [normal(&mut s2), normal(&mut s2), normal(&mut s2)];
+        let sig = if i < 600 {
+            0.0
+        } else if x[0] > 0.0 {
+            2.5
+        } else {
+            -2.5
+        };
+        let y = sig + 0.4 * normal(&mut s2);
+        let w = (i as f64 / 50.0).exp();
+        fast_htr.step(&x, &[Some(y)], 1.0, w);
+    }
+    assert!(
+        fast_htr.n_leaves(0) >= 2,
+        "HTR froze under exp(t/50) weights (leaves={})",
+        fast_htr.n_leaves(0)
+    );
+}
+
+/// KISH-03: non-dyadic constant weights (0.1, 0.3) keep the exact same split
+/// schedule and tree topology as unit weights without slipping by a row.
+#[test]
+fn kish03_non_dyadic_constant_weights_match_unit_weights() {
+    let mut s = 31415u64;
+    let rows: Vec<([f64; 2], f64, f64)> = (0..4_000)
+        .map(|_| {
+            let x = [normal(&mut s), normal(&mut s)];
+            let y = x[0].abs() + if x[1] > 0.3 { 1.5 } else { -0.5 } + 0.2 * normal(&mut s);
+            let cls = if x[0] + 0.5 * x[1] > 0.0 { 1.0 } else { 0.0 };
+            (x, y, cls)
+        })
+        .collect();
+
+    let run_reg = |c: f64| -> (usize, Vec<f64>) {
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            n_targets: 1,
+            grace_period: 200.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let preds = rows
+            .iter()
+            .map(|&(x, y, _)| m.step(&x, &[Some(y)], 1.0, c).pred[0])
+            .collect();
+        (m.n_leaves(0), preds)
+    };
+    let (base_l, base_p) = run_reg(1.0);
+    assert!(base_l >= 4);
+    for c in [0.1, 0.3] {
+        let (l, p) = run_reg(c);
+        assert_eq!(l, base_l, "HTR leaf count moved at constant weight {c}");
+        let max_diff = base_p
+            .iter()
+            .zip(&p)
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_diff < 1e-12, "HTR pred diff {max_diff:e} at c={c}");
+    }
+
+    let run_clf = |c: f64| -> (usize, Vec<f64>) {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 2,
+            n_classes: 2,
+            grace_period: 200.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let preds = rows
+            .iter()
+            .map(|&(x, _, cls)| m.step(&x, &[Some(cls)], 1.0, c).pred[1])
+            .collect();
+        (m.n_leaves(), preds)
+    };
+    let (base_cl, base_cp) = run_clf(1.0);
+    assert!(base_cl >= 2);
+    for c in [0.1, 0.3] {
+        let (l, p) = run_clf(c);
+        assert_eq!(l, base_cl, "HTC leaf count moved at constant weight {c}");
+        let max_diff = base_cp
+            .iter()
+            .zip(&p)
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_diff < 1e-12, "HTC prob diff {max_diff:e} at c={c}");
+    }
 }

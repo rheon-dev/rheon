@@ -64,10 +64,10 @@ def _saved(spec: dict) -> tuple[bytes, pl.DataFrame]:
 
 
 def test_a_flipped_builder_default_moves_new_banks_only() -> None:
-    """A bank saved while its builder's default was 0.01 goes on at 0.01 under
-    the builder that leaves it out, and says so; a new bank of that builder
-    takes the library's 0.5."""
-    old = _spec(_builder(drift_delta=0.01))
+    """A bank saved while its builder's default was 0.01 (at threshold 8.0)
+    goes on at 0.01 under the builder that leaves it out, and says so; a new
+    bank of that builder takes the library's 0.5."""
+    old = _spec(_builder(drift_delta=0.01, drift_threshold=8.0))
     new = _spec(_builder())
     assert "drift_delta" not in {k for k, v in new.items() if v is not None}
     data, went_on = _saved(old)

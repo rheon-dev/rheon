@@ -124,10 +124,11 @@ def hoeffding_tree_classifier(
         none ``""``. A value outside ``classes`` is refused, naming the row.
     ``grace_period``
         Minimum effective size a leaf must accumulate between split attempts:
-        Kish's ``W² / Σw²`` of the leaf's observed rows under
-        ``merit_preprune`` (so rescaling every weight by a constant moves no
-        attempt), or raw weight without it. Default ``200.0``, finite and
-        above 0.
+        incremental Kish's ``(W - W_at)² / (Σw² - Σw_at²)`` of the rows
+        observed since the last attempt under ``merit_preprune`` (so rescaling
+        every weight by a constant leaves splits invariant to floating-point
+        rounding, and growing weights keep triggering attempts), or raw weight
+        without it. Default ``200.0``, finite and above 0.
     ``delta``
         Hoeffding bound confidence level in ``(0, 1)``: smaller values
         demand stronger evidence before splitting. Default ``1e-7``.
@@ -197,14 +198,22 @@ def hoeffding_tree_classifier(
     ``merit_preprune``
         When ``True`` (default), the no-split null candidate at merit
         ``0.0`` competes on every split attempt: a split fires only when the
-        best feature both beats the null candidate (by ``split_test``) and
-        beats the runner-up (``best - second > eps`` or ``eps < tau``), so
-        ties on uninformative features do not split once ``eps < tau``. A
+        best feature beats the null candidate (by ``split_test``) and either
+        beats the runner-up (``best - second > eps`` or ``eps < tau``) or the
+        runner-up itself fails to beat the null, so ties on uninformative
+        features do not split once ``eps < tau`` while a single informative
+        feature alongside noise features splits without waiting for ``tau``.
+        Incoming feature values entering class observers are causally clipped
+        to the finite-sample Student-t prediction span matching pooled
+        ``mean ± 4 sd`` (converging to ``±4 sd`` as effective sample size
+        grows, once at least two classes have usable spread) so an isolated
+        gross outlier or heavy-tailed draw cannot inflate one class's variance
+        into a phantom split. A
         leaf whose test finds nothing tries again after its next grace
-        period; no leaf is deactivated for good. The bound's ``n``,
-        ``grace_period`` and ``nb_threshold`` all read Kish's effective
-        sample size ``W² / Σw²`` of the rows the leaf's observers saw, which
-        the merits are of, not the weight it inherited; Gini's range is
+        period; no leaf is deactivated for good. The bound's ``n`` and
+        ``nb_threshold`` read Kish's effective sample size ``W² / Σw²`` of
+        the rows the leaf's observers saw, while ``grace_period`` reads the
+        incremental Kish size since the last attempt; Gini's range is
         ``1 - 1 / C`` and Hellinger's range is ``sqrt(2)``. Candidate
         thresholds span pooled ``mean ± 3 sd`` clipped to observed
         ``[min, max]``. Hoeffding's bound for a weighted mean of bounded terms
@@ -470,10 +479,11 @@ def hoeffding_tree_regressor(
 
     ``grace_period``
         Minimum effective size accumulated in a leaf between split attempts:
-        Kish's ``W² / Σw²`` of the leaf's observed rows under
-        ``merit_preprune`` (so rescaling every weight by a constant moves no
-        attempt), or raw weight without it. Default ``200.0``, finite and
-        above 0.
+        incremental Kish's ``(W - W_at)² / (Σw² - Σw_at²)`` of the rows
+        observed since the last attempt under ``merit_preprune`` (so rescaling
+        every weight by a constant leaves splits invariant to floating-point
+        rounding, and growing weights keep triggering attempts), or raw weight
+        without it. Default ``200.0``, finite and above 0.
     ``delta``
         Hoeffding bound confidence level in ``(0, 1)``. Default ``1e-7``.
     ``tau``
@@ -482,17 +492,19 @@ def hoeffding_tree_regressor(
     ``radius``
         Quantization bucket width for each feature's observer, finite and
         above 0, in the feature's own units, or ``None`` (default) to size
-        each feature automatically to ``(8 / max_slots) * sd`` (``0.25 * sd``
-        at ``max_slots=32``). While a leaf collects rows before its first
-        split attempt, each feature stays on a nested provisional grid that
-        merges without buffering raw rows and freezes at that attempt; below
-        the root, each child starts with ``(8 / max_slots) * sd`` of its
-        share of the parent's buckets on the split feature and the parent's
-        buckets on every other feature. A feature that has not varied keeps
-        no radius and is not scored until it varies. Multiplying any feature
-        by a power of two leaves the tree and its predictions bit-identical.
-        Pass an explicit positive float (such as ``0.25``) to fix an absolute
-        bucket width across all features and leaves.
+        each feature automatically to the nearest power of two to
+        ``(8 / max_slots) * (q84 - q16) / 2`` (``0.25 * sd`` for a Gaussian at
+        ``max_slots=32``, with ~16% breakdown against early outliers). While a
+        leaf collects rows before its first split attempt, each feature stays
+        on a nested provisional grid that merges without buffering raw rows
+        and freezes at that attempt; below the root, each child starts from
+        the same quantile scale of its share of the parent's buckets on the
+        split feature and the parent's buckets on every other feature. A
+        feature that has not varied keeps no radius and is not scored until it
+        varies. Multiplying any feature by a power of two leaves the tree and
+        its predictions bit-identical. Pass an explicit positive float (such
+        as ``0.25``) to fix an absolute bucket width across all features and
+        leaves.
     ``max_slots``
         Maximum number of quantization buckets retained per feature per
         active leaf (at least 2). Once full, new observations merge into

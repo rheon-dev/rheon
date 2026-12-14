@@ -81,16 +81,16 @@ use crate::normalized_conformal::{
 
 pub(crate) mod qo;
 use qo::{
-    ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar,
-    kish_n, reliability_var,
+    KISH_SCHEDULE_SLACK, ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES,
+    QoObserver, TargetVar, incremental_kish_n, kish_n, reliability_var,
 };
 
 /// Packed tree header bytes.
 const REG_HEADER_BYTES: u64 = 40;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const REG_BRANCH_BYTES: u64 = 20;
-/// Packed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last` = 40, `depth: u16` = 2, `flags: u8` = 1).
-const REG_LEAF_BYTES: u64 = 43;
+/// Packed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last`, `last_w2` = 48, `depth: u16` = 2, `flags: u8` = 1).
+const REG_LEAF_BYTES: u64 = 51;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -489,6 +489,12 @@ struct RegLeaf {
     /// when restoring schema 72 states.
     #[serde(default)]
     stats_w2: f64,
+    /// Observed squared-weight sum `W2` at the last split attempt under
+    /// `merit_preprune` (paired with `last_split_attempt` = `W_at` for
+    /// incremental Kish scheduling `(W - W_at)^2 / (W2 - W2_at) >= grace_period`).
+    /// Kept before `pending_radii` so positional msgpack has no middle-field skips.
+    #[serde(default)]
+    last_split_attempt_w2: f64,
     /// Inherited per-feature adaptive radii waiting for lazy observer
     /// allocation (`0.0` = start provisional). Empty under fixed `cfg.radius`,
     /// once `obs` is allocated, or on inactive leaves.
@@ -522,6 +528,7 @@ impl RegLeaf {
             capped: false,
             stats_w2,
             pending_radii: if active { pending_radii } else { Vec::new() },
+            last_split_attempt_w2: 0.0,
             kish_guard: ObsKishGuard::default(),
         }
     }
@@ -856,6 +863,7 @@ impl RegTree {
                 lf.pending_radii.clear();
                 lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
+                lf.last_split_attempt_w2 = 0.0;
             }
         }
     }
@@ -928,13 +936,17 @@ impl RegTree {
             let (w, w2) = obs[0].total_w_w2();
             (w, w2, obs[0].slots.len())
         };
-        let n_obs = kish_n(w_obs, w2_obs);
         let leaf = &mut self.leaves[li];
-        if n_obs < leaf.last_split_attempt {
-            leaf.last_split_attempt = n_obs;
+        if w_obs < leaf.last_split_attempt {
+            leaf.last_split_attempt = w_obs;
         }
-        let last = leaf.last_split_attempt;
-        if (n_obs - last) >= cfg.grace_period {
+        if w2_obs < leaf.last_split_attempt_w2 {
+            leaf.last_split_attempt_w2 = w2_obs;
+        }
+        let w_at = leaf.last_split_attempt;
+        let w2_at = leaf.last_split_attempt_w2;
+        let n_inc = incremental_kish_n(w_obs, w2_obs, w_at, w2_at);
+        if n_inc >= cfg.grace_period * KISH_SCHEDULE_SLACK {
             if !self.attempt_split(li, parent, went_right, cfg, tree_cap) {
                 let lf = &mut self.leaves[li];
                 // Re-read post-attempt `obs[0]` in case adaptive freezing merged
@@ -946,20 +958,20 @@ impl RegTree {
                     }
                     _ => (w_obs, w2_obs, n_slots),
                 };
-                let n_post = kish_n(w_post, w2_post);
-                lf.last_split_attempt = n_post;
+                lf.last_split_attempt = w_post;
+                lf.last_split_attempt_w2 = w2_post;
                 lf.kish_guard.arm(
                     w_post,
                     w2_post,
-                    n_post,
-                    n_post,
+                    w_post,
+                    w2_post,
                     cfg.grace_period,
                     slots_post,
                 );
             }
         } else {
             leaf.kish_guard
-                .arm(w_obs, w2_obs, n_obs, last, cfg.grace_period, n_slots);
+                .arm(w_obs, w2_obs, w_at, w2_at, cfg.grace_period, n_slots);
         }
     }
 
@@ -1336,6 +1348,7 @@ impl RegTree {
                         lf.stats_w2 == 0.0
                     })
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
                 || (lf.active && lf.capped)
             {
                 return false;
@@ -1769,14 +1782,23 @@ impl OnlineModel for HoeffdingTreeRegressor {
                         for lf in &mut tree.leaves {
                             lf.stats_w2 = lf.stats.n;
                             if preprune {
-                                lf.last_split_attempt = match lf.obs.as_deref() {
+                                let (w_at, w2_at) = match lf.obs.as_deref() {
                                     Some(obs) if !obs.is_empty() => {
-                                        let w_obs = obs[0].total_w_w2().0;
+                                        let (w_obs, w2_obs) = obs[0].total_w_w2();
                                         let inherited = (lf.stats.n - w_obs).max(0.0);
-                                        (lf.last_split_attempt - inherited).clamp(0.0, w_obs)
+                                        let w_at =
+                                            (lf.last_split_attempt - inherited).clamp(0.0, w_obs);
+                                        let w2_at = if w_obs > 0.0 {
+                                            (w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)
+                                        } else {
+                                            0.0
+                                        };
+                                        (w_at, w2_at)
                                     }
-                                    _ => 0.0,
+                                    _ => (0.0, 0.0),
                                 };
+                                lf.last_split_attempt = w_at;
+                                lf.last_split_attempt_w2 = w2_at;
                             }
                         }
                         for lm in &mut tree.leaf_models {

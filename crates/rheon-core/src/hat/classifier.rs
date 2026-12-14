@@ -28,7 +28,7 @@ use crate::hat::{DEFAULT_HAT_ADWIN_MAX_WIDTH, hat_adwin_bytes, hat_adwin_cfg, va
 use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
 use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_weights};
 use crate::hoeffding_tree_regressor::ceil_rows;
-use crate::hoeffding_tree_regressor::qo::kish_n;
+use crate::hoeffding_tree_regressor::qo::{KISH_SCHEDULE_SLACK, incremental_kish_n, kish_n};
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
 use crate::philox::{DrawStream, LANE_HAT_BOOTSTRAP};
 
@@ -38,8 +38,8 @@ const HAT_CLF_HEADER_BYTES: u64 = 72;
 /// `threshold: f64`, `left/right/alternate`, `depth`, `err_n`, `err_sum`).
 const HAT_CLF_BRANCH_FIXED_BYTES: u64 = 48;
 /// Packed leaf bytes excluding class counts, observers, and ADWIN detector
-/// (`last`, `mc`, `nb`, `err_n`, `err_sum`, `depth`, `flags`).
-const HAT_CLF_LEAF_FIXED_BYTES: u64 = 43;
+/// (`last`, `last_w2`, `mc`, `nb`, `err_n`, `err_sum`, `depth`, `flags`).
+const HAT_CLF_LEAF_FIXED_BYTES: u64 = 51;
 /// Packed bytes of one class's squared-weight sum at an active leaf.
 const HAT_CLF_W2_BYTES: u64 = 8;
 /// Default effective depth ceiling when `max_depth` is `None`.
@@ -371,6 +371,11 @@ struct HatClfLeaf {
     drift_detector: Adwin,
     err_n: u64,
     err_sum: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
+    )]
+    last_split_attempt_w2: f64,
 }
 
 impl HatClfLeaf {
@@ -393,6 +398,7 @@ impl HatClfLeaf {
             drift_detector,
             err_n: 0,
             err_sum: 0.0,
+            last_split_attempt_w2: 0.0,
         }
     }
 
@@ -412,15 +418,21 @@ impl HatClfLeaf {
     }
 
     #[inline]
-    fn obs_kish_n(&self, nc: usize) -> f64 {
+    fn obs_w_w2(&self, nc: usize) -> (f64, f64) {
         match self.obs.as_deref() {
             Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
                 let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
                 let w2 = sum_slice(&self.w2);
-                kish_n(w, w2)
+                (w, w2)
             }
-            _ => 0.0,
+            _ => (0.0, 0.0),
         }
+    }
+
+    #[inline]
+    fn obs_kish_n(&self, nc: usize) -> f64 {
+        let (w, w2) = self.obs_w_w2(nc);
+        kish_n(w, w2)
     }
 
     #[inline]
@@ -721,6 +733,7 @@ impl HatClassifier {
             if lf.counts.len() != nc
                 || !lf.counts.iter().all(|c| c.is_finite() && *c >= 0.0)
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
                 || !(lf.mc_correct.is_finite() && lf.mc_correct >= 0.0)
                 || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
                 || (lf.active && lf.capped)
@@ -1148,6 +1161,7 @@ impl HatClassifier {
                 } else {
                     lf.total()
                 };
+                lf.last_split_attempt_w2 = 0.0;
             }
         }
     }
@@ -1482,12 +1496,22 @@ impl HatClassifier {
                 let nw2 = lf.w2[c] + w2_eff;
                 lf.w2[c] = if nw2.is_finite() { nw2 } else { f64::MAX };
                 if self.cfg.merit_preprune {
-                    let n_obs = lf.obs_kish_n(nc);
-                    if n_obs < lf.last_split_attempt {
-                        lf.last_split_attempt = n_obs;
+                    let (w_obs, w2_obs) = lf.obs_w_w2(nc);
+                    if w_obs < lf.last_split_attempt {
+                        lf.last_split_attempt = w_obs;
                     }
-                    if n_obs - lf.last_split_attempt >= self.cfg.grace_period {
-                        lf.last_split_attempt = n_obs;
+                    if w2_obs < lf.last_split_attempt_w2 {
+                        lf.last_split_attempt_w2 = w2_obs;
+                    }
+                    let n_inc = incremental_kish_n(
+                        w_obs,
+                        w2_obs,
+                        lf.last_split_attempt,
+                        lf.last_split_attempt_w2,
+                    );
+                    if n_inc >= self.cfg.grace_period * KISH_SCHEDULE_SLACK {
+                        lf.last_split_attempt = w_obs;
+                        lf.last_split_attempt_w2 = w2_obs;
                         self.try_split(li, parent);
                     }
                 } else {

@@ -23,10 +23,11 @@ pub(super) fn hst_limits_notice(spec: &Spec, oob: &rheon_core::LimitsOutOfRange)
         2 => " (and 1 other feature)".to_string(),
         n => format!(" (and {} other features)", n - 1),
     };
+    let pct = oob.oob_share * 100.0;
     format!(
-        "in the first window, feature {name:?}{others} {range}, outside its configured limits \
-         ({lo:.3}, {hi:.3}), so out-of-range rows collapse onto boundary leaves and anomaly \
-         scores can invert. Omit limits to learn bounds from the first window, or widen limits \
-         to cover the feature range."
+        "in the first window, {pct:.1}% of the weight for feature {name:?}{others} {range}, \
+         outside its configured limits ({lo:.3}, {hi:.3}), so out-of-range rows collapse onto \
+         boundary leaves and anomaly scores can invert. Widen limits to cover the feature bulk, \
+         or omit limits to learn robust quantile bounds from the first window."
     )
 }
