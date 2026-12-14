@@ -1,36 +1,17 @@
-"""A model bank inside a Polars query: ``lf.rheon.fit_predict(specs)``.
+"""Polars frame namespaces and typed top-level functions for running a model bank.
 
-A query in, a query out. When the query runs, its rows go through a bank
-that starts with nothing learned, one chunk at a time, so memory grows with
-a chunk and the bank's state, never with the length of the stream. The bank
-is a source of the query, the kind of step Polars reads chunks of rows from,
-and every step after it, such as a filter, a ``select``, a join or writing
-the result to a file, is Polars' own. A filter after the bank never changes
-what the bank learns from. To keep the bank from learning rows, give them
-weight 0 in the spec's ``weight`` column.
+Importing :mod:`rheon.polars` registers the ``.rheon`` namespace on
+``pl.LazyFrame`` and ``pl.DataFrame``. Calling ``lf.rheon.fit_predict(specs)``
+builds a pure streaming query that feeds chunks through a bank starting with
+nothing learned (or copied from ``load_state``) whenever the query executes,
+keeping memory bounded by model state plus one chunk. Filtering after the bank
+never changes what the bank learns; assign weight ``0`` in ``weight`` to
+predict rows without learning them.
 
-The query is pure: every run starts from the same state (the specs', or
-``load_state``'s, read when the query is built), so running it twice gives
-the same frame. ``save_state`` writes the state the run ends in, after the
-last row the query gave the bank, atomically. Because the query is pure,
-that write gives the same bytes every time. Polars runs a query's source
-once per run, and twice, at the same time, when one query uses it twice (a
-self-join, ``pl.concat``, or ``pl.collect_all`` of two queries), and every
-run ends in the same state.
-
-``df.rheon.fit_predict(specs)`` does the same for a frame in memory, as
-``ModelBank(specs).fit_predict(df)`` in one call. ``rheon.unnest(specs)``
-turns each spec's output column into one column per field, with the
-``coef`` list as one named column per coefficient
-(:func:`rheon.spec.coef_fields`). ``rheon.with_windows(*exprs, **named)``
-adds exponentially weighted means, sums, rates, variances and quantiles,
-looking back or ahead, as columns
-(:func:`rheon.polars.stream.with_windows`), so a query can add them and
-fit on them in one chain. Both namespaces are attached when the package is
-imported, which no type checker can see. So :func:`~rheon.polars.fit_predict`,
-:func:`~rheon.polars.predict`, :func:`~rheon.polars.unnest` and
-:func:`rheon.polars.stream.with_windows` are the same calls with the query
-or the frame as the first argument, visibly typed.
+Because static type checkers cannot follow dynamically registered namespaces,
+:func:`rheon.polars.fit_predict`, :func:`rheon.polars.predict`,
+:func:`rheon.polars.unnest`, and :func:`rheon.polars.stream.with_windows`
+expose the same operations as typed functions taking the query or frame first.
 """
 
 from __future__ import annotations
@@ -375,68 +356,40 @@ def _spec_columns(specs: Iterable[dict[str, Any]]) -> set[str]:
 
 
 class OrderNotGuaranteedWarning(RheonWarning, UserWarning):
-    """A warning that Polars may change the row order of a query a bank or a window run reads.
+    """Warning issued when a Polars query contains a step that may reorder streamed rows.
 
-    An online model learns in row order, so the order a query delivers is
-    part of the model. :meth:`ModelBank.fit`,
+    Online models depend on arrival order, so streaming a query whose upstream
+    operations do not preserve order can change both fitted state and
+    out-of-sample predictions across runs. Issued by :meth:`ModelBank.fit`,
     :meth:`ModelBank.fit_predict_batches`, ``lf.rheon.fit_predict``,
-    ``lf.rheon.predict``, and :func:`rheon.polars.stream.with_windows` with
-    its namespace form ``lf.rheon.with_windows`` have Polars run a query a
-    chunk at a time. Each issues this warning when the query has a step
-    whose row order Polars may then change. Fix the step it names, or, for
-    a query whose order is fixed by other means, filter the warning out
-    with
-    ``warnings.simplefilter("ignore", rheon.polars.OrderNotGuaranteedWarning)``.
+    ``lf.rheon.predict``, and :func:`rheon.polars.stream.with_windows`. Fix
+    the reported query step or silence with
+    ``warnings.simplefilter("ignore", rheon.polars.OrderNotGuaranteedWarning)``
+    when order is established externally.
 
-    The warning names each such step and its fix:
+    Each flagged Polars step and its remedy:
 
     .. list-table::
        :header-rows: 1
        :widths: 35 65
 
-       * - the step
-         - its fix
-       * - a ``join``
-         - ``maintain_order="left"``
-       * - a ``group_by``
-         - ``maintain_order=True``
-       * - a ``sort`` by several keys
-         - ``maintain_order=True``: without it, rows with equal keys come out
-           in no particular order
-       * - a ``unique``
-         - a ``sort`` after it, since Polars does not honor its
-           ``maintain_order`` when it runs a query a chunk at a time
-       * - any of them
-         - a sort before the bank or the window run
+       * - query step
+         - how to preserve order
+       * - ``join``
+         - pass ``maintain_order="left"``
+       * - ``group_by``
+         - pass ``maintain_order=True``
+       * - multi-key ``sort``
+         - pass ``maintain_order=True`` so tied keys stay deterministic
+       * - ``unique``
+         - add an explicit ``sort`` after ``unique``
+       * - any step above
+         - sort explicitly before the bank or window run
 
-    When Polars runs the query a chunk at a time, such a step without an
-    order guarantee delivers a different stream than ``lf.collect()``
-    gives, and the order may differ between runs (see Notes). So a query
-    checked by running it and reading its result learns something else when
-    a bank is fed from it.
-
-    :meth:`ModelBank.fit` does not issue it when every spec keeps running
-    sums with no decay: ``ewridge`` or ``rls`` at ``lam=1.0`` or
-    ``half_life=inf``. Each such spec must also have none of the settings
-    that make a fit depend on the row order, such as a ``window_size``, a
-    session, a weight column, an embargo, a drift reset or a diagnostic
-    (the full list is in :meth:`ModelBank.fit`'s Notes). Those sums
-    commute, so the state after that fit is the same whatever the order,
-    to rounding, and ``fit`` keeps only the state. Every other
-    call and spec gets the warning:
-
-    - ``fit_predict_batches`` and ``lf.rheon.fit_predict`` over the same
-      specs, whose predictions are out-of-sample and so move with the order
-      even where the coefficients do not;
-    - every other model, whose step at each row does not commute: ``sgd``, ``pa``,
-      ``ftrl``, ``quantile`` and a reweighting ``huber`` all differ
-      materially with no decay at all;
-    - ``lasso``, which selects its penalty by an out-of-sample error.
-
-    So a spec with no half-life is not by itself one whose output ignores
-    the row order. A spec setting the check does not recognize counts as
-    unsafe, so a setting added to the library later cannot quietly become
-    exempt.
+    :meth:`ModelBank.fit` suppresses this warning only when every spec is a
+    no-decay ``ewridge`` or ``rls`` free of order-dependent options (see
+    :meth:`ModelBank.fit` Notes). All prediction-returning calls and all
+    step-based, reweighting, or penalty-selecting models still warn.
 
     .. rubric:: Examples
 
@@ -463,59 +416,39 @@ class OrderNotGuaranteedWarning(RheonWarning, UserWarning):
     .. rubric:: See also
 
     - `Put rows in clock order
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md>`_,
-      how to give a bank each group's rows in order, and how to read this
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md>`_.
+    - :class:`~rheon.RheonWarning`, the base class shared by every rheon
       warning.
-    - :class:`RheonWarning`, the base class every warning of this
-      library shares.
 
     .. rubric:: Notes
 
-    Measured on 200,000 rows, ``collect()`` kept the input order and
-    ``collect_batches()`` did not. Over 200 rows in two orders, the state an
-    order-free ``fit`` leaves differed by 6.7e-16 for ``ewridge`` and 1.4e-15
-    for ``rls``, and the predictions of ``fit_predict_batches`` by up to
+    Measured on 200,000 rows, eager ``collect()`` kept input order while
+    chunked ``collect_batches()`` reordered rows. Across 200 reordered rows,
+    no-decay ``fit`` coefficients differed by 6.7e-16 for ``ewridge`` and
+    1.4e-15 for ``rls``, whereas out-of-sample predictions moved by up to
     0.087 for ``ewridge`` and 0.65 for ``rls``.
 
-    The check is best effort. The query's ``explain`` text is read first.
-    Only when it names a join, an aggregation, a ``unique`` or a sort is the
-    query read through ``LazyFrame.serialize``, a format Polars has
-    deprecated, and walked. A query Polars cannot serialize is let through
-    without a warning. Polars 1.44.2 serializes a query that already holds a
-    bank, its Python source included, so a join stacked after a bank is
-    reported there. A Polars that cannot serialize it says nothing about it.
-    The check never fails a run.
+    Inspection is best-effort: it scans ``explain`` first and inspects
+    serialized query nodes only when a join, aggregation, ``unique``, or sort
+    is present, never failing a run if Polars cannot serialize a query.
     """
 
 
 class ConsumedSourceWarning(RheonWarning, UserWarning):
-    """A warning that a query whose source is written in Python may give its rows only once.
+    """Warning issued when a Python-backed query yields zero rows or may be single-use.
 
-    An Arrow C stream is consumed once: the Arrow specification says a
-    stream's capsule "can only be consumed once". A query built by
-    ``pl.scan_arrow_c_stream(...)`` over a DuckDB relation, a pyarrow
-    ``RecordBatchReader`` or anything else with ``__arrow_c_stream__`` gives
-    its rows the first time it runs, and then gives none, with no error from
-    Polars. A bank fed the same query twice learns from every row and then
-    from none, and the second run leaves a state that looks finished and is
-    empty. Build the query again for each run, calling
-    ``pl.scan_arrow_c_stream(con.sql(q))`` inside the loop, since the
-    producer makes a new stream each time. Polars added
-    ``pl.scan_arrow_c_stream`` in py-polars 1.43.0, so the example needs
-    that version or later.
+    An Arrow C stream capsule (such as ``pl.scan_arrow_c_stream(...)`` over a
+    DuckDB relation or pyarrow ``RecordBatchReader``) yields its rows once; a
+    second run silently produces zero rows. Rebuild the query inside your
+    loop so each run obtains a fresh Arrow stream, or silence this warning if
+    the input is genuinely empty.
 
-    It is a warning, not an error, because a source may have no rows: an
-    empty query is not a mistake. The calls that read a query
-    (:meth:`ModelBank.fit`, :meth:`ModelBank.fit_predict_batches`,
-    ``lf.rheon.fit_predict`` and ``lf.rheon.predict``) issue it only for a query whose source is
-    written in Python and which gave no rows, the shape a consumed stream
-    has. A frame's ``.lazy()`` and a ``pl.scan_parquet`` never issue it, and
-    both can be run again. :func:`rheon.polars.stream.with_windows`, and its namespace form
-    ``lf.rheon.with_windows``, issue it the same way, for a run that gave no
-    rows. :func:`rheon.polars.stream.embargo` issues it
-    earlier, while it builds its query, whenever its input's source is
-    written in Python: the query it returns is Polars' own, reads its input
-    twice, and runs after the function returns.
+    :meth:`ModelBank.fit`, :meth:`ModelBank.fit_predict_batches`,
+    ``lf.rheon.fit_predict``, ``lf.rheon.predict``, and
+    :func:`rheon.polars.stream.with_windows` warn when a Python-backed query
+    returns zero rows. :func:`rheon.polars.stream.embargo` warns upfront when
+    given a Python-backed query because it reads its input twice. Queries over
+    Parquet files or in-memory frames never emit this warning.
 
     .. rubric:: Examples
 
@@ -550,9 +483,9 @@ class ConsumedSourceWarning(RheonWarning, UserWarning):
 
     .. rubric:: See also
 
-    - :meth:`ModelBank.fit`, which reads a query a chunk at a time.
-    - :class:`RheonWarning`, the base class every warning of this
-      library shares.
+    - :meth:`ModelBank.fit`, which streams a query chunk by chunk.
+    - :class:`~rheon.RheonWarning`, the base class shared by every rheon
+      warning.
     """
 
 
@@ -1499,7 +1432,7 @@ def _unnest_lazy(
 
 @pl.api.register_lazyframe_namespace("rheon")
 class LazyFrameRheonNamespace:
-    """The ``rheon`` methods of a query, which run a model bank over its rows as the query runs."""
+    """Streaming ``.rheon`` methods attached to Polars ``LazyFrame`` queries."""
 
     def __init__(self, lf: pl.LazyFrame) -> None:
         self._lf = lf
@@ -1516,126 +1449,75 @@ class LazyFrameRheonNamespace:
         threads: int | None = None,
         max_total_bytes: float | None = None,
     ) -> pl.LazyFrame:
-        """Add each spec's output column to a query's rows, learning the rows as the query runs.
+        """Append each spec's output column to a query, streaming through a model bank on execution.
 
-        Use it for a stream too large to hold in memory, or to fit inside a
-        query that goes on to filter, join or write the result. For a frame
-        already in memory, use ``df.rheon.fit_predict``. To keep the bank
-        and feed it more chunks later, use
-        :meth:`~rheon.polars.ModelBank.fit_predict_batches`, and to learn
-        without keeping the output, :meth:`~rheon.polars.ModelBank.fit`.
+        Use this method for streams larger than memory or to chain downstream
+        filters, joins, and sinks in one query. For an in-memory frame use
+        :meth:`DataFrameRheonNamespace.fit_predict`; to keep a live bank across
+        chunks use :meth:`~rheon.polars.ModelBank.fit_predict_batches`; to
+        learn without keeping outputs use :meth:`~rheon.polars.ModelBank.fit`.
 
         .. rubric:: Parameters
 
         ``specs``
-            The specs of a model bank that starts with nothing learned, as
-            :class:`~rheon.polars.ModelBank` takes them. Leave it out to
-            resume from ``load_state``. Given with ``load_state``, they are
-            checked against the specs the state was saved with.
+            Specs for a bank starting with nothing learned
+            (:class:`~rheon.polars.ModelBank`). Omit to resume directly from
+            ``load_state``, or supply both to verify the saved specs match.
         ``load_state``
-            A bank to resume from: the path of a saved state, or a
-            :class:`~rheon.polars.ModelBank`. The file is read, or the bank
-            copied, when the query is built, so a bank given here never
-            moves, and each run of the query starts from the same state.
+            Path to a saved state file or a live :class:`~rheon.polars.ModelBank`
+            (read or snapshotted at query-build time so the caller's bank is
+            never mutated and re-executions start from identical state).
         ``save_state``
-            The path to write the state the run ends in, after the last row
-            the query gave the bank. The write is atomic
-            (:meth:`~rheon.polars.ModelBank.save`): the file is the old
-            state or the new one, never half of either, so it may be
-            ``load_state``'s path. Nothing is written unless the query gives
-            its last row (see Notes). A rerun whose ``load_state`` this
-            query already wrote learns the same rows twice, and Notes say
-            how to name the states so that it does not.
+            Path where final state is written atomically after the last row
+            completes (:meth:`~rheon.polars.ModelBank.save`). Nothing is
+            written if execution fails or stops early.
         ``closed_groups``
-            The path of a file to write the groups that closed during the
-            run to (:meth:`~rheon.polars.ModelBank.closed_groups`), in the
-            format its extension names. It needs a spec with
-            ``group_close``. The bank's queue of closed groups is emptied
-            after every chunk, so the bank's memory stays bounded. The file
-            is written once per run, under ``save_state``'s rules and before
-            it. A run in which no group closed writes an empty frame with
-            the schema. A CSV holds each list column, such as ``coef``, as
-            JSON text, the bytes the command line writes: read it back with
-            ``str.json_decode``.
+            Path to write groups closed under ``group_close`` (format from
+            extension; drained after every chunk to keep memory bounded; CSV
+            encodes list columns as JSON readable with ``str.json_decode``).
         ``chunk_size``
-            How many rows the bank learns at a time: 100,000 by default.
-            Memory grows with a chunk and the bank's state, never with the
-            length of the stream. A chunk's size never changes the numbers,
-            only which rows ``coef`` is written on: each group's last row in
-            each chunk.
+            Rows processed per chunk. Default ``None`` uses ``100,000``. Never
+            changes predictions; affects only default ``coef`` emission rows.
         ``threads``
-            How many threads the bank runs on, as
-            :class:`~rheon.polars.ModelBank` takes it. ``None``, the
-            default, shares the process's threads. A bank given as
-            ``load_state`` keeps its own count unless one is given here. The
-            output is the same at any count. The threads Polars reads the
-            input with are set by ``POLARS_MAX_THREADS``.
+            Bank worker thread count (:class:`~rheon.polars.ModelBank`).
+            Default ``None`` uses shared bank threads (or keeps a loaded
+            bank's own count).
         ``max_total_bytes``
-            The bytes the bank may hold in all, as
-            :class:`~rheon.polars.ModelBank` takes it: every group of every
-            spec, whose count is the data's. ``None``, the default, is 1 GiB,
-            said in a warning at half of it and at it and not refused;
-            ``float("inf")`` is no bound. Set, the chunk that would take the
-            bank past it is refused, and the run stops with that error. It
-            bounds each spec's ``max_state_bytes`` too: a cap above it, or
-            above 1 GiB where it is ``None``, is refused before a row is
-            read, so a group given more than 1 GiB needs a total that holds
-            it. A bank given as ``load_state`` takes the one given here,
-            since the total is not saved with the state.
+            Total byte cap enforced across all specs and groups
+            (:class:`~rheon.polars.ModelBank`). Default ``None`` applies the
+            soft 1 GiB warning threshold; ``float("inf")`` disables the cap.
+            Validated against each spec's ``max_state_bytes`` before execution.
 
         .. rubric:: Returns
 
-        A query holding the input's rows, in their order, with one output
-        column added per spec, named after the spec. Its fields are what
-        :meth:`~rheon.polars.ModelBank.fit_predict` writes, which
-        :mod:`rheon.spec` describes under *What a spec writes*. The
-        rows must arrive in each group's clock order, as for the bank.
+        ``LazyFrame`` preserving all input rows and order with one output
+        column appended per spec (:meth:`~rheon.polars.ModelBank.fit_predict`).
 
         .. rubric:: Raises
 
-        While the query is built, as Polars reports its own schema errors:
+        At query construction time:
 
         ``ValueError``
-            When:
-
-            - neither ``specs`` nor ``load_state`` is given;
-            - ``chunk_size`` or ``threads`` is below 1;
-            - the bank refuses a spec;
-            - a column a spec reads shares the spec's name, with the
-              message of :meth:`~rheon.polars.ModelBank.fit_predict`;
-            - ``closed_groups``'s extension names no format, or no spec has
-              ``group_close``;
-            - ``load_state`` is not a state this build loads, or was saved
-              with specs other than ``specs``
-              (:meth:`~rheon.polars.ModelBank.load`).
+            Neither ``specs`` nor ``load_state`` given, ``chunk_size < 1`` or
+            invalid ``threads``, invalid spec or colliding output column name,
+            invalid ``closed_groups`` format or no ``group_close`` spec,
+            unreadable or mismatched ``load_state``, or cap conflict.
         :class:`~rheon.ColumnNotFoundError`
-            A column a spec reads is not in the query. It is a
-            ``ValueError`` too.
+            Required input column missing from the query schema.
         :class:`~rheon.WrongTypeError`
-            A column a spec reads is of a type its role cannot take, such as
-            a text feature, with the messages of
-            :meth:`~rheon.polars.ModelBank.fit_predict`, or a column is
-            ``UInt128``, which no frame can carry into the bank. It is both
-            a ``TypeError`` and a ``ValueError``.
+            Unsupported column dtype (including ``UInt128``).
         ``TypeError``
-            ``threads`` is not an integer.
-        ``FileNotFoundError``
-            ``load_state`` is not there, or the directory of ``save_state``
-            or ``closed_groups`` is not.
-        ``IsADirectoryError``
-            ``save_state`` is a directory.
+            Invalid ``threads`` type.
+        ``FileNotFoundError`` / ``IsADirectoryError``
+            Missing ``load_state`` file, missing parent directory for
+            ``save_state`` / ``closed_groups``, or ``save_state`` is a
+            directory.
         :class:`~rheon.polars.OrderNotGuaranteedWarning`
-            A warning, not an error: the query has a step whose row order
-            Polars does not guarantee when it runs a query a chunk at a
-            time, which the warning names.
+            Warning when the upstream query has a step that may reorder rows.
 
-        While the query runs, an error the rows' values cause (a null clock,
-        a negative weight, a step back): under py-polars 1.x it arrives as
-        Polars' ``ComputeError`` carrying the bank's message, and under 2.0
-        as the bank's ``ValueError`` itself, since how a query wraps an
-        error is Polars' to change. A ``save_state`` that cannot be written
-        when the run ends is reported the same way, as the ``OSError`` that
-        names the path, wrapped under 1.x.
+        During execution, data-value errors (null clock, negative weight, step
+        back, cap overrun, or write ``OSError``) arrive wrapped in Polars'
+        ``ComputeError`` on py-polars 1.x and directly on 2.0.
 
         .. rubric:: Examples
 
@@ -1656,67 +1538,29 @@ class LazyFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - ``df.rheon.fit_predict``, the same over a frame in memory.
-        - :meth:`~rheon.polars.ModelBank.fit_predict_batches`, the same
-          with a bank you keep.
-        - :meth:`predict`, which predicts and learns nothing.
-        - :meth:`unnest`, which turns each field into a column.
-        - :func:`rheon.polars.fit_predict`, this method as a function a
-          type checker can see.
+        - :meth:`DataFrameRheonNamespace.fit_predict`, for an in-memory frame.
+        - :meth:`~rheon.polars.ModelBank.fit_predict_batches`, to keep the
+          bank across chunks.
+        - :meth:`predict`, to serve without learning.
+        - :meth:`unnest`, to unpack output fields into plain columns.
+        - :func:`rheon.polars.fit_predict`, the typed function equivalent.
 
         .. rubric:: Notes
 
-        The query is pure: every run starts from the same state, the specs'
-        or ``load_state``'s, so running it twice gives the same frame. So
-        ``save_state``'s write gives the same bytes whenever it happens.
-        Polars runs a query's source once per run, and twice when one query
-        uses it twice (a self-join, ``pl.concat``, or ``pl.collect_all`` of
-        two queries that write files), and each run writes the same bytes.
-        Nothing is written unless the query gives its last row: a run
-        abandoned before then, or one the bank ended with an error, leaves
-        the file as it was. An error in a step after the bank does not stop
-        the bank, so the state is written then. Where the output and the
-        state must be written together or not at all, use the command line,
-        which saves the state only after its output is written. A
-        ``closed_groups`` file that cannot be written still leaves the state
-        saved before its error is raised.
+        The query is pure: each execution starts from the same initial state
+        and produces identical output and ``save_state`` bytes. To make daily
+        reruns idempotent, name each state file after the day learned and pass
+        the previous day's state as ``load_state``.
 
-        To rerun a day's input without learning its rows twice, name the
-        state's path after the input the run learned, such as
-        ``state-2026-11-07`` for that day's files, and pass the previous
-        day's state as ``load_state``. A rerun then starts from the state
-        before that day.
-
-        Polars pushes a filter, a selection or a ``head`` applied after the
-        bank into it. A filter never changes what the bank learns from: to
-        keep the bank from learning rows, give them weight 0 in the spec's
-        ``weight`` column. A filter before the bank makes Polars hold several
-        blocks of each parquet file per thread, where one after the bank
-        keeps the query running a chunk at a time. A selection is read from
-        the input, so a wide file read as a query gives only the columns the
-        specs and the query need. ``head(n)`` feeds the bank the first ``n`` rows and no
-        more.
-
-        Unnest a wide spec before writing the result with
-        ``sink_parquet()``. Polars' parquet writer encodes an output
-        column's fields at several times the cost of the same values as
-        plain columns. An ``ew_cov`` over 20 series writes 233 fields: 2,785
-        ns a row as one output column, 365 unnested, where the bank's own
-        work is 550. Over 50 series, 1,328 fields, the output column took
-        44,642 ns a row against 2,914, and the writer set the run's pace. So
-        write ``lf.rheon.fit_predict([spec]).rheon.unnest([spec]).sink_parquet(path)``.
-        ``sink_ipc()`` writes the output column at about the cost of plain
-        columns.
-
-        An online model learns in row order, so the order Polars delivers
-        the rows in is part of the result. Polars runs this query a chunk at
-        a time, where a ``join``, ``group_by``, ``unique`` or a sort by
-        several keys without an
-        order guarantee delivers a different stream than ``lf.collect()``
-        gives, and may differ between runs. Give a join
-        ``maintain_order="left"``, a ``group_by`` ``maintain_order=True``,
-        a sort by several keys ``maintain_order=True``, and sort after a
-        ``unique``, or sort before the bank.
+        Polars pushes downstream filters, column projections, and ``head(n)``
+        into the bank source without altering what rows the bank learns
+        (filter after the bank rather than before so Parquet readers stay
+        streaming; use weight ``0`` to predict without learning). For wide
+        output columns written with ``sink_parquet()``, call
+        :meth:`unnest` first because Polars encodes wide nested output columns
+        several times more slowly in Parquet than flat columns (while
+        ``sink_ipc()`` writes nested output columns at roughly the same speed
+        as flat columns).
         """
         return _fit_predict_lazy(
             self._lf,
@@ -1737,73 +1581,40 @@ class LazyFrameRheonNamespace:
         chunk_size: int | None = None,
         threads: int | None = None,
     ) -> pl.LazyFrame:
-        """Predict a query's rows from a bank as it stands, learning nothing.
+        """Serve predictions over a query from a live or saved bank without learning.
 
-        Use it to serve a query's rows, such as a file of new rows read with
-        ``pl.scan_parquet``, from a bank that has learned. For a frame in memory, use
-        ``df.rheon.predict``, and to predict rows and then learn them, use
-        :meth:`fit_predict`.
+        Use this method to serve streaming queries (such as
+        ``pl.scan_parquet``) without mutating model state. For an in-memory
+        frame use :meth:`DataFrameRheonNamespace.predict`; to predict and
+        learn use :meth:`fit_predict`.
 
         .. rubric:: Parameters
 
         ``bank``
-            The bank to predict from: a :class:`~rheon.polars.ModelBank`,
-            read as it stands each time the query runs, or the path of a
-            saved state, read once, when the query is built. Predicting
-            leaves a bank as it was, so a bank can be shared with the query.
-            To pick up a newer state file, build the query again.
+            Live :class:`~rheon.polars.ModelBank` (read without mutation on
+            each run) or path to a saved state file (loaded once at query
+            build time).
         ``chunk_size``
-            How many rows are predicted at a time: 100,000 by default.
-            ``coef`` is written on each group's last row in each chunk that
-            is not skipped, whatever ``coef_every`` and
-            ``max_rows_between_coefs`` say.
+            Rows served per chunk. Default ``None`` uses ``100,000``; ``coef``
+            is emitted on each group's last non-skipped row per chunk.
         ``threads``
-            How many threads to predict on, as
-            :class:`~rheon.polars.ModelBank` takes it. A bank given with a
-            count is predicted from as a copy, so its own threads stay its
-            own. Without one, a bank predicts on its own threads, and a path
-            on the process's.
+            Worker thread count (:class:`~rheon.polars.ModelBank`). Default
+            ``None`` uses the bank's own threads or shared bank threads for a
+            state file.
 
         .. rubric:: Returns
 
-        A query holding the input's rows with one output column per spec:
-        what :meth:`~rheon.polars.ModelBank.predict` gives each row, as the
-        next row of its group's stream. Target columns are optional, as they
-        are for :meth:`~rheon.polars.ModelBank.predict`.
+        ``LazyFrame`` with each spec's output column appended, matching
+        :meth:`~rheon.polars.ModelBank.predict` (target columns optional).
 
         .. rubric:: Raises
 
-        While the query is built:
-
-        ``FileNotFoundError``
-            ``bank`` is a path that is not there.
-        ``ValueError``
-            When:
-
-            - the file is not a state this build loads
-              (:meth:`~rheon.polars.ModelBank.load`);
-            - ``bank`` is ``None``;
-            - ``chunk_size`` or ``threads`` is below 1.
-        :class:`~rheon.ColumnNotFoundError`
-            A column the bank reads, other than a target, is not in the
-            query. It is a ``ValueError`` too.
-        :class:`~rheon.WrongTypeError`
-            A column the bank reads is of a type its role cannot take, such
-            as a text feature, or a column is ``UInt128``, which no frame can
-            carry into the bank. It is a ``TypeError``.
-        ``TypeError``
-            ``bank`` is neither a bank nor a path, or ``threads`` is not an
-            integer.
-        :class:`~rheon.polars.OrderNotGuaranteedWarning`
-            A warning, not an error: the query has a step whose row order
-            Polars does not guarantee when it runs a query a chunk at a
-            time, which the warning names.
-
-        While the query runs, a value the bank refuses (a null clock, a
-        negative weight): under py-polars 1.x it arrives as Polars'
-        ``ComputeError`` carrying :meth:`~rheon.polars.ModelBank.predict`'s
-        message, and under 2.0 as its ``ValueError`` itself, since how a
-        query wraps an error is Polars' to change.
+        At build time: ``FileNotFoundError``, ``ValueError`` (invalid state
+        file, ``bank=None``, invalid ``chunk_size`` or ``threads``),
+        :class:`~rheon.ColumnNotFoundError`, :class:`~rheon.WrongTypeError`,
+        ``TypeError``, and :class:`~rheon.polars.OrderNotGuaranteedWarning`.
+        During execution: runtime value refusals wrapped in ``ComputeError``
+        on py-polars 1.x or raised directly on 2.0.
 
         .. rubric:: Examples
 
@@ -1825,81 +1636,52 @@ class LazyFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :meth:`~rheon.polars.ModelBank.predict`, which this runs over
-          each chunk, and the fields it gives.
-        - :meth:`fit_predict`, which learns each row after predicting it.
-        - :func:`rheon.polars.predict`, this method as a function a type
-          checker can see.
+        - :meth:`~rheon.polars.ModelBank.predict`, for exact field behavior.
+        - :meth:`fit_predict`, to learn after predicting.
+        - :func:`rheon.polars.predict`, the typed function equivalent.
         """
         return _predict_lazy(self._lf, bank, chunk_size, threads)
 
     def unnest(
         self, specs: Specs | ModelBank | State, *, separator: str | None = None
     ) -> pl.LazyFrame:
-        """Turn each spec's output column in a query into one column per field.
+        """Expand each spec's output column in a query into flat columns.
 
-        Use it on a query whose output a bank wrote, from
-        :meth:`fit_predict` or from a parquet file the command line wrote,
-        to read its fields as plain columns or to write them to a file. For
-        a frame in memory, use ``df.rheon.unnest``. To read one field
-        without unnesting, use ``pl.col("ridge").struct.field("pred_y")``,
-        with the spec's name and the field's.
+        Use this method after :meth:`fit_predict` or on Parquet output from
+        the ``rheon`` command line to unpack struct fields and expand ``coef``,
+        ``support_coef``, and ``se_coef*`` list fields into named columns. For
+        an in-memory frame use :meth:`DataFrameRheonNamespace.unnest`; to read
+        one field without expanding, use ``pl.col("ridge").struct.field("pred_y")``.
 
         .. rubric:: Parameters
 
         ``specs``
-            The specs whose output columns to unnest: the spec dicts, a
-            :class:`~rheon.polars.ModelBank` (its specs), or the path of a
-            saved state, which carries them. Each output column takes the
-            place of its spec's column. The rest of the query, and the
-            output column of a spec not named, are left as they are.
+            Spec dicts, a :class:`~rheon.polars.ModelBank`, or a saved state
+            path naming the output columns to expand. Other columns remain
+            untouched.
         ``separator``
-            A text to name each column after its spec too, as
-            ``{spec}{separator}{name}``: ``separator="."`` gives
-            ``ridge.pred_y`` and ``ridge.coef_y_x1``, as Polars 2.0's
-            ``LazyFrame.unnest(separator=)`` names a struct's fields. Give
-            it whenever two specs write a field of the same name, as almost
-            any two do: most models write ``weight_sum``, ``settled_frac``
-            and ``withheld_reason``. ``None``, the default, names each column by its
-            field alone. The names are made here rather than by Polars' own
-            ``separator``, so it works on every Polars this library supports.
+            Optional string inserted as ``{spec}{separator}{field}`` (for
+            example ``separator="."`` yields ``ridge.pred_y``). Required when
+            multiple specs share field names such as ``weight_sum``. Default
+            ``None`` uses bare field names.
 
         .. rubric:: Returns
 
-        A query with each output column replaced by its fields as columns:
-
-        - each scalar field under its own name, such as ``pred_y`` or
-          ``weight_sum@h500``;
-        - each ``coef`` list as one column per coefficient, named
-          ``coef_{target}_{term}{combo}{instance}``, such as
-          ``coef_y_intercept`` or ``coef_y_x1__r0.5@h500``, as
-          :func:`rheon.spec.coef_fields` lists them;
-        - ``support_coef``, the share of each coefficient the data
-          determined, the same way, as ``support_coef_{target}_{term}...``;
-        - ``se_coef`` as ``se_coef_{target}_{term}...``, and the robust
-          ``se_coef_hc0``, ``se_coef_hc2``, ``se_coef_hac`` and
-          ``se_coef_cluster`` as ``se_coef_hc0_{target}_{term}...`` and so
-          on.
+        ``LazyFrame`` with each named output column replaced by its scalar
+        fields and expanded coefficient/standard-error columns
+        (:func:`rheon.spec.coef_fields`).
 
         .. rubric:: Raises
 
-        While the query is built:
-
         ``ValueError``
-            When:
-
-            - a spec's output column is not in the query, is not a struct,
-              or lacks a field the spec writes;
-            - a spec is given twice, or is not valid;
-            - ``specs`` is the path of a file that is not a state this build
-              loads (:meth:`~rheon.polars.ModelBank.load`).
+            Missing or non-struct output column, missing expected fields,
+            duplicate or invalid specs, or unreadable state file.
         ``TypeError``
-            ``specs`` is none of the three.
+            ``specs`` is not spec dicts, a bank, or a path.
         ``FileNotFoundError``
-            ``specs`` is a path that is not there.
-        Polars' ``DuplicateError``
-            Two columns would get the same name, without a ``separator``.
-            The message names each shared field and the specs it comes from.
+            State file path does not exist.
+        ``polars.exceptions.DuplicateError``
+            Multiple expanded columns collide without ``separator``.
 
         .. rubric:: Examples
 
@@ -1923,11 +1705,9 @@ class LazyFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.coef_fields`, each coefficient's column
-          name and where it sits in ``coef``.
-        - :func:`rheon.spec.output_fields`, the fields a spec writes.
-        - :func:`rheon.polars.unnest`, this method as a function a type
-          checker can see.
+        - :func:`rheon.spec.coef_fields`, for expanded coefficient names.
+        - :func:`rheon.spec.output_fields`, for raw output field names.
+        - :func:`rheon.polars.unnest`, the typed function equivalent.
         """
         return _unnest_lazy(self._lf, specs, separator)
 
@@ -1948,26 +1728,25 @@ class LazyFrameRheonNamespace:
         max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.LazyFrame:
-        """Add one column per window operator's expression to a query's rows, as the query runs.
+        """Append streaming window-operator columns to a query.
 
-        It is :func:`rheon.polars.stream.with_windows` as a method, so a
-        query can add window operators' values and fit on them in one
-        chain. For a frame in memory, use ``df.rheon.with_windows``.
+        Method form of :func:`rheon.polars.stream.with_windows` for chaining
+        window operators directly before :meth:`fit_predict`. For an in-memory
+        frame use :meth:`DataFrameRheonNamespace.with_windows`.
 
         .. rubric:: Parameters
 
-        ``*exprs``, ``**named`` and every keyword
-            As :func:`rheon.polars.stream.with_windows` takes them, with the
-            query as its input.
+        ``*exprs``, ``**named``, and keyword options
+            Forwarded identically to :func:`rheon.polars.stream.with_windows`
+            with this query as the input frame.
 
         .. rubric:: Returns
 
-        A query holding the input's rows with one column added per
-        expression, as :func:`rheon.polars.stream.with_windows` returns it.
+        ``LazyFrame`` with one column appended per window expression.
 
         .. rubric:: Raises
 
-        What :func:`rheon.polars.stream.with_windows` raises.
+        All exceptions raised by :func:`rheon.polars.stream.with_windows`.
 
         .. rubric:: Examples
 
@@ -1992,9 +1771,9 @@ class LazyFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :func:`rheon.polars.stream.with_windows`, every parameter and
-          what it refuses.
-        - :mod:`rheon.polars.ops`, the window operators.
+        - :func:`rheon.polars.stream.with_windows`, for full parameter
+          documentation and refusals.
+        - :mod:`rheon.polars.ops`, for available window operators.
         """
         from rheon.polars.stream import with_windows
 
@@ -2019,7 +1798,7 @@ class LazyFrameRheonNamespace:
 
 @pl.api.register_dataframe_namespace("rheon")
 class DataFrameRheonNamespace:
-    """The ``rheon`` methods of a frame, which run a model bank over its rows at once."""
+    """In-memory ``.rheon`` methods attached to Polars ``DataFrame`` objects."""
 
     def __init__(self, df: pl.DataFrame) -> None:
         self._df = df
@@ -2035,66 +1814,46 @@ class DataFrameRheonNamespace:
         threads: int | None = None,
         max_total_bytes: float | None = None,
     ) -> pl.DataFrame:
-        """Add each spec's output column to a frame's rows, learning them, in one call.
+        """Fit a one-shot model bank over an in-memory frame and append its output columns.
 
-        It is ``ModelBank(specs).fit_predict(df)`` in one call, from a bank
-        that is then dropped. Use it for a frame already in memory, when you
-        do not need the bank afterwards. To feed the same bank more rows
-        later, keep a :class:`~rheon.polars.ModelBank` of your own, and for
-        a query, use ``lf.rheon.fit_predict``.
+        Use this method for quick in-memory fits when you do not need to keep
+        the live bank afterward (pass ``save_state`` to persist it). To feed
+        more chunks later, instantiate :class:`~rheon.polars.ModelBank`; for
+        streaming queries, use :meth:`LazyFrameRheonNamespace.fit_predict`.
 
         .. rubric:: Parameters
 
         ``specs``
-            The specs of a bank that starts with nothing learned. Leave it
-            out to start from ``load_state``.
+            Specs for a bank starting with nothing learned, or omitted to
+            resume from ``load_state``.
         ``load_state``
-            What to start from in place of the specs: the path of a saved
-            state, or a :class:`~rheon.polars.ModelBank`, which is copied
-            and does not move.
+            Saved state path or live :class:`~rheon.polars.ModelBank` (copied
+            so the caller's bank stays unchanged).
         ``save_state``
-            The path to save the bank to before it is dropped
-            (:meth:`~rheon.polars.ModelBank.save`).
+            Optional path to save final state before the bank is dropped.
         ``closed_groups``
-            The path of a file to write the groups that closed to, in the
-            format its extension names, before ``save_state`` is written
-            (:meth:`~rheon.polars.ModelBank.closed_groups`). A CSV holds
-            each list column as JSON text, as ``lf.rheon.fit_predict``
-            writes it. A file that cannot be written still leaves the state
-            saved before its error is raised.
+            Optional path to write closed-group rows before saving state.
         ``chunk_size``
-            How many rows the bank learns at a time, as
-            ``lf.rheon.fit_predict`` reads its input. ``None``, the
-            default, feeds the frame as one chunk. The numbers are the same
-            either way: only the rows ``coef`` is written on move, to each
-            chunk's last row of each group.
+            Optional chunk size for slicing the frame. Default ``None`` feeds
+            the frame as one chunk.
         ``threads``
-            How many threads the bank runs on, as
-            :meth:`LazyFrameRheonNamespace.fit_predict` takes it.
+            Worker thread count (:class:`~rheon.polars.ModelBank`).
         ``max_total_bytes``
-            The bytes the bank may hold in all, as
-            :meth:`LazyFrameRheonNamespace.fit_predict` takes it.
+            Total byte cap (:class:`~rheon.polars.ModelBank`).
 
         .. rubric:: Returns
 
-        The frame with one output column added per spec, as
-        :meth:`~rheon.polars.ModelBank.fit_predict` returns it.
+        ``DataFrame`` with one output column appended per spec, matching
+        :meth:`~rheon.polars.ModelBank.fit_predict`.
 
         .. rubric:: Raises
 
-        What :class:`~rheon.polars.ModelBank`,
+        All exceptions raised by :class:`~rheon.polars.ModelBank`,
         :meth:`~rheon.polars.ModelBank.fit_predict`,
-        :meth:`~rheon.polars.ModelBank.load` and
-        :meth:`~rheon.polars.ModelBank.save` raise, and:
-
-        ``ValueError``
-            Neither ``specs`` nor ``load_state`` is given, ``chunk_size`` is
-            below 1, or ``closed_groups`` is a file that
-            :meth:`LazyFrameRheonNamespace.fit_predict` refuses, checked
-            before the fit.
-        ``FileNotFoundError``
-            The directory of ``save_state`` or ``closed_groups`` is not
-            there, checked before the fit rather than after it.
+        :meth:`~rheon.polars.ModelBank.load`, and
+        :meth:`~rheon.polars.ModelBank.save`, plus ``ValueError`` or
+        ``FileNotFoundError`` for invalid ``chunk_size``, ``closed_groups``,
+        or missing output directories checked upfront.
 
         .. rubric:: Examples
 
@@ -2113,12 +1872,9 @@ class DataFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :meth:`LazyFrameRheonNamespace.fit_predict`, the same over a
-          query, run as the query runs.
-        - :meth:`~rheon.polars.ModelBank.fit_predict`, the same with a bank
-          you keep.
-        - :func:`rheon.polars.fit_predict`, this method as a function a
-          type checker can see.
+        - :meth:`LazyFrameRheonNamespace.fit_predict`, for streaming queries.
+        - :meth:`~rheon.polars.ModelBank.fit_predict`, to retain the bank.
+        - :func:`rheon.polars.fit_predict`, the typed function equivalent.
         """
         chunk_size = _check_chunk_size(chunk_size, "df.rheon.fit_predict")
         save_path = _save_path(save_state, "df.rheon.fit_predict")
@@ -2148,43 +1904,32 @@ class DataFrameRheonNamespace:
         chunk_size: int | None = None,
         threads: int | None = None,
     ) -> pl.DataFrame:
-        """Predict a frame's rows from a bank as it stands, learning nothing.
+        """Serve predictions over an in-memory frame without learning.
 
-        It is :meth:`~rheon.polars.ModelBank.predict` over the frame, from a
-        bank or a saved state. Use it to serve rows in memory
-        from a bank that has learned. For a query, use ``lf.rheon.predict``.
+        Use this method to serve an in-memory frame from a live
+        :class:`~rheon.polars.ModelBank` or saved state file without mutating
+        state. For a lazy query use :meth:`LazyFrameRheonNamespace.predict`.
 
         .. rubric:: Parameters
 
         ``bank``
-            The bank to predict from: a :class:`~rheon.polars.ModelBank`,
-            which does not move, or the path of a saved state.
+            Live :class:`~rheon.polars.ModelBank` or saved state path.
         ``chunk_size``
-            How many rows are predicted at a time, as ``lf.rheon.predict``
-            reads its input. ``None``, the default, predicts the frame as one
-            chunk. The numbers are the same either way. ``coef`` is written
-            on each group's last row in each chunk that is not skipped,
-            whatever ``coef_every`` and ``max_rows_between_coefs`` say.
+            Optional chunk size. Default ``None`` predicts the frame whole.
         ``threads``
-            How many threads to predict on, as
-            :meth:`LazyFrameRheonNamespace.predict` takes it.
+            Worker thread count (:meth:`LazyFrameRheonNamespace.predict`).
 
         .. rubric:: Returns
 
-        The frame with one output column added per spec, as
-        :meth:`~rheon.polars.ModelBank.predict` returns it.
+        ``DataFrame`` with one output column appended per spec, matching
+        :meth:`~rheon.polars.ModelBank.predict`.
 
         .. rubric:: Raises
 
-        What :meth:`~rheon.polars.ModelBank.load` (for a path) and
-        :meth:`~rheon.polars.ModelBank.predict` raise, and:
-
-        ``TypeError``
-            ``bank`` is neither a bank nor a path, or ``chunk_size`` is not a
-            whole number, as :class:`~rheon.WrongTypeError`, which is
-            a ``ValueError`` too.
-        ``ValueError``
-            ``chunk_size`` is below 1.
+        All exceptions raised by :meth:`~rheon.polars.ModelBank.load` and
+        :meth:`~rheon.polars.ModelBank.predict`, plus ``TypeError`` /
+        :class:`~rheon.WrongTypeError` or ``ValueError`` for invalid ``bank``
+        or ``chunk_size``.
 
         .. rubric:: Examples
 
@@ -2205,9 +1950,8 @@ class DataFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :meth:`LazyFrameRheonNamespace.predict`, the same over a query.
-        - :func:`rheon.polars.predict`, this method as a function a type
-          checker can see.
+        - :meth:`LazyFrameRheonNamespace.predict`, for streaming queries.
+        - :func:`rheon.polars.predict`, the typed function equivalent.
         """
         chunk_size = _check_chunk_size(chunk_size, "df.rheon.predict")
         threads = _check_threads(threads)
@@ -2221,29 +1965,23 @@ class DataFrameRheonNamespace:
     def unnest(
         self, specs: Specs | ModelBank | State, *, separator: str | None = None
     ) -> pl.DataFrame:
-        """Turn each spec's output column in a frame into one column per field.
+        """Expand each spec's output column in an in-memory frame into flat columns.
 
-        It is :meth:`LazyFrameRheonNamespace.unnest` for a frame in memory,
-        run at once.
+        Eager counterpart of :meth:`LazyFrameRheonNamespace.unnest`.
 
         .. rubric:: Parameters
 
         ``specs``, ``separator``
-            As :meth:`LazyFrameRheonNamespace.unnest` takes them: the specs
-            whose output columns to unnest, and a text to name each column
-            after its spec too, as ``{spec}{separator}{name}``, as Polars
-            2.0's ``DataFrame.unnest(separator=)`` names a struct's fields.
+            Same arguments as :meth:`LazyFrameRheonNamespace.unnest`.
 
         .. rubric:: Returns
 
-        The frame with each output column replaced by its fields: each scalar
-        field under its own name, and each ``coef`` list as one named column
-        per coefficient, as :meth:`LazyFrameRheonNamespace.unnest` lists
-        them.
+        ``DataFrame`` with each named output column replaced by its scalar
+        fields and expanded coefficient/standard-error columns.
 
         .. rubric:: Raises
 
-        What :meth:`LazyFrameRheonNamespace.unnest` raises, on the call.
+        All exceptions raised by :meth:`LazyFrameRheonNamespace.unnest`.
 
         .. rubric:: Examples
 
@@ -2262,10 +2000,8 @@ class DataFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.coef_fields`, each coefficient's column
-          name and where it sits in ``coef``.
-        - :func:`rheon.polars.unnest`, this method as a function a type
-          checker can see.
+        - :func:`rheon.spec.coef_fields`, for expanded coefficient names.
+        - :func:`rheon.polars.unnest`, the typed function equivalent.
         """
         return self._df.select(
             _unnest_exprs(self._df.schema, _specs_of(specs, "unnest"), separator)
@@ -2288,24 +2024,24 @@ class DataFrameRheonNamespace:
         max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.DataFrame:
-        """Add one column per window operator's expression to a frame's rows.
+        """Append window-operator columns to an in-memory frame.
 
-        It is :func:`rheon.polars.stream.with_windows` as a method, as
-        :meth:`LazyFrameRheonNamespace.with_windows` is for a query.
+        Eager counterpart of :meth:`LazyFrameRheonNamespace.with_windows` and
+        method form of :func:`rheon.polars.stream.with_windows`.
 
         .. rubric:: Parameters
 
-        ``*exprs``, ``**named`` and every keyword
-            As :func:`rheon.polars.stream.with_windows` takes them, with the
-            frame as its input.
+        ``*exprs``, ``**named``, and keyword options
+            Forwarded identically to :func:`rheon.polars.stream.with_windows`
+            with this frame as the input.
 
         .. rubric:: Returns
 
-        The frame with one column added per expression.
+        ``DataFrame`` with one column appended per window expression.
 
         .. rubric:: Raises
 
-        What :func:`rheon.polars.stream.with_windows` raises.
+        All exceptions raised by :func:`rheon.polars.stream.with_windows`.
 
         .. rubric:: Examples
 
@@ -2326,8 +2062,8 @@ class DataFrameRheonNamespace:
 
         .. rubric:: See also
 
-        - :func:`rheon.polars.stream.with_windows`, every parameter and
-          what it refuses.
+        - :func:`rheon.polars.stream.with_windows`, for full parameter
+          documentation and refusals.
         """
         from rheon.polars.stream import with_windows
 
@@ -2390,50 +2126,44 @@ def fit_predict(
     threads: int | None = None,
     max_total_bytes: float | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Add each spec's output column to a query's or a frame's rows, learning them.
+    """Append each spec's output column to a query or frame while learning rows.
 
-    It is ``frame.rheon.fit_predict(...)`` as a plain function, so that a
-    type checker can see it: the ``rheon`` namespaces are attached when
-    the package is imported, which a type checker does not follow. The
-    namespace methods take the same arguments.
+    Typed function equivalent of ``frame.rheon.fit_predict(...)`` for static
+    type checkers, dispatching to
+    :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.fit_predict` or
+    :meth:`~rheon.polars._frame.DataFrameRheonNamespace.fit_predict`.
 
     .. rubric:: Parameters
 
     ``frame``
-        A query or a frame. A query gives a query that learns the rows when
-        it runs (:meth:`~rheon.polars._frame.LazyFrameRheonNamespace.fit_predict`).
-        A frame gives the frame with the bank's columns
-        (:meth:`~rheon.polars._frame.DataFrameRheonNamespace.fit_predict`).
+        Input ``LazyFrame`` or ``DataFrame``.
     ``specs``
-        The specs of a bank that starts with nothing learned.
+        Specs for a bank starting with nothing learned, or omitted when
+        ``load_state`` is given.
     ``load_state``
-        What to start from in place of the specs: the path of a saved
-        state, or a :class:`ModelBank`, which is copied.
+        Saved state path or live :class:`~rheon.polars.ModelBank` (copied).
     ``save_state``
-        The path to write the state the bank ends in.
+        Optional path to save final state.
     ``closed_groups``
-        The path of a file to write the groups that closed to.
+        Optional path to write closed-group rows.
     ``chunk_size``
-        How many rows the bank learns at a time, from a query or a frame
-        alike.
+        Rows per chunk.
     ``threads``
-        How many threads the bank runs on, as
-        :class:`~rheon.polars.ModelBank` takes it.
+        Worker thread count (:class:`~rheon.polars.ModelBank`).
     ``max_total_bytes``
-        The bytes the bank may hold in all, as
-        :class:`~rheon.polars.ModelBank` takes it.
+        Total byte cap (:class:`~rheon.polars.ModelBank`).
 
     .. rubric:: Returns
 
-    A query for a query, and a frame for a frame, with one output column
-    added per spec.
+    ``LazyFrame`` for a query input or ``DataFrame`` for a frame input, with
+    one output column appended per spec.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``frame`` is neither a query nor a frame.
+        ``frame`` is neither a ``LazyFrame`` nor a ``DataFrame``.
 
-    Otherwise, what the namespace method raises.
+    All other exceptions raised by the corresponding namespace method.
 
     .. rubric:: Examples
 
@@ -2452,10 +2182,10 @@ def fit_predict(
 
     .. rubric:: See also
 
-    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.fit_predict`,
-      each parameter in full, for a query.
-    - :meth:`~rheon.polars._frame.DataFrameRheonNamespace.fit_predict`,
-      the same for a frame.
+    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.fit_predict`, for
+      detailed query semantics.
+    - :meth:`~rheon.polars._frame.DataFrameRheonNamespace.fit_predict`, for
+      in-memory frame semantics.
     """
     if isinstance(frame, pl.LazyFrame):
         return _fit_predict_lazy(
@@ -2508,38 +2238,35 @@ def predict(
     chunk_size: int | None = None,
     threads: int | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Predict a query's or a frame's rows from a bank as it stands, learning nothing.
+    """Serve predictions over a query or frame from a bank without learning.
 
-    It is ``frame.rheon.predict(bank)`` as a plain function, so that a type
-    checker can see it: the ``rheon`` namespaces are attached when the
-    package is imported, which a type checker does not follow.
+    Typed function equivalent of ``frame.rheon.predict(...)`` for static type
+    checkers, dispatching to
+    :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.predict` or
+    :meth:`~rheon.polars._frame.DataFrameRheonNamespace.predict`.
 
     .. rubric:: Parameters
 
     ``frame``
-        A query, which gives a query
-        (:meth:`~rheon.polars._frame.LazyFrameRheonNamespace.predict`), or
-        a frame, which gives a frame
-        (:meth:`~rheon.polars._frame.DataFrameRheonNamespace.predict`).
+        Input ``LazyFrame`` or ``DataFrame``.
     ``bank``
-        A :class:`~rheon.polars.ModelBank`, or the path of a saved state.
+        Live :class:`~rheon.polars.ModelBank` or saved state path.
     ``chunk_size``
-        How many rows are predicted at a time, from a query or a frame
-        alike.
+        Rows served per chunk.
     ``threads``
-        How many threads to predict on, as the namespace method takes it.
+        Worker thread count (:class:`~rheon.polars.ModelBank`).
 
     .. rubric:: Returns
 
-    A query for a query, and a frame for a frame, with one output column
-    added per spec.
+    ``LazyFrame`` for a query input or ``DataFrame`` for a frame input, with
+    one output column appended per spec.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``frame`` is neither a query nor a frame.
+        ``frame`` is neither a ``LazyFrame`` nor a ``DataFrame``.
 
-    Otherwise, what the namespace method raises.
+    All other exceptions raised by the corresponding namespace method.
 
     .. rubric:: Examples
 
@@ -2560,9 +2287,10 @@ def predict(
 
     .. rubric:: See also
 
-    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.predict`, each
-      parameter in full.
-    - :meth:`~rheon.polars.ModelBank.predict`, the fields it gives.
+    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.predict`, for
+      detailed query serving options.
+    - :meth:`~rheon.polars.ModelBank.predict`, for field behavior under
+      serving.
     """
     if isinstance(frame, pl.LazyFrame):
         return _predict_lazy(frame, bank, chunk_size, threads)
@@ -2588,38 +2316,33 @@ def unnest(
     *,
     separator: str | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Turn each spec's output column in a query or a frame into one column per field.
+    """Expand each spec's output column in a query or frame into flat columns.
 
-    It is ``frame.rheon.unnest(specs)`` as a plain function, so that a type
-    checker can see it: the ``rheon`` namespaces are attached when the
-    package is imported, which a type checker does not follow.
+    Typed function equivalent of ``frame.rheon.unnest(...)`` for static type
+    checkers, dispatching to
+    :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest` or
+    :meth:`~rheon.polars._frame.DataFrameRheonNamespace.unnest`.
 
     .. rubric:: Parameters
 
     ``frame``
-        A query, which gives a query
-        (:meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`), or a
-        frame, which gives a frame
-        (:meth:`~rheon.polars._frame.DataFrameRheonNamespace.unnest`).
+        Input ``LazyFrame`` or ``DataFrame``.
     ``specs``
-        The specs whose output columns to unnest: the spec dicts, a bank, or
-        the path of a saved state.
+        Spec dicts, :class:`~rheon.polars.ModelBank`, or saved state path.
     ``separator``
-        A text to name each column after its spec too, as
-        ``{spec}{separator}{name}``, as for the namespace method.
+        Optional prefix separator ``{spec}{separator}{field}``.
 
     .. rubric:: Returns
 
-    A query for a query, and a frame for a frame, with each output column
-    replaced by its fields, and each ``coef`` list by one named column per
-    coefficient.
+    ``LazyFrame`` for a query input or ``DataFrame`` for a frame input, with
+    each output column expanded into scalar and named coefficient columns.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``frame`` is neither a query nor a frame.
+        ``frame`` is neither a ``LazyFrame`` nor a ``DataFrame``.
 
-    Otherwise, what the namespace method raises.
+    All other exceptions raised by the corresponding namespace method.
 
     .. rubric:: Examples
 
@@ -2638,10 +2361,9 @@ def unnest(
 
     .. rubric:: See also
 
-    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`, the
-      columns it writes, in full.
-    - :func:`rheon.spec.coef_fields`, each coefficient's column
-      name.
+    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`, for full
+      column-expansion rules.
+    - :func:`rheon.spec.coef_fields`, for expanded coefficient names.
     """
     if isinstance(frame, pl.LazyFrame):
         return _unnest_lazy(frame, specs, separator)

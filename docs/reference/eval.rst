@@ -8,17 +8,18 @@
 
 .. autodata:: rheon.polars.eval.RESERVED
 
-Scores
-------
+Scoring and chunked metrics
+---------------------------
 
-The fields of a bank's output pulled into columns, and scores of its predictions over a frame or one chunk at a time.
+Unpack bank struct outputs and compute regression, rolling-window, prediction-
+interval, and classification metrics eagerly or via mergeable chunk sums.
 
 .. entries:: eval-scores
 
-Comparing specs
----------------
+Model comparison and search
+---------------------------
 
-Tests of one spec's errors against another's, and a search over a grid of settings.
+Compare competing specs with Diebold-Mariano, Clark-West, Giacomini-White, and
+anytime-valid sequential tests, or sweep hyperparameter grids in one pass.
 
 .. entries:: eval-compare
-

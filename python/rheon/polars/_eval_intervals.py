@@ -1,10 +1,4 @@
-"""Interval evaluation metrics (``interval_metrics``) and quantile pinball / D²
-helpers for :mod:`rheon.polars.eval`.
-
-Split into a private helper module to keep ``eval.py`` well under the source
-size cap while sharing its validation, slot-unpacking, and ``min_samples``
-conventions.
-"""
+"""Interval metrics and quantile pinball / D² helpers for :mod:`rheon.polars.eval`."""
 
 from __future__ import annotations
 
@@ -678,7 +672,7 @@ def _usable(expr: pl.Expr) -> pl.Expr:
 def _stratum_from_rank(a: pl.Expr, n_expr: pl.Expr, ssc_bins: int) -> pl.Expr:
     """Assign each row's width stratum in ``0 .. ssc_bins - 1`` from its 0-based
     ``rank(method="min") - 1`` position ``a`` and group count ``n_expr``
-    (``n_expr >= ssc_bins``), keeping tied widths in one stratum (review 584, P7-11)."""
+    (``n_expr >= ssc_bins``), keeping tied widths in one stratum."""
     q_sz = n_expr // ssc_bins
     r_sz = n_expr % ssc_bins
     split_pt = r_sz * (q_sz + 1)

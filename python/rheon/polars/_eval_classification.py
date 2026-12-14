@@ -1,10 +1,4 @@
-"""Streaming binary classification metrics (``classification_metrics`` and
-``reliability_bins``) for :mod:`rheon.polars.eval`.
-
-Split into a private helper module to keep ``eval.py`` well under the source
-size cap while sharing its validation, slot-unpacking, and ``min_samples``
-conventions.
-"""
+"""Streaming binary classification metrics for :mod:`rheon.polars.eval`."""
 
 from __future__ import annotations
 

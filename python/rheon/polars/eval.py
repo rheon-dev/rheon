@@ -1,120 +1,66 @@
-"""Scores of a bank's output, and tests of one spec's residuals against another's.
+"""Evaluation scores and model-comparison tests for a model bank's output.
 
-The scores are out-of-sample R², IC (the correlation of the prediction with
-the target) and hit rate per spec, group and target,
-over a whole frame or in windows of the clock. :func:`sums` gives the same
-scores one chunk at a time, and :func:`grid_search` chooses a grid point from
-a stream's own residuals.
-
-Most calls read the frame a :class:`~rheon.polars.ModelBank` returns: the
-input's columns plus one output column per spec, whose value in each row is
-a record of the model's fields, or a query of one. :func:`merge_sums` and
-:func:`from_sums` read the frames :func:`sums` makes. :func:`seqtest` can
-also test the sign of plain numeric columns, and :func:`grid_search` runs a
-bank over a query itself. The calls fall into seven kinds:
+Scores out-of-sample predictions per spec, slot, target, and group over a
+whole frame, in clock windows, or incrementally chunk by chunk. Compares two
+specs with Diebold-Mariano, Clark-West, Giacomini-White, and sequential tests,
+evaluates conformal intervals and binary calibration, and selects grid points
+in one streaming pass.
 
 .. list-table::
    :header-rows: 1
-   :widths: 24 40 36
+   :widths: 26 42 32
 
-   * - kind
-     - the calls
-     - what they hold in memory, given a query
-   * - scores over the rows, in windows of the clock, or of several specs
+   * - category
+     - functions
+     - streaming query memory
+   * - point scores (whole frame, clock windows, multi-spec)
      - :func:`metrics`, :func:`window_metrics`, :func:`compare_specs`
-     - one chunk, and ten numbers per slot and key (and window)
-   * - scores one chunk at a time
+     - one chunk plus ten sums per slot and group key (and window)
+   * - incremental chunk sums
      - :func:`sums`, :func:`merge_sums`, :func:`from_sums`
-     - one chunk, and ten numbers per slot and key
-   * - one spec against another
-     - :func:`diebold_mariano`, :func:`clark_west`, :func:`seqtest`
-     - one chunk, and per key and target the last ``lags`` values and a
-       few sums
-   * - one spec against another, conditionally or sequentially
-     - :func:`giacomini_white`, :func:`mean_seqtest`
-     - one chunk, and per key and target the instruments' sums and the last
-       ``lags`` rows of them (at most 256 KiB a key), or a few numbers
-   * - binary probabilities
+     - one chunk plus ten sums per slot and group key
+   * - unconditional and conditional spec tests
+     - :func:`diebold_mariano`, :func:`clark_west`, :func:`giacomini_white`
+     - one chunk plus per-key lag buffers and sums (256 KiB cap per target/key for Giacomini-White)
+   * - anytime-valid sequential tests
+     - :func:`seqtest`, :func:`mean_seqtest`
+     - one chunk plus running counts and wealth/bounds per key
+   * - binary calibration and ranking
      - :func:`classification_metrics`, :func:`reliability_bins`
-     - one chunk, and per key two merging digests and the reliability bins
-       (``classification_metrics``), or the bins alone
-   * - conformal intervals, and :func:`metrics` with ``quantiles``
-     - :func:`interval_metrics`
-     - the query's rows for the slots scored, collected whole: the
-       stratified coverage and the null model's quantile read every row
-   * - the long form the scores read
+     - one chunk plus two per-class t-digests and bins, or bins alone
+   * - conformal intervals and quantile scores
+     - :func:`interval_metrics` (and :func:`metrics` with ``quantiles``)
+     - collects the scored columns because width strata and null quantiles read all rows
+   * - long-form unpacking
      - :func:`unpack`
-     - nothing until the query it returns runs, and then one chunk
-   * - a grid point chosen from a stream's own residuals
+     - deferred until executed; then one chunk at a time
+   * - single-pass grid selection
      - :func:`grid_search`
-     - three numbers per slot for each run of rows between the places a
-       test span starts or its choice stops,
-       and the bank's state and one chunk
+     - bank state, one chunk, and three sums per slot per split segment
 
-**Give a call the query to score an output too long to hold.** A query (a
-``LazyFrame``) runs only when its result is asked for, and every call that
-reads a bank's output reads a query's result one chunk at a time. The
-scores keep the ten sums per key that :func:`sums` keeps, added chunk to
-chunk as :func:`merge_sums` adds them. The tests of two specs keep sums of
-their own, and the last rows of each key, which the next chunk's first rows
-pair with. So scoring the file a bank's output was written to,
-``pl.scan_parquet("out.parquet")``, holds one chunk and the sums, not the
-file, and Polars what it reads of the file ahead of them, which
+**Pass a query for outputs too large for memory.** Every function that reads a
+bank's output accepts a Polars ``LazyFrame`` query as well as an in-memory
+``DataFrame`` frame, validating schema and options before the query runs.
+Summary functions stream one chunk at a time into bounded running sums;
+per-row functions (:func:`unpack`, :func:`seqtest`, :func:`mean_seqtest`, and
+:func:`diebold_mariano`, :func:`clark_west`, and :func:`giacomini_white` with
+``half_life``) return a ``LazyFrame``. To bound Polars' file read-ahead, see
 `Cut what Polars reads ahead
-<https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-bounds. A call whose result has a row for each row of the output returns a
-query of that result, as Polars' own calls on a query return a query:
-:func:`unpack`, :func:`seqtest`, and :func:`diebold_mariano` and
-:func:`clark_west` with ``half_life``. The results are the frame's, as each
-function's Notes say. Given a frame, a call reads it in memory. To keep
-scores beside the model as it runs, set a spec's ``emit_metrics``, which
-keeps exponentially weighted R², IC and hit rate, in memory the size of
-the model's state.
+<https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
+:func:`merge_sums` and :func:`from_sums` take collected ``DataFrame`` frames.
 
-**Pass the spec itself as ``spec`` where a target is not a plain column.**
-``spec`` is the spec's name, which names its output column, or the spec
-dict, which names the column too. Only the dict can say where a target's
-values are when they are not in a column of the target's name: a column
-renamed with :func:`rheon.target`, or a formula target (see
-:func:`unpack`). The dict also says whether a fit is a classifier, whose
-scores take other names (:func:`metrics`' ``binary``).
+**Pass the spec dict when targets are renamed or formula targets.** Passing
+the spec dict lets :func:`unpack` and scoring functions resolve targets from
+:func:`rheon.spec.output_index` and infer ``binary`` from logistic/binomial
+specs. Passing a spec name alone falls back to matching field suffixes against
+column names.
 
-Every call here that reads a bank's output takes a ``LazyFrame`` as well
-as a ``DataFrame``, and refuses a query as it refuses the frame, with the
-same message, before the query runs. :func:`merge_sums` and
-:func:`from_sums` read the sums a call returned, and given a ``LazyFrame``
-raise ``TypeError``: pass ``lf.collect()``, which runs the query and returns
-its result. The scores
-start from :func:`unpack` and raise what it raises. It raises a
-:class:`~rheon.OutputColumnNotFoundError` (a ``KeyError`` too) for a
-spec whose output column the frame does not have, ``TypeError`` for a column
-that is not a spec's output or is the output of a model that predicts no
-target. A slot whose target column cannot be found raises a
-:class:`~rheon.ColumnNotFoundError` when ``spec`` is the spec dict,
-and ``ValueError`` when it is the spec's name alone. A ``group``, ``clock`` or
-``weight`` column the frame does not have raises a
-:class:`~rheon.ColumnNotFoundError` too. A ``group`` column of the
-scores named like a column they make (:data:`RESERVED`, :data:`SUM_FIELDS`,
-a score's name or ``window_start``), and a ``clock`` or ``weight`` column
-named like one of :data:`RESERVED`, raise ``ValueError``, since the column
-made would take its place: rename it. An ``Object`` ``group`` column raises
-:class:`~rheon.WrongTypeError`, since a query's chunks cannot be
-matched by it: cast it to ``String`` or ``Categorical``.
-
-``group`` names one key column, as a spec's ``group`` does, or a list of
-them, and ``None``, the default, is no key. ``min_samples`` is the fewest
-rows a key is scored on, as Polars' ``min_samples`` is: a key with fewer
-rows keeps its row, with its count ``n`` filled and its scores null. The
-keywords ``by`` and ``min_obs`` and the function ``rolling_metrics`` are
-refused, and the error names the keyword or function that replaced each:
-``group``, ``min_samples`` and :func:`window_metrics`. :func:`window_metrics`
-refuses ``window_size`` the same way, naming ``every``. ``spec_name``
-(``spec_names`` in :func:`compare_specs`) is refused the same way, naming
-``spec`` (``specs``), as is a spec's name given beside the spec dict.
-
-`docs/DIAGNOSTICS.md <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md>`_
-says which question each call and each diagnostic answers, with its
-threshold, its false-alarm rate as measured, and a recipe that runs.
+``group`` accepts one column name or a sequence of column names (``None``
+scores all rows together). ``min_samples`` sets the minimum scored rows per
+group key; keys below it keep their row with ``n`` populated and derived
+scores null. See `docs/DIAGNOSTICS.md
+<https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md>`_ for
+decision thresholds and recipes.
 """
 
 from __future__ import annotations
@@ -378,93 +324,57 @@ def unpack(
     *,
     targets: Sequence[str] | None = None,
 ) -> pl.DataFrame | pl.LazyFrame:
-    """Turn a spec's output into long form, one row per input row and slot.
+    """Unpack a spec's output column into long form with one row per input row and slot.
 
-    Use it to score or plot predictions with your own Polars code: each row
-    holds one prediction beside the value of the target it predicts. For the
-    standard scores, use :func:`metrics`, which reads this long form itself.
+    Use it to compute custom metrics or plots with Polars expressions, placing
+    each slot's prediction beside its target value. For standard out-of-sample
+    scores, use :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned: the input's columns and the spec's output
-        column. Or a query of one, a ``LazyFrame``, which gives a query of
-        the long form back (see Returns).
+        A ``DataFrame`` or ``LazyFrame`` containing the input columns and the
+        spec's output column.
     ``spec``
-        The spec's name, which is its output column's, or the spec dict
-        itself, which names the column too. Pass the dict to read each
-        slot's target as the spec reads it, through
-        :func:`rheon.spec.output_index` and the spec's ``targets``.
-        A plain target is read from its column, and a target renamed with
-        :func:`rheon.target`'s ``name=`` from the column it renames.
-        A formula target is read from a column of its own name, which
-        :func:`rheon.polars.stream.with_windows` makes, since the bank
-        computes the formula as it learns and does not write it out.
-        Given the name alone, a slot is read against the column named
-        after it, the longest name that matches. That rule can attribute a
-        slot to the wrong target when a column of the frame is named as a
-        target followed by a slot's ``__`` or ``@`` suffix. A renamed target
-        (``rp.target("p", name="price")`` writes ``pred_price``) names no
-        column. So only the dict can say what either read.
+        Spec dict (recommended) or spec name. Passing the spec dict resolves
+        each slot's target through :func:`rheon.spec.output_index`, supporting
+        renamed targets (:func:`rheon.target`) and formula targets (read from
+        the column written by :func:`rheon.polars.stream.with_windows`).
+        Passing a bare name matches each ``pred_<suffix>`` field to the
+        longest matching column name, which cannot resolve renamed targets or
+        disambiguate columns that collide with ``__`` or ``@`` grid suffixes.
     ``targets``
-        The columns the name-based rule may read as targets; every column
-        of ``df`` by default. A bare string is one name, as ``group`` takes
-        one. Not read when ``spec`` is the dict.
+        Candidate target column names used when ``spec`` is a bare name
+        (defaults to all columns of ``df``; a bare string names one column).
+        Ignored when ``spec`` is a spec dict.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` of ``df``'s columns that are not records, one row for
-    each row of ``df`` and slot, with four columns added:
+    A ``DataFrame`` (or ``LazyFrame`` when ``df`` is a ``LazyFrame``) keeping
+    all non-output columns of ``df`` outside :data:`RESERVED`, repeated once
+    per slot with four columns appended:
 
     ``slot``
-        The name of the field the prediction is in, such as
-        ``pred_y__r0.5@h500``.
+        Prediction field name, such as ``pred_y__r0.5@h500``.
     ``target``
-        The target the slot predicts: the name its output fields carry,
-        which for a plain target is its column.
+        Target name carried by the slot.
     ``pred``, ``y``
-        The prediction and the target's value on the row.
-
-    An input column named like one of these four (:data:`RESERVED`) is
-    dropped, so a target column called ``y`` does not collide with the
-    ``y`` added.
-
-    Given a ``LazyFrame``, a ``LazyFrame`` of the same rows, which runs
-    only when its result is asked for, as Polars' own calls on a query
-    return a query. Its rows come slot by slot, as the frame's do, so it
-    reads ``df`` once for each slot: a query that runs a bank runs the bank
-    once per slot. Write the bank's output to a file first, with
-    ``sink_parquet``, and unpack a scan of the file. Written to a file with
-    ``sink_parquet``, the long form of a 20-slot output held 123 MiB at a
-    million rows, 133 MiB at four million and 172 MiB at sixteen million
-    under :func:`metrics`' bounded settings, and 656, 1,137
-    and 1,469 MiB under Polars' defaults, which read the scan ahead of the
-    writing: `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds that. Those figures hold while the disk keeps up: Polars'
-    writer queues what a slower disk has not taken yet, and the queue
-    grows with the length of the output. Reading the long form in
-    batches, as ``collect_batches`` does, holds the query back to the
-    reader instead.
+        Prediction and observed target value on the row.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``; or the
-        spec's column is not a record, or holds no ``pred_*`` field, as an
-        ``ew_cov``, ``kmeans``, ``micro``, ``ew_class`` or ``seqtest`` model
-        writes; or ``spec`` is neither a name nor a spec dict.
+        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``, ``spec`` is
+        neither a name nor a spec dict, or the output column is not a struct
+        or holds no ``pred_*`` fields.
     :class:`~rheon.OutputColumnNotFoundError`
-        ``df`` has no column of the spec's. It is both Polars'
-        ``ColumnNotFoundError`` and a ``KeyError``.
+        ``df`` has no output column for ``spec``.
     :class:`~rheon.ColumnNotFoundError`
-        Given the spec dict, a slot's target column is not in ``df``, such
-        as a formula target's column not yet made. It is both Polars'
-        ``ColumnNotFoundError`` and a ``ValueError``.
+        When ``spec`` is a dict, a slot's target column is missing from
+        ``df``.
     ``ValueError``
-        Given the name alone, no column of ``df`` (or of ``targets``) is
-        named after a slot; or, given the dict, whatever
-        :func:`rheon.spec.output_index` raises for it.
+        When ``spec`` is a bare name, no column matches a slot; or
+        :func:`rheon.spec.output_index` rejects the spec dict.
 
     .. rubric:: Examples
 
@@ -485,9 +395,21 @@ def unpack(
 
     .. rubric:: See also
 
-    - :func:`metrics`, the scores of this long form per slot, target and group.
-    - :func:`rheon.spec.output_index`, each output field's slot,
-      target and grid point, read from the spec.
+    - :func:`metrics`, standard out-of-sample scores per slot, target, and group.
+    - :func:`rheon.spec.output_index`, slot, target, and grid metadata for a spec.
+
+    .. rubric:: Notes
+
+    Input columns named in :data:`RESERVED` (``slot``, ``target``, ``pred``,
+    ``y``) are dropped before adding the unpacked columns so a target column
+    named ``y`` does not collide.
+
+    On a ``LazyFrame``, unpacking concatenates one projection per slot, which
+    reads ``df`` once per slot. If ``df`` runs a model bank, write the bank's
+    output to a file with ``sink_parquet`` first and unpack a scan of that
+    file to avoid re-running the bank. To bound Polars' file read-ahead during
+    streaming writes, see `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
     """
     if isinstance(df, pl.LazyFrame):
         return _unpack(df, spec, targets=targets, who="rp.eval.unpack")
@@ -854,124 +776,91 @@ def metrics(
     mae: bool = False,
     quantiles: Sequence[float] | None = None,
 ) -> pl.DataFrame:
-    """Score a spec's out-of-sample predictions over a whole frame.
+    """Score a spec's out-of-sample predictions over a whole frame or query.
 
-    Use it to read how well a spec predicted, per slot, target and group,
-    over a frame in memory or over a query too long to hold, such as a scan
-    of the file a bank's output was written to. For scores in windows of the
-    clock, use :func:`window_metrics`; for several specs in one table,
-    :func:`compare_specs`; for scores kept beside the model as it runs, the
-    spec's own ``emit_metrics``.
+    Use it to compute R², IC, hit rate, MSE, RMSE (plus optional MAE and
+    quantile pinball / D² scores) per slot, target, and group key. For scores
+    in clock windows use :func:`window_metrics`; for multiple specs side by
+    side use :func:`compare_specs`; for incremental chunk accumulation use
+    :func:`sums`; for streaming exponentially weighted scores kept inside the
+    model, enable ``emit_metrics`` on the spec.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding the spec's output column, or a
-        query of one, a ``LazyFrame``, which this runs and reads one chunk
-        at a time (see Notes).
+        A ``DataFrame`` or ``LazyFrame`` containing the spec's output column.
+        A ``LazyFrame`` is streamed one chunk at a time in bounded memory
+        (unless ``quantiles`` is set).
     ``spec``
-        The spec's name, or the spec dict itself, as :func:`unpack` reads
-        it. Pass the dict for a target that is not a plain column, and to
-        have ``binary`` read from the spec's loss.
+        Spec dict (recommended) or spec name, as in :func:`unpack`. Passing
+        the dict resolves renamed and formula targets and infers ``binary``
+        from the spec's loss or family.
     ``group``
-        One key column, as a spec's ``group`` is, or a list of them, to
-        score each key apart. ``None``, the default, scores every row
-        together.
+        One group column name or a sequence of column names to score
+        separately. ``None`` (default) scores all rows together.
     ``targets``
-        :func:`unpack`'s: the columns the name-based rule may read as
-        targets.
+        Candidate target column names when ``spec`` is a bare name, as in
+        :func:`unpack`.
     ``min_samples``
-        The fewest rows a key is scored on, 30 by default. A key with fewer
-        rows keeps its row, with ``n`` filled and every score null, as
-        Polars' ``rolling_*`` and ``ewm_*`` give null below their
-        ``min_samples``.
+        Minimum scored rows required per key (default 30). Keys with fewer
+        rows keep their row with ``n`` populated and derived scores null.
     ``binary``
-        Score the slots as a classifier's: ``pred`` a probability and ``y``
-        a 0/1 target, the output of an ``sgd`` or ``ftrl`` fit with
-        ``loss="logistic"``. ``None``, the default, reads it from the spec
-        dict's loss, and is off given the name alone, since nothing here
-        reads the target's values to decide. A target other than 0 or 1 on
-        a scored row is refused under it.
+        Whether to score predictions as binary probabilities against a 0/1
+        target (renaming ``r2`` to ``brier_skill`` and ``hit_rate`` to
+        ``accuracy``, and adding ``log_loss``). ``None`` (default) infers this
+        from a logistic ``sgd``/``ftrl`` or binomial ``glm`` spec dict and
+        defaults to ``False`` for a bare spec name. Non-0/1 targets are
+        refused when enabled.
     ``mae``
-        When ``True``, add ``mae``, the mean absolute error
-        :math:`\\frac{1}{n} \\sum_i |y_i - \\hat{y}_i|`. ``False`` by default.
+        If ``True``, add ``mae``, the mean absolute error
+        :math:`\\frac{1}{n} \\sum_i |y_i - \\hat{y}_i|` (default ``False``).
     ``quantiles``
-        Optional sequence of quantile levels :math:`\\tau \\in (0, 1)`. For each
-        level, adds ``pinball_q<τ>``, the mean pinball loss
-        :math:`\\frac{1}{n} \\sum_i \\max(\\tau (y_i - \\hat{y}_i), (\\tau - 1)(y_i - \\hat{y}_i))`,
-        and ``d2_pinball_q<τ>``, the fraction of pinball deviance explained
-        relative to the null model, the weighted :math:`\\tau`-quantile of
-        ``y`` over the group that minimizes the loss (scikit-learn's
-        ``average=True`` form), null when fewer than 2 rows or when the null
-        model's loss is 0. ``None`` by default.
+        Optional sequence of quantile levels :math:`\\tau \\in (0, 1)`. For
+        each level, adds ``pinball_q<τ>`` and ``d2_pinball_q<τ>`` (deviance
+        explained relative to the group's empirical :math:`\\tau`-quantile
+        under scikit-learn's ``average=True`` convention; null when fewer than
+        2 rows or when the null loss is 0). ``None`` by default.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` with one row per ``slot``, ``target`` and ``group``
-    key, sorted by them, given a frame or a query alike, and these columns
-    after the keys. A slot or key with no scored row has no row, such as a
-    slot whose predictions were all withheld by a warm-up.
+    A ``DataFrame`` with one row per ``slot``, ``target``, and ``group`` key,
+    sorted by keys (omitting keys with zero scored rows):
 
     ``n``
-        The rows scored.
-    ``r2``
-        The out-of-sample R², against the target's mean over the rows
-        scored. Null where the target never varied.
+        Number of scored rows.
+    ``r2`` (or ``brier_skill`` under ``binary``)
+        Out-of-sample R² against the target's sample mean (null when target
+        variance is 0). Under ``binary``, the Brier skill score.
     ``ic``
-        The correlation of the prediction with the target. Null where
-        either never varied.
-    ``hit_rate``
-        The share of rows whose sign the prediction got right, over the
-        rows where neither ``y`` nor ``pred`` is 0, as the bank's
-        ``emit_metrics`` counts them. Null where no row is counted. A
-        Poisson ``sgd`` fit (``loss="poisson"``) has no sign to hit, so the
-        bank nulls its ``hit_rate``, and so does this, given the spec dict.
-    ``mse``, ``rmse``
-        The mean squared residual, and its square root, in the target's
-        units.
-    ``mae``, ``pinball_q<τ>``, ``d2_pinball_q<τ>``
-        Under ``mae`` and ``quantiles``, as above.
-
-    A score that is undefined is null, not an infinity or a NaN that reads
-    as a number. Under ``binary``, two columns
-    take other names with their meaning, and one is added:
-
-    ``brier_skill``, in place of ``r2``
-        The same formula, which on a 0/1 target is the Brier skill score:
-        the share of the Brier score of always predicting the base rate
-        that the fit removes.
-    ``accuracy``, in place of ``hit_rate``
-        The share of rows on the right side of 0.5. Every row is counted.
+        Pearson correlation between prediction and target (point-biserial
+        correlation under ``binary``; null when either series is constant).
+    ``hit_rate`` (or ``accuracy`` under ``binary``)
+        Share of rows with matching signs where ``y != 0`` and ``pred != 0``
+        (null for Poisson ``sgd`` or non-binomial ``glm`` specs passed as a
+        dict). Under ``binary``, accuracy at threshold 0.5 across all rows.
     ``log_loss``
-        The mean of ``-(y*ln(p) + (1-y)*ln(1-p))``, with ``p`` clipped to
-        ``[1e-15, 1 - 1e-15]``, so a confident miss is a large number and
-        not an infinity.
-
-    ``ic`` keeps its name under ``binary``: on a 0/1 target it is the
-    point-biserial correlation, the same formula. ``rmse`` is then the root
-    of the Brier score.
+        Included under ``binary``: mean of
+        ``-(y * ln(p) + (1 - y) * ln(1 - p))`` with ``p`` clipped to
+        ``[1e-15, 1 - 1e-15]``.
+    ``mse``, ``rmse``
+        Mean squared residual and its square root (root Brier score under
+        ``binary``).
+    ``mae``, ``pinball_q<τ>``, ``d2_pinball_q<τ>``
+        Included when ``mae=True`` or ``quantiles`` is set.
 
     .. rubric:: Raises
 
-    Whatever :func:`unpack` raises for ``df`` and ``spec``, and:
+    Whatever :func:`unpack` raises for ``df`` and ``spec``, plus:
 
     :class:`~rheon.ColumnNotFoundError`
-        ``df`` does not have a ``group`` column. It is both Polars'
-        ``ColumnNotFoundError`` and a ``ValueError``.
+        A ``group`` column is missing from ``df``.
     ``ValueError``
-        A ``group`` column is named like a column the scores make, in
-        :data:`RESERVED` or :data:`SUM_FIELDS`, a score's name, or
-        ``window_start``: named ``y``, it would key the scores by the
-        target's value. Rename it. Or, under ``binary``, a scored row's
-        target is not 0 or 1, which a query raises from the chunk that
-        holds it. Or ``min_samples`` is below 0.
+        A ``group`` column collides with a produced column name; ``binary``
+        encounters a target value other than 0 or 1; ``min_samples < 0``; or
+        ``quantiles`` is empty, duplicated, or outside ``(0, 1)``.
     :class:`~rheon.WrongTypeError`
-        A ``group`` column is an ``Object``, which a query's chunks cannot
-        be matched by: cast it to ``String`` or ``Categorical``. Or
-        ``min_samples`` is not a whole number. It is a ``TypeError``.
-
-    A query is refused as its result would be, with the same message,
-    before it runs.
+        A ``group`` column has ``Object`` dtype, or ``min_samples``, ``mae``,
+        or ``quantiles`` has the wrong type.
 
     .. rubric:: Examples
 
@@ -995,68 +884,35 @@ def metrics(
 
     .. rubric:: See also
 
-    - :func:`window_metrics`, the same scores in windows of the clock.
-    - :func:`compare_specs`, the same scores for several specs in one table.
-    - :func:`sums` and :func:`from_sums`, the same scores one chunk at a time.
-    - `Is the model working?
-      <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md>`_,
-      the diagnostics a spec writes beside its predictions.
+    - :func:`window_metrics`, the same scores in non-overlapping clock windows.
+    - :func:`compare_specs`, side-by-side scores for several specs.
+    - :func:`sums` and :func:`from_sums`, incremental chunk-by-chunk scoring.
+    - `Diagnostics <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md>`_,
+      online diagnostics emitted alongside predictions.
 
     .. rubric:: Notes
 
-    **Given a query, this holds one chunk of it and a few sums per key, not
-    its rows, and Polars holds what it has read of the query ahead of
-    them.** It runs the query once and reads its result 100,000 rows at a
-    time, the chunk a bank reads by default. Each chunk is reduced to
-    :func:`sums`' ten numbers per slot, target and key, with the sum of the
-    log loss under ``binary``, and the chunks' sums are added as
-    :func:`merge_sums` adds them. A scan of a parquet file reads blocks of
-    it, its row groups, ahead of a slower consumer, as many as Polars'
-    thread count sizes, and under Polars' defaults that read-ahead is most
-    of what the process holds: `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds it. Measured on macOS (an M4 Pro, py-polars 2.0.0) as the most
-    memory the process held, 47 MiB of it Python and Polars before the
-    call, scoring a scan of a 20-slot output written in row groups of
-    100,000 rows, by a key of four values: under Polars' defaults, 494 MiB
-    at a million rows, 1,012 MiB at four million and 1,020 MiB at sixteen
-    million; with four threads (``POLARS_MAX_THREADS=4``), the read-ahead
-    cut to one row group (``POLARS_ROW_GROUP_PREFETCH_SIZE=1``) and the
-    allocator told to return freed pages at once
-    (``_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0``), the bounded
-    settings, 205, 208 and 211 MiB. The same scores of the collected frame,
-    read a slot at a time, held 345 MiB at a million rows under the bounded
-    settings, the frame's 168 MiB among them.
+    Only rows where both ``pred`` and ``y`` are finite and within the bank's
+    input bound (``1e100``) are scored; warm-up rows with withheld predictions
+    and null targets are excluded.
 
-    The scores of a query are the frame's. A frame is scored from the same
-    centered sums as a chunk, so while the query gives one chunk every
-    column is the frame's to the bit. Over many chunks each score is the
-    frame's within the rounding of the merge. Each chunk's mean is rounded
-    to a double, and that rounding enters the moments about the pooled
-    mean at first order: about ``eps * |mean| / (spread * sqrt(N))``
-    relative in a key's ``m2_y``, ``m2_pred`` and ``cov``, with ``eps``
-    2.2e-16 and ``N`` the key's rows, whatever the number or size of the
-    chunks. ``r2`` and ``ic`` then differ from the frame's by about that
-    much, not relative to themselves, so a score near 0 keeps it in
-    absolute terms (``r2`` by ``1 - r2`` times it). Measured against exact
-    rational sums, keys of unit spread over 1,000 to 100,000 rows read in
-    parts of 25 rows to a tenth of the key were within 1.4 times that
-    figure: 1e-13 at a level of 1e4 over 1,000 rows, 3e-10 at a level of
-    1e8 over 10,000 rows. Score a target that sits far above its spread,
-    such as a price, as a difference or a return.
+    On a ``LazyFrame`` (without ``quantiles``), the query runs once in chunks
+    of 100,000 rows, reducing each chunk to the ten centered sums of
+    :func:`sums` (plus log loss / MAE sums when requested) and merging via
+    :func:`merge_sums`. To bound Polars' file read-ahead, see `Cut what Polars
+    reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
+    Over a single chunk, query results match frame results to the bit; across
+    multiple chunks, rounding in each chunk's mean perturbs ``m2_y``,
+    ``m2_pred``, ``cov``, ``r2``, and ``ic`` by roughly
+    ``eps * |mean| / (spread * sqrt(N))`` (about ``1e-13`` at mean ``1e4``
+    over 1,000 rows). Score targets whose level dwarfs their spread (such as
+    raw prices) as differences or returns.
 
-    A row is scored only where both the prediction and the target are
-    values the bank would learn from: not null, NaN or infinite, and within
-    the bank's input bound of 1e100 in magnitude. So the rows of a warm-up,
-    whose predictions are withheld, and the rows a model skipped never
-    enter the scores. The bank still predicts a row whose target is
-    null, and that row is left out here too.
-
-    A target that sits about 1, such as a plain ratio of two prices, is
-    positive on every row, and so is its prediction, so ``hit_rate`` reads
-    1.0 whatever the fit. Score a return as a difference or a log ratio.
-    Given the name alone, the loss of a Poisson ``sgd`` fit cannot be
-    known, and the sign test reads 1.0.
+    For targets that never cross zero (such as raw price ratios), ``hit_rate``
+    reads ``1.0`` regardless of fit quality. Pass the spec dict for Poisson
+    ``sgd`` or non-binomial ``glm`` so ``hit_rate`` is nulled as in
+    ``emit_metrics``.
     """
     return _metrics(
         df, spec, group=group, targets=targets, min_samples=min_samples, binary=binary,
@@ -1202,75 +1058,55 @@ def window_metrics(
     mae: bool = False,
     quantiles: Sequence[float] | None = None,
 ) -> pl.DataFrame:
-    """Score a spec's out-of-sample predictions in windows of the clock.
+    """Score a spec's out-of-sample predictions in non-overlapping clock windows.
 
-    Use it to see how a spec's scores move over the stream, such as R² per
-    hour or per day. The windows do not overlap: each row falls in one, as
-    in Polars' ``group_by_dynamic``. For one score over the whole frame,
-    use :func:`metrics`.
+    Use it to track how a spec's scores change over time, such as R² per hour
+    or per day. Each row falls in one left-closed window, matching Polars'
+    ``group_by_dynamic``. For one summary over the whole frame, use
+    :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding the spec's output column and the
-        clock column, or a query of one, a ``LazyFrame``, which this runs
-        and reads one chunk at a time, as :func:`metrics` reads one.
+        A ``DataFrame`` or ``LazyFrame`` containing the spec's output column
+        and the ``clock`` column.
     ``spec``
-        The spec's name, or the spec dict itself, as :func:`metrics` reads
-        it.
+        Spec dict (recommended) or spec name, as in :func:`metrics`.
     ``clock``
-        The column whose values place each row in a window: a number, a
-        ``Datetime``, a ``Date`` or a ``Duration``. A row whose clock is
-        null is in no window and is not scored, as Polars leaves a null key
-        out of a group, and so is a row whose float clock is NaN or
-        infinite, which no window holds. A ``Time`` is refused, since it
-        starts again at midnight.
+        Numeric, ``Datetime``, ``Date``, or ``Duration`` column placing each
+        row into a window. Rows with null, non-finite, or out-of-bound float
+        clocks are omitted. ``Time`` columns are refused.
     ``every``
-        The length of each window, in the clock's units. On a numeric clock
-        it is a number, finite and above 0, and a whole number on an
-        integer clock, so a window's edges are values of the column. On a
-        ``Datetime`` or ``Date`` clock it is a duration: text such as
-        ``"1h"`` or ``"1mo"``, a ``timedelta``, or a ``pl.duration``
-        expression. On a ``Duration`` clock it is a length of time with no
-        months, quarters or years. Notes say where each kind of window
-        starts.
+        Window length in clock units: a positive finite number on numeric
+        clocks (an integer on integer clocks); a Polars duration string such
+        as ``"1h"`` or ``"1mo"``, a ``timedelta``, or a ``pl.duration``
+        expression on ``Datetime`` or ``Date`` clocks; or a fixed-length
+        duration (no months, quarters, or years) on ``Duration`` clocks.
     ``group``, ``targets``, ``min_samples``, ``binary``, ``mae``, ``quantiles``
-        :func:`metrics`' own. A window with fewer than ``min_samples`` rows
-        keeps its row, with ``n`` filled and the scores null.
+        As in :func:`metrics`. Windows with fewer than ``min_samples`` rows
+        keep their row with ``n`` populated and derived scores null.
 
     .. rubric:: Returns
 
-    :func:`metrics`' columns for each window, with ``window_start``, the
-    window's left edge, after the keys. ``window_start`` has the clock's
-    own dtype. One row per ``slot``, ``target``, ``group`` key and window,
-    sorted by them.
+    A ``DataFrame`` with :func:`metrics`' columns plus ``window_start`` (the
+    window's left edge in ``clock``'s dtype) after the group keys, sorted by
+    ``slot``, ``target``, ``group``, and ``window_start``.
 
     .. rubric:: Raises
 
-    Whatever :func:`unpack` raises for ``df`` and ``spec``, and:
+    Whatever :func:`unpack` and :func:`metrics` raise, plus:
 
     ``ValueError``
-        ``every`` is not finite and above 0, is of the wrong kind for the
-        clock, is not a whole number on an integer clock, or is a month, a
-        quarter or a year on a ``Duration`` clock. Or ``every``, or the
-        left edge of a window, is past what an integer clock's dtype holds,
-        as a window of 100 that holds -120 starts at -200, past ``Int8``:
-        cast the clock to ``Int64``. Or the ``clock`` column is named like
-        a column of :func:`unpack`'s long form (:data:`RESERVED`) or
-        ``window_start``. And what :func:`metrics` raises for ``group``,
-        ``min_samples`` and ``binary``.
+        ``every`` is non-positive, non-finite, non-integer on an integer
+        clock, or a calendar unit on a ``Duration`` clock; a window edge
+        underflows or overflows the integer clock's dtype; ``clock`` collides
+        with :data:`RESERVED` or ``window_start``; or a time-zoned query's
+        clock steps back before an earlier chunk's window origin.
     :class:`~rheon.WrongTypeError`
-        The ``clock`` column is neither numeric nor temporal, or is a
-        ``Time``, which starts again at midnight. It is a ``TypeError``, as
-        a bank's refusal of the same clock is.
+        ``every`` is ``None`` or ``bool``, or ``clock`` is ``Time`` or neither
+        numeric nor temporal.
     :class:`~rheon.ColumnNotFoundError`
-        ``df`` does not have the ``clock`` column or a ``group`` column. It
-        is both Polars' ``ColumnNotFoundError`` and a ``ValueError``.
-
-    A query is refused as its result would be, with the same message,
-    before it runs, and also with ``ValueError`` where a key's clock steps
-    back, in a later chunk, before the windows an earlier chunk started for
-    it would place it (see Notes).
+        ``clock`` or a ``group`` column is missing from ``df``.
 
     .. rubric:: Examples
 
@@ -1297,60 +1133,30 @@ def window_metrics(
 
     .. rubric:: See also
 
-    - :func:`metrics`, the same scores over the whole frame.
-    - The ``emit_metrics`` switch of a spec, the same scores kept by the
-      model as it learns, exponentially weighted.
+    - :func:`metrics`, whole-frame scores without clock windows.
+    - :func:`interval_metrics`, conformal interval scores in fixed-row windows.
 
     .. rubric:: Notes
 
-    The windows are those of Polars' ``group_by_dynamic(clock, every=every,
-    closed="left", label="left")`` over each key (slot, target and
-    ``group``), so a window here is the window Polars would make of the
-    same rows:
+    Windows match Polars' ``group_by_dynamic(clock, every=every, closed="left",
+    label="left")`` per key:
 
-    - On a numeric clock, a window starts at
-      ``floor(clock / every) * every``, as Polars' integer index does. A
-      float clock, which Polars does not window, is windowed the same way,
-      in doubles: a label can read a little above the decimal edge it
-      stands for, ``0.30000000000000004`` for ``0.3``, and a clock on a
-      decimal edge can, rarely, fall in the window before it (7 of 2,000
-      rows on a grid of 0.001 with ``every=0.01``). Give the clock in whole
-      units, as an integer, where the edges must be exact.
-    - On a ``Datetime`` or ``Date`` clock, ``every`` is read as Polars
-      reads a duration. Nanoseconds to hours (``"ns"`` to ``"h"``) are
-      elapsed time: across a change of a time zone's offset, a ``"5h"``
-      window still holds five hours, and ``"24h"`` holds 24 of them. Days,
-      weeks, months, quarters and years (``"d"``, ``"w"``, ``"mo"``,
-      ``"q"``, ``"y"``) follow the wall calendar: ``"1d"`` runs from
-      midnight to midnight, 23 or 25 hours on the day of a change, and
-      ``"1mo"`` is a calendar month. A ``timedelta`` is read as Polars
-      reads it, so its whole days are calendar days. A ``pl.duration``
-      expression is the length of time it evaluates to. A month has no
-      fixed length, so a spec's clock parameters refuse one, but a window
-      takes it.
-    - On a ``Duration`` clock, ``every`` is a length of time with no
-      calendar, and a window starts at a whole number of ``every`` from 0.
+    - Numeric clocks place edges at ``floor(clock / every) * every``. Use an
+      integer clock when decimal edges must be exact.
+    - ``Datetime`` and ``Date`` clocks treat ``"ns"`` through ``"h"`` as
+      elapsed time and ``"d"``, ``"w"``, ``"mo"``, ``"q"``, and ``"y"`` as
+      wall-calendar units. ``timedelta`` follows Polars' convention (whole
+      days are calendar days); ``pl.duration`` is elapsed time.
+    - ``Duration`` clocks place edges at integer multiples of ``every`` from 0.
 
-    **Given a query, this holds one chunk of it and the sums of each window
-    it has seen,** ten numbers per slot, key and window, read as
-    :func:`metrics` reads a query, and Polars holds what it has read ahead
-    of them, which `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds. Scoring a scan of a two-spec output by the day and by a key of
-    four values held 102 MiB at a million rows, 108 MiB at four million and
-    110 MiB at sixteen million under :func:`metrics`' bounded
-    settings, and 236, 416 and 715 MiB under Polars'
-    defaults. The scores are the frame's as :func:`metrics`' are.
-
-    Polars starts the windows of a time-zoned clock whose ``every`` is a
-    fixed length that does not divide a day, such as ``"90m"``, from a
-    key's first clock rather than from midnight. So each chunk of a query
-    is windowed from the first clock of the key in the chunks before it,
-    and its windows are the frame's. A key whose clock steps back, in a
-    later chunk, to before that first clock would be windowed from the new
-    one in the frame, so where that moves its windows the query is refused
-    with ``ValueError``: sort the query by the clock within each key, or
-    pass the collected frame.
+    On a ``LazyFrame`` (without ``quantiles``), memory holds one chunk plus
+    ten running sums per key and seen window; see `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
+    For time-zoned clocks with fixed windows that do not divide a day (such as
+    ``"90m"``), Polars anchors windows to each key's earliest timestamp. If a
+    later chunk of a query steps back before an earlier chunk's origin and
+    shifts window boundaries, the call raises ``ValueError``; sort the query
+    by ``clock`` within each key or pass a collected frame.
     """
     who = "rp.eval.window_metrics"
     spec_name, written = _spec_of(who, spec)
@@ -1513,44 +1319,43 @@ def interval_metrics(
 ) -> pl.DataFrame:
     r"""Evaluate prediction intervals emitted by a conformal spec.
 
-    Unpacks single-level (``lo_*``, ``hi_*``) or multi-level (``lo_c<lvl>_*``,
-    ``hi_c<lvl>_*``) conformal intervals directly from the spec's output column
-    and scores realized coverage, mean width, Winkler interval score, and
-    size-stratified coverage (SSC).
+    Use it to measure realized coverage, mean width, Winkler interval score,
+    and size-stratified coverage (SSC) on single-level (``lo_*``, ``hi_*``)
+    or multi-level (``lo_c<lvl>_*``, ``hi_c<lvl>_*``) conformal outputs. For
+    point-prediction scores or quantile pinball loss, use :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding the spec's output column, or a
-        ``LazyFrame`` query of one.
+        A ``DataFrame`` or ``LazyFrame`` containing the spec's output column.
     ``spec``
-        The spec dict (recommended, so nominal coverage levels and target
-        mappings are read directly) or the spec's name. When passing a bare
-        name for a single-level conformal spec, pass ``coverage`` as well.
+        Spec dict (recommended, so nominal coverage levels and targets are
+        read directly) or spec name. Passing a bare name for a single-level
+        conformal spec also requires ``coverage``.
     ``group``
-        One key column, or a sequence of key columns, to score each key apart.
-        ``None``, the default, scores all rows together.
+        One group column name or a sequence of column names to score
+        separately. ``None`` (default) scores all rows together.
     ``targets``
-        :func:`unpack`'s: columns the name-based rule may read as targets when
-        ``spec`` is a bare name.
+        Candidate target column names when ``spec`` is a bare name, as in
+        :func:`unpack`.
     ``weight``
         Optional non-negative weight column. Rows with zero, null, non-finite,
         or negative weight are skipped.
     ``window_rows``
-        Optional positive integer window size. When set, splits each key's
-        scored rows in order into non-overlapping consecutive windows of
+        Optional positive integer window length. When set, splits each key's
+        scored rows in arrival order into non-overlapping windows of
         ``window_rows`` rows, adding ``window_start`` (0, ``window_rows``, …).
     ``ssc_bins``
         Number of equal-count width strata for size-stratified coverage
-        (default 3). Must be at least 1.
+        (default 3; must be at least 1).
     ``min_samples``
-        Minimum scored rows per key (or window) to report metrics (default 30).
-        Keys with fewer rows keep their row with ``n`` filled and metric
-        columns null.
+        Minimum scored rows per key (or window) required to report metrics
+        (default 30). Keys below it keep their row with ``n`` filled and
+        metric columns null.
     ``coverage``
-        Optional nominal coverage level (or sequence of levels) in ``(0, 1)``
-        to filter multi-level specs or specify the level when passing a
-        single-level spec by name.
+        Optional nominal coverage level or sequence of levels in ``(0, 1)``
+        to filter a multi-level spec or identify a single-level spec passed
+        by name.
 
     .. rubric:: Returns
 
@@ -1560,10 +1365,10 @@ def interval_metrics(
     ``n``
         Number of scored rows with finite ``y``, ``lo``, and ``hi``.
     ``coverage``
-        Realized empirical coverage over un-crossed intervals
+        Realized coverage over un-crossed intervals
         :math:`[l_i, u_i] = [\min(\text{lo}_i, \text{hi}_i), \max(\text{lo}_i, \text{hi}_i)]`.
     ``mean_width``
-        Mean interval width :math:`\frac{1}{W} \sum_i w_i (u_i - l_i)`.
+        Weighted mean interval width :math:`\frac{1}{W} \sum_i w_i (u_i - l_i)`.
     ``winkler``
         Mean Winkler interval score at :math:`\alpha = 1 - \text{nominal\_coverage}`:
         :math:`(u_i - l_i) + \frac{2}{\alpha}\bigl(\max(0, l_i - y_i) + \max(0, y_i - u_i)\bigr)`.
@@ -1580,12 +1385,15 @@ def interval_metrics(
         ``(0, 1)`` or missing from the spec, or a ``group`` / ``weight``
         column collides with an output column name.
     :class:`~rheon.WrongTypeError`
-        An argument has the wrong type (for example a non-integer ``ssc_bins``
-        or an ``Object`` ``group`` column).
+        An argument has the wrong type (such as a non-integer ``ssc_bins`` or
+        an ``Object`` ``group`` column).
     :class:`~rheon.ColumnNotFoundError`
         A ``group``, ``weight``, or target column is missing from ``df``.
 
     .. rubric:: Examples
+
+    This code reads ``df`` from `Example data
+    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
     .. code-block:: python
 
@@ -1597,15 +1405,16 @@ def interval_metrics(
 
     .. rubric:: See also
 
-    - :func:`metrics`, point-prediction scores (R², IC, hit rate, MAE, pinball,
-      and D² pinball).
-    - :func:`window_metrics`, point-prediction scores over clock windows.
+    - :func:`metrics`, point-prediction scores (R², IC, hit rate, MAE,
+      pinball, and D² pinball).
+    - :func:`window_metrics`, point-prediction scores in clock windows.
 
     .. rubric:: Notes
 
     Intervals are un-crossed with :math:`l = \min(\text{lo}, \text{hi})` and
-    :math:`u = \max(\text{lo}, \text{hi})` before evaluating coverage, width,
-    Winkler score, and SSC.
+    :math:`u = \max(\text{lo}, \text{hi})` before scoring. On a ``LazyFrame``,
+    scored columns are collected into memory because width stratification
+    ranks all rows within each key.
     """
     return _compute_interval_metrics(
         df,
@@ -1645,11 +1454,12 @@ def classification_metrics(
     max_state_bytes: int | None = None,
     chunk_size: int | None = None,
 ) -> pl.DataFrame:
-    r"""Streaming binary classification metrics: ROC-AUC, PR-AUC, ECE, MCE, and Brier.
+    r"""Compute binary classification metrics in bounded memory.
 
-    Accumulates two per-class merging t-digests (positive and negative scores)
-    and exact uniform probability bins in bounded memory per key, reading a
-    ``LazyFrame`` one chunk at a time.
+    Use it to compute ROC-AUC, PR-AUC, ECE, MCE, and Brier score over a frame
+    or streaming query without storing all rows. For the full per-bin
+    calibration table, use :func:`reliability_bins`; for log loss and Brier
+    skill score, use :func:`metrics` with ``binary=True``.
 
     .. rubric:: Parameters
 
@@ -1661,43 +1471,40 @@ def classification_metrics(
         spec). Leave ``None`` and pass ``pred`` and ``target`` to score plain
         columns directly.
     ``pred``
-        Name of the numeric predicted-score column when ``spec`` is ``None``.
+        Numeric predicted-score column name when ``spec`` is ``None``.
     ``target``
-        Name of the binary ``0``/``1`` (or boolean) target column when ``spec``
-        is ``None``.
+        Binary ``0``/``1`` or boolean target column name when ``spec`` is
+        ``None``.
     ``group``
-        Optional key column name or sequence of column names.
+        Optional group column name or sequence of column names.
     ``targets``
-        Optional target column names when ``spec`` is a bare name.
+        Optional candidate target column names when ``spec`` is a bare name.
     ``weight``
         Optional non-negative weight column. Rows with zero, null, non-finite,
-        or negative weight are skipped cleanly.
+        or negative weight are skipped.
     ``min_samples``
-        Minimum usable positive-weight rows per key to report derived scores
-        (default 30). Keys below ``min_samples`` keep counts and null scores.
+        Minimum usable positive-weight rows per key required to report
+        derived scores (default 30). Keys below it keep counts and null
+        scores.
     ``bins``
         Number of uniform reliability bins over ``[0, 1]`` for ECE and MCE
         (default 10; must be at least 1).
     ``compression``
-        Merging t-digest compression parameter per class (default 200.0; must
-        be finite and at least 10.0). :func:`rheon.spec.tdigest` defaults to
-        100, whose rank error was measured at most 2.0e-3; this default is
-        200, which halves it (at most 9.3e-4, as that function's
-        documentation measures), because the digests rank every score to
-        give ROC-AUC and PR-AUC, for twice the state.
+        Merging t-digest compression per class (default 200.0; finite and at
+        least 10.0). Higher values tighten ROC-AUC and PR-AUC rank accuracy
+        with proportionally larger per-key digest state.
     ``max_state_bytes``
-        Optional per-key byte budget (default 262,144), above 0: each key's
-        sums are held to it.
+        Optional per-key byte budget (default 262,144; must be above 0).
     ``chunk_size``
-        Optional batch height when streaming chunks.
+        Optional chunk height when streaming chunks.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` sorted by keys (``slot``, ``target``, and ``group`` in spec
-    mode; ``group`` in plain-column mode) with columns ``n``, ``n_pos``,
-    ``n_neg``, ``weight_sum``, ``pos_rate``, ``roc_auc``, ``pr_auc``, ``ece``,
-    ``mce``, and ``brier``. ``roc_auc`` and ``pr_auc`` are null when either
-    class has zero weight.
+    A ``DataFrame`` sorted by keys (``slot``, ``target``, and ``group`` in
+    spec mode; ``group`` in plain-column mode) with columns ``n``, ``n_pos``,
+    ``n_neg``, ``weight_sum``, ``pos_rate``, ``roc_auc``, ``pr_auc``,
+    ``ece``, ``mce``, and ``brier``. ``roc_auc`` and ``pr_auc`` are null when
+    either class has zero weight.
 
     .. rubric:: Raises
 
@@ -1712,6 +1519,9 @@ def classification_metrics(
 
     .. rubric:: Examples
 
+    This code reads ``df`` from `Example data
+    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
+
     .. code-block:: python
 
         df_bin = df.with_columns((pl.col("y") > 0).cast(pl.Float64).alias("y"))
@@ -1721,23 +1531,27 @@ def classification_metrics(
 
     .. rubric:: See also
 
-    - :func:`reliability_bins`, the exact per-bin calibration table behind
-      ``ece`` and ``mce``.
+    - :func:`reliability_bins`, exact per-bin calibration table behind ``ece``
+      and ``mce``.
     - :func:`metrics`, point-prediction scores including ``log_loss`` and
       ``brier_skill``.
 
     .. rubric:: Notes
 
-    ``roc_auc`` integrates :math:`P(S_+ > S_-) + \frac{1}{2} P(S_+ = S_-)` over
-    the positive and negative centroid distributions. ``pr_auc`` computes
-    Average Precision :math:`\sum_k (R_k - R_{k-1}) P_k` stepping from the
-    highest score centroid downward. ``ece`` and ``mce`` are exact over
-    ``bins`` uniform bins on ``[0, 1]``; ``brier`` is the exact weighted mean
-    squared error :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. A score
-    outside ``[0, 1]`` (a margin, a linear-probability fit reading 1.3) is
-    no probability: the key's ``ece``, ``mce`` and ``brier`` are then null,
-    and its ``roc_auc`` and ``pr_auc``, which read a ranking, stand. Results are bit-for-bit
-    identical across chunk sizes on both ``DataFrame`` and ``LazyFrame``.
+    Per key, positive and negative predictions are folded into two merging
+    t-digests alongside exact uniform probability bins. At default
+    ``compression=200.0`` (twice :func:`rheon.spec.tdigest`'s default of 100),
+    maximum rank error halves from 2.0e-3 to 9.3e-4. ``roc_auc`` integrates
+    :math:`P(S_+ > S_-) + \frac{1}{2} P(S_+ = S_-)` over the centroid
+    distributions, and ``pr_auc`` computes Average Precision
+    :math:`\sum_k (R_k - R_{k-1}) P_k` stepping from the highest centroid
+    downward. ``ece`` and ``mce`` are exact over ``bins`` uniform bins on
+    ``[0, 1]``, and ``brier`` is the exact weighted MSE
+    :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. When any prediction lies
+    outside ``[0, 1]`` (for example raw margins), ``ece``, ``mce``, and
+    ``brier`` return null while rank metrics ``roc_auc`` and ``pr_auc`` stay
+    populated. Results are the same to the bit across chunk sizes on both
+    ``DataFrame`` and ``LazyFrame``.
     """
     return _compute_classification_metrics(
         df,
@@ -1774,11 +1588,11 @@ def reliability_bins(
     bins: int = 10,
     chunk_size: int | None = None,
 ) -> pl.DataFrame:
-    r"""Exact uniform-bin reliability diagram table for binary probabilities.
+    r"""Compute a uniform-bin reliability table for binary probabilities.
 
-    Streams ``df`` in bounded memory without building t-digests and returns
-    one row per ``(key, bin)`` across ``bins`` uniform intervals on
-    ``[0, 1]``.
+    Use it to plot or inspect calibration curves across ``bins`` uniform
+    intervals on ``[0, 1]`` without building t-digests. For summary metrics
+    (ROC-AUC, PR-AUC, ECE, MCE, Brier), use :func:`classification_metrics`.
 
     .. rubric:: Parameters
 
@@ -1789,22 +1603,22 @@ def reliability_bins(
         Optional spec dict or spec name. Leave ``None`` and pass ``pred`` and
         ``target`` to score plain columns directly.
     ``pred``
-        Name of the numeric predicted-probability column when ``spec`` is
-        ``None``.
+        Numeric predicted-probability column name when ``spec`` is ``None``.
     ``target``
-        Name of the binary ``0``/``1`` (or boolean) target column when ``spec``
-        is ``None``.
+        Binary ``0``/``1`` or boolean target column name when ``spec`` is
+        ``None``.
     ``group``
-        Optional key column name or sequence of column names.
+        Optional group column name or sequence of column names.
     ``targets``
-        Optional target column names when ``spec`` is a bare name.
+        Optional candidate target column names when ``spec`` is a bare name.
     ``weight``
         Optional non-negative weight column. Rows with zero, null, non-finite,
-        or negative weight are skipped cleanly.
+        or negative weight are skipped.
     ``bins``
-        Number of uniform bins over ``[0, 1]`` (default 10; must be at least 1).
+        Number of uniform bins over ``[0, 1]`` (default 10; must be at least
+        1).
     ``chunk_size``
-        Optional batch height when streaming chunks.
+        Optional chunk height when streaming chunks.
 
     .. rubric:: Returns
 
@@ -1825,6 +1639,9 @@ def reliability_bins(
 
     .. rubric:: Examples
 
+    This code reads ``df`` from `Example data
+    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
+
     .. code-block:: python
 
         df_bin = df.with_columns((pl.col("y") > 0).cast(pl.Float64).alias("y"))
@@ -1834,14 +1651,14 @@ def reliability_bins(
 
     .. rubric:: See also
 
-    - :func:`classification_metrics`, which aggregates these bins into ``ece``
-      and ``mce`` alongside ``roc_auc``, ``pr_auc``, and ``brier``.
+    - :func:`classification_metrics`, summary metrics including ``ece`` and
+      ``mce`` aggregated from these bins.
 
     .. rubric:: Notes
 
     Each probability is clipped to ``[0, 1]`` and assigned to bin
-    :math:`b = \min(\lfloor p \cdot B \rfloor, B - 1)`. Results are bit-for-bit
-    identical across chunk sizes on both ``DataFrame`` and ``LazyFrame``.
+    :math:`b = \min(\lfloor p \cdot B \rfloor, B - 1)`. Results are the same
+    to the bit across chunk sizes on both ``DataFrame`` and ``LazyFrame``.
     """
     return _compute_reliability_bins(
         df,
@@ -2025,44 +1842,39 @@ def compare_specs(
     min_samples: int = 30,
     binary: bool | None = None,
 ) -> pl.DataFrame:
-    """Score several specs' out-of-sample predictions in one table.
+    """Score several specs' out-of-sample predictions side by side in one table.
 
-    Use it to read side by side how well each of several specs predicted,
-    over a whole frame. To test whether one spec's residuals are smaller
-    than another's, use :func:`diebold_mariano`, :func:`clark_west` or
-    :func:`seqtest`; to choose among the grid points of one spec, use
-    :func:`grid_search`.
+    Use it to compare :func:`metrics` across multiple specs already run in a
+    bank. To test whether one spec's residuals are smaller than another's,
+    use :func:`diebold_mariano`, :func:`clark_west`, :func:`giacomini_white`,
+    :func:`seqtest`, or :func:`mean_seqtest`; to run and select grid points
+    in one pass, use :func:`grid_search`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding each spec's output column, or a
-        query of one, a ``LazyFrame``, which this runs once for every spec
-        and reads one chunk at a time, as :func:`metrics` reads one.
+        A ``DataFrame`` or ``LazyFrame`` containing each spec's output column.
+        A ``LazyFrame`` is streamed once across all specs in bounded memory.
     ``specs``
-        The specs that wrote the columns, each its name or its dict, read
-        as :func:`metrics` reads its ``spec``.
+        Iterable of spec dicts or spec names, each read as in :func:`metrics`.
     ``group``, ``targets``, ``min_samples``
-        :func:`metrics`' own, applied to every spec alike.
+        As in :func:`metrics`, applied to every spec.
     ``binary``
-        :func:`metrics`' own, applied to every spec alike. ``None``, the
-        default, reads it from the spec dicts' losses, and refuses specs
-        whose losses read it both ways, since a classifier's scores and a
-        regression's are different columns.
+        As in :func:`metrics`, applied to every spec. When ``None`` (default),
+        inferred from the spec dicts and refused if some specs are binary
+        classifiers and others are regressions.
 
     .. rubric:: Returns
 
-    :func:`metrics`' table for each spec, one under another, with a
-    ``spec`` column first holding the spec's name. No specs give an empty
-    frame.
+    A ``DataFrame`` stacking :func:`metrics`' table for each spec with a
+    leading ``spec`` column naming the spec. An empty ``specs`` iterable
+    returns an empty ``DataFrame``.
 
     .. rubric:: Raises
 
-    Whatever :func:`metrics` raises for each spec, in this function's name,
-    and ``ValueError`` when ``binary`` is ``None`` and some specs are fits
-    with ``loss="logistic"`` and others are not (pass the two sets in two
-    calls, or set ``binary``), or when a ``group`` column is named
-    ``spec``, as the result's first column is.
+    Whatever :func:`metrics` raises for each spec, plus ``ValueError`` when
+    ``binary=None`` mixes binary and regression specs or when a ``group``
+    column is named ``"spec"``.
 
     .. rubric:: Examples
 
@@ -2085,75 +1897,40 @@ def compare_specs(
 
     .. rubric:: See also
 
-    - :func:`metrics`, the same scores for one spec.
-    - :func:`diebold_mariano` and :func:`clark_west`, tests of whether one
-      spec's squared error is lower than another's.
-    - :func:`seqtest`, evidence that one spec predicts closer on more rows,
-      to read at every row.
+    - :func:`metrics`, scores for a single spec.
+    - :func:`diebold_mariano`, :func:`clark_west`, and :func:`giacomini_white`,
+      formal loss-differential tests between two specs.
+    - :func:`seqtest` and :func:`mean_seqtest`, anytime-valid sequential
+      comparison tests.
     - `Compare two models
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/compare-two-models.md>`_,
-      with a recipe that compares two models on 200 streams.
+      end-to-end comparison guide.
 
     .. rubric:: Notes
 
-    Each spec is scored on its own rows, so two specs whose warm-ups differ
-    in length are scored on different rows, as the 396 and 397 rows in the
-    example are. Diebold and Mariano's test and Clark and West's read only
-    the rows where both specs have a residual. Given a query, every spec's
-    sums are read in the one run of it, beside what Polars reads ahead of
-    the call, which `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds: scoring two specs of a scan by a key of four values held 91
-    MiB at a million rows, 106 MiB at four million and 108 MiB at sixteen
-    million under :func:`metrics`' bounded settings, and 242,
-    450 and 871 MiB under Polars' defaults.
+    Each spec is scored on its own ready rows, so specs with different
+    warm-up lengths can have different row counts ``n``. Formal two-spec
+    tests (:func:`diebold_mariano`, :func:`clark_west`,
+    :func:`giacomini_white`) restrict to rows where both specs emit a
+    residual. On a ``LazyFrame``, all specs are accumulated in a single
+    streaming pass; see `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
 
-    **Diebold and Mariano's (1995) test asks whether two specs' squared
-    errors differ on average.** Its statistic is the mean of the loss
-    differential ``d = resid_b² − resid_a²`` over Newey and West's
-    standard error, and is about ``N(0, 1)`` when the two predict equally
-    well. :func:`diebold_mariano` computes it. Its ``lags``, 0 by default,
-    are right at 0 only where the differentials are uncorrelated from row
-    to row: two specs that each leave out something persistent make
-    one-step errors that run, and then ``lags=0`` found two equally
-    accurate specs to differ at 5% on 24% to 32% of simulated streams.
-    For a target that looks ``h`` rows ahead, give about ``2 h``; its
-    ``lags`` entry gives the sizes measured.
+    Choosing a formal comparison test:
 
-    **Between two nested specs, Diebold and Mariano's test leans toward
-    the smaller one, and Clark and West's (2007) correction removes the
-    lean.** When the larger spec's extra coefficients are truly zero, it
-    still estimates them, and their noise adds ``(pred_small −
-    pred_big)²`` to its squared error on average. So under the null the
-    differential favors the smaller spec, and the test rarely finds the
-    larger one better even when it is (Clark and McCracken, 2001). Clark
-    and West add the term back:
-
-    .. code-block:: text
-
-        f  = resid_small² − resid_big² + (resid_big − resid_small)²
-        cw = f̄ · n / sqrt(S)            one-sided: cw > 1.645 rejects at 5%
-
-    Here ``f̄`` is the mean of ``f`` over the ``n`` rows, and ``S`` is
-    Newey and West's long-run variance of ``f`` times ``n``, as
-    :func:`diebold_mariano` gives it for ``d``. :func:`clark_west` computes
-    it. With ``half_life``, each of the two functions gives its statistic on
-    every row instead, exponentially weighted.
-
-    :func:`seqtest`, and the `seqtest
-    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting>`_
-    model a bank runs, give evidence
-    that one spec predicts closer on more rows, by betting on the sign of
-    ``|resid_b| − |resid_a|``. That is not the question the two tests
-    above ask: a spec with rare large errors can be closer on most rows and
-    have the larger mean squared error. The evidence can be read at every
-    row, as often as you like, without increasing the false-alarm rate:
-    reject at the 5% level the first time ``log_e_a_<t>`` reaches ``ln
-    20``. The 5% holds where, at every row and whatever came before, the
-    next sign is no more likely positive than negative, which is more than
-    the two being equally close on average: equally accurate specs whose
-    errors run from row to row give signs that run, and both bets grow
-    (:func:`seqtest`'s Notes give the rates measured).
+    - **Non-nested mean loss:** :func:`diebold_mariano` tests the mean loss
+      differential with Newey-West HAC variance and Kiefer-Vogelsang fixed-b
+      critical values when ``lags > 0``.
+    - **Nested squared error:** :func:`clark_west` adds back the estimation
+      noise term ``(pred_small - pred_big)²`` that biases Diebold-Mariano
+      toward the smaller model under the null (Clark and West, 2007).
+    - **Conditional predictive ability:** :func:`giacomini_white` tests
+      whether loss differentials are predictable from lagged differentials or
+      exogenous instruments.
+    - **Row-by-row sequential evidence:** :func:`seqtest` bets on the sign of
+      ``|resid_b| - |resid_a|`` (which spec is closer more often, not smaller
+      mean squared error), and :func:`mean_seqtest` tests bounded mean loss
+      differentials with anytime-valid confidence sequences.
     """
     given = [_spec_of("rp.eval.compare_specs", s) for s in specs]
     if binary is None:
@@ -2520,154 +2297,99 @@ def grid_search(
     chunk_size: int | None = None,
     threads: int | None = None,
 ) -> pl.DataFrame:
-    """Score every grid point in one pass over a stream, and choose one from
-    the rows before each test span.
+    """Score every grid point in one streaming pass and evaluate sequential selection.
 
-    Use it to choose a spec's settings, such as its half-life, ridge or
-    learning rate, from the stream's own out-of-sample residuals, and to learn
-    what that choice is worth on rows it did not see. To compare a few
-    specs you have already run, use :func:`compare_specs`.
+    Use it to choose spec settings (such as ``half_life``, ``ridge``, or
+    ``learning_rate``) from out-of-sample residuals and measure how well
+    sequential selection performs on unseen test spans. To compare specs
+    already fitted on a frame, use :func:`compare_specs`.
 
     .. rubric:: Parameters
 
     ``source``
-        The stream: a ``LazyFrame`` or a ``DataFrame``. It is read once,
-        ``chunk_size`` rows at a time, through one bank of every spec. A
-        query is counted first, to place the spans: for a query that reads
-        parquet files, Polars reads the count from their footers, and any
-        other query runs once more without the bank.
+        Input ``LazyFrame`` or ``DataFrame`` streamed once in chunks through
+        one :class:`~rheon.polars.ModelBank`. A ``LazyFrame`` is counted first
+        to place splits (read from parquet footers when scanning parquet
+        files).
     ``specs``
-        A spec, a list of specs, or a spec builder called as
-        ``specs(name, **point)`` for each point of ``param_grid``, such as
-        ``functools.partial(rp.spec.sgd, targets=["y"], features=["x"])``.
-        The name a builder is given is the point written out, such as
-        ``"learning_rate=0.01"``, and the spec it returns must take that
-        name.
+        A spec dict, a sequence of spec dicts, or a callable invoked as
+        ``specs(name, **point)`` for each grid point in ``param_grid``. When a
+        callable is passed, the returned spec must carry the ``name`` passed
+        as its first argument.
     ``param_grid``
-        A dict of each builder keyword's values to try, as scikit-learn's
-        ``ParameterGrid`` takes one: its keys sorted, the last varying
-        fastest, as ``{"learning_rate": [0.001, 0.01]}``. ``None``, the
-        default, when ``specs`` are built already. A key may not be one of
-        the result's own columns.
+        Mapping of builder keyword names to non-empty sequences of values,
+        expanded in scikit-learn ``ParameterGrid`` order (keys sorted, last
+        key varying fastest). Leave ``None`` when ``specs`` are already built.
+        Keys may not collide with result column names.
     ``n_splits``
-        The number of test spans, 5 by default. For 2 or more, the rows
-        are cut as scikit-learn's ``TimeSeriesSplit(n_splits, gap=gap)``
-        cuts them: the ``n`` rows into ``n_splits + 1`` spans, the last
-        ``n_splits`` of ``n // (n_splits + 1)`` rows each. 1, which
-        scikit-learn refuses, gives one test span of the last ``n // 2``
-        rows. Fewer spans make the first span, the rows the first choice is
-        made from, longer.
+        Number of test spans (default 5). Divides ``n`` rows into
+        ``n_splits + 1`` spans matching scikit-learn's
+        ``TimeSeriesSplit(n_splits, gap=gap)``, with the last ``n_splits``
+        spans each of length ``n // (n_splits + 1)`` (``n_splits=1`` gives one
+        test span of ``n // 2`` rows).
     ``gap``
-        The rows left out between the rows a choice is made from and the
-        span it is scored on, 0 by default. Give it the number of rows of
-        the stream a target looks ahead, so a choice never reads a row
-        whose target was not yet known when its span started. It counts
-        rows of the stream, as scikit-learn's ``gap`` counts samples, not
-        steps of one series: with ``G`` series interleaved, as under a
-        spec's ``group``, a target ``h`` steps ahead in its series looks
-        about ``h * G`` rows ahead, and ``gap`` should be that.
+        Number of stream rows skipped between each selection span and its
+        test span (default 0). Set ``gap`` to the target's lookahead in stream
+        rows (roughly ``h * G`` for ``G`` interleaved groups with an ``h``-step
+        target).
     ``scoring``
-        ``"mse"``, the default, the mean of ``(y - pred)**2``, lower
-        better; or ``"loglik"``, the mean log predictive density of a row,
-        higher better, read from the ``loglik`` field that ``bocpd``,
-        ``hmm`` and ``deco`` write.
+        ``"mse"`` (default, lower is better) for target predictions, or
+        ``"loglik"`` (higher is better) for ``bocpd``, ``hmm``, and ``deco``
+        predictive log-likelihoods.
     ``chunk_size``
-        The rows read at a time, as
-        :meth:`~rheon.polars.ModelBank.fit_predict_batches` takes it.
-        ``None``, the default, reads a query 100,000 rows at a time and
-        takes a ``DataFrame`` whole, as that method does.
+        Rows processed per chunk, as in
+        :meth:`~rheon.polars.ModelBank.fit_predict_batches` (``None`` uses
+        100,000 rows for a ``LazyFrame`` and takes a ``DataFrame`` whole).
     ``threads``
-        The bank's threads, as :class:`~rheon.polars.ModelBank` takes them.
-        ``None``, the default, runs on the threads banks share, one per core
-        unless ``RHEON_MAX_THREADS`` is set.
+        Worker thread count passed to :class:`~rheon.polars.ModelBank`
+        (``None`` uses the shared pool).
 
     .. rubric:: Returns
 
-    A ``DataFrame`` that holds, for each target, one row per slot (one
-    target at one grid point of a spec's own grid, or a spec's
-    ``emit_selected`` or ``emit_averaged`` prediction) in grid order, then
-    the row of the choice:
+    A ``DataFrame`` containing, per target, one row per scored slot in grid
+    order followed by a ``kind == "choice"`` row:
 
     ``kind``
-        What the row is: ``"candidate"``, a slot to choose among;
-        ``"selected"`` or ``"averaged"``, a spec's ``emit_selected`` or
-        ``emit_averaged`` prediction, scored beside the others and never
-        chosen; ``"choice"``, what choosing from the rows before each span
-        scored on that span. Select it with ``pl.col("kind") == "choice"``.
+        ``"candidate"`` for selectable slots, ``"selected"`` or ``"averaged"``
+        for a spec's ``emit_selected`` / ``emit_averaged`` fields (scored
+        alongside but never chosen), or ``"choice"`` for the out-of-sample
+        score of choosing the best slot prior to each test span.
     ``spec``
-        The spec's name. Null on the choice's row, which runs whichever
-        slot each span chose, from any spec.
-    the keys of ``param_grid``, then ``half_life``, ``ridge``, ``feature_set`` and ``penalty``
-        The slot's grid point: the point of ``param_grid``, and each
-        setting of the specs' own grids that varies among the slots. Null
-        on the choice's row.
+        Spec name (null on the ``"choice"`` row).
+    ``param_grid`` keys and varying spec-grid columns
+        Parameter values for each grid point (``half_life``, ``ridge``,
+        ``feature_set``, ``penalty`` included when they vary across grid
+        points; null on ``"choice"``).
     ``slot``, ``target``
-        The output field scored, and its target (null under
-        ``scoring="loglik"``). ``slot`` is null on the choice's row, and
-        ``target`` names the target the choice is for.
-    ``n``
-        The rows scored, over the test spans.
-    ``mse`` or ``loglik``
-        The score over those rows.
+        Output field scored and its target (null ``target`` under
+        ``scoring="loglik"``; null ``slot`` on ``"choice"``).
+    ``n``, ``mse`` or ``loglik``
+        Scored row count and pooled score over the test spans.
     ``rank``
-        1 for the slot with the best score over the test spans, ties
-        sharing the lower rank: the grid point to run. Since it is chosen on
-        the rows it reports, its score is optimistic. Null on every row but
-        a ``"candidate"``.
+        1-based rank over test spans among ``"candidate"`` rows (ties share
+        the lower rank; null on other rows).
     ``folds_chosen``
-        How many test spans the choice ran the slot on. A tie goes to the
-        first in grid order. Null on every row but a ``"candidate"``.
-
-    The choice's row is the out-of-sample score of a rule: run the slot
-    best over the rows read before each span (see Notes), and score it on
-    the span. How far it falls short of the rank-1 score is the rule's
-    regret against the best grid point in hindsight. With no ``gap`` it
-    cannot be negative, since following the leader never beats the best
-    fixed choice over the same spans; it is an upper bound on how much the
-    rank-1 score overstates, and it holds as well what the rule lost by
-    choosing from fewer rows, and the first choice from the first span's
-    rows, where every model starts up.
+        Count of test spans on which the selection rule picked this slot
+        (ties go to the first in grid order; null on non-candidate rows).
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``source`` is not a ``LazyFrame`` or a ``DataFrame``; ``specs`` is
-        not a spec, a list of specs or a builder; ``param_grid`` is not a
-        dict; a key is not a str; or a value is not a list.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid argument types for ``source``, ``specs``, ``param_grid``,
+        ``n_splits``, ``gap``, or ``chunk_size``.
     :class:`~rheon.RefusedValueError`
-        ``param_grid`` is given beside specs already built, or is empty, or
-        one of its lists is empty. It is a ``ValueError``.
-    :class:`~rheon.WrongTypeError`
-        ``n_splits``, ``gap`` or ``chunk_size`` is not a whole number. It
-        is a ``TypeError``.
+        ``param_grid`` passed with pre-built ``specs``, empty ``param_grid``,
+        or an empty parameter value list.
     :class:`~rheon.ColumnNotFoundError`
-        A spec's target has no column in the stream. A formula target never
-        has one, since the bank computes it as it learns and does not write
-        it out, so such a spec cannot be scored here. It is both a
-        ``ValueError`` and Polars' ``ColumnNotFoundError``.
+        A spec's target column is missing from ``source`` (formula targets are
+        not computed into ``source`` and cannot be scored here).
     ``ValueError``
-        When:
-
-        - ``scoring`` is neither word;
-        - ``n_splits`` is below 1, ``gap`` below 0, or ``chunk_size``
-          below 1;
-        - a builder returns a spec not named by its first argument;
-        - a ``param_grid`` key is one of the result's columns;
-        - a spec has nothing to score: no prediction of a target under
-          ``"mse"``, or no ``loglik`` under ``"loglik"``;
-        - the slots score different data, which no rank can compare: under
-          ``"loglik"``, specs that model different columns (score each set
-          in a call of its own); under ``"mse"``, a target name that two
-          specs read from different columns (name each target after what
-          it reads, with :func:`rheon.target`);
-        - a query gives a number of rows other than its count when run;
-        - the first choice has no row to read. The error names the rows and
-          the remedy. The stream is too short for its spans, ``gap`` is as
-          long as the first span, or no row of the first span has every
-          slot's prediction, as when a warm-up (``min_weight``,
-          ``warm_rows``) outlasts it.
-    Whatever the bank raises
-        For the specs or ``threads``, or for a chunk.
+        Invalid ``scoring``, ``n_splits < 1``, ``gap < 0``, ``chunk_size < 1``;
+        builder returns a differently named spec; ``param_grid`` collides with
+        output columns; specs have no scorable fields or read different
+        targets / feature sets; a query returns a different row count than
+        counted; or the first selection span has no rows predicted by every
+        slot.
 
     .. rubric:: Examples
 
@@ -2697,95 +2419,43 @@ def grid_search(
 
     .. rubric:: See also
 
-    - :func:`compare_specs`, the scores of specs already run, side by side.
-    - `Choose a model's settings from the stream's own errors
+    - :func:`compare_specs`, score specs that have already been run.
+    - `Calibration guide
       <https://github.com/rheon-dev/rheon/blob/main/docs/CALIBRATION.md>`_,
-      the pattern this follows, for every setting.
+      tuning model settings from out-of-sample residuals.
 
     .. rubric:: Notes
 
-    **Why the choice is scored apart.** Each row's prediction is made
-    before the row is learned, so the stream's own residuals are
-    out-of-sample, and every grid point is scored on the same rows. But
-    choosing the grid point whose error is lowest over those rows, and
-    reporting that error, is optimistic: each error is the grid point's
-    true error plus noise, and the minimum picks the grid point whose noise
-    happened to run lowest. So the choice is scored too. Before each test
-    span, the slot with the best score over the rows read before it
-    (``gap`` rows short of it) is chosen, and scored on the span. The
-    first choice reads the first span, the only rows before it. Each later
-    choice reads the test spans' rows before it, the rows the rank reads,
-    and not the first span's: there every model starts up, and a model
-    whose first errors were large, as one with more coefficients to learn,
-    would weigh them on every choice and be passed over on spans it was
-    best on. Where the gap leaves no test row before a span, or no row
-    there that every slot predicts, its choice reads from row 0:
+    **Out-of-sample selection evaluation.** Ranking grid points over the test
+    spans is optimistic because selecting the minimum reflects noise as well
+    as true accuracy. Before each test span ``[start_k, start_k + size)``,
+    the ``"choice"`` rule picks the slot with the best score over
+    ``[from_k, start_k - gap)`` (where ``from_k = start_0`` once test rows
+    precede ``start_k - gap``, skipping initial warm-up, else ``0``) and
+    scores that chosen slot on the span. The gap between the ``"choice"``
+    score and the rank-1 score upper-bounds selection optimism (including
+    finite-sample selection regret).
 
-    .. code-block:: text
+    **Row alignment and weights.** For each target, only rows where every
+    slot of that target is finite and the target is present enter the sums,
+    so all grid points are compared on identical rows. Spec ``weight``
+    columns are not applied here (use :func:`sums` with ``weight`` to score
+    weighted residuals). Under ``scoring="loglik"``, summing pre-learning log
+    predictive densities gives the prequential log marginal likelihood.
 
-        size     = n // (n_splits + 1)
-        start_k  = n - (n_splits - k) * size                 k = 0 .. n_splits - 1
-        from_k   = start_0 where start_k - gap > start_0, else 0
-        chosen_k = argbest over candidate slots s of score(s, rows [from_k, start_k - gap))
-        choice   = score(chosen_k on rows [start_k, start_k + size), pooled over k)
+    **Memory.** Keeps only three numbers per slot per split segment plus the
+    bank's state and one chunk, regardless of stream length.
 
-    **What is scored.** The slots are every prediction a spec writes, one
-    per target and grid point of its own grid (``half_life``, ``ridge``,
-    ``feature_sets`` or ``penalties`` as lists), across all the specs. A
-    row counts for a target only where every slot of that target has a
-    value and the target is present. So the grid points are compared on
-    the same rows, and the rows any slot withholds while it warms up count
-    for none. Every row weighs alike: a spec's ``weight`` column is not
-    read here, so a row of weight 0 is scored like any other. To leave
-    such rows out of the score, score the specs chosen with
-    :func:`sums`' ``weight``. Under ``scoring="loglik"``, the sum
-    of a stream's log densities, each read before its row is learned, is
-    its log marginal likelihood (the prequential score). It is the
-    criterion that compares ``bocpd``'s hazards and priors. For ``hmm``'s number of
-    states, see the table under *What this cannot choose*.
+    **Settings not selectable here:**
 
-    **Memory and rounding.** Only three numbers per slot are kept (its summed
-    score, the rows it is scored on and the rows it predicts) for each run
-    of rows between the places a test span starts or its choice stops, with
-    each target's count of rows.
-    So memory is the bank's state and one chunk, however long the stream.
-    These sums are added a chunk at a time, so the scores are the same to
-    rounding whatever ``chunk_size`` is, and the choices are the same
-    unless two grid points tie to rounding.
-
-    **What this cannot choose.** Three settings have no out-of-sample score
-    this function can choose them by. One model writes no score, one
-    writes a score that was measured not to find the setting, and for one
-    the squared error would push it toward the loss it exists to replace:
-
-    .. list-table::
-       :header-rows: 1
-       :widths: 18 52 30
-
-       * - setting
-         - why this does not choose it
-         - what to do
-       * - ``kmeans``' ``n_clusters``
-         - Its only score is ``dist``, the distance to the nearest center,
-           and that falls as clusters are added even on rows not yet
-           learned: on three planted clusters, its mean square on the
-           second half went 1.18, 0.45, 0.38, 0.32 and 0.26 at two to six
-           clusters. It writes no likelihood.
-         - Choose it by what the clusters are for, or from a Gram or a
-           sample with a criterion of your own.
-       * - ``hmm``'s ``n_components``
-         - ``hmm`` writes ``loglik``, but on a stream planted with three
-           Gaussian states of spread 1 at means −2, 0 and 2, four states
-           scored −1.60 a row on the second half and three scored −1.67, so
-           the score is not shown to find the number of states.
-         - Read ``n_components`` from what the states mean.
-       * - ``huber_delta``
-         - It is the cut, in units of the residuals' spread, past which a
-           row's residual counts linearly. The default 1.345 keeps 95% of
-           least squares' efficiency when the noise is normal, and choosing
-           it by squared error would push it toward least squares.
-         - Keep 1.345, or choose it by a robust loss of your own over
-           :func:`unpack`'s residuals.
+    - ``kmeans`` ``n_clusters``: distance to the nearest center decreases
+      monotonically as clusters are added even on unseen rows (no likelihood
+      is emitted). Choose from domain needs or an offline criterion.
+    - ``hmm`` ``n_components``: streaming ``loglik`` can still favor extra
+      states over the true state count; set from domain structure.
+    - ``huber_delta``: choosing by squared error pushes ``huber_delta``
+      toward least squares; keep 1.345 (95% Gaussian efficiency) or evaluate
+      a robust loss on :func:`unpack`.
     """
     from rheon.polars._bank import ModelBank
 
@@ -3045,92 +2715,75 @@ def seqtest(
     min_weight: float = 0.0,
     name: str = "seqtest",
 ) -> pl.DataFrame | pl.LazyFrame:
-    """Test a sign sequentially by betting, over a frame or a query.
+    """Test a sign sequentially by betting over a frame or query.
 
-    Use it to gather evidence, row by row, that a column's sign leans one
-    way, or that one spec predicts closer than another on more rows, with
-    evidence you may read at every row (see Notes for the null that
-    holds). It computes what :func:`rheon.spec.seqtest` writes,
-    field for field and row for row, with Polars expressions. For a
-    stream too long to hold, give it a query of the output, or run the
-    ``seqtest`` model in the bank, whose memory is the size of its state.
+    Use it to accumulate row-by-row evidence that a column's sign leans one
+    way, or that one spec is closer than another on more rows, remaining valid
+    under optional stopping at every row (see Notes). Produces the same fields
+    to the bit as :func:`rheon.spec.seqtest`. For bounded mean differences
+    rather than signs, use :func:`mean_seqtest`; for fixed-sample squared
+    error tests, use :func:`diebold_mariano` or :func:`clark_west`.
 
     .. rubric:: Parameters
 
     ``df``
-        The frame: in column mode, one holding the columns tested; in
-        compare mode, one a bank returned, holding both specs' output
-        columns. Or a query of either, a ``LazyFrame``, which gives a query
-        back (see Returns).
+        A ``DataFrame`` or ``LazyFrame`` holding either the numeric columns in
+        ``targets`` (column mode) or two specs' output columns ``a`` and ``b``
+        (compare mode).
     ``targets``
-        In column mode, the columns whose sign is tested, which column mode
-        needs. In compare mode, the targets whose residuals are compared:
-        ``t`` means ``resid_<t><a_suffix>`` of ``a`` against
-        ``resid_<t><b_suffix>`` of ``b``. ``None``, the default, takes every
-        target the two share.
+        In column mode (required), the numeric columns whose sign is tested.
+        In compare mode, target names whose residuals are compared
+        (``resid_<t><a_suffix>`` vs. ``resid_<t><b_suffix>``; defaults to all
+        shared targets).
     ``a``, ``b``
-        The names of two specs' output columns, for compare mode; give both
-        or neither. The sign tested is that of ``|resid_b| - |resid_a|``,
-        positive when ``a`` was closer.
+        Output column names of two specs for compare mode (pass both or
+        neither). Tests the sign of ``|resid_b| - |resid_a|`` (positive when
+        ``a`` is closer).
     ``a_suffix``, ``b_suffix``
-        The suffix of the residual field each side's slot carries, such as
-        ``"__r0.1"`` for one grid point of a grid; ``""`` by default.
+        Optional grid suffixes for each spec's residual fields (such as
+        ``"__r0.1"``; default ``""``).
     ``group``
-        One key column, as a spec's ``group`` is, or a list of them, to run
-        one test per group in row order (``.over(group)``); ``None``, the
-        default, runs one.
+        Optional group column or list of columns to run one test per group in
+        row order (default ``None``).
     ``min_weight``
-        The rows a group must have before a field other than ``weight_sum``
-        is filled; 0 by default.
+        Minimum prior rows in a group before emitting fields other than
+        ``weight_sum`` (default 0.0).
     ``name``
-        The name of the column added, ``"seqtest"`` by default.
+        Name of the added output column (default ``"seqtest"``).
 
     .. rubric:: Returns
 
-    ``df`` with a record column ``name`` added, holding per target ``t``,
-    each read before the row, as the bank writes them:
+    ``df`` (or a streaming ``LazyFrame``) with an added output column ``name``
+    containing pre-row fields per target ``t``:
 
     ``log_e_pos_<t>``, ``log_e_neg_<t>``, ``n_pos_<t>``, ``n_neg_<t>``
-        In column mode: the log wealth of the bet that the sign is positive
-        and of the bet that it is negative, and the signs counted.
+        Column mode: log wealth of positive and negative bets and prior sign
+        counts.
     ``log_e_a_<t>``, ``log_e_b_<t>``, ``wins_a_<t>``, ``wins_b_<t>``
-        In compare mode: the same, for "``a`` was closer" and "``b`` was
-        closer".
+        Compare mode: log wealth and prior win counts for ``a`` and ``b``.
     ``weight_sum``
-        The rows before this one in its group. Every other field is null
-        until it reaches ``min_weight``.
-
-    Given a ``LazyFrame``, a ``LazyFrame`` of the same, which reads ``df``
-    one chunk at a time when it runs (see Notes).
+        Rows before this one in the group; other fields are null until
+        ``weight_sum >= min_weight``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        When:
-
-        - ``df`` already has a column ``name``, which the result would
-          replace;
-        - ``a`` is given without ``b``, or ``b`` without ``a``;
-        - column mode has no ``targets``;
-        - the two specs share no residual field;
-        - a target has no residual on one side (the error names the fields
-          that side has).
+        ``name`` already exists in ``df``; only one of ``a`` and ``b`` is
+        given; ``targets`` is omitted in column mode; no shared residual
+        fields exist; a requested target has no residual on one side; or
+        ``min_weight`` is non-finite or below 0.
     :class:`~rheon.OutputColumnNotFoundError`
-        ``df`` has no column ``a`` or ``b``. It is both Polars'
-        ``ColumnNotFoundError`` and a ``KeyError``.
-    ``TypeError``
-        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``, or ``a`` or
-        ``b`` names a column that is not a record.
+        ``a`` or ``b`` is missing from ``df``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``, ``targets`` is
+        a bare string, or ``a`` / ``b`` is not a spec output column.
     :class:`~rheon.ColumnNotFoundError`
-        ``df`` does not have a ``group`` column. It is both Polars'
-        ``ColumnNotFoundError`` and a ``ValueError``.
-    Polars' ``ColumnNotFoundError``
-        ``df`` does not have a column-mode target.
+        A ``group`` column or column-mode target is missing from ``df``.
 
     .. rubric:: Update equation
 
-    Per target, with ``s`` the row's sign (+1, -1 or 0), and ``n_pos`` and
-    ``n_neg`` the signs counted before the row:
+    Per target, with ``s`` in ``{-1, 0, +1}`` and prior sign counts ``n_pos``
+    and ``n_neg``:
 
     .. code-block:: text
 
@@ -3138,9 +2791,6 @@ def seqtest(
         lam_neg = max(0, (n_neg - n_pos) / (n_pos + n_neg + 1))
         log_e_pos += log1p(lam_pos * s)
         log_e_neg += log1p(-lam_neg * s)
-
-    ``lam_pos`` and ``lam_neg`` are the shares of wealth each bet stakes on
-    the row, read from the signs before it.
 
     .. rubric:: Examples
 
@@ -3165,61 +2815,29 @@ def seqtest(
 
     .. rubric:: See also
 
-    - :func:`rheon.spec.seqtest`, the same test run by the bank.
-    - :func:`diebold_mariano` and :func:`clark_west`, tests of two specs'
-      squared errors over a whole frame.
-    - :func:`compare_specs`, whose Notes compare the three tests.
+    - :func:`rheon.spec.seqtest`, bank-run model adding clock sessions and
+      step-back resets.
+    - :func:`mean_seqtest`, anytime-valid sequential test of bounded means.
+    - :func:`diebold_mariano` and :func:`clark_west`, fixed-sample mean loss
+      tests.
 
     .. rubric:: Notes
 
-    The evidence can be read at every row. Each target has two bets, one on
-    each direction: reject a direction at the 5% level the first time its
-    bet's log wealth reaches ``ln 20``, about 3.0. Watching both bets at
-    once, to test either direction at 5%, needs ``ln 40``. A value of zero bets
-    nothing and counts nothing, and so does one the bank would not learn
-    from: null, NaN, infinite, or past its input bound of 1e100 in
-    magnitude. In compare mode the value is the difference ``|resid_b| -
-    |resid_a|``, and the bound is on it, where :func:`diebold_mariano`
-    bounds each residual.
+    Reject one direction at the 5% level the first time its log wealth reaches
+    ``ln 20`` (about 3.0), or watch both sides at 5% with ``ln 40``. Zero,
+    null, non-finite, and out-of-bound (``> 1e100``) values contribute sign 0.
 
-    **The 5% holds under a null about every row:** at each row, whatever
-    came before, the next sign is no more likely positive than negative.
-    Then each bet's wealth is a nonnegative supermartingale started at 1,
-    and by Ville's inequality it reaches 20 with probability at most 5%,
-    read at every row, not only the last. That null is more than "the two
-    specs are equally close": signs that run break it with neither spec
-    closer on average, and the bet that follows the run grows, in either
-    direction. On simulated streams of 5,000 rows from two equally accurate
-    specs, each bet reached ``ln 20`` on 3.6% of streams where their errors
-    were independent, and on 61% (``a`` closer) and 62% (``b`` closer)
-    where each spec's errors followed an autoregression at 0.9, on 88% one
-    or the other at ``ln 40``. Where errors persist, test one row in each
-    block of rows longer than their memory: filter the frame to those rows
-    first. The bank's model adds what a frame in memory does not have,
-    the clock (``session``, ``restart_after_step_back``), and its output is
-    held to this function's to the last bit.
+    By Ville's inequality, anytime validity holds when the next sign has at
+    most 50% probability of leaning either way given all prior rows. Serial
+    correlation breaks this condition: on 5,000-row simulated null streams,
+    each bet crossed ``ln 20`` on 3.6% of independent streams but 61%–62% of
+    AR(1) (0.9) streams (88% two-sided at ``ln 40``). Filter autocorrelated
+    streams to spaced blocks longer than residual memory before testing.
 
-    **Given a query, the result is the frame's to the bit, and this holds
-    one chunk and a few numbers per key, beside what Polars reads of the
-    query ahead of it.** Each chunk carries in, per group,
-    the rows and the signs counted before it and each bet's log wealth
-    after its last row, and adds that wealth to its own first term, so the
-    sums run on in the frame's order. A query is refused as its frame
-    would be, with the same message, before it runs. A scan of a parquet
-    file reads its row groups ahead of a slower consumer, as many as
-    Polars' thread count sizes, and under Polars' defaults that read-ahead
-    is most of what the process holds: `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds it. Written to a file with ``sink_parquet``, the test of two
-    specs of a scan by a key of four values, the file in row groups of
-    100,000 rows, held at most 149 MiB at a million rows, 159 MiB at four
-    million and 157 MiB at sixteen million with four threads
-    (``POLARS_MAX_THREADS=4``), the read-ahead cut to one row group
-    (``POLARS_ROW_GROUP_PREFETCH_SIZE=1``) and the allocator told to return
-    freed pages at once (``_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0``);
-    under Polars' defaults, 349, 646 and 1,155 MiB. Each figure is the
-    most memory the process held, about 48 MiB of it Python and Polars
-    before the call, measured on macOS (an M4 Pro, py-polars 2.0.0).
+    On a ``LazyFrame``, chunks stream in bounded memory carrying counts and
+    log wealth across chunk boundaries, matching the collected frame to the
+    bit; see `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
     """
     who = "rp.eval.seqtest"
     _frame(who, df, lazy=True)
@@ -3556,75 +3174,57 @@ def sums(
     weight: str | None = None,
     binary: bool | None = None,
 ) -> pl.DataFrame:
-    """Reduce a bank's output, or one chunk of it, to the sums its scores are read from.
+    """Reduce a bank's output into centered running sums for incremental scoring.
 
-    Use it to keep scores that can be added up: reduce each part of a
-    stream to ten numbers per slot, target and group, add the parts with
-    :func:`merge_sums`, and read :func:`metrics`' scores with
-    :func:`from_sums`. Given a query, it reduces all of the query's rows,
-    one chunk at a time. For the scores themselves, :func:`metrics` gives
-    them in one call, over a frame or a query.
+    Use it to summarize chunks of a stream into ten numbers per slot, target,
+    and group key, combine parts with :func:`merge_sums`, and convert to
+    scores with :func:`from_sums`. To compute scores directly over one frame
+    or query, use :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, or one chunk of it, holding the spec's
-        output column. Or a query of one, a ``LazyFrame``, which this runs
-        and reads one chunk at a time, as :func:`metrics` reads one.
+        A ``DataFrame`` or ``LazyFrame`` containing the spec's output column.
+        A ``LazyFrame`` streams one chunk at a time into bounded running sums.
     ``spec``
-        The spec's name, or the spec dict itself, as :func:`unpack` reads
-        it.
+        Spec dict (recommended) or spec name, as in :func:`unpack`.
     ``group``, ``targets``
-        :func:`metrics`' own.
+        As in :func:`metrics`.
     ``weight``
-        A column to weight the rows by; ``None``, the default, counts every
-        row 1, and then ``w`` equals ``n``. A row whose weight is null,
-        NaN, infinite, past the input bound of 1e100, or negative is
-        dropped: the bank skips the first four and refuses a negative one.
-        A row of weight 0 contributes nothing to ``n``, ``w``, or the moments,
-        so :func:`from_sums`' ``min_samples`` counts only positive-weight rows.
+        Optional non-negative weight column (defaults to weight 1 per row, so
+        ``w == n``). Rows with null, non-finite, out-of-bound, or negative
+        weight are dropped; zero-weight rows contribute nothing to ``n``,
+        ``w``, or moments so :func:`from_sums`' ``min_samples`` counts only
+        positive-weight rows.
     ``binary``
-        :func:`metrics`' own: whether ``hits`` and ``signed`` count a
-        classifier's accuracy at 0.5 or the sign test. Keep the sums of the
-        two readings apart (see Returns). A target other than 0 or 1 on a
-        scored row is refused under it.
+        As in :func:`metrics`: controls whether ``hits`` and ``signed`` count
+        0.5-threshold accuracy or sign agreement. Non-0/1 targets are refused
+        when enabled. Combine only sums produced with the same ``binary``
+        setting.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` with one row per ``slot``, ``target`` and ``group`` key,
-    given a frame or a query alike, and these columns after the keys,
-    :data:`SUM_FIELDS`. A slot or key with no scored row has no row.
+    A ``DataFrame`` with one row per ``slot``, ``target``, and ``group`` key
+    having scored rows, followed by :data:`SUM_FIELDS`:
 
     ``n``, ``w``
-        The rows, and the weight behind them.
+        Positive-weight scored row count and total weight.
     ``mean_y``, ``mean_pred``
-        The weighted means of the target and the prediction.
+        Weighted means of target and prediction.
     ``m2_y``, ``m2_pred``, ``cov``
-        The weighted second moments about those means, and the weighted
-        cross-moment about them.
+        Weighted second central moments and central cross-moment.
     ``sse``
-        The weighted sum of squared residuals.
+        Weighted sum of squared residuals.
     ``hits``, ``signed``
-        For the hit rate: ``hits`` weighs the rows whose sign the
-        prediction got right, and ``signed`` the rows with ``y != 0`` and
-        ``pred != 0``, as :func:`metrics` counts them. Under ``binary``,
-        ``hits`` weighs the rows on the right side of 0.5, and ``signed``
-        every row. With the spec dict naming a Poisson ``sgd`` fit, which
-        has no sign to hit, both are 0, and :func:`from_sums` gives the
-        null the bank gives. :func:`merge_sums` adds ``hits`` and
-        ``signed`` without knowing which reading made them, so add only
-        sums made under one ``binary``.
+        Weighted sign hits and counted signed rows (or 0.5 accuracy hits and
+        all rows under ``binary``; both 0 for Poisson ``sgd`` or non-binomial
+        ``glm`` specs passed as a dict).
 
     .. rubric:: Raises
 
-    Whatever :func:`unpack` raises for ``df`` and ``spec``, and
-    :class:`~rheon.ColumnNotFoundError`, both Polars'
-    ``ColumnNotFoundError`` and a ``ValueError``, for a ``group`` or
-    ``weight`` column ``df`` does not have. What :func:`metrics` raises for
-    ``group`` and ``binary``, and ``ValueError`` for a ``weight`` column
-    named like a column of :func:`unpack`'s long form (:data:`RESERVED`).
-    A query is refused as its result would be, with the same message,
-    before it runs.
+    Whatever :func:`unpack` and :func:`metrics` raise, plus
+    :class:`~rheon.ColumnNotFoundError` for a missing ``weight`` column and
+    ``ValueError`` if ``weight`` collides with :data:`RESERVED`.
 
     .. rubric:: Examples
 
@@ -3648,36 +3248,17 @@ def sums(
 
     .. rubric:: See also
 
-    - :func:`merge_sums`, which adds the sums of several chunks.
-    - :func:`from_sums`, which reads the scores from them.
-    - :func:`metrics`, the same scores in one call, over a frame or a query.
+    - :func:`merge_sums`, merge sum frames from disjoint chunks.
+    - :func:`from_sums`, convert sums into :func:`metrics`' score columns.
+    - :func:`metrics`, compute scores directly in one call.
 
     .. rubric:: Notes
 
-    A run that compares fifty slots over a billion rows keeps ten numbers
-    per key this way, instead of writing the rows out to score them later.
-    Rows where the prediction or the target is null are dropped, as
-    :func:`metrics` drops them: null, NaN, infinite or past the bank's input
-    bound.
-
-    **The moments are kept about the mean, not as raw sums.** The simpler
-    form keeps ``sum(y)`` and ``sum(y**2)`` and subtracts, and loses the
-    variance entirely when the mean is large against the spread. A target
-    of variance 1 about 1e8 has ``var / E[y**2]`` of about 1e-16, and the
-    subtraction has nothing left. Keeping the moments about the mean adds
-    one term to :func:`merge_sums`, a multiply, and keeps the variance to
-    rounding, as its Notes measure.
-
-    Given a query, the sums are those of the query's chunks of 100,000
-    rows, each reduced as a frame is and added as :func:`merge_sums` adds
-    them, so they hold what :func:`metrics`' Notes measure, and Polars what
-    it reads ahead of them, which `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds: 204, 208 and 212 MiB at one, four and sixteen million rows under
-    its bounded settings, 493, 990 and 1,072 MiB under Polars'
-    defaults. While the query gives one chunk, they are the frame's to the
-    bit; over many, within the merge's rounding, which :func:`metrics`'
-    Notes measure.
+    Second moments are stored centered about the chunk mean rather than as raw
+    sums of squares, preventing catastrophic cancellation when ``|mean|``
+    dwarfs the spread. On a ``LazyFrame``, chunks of 100,000 rows are reduced
+    and merged in bounded memory; see `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
     """
     spec_name, written = _spec_of("rp.eval.sums", spec)
     _check_columns(_probe(df), "rp.eval.sums", group=group, weight=weight, produced=_PRODUCED)
@@ -3951,40 +3532,38 @@ def _frame_sums(
 
 
 def merge_sums(first: pl.DataFrame, *rest: pl.DataFrame) -> pl.DataFrame:
-    """Add the sums of disjoint sets of rows, as if their rows were one chunk.
+    """Merge sum frames from disjoint chunks as if evaluated in one pass.
 
-    Use it to add the :func:`sums` of the chunks of a stream, in any number
-    and any split, before reading the scores with :func:`from_sums`.
+    Use it to combine frames returned by :func:`sums` before reading final
+    scores with :func:`from_sums`. For one-call evaluation over a frame or
+    query, use :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``first``, ``*rest``
-        Frames :func:`sums` returned, over disjoint sets of rows, each with
-        the same key columns. Merging one frame returns its sums again,
-        exactly, sorted by the keys.
+        ``DataFrame`` frames returned by :func:`sums` over disjoint row sets
+        sharing identical key columns and dtypes. Passing one frame returns
+        its sums sorted by keys.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` with the same columns: the keys, then
-    :data:`SUM_FIELDS`, one row per key, sorted by the keys. A key present
-    in one frame and not another is carried through as it is.
+    A ``DataFrame`` with the key columns followed by :data:`SUM_FIELDS`, one
+    row per key sorted by keys. Keys present in only some inputs are carried
+    through unchanged.
 
     .. rubric:: Raises
 
     ``TypeError``
-        A frame is not a ``DataFrame``.
+        An input is not a ``DataFrame``.
     ``ValueError``
-        A frame lacks a column of :data:`SUM_FIELDS`, such as the scores
-        :func:`metrics` or :func:`from_sums` returns; or the frames' key
-        columns differ, in their names or their dtypes.
+        An input is missing a column of :data:`SUM_FIELDS` (for example a
+        score frame from :func:`metrics` or :func:`from_sums`), or key column
+        names or dtypes differ across inputs.
 
     .. rubric:: Update equation
 
-    The means are pooled by weight, and each moment about the mean picks up
-    the parallel-axis term for the distance between its frame's mean and
-    the pooled one. With ``g`` running over the frames, and ``mean`` and
-    ``m2`` standing for each of ``mean_y`` and ``m2_y``, and ``mean_pred``
-    and ``m2_pred``, in turn:
+    Pooling weights ``w_g`` across chunks ``g`` (with ``mean`` / ``m2``
+    representing each of ``y`` and ``pred``):
 
     .. code-block:: text
 
@@ -3993,12 +3572,8 @@ def merge_sums(first: pl.DataFrame, *rest: pl.DataFrame) -> pl.DataFrame:
         m2   = sum(m2_g + w_g * (mean_g - mean)**2)
         cov  = sum(cov_g + w_g * (mean_y_g - mean_y) * (mean_pred_g - mean_pred))
 
-    ``n``, ``sse``, ``hits`` and ``signed`` are summed. A frame whose rows
-    all weigh 0 (``w`` is 0, ``n`` is 0, its means 0/0) adds nothing to a
-    weighted merge. Where every frame that weighs has one mean, the pooled mean is
-    that value, exactly, so a constant target or prediction keeps a second
-    moment of exactly 0, and its ``r2`` or ``ic`` the null of
-    :func:`from_sums`, through any number of merges.
+    ``n``, ``sse``, ``hits``, and ``signed`` are summed. Zero-weight parts
+    contribute nothing, and equal chunk means preserve exact zero variance.
 
     .. rubric:: Examples
 
@@ -4020,27 +3595,19 @@ def merge_sums(first: pl.DataFrame, *rest: pl.DataFrame) -> pl.DataFrame:
 
     .. rubric:: See also
 
-    - :func:`sums`, which makes the frames this adds.
-    - :func:`from_sums`, which reads the scores from the result.
+    - :func:`sums`, produce sum frames per chunk.
+    - :func:`from_sums`, compute scores from merged sums.
 
     .. rubric:: Notes
 
-    This is the n-way form of Chan, Golub and LeVeque's merge. Every frame
-    enters as one term of a sum, never as a difference of running totals,
-    so merging a thousand chunks loses about as much as merging two.
-    Measured on 100,000 rows at a level of 1e4 standard deviations, against
-    the exact sums in rational arithmetic, over eight random streams: 2
-    chunks merged within 6e-15 of the exact ``m2_y``, ``m2_pred`` and
-    ``cov``, relative to each, and 1,000 chunks within 9e-15. Most of that
-    is each frame's mean rounded to a double at that level, before any
-    merging. A difference of running totals loses the level's square over
-    the variance times the rounding, about 1e-8 there.
-
-    That rounding of each frame's mean enters the merged moments at first
-    order, about ``eps * |mean| / (spread * sqrt(N))`` relative, with ``N``
-    the key's rows: it does not grow with the number of frames, nor shrink
-    as they grow larger, but it grows as a key gets shorter, to 1e-13 at a
-    level of 1e4 over 1,000 rows, as :func:`metrics`' Notes measure.
+    Implements the n-way Chan-Golub-LeVeque parallel-axis merge, adding
+    non-negative terms without subtracting running squares. Measured on
+    100,000 rows at level ``1e4`` standard deviations against exact rational
+    arithmetic across eight streams: 2 chunks merged within 6e-15 relative
+    error in ``m2_y``, ``m2_pred``, and ``cov``, and 1,000 chunks within
+    9e-15. Chunk-mean rounding enters at roughly
+    ``eps * |mean| / (spread * sqrt(N))`` relative error, independent of chunk
+    count.
     """
     who = "rp.eval.merge_sums"
     frames = [first, *rest]
@@ -4163,51 +3730,39 @@ def _merge(frames: list[pl.DataFrame], keys: list[str], extra: Sequence[str] = (
 
 @renamed_keywords("rp.eval.from_sums", _MIN_SAMPLES)
 def from_sums(s: pl.DataFrame, *, min_samples: int = 30, binary: bool = False) -> pl.DataFrame:
-    """Read :func:`metrics`' scores from the sums :func:`sums` made.
+    """Compute evaluation scores from running sums built by :func:`sums`.
 
-    Use it last, after :func:`sums` has reduced each chunk of a stream and
-    :func:`merge_sums` has added them, to get the scores :func:`metrics`
-    would give over every row at once.
+    Use it after reducing chunks with :func:`sums` and combining them with
+    :func:`merge_sums`. To score a frame or query directly (including
+    ``log_loss``, ``mae``, or ``quantiles``), use :func:`metrics`.
 
     .. rubric:: Parameters
 
     ``s``
-        A frame :func:`sums` or :func:`merge_sums` returned.
+        A ``DataFrame`` returned by :func:`sums` or :func:`merge_sums`.
     ``min_samples``
-        The fewest positive-weight rows a key is scored on, 30 by default. A
-        key with fewer rows keeps its row, with ``n`` filled and the scores
-        null, as :func:`metrics` keeps it. Rows of weight 0 are not counted
-        in ``n`` (see :func:`sums`' ``weight``).
+        Minimum positive-weight rows required per key (default 30). Keys below
+        it keep their row with ``n`` populated and scores null.
     ``binary``
-        Say that the sums were made under :func:`sums`' ``binary``, and
-        name the columns as :func:`metrics` names them under it:
-        ``brier_skill`` for ``r2`` and ``accuracy`` (at 0.5) for
-        ``hit_rate``. ``False`` by default. The sums do not record their reading, so this
-        cannot read it from them: which reading ``hit_rate`` is was fixed
-        when the sums were made, since this divides ``hits`` by ``signed``.
+        If ``True``, name ``r2`` as ``brier_skill`` and ``hit_rate`` as
+        ``accuracy`` to match sums produced with ``binary=True`` (default
+        ``False``).
 
     .. rubric:: Returns
 
-    A ``DataFrame`` of the keys and :func:`metrics`' columns, with the same
-    numbers: ``n``, ``r2`` (out-of-sample, against the target's mean),
-    ``ic`` (the correlation of the prediction with the target),
-    ``hit_rate``, ``mse`` and ``rmse``. Sums made with :func:`sums`'
-    ``weight`` give each score weighted, ``mse`` as ``sse / w``. ``r2`` is
-    null where the target never varied, and ``ic`` where either the target
-    or the prediction never varied, where
-    dividing by the variance of 0 would give an infinity that reads as a
-    number. Sums whose ``w`` is 0, from rows that all weigh 0, give null
-    ``r2``, ``ic``, ``mse`` and ``rmse``, since no row counts. There is no
-    ``log_loss`` column under ``binary``: :data:`SUM_FIELDS` carries no sum
-    for it. :func:`metrics` gives it, over a frame or a query.
+    A ``DataFrame`` sorted by keys with columns ``n``, ``r2`` (or
+    ``brier_skill``), ``ic``, ``hit_rate`` (or ``accuracy``), ``mse``, and
+    ``rmse``. Undefined scores (zero variance or zero total weight ``w``) are
+    null. Does not include ``log_loss`` because :data:`SUM_FIELDS` does not
+    carry a log-loss sum.
 
     .. rubric:: Raises
 
-    ``TypeError`` for an ``s`` that is not a ``DataFrame``; ``ValueError``
-    for one that lacks a column of :data:`SUM_FIELDS`, such as the scores
-    :func:`metrics` returns, and for a ``min_samples`` below 0; and
-    :class:`~rheon.WrongTypeError`, a ``TypeError``, for a ``min_samples``
-    that is not a whole number.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``s`` is not a ``DataFrame``, or ``min_samples`` is not an integer.
+    ``ValueError``
+        ``s`` lacks a column of :data:`SUM_FIELDS` (such as a score table from
+        :func:`metrics`), or ``min_samples < 0``.
 
     .. rubric:: Examples
 
@@ -4232,8 +3787,8 @@ def from_sums(s: pl.DataFrame, *, min_samples: int = 30, binary: bool = False) -
 
     .. rubric:: See also
 
-    - :func:`sums` and :func:`merge_sums`, which make the sums.
-    - :func:`metrics`, the same scores in one call, over a frame or a query.
+    - :func:`sums` and :func:`merge_sums`, produce and merge the input sums.
+    - :func:`metrics`, compute all scores in one call.
     """
     _frame("rp.eval.from_sums", s)
     _check_sums("rp.eval.from_sums", s)
@@ -5102,188 +4657,115 @@ def diebold_mariano(
     min_samples: int = 30,
     name: str = "diebold_mariano",
 ) -> pl.DataFrame | pl.LazyFrame:
-    """Test whether two specs' out-of-sample squared errors differ on average,
-    by Diebold and Mariano's test.
+    """Test whether two non-nested specs have different mean loss.
 
-    Use it to ask whether one spec predicts better than another that is not
-    nested in it. It is Diebold and Mariano's (1995) test, with Newey and
-    West's (1987) variance. When one spec's features are a subset of the other's,
-    use :func:`clark_west`, since this test leans toward the smaller of two
-    nested specs. For evidence you may read at every row as the rows come,
-    use :func:`seqtest`, which asks a different question: which spec is
-    closer on more rows (see Notes).
+    Use it to compare two non-nested specs on out-of-sample residuals with
+    Diebold and Mariano's (1995) HAC test. When one spec's features are a
+    subset of the other's, use :func:`clark_west` instead; to test conditional
+    predictability from instruments, use :func:`giacomini_white`; for
+    anytime-valid row-by-row testing, use :func:`seqtest` or
+    :func:`mean_seqtest`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding both specs' output columns, or a
-        query of one, a ``LazyFrame``, which this reads one chunk at a time
-        (see Notes).
+        A ``DataFrame`` or ``LazyFrame`` containing both specs' output
+        columns. A ``LazyFrame`` streams one chunk at a time in bounded
+        memory.
     ``a``, ``b``
-        The names of the two specs' output columns. The statistic is
-        positive when ``a`` was closer.
+        Names of the two specs' output columns. Positive statistics favor
+        ``a`` (lower loss than ``b``).
     ``targets``, ``a_suffix``, ``b_suffix``
-        :func:`seqtest`'s, in compare mode: the targets whose residuals are
-        compared (every target the two share by default), and the suffix of
-        each side's residual field.
+        As in :func:`seqtest` in compare mode: target names to compare
+        (defaults to all shared residual targets) and optional field suffixes.
     ``loss``, ``quantile``, ``linex_a``
-        The loss each residual ``e = y - pred`` is scored by:
-        ``"squared"`` (``e²``, the default), ``"absolute"`` (``|e|``),
-        ``"pinball"`` at ``quantile`` in ``(0, 1)`` (``max(τ e, (τ - 1)
-        e)``), ``"linex"`` at a non-zero ``linex_a`` (``exp(a e) - a e -
-        1``), or a callable that maps a residual expression to a loss
-        expression. The differential is ``d = L(resid_b) - L(resid_a)``.
-    ``reference``
-        The law the statistic is read against: ``None`` (the default,
-        resolving to ``"fixed-b"`` when ``lags > 0`` and ``"normal"`` when
-        ``lags = 0``), ``"fixed-b"`` (Kiefer and Vogelsang's 2005 Bartlett
-        fixed-b limit at ``b = (lags + 1) / n``), ``"normal"`` (standard
-        normal), or ``"t"`` (Student's ``t`` at ``n - 1`` degrees of
-        freedom, as Harvey, Leybourne and Newbold read it). ``"fixed-b"``
-        trades narrower power for controlled false rejections when
-        ``lags > 0``, where the normal law ignores the variance estimate's
-        randomness and over-rejects; ``"normal"`` keeps the ``b -> 0`` limit.
-        Refused beside ``half_life`` unless ``None`` or ``"normal"``, and
-        ``"fixed-b"`` is refused beside ``harvey_correction=True``.
-    ``alternative``
-        ``"two-sided"`` (the default), ``"greater"``, the alternative that
-        ``a`` predicts better (a positive mean differential), or ``"less"``,
-        that ``b`` does.
+        Loss applied to each residual ``e = y - pred``: ``"squared"``
+        (default, ``e²``), ``"absolute"`` (``|e|``), ``"pinball"`` (requires
+        ``quantile`` in ``(0, 1)``), ``"linex"`` (requires non-zero
+        ``linex_a``), or a callable mapping a residual Polars expression to a
+        loss expression. The differential is ``d = L(resid_b) - L(resid_a)``.
     ``lags``
-        The lags of the Newey-West variance, 0 by default. 0 is right only
-        where the differentials are uncorrelated from row to row, which
-        holds where neither spec's one-step errors can be predicted from
-        its past errors. Two specs that each leave out something persistent,
-        such as a feature that moves slowly, make errors that run from row
-        to row, and so differentials that do, however equal their accuracy;
-        then ``lags=0`` understates the variance. Two ridges, each on one of
-        two features that follow an autoregression at 0.9, equally accurate
-        by construction, were found to differ at 5% on 28% of simulated
-        streams of 200 rows and 32% of streams of 2,000 at ``lags=0``. Read
-        the differentials' autocorrelation, or give ``lags``.
-
-        For a target that looks ``h`` rows ahead, rows fewer than ``h``
-        apart share shocks, so their differentials correlate whatever the
-        specs. Newey and West's weights taper as ``1 - l / (lags + 1)``, so
-        ``h - 1`` lags under-weight the overlap and reject too often however
-        long the stream. Choose ``min(max(2 h, ceil(1.3 * sqrt(n))), (n - 1) // 4 -
-        1)`` so truncation bias shrinks as ``n`` grows while staying inside
-        the ``n > 4 (lags + 1)`` gate; read under the default
-        ``reference="fixed-b"``, simulated 5% null rejections across ``n =
-        250`` to ``2,000`` and ``h = 5`` to ``20`` hold near 5% to 8%
-        (where ``reference="normal"`` at ``2 h`` rejects 7% to 15%).
-
-        A key with at most ``4 (lags + 1)`` rows with a differential reads
-        a null statistic, whatever ``min_samples`` is. The deviations from
-        the mean sum to zero, so the variance's sum over a key shrinks
-        toward zero as ``lags`` nears the key's rows, and the statistic
-        grows with no meaning: on 40 rows of noise, ``lags=10`` rejected at
-        5% on 15% of streams and ``lags=19`` on 21%, and on two rows
-        ``lags=10`` read 11.7. The 4 is a rule of thumb; give a key more
-        than ``4 (lags + 1)`` rows.
+        Newey-West Bartlett lag truncation order ``L >= 0`` (default 0).
+        ``0`` is valid only when differentials are serially uncorrelated. For
+        an ``h``-step overlapping target over ``n`` rows, choose
+        ``min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 - 1)`` to shrink
+        truncation bias while staying inside the ``n > 4 * (lags + 1)`` gate;
+        keys with ``n <= 4 * (lags + 1)`` report null ``dm``.
     ``harvey_correction``
-        ``True`` scales the statistic by Harvey, Leybourne and Newbold's
-        (1997) small-sample factor ``sqrt((n + 1 - 2h + h(h - 1)/n) / n)``,
-        taken here at ``h = lags + 1``. Default ``False``: the statistic is
-        Diebold and Mariano's own. Refused beside ``reference="fixed-b"``
-        (including the default at ``lags > 0``) because fixed-b already
-        accounts for Bartlett's finite-sample bias; pass ``reference="t"``
-        or ``reference="normal"`` when enabling it. The factor was derived
-        for the rectangular window at ``h - 1`` lags, so it matches that
-        paper's test only at ``lags=0``. Under ``half_life`` the ``n`` of
-        the factor is Kish's size of the squared weights, ``(Σ ω²)² / Σ ω⁴``
-        (the row count where every weight is 1).
+        If ``True``, apply Harvey, Leybourne, and Newbold's (1997)
+        small-sample multiplier ``sqrt((n + 1 - 2h + h(h - 1)/n) / n)`` at
+        ``h = lags + 1`` (default ``False``). Refused with
+        ``reference="fixed-b"`` (including the default when ``lags > 0``);
+        set ``reference="t"`` or ``reference="normal"`` when enabling it.
+        Under ``half_life``, ``n`` is Kish's size of the squared weights,
+        ``(Σ w²)² / Σ w⁴``.
+    ``reference``
+        Reference distribution for ``p_value``: ``None`` (default:
+        ``"fixed-b"`` when ``lags > 0``, ``"normal"`` when ``lags == 0``),
+        ``"fixed-b"`` (Kiefer-Vogelsang Bartlett limit at
+        ``b = (lags + 1) / n``), ``"normal"`` (standard normal), or ``"t"``
+        (Student's ``t`` with ``n - 1`` degrees of freedom). Refused with
+        ``half_life`` unless ``None`` or ``"normal"``.
+    ``alternative``
+        ``"two-sided"`` (default), ``"greater"`` (``a`` better), or
+        ``"less"`` (``b`` better). Refused with ``half_life`` unless
+        ``"two-sided"``.
     ``group``
-        :func:`seqtest`'s: the key columns to test each group apart.
+        Optional group column or list of columns to test each group
+        separately.
     ``half_life``
-        ``None``, the default, gives one statistic over every row. A number
-        of rows, finite and above 0, gives the statistic on every row
-        instead, exponentially weighted. Each row up to it counts
-        ``0.5 ** (age / half_life)``, where ``age`` is the number of rows
-        with a differential after it, up to this row, so the row itself has
-        age 0.
+        ``None`` (default) returns one summary row per ``(group, target)``.
+        A finite positive number of rows adds an output column ``name`` with
+        the exponentially weighted per-row statistic ``dm_<t>`` (each earlier
+        differential weighted by ``0.5 ** (age / half_life)``).
     ``min_samples``
-        The fewest rows with a differential a key is tested on, 30 by
-        default. Without ``half_life``, a key with fewer rows keeps its
-        row, with ``n`` filled and the other three columns null, as Polars
-        gives null below its ``min_samples``. With ``half_life``, a key's
-        statistic is null while its variance's size, ``(Σ ω²)² / Σ ω⁴``,
-        is below ``min_samples``; a ``half_life`` under which it never
-        reaches it is refused at the call. On a key's first rows the statistic is a mean
-        of a few rows over an estimate of its own spread, far from ``N(0,
-        1)``: on simulated noise it passed 1.96 on 32% of streams at a
-        key's second row and 8% to 9% at its tenth, at ``lags=0``, and on
-        72% and 21% to 24% at ``lags=4``.
+        Minimum rows with a differential required per key (default 30).
+        Without ``half_life``, shorter keys keep their row with ``n`` filled
+        and null ``mean``, ``dm``, and ``p_value``. With ``half_life``,
+        ``dm_<t>`` is null while the variance sum's size ``(Σ w²)² / Σ w⁴``
+        is below ``min_samples`` or ``4 * (lags + 1)``; unreachable
+        combinations are refused upfront.
     ``name``
-        With ``half_life``, the name of the record column added,
-        ``"diebold_mariano"`` by default.
+        Output column name when ``half_life`` is set (default
+        ``"diebold_mariano"``).
 
     .. rubric:: Returns
 
-    Without ``half_life``, a ``DataFrame`` with one row per ``group`` key
-    and target: ``n``, the rows read; ``mean``, the mean differential;
-    ``dm``, the statistic, null where every differential is the same value;
-    and ``p_value``, its two-sided p-value. A
-    ``dm`` above 1.96 says ``a`` predicted better at the 5% level, and one
-    below -1.96 says ``b`` did.
+    Without ``half_life``, a ``DataFrame`` with columns
+    ``[*group, "target", "n", "mean", "dm", "p_value"]``. ``dm`` is null when
+    every differential is identical or ``n <= 4 * (lags + 1)``.
 
-    With ``half_life``, ``df`` with a record column ``name`` added, holding
-    ``dm_<t>`` per target ``t``: null on a row where a side has no
-    residual, while its variance's size ``(Σ ω²)² / Σ ω⁴`` is below
-    ``min_samples`` or below ``4 (lags + 1)`` (see ``lags``), and where
-    ``S`` is zero but for rounding (see Notes); it has
-    a value on every other row. Given a ``LazyFrame``, a ``LazyFrame`` of
-    the same, which reads ``df`` one chunk at a time when it runs.
-
-    Each row's value is read against ``N(0, 1)`` when the two predict equally
-    well (no fixed-b reference is used for the decayed per-row form, so large
-    ``lags`` relative to ``half_life`` over-reject), once its weight covers
-    many rows. Its mean rests on about ``2.9
-    · half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
-    ``λ`` the weight's decay a row), and its variance, whose size is its
-    degrees of freedom, on about ``1.44 · half_life`` (``(1 + λ²) / (1 -
-    λ²)``), so keep ``half_life`` well above ``lags`` and above the
-    differentials' memory; at the default ``min_samples`` a ``half_life``
-    below about 20.8 rows can never be read and is refused. On simulated
-    noise it passed 1.96 on 5% of rows at ``half_life=20`` (8% at
-    ``lags=4``), and on 5% at
-    ``half_life=100`` (5% to 6% at ``lags=4``). It is one test per row, not a sequential test:
-    acting the first time it passes 1.96 is not a test at 5%. Over 2,000
-    rows of noise some row past the 30th passed 1.96 on 96% of streams at
-    ``half_life=100`` and 65% at ``half_life=500``. :func:`seqtest` is the
-    test to act on as the rows come.
+    With ``half_life``, ``df`` (or a streaming ``LazyFrame``) with an added
+    output column ``name`` holding ``dm_<t>`` per target.
 
     .. rubric:: Raises
 
-    Whatever :func:`seqtest` raises for ``a``, ``b``, ``targets``, the
-    suffixes and ``group``. ``ValueError`` too, for ``lags`` below 0, for a
-    ``half_life`` that is not finite and above 0, or so long that ``0.5 **
-    (1 / half_life)`` is 1.0 in a double (from about 1.25e16 rows), and,
-    with ``half_life``, for a ``name`` that ``df`` already has as a
-    column, which the result would replace, and without it, for a
-    ``group`` column named like a column of the summary (``target``,
-    ``n``, ``mean``, ``dm`` or ``p_value``), which it would replace.
-    :class:`~rheon.WrongTypeError`, a ``TypeError``, for a ``lags`` that is
-    not a whole number, such as ``1.5``.
+    Whatever :func:`seqtest` raises for ``a``, ``b``, ``targets``, suffixes,
+    and ``group``, plus:
+
+    ``ValueError``
+        Invalid ``lags``, ``loss``, ``reference``, ``alternative``,
+        ``half_life``, or ``min_samples``; ``harvey_correction=True`` with
+        ``reference="fixed-b"``; unreachable ``half_life`` gate; ``name``
+        already in ``df`` (with ``half_life``); or a ``group`` column
+        colliding with summary columns (without ``half_life``).
+    :class:`~rheon.WrongTypeError`
+        ``lags``, ``min_samples``, ``half_life``, or boolean options have the
+        wrong type.
 
     .. rubric:: Update equation
 
-    Per target ``t``, the loss differential on a row is ``d = L(resid_b) -
-    L(resid_a)``, ``resid_b² - resid_a²`` under the default squared loss,
-    over the ``n`` rows where both have a residual. With ``d̄``
-    its mean, and Bartlett weights ``1 - l / (lags + 1)`` on lags ``l`` up
-    to ``lags``:
+    Per target over the ``n`` rows where both specs emit a finite residual,
+    with ``d = L(resid_b) - L(resid_a)``, mean ``d̄``, and Bartlett weights
+    ``1 - l / (lags + 1)``:
 
     .. code-block:: text
 
         S  = Σ (d - d̄)² + 2 Σ_{l ≤ lags} (1 - l/(lags+1)) Σ_i (d_i - d̄)(d_{i-l} - d̄)
-        dm = d̄ · n / sqrt(S)                  ~ N(0, 1) with equal accuracy
+        dm = d̄ · n / sqrt(S)
 
-    ``S`` is Newey and West's estimate of the differential's long-run
-    variance, times ``n``. ``i`` counts the rows that have a differential:
-    a row without one is left out before the lags are taken, so
-    ``d_(i-l)`` is the ``l``-th earlier row that has one, not the row ``l``
-    places back.
+    Lags step across rows that have a differential, skipping rows where
+    either side is null.
 
     .. rubric:: Examples
 
@@ -5305,112 +4787,43 @@ def diebold_mariano(
 
     .. rubric:: See also
 
-    - :func:`clark_west`, the test for two nested specs.
-    - :func:`seqtest`, evidence to read at every row, of which spec is
-      closer more often.
-    - :func:`compare_specs`, whose Notes say when to use each test.
+    - :func:`clark_west`, nested-spec comparison test.
+    - :func:`giacomini_white`, conditional predictive ability test.
+    - :func:`seqtest` and :func:`mean_seqtest`, anytime-valid sequential
+      tests.
+    - :func:`compare_specs`, summary of when to use each test.
 
     .. rubric:: Notes
 
-    **This test asks which spec has the smaller mean loss (the mean squared
-    error under the default loss);**
-    :func:`seqtest` **asks which is closer on more rows.** A spec with rare
-    large errors can win the second and lose the first. On a simulated
-    stream of 4,999 rows where ``a`` was closer on 3,415 rows but its mean
-    squared error was 4.80 against ``b``'s 1.01, :func:`seqtest`'s log
-    evidence that ``a`` was closer reached 339 (``ln 20`` is 3.0), and this
-    test read ``dm`` -8.7, ``b`` better at a p-value of 4e-18. Each answer
-    is right for its question.
+    **Fixed-b calibration.** When ``lags > 0``, ``reference="fixed-b"``
+    (Kiefer and Vogelsang, 2005) accounts for the randomness of the Bartlett
+    variance estimate at ``b = (lags + 1) / n``. Using ``lags =
+    min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 - 1)`` with
+    ``reference="fixed-b"`` holds 5% null rejections near 5%–8% across
+    ``n = 250..2,000`` and ``h = 5..20`` (vs. 7%–15% under
+    ``reference="normal"`` at ``2 * h``). Persistent one-step residuals with
+    ``lags=0`` over-reject sharply (28%–32% at 5% nominal on AR(1) 0.9
+    omitted features).
 
-    **Given a query, this holds one chunk and, per key and target, the
-    last** ``lags`` **differentials and a few sums, beside what Polars
-    reads of the query ahead of it.** Without
-    ``half_life``, each lag's sum in ``S`` is a co-moment about ``d̄`` of the
-    pairs of rows ``l`` apart, and with ``x`` the later of a pair and ``y``
-    the earlier, ``Σ (x - d̄)(y - d̄) = C + n (x̄ - d̄)(ȳ - d̄)``, where ``C``
-    is the pairs' co-moment about their own means. So each chunk keeps, per
-    key and lag, the pairs' count, means and co-moment, added chunk to
-    chunk as :func:`merge_sums` adds its sums, and the last ``lags``
-    differentials of each key, which pair with the next chunk's first rows.
-    The result is the frame's within rounding: within 1e-9 relative, and
-    1e-12 at the most measured, on a mean differential near zero read a
-    row at a time.
+    **Mean loss vs. win rate.** This test evaluates mean loss; :func:`seqtest`
+    tests which spec is closer on more rows. Rare large residuals can flip the
+    two answers.
 
-    A scan of a parquet file reads its row groups ahead of a slower
-    consumer, as many as Polars' thread count sizes, and under Polars'
-    defaults that read-ahead is most of what the process holds: `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds it. Measured on macOS (an M4 Pro, py-polars 2.0.0) as the most
-    memory the process held, about 48 MiB of it Python and Polars before
-    the call, testing two specs of a scan, a file in row groups of 100,000
-    rows, by a key of four values with ``lags=5``: 97 MiB at a million
-    rows, 97 MiB at four million and 101 MiB at sixteen million with four
-    threads (``POLARS_MAX_THREADS=4``), the read-ahead cut to one row group
-    (``POLARS_ROW_GROUP_PREFETCH_SIZE=1``) and the allocator told to return
-    freed pages at once (``_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0``),
-    the bounded settings; under Polars' defaults, 247, 409 and 793 MiB.
-    The collected frame's test held 252 MiB at a million rows under the
-    bounded settings.
+    **Exponentially weighted per-row mode.** With ``half_life``, the variance
+    ``S`` is accumulated about weighted means at squared weights ``w²`` (whose
+    effective sample size is ``(Σ w²)² / Σ w⁴ ≈ 1.44 * half_life``) and
+    withheld whenever ``S`` falls within its floating-point rounding bound
+    ``E`` (preventing spurious statistics on constant streams). Per-row
+    ``dm_<t>`` is a point-in-time test against ``N(0, 1)``, not a sequential
+    test — stopping the first time ``|dm_<t>| > 1.96`` inflates false alarms
+    (65%–96% over 2,000 null rows); use :func:`seqtest` or
+    :func:`mean_seqtest` for optional stopping.
 
-    With ``half_life``, ``S`` is read from weighted means and variances (see
-    below), each over the rows ``j ≤ t`` at weights ``μ^(t-j)``, with ``μ``
-    the weight's decay a row or its square, so a chunk carries in each
-    key's count, means and variances after the rows before it, decays
-    their weight over its own rows, and pools them with its own as two
-    groups' means and variances pool. While the query is one chunk the
-    result is the frame's to the bit. Over many, frame and query each
-    carry the rounding the next paragraph bounds, about ``E / (2 S)`` of
-    ``dm``, so they are within about ``E / S`` of each other: near 1e-14
-    where the differentials' level is near their spread, and about 1e-10
-    at a level a million spreads from zero (7.9e-11 measured at
-    ``half_life=5`` in chunks of 7 rows). A row whose ``S`` is within its
-    rounding of ``E`` can be null in one and not the other. Written to a
-    file with ``sink_parquet``, the test by the row with ``lags=2`` and
-    ``half_life=500`` held 157 MiB at a million rows, 161 MiB at four
-    million and 161 MiB at sixteen million under the bounded settings, and
-    395, 681 and 1,129 MiB under Polars' defaults.
-
-    **With** ``half_life``, ``S`` **is summed about the weighted means, and**
-    ``dm`` **is null where** ``S`` **is zero but for rounding.** Each row's
-    weight is ``ω``, ``d̄`` is the mean at those weights, and ``ω_t ω_(t-l)
-    = λ^l ω_t²``, so each sum in ``S``
-    is a sum at the weights ``ω²``: with ``W = Σ ω²``, and ``m₂`` and
-    ``v₂`` the mean and variance of ``d`` at those weights, lag 0's is ``W
-    (v₂ + (m₂ - d̄)²)``, and lag ``l``'s, over the pairs ``(u, v) = (d_i,
-    d_(i-l))``, is ``λ^l W_l (c_l + (μ_l - d̄)(ν_l - d̄))``, with ``W_l``,
-    ``μ_l``, ``ν_l`` and ``c_l`` the pairs' weight, means and covariance.
-    No sum cancels the differentials' level against itself, so a spread
-    far below the level, or one first differential far from the rest, is
-    read to the digits the means hold. Each mean and variance is a
-    recursion that steps by ``1 / weight`` of the gap to the new value, its
-    weight the sum of its weights so far, at most the rows read and at most
-    ``Σ ω``. Each step rounds by about ``ε = 2.2e-16`` of the value held,
-    and the next keeps ``1 - 1 / weight`` of that, so the roundings rest
-    within ``η_r = ε Σ ω`` of its size; a mean of a constant can rest that
-    far from it, since a step smaller than half its last digit rounds to
-    nothing. A key with few rows has gathered few roundings, whatever the
-    half-life. The totals ``Σ ω²`` are read from the count as ``(1 -
-    λ^(2n)) / (1 - λ²)``, and ``λ^(2n)`` rounds to within ``ε``, so near
-    ``λ = 1`` they are within ``η_w = ε / ((1 - λ²) Σ ω²)``. From there,
-    with ``S₀`` lag 0's sum and ``R = Σ ω² d²``, ``S`` is within ``E = 10
-    (1 + lags) ((η_r + η_w) S₀ + η_r sqrt(S₀ R) + η_r² R)`` of its value:
-    ``η_r²`` of ``R`` where the differentials have been one value (the
-    means' offsets squared), and ``η_r + η_w`` of the sums where they have
-    not. ``dm`` is null where ``S <= E``: on rows whose differentials have
-    all been equal, and once a constant has run long enough that the rows
-    before it weigh less than its rounding. Above it, ``dm``'s rounding is
-    at most about ``E / (2 S)`` of it, and the mean's, about ``η_r`` of the
-    differentials' size. At a half-life near the longest a double can tell
-    from no decay, about 1e16 rows, ``η_w`` nears ``1 / n`` and nulls a
-    key's first rows, a few dozen at ``lags=3``, though its statistic is
-    right there to 1e-12.
-
-    Without ``half_life``, ``dm`` is null where every differential of the
-    key is the same value, whose ``S`` is zero but for the rounding of the
-    mean. A key whose differentials take values a few units in the last
-    place apart reads a statistic only as good as the rounding of that
-    spread, 1e16 or more and not the same in a frame and a query, with a
-    p-value of 0 either way.
+    **Streaming queries.** On a ``LazyFrame``, lag co-moments merge across
+    chunks via parallel-axis sums while carrying only the last ``lags``
+    differentials per key, matching the collected frame within rounding; see
+    `Cut what Polars reads ahead
+    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__.
     """
     who = "rp.eval.diebold_mariano"
     _frame(who, df, lazy=True)
@@ -5512,55 +4925,50 @@ def clark_west(
     min_samples: int = 30,
     name: str = "clark_west",
 ) -> pl.DataFrame | pl.LazyFrame:
-    """Test whether a larger spec predicts better than a smaller one nested in
-    it, by Clark and West's test.
+    """Test whether a larger spec improves over a nested smaller spec.
 
-    Use it when one spec's features are a subset of the other's, such as a
-    spec with and without one more feature. It is Clark and West's (2007)
-    test, with Newey and West's variance. For two specs that are not
-    nested, use :func:`diebold_mariano`. For evidence you may read at every
-    row as the rows come, use :func:`seqtest`, which asks which spec is
-    closer on more rows, not which has the smaller mean squared error.
+    Use it when one spec's features are a subset of the other's (for example,
+    testing whether an added feature improves squared error) with Clark and
+    West's (2007) one-sided HAC test. For non-nested specs, use
+    :func:`diebold_mariano`; for sequential row-by-row evidence, use
+    :func:`seqtest` or :func:`mean_seqtest`.
 
     .. rubric:: Parameters
 
     ``df``
-        A frame a bank returned, holding both specs' output columns, or a
-        query of one, a ``LazyFrame``, which this reads one chunk at a time
-        as :func:`diebold_mariano` reads one.
+        A ``DataFrame`` or ``LazyFrame`` containing both specs' output
+        columns. A ``LazyFrame`` streams one chunk at a time in bounded
+        memory.
     ``big``, ``small``
-        The names of the larger and the smaller spec's output columns, as
-        :func:`diebold_mariano`'s ``a`` and ``b``.
+        Output column names of the larger and nested smaller specs.
     ``targets``
-        The targets whose residuals are compared; every target the two
-        share by default.
+        Target names to compare (defaults to all shared residual targets).
     ``big_suffix``, ``small_suffix``
-        The suffix of each side's residual field, as
-        :func:`diebold_mariano`'s ``a_suffix`` and ``b_suffix``; ``""`` by
-        default.
-    ``lags``, ``group``, ``half_life``, ``min_samples``
-        :func:`diebold_mariano`'s own.
+        Optional grid suffixes on each spec's residual fields (default
+        ``""``).
+    ``lags``
+        Newey-West Bartlett lag truncation order ``L >= 0`` (default 0),
+        chosen as in :func:`diebold_mariano`.
     ``reference``
-        The law the one-sided p-value is read against: ``None`` (the default,
-        resolving to ``"fixed-b"`` when ``lags > 0`` and ``"normal"`` when
-        ``lags = 0``), ``"fixed-b"`` (symmetric Kiefer-Vogelsang Bartlett
-        fixed-b tail at ``b = (lags + 1) / n``), or ``"normal"`` (standard
-        normal). Trades power for controlled size when ``lags > 0``; refused
-        beside ``half_life`` unless ``None`` or ``"normal"``.
+        Reference distribution for the one-sided ``p_value``: ``None``
+        (default: ``"fixed-b"`` when ``lags > 0``, ``"normal"`` when
+        ``lags == 0``), ``"fixed-b"`` (symmetric Kiefer-Vogelsang Bartlett
+        tail at ``b = (lags + 1) / n``), or ``"normal"`` (standard normal).
+        Refused beside ``half_life`` unless ``None`` or ``"normal"``.
+    ``group``, ``half_life``, ``min_samples``
+        As in :func:`diebold_mariano`.
     ``name``
-        With ``half_life``, the name of the record column added,
-        ``"clark_west"`` by default.
+        Output column name when ``half_life`` is set (default
+        ``"clark_west"``).
 
     .. rubric:: Returns
 
-    Without ``half_life``, a ``DataFrame`` with one row per ``group`` key
-    and target: ``n``, the rows read; ``mean``, the mean of ``f`` (see
-    Update equation); ``cw``, the statistic; and ``p_value``, its one-sided p-value. With
-    ``half_life``, ``df`` with a record column ``name`` added, holding
-    ``cw_<t>`` per target ``t``, the exponentially weighted statistic,
-    null on the rows :func:`diebold_mariano`'s ``dm_<t>`` is and read as
-    its Returns say, one test per row; given a ``LazyFrame``, a
-    ``LazyFrame`` of the same.
+    Without ``half_life``, a ``DataFrame`` with columns
+    ``[*group, "target", "n", "mean", "cw", "p_value"]``, where ``p_value`` is
+    one-sided (rejecting at 5% when ``cw > 1.645`` under the normal limit).
+
+    With ``half_life``, ``df`` (or a streaming ``LazyFrame``) with an added
+    output column ``name`` holding ``cw_<t>`` per target.
 
     .. rubric:: Raises
 
@@ -5569,19 +4977,15 @@ def clark_west(
 
     .. rubric:: Update equation
 
-    Per target, over the ``n`` rows where both have a residual:
+    Per target over the ``n`` rows where both specs emit a finite residual:
 
     .. code-block:: text
 
-        f  = resid_small² - (resid_big² - (pred_small - pred_big)²)
-           = resid_small² - resid_big² + (resid_big - resid_small)²
+        f  = resid_small² - resid_big² + (resid_big - resid_small)²
         cw = f̄ · n / sqrt(S)          S as in diebold_mariano, of f
 
-    ``f̄`` is the mean of ``f``. ``cw`` is about ``N(0, 1)`` under the null
-    that the smaller spec is the truth, and the test is one-sided:
-    ``cw > 1.645`` rejects the null at 5%. ``pred_small - pred_big`` equals
-    ``resid_big - resid_small``, so the two residual fields are all the test
-    reads.
+    Because ``pred_small - pred_big == resid_big - resid_small``, only the
+    two residual fields are required.
 
     .. rubric:: Examples
 
@@ -5603,40 +5007,23 @@ def clark_west(
 
     .. rubric:: See also
 
-    - :func:`diebold_mariano`, the test for two specs that are not nested.
-    - :func:`compare_specs`, whose Notes say when to use each test.
+    - :func:`diebold_mariano`, test for non-nested specs.
+    - :func:`giacomini_white`, conditional predictive ability test.
+    - :func:`compare_specs`, summary of when to use each test.
 
     .. rubric:: Notes
 
-    Diebold and Mariano's differential leans toward the smaller of two
-    nested specs. Under the null, the larger spec's extra coefficients are
-    zero but estimated, and their noise adds ``(pred_small - pred_big)²``
-    to its squared error on average. Clark and West add that term back.
+    Under the null that the smaller spec is true, estimating zero extra
+    coefficients adds ``(pred_small - pred_big)²`` to the larger spec's
+    squared residual on average, biasing :func:`diebold_mariano` toward the
+    smaller spec. Clark and West (2007) add that term back to center ``f`` at
+    zero under the null.
 
-    ``cw`` is null where :func:`diebold_mariano`'s ``dm`` is, of ``f``:
-    where every ``f`` of a key is the same value, on an unweighted key with at
-    most ``4 (lags + 1)`` rows with an ``f``, and, with ``half_life``, while
-    the size of its variance's sum, ``(Σ w²)² / Σ w⁴``, is below
-    ``min_samples``, while Bartlett effective degrees of freedom, that size
-    over ``lags + 1``, are below 4, or where ``S`` is zero but for rounding.
-    ``S`` is a sum at weights ``w²``, so its size, not Kish's ``(Σ w)² / Σ
-    w²`` of the mean, is the number of rows the variance rests on.
-    Its ``lags`` are chosen as :func:`diebold_mariano`'s are: 0 only where
-    ``f`` is uncorrelated from row to row, and ``min(max(2 h, ceil(1.3 *
-    sqrt(n))), (n - 1) // 4 - 1)`` for a target that looks ``h`` rows ahead.
-
-    Given a query, this holds and computes what :func:`diebold_mariano`
-    does for one, of ``f`` in place of ``d``, with the same agreement with
-    the frame, beside what Polars reads of the query ahead of it, which
-    `Cut what Polars reads ahead
-    <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/bound-memory.md#cut-what-polars-reads-ahead>`__
-    bounds. Scoring a scan of two specs, a file in row groups of 100,000
-    rows, by a key of four values with ``lags=5`` held at most 97 MiB at a
-    million rows, 100 MiB at four million and 100 MiB at sixteen million
-    with four threads, the read-ahead cut to one row group
-    (``POLARS_ROW_GROUP_PREFETCH_SIZE=1``) and the allocator told to return
-    freed pages at once, and 241, 425 and 787 MiB under Polars' defaults,
-    measured as :func:`diebold_mariano`'s Notes say.
+    Gating, lag choice (``min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 -
+    1)`` for ``h``-step overlapping targets), exponentially weighted
+    ``(Σ w²)² / Σ w⁴`` degrees of freedom, and streaming ``LazyFrame`` memory
+    behave identically to :func:`diebold_mariano` with ``f`` in place of
+    ``d``.
     """
     who = "rp.eval.clark_west"
     _frame(who, df, lazy=True)

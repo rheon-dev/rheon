@@ -1,43 +1,38 @@
-"""The window operators: exponentially weighted (EW) means, sums, rates and
-quantiles over a stream's clock, looking back or ahead, a variance and a
-standard deviation looking back, and the largest and smallest value of a
-window, or since an event. ``increment``, the step of a running total,
-and ``tick_sign``, the sign of a price's last change, give a window
-operator an input. :func:`invert` solves an equation of the row for
-:func:`unknown`, in the same run: a root a row, never a window. ``run_length``
-counts the rows a value has held, ``clock_lag`` and ``clock_drift`` read the
-lag between an event's time and its arrival, and how fast it grows, and
-``clock_step`` the steps between a time and the one before it: a stream's
-health, read as columns. The cross-group operators (:func:`cross_mean`,
-:func:`cross_std`, :func:`cross_rank`, :func:`cross_quantile`,
-:func:`cross_ref`) read every group's row at one stamp; :func:`ewm_profile`
-reads a column by each row's phase of a period; :func:`stl` and
-:func:`mstl` decompose a series behind an embargo. :func:`bspline`,
-:func:`natural_spline`, :func:`hinge` and :func:`interactions` expand
-numeric columns into stateless basis and interaction terms, and
-:func:`fourier` and :func:`calendar_fourier` into seasonal terms, as plain
-Polars expressions. :func:`active_time` is a clock that counts only the
-time inside daily periods, such as an exchange's sessions, and
-:func:`in_periods` the flag of a row inside them, plain Polars expressions
-too.
+"""Window, cross-group, seasonal, basis, calendar, and root-finding Polars expressions.
 
-Each operator returns a ``pl.Expr`` that composes with Polars' own
-expressions, in which ``pl.col`` reads the current row.
-:func:`rheon.polars.stream.with_windows` computes the expressions in one
-pass, holding one window of rows in memory, or a spec takes one as its
-target. A target that looks ahead is known only once its window has
-closed, so the bank learns it then, under an ``embargo``
-(:mod:`rheon.spec`) of at least the window. The guide `How a window
-operator weighs the rows near each row
-<https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_ explains
-each.
+Operators divide into two kinds:
 
-Every operator is defined once, by the library that has it, and held to it
-in the tests. A *stamp* is a clock value, which several
-rows may share. A *clock break* is a gap past ``gap_cap`` or a session
-change, and a *stretch* is the rows between two clock breaks. ``tau_t`` is
-row *t*'s clock since its stretch began, and ``lam = 2 ** (-1 /
-half_life)``:
+- **Stateful stream operators**, evaluated in one pass by
+  :func:`rheon.polars.stream.with_windows` (or as a spec's formula target
+  for window operators): exponentially weighted (:func:`ewm_mean`,
+  :func:`ewm_sum`, :func:`ewm_rate`, :func:`ewm_quantile`, :func:`ewm_var`,
+  :func:`ewm_std`, :func:`ewm_moments`), unweighted rolling
+  (:func:`rolling_max`, :func:`rolling_min`, :func:`rolling_quantile`,
+  :func:`rolling_rank`), row-step and feed-health (:func:`increment`,
+  :func:`tick_sign`, :func:`run_length`, :func:`clock_lag`,
+  :func:`clock_drift`, :func:`clock_step`), cross-group (:func:`cross_mean`,
+  :func:`cross_std`, :func:`cross_rank`, :func:`cross_quantile`,
+  :func:`cross_ref`), seasonal (:func:`ewm_profile`, :func:`stl`,
+  :func:`mstl`), and per-row root finding (:func:`invert`, :func:`unknown`,
+  :func:`norm_cdf`).
+- **Stateless Polars expressions**, usable directly in ``with_columns`` or
+  ``select``: basis expansions (:func:`bspline`, :func:`natural_spline`,
+  :func:`hinge`, :func:`interactions`), Fourier terms (:func:`fourier`,
+  :func:`calendar_fourier`), and session calendars (:func:`active_time`,
+  :func:`in_periods`).
+
+Each operator returns a ``pl.Expr`` (or list of ``pl.Expr``) that composes
+with Polars expressions where ``pl.col`` reads the current row. A forward
+formula target (``reverse=True``) becomes known only after its window closes,
+so the model bank learns it under an ``embargo`` of at least ``window_size``.
+See `How a window operator weighs the rows near each row
+<https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_ for worked
+definitions.
+
+A *stamp* is a clock value shared by one or more rows. A *clock break* is a
+gap past ``gap_cap`` or a session change, and a *stretch* is the rows between
+two clock breaks. With ``tau_t`` row *t*'s clock since its stretch began and
+``lam = 2 ** (-1 / half_life)``:
 
 .. list-table::
    :header-rows: 1
@@ -45,128 +40,97 @@ half_life)``:
 
    * - operator
      - defined as
-     - held to
+     - verified against
    * - :func:`ewm_mean`
-     - the *time-weighted* mean by default (``adjust=None``): row *i*'s value
-       is held over ``(t_{i-1}, t_i]``, a stretch's first value is held from
-       before the stretch begins, and the mean over ``(tau_t - w, tau_t]``
-       weighs each held value by ``integral lam**(tau_t - s) ds`` over its
-       interval inside the window. With ``adjust=True``, each observation
-       carries point weight ``lam**(tau_t - t_j)``
+     - time-weighted mean by default (``adjust=None``): row *i*'s value is
+       held over ``(t_{i-1}, t_i]`` and weighted by
+       ``integral lam**(tau_t - s) ds`` inside ``(tau_t - w, tau_t]``. With
+       ``adjust=True``, point weight ``lam**(tau_t - t_j)``
      - Polars' ``ewm_mean_by`` (default) and ``ewm_mean(adjust=True)`` (under
        ``adjust=True`` on a row-count clock)
    * - :func:`ewm_mean` with ``reverse=True``
-     - value *j* is held over ``[t_j, t_{j+1})``, until the next row, and
-       weighed by ``integral lam**(s - tau_t) ds`` inside ``(tau_t,
-       tau_t + w]``. At the default ``closed="right"`` that leaves out the
-       stretch from the row to the next one, where the row's own value stands;
-       ``closed="left"`` or ``"both"`` keeps it
-     - the reversed stream's :func:`ewm_mean`
-   * - :func:`ewm_sum`, and with ``reverse=True``
-     - ``sum lam**|t_j - tau_t| * x_j`` over the rows of the window, each
-       counted once at its own time
-     - Polars' ``ewm_sum_by`` on distinct stamps. At a repeated stamp every
-       row holds the stamp's whole window, so each carries the stamp's
-       total, where ``ewm_sum_by``'s is a running sum
-   * - :func:`ewm_rate`, and with ``reverse=True``
-     - the sum over the decayed time the window covers, ``integral_0^T lam**s
-       ds = half_life / ln 2 * (1 - 2 ** (-T / half_life))``, ``T`` the
-       window's span inside the stretch: a quantity per unit time
-     - the sum and the mass, each as above
+     - value *j* held over ``[t_j, t_{j+1})`` and weighted by
+       ``integral lam**(s - tau_t) ds`` inside ``(tau_t, tau_t + w]`` (default
+       ``closed="right"`` excludes the row's own interval; ``"left"`` or
+       ``"both"`` includes it)
+     - reversed stream's :func:`ewm_mean`
+   * - :func:`ewm_sum`
+     - ``sum lam**|t_j - tau_t| * x_j`` over the window, backward or forward
+     - Polars' ``ewm_sum_by`` on distinct stamps (at repeated stamps, every
+       row holds the stamp's full total under ``ties="instant"``)
+   * - :func:`ewm_rate`
+     - :func:`ewm_sum` divided by decayed time
+       ``half_life / ln 2 * (1 - 2 ** (-T / half_life))`` over window span
+       ``T`` inside the stretch
+     - sum and decayed mass directly
    * - :func:`ewm_var`, :func:`ewm_std`
-     - the variance about :func:`ewm_mean`, each value under the mean's
-       weight ``m_i``: ``sum m_i (x_i - mu) ** 2 / V1``, ``V1 = sum m_i``.
-       Unless ``bias``, it is multiplied by ``V1 ** 2 / (V1 ** 2 - V2)``,
-       ``V2 = sum m_i ** 2``. :func:`ewm_std` is its root. Looking back only
-     - Polars' ``ewm_var`` and ``ewm_std`` under ``adjust=False`` on a
-       clock that steps by 1 a row and an input with no nulls, with Polars'
-       own correction for unequal weights
+     - variance about :func:`ewm_mean` using held-interval weights ``m_i``,
+       multiplied by ``V1 ** 2 / (V1 ** 2 - V2)`` unless ``bias=True``
+       (backward only)
+     - Polars' ``ewm_var(adjust=False)`` and ``ewm_std(adjust=False)`` on a
+       unit-step clock with no nulls
    * - :func:`ewm_moments`
-     - one term of the decayed weighted moments of one or more columns, each
-       perhaps lagged: a central, raw or standardized moment, or a
-       cumulant, each value weighing ``m_i`` as in :func:`ewm_var`. Looking
-       back only
-     - the weighted definitions (numpy's ``average`` of the powers), scipy's
-       ``moment``, ``skew``, ``kurtosis`` and ``kstat`` at equal weights,
-       and :func:`rheon.spec.ewm_moments` fed the same weights
+     - decayed central, raw, standardized, or cumulant moment across one or
+       more optionally lagged columns using held-interval weights ``m_i``
+     - weighted moment definitions, SciPy ``moment`` / ``skew`` / ``kurtosis``
+       / ``kstat``, and :func:`rheon.spec.ewm_moments`
    * - :func:`ewm_quantile`
-     - the smallest ``x`` with ``W(<= x) >= q W``, each row of the window
-       weighing ``lam**|t_j - tau_t|``, as in :func:`ewm_sum`, ``W`` their
-       total. It is read from buckets each spanning a ratio of at most
-       ``e**(1/64)``, so it is within ``tanh(1/128)``, 0.78%, of the exact
-       quantile, relatively
-     - numpy's ``inverted_cdf`` quantile over the window's values and
-       their weights
+     - smallest ``x`` with ``W(<= x) >= q W`` under :func:`ewm_sum` weights,
+       using log-ratio buckets within 0.78% of ``|x - c|`` around anchor ``c``
+     - NumPy's weighted ``inverted_cdf`` quantile
    * - :func:`rolling_max`, :func:`rolling_min`
-     - the largest or smallest value of the rows the window holds, each row
-       counted once whatever its age; with no ``window_size``, every row
-       since the stretch began or, under ``since``, since the last stamp
-       holding an event
-     - Polars' ``rolling_max_by`` and ``rolling_min_by``, bit for bit, the
-       earliest row winning a tie of ``0.0`` and ``-0.0``. A NaN or an
-       infinity is missing here, where Polars lets a NaN make the window NaN
-       and counts an infinity
+     - unweighted maximum or minimum in the window, or since the last clock
+       break / ``since`` event when ``window_size=None``
+     - Polars' ``rolling_max_by`` and ``rolling_min_by`` to the bit (NaN and
+       infinities treated as null)
    * - :func:`rolling_quantile`
-     - exact order-statistic quantile of the values in the window under any of
-       Polars' six ``interpolation`` rules, with bounded state
-     - Polars' ``rolling_quantile_by``, bit for bit
+     - exact order-statistic quantile under Polars' six ``interpolation``
+       rules in bounded state
+     - Polars' ``rolling_quantile_by`` to the bit
    * - :func:`rolling_rank`
-     - exact rank of the row's own value inside its window under Polars' four
-       deterministic tie methods (``"average"``, ``"min"``, ``"max"``,
-       ``"dense"``), with bounded state
-     - Polars' ``rolling_rank_by``, bit for bit (as ``Float64``)
+     - exact rank of the row's value inside its window under Polars' four
+       deterministic tie methods
+     - Polars' ``rolling_rank_by`` to the bit (as ``Float64``)
    * - :func:`increment`
-     - ``x_i - x_{i-1}`` within the group and session, null on a session's
-       first row, and in seconds on a temporal column
-     - the row before it
+     - ``x_i - x_{i-1}`` within group and session (seconds on temporal inputs)
+     - prior non-null row
    * - :func:`tick_sign`
-     - the sign of :func:`increment`, +1 or -1, and over a step of 0 the
-       sign of the last step that was not 0: the tick rule
-     - bar-forge's ``tick_rule_signs``, and Polars' ``sign`` of ``diff``
-       with the last nonzero sign filled forward
+     - sign of :func:`increment` (+1 or -1), carrying the last nonzero sign
+       across zero steps
+     - Lee-Ready tick rule and Polars ``diff().sign()`` forward-filled
    * - :func:`run_length`
-     - the rows, ending at this one, whose value is unchanged from the row
-       before: each row's place in its run, a run of nulls a run of its own
+     - count of consecutive unchanged rows ending at this row (nulls form
+       their own run)
      - Polars' ``rle``
    * - :func:`clock_lag`, :func:`clock_drift`
-     - with ``d_i = a_i - e_i`` the lag of the arrival time behind the event
-       time and ``w_i = lam**(tau_t - tau_i)``, the weighted mean of ``d``,
-       and the weighted least-squares slope of ``d`` on ``a``
-     - numpy's weighted mean, and statsmodels' ``WLS`` under the same weights
+     - exponentially weighted mean of ``arrival - event`` and weighted slope
+       on ``arrival``
+     - NumPy weighted mean and statsmodels ``WLS``
    * - :func:`clock_step`
-     - with ``s_i = t_i - t_{i-1}`` each step of a time and ``w_i =
-       lam**(tau_t - tau_i)``, the weighted mean of the steps, their
-       variance (unless ``bias``, multiplied by ``W ** 2 / (W ** 2 - sum
-       w_i ** 2)``) or its root, or the weight of the steps of 0 or below 0
-     - Polars' ``ewm_mean``, ``ewm_var`` and ``ewm_std`` of ``diff()`` on
-       a clock of one unit a row, and statsmodels' ``DescrStatsW`` under the
-       same weights on a clock
+     - exponentially weighted mean, variance, standard deviation, zero-step
+       weight, or negative-step weight of consecutive steps
+     - Polars ``ewm_*`` of ``diff()`` and statsmodels ``DescrStatsW``
    * - :func:`cross_mean`, :func:`cross_std`, :func:`cross_rank`,
        :func:`cross_quantile`, :func:`cross_ref`
-     - the weighted mean, standard deviation, rank or quantile of the
-       groups' rows at one stamp, or one reference row's value, under
-       ``closed="right"`` the row's own stamp and under ``"left"`` the one
-       before
-     - Polars' ``over`` the clock, and numpy's weighted ``inverted_cdf``
+     - cross-sectional weighted mean, std, rank, quantile, or reference value
+       across groups at the current (``"right"``) or prior (``"left"``) stamp
+     - Polars ``over(clock)`` and NumPy weighted ``inverted_cdf``
    * - :func:`ewm_profile`
-     - the decayed weighted mean, variance or quantile of a group's rows at
-       the row's phase of a period, by bins or a Fourier fit
-     - Polars' ``group_by`` over the phase, numpy's weighted quantile, and
-       statsmodels' ``WLS`` on a Fourier basis
+     - decayed mean, variance, std, or quantile by periodic phase (binned or
+       Fourier-fitted)
+     - Polars ``group_by`` over phase, NumPy weighted quantile, and
+       statsmodels ``WLS``
    * - :func:`stl`, :func:`mstl`
-     - a component of the STL (or MSTL) decomposition of a group's last
-       ``window_rows`` learned rows, ``lag`` rows back
-     - statsmodels' ``STL`` and ``MSTL`` on the same rows
+     - trend, seasonal, or residual component of STL / MSTL over the last
+       ``window_rows`` learned rows, read ``lag`` rows back
+     - statsmodels ``STL`` and ``MSTL``
    * - :func:`invert`
-     - the root in ``[lo, hi]`` of an equation of the row, certified to its
-       tolerance by a running bound on rounding
-     - scipy's ``brentq``
+     - certified root in ``[lo, hi]`` of a monotone row equation in
+       :func:`unknown`
+     - SciPy ``brentq``
 
-**Which rows a window holds follows Polars' rolling windows**
-(``rolling_*_by``). A window is a set of timestamps, and ``closed`` says
-which ends are in. Under the default ``ties="instant"``, every row at one
-stamp gets the same backward window, later rows at that stamp included, and
-looking ahead the mirror holds:
+**Window boundaries match Polars' ``rolling_*_by``.** A window is a set of
+timestamps, and ``closed`` controls endpoint inclusion:
 
 .. list-table::
    :header-rows: 1
@@ -175,38 +139,26 @@ looking ahead the mirror holds:
    * - ``closed``
      - looking back
      - looking ahead
-   * - ``"right"`` (the default)
-     - ``(tau_t - w, tau_t]``: the stamp's own rows are in, so the output
-       waits for the next distinct stamp
-     - ``(tau_t, tau_t + w]``: no row at the stamp is in, and a row exactly
-       ``w`` later is
+   * - ``"right"`` (default)
+     - ``(tau_t - w, tau_t]``: includes the row's stamp (waits for the next
+       distinct stamp under ``ties="instant"``)
+     - ``(tau_t, tau_t + w]``: excludes the row's stamp; includes ``tau_t + w``
    * - ``"left"``
-     - ``[tau_t - w, tau_t)``: the stamp's own rows are outside, and the
-       output is known as the stamp arrives
-     - ``[tau_t, tau_t + w)``: every row at the row's own stamp is in, the
-       row itself included
+     - ``[tau_t - w, tau_t)``: excludes the row's stamp (available immediately)
+     - ``[tau_t, tau_t + w)``: includes the row's stamp
    * - ``"both"``
-     - both ends in, so the output waits for the next stamp
-     - both ends in: the stamp's rows, and a row exactly ``w`` later
+     - both ends included
+     - both ends included
    * - ``"none"``
-     - neither end, so the output is known as the stamp arrives
-     - neither end
+     - neither end included
+     - neither end included
 
-**``ties`` says which rows of the row's own stamp a window holds**, where
-``closed`` puts that stamp in it. ``"instant"``, the default, holds them all,
-as Polars' ``rolling_*_by`` does: a window is a set of timestamps, so a
-stamp is read whole, and the stamp's rows wait for it to close. ``"prefix"``
-holds the stamp's rows up to and including the row, in the frame's order:
-the rows of a stamp are taken as they arrive, so no row reads a later row
-of its own stamp, and a backward window is known as its row arrives, never
-waiting for the next stamp. Looking ahead, ``"prefix"`` holds the row and
-the stamp's rows after it, the mirror. Under ``closed="left"`` or
-``"none"`` a backward window holds no row of its own stamp, so the two
-agree, as they do on a clock that repeats no stamp. ``"prefix"`` is the
-reading of a system that computes a feature on each row as it comes in,
-such as a sweep of fills stamped in one millisecond, where the stamp's last
-fill is not yet known at its first. On a null row the time-weighted mean
-then carries the value before the stamp's later rows:
+**``ties`` controls same-stamp visibility** when ``closed`` includes the
+row's stamp. ``"instant"`` (default, matching Polars' ``rolling_*_by``) pools
+all rows at the stamp so each gets the same window once the stamp closes.
+``"prefix"`` includes only same-stamp rows up to the current row in arrival
+order (or from the current row onward under ``reverse=True``), emitting
+immediately without reading later same-stamp rows:
 
 .. code-block:: python
 
@@ -225,26 +177,15 @@ then carries the value before the stamp's later rows:
     [1.0, 1.5858, 3.7574, 3.7574, 3.7574, 3.7574]
     [1.0, 1.5858, 1.5858, 1.5858, 3.7574, 3.7574]
 
-An edge between two rows is decided from the difference of their clocks,
-exact in nanoseconds on a temporal clock, as Polars decides it, at any age
-of the stream. ``min_samples`` (Polars' name) nulls a window holding fewer
-rows with a value. A value that is NaN, infinite or beyond 1e100 in
-magnitude is read as missing, as a null is. Every model reads its inputs
-within that bound, since a weight of 1e100 times a square of 1e100 is
-1e300, still inside a double's range. At a row whose value is missing the
-operator gives the window as it stands, where Polars' ``ewm_mean_by`` gives
-null. A row is in a window by its stamp, but a mean weighs it by its held
-interval inside the window. So under ``"left"`` or ``"both"``, a row exactly
-one window old counts for ``min_samples`` and weighs nothing, since its
-interval ends at its row. A mean with no other value in the window is null,
-where a sum's default ``min_samples=0`` gives 0.0, as Polars' ``rolling_sum_by``
-does.
+Window edges are evaluated from exact clock differences (exact nanoseconds on
+temporal clocks). ``min_samples`` nulls windows with fewer valid values.
+``NaN``, ±inf, and magnitudes above ``1e100`` count as null. At a null input
+row, operators emit the window as it stands, where Polars' ``ewm_mean_by``
+gives null.
 
-**A weighted mean is a ratio of two sums.** A volume-weighted average price
-(VWAP) is decayed notional over decayed volume, and the time mass cancels.
-For one side's VWAP, put ``when/then`` inside both sums, with
-``min_samples=1`` in both: a window with no such trade is then null, where a
-sum of nothing is 0.0 and its ratio NaN. The operators take no ``weight=``.
+**Weighted means are ratios of two sums.** A volume-weighted average price
+(VWAP) is decayed notional over decayed volume, with ``min_samples=1`` in
+filtered ``when/then`` sums so empty windows return null rather than ``0/0``.
 This code reads ``trades`` from `Example data
 <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
@@ -265,21 +206,11 @@ This code reads ``trades`` from `Example data
         clock="ts", gap_cap="5m", group="symbol",
     )
 
-**A feature in units of its spread is a deviation over an operator.**
-``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")`` is the
-feature's z-score. A model fitted on it has a coefficient per standard
-deviation of the feature, as the spread stands on each row, where a model on
-``x`` has one per unit. Where a target responds to a feature relative to its
-volatility, fit on the z-score. Both operators read the rows before this one
-(``closed="left"``), so a row is compared with the history it arrives after,
-as a prediction is. With the default window, the row is in its own mean and
-spread, which caps its score: on one-second rows with a half-life of 30
-minutes, a row that arrives after a pause of 299 seconds and stands 10
-units from the mean of earlier rows whose spread is 1 reads 2.7, and
-``closed="left"`` reads it about 10. Every model reads it as a column. `Scale a feature by its
-spread <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_
-gives the measured gain. This code reads ``trades.parquet`` from
-`Example data <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
+**Feature z-scores** use ``closed="left"`` so a row is standardized against
+prior history without capping extreme moves (`Scale a feature by its spread
+<https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_).
+This code reads ``trades.parquet`` from `Example data
+<https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
 .. code-block:: python
 
@@ -290,66 +221,35 @@ gives the measured gain. This code reads ``trades.parquet`` from
         z_mid=z_mid, clock="ts", gap_cap="5m", group="symbol"
     ).collect()
 
-**The clock settings are given to the call**, and every operator in it
-shares them: ``clock``, ``gap_cap``, ``restart_after_step_back``, ``session``,
-``session_gap``, ``group`` and ``on_step_back``, in a spec's own words
-(:mod:`rheon.spec`). They differ from a spec's in one way: a
-session needs no ``session_gap``, since no window measures the clock's step
-across a session change. A number given for it changes nothing, and only
-``"reset"`` acts. A gap past ``gap_cap`` or a session change ends every
-window open across it, since a window describes the last few rows or the
-last few minutes, which a halt interrupts. A spec's fit, which describes a
-relation that outlasts a halt, keeps what it learned across the same break
-and ages by ``gap_cap``. ``partial`` says what a window ended by a break
-gives. A
-backward window whose span reaches before its stretch's first row is
-partial too, the stream's own start included. So ``partial`` also says what
-every stream's first ``window_size`` gives:
+**Clock settings and partial windows.** ``clock``, ``gap_cap``, ``session``,
+``session_gap``, ``restart_after_step_back``, ``on_step_back``, and ``group``
+are passed once to :func:`rheon.polars.stream.with_windows` and shared across
+all operators. A gap past ``gap_cap`` or a session change ends open windows
+(under ``session_gap="reset"``, windows reset to null without dropping rows).
+A backward window whose span reaches before its stretch's first row is
+partial too, the stream's own start included:
 
 .. list-table::
    :header-rows: 1
    :widths: 16 54 30
 
    * - ``partial``
-     - the window gives
-     - the default
+     - value emitted for a cut window
+     - default
    * - ``"keep"``
-     - the value over what it saw, the window ending at the last row seen
+     - value computed over the available span
      - looking back
    * - ``"null"``
      - null
      - looking ahead
    * - ``"drop"``
-     - the row leaves the output
+     - row omitted from output
      -
 
-A reset discards a window: it gives null, and the row is never dropped.
-Under ``session_gap="reset"`` a session change is a reset, so it discards
-the windows rather than cuts them. A forward window under ``closed="right"``
-or ``"both"`` whose far edge is the last row before a cut or a reset, or
-its group's last row when the input ends, is whole: every row it covers has
-arrived, so it gives its value. A forward window whose far edge lies past
-the last row of the input is null. Under ``group`` a forward
-window needs a clock column, since only a clock ends the windows of a group
-that falls silent. ``partial`` needs a ``window_size``: without one no
-window is cut short, so ``partial`` alone is refused.
-
-An operator's input is a column name or an element-wise expression of the
-row, :func:`increment` and :func:`tick_sign` included, and never another
-window operator. For a
-formula over an operator's output, add the inner operator as a column with
-one call, and pass that column to a second. ``half_life`` and
-``window_size`` are in the clock's units: numbers on a numeric clock, and
-durations (``"10s"``, a ``timedelta``, ``pl.duration``) on a temporal one.
-``half_life=float("inf")`` weighs the window evenly, and needs a
-``window_size`` for a mean, a variance or a standard deviation.
-
-An operator checks its own arguments when it is called, and names the one
-it refuses. Each operator's *Raises* lists them.
-:func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-its query: ``half_life=float("inf")`` with no ``window_size`` for a mean, a
-variance or a standard deviation, and a window looking ahead under
-``group`` with no clock column.
+``partial`` requires ``window_size``. Forward windows under ``group`` require
+a ``clock`` column. Operator inputs must be element-wise expressions (plus
+:func:`increment`, :func:`tick_sign`, or :func:`invert`) and may not nest
+another window operator; chain two calls to compose nested windows.
 """
 
 from __future__ import annotations
@@ -482,121 +382,69 @@ def ewm_mean(
     reverse: bool = False,
     adjust: bool | None = None,
 ) -> pl.Expr:
-    """The time-weighted EW mean of a column over each row's window.
+    """Compute the exponentially weighted mean of a column over each row's window.
 
-    Use it for a trailing or leading level of a value, such as the mid's recent
-    mean, measured on the stream's clock. For a sum or a quantity per unit
-    time, use :func:`ewm_sum` or :func:`ewm_rate`, and for the spread about
-    this mean, :func:`ewm_std`.
+    Use it for a trailing or leading level of a series measured on the
+    stream's clock (a bounded EWMA when ``window_size`` is set). For a
+    decayed sum or rate per unit time, use :func:`ewm_sum` or
+    :func:`ewm_rate`; for spread about this mean, use :func:`ewm_std`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (including :func:`increment`,
+        :func:`tick_sign`, or :func:`invert`; no nested window operators).
     ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly,
-        and for this operator needs ``window_size``:
-        :func:`~rheon.polars.stream.with_windows`, or a spec that takes it in
-        a formula target, refuses it without one.
+        Decay half-life in clock units (positive number on numeric clocks,
+        duration such as ``"10s"`` on temporal clocks). ``float("inf")``
+        weights the window evenly and requires ``window_size`` unless
+        ``adjust=True``.
     ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-        Required under ``reverse=True``, since the rows after a row have no end
-        without it.
+        Hard clock-time span of the window (same units as ``half_life``).
+        ``None`` (default) covers all rows since the last clock break.
+        Required when ``reverse=True``.
     ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
+        Endpoint inclusion: ``"right"`` (default), ``"left"``, ``"both"``, or
+        ``"none"`` (see :mod:`rheon.polars.ops`).
     ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
+        Same-stamp handling when ``closed`` includes the current stamp:
+        ``"instant"`` (default, pool all rows at the stamp) or ``"prefix"``
+        (only rows up to the current row in arrival order).
     ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
+        Minimum valid rows required in the window (integer 1 to
+        ``2**32 - 1``; default 1).
     ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"`` looking back and ``"null"`` looking ahead. It needs
-        ``window_size``, since without one no window is cut short.
+        Handling of windows cut short by stream start or clock breaks:
+        ``"keep"``, ``"null"``, or ``"drop"``; ``None`` (default) uses
+        ``"keep"`` backward and ``"null"`` forward. Requires ``window_size``.
     ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it, as Polars'
-        ``cum_sum(reverse=True)`` runs from the end. As a spec's target, a
-        window looking ahead is known only once it has closed, so the bank
-        learns it under an ``embargo`` of at least ``window_size``. Default
-        ``False``.
+        If ``True``, look forward over the next ``window_size`` clock units
+        instead of backward (default ``False``). As a spec formula target,
+        requires an ``embargo`` of at least ``window_size``.
     ``adjust``
-        ``None`` (the default) computes the time-weighted mean (Polars'
-        ``ewm_mean_by``), which is not Polars' ``ewm_mean`` default of
-        ``adjust=True``: pass ``True`` for that. ``True`` computes the
-        point-mass EW mean, weighing
-        each observation by ``lam ** |tau_t - t_j|``: on a row-count clock
-        (no ``clock`` column) this matches Polars' ``ewm_mean(adjust=True,
-        ignore_nulls=False)`` on every non-null row, and on a clock column it
-        also supports durations, ``window_size``, ``closed``, ``partial``,
-        ``reverse=True``, ``gap_cap``, ``session`` and ``half_life=float("inf")``
-        without ``window_size``. ``False`` is refused (leave ``adjust=None``
-        for the time-weighted form).
+        ``None`` (default) computes the time-weighted mean matching Polars'
+        ``ewm_mean_by``; ``True`` computes the point-mass EW mean matching
+        Polars' ``ewm_mean(adjust=True, ignore_nulls=False)`` on a row-count
+        clock and allowing ``half_life=float("inf")`` without ``window_size``.
+        ``False`` is refused.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is null where the
-    window holds fewer than ``min_samples`` rows with a value. It is null
-    too where ``partial="null"`` meets a cut window, where a forward window
-    is still open at the input's end, and after a reset (the module's
-    ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` or as
+    a spec formula target. Emits null below ``min_samples``, on cut windows
+    under ``partial="null"``, on incomplete forward windows, and after
+    resets; on null inputs, emits the window as it stands.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``. It is a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``half_life``, ``window_size``,
+        ``min_samples``, ``reverse``, or ``adjust``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        Invalid ``half_life``, ``window_size``, ``closed``, ``ties``,
+        ``min_samples``, ``partial``, or ``adjust``; ``partial`` or
+        ``reverse=True`` without ``window_size``; or nested / non-element-wise
+        ``input``.
 
     .. rubric:: Examples
 
@@ -620,40 +468,21 @@ def ewm_mean(
 
     .. rubric:: See also
 
-    - :func:`ewm_std`, the spread about this mean.
-    - :func:`ewm_sum`, for a weighted mean as a ratio of two sums.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_std`, spread about this mean.
+    - :func:`ewm_sum`, decayed sum (and ratio-of-sums weighted means).
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `How a window operator weighs the rows near each row
-      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_,
-      the guide.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_.
 
     .. rubric:: Notes
 
-    Looking back, it is Polars' ``ewm_mean_by`` recursion,
-    ``y_i = a_i x_i + (1 - a_i) y_{i-1}`` with
-    ``a_i = 1 - lam ** (t_i - t_{i-1})``, ``lam = 2 ** (-1 / half_life)`` and
-    ``y_1 = x_1``. Each value is weighed by the decayed time of the interval
-    ending at its row. Under a ``window_size`` only the part of each interval
-    inside the window counts.
-
-    Looking ahead, each value is held until the next row, and weighed by the
-    decayed time from the row the window is read at. The window ``(tau_t,
-    tau_t + w]`` of the default ``closed="right"`` does not hold the stretch
-    from the row to the next one, where its own value stands, so on sparse
-    rows it starts at the next row's value; ``closed="left"`` or ``"both"``
-    starts it at the row.
-
-    **Looking back is not the average of a quote's path.** Each value is
-    weighed for the interval *ending* at its row, which is right for a value
-    that describes the time before it, such as a return or an interval total.
-    A quote stands from its own row until the next one, so the interval ending
-    at a row is held by the *previous* value, and the mean of the path is
-    ``ewm_mean(x - increment(x))``, the mean of each row's previous value. For
-    a quote that stood at 100 for 59 seconds of each minute and at 101 for the
-    last, read at a row where it returns to 100 with a half-life of 60
-    seconds, ``ewm_mean(x)`` reads 100.977, and the path's decayed average,
-    which the recipe reproduces to 3e-8 on 20 minutes of rows, is 100.023.
+    Under default ``adjust=None``, backward mode follows Polars'
+    ``ewm_mean_by`` recursion ``y_i = a_i x_i + (1 - a_i) y_{i-1}`` with
+    ``a_i = 1 - lam ** (t_i - t_{i-1})`` and ``lam = 2 ** (-1 / half_life)``
+    (holding each value over the interval ending at its row). Forward mode
+    holds each value until the next row. For piecewise-constant quotes held
+    forward until the next quote, the path-weighted backward average is
+    ``ewm_mean(x - increment(x), ...)``.
     """
     return _window(
         "ewm_mean",
@@ -680,107 +509,39 @@ def ewm_sum(
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
 ) -> pl.Expr:
-    """The EW sum of a column over each row's window.
+    """Compute the exponentially weighted sum of a column over each row's window.
 
-    Use it for a decayed total, such as recent notional, and for a weighted
-    mean as a ratio of two sums. For a mean weighted by time, use
-    :func:`ewm_mean`, and for a total per unit time, :func:`ewm_rate`.
+    Use it for a decayed total (such as recent notional) or to build weighted
+    means like VWAP as a ratio of two sums. For a time-weighted mean, use
+    :func:`ewm_mean`; for a total per unit time, use :func:`ewm_rate`.
 
     .. rubric:: Parameters
 
-    ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
-    ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly.
-    ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-        Required under ``reverse=True``, since the rows after a row have no end
-        without it.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
+    ``input``, ``half_life``, ``window_size``, ``closed``, ``ties``, ``partial``, ``reverse``
+        As in :func:`ewm_mean` (``half_life=float("inf")`` is allowed without
+        ``window_size``).
     ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 0, as in Polars' ``rolling_sum_by``:
-        a window with no row with a value sums to 0.0. With 1 or more, such a
-        window is null. An integer from 0 to ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"`` looking back and ``"null"`` looking ahead. It needs
-        ``window_size``, since without one no window is cut short.
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it, as Polars'
-        ``cum_sum(reverse=True)`` runs from the end. As a spec's target, a
-        window looking ahead is known only once it has closed, so the bank
-        learns it under an ``embargo`` of at least ``window_size``. Default
-        ``False``.
+        Minimum valid rows required in the window (integer 0 to
+        ``2**32 - 1``; default 0, matching Polars' ``rolling_sum_by``, where
+        an empty window sums to ``0.0``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is 0.0 where the
-    window holds no row with a value, under the default ``min_samples=0``, and
-    null where it holds fewer than ``min_samples`` rows with a value. It is null
-    too where ``partial="null"`` meets a cut window, where a forward window
-    is still open at the input's end, and after a reset (the module's
-    ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` or as
+    a spec formula target. Emits ``0.0`` on empty windows when
+    ``min_samples=0``, or null below ``min_samples``, on cut windows under
+    ``partial="null"``, on incomplete forward windows, and after resets.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 0 or above ``2**32 - 1``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``. It is a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``half_life``, ``window_size``,
+        ``min_samples``, or ``reverse``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        Invalid ``half_life``, ``window_size``, ``closed``, ``ties``,
+        ``min_samples`` (below 0), or ``partial``; ``partial`` or
+        ``reverse=True`` without ``window_size``; or nested / non-element-wise
+        ``input``.
 
     .. rubric:: Examples
 
@@ -798,25 +559,18 @@ def ewm_sum(
 
     .. rubric:: See also
 
-    - :func:`ewm_rate`, the sum per unit of clock time.
-    - :func:`ewm_mean`, the mean weighted by time.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_rate`, decayed sum per unit of clock time.
+    - :func:`ewm_mean`, time-weighted mean.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `Make a weighted mean, such as a VWAP
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/make-window-features.md#make-a-weighted-mean-such-as-a-vwap>`_,
-      the forward VWAP built from two sums.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/make-window-features.md#make-a-weighted-mean-such-as-a-vwap>`_.
 
     .. rubric:: Notes
 
-    Looking back it is ``sum lam ** (tau_t - t_j) * x_j`` over the rows at or
-    before row *t*, less than ``window_size`` older, with
-    ``lam = 2 ** (-1 / half_life)`` and ``tau_t`` the row's time. Looking ahead
-    it is ``sum lam ** (t_j - tau_t) * x_j`` over the rows after it, at most
-    ``window_size`` later. On distinct stamps it is Polars' ``ewm_sum_by``,
-    each value counted once at its own time. At a repeated stamp every row
-    carries the stamp's total, where ``ewm_sum_by``'s is a running sum.
-    Polars added ``ewm_sum_by`` in py-polars 1.43.0, so the example's
-    comparison with it needs that version or later.
+    Computes ``sum lam ** |t_j - tau_t| * x_j`` with
+    ``lam = 2 ** (-1 / half_life)``. Matches Polars' ``ewm_sum_by`` on
+    distinct stamps; at repeated stamps under ``ties="instant"``, every row
+    carries the stamp's full sum.
     """
     return _window(
         "ewm_sum",
@@ -842,106 +596,31 @@ def ewm_rate(
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
 ) -> pl.Expr:
-    """The EW sum of a column per unit of clock time over each row's window.
+    """Compute the exponentially weighted rate per unit of clock time over each row's window.
 
-    Use it for a quantity per unit time, such as a volume rate from
-    :func:`increment` of a running volume. For the total itself, use
-    :func:`ewm_sum`.
+    Use it for arrival or volume rates (such as :func:`increment` of a
+    cumulative volume divided by decayed time). For the unnormalized total,
+    use :func:`ewm_sum`.
 
     .. rubric:: Parameters
 
-    ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
-    ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly.
-    ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-        Required under ``reverse=True``, since the rows after a row have no end
-        without it.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"`` looking back and ``"null"`` looking ahead. It needs
-        ``window_size``, since without one no window is cut short.
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it, as Polars'
-        ``cum_sum(reverse=True)`` runs from the end. As a spec's target, a
-        window looking ahead is known only once it has closed, so the bank
-        learns it under an ``embargo`` of at least ``window_size``. Default
-        ``False``.
+    ``input``, ``half_life``, ``window_size``, ``closed``
+        As in :func:`ewm_mean` (``half_life=float("inf")`` is allowed without
+        ``window_size``).
+    ``ties``, ``min_samples``, ``partial``, ``reverse``
+        As in :func:`ewm_mean` (``min_samples`` defaults to 1).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is null where the
-    window holds fewer than ``min_samples`` rows with a value, and where the
-    window spans no clock time, such as at a stretch's first stamp. It is
-    null too where ``partial="null"`` meets a cut window, where a forward
-    window is still open at the input's end, and after a reset (the
-    module's ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` or as
+    a spec formula target. Emits null below ``min_samples``, when the window
+    spans zero clock time (such as a stretch's first stamp), on cut windows
+    under ``partial="null"``, on incomplete forward windows, and after resets.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``. It is a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``, :class:`~rheon.RefusedValueError`
+        As in :func:`ewm_mean`.
 
     .. rubric:: Examples
 
@@ -959,39 +638,21 @@ def ewm_rate(
 
     .. rubric:: See also
 
-    - :func:`ewm_sum`, the total it divides.
-    - :func:`increment`, the steps of a running total.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_sum`, the numerator total.
+    - :func:`increment`, steps of a running total.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `How a window operator weighs the rows near each row
-      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_,
-      the guide.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_.
 
     .. rubric:: Notes
 
-    It is :func:`ewm_sum` over the decayed time the window covers,
-    ``half_life / ln 2 * (1 - 2 ** (-T / half_life))``, with ``T`` the window's
-    span inside the stretch. Looking ahead it is the sum ahead over the decayed
-    time the window ahead covers.
-
-    **Its bias, by the arrivals.** The numerator weighs each row as a point
-    mass at its own time; the denominator is continuous time. Read at a row,
-    that row is at age 0 and weighs 1. On rows that arrive as a Poisson
-    process, a point at a random time, the form is unbiased under
-    ``closed="left"``. On a regular grid, one row a step ``Δ`` with the
-    same value ``x``, it tends to ``u / (1 - e^(-u))`` times ``x / Δ`` under
-    the default ``"right"`` and ``u e^(-u) / (1 - e^(-u))`` times it under
-    ``"left"``, ``u = Δ · ln 2 / half_life``: about ``1 ± ln 2 · Δ / (2 ·
-    half_life)``, 3.5% at a half-life of ten steps, a factor of 1.39 at one
-    step. At a stretch's start the first row is counted and its interval is
-    not: on such a grid the second row of a stretch reads 1.5 times the rate
-    at long half-lives. Where each row's value belongs to the interval since
-    the row before (a running total's increment), the interval form is the
-    time-weighted mean of ``x / Δ``, ``rp.ops.ewm_mean(pl.col("x") /
-    rp.ops.increment("t"), ...)`` with ``t`` the clock column: unbiased on
-    a grid at every half-life and on a stretch's first rows, and about 28%
-    high on Poisson arrivals under ``"left"``, where ``1 / Δ`` overweighs
-    the short gaps. It reads no row at a repeated stamp (its step is 0).
+    Divides :func:`ewm_sum` by ``half_life / ln 2 * (1 - 2 ** (-T / half_life))``,
+    where ``T`` is the window's clock span inside the stretch. For Poisson
+    arrivals, ``closed="left"`` is unbiased; on regular grids of step ``Δ``,
+    point-mass weighting shifts steady-state rates by roughly
+    ``± ln 2 * Δ / (2 * half_life)`` (use
+    ``ewm_mean(pl.col("x") / increment("t"), ...)`` for exact grid interval
+    rates).
     """
     return _window(
         "ewm_rate",
@@ -1019,128 +680,49 @@ def ewm_quantile(
     reverse: bool = False,
     center: float | Literal["first"] = "first",
 ) -> pl.Expr:
-    """The EW quantile of a column over each row's window.
+    """Compute the exponentially weighted quantile of a column over each row's window.
 
-    Use it for a level that one wild row does not move, such as a median, or
-    for a robust scale (Notes). For a mean, use :func:`ewm_mean`, and for a
-    standard deviation, :func:`ewm_std`.
+    Use it for a outlier-resistant level such as a rolling decayed median, or
+    a robust MAD scale (see Notes). For an exact unweighted rolling quantile
+    matching Polars' ``rolling_quantile_by``, use :func:`rolling_quantile`;
+    for a mean or standard deviation, use :func:`ewm_mean` or :func:`ewm_std`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``quantile``
-        The level of the quantile, above 0 and below 1, such as 0.5 for the
-        median. Required.
-    ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly.
-    ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-        Required under ``reverse=True``, since the rows after a row have no end
-        without it.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"`` looking back and ``"null"`` looking ahead. It needs
-        ``window_size``, since without one no window is cut short.
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it, as Polars'
-        ``cum_sum(reverse=True)`` runs from the end. As a spec's target, a
-        window looking ahead is known only once it has closed, so the bank
-        learns it under an ``embargo`` of at least ``window_size``. Default
-        ``False``.
+        Quantile level strictly in ``(0, 1)``, such as ``0.5`` for the median.
+    ``half_life``, ``window_size``, ``closed``, ``ties``, ``min_samples``, ``partial``, ``reverse``
+        As in :func:`ewm_mean` (``half_life=float("inf")`` is allowed without
+        ``window_size``).
     ``center``
-        Where the sketch's logarithmic buckets are anchored: ``"first"``
-        (the default) or a finite number. Each observation ``x`` is bucketed as
-        ``x - c`` and the read quantile is shifted back by ``+ c``, keeping
-        error within ``0.78%`` of ``|x - c|``. ``"first"`` anchors each stretch
-        of each group at its first finite positive-weight observation and clears
-        that anchor across gaps past ``gap_cap``, session changes and clock
-        resets. That makes the quantile shift-equivariant for interval-scale
-        and location-scale quantities far from zero relative to their spread
-        (prices, yields, indices, regression targets). Pass ``center=0.0`` for
-        ratio-scale quantities where zero is meaningful and relative accuracy
-        near zero matters (volumes, durations, absolute returns, residuals near
-        zero): it adds no overhead and preserves exact relative error down to
-        small positive quantiles. Pass a finite ``center=c`` near a known
-        series level if the series wanders far from its starting value or opens
-        on an outlier.
+        Anchor ``c`` for the sketch's logarithmic buckets: ``"first"``
+        (default) or a finite float. Observations are bucketed as ``x - c``
+        and shifted back by ``+ c``, bounding error within 0.78% of
+        ``|x - c|``. ``"first"`` anchors each stretch of each group at its
+        first finite positive-weight observation (resetting across gaps past
+        ``gap_cap``, session changes, and clock resets), keeping interval-scale
+        series far from zero accurate. Pass ``center=0.0`` for ratio-scale
+        quantities where relative accuracy near zero matters (volumes,
+        durations, absolute residuals), or a finite constant near a known
+        level when a series opens on an outlier or drifts far from its start.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is null where the
-    window holds fewer than ``min_samples`` rows with a value. It is null
-    too where ``partial="null"`` meets a cut window, where a forward window
-    is still open at the input's end, and after a reset (the module's
-    ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` or as
+    a spec formula target. Emits null below ``min_samples``, on cut windows
+    under ``partial="null"``, on incomplete forward windows, and after resets.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``;
-        - ``quantile`` is not a number;
-        - ``center`` is neither a number nor a string (booleans included).
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``quantile`` is not above 0 and below 1;
-        - ``center`` is NaN, infinite or a string other than ``"first"``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``. It is a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``quantile``, ``half_life``,
+        ``window_size``, ``min_samples``, ``reverse``, or ``center``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        ``quantile`` outside ``(0, 1)``, ``center`` non-finite or a string
+        other than ``"first"``, or any invalid window parameter as in
+        :func:`ewm_mean`.
 
     .. rubric:: Examples
 
@@ -1158,57 +740,28 @@ def ewm_quantile(
 
     .. rubric:: See also
 
-    - :func:`ewm_sum`, which weighs the rows the same way.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`rolling_quantile`, exact unweighted rolling quantile.
+    - :func:`ewm_sum`, identical point-weight decay scheme.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `Quantiles and a robust scale
-      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md#quantiles-and-a-robust-scale>`_,
-      the guide's worked example.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md#quantiles-and-a-robust-scale>`_.
 
     .. rubric:: Notes
 
-    Each row of the window with a value counts once, at its own time, with the
-    weight :func:`ewm_sum` gives it, ``w_j = lam ** |t_j - tau_t|``,
-    ``lam = 2 ** (-1 / half_life)``. The quantile at ``q`` is the smallest
-    ``x`` with ``W(<= x) >= q W``, where ``W(<= x)`` is the weight of the
-    values at or below ``x`` and ``W`` the weight of all of them. That is
-    numpy's ``inverted_cdf`` quantile over the window's values and weights.
+    Weights each row by ``w_j = lam ** |t_j - tau_t|`` with
+    ``lam = 2 ** (-1 / half_life)`` and returns the smallest ``x`` with
+    ``W(<= x) >= q W`` (NumPy's weighted ``inverted_cdf`` quantile), using
+    log-ratio buckets of width ``e ** (1/64)`` so error stays within
+    ``tanh(1/128) ≈ 0.78%`` of ``|x - c|``.
 
-    A value is read as the bucket it falls in, each bucket spanning a ratio of
-    at most ``e ** (1/64)``. So the result is within ``tanh(1/128)``, 0.78%, of
-    ``|x - c|`` around the anchor ``c``, at any scale and either sign. A
-    distance below the smallest normal double counts as 0. A row whose value is
-    missing counts for nothing and gives the window as it stands, as the sums
-    do.
-
-    **Anchoring and ratio-scale data.** Because a quantile shifts identically
-    with a constant, the default ``center="first"`` subtracts each stretch's
-    first finite positive-weight observation before bucketing and adds it back
-    on read. For an interval-scale series far from zero relative to its spread,
-    such as a price of 100 with a spread of 0.05, uncentered buckets at 100 are
-    1 wide (ten spreads), whereas anchoring bounds error to 0.78% of ``|x - c|``
-    (under 0.01 spreads). Pass ``center=0.0`` for ratio-scale quantities
-    (volumes, durations, absolute returns, residuals near zero) where zero has
-    meaning and relative accuracy near zero matters, especially at low
-    quantiles of skewed positive data. Pass a finite ``center=c`` near a known
-    level when a series wanders far from its first value or may open on an
-    outlier.
-
-    **A robust scale.** The median of ``|r|`` is the median absolute
-    deviation of ``r`` about 0. Divided by ``Φ⁻¹(3/4) = 0.6744897501960817``,
-    it estimates a standard deviation for normal ``r``, and holds
-    while up to half the window is wild, where a root mean square is moved by
-    one row. For a residual, which the fit centers on 0, pass ``center=0.0`` so
-    the non-negative magnitudes keep relative accuracy near zero::
+    **Robust MAD scale.** For a residual centered near zero, divide the
+    median of ``|r|`` by ``Φ⁻¹(3/4) = 0.6744897501960817`` with
+    ``center=0.0`` (and ``closed="left"`` to exclude the current row)::
 
         mad = rp.ops.ewm_quantile(
             pl.col("resid").abs(), quantile=0.5, half_life=500, center=0.0
         )
         scale = mad / 0.6744897501960817
-
-    ``closed="left"`` leaves the row's own value out of its window. So a scale
-    of a target, used as a weight on the same row, does not see the target it
-    weighs.
     """
     return _window(
         "ewm_quantile",
@@ -1277,122 +830,56 @@ def rolling_max(
     since: str | pl.Expr | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The largest value of a column over each row's window.
+    """Compute the unweighted maximum of a column over each row's window.
 
-    Use it for the largest value of a trailing or leading window on the
-    stream's clock, or, with ``since``, for the largest since an event, such as
-    a drawdown's high-water mark. With no ``window_size`` it covers every row since the
-    last clock break or event, in constant memory.
+    Use it for trailing or leading window highs on the stream's clock, or
+    with ``since`` for a running high-water mark since an event (such as
+    drawdown computation). For the minimum, use :func:`rolling_min`; for an
+    exact order-statistic quantile, use :func:`rolling_quantile`. Without
+    ``window_size``, covers every row since the last clock break or event in
+    constant memory.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("bid") - pl.col("ask")`` or
-        :func:`increment`. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``window_size``
-        The span of clock time a window covers: a number of clock units on a
-        numeric clock, a duration (``"10s"``, a ``timedelta``,
-        ``pl.duration(seconds=10)``) on a temporal one, and rows where the
-        call has no clock column. The default, ``None``, covers every row
-        since the last clock break (a gap past ``gap_cap`` or a session
-        change) or the last ``since`` event. Required under ``reverse=True``.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change, the stream's start or a ``since`` event cuts before
-        its full span. ``"keep"`` gives the largest value over what it saw,
-        ``"null"`` gives null, and ``"drop"`` removes the row from the output.
-        ``None`` (the default) means ``"keep"`` looking back and ``"null"``
-        looking ahead. It needs ``window_size``.
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it. As a spec's target, a window
-        looking ahead is known only once it has closed, so the bank learns it
-        under an ``embargo`` of at least ``window_size``. Default ``False``.
+        Clock-time span of the window (positive finite number, duration, or
+        row count without a clock). ``None`` (default) covers all rows since
+        the last clock break or ``since`` event. Required when
+        ``reverse=True``.
+    ``closed``, ``ties``, ``min_samples``, ``partial``, ``reverse``
+        As in :func:`ewm_mean`.
     ``since``
-        An element-wise boolean of the row, a column name or a ``pl.Expr``:
-        a row where it is true starts the window over at its stamp. Every row
-        at that stamp is in the new window and every row before it is out, so
-        the rows of one stamp never get two values, wherever in the stamp the
-        true row falls. Under ``ties="prefix"`` a row of the stamp before the
-        true row reads the window as it stood before the event, since it does
-        not read the later row. A null is false. It acts on this operator alone, and
-        under ``group`` each group's events are its own. Default ``None``, no
-        event. It cannot be combined with ``reverse=True`` yet: a window
-        looking ahead would end at the next event, and whether such a window
-        is whole or partial has no rule yet.
+        Optional boolean column name or element-wise ``pl.Expr`` resetting
+        the window at each stamp where it is true (null counts as false;
+        per-group when ``group`` is set). Under ``ties="prefix"``, earlier
+        rows at the same stamp read the window before the reset. Refused with
+        ``reverse=True``.
     ``max_state_bytes``
-        The bytes a group's window may hold under a ``window_size``: each row
-        inside the window costs a few dozen bytes (the module's Notes), and a
-        window on a clock holds every row inside its span, so a burst fills
-        it. Default 256 KB; at most the run's ``max_total_bytes``. Without a
-        clock column the window holds a known number of rows, and one past the
-        cap is refused when the query is built; on a clock the row that takes a
-        group's window past it is refused. With no ``window_size`` the state is
-        a few doubles a group, whatever the stream's length.
+        Per-group byte cap for the window buffer when ``window_size`` is set
+        (default 256 KB; at most the run's ``max_total_bytes``). Each row
+        inside the window uses a few dozen bytes; without ``window_size``,
+        state is a few doubles per group.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    ``Float64`` column, or that a spec takes as its target. Its value is the
-    largest of the values the window holds, and null where the window holds
-    fewer than ``min_samples`` of them. It is null too where
-    ``partial="null"`` meets a cut window, where a forward window is still
-    open at the input's end, and after a reset (the module's ``partial``
-    table). At a row whose value is missing, it gives the window as it
-    stands. Under ``closed="left"`` or ``"none"`` the rows of an event's
-    stamp are outside their own window, which the event has emptied, so they
-    are null.
+    A ``pl.Expr`` evaluated as ``Float64`` by
+    :func:`rheon.polars.stream.with_windows` or as a spec formula target.
+    Emits null below ``min_samples``, on cut windows under
+    ``partial="null"``, on incomplete forward windows, after resets, or on an
+    event's stamp under ``closed="left"`` / ``"none"``.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` or ``since`` is neither a column name nor a ``pl.Expr``;
-        - ``window_size`` is neither a number nor a duration;
-        - ``min_samples`` or ``max_state_bytes`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``window_size`` is NaN, infinite or not above 0, or text that is not
-          a duration;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``max_state_bytes`` is not above 0;
-        - ``input`` or ``since`` holds a window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``, or with ``since``. It is
-        a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query: a ``since`` that is not a boolean, a window past
-    ``max_state_bytes`` on the row clock, and a window looking ahead under
-    ``group`` with no clock column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``since``, ``window_size``,
+        ``min_samples``, ``max_state_bytes``, or ``reverse``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        Invalid ``window_size``, ``closed``, ``ties``, ``min_samples``,
+        ``partial``, or ``max_state_bytes``; ``reverse=True`` without
+        ``window_size`` or combined with ``since``; or nested /
+        non-element-wise expressions.
 
     .. rubric:: Examples
 
@@ -1423,37 +910,18 @@ def rolling_max(
 
     .. rubric:: See also
 
-    - :func:`rolling_min`, the smallest value.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`rolling_min`, unweighted rolling minimum.
+    - :func:`rolling_quantile`, exact rolling quantile.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `How a window operator weighs the rows near each row
-      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_,
-      the guide.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_.
 
     .. rubric:: Notes
 
-    The value at row *t* is ``max(x_j for j in W_t)``, ``W_t`` the rows of
-    the window with a value: Polars' ``rolling_max_by`` over a window on the
-    clock. The window is the rows ``rolling_*_by`` holds under ``closed``,
-    cut at the start of the stretch and, under ``since``, at the stamp of the
-    last event. With no ``window_size`` it is every row since then, kept as
-    one running maximum and its count, ``m_t = max(m_(t-1), x_t)``.
-
-    Where it differs from Polars: a NaN, an infinity or a value beyond 1e100
-    in magnitude is read as missing, as for every operator here, where
-    Polars' ``rolling_max_by`` lets a NaN make the window NaN and counts an
-    infinity. On equal values that differ only as ``0.0`` and ``-0.0`` the
-    earliest row of the window wins, Polars' rolling rule, and looking ahead
-    the latest. An integer input is read as a double, so one beyond ``2**53``
-    in magnitude is rounded, where Polars returns an integer. Polars'
-    ``cum_max`` gives null at a null row; this gives the window as it
-    stands.
-
-    **Drawdown** is a formula around it, not an operator of its own: with
-    ``peak = rp.ops.rolling_max("equity", since="new_period")``, the drawdown is
-    ``pl.col("equity") - peak``, 0 at a new high and negative below it, and
-    ``pl.col("equity") / peak - 1`` the relative one. Its running worst is
-    :func:`rolling_min` of that column, in a second call.
+    Matches Polars' ``rolling_max_by`` to the bit on finite values (treating
+    NaN, ±inf, and magnitudes above ``1e100`` as null, emitting the current
+    window on null rows, and casting integers to ``Float64``). Drawdown is
+    expressed directly as ``pl.col("equity") - rolling_max("equity", ...)``.
     """
     return _extremum(
         "rolling_max",
@@ -1481,122 +949,31 @@ def rolling_min(
     since: str | pl.Expr | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The smallest value of a column over each row's window.
+    """Compute the unweighted minimum of a column over each row's window.
 
-    Use it for the smallest value of a trailing or leading window on the
-    stream's clock, or, with ``since``, for the smallest since an event, such as
-    a period's low. With no ``window_size`` it covers every row since the
-    last clock break or event, in constant memory.
+    Use it for trailing or leading window lows on the stream's clock, or with
+    ``since`` for the minimum since an event. For the maximum, use
+    :func:`rolling_max`; for an exact order-statistic quantile, use
+    :func:`rolling_quantile`. Without ``window_size``, covers every row since
+    the last clock break or event in constant memory.
 
     .. rubric:: Parameters
 
-    ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("bid") - pl.col("ask")`` or
-        :func:`increment`. It may hold no other window operator.
-    ``window_size``
-        The span of clock time a window covers: a number of clock units on a
-        numeric clock, a duration (``"10s"``, a ``timedelta``,
-        ``pl.duration(seconds=10)``) on a temporal one, and rows where the
-        call has no clock column. The default, ``None``, covers every row
-        since the last clock break (a gap past ``gap_cap`` or a session
-        change) or the last ``since`` event. Required under ``reverse=True``.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back and ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change, the stream's start or a ``since`` event cuts before
-        its full span. ``"keep"`` gives the smallest value over what it saw,
-        ``"null"`` gives null, and ``"drop"`` removes the row from the output.
-        ``None`` (the default) means ``"keep"`` looking back and ``"null"``
-        looking ahead. It needs ``window_size``.
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later,
-        in place of the rows at or before it. As a spec's target, a window
-        looking ahead is known only once it has closed, so the bank learns it
-        under an ``embargo`` of at least ``window_size``. Default ``False``.
-    ``since``
-        An element-wise boolean of the row, a column name or a ``pl.Expr``:
-        a row where it is true starts the window over at its stamp. Every row
-        at that stamp is in the new window and every row before it is out, so
-        the rows of one stamp never get two values, wherever in the stamp the
-        true row falls. Under ``ties="prefix"`` a row of the stamp before the
-        true row reads the window as it stood before the event, since it does
-        not read the later row. A null is false. It acts on this operator alone, and
-        under ``group`` each group's events are its own. Default ``None``, no
-        event. It cannot be combined with ``reverse=True`` yet: a window
-        looking ahead would end at the next event, and whether such a window
-        is whole or partial has no rule yet.
-    ``max_state_bytes``
-        The bytes a group's window may hold under a ``window_size``: each row
-        inside the window costs a few dozen bytes (the module's Notes), and a
-        window on a clock holds every row inside its span, so a burst fills
-        it. Default 256 KB; at most the run's ``max_total_bytes``. Without a
-        clock column the window holds a known number of rows, and one past the
-        cap is refused when the query is built; on a clock the row that takes a
-        group's window past it is refused. With no ``window_size`` the state is
-        a few doubles a group, whatever the stream's length.
+    ``input``, ``window_size``, ``closed``, ``ties``, ``min_samples``
+        As in :func:`rolling_max`.
+    ``partial``, ``reverse``, ``since``, ``max_state_bytes``
+        As in :func:`rolling_max`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    ``Float64`` column, or that a spec takes as its target. Its value is the
-    smallest of the values the window holds, and null where the window holds
-    fewer than ``min_samples`` of them. It is null too where
-    ``partial="null"`` meets a cut window, where a forward window is still
-    open at the input's end, and after a reset (the module's ``partial``
-    table). At a row whose value is missing, it gives the window as it
-    stands. Under ``closed="left"`` or ``"none"`` the rows of an event's
-    stamp are outside their own window, which the event has emptied, so they
-    are null.
+    A ``pl.Expr`` evaluated as ``Float64`` by
+    :func:`rheon.polars.stream.with_windows` or as a spec formula target,
+    with the same null semantics as :func:`rolling_max`.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` or ``since`` is neither a column name nor a ``pl.Expr``;
-        - ``window_size`` is neither a number nor a duration;
-        - ``min_samples`` or ``max_state_bytes`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``reverse`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``window_size`` is NaN, infinite or not above 0, or text that is not
-          a duration;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``max_state_bytes`` is not above 0;
-        - ``input`` or ``since`` holds a window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``.
-    :class:`~rheon.RefusedValueError`
-        ``reverse=True`` without ``window_size``, or with ``since``. It is
-        a ``ValueError``.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query: a ``since`` that is not a boolean, a window past
-    ``max_state_bytes`` on the row clock, and a window looking ahead under
-    ``group`` with no clock column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``, :class:`~rheon.RefusedValueError`
+        As in :func:`rolling_max`.
 
     .. rubric:: Examples
 
@@ -1620,37 +997,16 @@ def rolling_min(
 
     .. rubric:: See also
 
-    - :func:`rolling_max`, the largest value.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`rolling_max`, unweighted rolling maximum.
+    - :func:`rolling_quantile`, exact rolling quantile.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
     - `How a window operator weighs the rows near each row
-      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_,
-      the guide.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md>`_.
 
     .. rubric:: Notes
 
-    The value at row *t* is ``min(x_j for j in W_t)``, ``W_t`` the rows of
-    the window with a value: Polars' ``rolling_min_by`` over a window on the
-    clock. The window is the rows ``rolling_*_by`` holds under ``closed``,
-    cut at the start of the stretch and, under ``since``, at the stamp of the
-    last event. With no ``window_size`` it is every row since then, kept as
-    one running minimum and its count, ``m_t = min(m_(t-1), x_t)``.
-
-    Where it differs from Polars: a NaN, an infinity or a value beyond 1e100
-    in magnitude is read as missing, as for every operator here, where
-    Polars' ``rolling_min_by`` lets a NaN make the window NaN and counts an
-    infinity. On equal values that differ only as ``0.0`` and ``-0.0`` the
-    earliest row of the window wins, Polars' rolling rule, and looking ahead
-    the latest. An integer input is read as a double, so one beyond ``2**53``
-    in magnitude is rounded, where Polars returns an integer. Polars'
-    ``cum_min`` gives null at a null row; this gives the window as it
-    stands.
-
-    **Drawdown** is a formula around it, not an operator of its own: with
-    ``peak = rp.ops.rolling_max("equity", since="new_period")``, the drawdown is
-    ``pl.col("equity") - peak``, 0 at a new high and negative below it, and
-    ``pl.col("equity") / peak - 1`` the relative one. Its running worst is
-    :func:`rolling_min` of that column, in a second call.
+    Matches Polars' ``rolling_min_by`` to the bit on finite values, with the
+    same null and precision rules as :func:`rolling_max`.
     """
     return _extremum(
         "rolling_min",
@@ -1681,79 +1037,48 @@ def rolling_quantile(
     reverse: bool = False,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """Exact quantile of a column over each row's window.
+    """Compute the exact unweighted quantile of a column over each row's window.
 
-    Use it when you need the exact rolling quantile matching Polars'
-    ``rolling_quantile_by`` under any of its six ``interpolation`` rules, over
-    a bounded window. For a decayed quantile with constant memory and no
-    window cap, use :func:`ewm_quantile`.
+    Use it when you need an exact rolling quantile matching Polars'
+    ``rolling_quantile_by`` under any of its six ``interpolation`` rules over
+    a bounded window. For a decayed constant-memory quantile without a window
+    cap, use :func:`ewm_quantile`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``quantile``
-        The quantile level in ``[0.0, 1.0]`` (0.5 is the median).
+        Quantile level in ``[0.0, 1.0]`` (0.5 is the median).
     ``window_size``
-        The span of clock time a window covers (a positive finite number or
-        duration, or rows without a clock column). Required so state stays
-        bounded.
+        Clock-time span of the window (positive finite number, duration, or
+        row count without a clock). Required to bound state.
     ``interpolation``
-        How a level between two sorted values is read, matching Polars:
-        ``"nearest"`` (the default), ``"higher"``, ``"lower"``, ``"midpoint"``,
-        ``"linear"`` or ``"equiprobable"``.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default), ``"left"``,
-        ``"both"`` or ``"none"``.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value.
-        Default 1.
-    ``partial``
-        What a window cut short gives: ``"keep"``, ``"null"``, ``"drop"`` or
-        ``None`` (``"keep"`` looking back, ``"null"`` looking ahead).
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later.
-        Default ``False``.
+        Order-statistic rule matching Polars: ``"nearest"`` (default),
+        ``"higher"``, ``"lower"``, ``"midpoint"``, ``"linear"``, or
+        ``"equiprobable"``.
+    ``closed``, ``ties``, ``min_samples``, ``partial``, ``reverse``
+        As in :func:`ewm_mean`.
     ``max_state_bytes``
-        Per-group memory cap in bytes for the window's queue and order tree.
-        Default ``None`` (256 KB); at most the run's ``max_total_bytes``.
+        Per-group byte cap for the window queue and order tree (default 256
+        KB; at most the run's ``max_total_bytes``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    ``Float64`` column, or that a spec takes as its target. It is null where
-    the window holds fewer than ``min_samples`` rows with a value. At a row
-    whose own value is missing (null, NaN, an infinity or past ``1e100``) it
-    gives the window as it stands, without the row, as Polars'
-    ``rolling_quantile_by`` does with a null.
+    A ``pl.Expr`` evaluated as ``Float64`` by
+    :func:`rheon.polars.stream.with_windows` or as a spec formula target.
+    Emits null below ``min_samples``; on null inputs, emits the window as it
+    stands.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``input`` is neither a column name nor a ``pl.Expr``,
-        ``window_size`` is neither a number nor a duration, ``reverse`` is not
-        ``True`` or ``False``, ``quantile`` is not a number, or
-        ``min_samples`` or ``max_state_bytes`` is not an integer.
-    ``ValueError``
-        When ``quantile`` is outside ``[0.0, 1.0]``, ``window_size`` is not
-        finite and positive, ``interpolation``, ``closed`` or ``partial`` is
-        unknown, ``min_samples`` is below 1, or ``max_state_bytes`` is
-        below 1.
-    :class:`~rheon.RefusedValueError`
-        ``window_size`` is not given: without one the window holds every row
-        of the stretch, so its state has no bound. It is a ``ValueError``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``quantile``, ``window_size``,
+        ``min_samples``, ``reverse``, or ``max_state_bytes``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        ``window_size`` missing or non-positive/infinite, ``quantile``
+        outside ``[0.0, 1.0]``, or invalid ``interpolation``, ``closed``,
+        ``ties``, ``min_samples``, ``partial``, or ``max_state_bytes``.
 
     .. rubric:: Examples
 
@@ -1772,18 +1097,16 @@ def rolling_quantile(
 
     - :func:`ewm_quantile`, decayed constant-memory quantile.
     - :func:`rolling_rank`, exact rank of each row inside its window.
-    - :func:`rolling_max`, :func:`rolling_min`, rolling extrema.
+    - :func:`rolling_max` and :func:`rolling_min`, unweighted rolling extrema.
 
     .. rubric:: Notes
 
-    Over the ``n`` values of the window sorted, ``v[0] <= ... <= v[n-1]``
-    (``-0.0`` before ``0.0``), at level ``q`` with ``h = (n - 1) q``:
-    ``"nearest"`` reads ``v[round(h)]``, a half rounding up; ``"lower"``
-    ``v[floor(h)]``; ``"higher"`` ``v[ceil(h)]``; ``"midpoint"`` the mean of
-    those two; ``"linear"`` ``v[floor(h)] + (h - floor(h)) (v[ceil(h)] -
-    v[floor(h)])``; and ``"equiprobable"`` ``v[max(ceil(n q) - 1, 0)]``.
-    These are Polars' ``rolling_quantile_by``'s, bit for bit, held to it from
-    py-polars 2.0; Polars 1.x read a window at a repeated stamp otherwise.
+    Over the ``n`` sorted window values ``v[0] <= ... <= v[n-1]`` with
+    ``h = (n - 1) * q``: ``"nearest"`` reads ``v[round(h)]`` (half up),
+    ``"lower"`` reads ``v[floor(h)]``, ``"higher"`` reads ``v[ceil(h)]``,
+    ``"midpoint"`` averages those two, ``"linear"`` interpolates linearly,
+    and ``"equiprobable"`` reads ``v[max(ceil(n * q) - 1, 0)]``, matching
+    Polars' ``rolling_quantile_by`` (2.0+) to the bit.
     """
     who = "rp.ops.rolling_quantile"
     if not isinstance(reverse, bool):
@@ -1818,78 +1141,52 @@ def rolling_rank(
     reverse: bool = False,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """Exact rank of each row's own value inside its window.
+    """Compute the exact rank of each row's value inside its rolling window.
 
-    Matches Polars' ``rolling_rank_by`` under its four deterministic tie
-    methods (``"average"``, ``"min"``, ``"max"``, ``"dense"``), returned as
-    ``Float64``.
+    Use it for time-series percentile ranks matching Polars'
+    ``rolling_rank_by`` under its four deterministic tie methods
+    (``"average"``, ``"min"``, ``"max"``, ``"dense"``). For cross-sectional
+    ranks across groups at one stamp, use :func:`cross_rank`; for an exact
+    quantile value, use :func:`rolling_quantile`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``window_size``
-        The span of clock time a window covers (a positive finite number or
-        duration, or rows without a clock column). Required so state stays
-        bounded.
+        Clock-time span of the window (positive finite number, duration, or
+        row count without a clock). Required to bound state.
     ``method``
-        How ties rank: ``"average"`` (the default), ``"min"``, ``"max"`` or
-        ``"dense"``. ``"random"`` and ``"ordinal"`` are refused.
+        Deterministic tie method: ``"average"`` (default), ``"min"``,
+        ``"max"``, or ``"dense"`` (``"random"`` and ``"ordinal"`` are
+        refused).
     ``closed``
-        Which ends of the window are in. The row's own stamp must be in the
-        window: ``"right"`` or ``"both"`` looking back, ``"left"`` or
-        ``"both"`` looking ahead. ``None`` (the default) selects ``"right"``
-        looking back and ``"left"`` looking ahead.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. Under ``reverse=True`` it holds
-        the row and the stamp's rows after it. On a clock that repeats no
-        stamp the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value.
-        Default 1.
-    ``partial``
-        What a window cut short gives: ``"keep"``, ``"null"``, ``"drop"`` or
-        ``None`` (``"keep"`` looking back, ``"null"`` looking ahead).
-    ``reverse``
-        ``True`` reads the rows after each row, at most ``window_size`` later.
-        Default ``False``.
+        Endpoint inclusion; must include the row's own stamp (``"right"`` or
+        ``"both"`` backward; ``"left"`` or ``"both"`` forward). ``None``
+        (default) selects ``"right"`` backward and ``"left"`` forward.
+    ``ties``, ``min_samples``, ``partial``, ``reverse``
+        As in :func:`ewm_mean`.
     ``max_state_bytes``
-        Per-group memory cap in bytes for the window's queue and order tree.
-        Default ``None`` (256 KB); at most the run's ``max_total_bytes``.
+        Per-group byte cap for the window queue and order tree (default 256
+        KB; at most the run's ``max_total_bytes``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    ``Float64`` column, or that a spec takes as its target. At a row whose own
-    input value is missing, the rank is null. At a shared timestamp, each row
-    ranks its own value against the stamp's full window.
+    A ``pl.Expr`` evaluated as ``Float64`` by
+    :func:`rheon.polars.stream.with_windows` or as a spec formula target.
+    Null when the row's own input is null or the window holds fewer than
+    ``min_samples`` valid values.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``input`` is neither a column name nor a ``pl.Expr``,
-        ``window_size`` is neither a number nor a duration, ``reverse`` is not
-        ``True`` or ``False``, or ``min_samples`` or ``max_state_bytes`` is
-        not an integer.
-    ``ValueError``
-        When ``window_size`` is not finite and positive, ``partial`` is
-        unknown, ``min_samples`` is below 1, ``max_state_bytes`` is below
-        1, or ``method`` is not one of the four, such as
-        ``"ordinal"`` or ``"random"``, which rank tied rows by their order or
-        by chance, so a row's rank would not be a function of its window's
-        values.
-    :class:`~rheon.RefusedValueError`
-        ``window_size`` is not given, or ``closed`` leaves the row's own
-        stamp out of its window, where its rank among the window's values
-        has no row to rank. Each is a ``ValueError``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``window_size``, ``min_samples``,
+        ``reverse``, or ``max_state_bytes``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        ``window_size`` missing or non-positive/infinite, ``closed`` excludes
+        the row's own stamp, ``method`` is invalid (including ``"ordinal"``
+        or ``"random"``), or invalid ``ties``, ``min_samples``, ``partial``,
+        or ``max_state_bytes``.
 
     .. rubric:: Examples
 
@@ -1911,12 +1208,11 @@ def rolling_rank(
 
     .. rubric:: Notes
 
-    For the row's value ``x``, with ``l`` window values below it, ``e``
-    equal to it (itself included, ``-0.0`` and ``0.0`` tied) and ``d``
-    distinct values below it: ``"average"`` is ``l + (e + 1) / 2``,
-    ``"min"`` ``l + 1``, ``"max"`` ``l + e`` and ``"dense"`` ``d + 1``.
-    These are Polars' ``rolling_rank_by``'s, as ``Float64``, held to it from
-    py-polars 2.0; Polars 1.x mishandled a repeated stamp.
+    With ``l`` values below ``x``, ``e`` values equal to ``x`` (including
+    itself), and ``d`` distinct values below ``x``: ``"average"`` is
+    ``l + (e + 1) / 2``, ``"min"`` is ``l + 1``, ``"max"`` is ``l + e``, and
+    ``"dense"`` is ``d + 1``, matching Polars' ``rolling_rank_by`` (2.0+) to
+    the bit as ``Float64``.
     """
     who = "rp.ops.rolling_rank"
     if not isinstance(reverse, bool):
@@ -1957,103 +1253,34 @@ def ewm_var(
     partial: Literal["keep", "null", "drop"] | None = None,
     bias: bool = False,
 ) -> pl.Expr:
-    """The EW variance of a column about its time-weighted mean, over each row's
-    window.
+    """Compute the exponentially weighted variance of a column over each row's window.
 
-    Use it for the spread of a value as it stands on each row, looking back.
-    For its square root, use :func:`ewm_std`. For a spread that one wild row
-    does not move, use :func:`ewm_quantile` (its Notes).
+    Use it for trailing variance about :func:`ewm_mean` measured on the
+    stream's clock. For its square root, use :func:`ewm_std`; for an
+    outlier-resistant spread, use :func:`ewm_quantile`; for higher-order or
+    cross moments, use :func:`ewm_moments`.
 
     .. rubric:: Parameters
 
-    ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
-    ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly,
-        and for this operator needs ``window_size``:
-        :func:`~rheon.polars.stream.with_windows`, or a spec that takes it in
-        a formula target, refuses it without one.
-    ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. On a clock that repeats no stamp
-        the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"``. It needs ``window_size``, since without one no window
-        is cut short.
+    ``input``, ``half_life``, ``window_size``, ``closed``, ``ties``, ``min_samples``, ``partial``
+        As in :func:`ewm_mean` (backward only; ``half_life=float("inf")``
+        requires ``window_size``).
     ``bias``
-        ``False`` (the default) multiplies the variance by the correction for
-        unequal weights, ``V1 ** 2 / (V1 ** 2 - V2)``, as Polars' ``ewm_var``
-        does. ``True`` leaves it out.
+        ``False`` (default) applies the unequal-weight Bessel correction
+        ``V1² / (V1² - V2)``, matching Polars' ``ewm_var``; ``True`` omits
+        the correction.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is null where the
-    window holds fewer than ``min_samples`` rows with a value. It is null
-    too where ``partial="null"`` meets a cut window, where a forward window
-    is still open at the input's end, and after a reset (the module's
-    ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands. While one row carries
-    all the weight it is null under the default ``bias=False``, as Polars'
-    first row is, and 0 under ``bias=True``.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` or as
+    a spec formula target. Emits null below ``min_samples``, on cut windows
+    under ``partial="null"``, after resets, and when one row carries all the
+    weight under ``bias=False`` (``0.0`` under ``bias=True``).
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``bias`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``
+        As in :func:`ewm_mean`, plus non-boolean ``bias``.
 
     .. rubric:: Examples
 
@@ -2071,40 +1298,20 @@ def ewm_var(
 
     .. rubric:: See also
 
-    - :func:`ewm_std`, its square root.
-    - :func:`ewm_mean`, the mean it is taken about.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_std`, square root of this variance.
+    - :func:`ewm_mean`, mean about which variance is taken.
+    - :func:`ewm_moments`, higher-order and lagged moments.
     - `Scale a feature by its spread
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_,
-      the guide.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_.
 
     .. rubric:: Notes
 
-    Each value weighs ``m_i``, the decayed mass of its held interval inside the
-    window, as in :func:`ewm_mean`. The variance is
-    ``sum m_i (x_i - mu) ** 2 / V1``, with ``mu = sum m_i x_i / V1`` and
-    ``V1 = sum m_i``. Unless ``bias``, it is multiplied by
-    ``V1 ** 2 / (V1 ** 2 - V2)``, with ``V2 = sum m_i ** 2``: the correction
-    for unequal weights that Polars' ``ewm_var`` applies to its own.
-
-    On a clock that steps by 1 a row, with ``half_life`` in rows, and an input
-    with no nulls, this is Polars' ``ewm_var(half_life=..., adjust=False,
-    bias=...)``. ``adjust=False`` is the form :func:`ewm_mean` already mirrors, since
-    ``ewm_mean_by`` holds a stretch's first value from before it. So the first
-    row weighs ``(1 - alpha) ** (n - 1)``, with ``alpha = 1 - lam``, as
-    ``adjust=False`` weighs it. A window that holds one value gives null under
-    the default ``bias=False`` and 0 exactly, at any level, under ``bias=True``.
-    Polars' ``ewm_var`` gives that row null too from py-polars 1.44, and 0
-    before it, so on an older Polars the example's first value from Polars
-    reads ``0.0``.
-
-    With a null in the input the two differ, from the first row after it, under
-    either setting of Polars' ``ignore_nulls``. This operator follows
-    :func:`ewm_mean`, which follows ``ewm_mean_by``: a null row moves nothing,
-    and the last value is held across the longer step to the next row with a
-    value, so that row weighs the whole step. Polars' ``ewm_var`` has no such
-    mode.
+    Computes ``sum m_i (x_i - mu)² / V1`` with held-interval weights ``m_i``
+    from :func:`ewm_mean` (multiplied by ``V1² / (V1² - V2)`` when
+    ``bias=False``). On a unit-step clock without nulls, matches Polars'
+    ``ewm_var(half_life=..., adjust=False, bias=...)`` (Polars 1.44+); with
+    nulls, follows :func:`ewm_mean` by holding the prior value across null
+    steps.
     """
     return operator(
         "ewm_var",
@@ -2130,103 +1337,29 @@ def ewm_std(
     partial: Literal["keep", "null", "drop"] | None = None,
     bias: bool = False,
 ) -> pl.Expr:
-    """The EW standard deviation of a column, the square root of :func:`ewm_var`.
+    """Compute the exponentially weighted standard deviation over each row's window.
 
-    Use it to put a feature in units of its current spread:
-    ``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")`` is a
-    z-score of the row against the rows before it. With the default
-    ``closed="right"`` the row is in its own mean and spread, which caps its
-    score. For the variance itself, use :func:`ewm_var`.
+    Use it to standardize features in units of their trailing spread:
+    ``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")``. For the
+    variance itself, use :func:`ewm_var`; for an outlier-resistant MAD scale,
+    use :func:`ewm_quantile`.
 
     .. rubric:: Parameters
 
-    ``input``
-        The values the window reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("price") * pl.col("quantity")``
-        or :func:`increment`. It may hold no other window operator.
-    ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at: a row ``half_life`` away weighs half as
-        much. A number of clock units on a numeric clock, or a duration
-        (``"10s"``, a ``timedelta``, ``pl.duration(seconds=10)``) on a temporal
-        one. Required. ``float("inf")`` weighs every row of the window evenly,
-        and for this operator needs ``window_size``:
-        :func:`~rheon.polars.stream.with_windows`, or a spec that takes it in
-        a formula target, refuses it without one.
-    ``window_size``
-        The span of clock time a window covers, in the same units as
-        ``half_life``. The default, ``None``, covers every row since the last
-        clock break (a gap past ``gap_cap`` or a session change), decayed.
-    ``closed``
-        Which ends of the window are in: ``"right"`` (the default, as in
-        Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
-        module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
-        looking back.
-    ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. On a clock that repeats no stamp
-        the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
-    ``min_samples``
-        The fewest rows with a value a window must hold to give a value, as in
-        Polars' rolling functions. Default 1. An integer from 1 to
-        ``2**32 - 1``.
-    ``partial``
-        What a window cut short gives: one that a gap past ``gap_cap``, a
-        session change or the stream's start cuts before its full span.
-        ``"keep"`` gives the value over what it saw, ``"null"`` gives null, and
-        ``"drop"`` removes the row from the output. ``None`` (the default)
-        means ``"keep"``. It needs ``window_size``, since without one no window
-        is cut short.
-    ``bias``
-        ``False`` (the default) multiplies the variance by the correction for
-        unequal weights, ``V1 ** 2 / (V1 ** 2 - V2)``, as Polars' ``ewm_var``
-        does. ``True`` leaves it out.
+    ``input``, ``half_life``, ``window_size``, ``closed``
+        As in :func:`ewm_var`.
+    ``ties``, ``min_samples``, ``partial``, ``bias``
+        As in :func:`ewm_var`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, or that a spec takes as its target. Its value is null where the
-    window holds fewer than ``min_samples`` rows with a value. It is null
-    too where ``partial="null"`` meets a cut window, where a forward window
-    is still open at the input's end, and after a reset (the module's
-    ``partial`` table). At a row whose
-    value is missing, it gives the window as it stands. It is null where
-    :func:`ewm_var` is.
+    A ``pl.Expr`` equal to the square root of :func:`ewm_var`, null wherever
+    :func:`ewm_var` is null.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When:
-
-        - ``input`` is neither a column name nor a ``pl.Expr``;
-        - ``half_life`` or ``window_size`` is neither a number nor a duration
-          (text such as ``"10s"``, a ``timedelta`` or ``pl.duration``);
-        - ``min_samples`` is not an integer (a
-          :class:`~rheon.WrongTypeError`, also a ``ValueError``);
-        - ``bias`` is not ``True`` or ``False``.
-    ``ValueError``
-        When:
-
-        - ``half_life`` is NaN or not above 0, or ``window_size`` is NaN,
-          infinite or not above 0;
-        - ``half_life`` or ``window_size`` is text that is not a duration,
-          such as ``"abc"``;
-        - ``closed`` or ``partial`` is a word it does not know, or ``partial``
-          is given without ``window_size``;
-        - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``input`` holds another window operator, a part that is not
-          element-wise, or a column whose name starts with ``@po:``, the prefix
-          the operators' own columns carry.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a window looking ahead under ``group`` with no clock
-    column.
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``
+        As in :func:`ewm_var`.
 
     .. rubric:: Examples
 
@@ -2249,21 +1382,16 @@ def ewm_std(
 
     .. rubric:: See also
 
-    - :func:`ewm_var`, whose square root it is, and whose Notes define it.
-    - :func:`ewm_mean`, the mean the spread is taken about.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_var`, variance whose square root this returns.
+    - :func:`ewm_mean`, mean about which spread is computed.
     - `Scale a feature by its spread
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_,
-      the guide's measured gain.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_.
 
     .. rubric:: Notes
 
-    It is the square root of :func:`ewm_var`, as Polars' ``ewm_std`` is the
-    root of its ``ewm_var``. Before py-polars 1.44, Polars gives a window of
-    one value 0 rather than null, so the example's first value from Polars
-    reads ``0.0`` there. As :func:`ewm_var` says, it matches Polars' ``ewm_std``
-    only on an input with no nulls.
+    Square root of :func:`ewm_var`, matching Polars'
+    ``ewm_std(half_life=..., adjust=False, bias=...)`` on a unit-step clock
+    without nulls (Polars 1.44+).
     """
     return operator(
         "ewm_std",
@@ -2289,97 +1417,60 @@ def ewm_moments(
     partial: Literal["keep", "null", "drop"] | None = None,
     ties: Literal["instant", "prefix"] = "instant",
 ) -> pl.Expr:
-    """One term of the EW moments of one or more columns, each perhaps lagged,
-    over each row's window.
+    """Compute one exponentially weighted moment or cumulant term over each row's window.
 
-    Use it for the running shape of a value as it stands on each row: a skew
-    or a kurtosis (``{"x": 3}``, ``{"x": 4}`` under ``kind="standardized"``),
-    a cumulant, a co-skewness of two columns (``{"x": 2, "y": 1}``), or an
-    autocovariance or autocorrelation (``{"x": 1, "x@1": 1}``). Each call is
-    one term. For the variance alone, :func:`ewm_var` is the same number by
-    a shorter path. For the moments as a model's output, read before each row
-    and saved with the bank's state, use :func:`rheon.spec.ewm_moments`.
+    Use it for trailing skewness (``{"x": 3}``), kurtosis (``{"x": 4}``),
+    cumulants, co-moments (``{"x": 2, "y": 1}``), or lagged
+    autocovariances/autocorrelations (``{"x": 1, "x@1": 1}``). For plain
+    variance alone, use :func:`ewm_var`; to emit many moment terms inside a
+    model bank with savable state, use :func:`rheon.spec.ewm_moments`.
 
     .. rubric:: Parameters
 
     ``legs``
-        The term: a dict from each leg to its power, a whole number from 1,
-        the term's order the sum of the powers. A leg is a column's name, or
-        a column lagged ``k`` back, written ``"x@k"``: ``k`` in clock units on
-        a numeric clock, a duration such as ``"x@5m"`` on a temporal one, and
-        rows without a clock column. A key whose text after its last ``@`` is
-        neither a number nor a duration is a column's name, read whole. A key
-        may also be a ``(column, lag)`` pair, which names the column whole:
-        ``("bid@1", 0)`` is the column ``bid@1`` itself, where ``"bid@1"``
-        would be ``bid`` lagged 1. Required.
+        Mapping from each leg to its positive integer power (order equals the
+        sum of powers). A leg is a column name, ``"col@lag"`` (with lag in
+        clock units, duration text such as ``"x@5m"``, or rows without a
+        clock), or a ``(column, lag)`` tuple for column names containing ``@``.
     ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the window is read at, as in :func:`ewm_var`: a number of clock
-        units, or a duration on a temporal clock. Required. ``float("inf")``
-        weighs every row of the window evenly and needs ``window_size``.
+        Decay half-life in clock units (as in :func:`ewm_var`).
+        ``float("inf")`` requires ``window_size``.
     ``kind``
-        What the term is: ``"central"`` (the default), the moment about the
-        weighted means; ``"raw"``, about zero; ``"standardized"``, the central
-        moment over each leg's standard deviation to its power (a skew, a
-        kurtosis, a correlation); ``"cumulant"``, of one leg.
+        ``"central"`` (default, about weighted means), ``"raw"`` (about zero),
+        ``"standardized"`` (divided by each leg's standard deviation to its
+        power), or ``"cumulant"`` (single leg only).
     ``bias``
-        ``True`` reads the plug-in moment of the weighted rows; ``False`` the
-        form unbiased for rows drawn independently under these weights, of
-        orders 2 to 4. The default, ``None``, is the statistic's default in
-        Polars: a variance (a central moment or a cumulant of order 2)
-        unbiased, as ``ewm_var``'s, and every other term the plug-in, as
-        ``skew``'s and ``kurtosis``'s.
+        ``True`` for plug-in weighted moments, ``False`` for Rimoldini (2014)
+        unbiased reliability-weight moments (orders 2–4), or ``None``
+        (default: unbiased for order-2 central/cumulant variance, plug-in
+        otherwise, matching Polars).
     ``window_size``
-        The span of clock time a window covers, in the units of
-        ``half_life``: the rows whose clock is in ``(tau_t - window_size,
-        tau_t]``, the edge decided as Polars' ``rolling_*_by`` decides it.
-        The default, ``None``, covers every row since the last clock break (a
-        gap past ``gap_cap`` or a session change), decayed.
+        Optional hard clock-time span ``(tau_t - window_size, tau_t]``.
     ``lag_tolerance``
-        How far before ``t - k`` the row a lag ``k`` pairs with may sit, in
-        the units of ``half_life``. The default, ``None``, is the lag itself.
+        Maximum distance before ``t - k`` accepted when matching a lag ``k``
+        (defaults to ``k`` itself).
     ``partial``
-        What a window cut short gives, as in :func:`ewm_var`: ``"keep"`` (the
-        default under ``None``), ``"null"`` or ``"drop"``. It needs
-        ``window_size``.
+        Handling of cut windows: ``"keep"`` (default), ``"null"``, or
+        ``"drop"``. Requires ``window_size``.
     ``ties``
-        Which rows of the row's own stamp the window holds, which it always
-        holds (``closed="right"``). ``"instant"`` (the default) holds every
-        row of the stamp, later rows included, so the stamp's rows share one
-        value. ``"prefix"`` holds the stamp's rows up to and including the
-        row, in the frame's order, so no row reads a later row of its stamp.
-        On a clock that repeats no stamp the two are equal (the module's
-        ``ties`` paragraph, :mod:`rheon.polars.ops`).
+        Same-stamp handling: ``"instant"`` (default) or ``"prefix"``.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column. Its value at a row is read once every row at the row's stamp is
-    in, as :func:`ewm_var`'s is (``closed="right"``), or under
-    ``ties="prefix"`` as the row arrives. It is null where the
-    term is not defined: no row yet, no lagged pair yet, a standardized term
-    of a leg with no spread, an unbiased form whose denominator keeps no
-    digit (one row carrying all the weight), or a value past a double's
-    range. It is null too where ``partial="null"`` meets a cut window, and
-    after a reset.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    ``closed="right"``. Null before data or lagged pairs arrive, when a
+    standardized leg has zero spread, when an unbiased denominator vanishes,
+    on cut windows under ``partial="null"``, or after resets.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``legs`` is not a dict of text keys, a power is not a whole
-        number (a :class:`~rheon.WrongTypeError`), ``half_life`` is not
-        given, ``bias`` is not ``True``, ``False`` or ``None``, or a span is
-        neither a number nor a duration.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``legs``, powers, ``half_life``, ``bias``, or spans.
     ``ValueError``
-        When a power is below 1; a lag is below 0, or a duration lag is not
-        above 0; two legs name the same column and lag; ``kind`` is not one
-        of its words; a cumulant has more than one leg; a standardized term
-        has order 1; ``bias=False`` meets an order above 4 outside ``raw``;
-        ``half_life`` is inf without ``window_size``; ``partial`` is given
-        without ``window_size``; or a span is NaN or not above 0.
-
-    :func:`rheon.polars.stream.with_windows` refuses the rest when it builds
-    its query, such as a duration lag on a numeric clock.
+        Non-positive power, negative lag, duplicate leg, unknown ``kind``,
+        multi-leg cumulant, order-1 standardized moment, ``bias=False`` above
+        order 4 outside ``"raw"``, ``half_life=inf`` or ``partial`` without
+        ``window_size``, or invalid spans.
 
     .. rubric:: Examples
 
@@ -2407,82 +1498,21 @@ def ewm_moments(
 
     .. rubric:: See also
 
-    - :func:`ewm_var`, the variance by the same weights.
-    - :func:`rheon.spec.ewm_moments`, the moments as a model, many terms at
-      once, read before each row.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_var`, faster single-column variance with identical weights.
+    - :func:`rheon.spec.ewm_moments`, bank model emitting multiple terms with
+      savable state.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
 
     .. rubric:: Notes
 
-    **The weights.** Each row's value is held over the interval since the
-    last row with a value in every column the term reads, as in
-    :func:`ewm_mean`, and weighs ``m_i``, the decayed mass of that interval:
-    ``m_i = integral lam**(tau_t - s) ds`` over ``(t_{i-1}, t_i]``, with
-    ``lam = 2 ** (-1 / half_life)``. A stretch's first value is held from
-    before the stretch begins (``half_life / ln 2``), or over one window
-    under ``window_size``, and no value's interval is longer than the
-    window. Under a window a row is in it by its stamp and weighs its whole
-    interval, where :func:`ewm_var` counts only the part of the oldest
-    row's interval inside the window. A row at a repeated stamp holds no
-    interval: it weighs 0, and a row of weight 0 is no row, in no sum, no
-    lag and no window. A row missing a value in a column the term reads is
-    skipped the same way.
-
-    **The moments.** Over the rows of the window, ``z_i`` the legs' values
-    at row ``i`` (a lagged leg's from its partner row), ``W = sum m_i`` and
-    the weighted means ``m = sum m_i z_i / W``:
-
-    .. code-block:: text
-
-        central       mu_a  = sum m_i (z_i - m)^a / W         (a, the powers over the legs)
-        raw           mu'_a = sum m_i z_i^a / W
-        standardized  s_a   = mu_a / prod_j mu_{2 e_j}^(a_j / 2)
-        cumulant      k_p   = mu_p - sum_{j=2..p-2} C(p-1, j-1) k_j mu_{p-j}    (one leg)
-
-    These are computed in one pass by Pébay's update (Pébay, Terriberry,
-    Kolla and Bennett 2016): a row of weight ``w`` after a decay ``lam``
-    merges into ``W``, the means, the normalized central moments ``c_a`` and
-    the ratios ``r_k = sum m_i**k / W**k`` as
-
-    .. code-block:: text
-
-        W'   = lam W + w        a = lam W / W'        b = w / W'        d = z - m
-        c'_a = sum_{beta <= a} C(a, beta) a c_{a-beta} (-b d)^beta  +  b (a d)^a
-        r'_k = a**k r_k + b**k
-        m'   = m + b d
-
-    Every product is at the scale of the spread, so a column at ``1e6``
-    with a spread of 1 keeps its fourth moment. Decay multiplies ``W``
-    alone, so a long gap moves no moment. A window's rows are kept, and its
-    moments read by merging summaries of its parts by the same rule, so a
-    row leaving the window is never subtracted.
-
-    **Bias.** With ``r_k`` as above, the plug-in moments' expectations for
-    rows drawn independently are ``E[c_2] = (1 - r_2) mu_2`` and ``E[c_3] =
-    (1 - 3 r_2 + 2 r_3) mu_3``, and for order 4 a combination of ``mu_4``
-    and ``mu_2**2``. Inverting them gives the unbiased weighted moments of
-    Rimoldini (2014) for reliability weights: at order 2 this is
-    ``V1**2 / (V1**2 - V2)`` times the plug-in, :func:`ewm_var`'s
-    correction, and with every weight 1 they are scipy's ``kstat``,
-    ``skew(bias=False)`` and ``kurtosis(bias=False, fisher=False)``. A term
-    whose denominator keeps no digit is null: one row carrying all the
-    weight, read from the weights and not from a count of rows.
-
-    **Lags.** A lag ``k`` pairs the row at ``t`` with the latest row at or
-    before ``t - k`` that the term learned, as Polars' ``join_asof`` with
-    ``strategy="backward"`` pairs them, and with no row where that one is
-    more than ``lag_tolerance`` before ``t - k``: after a gap longer than the
-    lag a row closes no pair. A pair weighs its closing row's ``m_i``. A
-    clock break starts the window and the lags over. The pairs are centered
-    on their own weighted means, so ``{"x": 1, "x@1": 1}`` under
-    ``kind="standardized"`` is the pairs' Pearson correlation, which differs
-    from statsmodels' ``acf`` (the whole stream's mean over its variance)
-    by a few thousandths on an autoregressive series.
-
-    On a clock that steps by 1 a row and an input with no nulls, the order-2
-    central term is :func:`ewm_var`, and so Polars' ``ewm_var(adjust=False)``,
-    to rounding.
+    Uses held-interval weights ``m_i`` as in :func:`ewm_mean` and Pébay et
+    al. (2016) centered one-pass merging so high-offset columns preserve
+    fourth-moment precision and hard windows expire rows without subtraction.
+    Rows at repeated stamps carry zero interval weight and are skipped.
+    Lags pair each row at ``t`` with the latest learned row at or before
+    ``t - k`` within ``lag_tolerance`` (matching backward ``join_asof``) and
+    center pairs on their own weighted means. Unbiased weighted forms follow
+    Rimoldini (2014).
     """
     return moments_operator(
         legs,
@@ -2497,40 +1527,32 @@ def ewm_moments(
 
 
 def increment(input: str | pl.Expr) -> pl.Expr:
-    """The step of a column from its last value within the group and session.
+    """Compute the difference from the previous valid value within group and session.
 
-    Use it to turn a running total, such as a cumulative volume, into the
-    amounts each row added, before :func:`ewm_sum` or :func:`ewm_rate`. For a
-    difference that is null on the row after a null too, use Polars'
-    ``diff()``.
+    Use it to turn a running total (such as cumulative volume) into per-row
+    increments before feeding :func:`ewm_sum` or :func:`ewm_rate`. For a
+    difference that also emits null on the row immediately after a null, use
+    Polars' ``diff()``.
 
     .. rubric:: Parameters
 
     ``input``
-        The running value: a column name, or an element-wise expression of the
-        row. It may hold no window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` of ``x_i - x_{i-1}``, ``x_{i-1}`` the input's last value,
-    that :func:`rheon.polars.stream.with_windows` computes as a column, or
-    that a window operator takes as its input. It is a float, in seconds on a
-    temporal column. It is null on the first row of each group (of the
-    stream, without ``group``) and of each session, on a row whose input is
-    null, and on a row whose clock steps back by more than
-    ``restart_after_step_back``, which starts the stream over, in the row's
-    group or on the stream across groups. A step back on the stream across
-    groups starts every group over, so the next row of every group is null
-    too.
+    A ``pl.Expr`` of ``x_i - x_{i-1}`` (``Float64``, or seconds on temporal
+    inputs) evaluated by :func:`rheon.polars.stream.with_windows` or as input
+    to another window operator. Null on the first row of each group and
+    session, on null inputs, and after a clock reset.
 
     .. rubric:: Raises
 
     ``TypeError``
         ``input`` is neither a column name nor a ``pl.Expr``.
     ``ValueError``
-        ``input`` holds a window operator, a part that is not element-wise, or
-        a column whose name starts with ``@po:``, the prefix the operators' own
-        columns carry.
+        ``input`` holds a window operator, is non-element-wise, or references
+        an internal ``@po:`` column.
 
     .. rubric:: Examples
 
@@ -2546,77 +1568,50 @@ def increment(input: str | pl.Expr) -> pl.Expr:
 
     .. rubric:: See also
 
-    - :func:`ewm_sum` and :func:`ewm_rate`, which take its steps.
-    - :func:`rheon.polars.stream.with_windows`, which computes the operators
-      over a stream.
+    - :func:`ewm_sum` and :func:`ewm_rate`, operators commonly fed increments.
+    - :func:`tick_sign`, sign of the increment carrying across zero steps.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
 
     .. rubric:: Notes
 
-    A null input makes the row's increment null and is skipped, as the
-    operators hold a value from the last valued row. So ``[1, null, 3]`` gives
-    ``[null, null, 2]``, where ``diff()`` gives three nulls. On a time of day
-    the step is in its seconds since midnight, so a step across midnight is
-    negative, as Polars' ``diff`` on a ``Time`` gives.
-
-    On an integer column, ``Int8`` to ``Int128`` or ``UInt8`` to ``UInt64``,
-    the step is taken in integers, then made a float, rounded once. So a
-    running count past ``2**53`` keeps its steps of 1.
-
-    Give a sum or a rate the increments of a running total: the increments
-    are the trades themselves. The difference of two decayed sums of the
-    total loses precision instead. A window's notional of 1e6, read as the difference of two such
-    sums near 1e10, loses about four of a double's sixteen digits.
+    Null inputs emit null without overwriting the remembered last value, so
+    ``[1, null, 3]`` yields ``[null, null, 2]``. Integer inputs subtract in
+    exact integer arithmetic before casting to ``Float64``, preserving unit
+    steps past ``2**53``. Pass increments directly into :func:`ewm_sum` or
+    :func:`ewm_rate` rather than differencing decayed running totals to avoid
+    catastrophic cancellation.
     """
     return operator("increment", input)
 
 
 def tick_sign(input: str | pl.Expr) -> pl.Expr:
-    """The tick rule: the sign of a price's step from its last value, the
-    last nonzero sign held over a step of 0.
+    """Classify trade direction by the tick rule, carrying the last nonzero sign.
 
-    Use it to sign trades as buys (+1) or sells (-1) when the feed carries
-    no side: a trade above the last price is taken as a buy, one below as a
-    sell, and one at the same price as the trade before it. Multiplied by a
-    size it gives the signed volume an imbalance bar
-    (:func:`rheon.polars.stream.bars`) or a decayed order-flow sum
-    (:func:`ewm_sum`) reads.
+    Use it to sign trades as buys (+1) or sells (-1) when a feed carries no
+    trade side, then multiply by volume for signed order flow in
+    :func:`ewm_sum` or imbalance bars in :func:`rheon.polars.stream.bars`.
+    For the raw price step itself, use :func:`increment`.
 
     .. rubric:: Parameters
 
     ``input``
-        The price: a column name, or an element-wise expression of the row.
-        It may hold no window operator, :func:`increment` or
-        :func:`tick_sign`.
+        Price column name or element-wise ``pl.Expr`` (no nested window
+        operators, :func:`increment`, or :func:`tick_sign`).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a Float64 column, or that a window operator takes as its input. With
-    ``d_i`` the row's :func:`increment` and ``s`` the sign carried:
-
-    .. code-block:: text
-
-        d_i > 0:   s = +1,  the row's sign is +1
-        d_i < 0:   s = -1,  the row's sign is -1
-        d_i = 0:   s as it was, the row's sign is s (null while none is known)
-        d_i null:  s as it was, the row's sign is null
-
-    So the first row of each group and session has no sign, as it has no
-    step; nor do the rows after it at the same price, until the price first
-    moves. A row whose input is missing (null, NaN, infinite or beyond 1e100
-    in magnitude) has no sign and is skipped, so the next row's step is from
-    the last valued price, and a session change, or a step back of the
-    clock past ``restart_after_step_back``, starts the rule over, as each
-    does :func:`increment`'s.
+    A ``pl.Expr`` evaluated as ``Float64`` (+1.0, -1.0, or null) by
+    :func:`rheon.polars.stream.with_windows` or as input to another window
+    operator. Null until the first nonzero price move in each group/session
+    (and after clock resets), and null on rows with null input.
 
     .. rubric:: Raises
 
     ``TypeError``
         ``input`` is neither a column name nor a ``pl.Expr``.
     ``ValueError``
-        ``input`` holds a window operator, a part that is not element-wise, or
-        a column whose name starts with ``@po:``, the prefix the operators' own
-        columns carry.
+        ``input`` holds a window operator, is non-element-wise, or references
+        an internal ``@po:`` column.
 
     .. rubric:: Examples
 
@@ -2633,30 +1628,18 @@ def tick_sign(input: str | pl.Expr) -> pl.Expr:
 
     .. rubric:: See also
 
-    - :func:`increment`, the step it reads the sign of.
-    - :func:`rheon.polars.stream.bars`, whose imbalance bars sum a signed
-      quantity.
+    - :func:`increment`, raw step whose sign this classifies.
+    - :func:`rheon.polars.stream.bars`, imbalance bars using signed volume.
 
     .. rubric:: Notes
 
-    The rule is the tick test of Lee and Ready (1991), "Inferring trade
-    direction from intraday data", *Journal of Finance* 46(2). Its own
-    convention for a first trade, +1, is ``.fill_null(1.0)`` on the output,
-    which then matches bar-forge's ``tick_rule_signs`` row for row; the
-    output leaves it null instead, since no step is known. On a price grid
-    many trades print at the last price, so carrying the last nonzero sign,
-    rather than giving 0, keeps their volume in the signed flow.
-
-    On a whole frame with no missing price, the same column in Polars, which
-    the tests hold this to bit for bit, is the sign of ``diff`` with 0 read
-    as null and the last sign filled forward (``.over`` the group, under
-    ``group``)::
-
-        d = pl.col("p").diff()
-        pl.when(d != 0).then(d.sign()).forward_fill()
-
-    Polars' form needs the whole column, where this one reads one row and
-    carries two numbers a group: the last price and the last sign.
+    Implements the Lee-Ready (1991) tick test in constant state (last price
+    and last sign per group): positive steps emit ``+1.0``, negative steps
+    emit ``-1.0``, and zero steps carry the last nonzero sign. Matches
+    ``pl.when(d != 0).then(d.sign()).forward_fill()`` (with
+    ``d = pl.col("p").diff()``) to the bit on non-null frames; call
+    ``.fill_null(1.0)`` to match Lee-Ready's +1 convention on the initial
+    flat stretch.
     """
     return operator("tick_sign", input)
 
@@ -2669,71 +1652,51 @@ def cross_mean(
     neighbors: str | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The mean of a column across every group's row at each stamp of the clock.
+    """Compute the cross-sectional mean across groups at each clock stamp.
 
-    Use it for a cross-sectional level, such as the average return of every
-    symbol at each timestamp, broadcast back to each symbol's row; a row's
-    deviation from it, ``pl.col("r") - rp.ops.cross_mean("r")``, is its
-    cross-sectional residual. :func:`cross_std` gives the spread about it.
+    Use it to compute a cross-sectional level (such as the average return
+    across symbols at each timestamp) broadcast back to every row. For
+    cross-sectional dispersion, use :func:`cross_std`; for a robust median or
+    quantile, use :func:`cross_quantile`; for a single leader's value, use
+    :func:`cross_ref`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values reduced: a column name, or an element-wise expression of
-        the row, such as ``pl.col("price") / pl.col("open") - 1`` or
-        :func:`increment`. It may hold no window or cross operator.
+        Column name or element-wise ``pl.Expr`` (including :func:`increment`;
+        no nested window or cross operators).
     ``weight``
-        Each row's weight: a column name or an element-wise expression of the
-        row. ``None`` (the default) weighs every row 1. A row whose weight is
-        null, NaN, infinite or not above 0 contributes nothing.
+        Optional non-negative weight column name or element-wise ``pl.Expr``
+        (defaults to weight 1 per row; null, non-finite, or non-positive
+        weights contribute nothing).
     ``closed``
-        Which stamp a row reads. ``"right"`` (the default) is the row's own
-        stamp: every group's row at that clock value, the row's own included,
-        the value ``pl.col(input).mean().over(clock)`` gives on the whole
-        frame. The row waits for its stamp to close, which the first row of a
-        later stamp, or the end of the input, does. ``"left"`` is the stamp
-        before the row's own, known as the row arrives.
+        ``"right"`` (default) pools all rows at the current stamp (waiting
+        until the stamp closes, matching ``pl.col(input).mean().over(clock)``);
+        ``"left"`` reads the previous stamp so the result emits immediately.
     ``neighbors``
-        The name of a list column giving each row's neighbors: the keys of
-        the groups whose rows it reads, in place of every group's. ``None``
-        (the default) reads every group. Each key counts once, a key with no
-        row at the stamp read adds nothing, and the row's own group is read
-        only where its list names it. It needs a ``group`` column, whose keys
-        the lists name. Under ``"right"`` a neighbor's row later in the
-        stamp counts. Each row of the open stamp is kept with its keys, 40
-        bytes and 8 bytes plus its text a key, and under ``"left"`` each row
-        of the stamp before with a value and a weight, 32 bytes, within
-        ``max_state_bytes``.
+        Optional list-column name specifying per-row neighbor group keys to
+        average instead of all groups (requires ``group`` on the call; each
+        key counts once, and the row's own group is included only if listed).
     ``max_state_bytes``
-        The most bytes the operator's state may hold, a whole number of 1
-        or more, at most the run's ``max_total_bytes``. Default ``None``,
-        262,144 (256 KB). Under ``"right"`` each row of a stamp is held until
-        the stamp closes, ``8 * (outputs + 1)`` bytes a row for the call's
-        ``outputs`` operator columns, so the state grows with the rows of one
-        stamp: the run warns once, as a :class:`~rheon.RheonWarning`, when a
-        stamp takes it past half of the cap, and refuses the row that would
-        take it past the cap, naming the row. Under ``"left"`` no row is held.
+        Byte cap for buffered stamp state (default 262,144; at most the run's
+        ``max_total_bytes``). Under ``"right"``, warns once via
+        :class:`~rheon.RheonWarning` past half the cap and refuses rows past
+        the cap.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, under a ``clock``. Every row of a stamp reads the same value. It
-    is null where the cross-section it reads holds fewer than two rows of
-    weight with a value: one row is no cross-section. Under ``"left"`` it is
-    null on the first stamp, and on the first stamp after a clock break (a
-    gap past ``gap_cap``, a session change on a stream with no ``group``, or
-    a step back past ``restart_after_step_back``).
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``. Null when fewer than two positive-weight valid rows exist at
+    the stamp read, or under ``"left"`` on the first stamp (and first stamp
+    after a clock break).
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``input`` or ``weight`` is neither a column name nor a
-        ``pl.Expr``, or ``max_state_bytes`` is not an integer (a
-        :class:`~rheon.WrongTypeError`).
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``input``, ``weight``, or ``max_state_bytes``.
     ``ValueError``
-        When ``closed`` is neither ``"right"`` nor ``"left"``, ``input`` or
-        ``weight`` holds a window or cross operator, or ``max_state_bytes``
-        is below 1.
+        Invalid ``closed``, nested operator in ``input`` / ``weight``, or
+        ``max_state_bytes < 1``.
 
     .. rubric:: Examples
 
@@ -2765,25 +1728,20 @@ def cross_mean(
 
         [0.0, 0.02, -0.02, 0.01, -0.01, 0.0]
 
+    .. rubric:: See also
+
+    - :func:`cross_std`, cross-sectional standard deviation at each stamp.
+    - :func:`cross_quantile` and :func:`cross_rank`, cross-sectional quantile
+      and rank.
+    - :func:`cross_ref`, broadcast a single reference row at each stamp.
+
     .. rubric:: Notes
 
-    **The stamps.** The rows of a run are in clock order across groups, so
-    a stamp's rows arrive together, and a step back of the clock is refused
-    by row, as every window operator refuses it. A stamp's value does not
-    depend on how the input was cut into chunks. A row of weight 0, or with
-    no value, contributes nothing and counts in no stamp: a stamp of such
-    rows alone is skipped by ``"left"``, whose next row reads the stamp
-    before it.
-
-    **The definition.** With ``w_i`` the weights of the stamp's rows of
-    weight above 0 with a value ``x_i``, the mean is ``sum w_i x_i / sum
-    w_i``, accumulated in Welford's form in input order. The oracle is
-    Polars' ``pl.col(input).mean().over(clock)``, or ``group_by(clock)``
-    and a join, on the whole frame at once.
-
-    **A stream processor.** A cross-section needs every group's row at a
-    stamp in one place, so a run partitioned by group, as a Kafka topic
-    keyed by group is, computes it in one partition that reads every group.
+    Rows arrive in global clock order across groups, and stamp results are
+    chunk-invariant. Computes ``sum w_i x_i / sum w_i`` via Welford
+    accumulation, verified against ``pl.col(input).mean().over(clock)``.
+    Because cross-sections read every group at one stamp, streams sharded by
+    group must be merged by clock first.
     """
     return operator(
         "cross_mean",
@@ -2804,32 +1762,32 @@ def cross_std(
     neighbors: str | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The standard deviation of a column across every group's row at each stamp.
+    """Compute the cross-sectional standard deviation across groups at each clock stamp.
 
-    Use it for a cross-sectional spread, such as the dispersion of returns
-    across symbols at each timestamp, broadcast back to each symbol's row.
-    :func:`cross_mean` gives the level it is about.
+    Use it with :func:`cross_mean` to form cross-sectional z-scores across
+    groups at each timestamp. For an outlier-resistant cross-sectional level,
+    use :func:`cross_quantile`.
 
     .. rubric:: Parameters
 
-    ``input``, ``weight``, ``closed``, ``neighbors``, ``max_state_bytes``
-        As :func:`cross_mean` takes them.
+    ``input``, ``weight``, ``closed``
+        As in :func:`cross_mean`.
     ``bias``
-        ``False`` (the default) corrects the weighted second moment for the
-        weights' count, as Polars' ``std(ddof=1)`` does at equal weights;
-        ``True`` reports it as it is.
+        ``False`` (default) applies the unequal-weight Bessel correction
+        ``V1² / (V1² - V2)`` (matching Polars' ``std(ddof=1)`` at equal
+        weights); ``True`` omits the correction.
+    ``neighbors``, ``max_state_bytes``
+        As in :func:`cross_mean`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr``, as :func:`cross_mean` returns one, null where it is null.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``, with the same null semantics as :func:`cross_mean`.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``input`` or ``weight`` is neither a column name nor a
-        ``pl.Expr``, or ``bias`` is not ``True`` or ``False``.
-    ``ValueError``
-        As :func:`cross_mean` raises it.
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``
+        As in :func:`cross_mean`, plus non-boolean ``bias``.
 
     .. rubric:: Examples
 
@@ -2861,14 +1819,17 @@ def cross_std(
 
         [0.0, 1.0, -1.0, 1.0, -1.0, 0.0]
 
+    .. rubric:: See also
+
+    - :func:`cross_mean`, cross-sectional mean at each stamp.
+    - :func:`cross_quantile` and :func:`cross_rank`, order-based
+      cross-sectional operators.
+
     .. rubric:: Notes
 
-    With ``V1 = sum w_i``, ``V2 = sum w_i ** 2`` and the mean ``m`` of
-    :func:`cross_mean`, the variance is ``sum w_i (x_i - m) ** 2 / V1``,
-    times ``V1 ** 2 / (V1 ** 2 - V2)`` unless ``bias``; the standard
-    deviation is its root. At equal weights the factor is ``n / (n - 1)``,
-    and the value is Polars' ``pl.col(input).std().over(clock)``. Its stamps,
-    weights and nulls are :func:`cross_mean`'s.
+    Computes ``sqrt((sum w_i (x_i - m)² / V1) * V1² / (V1² - V2))`` when
+    ``bias=False`` (omitting the second factor when ``bias=True``), matching
+    ``pl.col(input).std().over(clock)`` at equal weights.
     """
     return operator(
         "cross_std",
@@ -2890,46 +1851,42 @@ def cross_rank(
     neighbors: str | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """A row's rank among every group's row at its stamp.
+    """Compute each row's cross-sectional rank across groups at its clock stamp.
 
-    Use it for a cross-sectional rank, such as where each symbol's return
-    stands among every symbol's return at the same timestamp: 1 is the
-    smallest, and the cross-section's count of rows the largest.
+    Use it to rank symbols or entities against one another at each timestamp
+    (1 is smallest unless ``descending=True``). For time-series rank within a
+    group's own rolling window, use :func:`rolling_rank`; for a
+    cross-sectional quantile value, use :func:`cross_quantile`.
 
     .. rubric:: Parameters
 
-    ``input``, ``closed``, ``neighbors``
-        As :func:`cross_mean` takes them. Under ``"right"`` the row is ranked
-        among its own stamp's rows, itself included: Polars'
-        ``pl.col(input).rank(method, descending=descending).over(clock)`` on
-        the whole frame. Under ``"left"`` it is ranked among the stamp
-        before's rows, as though it were added to them last.
+    ``input``
+        Column name or element-wise ``pl.Expr``, as in :func:`cross_mean`.
     ``method``
-        How tied values rank, as Polars' ``rank`` reads it: ``"average"``
-        (the default) their mean rank, ``"min"`` or ``"max"`` the lowest or
-        highest, ``"dense"`` the place of their value among the distinct
-        values, ``"ordinal"`` each its own, the earlier row first.
+        Tie-breaking rule matching Polars' ``rank``: ``"average"`` (default),
+        ``"min"``, ``"max"``, ``"dense"``, or ``"ordinal"``.
     ``descending``
-        ``True`` ranks the largest value 1.
-    ``max_state_bytes``
-        As :func:`cross_mean` takes it. A rank also keeps each row of the
-        open stamp, 16 bytes a row, and under ``"left"`` the stamp before's
-        distinct values, 16 bytes each.
+        If ``True``, rank the largest value 1 (default ``False``).
+    ``closed``
+        ``"right"`` (default) ranks within the row's own stamp (matching
+        ``pl.col(input).rank(method, descending=descending).over(clock)``);
+        ``"left"`` ranks the row as if appended to the previous stamp.
+    ``neighbors``, ``max_state_bytes``
+        As in :func:`cross_mean` (ranks store 16 bytes per row of the open
+        stamp, or 16 bytes per distinct prior-stamp value under ``"left"``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr``, as :func:`cross_mean` returns one. It is null where the
-    row has no value, and where the cross-section it reads holds fewer than
-    two rows with a value.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``. Null when the row's input is null or the cross-section holds
+    fewer than two valid rows.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        As :func:`cross_mean` raises it, or when ``descending`` is not
-        ``True`` or ``False``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        As in :func:`cross_mean`, or non-boolean ``descending``.
     ``ValueError``
-        As :func:`cross_mean` raises it, or when ``method`` is not one of
-        the five words above.
+        As in :func:`cross_mean`, or invalid ``method``.
 
     .. rubric:: Examples
 
@@ -2956,17 +1913,19 @@ def cross_rank(
 
         [1.5, 3.0, 1.5, 3.0, 1.0, 2.0]
 
+    .. rubric:: See also
+
+    - :func:`rolling_rank`, exact rank within a single group's time window.
+    - :func:`cross_quantile`, cross-sectional quantile value at each stamp.
+
     .. rubric:: Notes
 
-    With ``l`` the rows ranked before the row's value, ``e`` the rows tied
-    with it, itself among them, and ``p`` its place among those ties in
-    input order, from 0: ``average`` is ``l + (e + 1) / 2``, ``min``
-    ``l + 1``, ``max`` ``l + e``, ``dense`` one more than the distinct values
-    ranked before it, and ``ordinal`` ``l + p + 1``. A rank takes no weight:
-    it counts rows. A row with no value is no member of its stamp, and a
-    stamp of such rows alone is skipped by ``"left"``, as :func:`cross_mean`
-    skips it. The oracles are Polars' ``rank`` over the clock and SciPy's
-    ``rankdata``.
+    With ``l`` values ahead of the row's value, ``e`` tied rows (including
+    itself), and 0-based tie position ``p``: ``"average"`` is
+    ``l + (e + 1) / 2``, ``"min"`` is ``l + 1``, ``"max"`` is ``l + e``,
+    ``"dense"`` is ``distinct_before + 1``, and ``"ordinal"`` is
+    ``l + p + 1``. Verified against Polars' ``rank().over(clock)`` and
+    SciPy's ``rankdata``.
     """
     return operator(
         "cross_rank",
@@ -2990,43 +1949,41 @@ def cross_quantile(
     neighbors: str | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """A quantile of a column across every group's row at each stamp.
+    """Compute a cross-sectional quantile across groups at each clock stamp.
 
-    Use it for a cross-sectional level, such as the median return across
-    symbols at each timestamp, broadcast back to each symbol's row: a level
-    that one outlying symbol does not move as it moves :func:`cross_mean`.
+    Use it for an outlier-resistant cross-sectional level (such as the median
+    return across symbols at each timestamp) broadcast back to every row. For
+    the cross-sectional mean, use :func:`cross_mean`; for ranks, use
+    :func:`cross_rank`.
 
     .. rubric:: Parameters
 
-    ``input``, ``weight``, ``closed``, ``neighbors``
-        As :func:`cross_mean` takes them. Under ``"right"`` the value is
-        Polars' ``pl.col(input).quantile(quantile, interpolation).over(clock)``
-        on the whole frame.
+    ``input``
+        Column name or element-wise ``pl.Expr``, as in :func:`cross_mean`.
     ``quantile``
-        The level, from 0 to 1: 0.5 is the median.
+        Quantile level in ``[0.0, 1.0]`` (0.5 is the median).
     ``interpolation``
-        How a level between two values is read, as Polars reads it:
-        ``"nearest"``, ``"higher"``, ``"lower"``, ``"midpoint"``,
-        ``"linear"`` or ``"equiprobable"``. ``None`` (the default) is
-        ``"nearest"``, Polars' own default, without ``weight``, and
-        ``"equiprobable"``, the only reading with a weighted form, with it.
-    ``max_state_bytes``
-        As :func:`cross_mean` takes it. A quantile also keeps each row of the
-        open stamp, 16 bytes a row, under either ``closed``.
+        Order-statistic rule matching Polars: ``"nearest"``, ``"higher"``,
+        ``"lower"``, ``"midpoint"``, ``"linear"``, or ``"equiprobable"``.
+        ``None`` (default) uses ``"nearest"`` when unweighted and
+        ``"equiprobable"`` (the only weighted rule) when ``weight`` is set.
+    ``weight``, ``closed``, ``neighbors``, ``max_state_bytes``
+        As in :func:`cross_mean` (retains 16 bytes per row of the open stamp
+        under either ``closed``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr``, as :func:`cross_mean` returns one, null where it is null.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``, with the same null semantics as :func:`cross_mean`.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        As :func:`cross_mean` raises it, or when ``quantile`` is not a
-        number (a :class:`~rheon.WrongTypeError`).
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        As in :func:`cross_mean`, or non-numeric ``quantile``.
     ``ValueError``
-        As :func:`cross_mean` raises it, or when ``quantile`` is below 0 or
-        above 1, ``interpolation`` is not one of the six words above, or it
-        is not ``"equiprobable"`` with ``weight``.
+        As in :func:`cross_mean`, ``quantile`` outside ``[0, 1]``, invalid
+        ``interpolation``, or ``interpolation != "equiprobable"`` with
+        ``weight``.
 
     .. rubric:: Examples
 
@@ -3058,18 +2015,19 @@ def cross_quantile(
 
         [0.0, 0.02, -0.02, 0.0, -0.02, 0.48]
 
+    .. rubric:: See also
+
+    - :func:`cross_mean` and :func:`cross_std`, cross-sectional mean and
+      standard deviation.
+    - :func:`cross_rank`, cross-sectional rank.
+    - :func:`rolling_quantile`, quantile within one group's time window.
+
     .. rubric:: Notes
 
-    With the cross-section's ``n`` values sorted, ``v[0] <= ... <=
-    v[n - 1]``, and ``h = (n - 1) * quantile``: ``"nearest"`` reads
-    ``v[round(h)]``, ``"lower"`` ``v[floor(h)]``, ``"higher"``
-    ``v[ceil(h)]``, ``"midpoint"`` the mean of those two, ``"linear"`` the
-    point ``h - floor(h)`` of the way between them, and ``"equiprobable"``
-    ``v[max(ceil(n * quantile) - 1, 0)]``. With weights it is ``v[k]`` for
-    the first ``k`` whose cumulative weight share ``(w_0 + ... + w_k) / sum
-    w`` reaches the level, the inverse of the weighted distribution
-    function: NumPy's ``quantile(method="inverted_cdf", weights=...)``.
-    Its stamps, weights and nulls are :func:`cross_mean`'s.
+    Unweighted interpolation rules match Polars'
+    ``pl.col(input).quantile(quantile, interpolation).over(clock)``; weighted
+    ``"equiprobable"`` matches NumPy's
+    ``quantile(method="inverted_cdf", weights=...)``.
     """
     return operator(
         "cross_quantile",
@@ -3090,38 +2048,40 @@ def cross_ref(
     closed: Literal["right", "left"] = "right",
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The value of one reference row at each stamp, read by every row of it.
+    """Broadcast one reference row's value to every group at each clock stamp.
 
-    Use it to read a leader's value on every group's row, such as an index's
-    return beside each symbol's at the same timestamp, without a join.
+    Use it to read a benchmark or leader column (such as an index return) on
+    every symbol's row at the same timestamp without an offline join. For an
+    aggregate across all groups, use :func:`cross_mean` or
+    :func:`cross_quantile`.
 
     .. rubric:: Parameters
 
-    ``input``, ``closed``, ``max_state_bytes``
-        As :func:`cross_mean` takes them. Under ``"right"`` a row reads the
-        reference row of its own stamp, and waits for the stamp to close;
-        under ``"left"`` the reference value of the last stamp before its own
-        whose reference row had a value, known as the row arrives.
+    ``input``
+        Column name or element-wise ``pl.Expr``, as in :func:`cross_mean`.
     ``where``
-        The predicate that picks the reference row, an element-wise
-        expression of the row, such as ``pl.col("symbol") == "SPY"``: a row
-        where it is true (or a number other than 0) is the stamp's reference
-        row.
+        Element-wise boolean (or nonzero numeric) ``pl.Expr`` selecting the
+        single reference row at each stamp (such as
+        ``pl.col("symbol") == "SPY"``).
+    ``closed``
+        ``"right"`` (default) broadcasts the current stamp's reference row
+        once the stamp closes; ``"left"`` broadcasts the latest valid
+        reference row from an earlier stamp immediately.
+    ``max_state_bytes``
+        Byte cap for buffered stamp state, as in :func:`cross_mean`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr``, as :func:`cross_mean` returns one. It is null where the
-    stamp it reads has no reference row, or the reference row has no value.
-    One row is all it reads, so it is not withheld for being one row.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``. Null where the stamp read has no valid reference row.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        As :func:`cross_mean` raises it, or when ``where`` is not given.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        As in :func:`cross_mean`, or missing/invalid ``where``.
     ``ValueError``
-        As :func:`cross_mean` raises it. The run raises an error naming the
-        row where ``where`` picks a second row at one stamp: a stamp has one
-        reference row.
+        As in :func:`cross_mean`; at runtime, raises if ``where`` matches
+        more than one row at the same stamp.
 
     .. rubric:: Examples
 
@@ -3152,13 +2112,18 @@ def cross_ref(
 
         [-0.01, 0.0, -0.03, 0.0, 0.02, -0.01]
 
+    .. rubric:: See also
+
+    - :func:`cross_mean`, cross-sectional mean across all groups.
+    - :func:`cross_quantile` and :func:`cross_rank`, cross-sectional quantile
+      and rank.
+
     .. rubric:: Notes
 
-    The oracle under ``"right"`` is a join on the clock with the reference
-    rows, ``df.join(df.filter(where).select(clock, input), on=clock,
-    how="left")``; under ``"left"``, Polars' ``join_asof`` on the reference
-    rows with a value, backward and excluding an exact match. A clock break
-    ends the stamp before, as for :func:`cross_mean`.
+    Under ``"right"``, matches a left join on ``clock`` with the filtered
+    reference rows; under ``"left"``, matches a strict backward ``join_asof``
+    on valid reference rows. A clock break clears the previous stamp's
+    reference value.
     """
     return operator("cross_ref", input, closed=closed, where=where, max_state_bytes=max_state_bytes)
 
@@ -3181,158 +2146,90 @@ def ewm_profile(
     bias: bool | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """The EW mean, spread or quantile of a column at each row's phase of a period.
+    """Compute an exponentially weighted seasonal profile at each row's periodic phase.
 
-    Use it for a seasonal profile, such as the typical volatility of each
-    hour of the trading day, or the delay of each hour of a transit day, read
-    at each row's own hour. The profile is the input to an adjustment that
-    the call composes: ``x - profile`` for an additive one, ``x / profile``
-    or ``x / std_profile`` for a multiplicative one. With ``closed="left"``
-    the profile a row reads holds no row of its own time, the row itself
-    included, so the adjustment reads only what was known before the row.
+    Use it for online seasonal adjustment (such as diurnal volatility or
+    time-of-day latency) by composing ``x - profile`` or ``x / profile``,
+    using ``closed="left"`` so each row reads only prior cycles. For
+    stateless Fourier features fed to a regression model, use :func:`fourier`
+    or :func:`calendar_fourier`; for lagged LOESS seasonal-trend
+    decomposition, use :func:`stl` or :func:`mstl`.
 
     .. rubric:: Parameters
 
     ``input``
-        The values the profile reads: a column name, or an element-wise
-        expression of the row, such as ``pl.col("ret") ** 2`` or
-        :func:`increment`. It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``period``
-        The span the phase repeats over: a duration such as ``"1d"`` or
-        ``"1w"`` on a temporal clock, a number of clock units on a numeric
-        one, or a number of rows without a clock. A calendar unit (``"1mo"``,
-        ``"1q"``, ``"1y"``) is refused, since a month has no fixed length.
-    ``bins``
-        The binned form: how many equal phases the period is cut into, 24
-        for each hour of a day, 7 for each day of a week, 168 for each hour
-        of a week. A row reads its own phase's rows alone. Give ``bins``
-        or ``harmonics``, one of them.
-    ``harmonics``
-        The harmonic form: how many Fourier harmonics fit the profile, from
-        1 to 64, so ``2 · harmonics + 1`` terms. Every row reads one smooth
-        curve fitted to every phase's rows, so a phase seen rarely borrows
-        from the rest of the period. It takes ``stat`` ``"mean"``, ``"var"``
-        or ``"std"``.
+        Fixed cycle span: duration (such as ``"1d"`` or ``"1w"``) on temporal
+        clocks, positive number on numeric clocks, or positive row count
+        without a clock. Calendar units (``"1mo"``, ``"1q"``, ``"1y"``) are
+        refused.
     ``half_life``
-        How fast a row's weight fades with its distance in clock time from the
-        row the profile is read at, whatever its phase: a row ``half_life``
-        away weighs half as much as the row read. It sets how the rows of a
-        phase weigh against each other; a phase's read is a ratio in which a
-        common decay cancels, so a bin unseen for a year reads the value it
-        read the day it was last fed, and ``min_samples`` counts its rows
-        ever. ``window_size`` is what drops old rows. A number of clock
-        units, a duration on a temporal clock, or ``float("inf")`` for no
-        decay.
+        Decay half-life in clock units across cycles (or ``float("inf")`` for
+        no decay). Because decay cancels in a phase's ratio, unseen bins keep
+        their last reading until ``window_size`` expires them.
+    ``bins``
+        Number of equal phase bins per period (such as 24 for hours of a day);
+        pass exactly one of ``bins`` or ``harmonics``.
+    ``harmonics``
+        Number of Fourier harmonics (1 to 64, giving ``2 * harmonics + 1``
+        terms) fitting a smooth periodic curve across all phases; pass
+        exactly one of ``bins`` or ``harmonics``. Supports ``stat`` in
+        ``{"mean", "var", "std"}``.
     ``stat``
-        ``"mean"`` (the default), ``"var"``, ``"std"`` or ``"quantile"``:
-        the weighted mean of each phase's rows, their weighted variance about
-        it, its root, or their weighted quantile at ``quantile``, read from
-        :func:`ewm_quantile`'s sketch of each phase's values, within 0.78%
-        of the exact one.
+        ``"mean"`` (default), ``"var"``, ``"std"``, or ``"quantile"`` (uses
+        :func:`ewm_quantile`'s log-ratio sketch within 0.78%; binned mode
+        only).
     ``quantile``
-        For ``stat="quantile"`` only: the level, above 0 and below 1, such as
-        0.5 for the median.
+        Quantile level strictly in ``(0, 1)`` (required when
+        ``stat="quantile"``; refused otherwise).
     ``window_size``
-        The most a row may be behind the row read and still count, in the
-        same units as ``half_life``: rows further back leave their phase, as
-        they leave :func:`ewm_mean`'s window. ``None`` (the default) keeps
-        every row, decayed. Under a window each phase keeps its rows in the
-        window, so the state grows with them.
+        Optional hard clock-time cutoff beyond which older observations drop
+        out of their phase (retaining per-row window state).
     ``closed``
-        ``"right"`` (the default), as :func:`ewm_mean` and Polars'
-        ``rolling_*_by`` take it: a row reads the profile with every row of
-        its own stamp in it, its own included, known once the stamp closes.
-        ``"left"`` leaves the stamp's rows out, so the value is known as the
-        stamp arrives, from earlier rows alone. Under a ``window_size``,
-        ``"left"`` and ``"both"`` keep a row exactly ``window_size`` back,
-        ``"right"`` and ``"none"`` do not; ``"both"`` holds the stamp's rows
-        as ``"right"`` does and ``"none"`` leaves them out as ``"left"``
-        does.
+        ``"right"`` (default), ``"left"``, ``"both"``, or ``"none"`` (as in
+        :func:`ewm_mean`; ``"left"`` excludes the current stamp).
     ``ties``
-        Which rows of the row's own stamp the window holds, where ``closed``
-        puts that stamp in it. ``"instant"`` (the default, as Polars'
-        ``rolling_*_by``) holds every row of the stamp, later rows included,
-        so the stamp's rows share one value, known once the stamp has closed.
-        ``"prefix"`` holds the stamp's rows up to and including the row, in
-        the frame's order, so no row reads a later row of its stamp, and the
-        value is known as the row arrives. On a clock that repeats no stamp
-        the two are equal (the module's ``ties`` paragraph,
-        :mod:`rheon.polars.ops`).
+        Same-stamp handling: ``"instant"`` (default) or ``"prefix"``.
     ``offset``
-        How far after its default start the period starts, as Polars'
-        ``group_by_dynamic`` and ``dt.truncate`` name it: a duration such as
-        ``"9h30m"`` for a session that opens at 09:30, or ``"6d"`` for a
-        week that starts on Sunday. Any finite span, 0 or negative included:
-        the phase is a remainder, so ``"-2h"`` is ``"22h"`` on a daily
-        period. The default start is midnight, the Monday of a week for any
-        period of a whole number of weeks, and 0 on a numeric clock.
+        Optional phase origin offset (such as ``"9h30m"`` for a 09:30 open;
+        defaults to midnight, Monday for whole-week periods, or 0 on numeric
+        clocks).
     ``weight``
-        Each row's weight: a column name or an element-wise expression of the
-        row. ``None`` (the default) weighs every row 1. A row whose weight is
-        null, NaN, infinite or not above 0 adds nothing.
+        Optional non-negative weight column or element-wise ``pl.Expr``
+        (defaults to 1 per row).
     ``min_samples``
-        The rows with a value and a weight above 0 a phase needs before it is
-        read, as :func:`ewm_mean` and Polars' ``rolling_*_by`` count them.
-        Default 1: a phase any row has reached is read, and one none has is
-        null.
+        Minimum positive-weight rows required in the phase (or globally in
+        harmonic mode) before emitting (default 1).
     ``bias``
-        For ``stat="var"`` or ``"std"`` only. ``False`` (the default)
-        corrects the weighted second moment for the weights' number and
-        inequality, as :func:`ewm_var` does; ``True`` reports it as it is.
-        In the harmonic form the correction divides by the share ``c_B`` of
-        the noise the fit leaves (Notes), which is a bin's own correction on
-        a bin's basis.
+        For ``stat="var"`` or ``"std"`` only: ``False`` (default) applies
+        unbiased weighted correction; ``True`` omits it.
     ``max_state_bytes``
-        The most bytes one group's profile may hold, a whole number of 1 or
-        more, at most the run's ``max_total_bytes``. Default ``None``, 262,144
-        (256 KB). A profile holds 56 bytes a bin, so the default holds 4,681
-        bins, and a call whose bins pass its cap is refused before it reads a
-        row, naming their bytes. Under a ``window_size`` each row in a phase's
-        window adds 80 bytes (104 for a quantile), and a quantile's sketches 8
-        bytes a sketch bucket. Under a window a bin's rows that have left the
-        window are dropped when a row next reaches the bin, and are counted
-        until then. The harmonic form's fit holds ``8 · (10 · harmonics + 6)``
-        bytes for a mean (208 at two harmonics) and ``8 · (18 · harmonics +
-        7)`` for a variance or a standard deviation (344 at two harmonics);
-        under a ``window_size`` each row in the window adds the fit's bytes
-        and 40 more (248, and 384 for a variance, at two harmonics), its
-        share of the sums the window keeps. The
-        run warns once, as a :class:`~rheon.RheonWarning`, when a row takes
-        a group past half of the cap, and refuses the row that would take it
-        past the cap, naming the row.
+        Per-group byte cap (default 262,144; at most the run's
+        ``max_total_bytes``). Binned mode holds 56 bytes per bin (plus
+        80–104 bytes per windowed row); harmonic mode holds
+        ``8 * (10 * harmonics + 6)`` bytes for mean or
+        ``8 * (18 * harmonics + 7)`` for variance/std. Warns once via
+        :class:`~rheon.RheonWarning` past half the cap and refuses rows past
+        it.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
-    column, one profile per group. It is null where the row's phase holds
-    fewer rows than ``min_samples``, inside the window where there is one,
-    so a phase no row has reached is null; for a variance, also where one
-    row's weight fills the phase. The harmonic form is null where its rows
-    are fewer than ``min_samples``, where they do not pin the curve down
-    (fewer distinct phases than its terms, or as good as), where the phase
-    lies beyond the rows (``c(φ) < 0``, Notes), and, for a variance, where
-    the fit has no freedom left at the phase or the fit of the squared
-    residuals is below 0 there.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows`, one
+    profile per group. Null below ``min_samples``, in empty bins, when a
+    harmonic fit is under-identified or extrapolates beyond observed phases,
+    or when variance has zero degrees of freedom.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        When ``input`` or ``weight`` is neither a column name nor a
-        ``pl.Expr``, ``period``, ``half_life`` or ``offset`` is neither a
-        number nor a duration, ``bins``, ``harmonics`` or ``max_state_bytes``
-        is not an integer, ``min_samples`` is not an integer (each a
-        :class:`~rheon.WrongTypeError`), ``bias`` is not ``True`` or
-        ``False``, ``quantile`` is given without ``stat="quantile"``, or
-        ``bias`` is given for a mean or a quantile.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for arguments, ``quantile`` without ``stat="quantile"``,
+        or ``bias`` outside ``"var"`` / ``"std"``.
     ``ValueError``
-        When ``period``, ``half_life`` or ``window_size`` is not above 0,
-        ``offset`` is not finite, ``bins`` is below 1, ``harmonics`` is not
-        from 1 to 64, both or neither of ``bins`` and ``harmonics`` is
-        given, ``harmonics`` is given with ``stat="quantile"``, ``stat`` or
-        ``closed`` is not one of its words, ``quantile`` is not above 0 and
-        below 1, ``min_samples`` is below 1, or ``max_state_bytes`` is below
-        1. The run raises an error naming the row that would
-        take a group's state past ``max_state_bytes``.
+        Non-positive spans, both or neither of ``bins`` and ``harmonics``,
+        ``harmonics`` outside 1..64 or combined with ``stat="quantile"``,
+        invalid ``stat`` / ``closed`` / ``quantile`` / ``min_samples`` /
+        ``max_state_bytes``, or runtime state exceeding ``max_state_bytes``.
 
     .. rubric:: Examples
 
@@ -3374,77 +2271,28 @@ def ewm_profile(
 
         [4.0, 1.0, 5.0, 1.5] [None, None, 4.0, 1.0]
 
+    .. rubric:: See also
+
+    - :func:`fourier` and :func:`calendar_fourier`, stateless Fourier basis
+      terms for regression specs.
+    - :func:`stl` and :func:`mstl`, lagged LOESS seasonal-trend decomposition.
+
     .. rubric:: Notes
 
-    **The phase** is the row's place in the period, read from its own clock
-    alone: ``t − t.dt.truncate(period)`` less the offset, for a period
-    Polars truncates from the epoch (a day, an hour) or written in weeks
-    (``"1w"``, ``"2w"``). A period of a whole number of weeks starts on
-    Monday however it is written, ``"7d"``, ``"168h"`` or a ``timedelta``
-    alike, where Polars starts ``"7d"`` at the epoch, a Thursday: one span
-    has one phase here. On a clock with a time zone it is read on the wall
-    clock in the column's own zone, ``w − w.dt.truncate(period)`` with
-    ``w = t.dt.replace_time_zone(None)``, as Polars' ``dt`` namespace reads a
-    zoned value: on the day the clocks go forward, 05:00 is phase 5h, though
-    four hours have passed since midnight, so a rush hour stays in its own
-    bin across the change. Without a clock the phase counts the group's rows of weight
-    above 0. Row ``i`` falls in bin ``floor(bins · phase / period)``.
+    Phases on zoned ``Datetime`` clocks use local wall time so diurnal bins
+    stay aligned across DST transitions, and whole-week periods start on
+    Monday. Profiles persist across gaps past ``gap_cap`` and session changes
+    (since phase depends on absolute clock time) and reset on step-back
+    resets or ``session_gap="reset"``.
 
-    **The statistic.** Each bin keeps the weighted moments of its rows,
-    each row weighed by its weight times ``0.5 ** (age / half_life)``, its
-    age the clock between it and the row read: ``V1 = Σ w``, ``V2 = Σ w²``,
-    the mean ``m = Σ w x / V1`` and ``M2 = Σ w (x − m)²``, in Welford's form.
-    The variance is ``M2 / V1`` times ``V1² / (V1² − V2)`` unless ``bias``.
-    The decay cancels in each of these ratios, so a bin reads the same from
-    any later row.
-
-    **Gaps and sessions.** A profile is kept across a gap past ``gap_cap``
-    and across a session change: its phase and its weights read the
-    absolute clock, so nothing in it spans the silence, and the night or
-    the weekend before a session's first row leaves each phase's history in
-    place. A reset (a step back past ``restart_after_step_back``, or a
-    session under ``session_gap="reset"``) empties it, since the rows' ages
-    then mean nothing.
-
-    **The harmonic form** fits ``f(φ) = a₀ + Σₖ aₖ cos 2πkφ + bₖ sin
-    2πkφ`` to the rows by weighted least squares, each row weighed as a
-    bin's are, ``φ`` the phase as a share of the period: with the basis
-    ``z(φ)``, the Gram ``G = Σ w d z zᵀ`` and ``r = Σ w d z x``, the mean
-    profile is ``z(φ)ᵀ β``, ``β = G⁻¹ r``. The variance is the fit of the
-    squared residuals about that curve on the same basis, ``v(φ) = z(φ)ᵀ
-    G⁻¹ Σ w d z (x − zᵀβ)²``, so it is the noise's whatever the curve's
-    shape; a fit of ``x²`` less the square of the fit of ``x`` is not (for
-    a curve ``A cos 2πφ`` at one harmonic it reads ``σ² − (A²/2) cos 4πφ``
-    at any number of rows). Under rows of equal noise ``σ²`` about a curve
-    the basis holds, ``v(φ)`` is ``c_B(φ) σ²`` on average, with ``c_B(φ) =
-    Σ aᵢ (1 − 2 hᵢ + Σⱼ Hᵢⱼ²)``, ``aᵢ`` the fit's weights at ``φ``, ``H`` the
-    weighted hat matrix and ``hᵢ = Hᵢᵢ``; ``bias=False`` reads ``v / c_B``,
-    unbiased, and ``bias=True`` reads ``v``. On the indicator basis of a bin
-    these are the bin's ``M2 / V1`` and ``(V1² − V2) / V1²``. One pass
-    suffices: products of Fourier terms are Fourier terms, so the residuals'
-    sums follow from the rows' Fourier sums to ``3 · harmonics``.
-
-    A phase the rows do not reach reads nothing. With ``G₂ = Σ (w d)² z
-    zᵀ``, ``c(φ) = 1 − z(φ)ᵀ G⁻¹ G₂ G⁻¹ z(φ)`` is one less the fitted mean's
-    variance at ``φ`` over one row's; below 0 (past ``−1e-12``) the fit there
-    is noisier than a single row (the weights swing either side of 0, far from the
-    rows), and the mean and the variance are null, as a bin no row has
-    reached is. The variance is also null where ``c_B(φ)`` is not above
-    ``1e-12`` (the fit passes through the rows that weigh at ``φ``: as many
-    rows as terms, or a phase held by one row while the others have decayed
-    away). The oracle is statsmodels' ``WLS`` on the same basis, of the
-    squared residuals of its own ``WLS`` fit.
-
-    **A window** keeps each phase's rows in two stacks, the oldest with the
-    moments of the rows newer than it, so a row leaves by dropping its own,
-    never by a subtraction that would leave a rounding behind; a quantile's
-    sketches leave the same way, as :func:`ewm_quantile`'s do.
-
-    **The state** is a group's bins, ``56 · bins`` bytes, and under a
-    window the rows inside it, whatever the stream's length. The oracle is
-    Polars' ``group_by`` over the phase on one chunk, with the decayed
-    weights written out, and for a quantile NumPy's weighted
-    ``inverted_cdf`` of each phase's values.
+    Binned mode keeps per-bin Welford moments (or two-stack windowed
+    summaries so expiring rows never subtract), verified against Polars
+    ``group_by`` over phase and NumPy weighted ``inverted_cdf``. Harmonic
+    mode fits ``a_0 + sum_k (a_k cos 2pi*k*phi + b_k sin 2pi*k*phi)`` by
+    weighted least squares and models variance from squared residuals on the
+    same basis with hat-matrix debiasing when ``bias=False``, verified
+    against statsmodels ``WLS``; unobserved phases where leverage variance
+    exceeds one row (``c(phi) < -1e-12``) emit null.
     """
     return profile(
         input,
@@ -3466,36 +2314,34 @@ def ewm_profile(
 
 
 def run_length(input: str | pl.Expr, *, abs_tol: float = 0.0) -> pl.Expr:
-    """The rows, ending at each row, whose value is unchanged: how long a
-    value has held.
+    """Count consecutive unchanged rows ending at each row.
 
-    Use it to find a frozen feed: a sensor holding its last reading, or a
-    countdown stopped at one value, shows as a run that keeps growing.
+    Use it to detect frozen feeds or stuck sensors as a streaming column. For
+    the step difference between consecutive rows, use :func:`increment`.
 
     .. rubric:: Parameters
 
     ``input``
-        The value: a column name, or an element-wise expression of the row.
-        It may hold no operator.
+        Column name or element-wise ``pl.Expr`` (no nested operators).
     ``abs_tol``
-        The largest difference two adjacent rows of one run may have. The
-        default, 0, asks for values exactly equal.
+        Maximum absolute difference between adjacent rows still counted as
+        unchanged (default 0.0 for exact equality; in seconds on temporal
+        inputs).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column: on each row its place in its run, so the last row of a run
-    gives the run's whole length. It is a float, and is never null.
+    A ``pl.Expr`` evaluated as ``Float64`` by
+    :func:`rheon.polars.stream.with_windows`, giving each row's 1-based
+    position in its current run (never null).
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``input`` is neither a column name nor a ``pl.Expr``, or ``abs_tol`` is
-        not a number.
+        ``input`` is neither a column name nor a ``pl.Expr``, or ``abs_tol``
+        is not a real number.
     ``ValueError``
-        ``abs_tol`` is negative, NaN or infinite, or ``input`` holds an operator,
-        a part that is not element-wise, or a column whose name starts with
-        ``@po:``, the prefix the operators' own columns carry.
+        ``abs_tol`` is negative, NaN, or infinite; or ``input`` holds a
+        nested operator, is non-element-wise, or references ``@po:``.
 
     .. rubric:: Examples
 
@@ -3511,33 +2357,16 @@ def run_length(input: str | pl.Expr, *, abs_tol: float = 0.0) -> pl.Expr:
 
     .. rubric:: See also
 
-    - :func:`increment`, the step from the last value, which is 0 inside a
-      run under the default ``abs_tol``.
-    - :func:`rheon.polars.stream.with_windows`, which computes the
-      operators over a stream.
+    - :func:`increment`, step from the last valid value.
+    - :func:`clock_step`, cadence and repeated-stamp statistics.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
 
     .. rubric:: Notes
 
-    Row *t*'s value is the largest ``n`` such that each of rows ``t - n + 1``
-    to ``t`` is the same value as the row before it: that is Polars'
-    ``rle``, the run lengths, read row by row. Two numbers are the same when
-    ``abs(x_t - x_{t-1}) <= abs_tol``, compared with ``==`` under the default, so
-    ``0.0`` and ``-0.0`` are one value, as ``rle`` has them. Each row is
-    compared with the row before it, so under a positive ``abs_tol`` a run can
-    creep, each step within ``abs_tol`` and its ends further apart.
-
-    A null is a value of its own, as in ``rle``: rows of null are one run,
-    and a null next to a number ends the run on both sides, so ``[3, null,
-    3]`` gives ``[1, 1, 1]``. A NaN, an infinity or a value beyond 1e100 in
-    magnitude is read as missing, as every operator reads it, so it is a null
-    here: it joins a run of nulls, where ``rle`` makes a run of NaN apart.
-
-    The run is a group's own, and starts again at a new session and where the
-    clock steps back past ``restart_after_step_back``, as an
-    :func:`increment` does. A gap past ``gap_cap`` leaves it as it is, since
-    a value held across a gap is still held. An integer column is compared
-    whole, so two neighbors past ``2**53`` stay two values, and a temporal
-    one in nanoseconds, with ``abs_tol`` in seconds.
+    Matches Polars' ``rle`` row by row: ``0.0`` and ``-0.0`` match, and
+    nulls (including NaN, ±inf, and values past ``1e100``) form their own
+    run. Resets on session changes and step-back resets, while persisting
+    across gaps past ``gap_cap``. Integers compare exactly past ``2**53``.
     """
     return row_operator("run_length", input, abs_tol=abs_tol)
 
@@ -3548,43 +2377,40 @@ def clock_lag(
     *,
     half_life: float | Duration,
 ) -> pl.Expr:
-    """The decayed mean lag of each row's arrival behind its event: how late
-    the rows arrive.
+    """Compute the exponentially weighted mean lag of arrival time behind event time.
 
-    Use it where each row carries two times, such as an exchange's stamp
-    and the time a feed delivered it, and the lag between them says how
-    fresh the stream is. :func:`clock_drift` gives how fast the lag grows.
+    Use it to monitor feed latency when each row carries both an event
+    timestamp and a delivery timestamp. Pair it with :func:`clock_drift` to
+    detect whether latency is growing over time.
 
     .. rubric:: Parameters
 
     ``arrival``
-        The time each row arrived: a column name, or an element-wise
-        expression of the row. It may hold no operator.
+        Arrival timestamp column name or element-wise ``pl.Expr`` (no nested
+        operators).
     ``event``
-        The time each row's event happened, in the same form. Both are
-        temporal, or both are numbers in one unit.
+        Event timestamp column name or element-wise ``pl.Expr`` in the same
+        units as ``arrival`` (both temporal or both numeric).
     ``half_life``
-        How fast a row's weight halves on the stream's clock, in clock
-        units: a number, or a duration such as ``"5m"`` on a temporal
-        clock. ``float("inf")`` weighs every row the same.
+        Decay half-life on the stream's clock in clock units (or
+        ``float("inf")`` for equal weights).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column: ``sum w_i d_i / sum w_i`` over the rows of the stretch up to
-    and including this one, with ``d_i = arrival_i - event_i`` and ``w_i =
-    2 ** (-(tau_t - tau_i) / half_life)``. It is a float, in seconds where
-    the times are temporal, and null until a row has both times.
+    A ``pl.Expr`` evaluated as ``Float64`` (in seconds for temporal inputs)
+    by :func:`rheon.polars.stream.with_windows`, computing
+    ``sum w_i (arrival_i - event_i) / sum w_i`` with
+    ``w_i = 2 ** (-(tau_t - tau_i) / half_life)``. Null until a row has both
+    times valid.
 
     .. rubric:: Raises
 
     ``TypeError``
         ``arrival`` or ``event`` is neither a column name nor a ``pl.Expr``,
-        or ``half_life`` is not given.
+        or ``half_life`` is missing/wrong type.
     ``ValueError``
-        ``half_life`` is not above 0, or ``arrival`` or ``event`` holds an
-        operator, a part that is not element-wise, or a column whose name
-        starts with ``@po:``.
+        ``half_life`` is non-positive or NaN, or an expression holds a nested
+        operator, is non-element-wise, or references ``@po:``.
 
     .. rubric:: Examples
 
@@ -3602,20 +2428,17 @@ def clock_lag(
 
     .. rubric:: See also
 
-    - :func:`clock_drift`, the lag's slope on the arrival time.
-    - :func:`ewm_mean`, a time-weighted mean over a window, where this is a
-      mean of each row counted once.
+    - :func:`clock_drift`, exponentially weighted slope of lag on arrival
+      time.
+    - :func:`clock_step`, cadence and step-back statistics of a single clock.
 
     .. rubric:: Notes
 
-    The weights decay on the stream's clock, the ``clock`` of
-    :func:`rheon.polars.stream.with_windows`, one unit a row without one. A
-    row missing either time, null, NaN, infinite or beyond 1e100, learns
-    nothing, and gives the mean as it stands. The sums are a group's own and
-    start again at a clock break (a gap past ``gap_cap`` or a session change)
-    and where the clock steps back past ``restart_after_step_back``.
-    Two temporal times are subtracted in nanoseconds, exactly, before they
-    become seconds.
+    Weights decay on the call's ``clock`` (or row count without one) and
+    reset at clock breaks (gaps past ``gap_cap``, session changes, or
+    step-back resets). Rows missing either time emit the current mean without
+    updating it. Temporal timestamps subtract in exact nanoseconds before
+    converting to seconds.
     """
     return row_operator("clock_lag", arrival, event=event, half_life=half_life)
 
@@ -3626,46 +2449,28 @@ def clock_drift(
     *,
     half_life: float | Duration,
 ) -> pl.Expr:
-    """The decayed slope of the lag of each row's arrival behind its event,
-    on the arrival time: how fast the stream falls behind.
+    """Compute the exponentially weighted slope of arrival-event lag on arrival time.
 
-    Use it beside :func:`clock_lag` to tell a feed that is late by a steady
-    amount from one whose lag grows, such as a consumer slower than its
-    producer, or two clocks that drift apart.
+    Use it alongside :func:`clock_lag` to distinguish steady feed latency
+    from a consumer falling progressively behind or two clocks drifting
+    apart.
 
     .. rubric:: Parameters
 
-    ``arrival``
-        The time each row arrived: a column name, or an element-wise
-        expression of the row. It may hold no operator.
-    ``event``
-        The time each row's event happened, in the same form. Both are
-        temporal, or both are numbers in one unit.
-    ``half_life``
-        How fast a row's weight halves on the stream's clock, in clock
-        units: a number, or a duration such as ``"5m"`` on a temporal
-        clock. ``float("inf")`` weighs every row the same.
+    ``arrival``, ``event``, ``half_life``
+        As in :func:`clock_lag`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column: the weighted least-squares slope of ``d_i = arrival_i -
-    event_i`` on ``arrival_i`` over the rows of the stretch up to and
-    including this one, each weighing ``w_i = 2 ** (-(tau_t - tau_i) /
-    half_life)``. It is a float: seconds of lag a second of arrival where
-    the times are temporal, so 0.001 is a lag that grows a millisecond a
-    second. It is null while the rows with both times all arrived at one
-    time, a single row included, since no slope is defined there.
+    A ``pl.Expr`` evaluated as ``Float64`` (dimensionless rate, e.g.,
+    seconds of lag per second of arrival time) by
+    :func:`rheon.polars.stream.with_windows`. Null while all valid rows share
+    a single arrival time (including the first row).
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``arrival`` or ``event`` is neither a column name nor a ``pl.Expr``,
-        or ``half_life`` is not given.
-    ``ValueError``
-        ``half_life`` is not above 0, or ``arrival`` or ``event`` holds an
-        operator, a part that is not element-wise, or a column whose name
-        starts with ``@po:``.
+    ``TypeError``, ``ValueError``
+        As in :func:`clock_lag`.
 
     .. rubric:: Examples
 
@@ -3686,24 +2491,16 @@ def clock_drift(
 
     .. rubric:: See also
 
-    - :func:`clock_lag`, the lag's decayed mean.
+    - :func:`clock_lag`, exponentially weighted mean lag.
+    - :func:`clock_step`, cadence and step-back statistics of a single clock.
 
     .. rubric:: Notes
 
-    With ``W = sum w_i``, ``a_bar`` and ``d_bar`` the weighted means, the
-    slope is ``sum w_i (a_i - a_bar)(d_i - d_bar) / sum w_i (a_i -
-    a_bar) ** 2``. The two sums are kept about their running means, never
-    as a mean square less a squared mean, which cancels where the times are
-    far from 0 next to their spread, and the arrivals are measured from the
-    stretch's first one, in nanoseconds where they are temporal. So the
-    denominator is 0 exactly while every arrival is one time, and the slope
-    is null there on the data's own condition, after no fixed count of rows.
-
-    The weights decay on the stream's clock, one unit a row without one. A
-    row missing either time learns nothing and gives the slope as it stands.
-    The sums are a group's own and start again at a clock break (a gap past
-    ``gap_cap`` or a session change) and where the clock steps back past
-    ``restart_after_step_back``.
+    Computes the centered weighted least-squares slope
+    ``sum w_i (a_i - a_bar)(d_i - d_bar) / sum w_i (a_i - a_bar)²`` with
+    arrivals shifted relative to the stretch's first timestamp, verified
+    against statsmodels ``WLS``. Reset and null behavior match
+    :func:`clock_lag`.
     """
     return row_operator("clock_drift", arrival, event=event, half_life=half_life)
 
@@ -3715,51 +2512,47 @@ def clock_step(
     stat: Literal["mean", "var", "std", "zeros", "backs"] = "mean",
     bias: bool | None = None,
 ) -> pl.Expr:
-    """A decayed statistic of the steps between each time and the one
-    before it: how evenly a stream's rows arrive.
+    """Compute an exponentially weighted statistic of consecutive timestamp steps.
 
-    Use it to watch a feed's cadence as a column: the mean step says how
-    often rows come, the spread how regularly, and the counts how often a
-    stamp repeats or goes back, such as an exchange's event times arriving
-    out of order on a stream clocked by their arrival.
+    Use it to monitor stream cadence, arrival regularity, repeated stamps
+    (``stat="zeros"``), or timestamps stepping back (``stat="backs"``) as a
+    streaming column. For the raw difference between adjacent rows, use
+    :func:`increment`; for lag between two clocks, use :func:`clock_lag` or
+    :func:`clock_drift`.
 
     .. rubric:: Parameters
 
     ``time``
-        The time whose steps are read: a column name, or an element-wise
-        expression of the row, temporal or a number. It may hold no
-        operator. The stream's own clock column reads its cadence.
+        Temporal or numeric column name or element-wise ``pl.Expr`` whose
+        consecutive steps are measured (no nested operators).
     ``half_life``
-        How fast a step's weight halves on the stream's clock, in clock
-        units: a number, or a duration such as ``"5m"`` on a temporal
-        clock. ``float("inf")`` weighs every step the same.
+        Decay half-life on the stream's clock in clock units (or
+        ``float("inf")`` for equal weights).
     ``stat``
-        What is read of the steps: ``"mean"`` (the default), ``"var"``,
-        ``"std"``, ``"zeros"`` (the weight of the steps of exactly 0) or
-        ``"backs"`` (the weight of the steps below 0).
+        Statistic to compute over ``s_i = t_i - t_{i-1}``: ``"mean"``
+        (default), ``"var"``, ``"std"``, ``"zeros"`` (decayed weight of
+        zero steps), or ``"backs"`` (decayed weight of negative steps).
     ``bias``
-        For ``"var"`` and ``"std"`` only: ``False`` (the default) corrects
-        the variance for the weights' count, as Polars' ``ewm_var`` does by
-        default; ``True`` leaves it uncorrected.
+        For ``stat="var"`` or ``"std"`` only: ``False`` (default) applies
+        unbiased weighted correction ``W² / (W² - sum w_i²)``; ``True`` omits
+        it.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column of floats, in seconds where the time is temporal. A row whose
-    time is missing gives null. A mean or a spread is null until a step has
-    weight, and a corrected spread while one step carries all the weight; a
-    count is 0 before any step.
+    A ``pl.Expr`` evaluated as ``Float64`` (in seconds for temporal inputs)
+    by :func:`rheon.polars.stream.with_windows`. Null on rows with missing
+    ``time``, before any step for ``mean``/``var``/``std``, and while one
+    step carries all weight under ``bias=False``; ``zeros`` and ``backs``
+    emit ``0.0`` before any step.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``time`` is neither a column name nor a ``pl.Expr``, ``half_life``
-        is not given, or ``bias`` is not a bool or is given for a ``stat``
-        other than ``"var"`` and ``"std"``.
+        Invalid types for ``time``, ``half_life``, or ``bias``, or ``bias``
+        passed outside ``"var"`` / ``"std"``.
     ``ValueError``
-        ``half_life`` is not above 0, ``stat`` is not one of its words, or
-        ``time`` holds an operator, a part that is not element-wise, or a
-        column whose name starts with ``@po:``.
+        Non-positive ``half_life``, invalid ``stat``, or nested /
+        non-element-wise ``time``.
 
     .. rubric:: Examples
 
@@ -3781,30 +2574,18 @@ def clock_step(
 
     .. rubric:: See also
 
-    - :func:`increment`, each step itself.
-    - :func:`clock_lag` and :func:`clock_drift`, the lag between two times.
+    - :func:`increment`, raw per-row step.
+    - :func:`clock_lag` and :func:`clock_drift`, lag and drift between two
+      clocks.
 
     .. rubric:: Notes
 
-    Step ``s_i = t_i - t_{i-1}`` is taken between each time and the group's
-    time before it, and weighs ``w_i = 2 ** (-(tau_t - tau_i) / half_life)``
-    on the stream's clock ``tau``, one unit a row without one. With ``W =
-    sum w_i`` the mean is ``sum w_i s_i / W``, the variance ``sum w_i (s_i -
-    mean) ** 2 / W``, multiplied unless ``bias`` by ``W ** 2 / (W ** 2 - sum
-    w_i ** 2)``, and a count ``sum w_i`` over the steps of 0, or below 0.
-    Each is the decayed moments the other operators keep, updated a row at
-    a time about the running mean, so a time far from 0 next to its steps
-    loses no digit of their spread, and no count of rows decides when a
-    value is given: one step gives a mean, and two of weight a corrected
-    spread.
-
-    A row whose time is missing (null, NaN, infinite or beyond 1e100) has no
-    step and gives null, and the next time starts the steps again from
-    itself: no step is taken across the missing one. The clock still decays
-    the steps there. The steps are a group's own and start again at a clock
-    break (a gap past ``gap_cap`` or a session change) and where the clock
-    steps back past ``restart_after_step_back``. Two temporal times are
-    subtracted in nanoseconds, exactly, before they become seconds.
+    Steps ``s_i = t_i - t_{i-1}`` are maintained per group about running
+    weighted means (subtracting temporal values in exact nanoseconds before
+    converting to seconds) and decay by ``2 ** (-(tau_t - tau_i) /
+    half_life)`` on the stream's clock. Null timestamps emit null and reset
+    step differencing at the next valid timestamp without bridging the gap;
+    clock breaks and step-back resets clear state.
     """
     return row_operator("clock_step", time, half_life=half_life, stat=stat, bias=bias)
 
@@ -3820,76 +2601,61 @@ def invert(
     rel_tol: float = 4 * 2.0**-52,
     detail: bool = False,
 ) -> pl.Expr:
-    """Solve an equation of the row for one unknown: the ``x`` in ``[lo, hi]``
-    where ``f(x) = equals``, row by row.
+    """Solve a monotone scalar equation row by row inside a bracket.
 
-    Use it to invert a closed-form function of the row's columns, such as
-    Black-76's price of an option for the volatility that gives a quoted
-    price (its normal CDF is :func:`norm_cdf`), where the function rises or
-    falls with the unknown over the bracket. The solve
-    never calls Python a row: the equation is read once, when the call is
-    made, and the library evaluates it in Rust on each row. A root is given only
-    where the function's own rounding fixes it to the tolerance, and is
-    withheld as null otherwise, never clipped to the bracket.
+    Use it to invert a closed-form pricing or calibration formula per row in
+    Rust (such as solving Black-76 with :func:`norm_cdf` for implied
+    volatility) without calling Python per row. A root is emitted only when
+    running error analysis certifies it to tolerance, and withheld as null
+    otherwise rather than clipped to the bracket.
 
     .. rubric:: Parameters
 
     ``f``
-        The equation's left side: a ``pl.Expr`` in :func:`unknown`, such as
-        ``x ** 3 + pl.col("a") * x`` with ``x = rp.ops.unknown()``, or a
-        function of one argument that returns one, called once with
-        :func:`unknown`. The expression may hold the unknown, columns,
-        numbers, ``+ - * /``, ``**``, negation, ``abs``, ``exp``, ``log``,
-        ``sqrt``, :func:`norm_cdf` and a cast to ``pl.Float64``.
+        Left-hand side of ``f(x) = equals``: a ``pl.Expr`` containing
+        :func:`unknown`, or a callable taking :func:`unknown` and returning
+        one. Supported nodes: columns, literals, ``+ - * / **``, unary
+        negation, ``abs``, ``exp``, ``log``, ``sqrt``, :func:`norm_cdf`, and
+        ``cast(pl.Float64)``.
     ``equals``
-        The value ``f`` must take: a column name, a number, or an expression
-        of the row in the nodes ``f`` may hold, without the unknown.
+        Target value ``f(x)`` must match: column name, float, or supported
+        row expression without :func:`unknown`.
     ``lo``, ``hi``
-        The bracket's ends, in the forms ``equals`` takes. Each row's
-        bracket is its own where an end reads a column.
+        Bracket endpoints (column name, float, or supported expression
+        without :func:`unknown`); may vary per row.
     ``increasing``
-        Required: ``True`` where ``f`` rises with the unknown over the
-        bracket, ``False`` where it falls. The direction names the side of
-        the function's range a target outside it lies on, and catches a
-        function that is not as declared.
+        Required: ``True`` if ``f`` rises over ``[lo, hi]``, ``False`` if it
+        falls.
     ``abs_tol``
-        The absolute tolerance, in the unknown's units: finite and above 0.
-        Default ``2e-12``.
+        Positive finite absolute tolerance in the unknown's units (default
+        ``2e-12``).
     ``rel_tol``
-        The relative tolerance: finite and at least four machine epsilons,
-        ``8.881784197001252e-16``, the default.
+        Finite relative tolerance at least ``4 * eps`` (default
+        ``8.881784197001252e-16``).
     ``detail``
-        ``True`` for a struct with the root, the certified bracket, the
-        evaluations it took, their bound and the reason a root is withheld, as ``withheld_reason``.
-        Default ``False``: the root alone.
+        If ``True``, return a record with ``root``, ``lo``, ``hi``,
+        ``evaluations``, ``bound``, and ``withheld_reason`` instead of the
+        scalar root (default ``False``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column, alone or beside other operators. It may
-    stand alone, under arithmetic beside an operator, or as an operator's
-    input, such as ``rp.ops.ewm_mean`` of the roots. Polars' ``with_columns``
-    does not compute it, and a spec's formula target does not take it. The
-    column is a ``Float64``, the root, null where it is withheld. Under
-    ``detail`` it is a struct of ``root`` (``Float64``), ``lo`` and ``hi``
-    (``Float64``, the final bracket; on ``bracket_invalid`` the row's own ends
-    as given, and null only on ``input_missing``),
-    ``evaluations`` and ``bound`` (``UInt32``) and ``withheld_reason`` (``Categorical``,
-    as every ``withheld_reason`` is; null where a root is given).
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows`
+    (composable with arithmetic or as input to window operators; not accepted
+    by plain Polars ``with_columns`` or spec formula targets). Emits
+    ``Float64`` (null when withheld), or a record of ``root``, ``lo``,
+    ``hi``, ``evaluations``, ``bound`` (``UInt32``), and ``withheld_reason``
+    (``Categorical``, null when a root is emitted) when ``detail=True``.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``f`` is neither a ``pl.Expr`` nor a function returning one; ``equals``,
-        ``lo`` or ``hi`` is neither a column name, a number nor a
-        ``pl.Expr``; ``increasing`` or ``detail`` is not a bool; ``abs_tol``
-        or ``rel_tol`` is not a number.
+        Invalid types for ``f``, ``equals``, ``lo``, ``hi``, ``increasing``,
+        ``detail``, ``abs_tol``, or ``rel_tol``.
     ``ValueError``
-        ``f`` does not hold the unknown; ``equals``, ``lo`` or ``hi``
-        holds it; a part holds a window operator or a node the solve does not
-        evaluate; the equation reads no column; ``lo`` and ``hi`` are
-        numbers with ``lo`` not below ``hi``; a number is not finite;
-        ``abs_tol`` or ``rel_tol`` is out of its range.
+        ``f`` omits :func:`unknown`; ``equals`` / ``lo`` / ``hi`` contains
+        it; unsupported expression node or nested window operator; equation
+        reads no column; constant ``lo >= hi``; or non-finite / out-of-range
+        tolerances.
 
     .. rubric:: Examples
 
@@ -3915,89 +2681,22 @@ def invert(
 
     .. rubric:: See also
 
-    - :func:`unknown`, the quantity solved for.
-    - :func:`rheon.polars.stream.with_windows`, which computes it.
-    - ``scipy.optimize.brentq``, the oracle it is held to.
+    - :func:`unknown`, placeholder solved for in ``f``.
+    - :func:`norm_cdf`, standard normal CDF node inside ``f``.
+    - :func:`rheon.polars.stream.with_windows`, streaming evaluator.
 
     .. rubric:: Notes
 
-    **The method.** With ``h(x) = f(x) - equals``, negated where ``f`` is
-    declared decreasing, the solve keeps a bracket ``[a, b]`` with ``h(a) <
-    0 < h(b)``, from ``[lo, hi]``. Each step evaluates ``h`` at one point
-    and keeps the half whose ends' signs differ. The point is the ITP
-    method's (Oliveira and Takahashi, ACM Transactions on Mathematical
-    Software 47(1), 2021): the regula falsi point ``a - h(a) (b - a) / (h(b)
-    - h(a))``, moved toward the midpoint ``m = (a + b) / 2`` by ``0.2 (b -
-    a)² / (hi - lo)``, and kept within ``r_j = eps 2^(n_max - j) - (b - a) /
-    2`` of ``m`` at step ``j``. That radius keeps the bracket after step ``j``
-    no wider than ``eps 2^(n_max - j)``: never wider than bisection's after
-    ``j - 1`` steps, while a smooth function converges as regula falsi does.
-
-    **The tolerance and the bound.** ``eps = abs_tol + rel_tol min(|lo|, |hi|)``,
-    or ``abs_tol`` alone where the bracket holds 0. The solve stops when ``b -
-    a <= 2 eps + 8 u max(|a|, |b|)``, ``u`` the machine epsilon (or ``a``
-    and ``b`` are adjacent doubles), or when an evaluation is exactly 0, and
-    gives the midpoint: within ``eps + 5 u |x|`` of a sign change of the
-    computed function. With ``n_max = ceil(log2((hi - lo) / (2 eps))) + 1``,
-    it takes at most ``bound = n_max + 4`` evaluations: the two ends,
-    ``n_max`` steps and two for the certificate below. The bound follows
-    from the tolerance before the first step, so it is a property of the row
-    and not a cap: ``[1e-4, 5]`` at ``abs_tol=2e-12`` is at most 46.
-
-    **The certificate.** Each value carries a bound on its rounding error,
-    by running error analysis: an operation adds half a unit in the last
-    place of its result, and ``2^-1074`` so that a result that underflowed
-    is not read as exact, to the bounds of its operands; ``exp``, ``log``
-    and ``**`` add two units more. A sign counts only where the value
-    exceeds its bound. Where the function is flat at the root, every point
-    within ``e / |f'(x)|`` of it, ``e`` the rounding, is a root of the
-    computed function, so a bracket narrowed there is not fixed by the
-    function. A root is therefore given only where the final bracket's ends
-    have certain signs, or the two points ``m - 2 eps`` and ``m + 2 eps``
-    around its midpoint do, and that wider bracket is then the one reported.
-
-    **What is withheld**, each reason named under ``detail``:
-
-    .. list-table::
-       :header-rows: 1
-       :widths: 22 78
-
-       * - ``withheld_reason``
-         - when
-       * - ``input_missing``
-         - a column the equation reads, ``equals``, or a bracket end is
-           null, NaN, infinite or past ``1e100`` in magnitude
-       * - ``bracket_invalid``
-         - ``lo >= hi`` on the row, or ``hi - lo`` overflows
-       * - ``below_range``, ``above_range``
-         - ``h`` has one sign at both ends, each beyond its bound: the
-           target lies below or above the function's values on the bracket,
-           so a monotone function has no root in it
-       * - ``wrong_direction``
-         - the ends' signs change against ``increasing``: the function is
-           not what was declared on this row
-       * - ``not_finite``
-         - NaN at an end or a step, a domain error such as the log of a
-           negative. An infinity has a sign, and is no such error
-       * - ``not_monotone``
-         - a step's value lies outside the values at the bracket's ends,
-           beyond their bounds: the root may not be unique. It is checked
-           at no extra evaluation, so a function that is not monotone can
-           pass unseen
-       * - ``not_determined``
-         - the certificate fails, or an end's sign or the ends' order is
-           within its rounding, so the target may lie inside the bracket
-
-    A solve that took its whole bound without meeting the tolerance would be
-    a defect of the solver, which the method rules out: the query raises an
-    error naming the row's values rather than give a null.
-
-    **Rows and state.** A row's root is a function of that row alone, so it
-    is the same however the stream is chunked, and a run's saved state holds
-    the equation and nothing of the rows. ``exp``, ``log`` and ``**`` call
-    the platform's math library, as Polars does for the same expression, so
-    across operating systems a root can differ in its last bits, or by up to
-    the tolerance where a last bit moves a step to the other side.
+    Solves ``h(x) = f(x) - equals`` (negated when ``increasing=False``) using
+    the ITP method (Oliveira and Takahashi, 2021), matching
+    ``scipy.optimize.brentq`` within tolerance while guaranteeing at most
+    ``ceil(log2((hi - lo) / (2 * eps))) + 5`` evaluations. Running error
+    analysis certifies sign changes against floating-point rounding and
+    withholds uncertified roots with ``withheld_reason`` in
+    ``{"input_missing", "bracket_invalid", "below_range", "above_range",
+    "wrong_direction", "not_finite", "not_monotone", "not_determined"}``.
+    Each row solves independently, so output is chunk-invariant and saved
+    window state stores only the compiled equation.
     """
     return invert_node(
         f,
@@ -4012,22 +2711,17 @@ def invert(
 
 
 def unknown() -> pl.Expr:
-    """The quantity :func:`invert` solves for, in the expression of its
-    equation.
+    """Return the unknown placeholder expression solved for by :func:`invert`.
 
-    Use it to write an equation's left side as a Polars expression, such as
-    ``x ** 3 + pl.col("a") * x`` with ``x = rp.ops.unknown()``, and hand that
-    expression to :func:`invert`. It composes with Polars' operators and
-    the element-wise functions :func:`invert` evaluates, as a column does.
+    Use it to write the left-hand side ``f`` of an equation passed to
+    :func:`invert`, composing with columns, arithmetic, and supported
+    element-wise functions such as :func:`norm_cdf`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that stands for the unknown: a column under the prefix
-    ``@po:``, which the window operators' own columns carry. Only the
-    function :func:`invert` solves may hold it. Polars cannot compute it,
-    and a formula of :func:`rheon.polars.stream.with_windows`, an invert's
-    target or bracket, or a spec's target that holds it is refused when the
-    query or the spec is built.
+    A ``pl.Expr`` placeholder valid only inside ``f`` of :func:`invert`;
+    passing it elsewhere to :func:`rheon.polars.stream.with_windows` or a
+    spec is refused.
 
     .. rubric:: Examples
 
@@ -4047,35 +2741,32 @@ def unknown() -> pl.Expr:
 
     .. rubric:: See also
 
-    - :func:`invert`, which solves for it.
+    - :func:`invert`, row-by-row root solver.
     """
     return pl.col(UNKNOWN_COLUMN)
 
 
 def norm_cdf(x: str | float | pl.Expr) -> pl.Expr:
-    """The standard normal CDF, ``Φ(x)``, inside the function :func:`invert`
-    solves.
+    """Build a standard normal CDF expression for use inside :func:`invert`.
 
-    Use it to write a pricing formula's normal CDF, such as Black-76's
-    ``e^(−rT) (F Φ(d1) − K Φ(d2))``, so :func:`invert` can solve it for the
-    volatility that gives a quoted price.
+    Use it inside pricing or probability equations (such as Black-76) handed
+    to :func:`invert`.
 
     .. rubric:: Parameters
 
     ``x``
-        The argument: an expression of the row and of :func:`unknown`, a
-        column name, or a number.
+        Argument expression (containing :func:`unknown` and/or columns),
+        column name, or float.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that only :func:`invert` reads: Polars cannot compute it,
-    and a formula of :func:`rheon.polars.stream.with_windows` that holds it
-    outside an invert's function is refused when the query is built.
+    A ``pl.Expr`` valid only inside :func:`invert`; using it outside
+    :func:`invert` is refused when the query is built.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``x`` is not an expression, a column name or a number.
+        ``x`` is not a ``pl.Expr``, column name, or real number.
 
     .. rubric:: Examples
 
@@ -4099,14 +2790,16 @@ def norm_cdf(x: str | float | pl.Expr) -> pl.Expr:
 
         0.3
 
+    .. rubric:: See also
+
+    - :func:`invert`, row-by-row root solver.
+    - :func:`unknown`, placeholder solved for in ``invert``.
+
     .. rubric:: Notes
 
-    ``Φ(x) = ½ erfc(−x/√2)``, with the ``libm`` crate's ``erfc``, to a few
-    units in the last place in both tails. Its rounding bound in the solve
-    is ``φ(max(|x| − e, 0)) e`` for an argument known to ``e``, plus the
-    argument's own rounding ``φ(x) |x| 2u`` and two units in the last place
-    of the value, ``φ`` the normal density: the bound the solve reads a
-    sign against.
+    Computes ``0.5 * erfc(-x / sqrt(2))`` via ``libm::erfc`` and propagates
+    a running rounding bound using the normal density ``phi`` so :func:`invert`
+    certifies roots accurately in both tails.
     """
     return norm_cdf_node(x)
 
@@ -4133,88 +2826,65 @@ def stl(
     outer_iter: int | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """A component of STL, the seasonal-trend decomposition by loess, read a few rows late.
+    """Extract a lagged STL seasonal-trend decomposition component over a rolling ring.
 
-    Use it to split a regular series into its trend, its season and the rest,
-    such as an hourly load into its level, its daily shape and its surprise,
-    as statsmodels' ``STL`` splits it. A decomposition revises its
-    last rows as new ones arrive, so each value is read ``lag`` rows back,
-    from a window of the group's last ``W`` learned rows, where the
-    decomposition has stopped moving: the value of row ``t - lag`` arrives on row ``t``.
-
-    On each row, STL of the window ``y`` (Cleveland et al., 1990): five passes
-    of, with ``T = 0`` at first,
-
-    .. code-block:: text
-
-        C = loess of each cycle-subseries of y - T (span seasonal), extended a row each end
-        L = loess (span low_pass) of the moving averages of p, p and 3 rows of C
-        S = C - L,    T = loess (span trend) of y - S
-
-    in the operations and the order of statsmodels' ``STL``, so each value is
-    within the rounding of those operations of the exact decomposition, as
-    statsmodels' is. The two agree to the bit where neither fuses a multiply
-    and an add, and in the last bits elsewhere: statsmodels' build for macOS
-    on arm64 fuses some. A row is learned when its input is present; a null
-    learns nothing and counts in no lag. A clock break, a session change or a
-    reset empties the group's ring.
+    Use it to decompose a regularly spaced single-season series into trend,
+    seasonal, and residual components matching statsmodels' ``STL``, read
+    ``lag`` rows back where the LOESS decomposition has stabilized. For
+    multiple seasonal periods, use :func:`mstl`; for a zero-lag online
+    seasonal profile, use :func:`ewm_profile`.
 
     .. rubric:: Parameters
 
     ``input``
-        The series: a column name, or an element-wise expression of the row.
-        It may hold no other window operator.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``period``
-        The season's length in learned rows, at least 2: 24 for a daily
-        season of hourly rows.
+        Season length in learned rows (integer >= 2, such as 24 for hourly
+        daily seasonality).
     ``seasonal``
-        The seasonal smoother's span, odd and at least 3: 7 by default.
+        Seasonal LOESS smoother span (odd integer >= 3; default 7).
     ``component``
-        ``"trend"`` (the default), ``"seasonal"`` or ``"resid"``, the
-        remainder ``x - S - T``.
+        Component to emit: ``"trend"`` (default), ``"seasonal"``, or
+        ``"resid"`` (``x - seasonal - trend``).
     ``window_rows``
-        ``W``, the learned rows each decomposition reads. ``None`` (the
-        default) is ``2 h + 1``, with ``h = max p (s - 1) / 2`` the seasonal
-        smoother's reach, so the row read sits at the window's center.
+        Ring size ``W`` of learned rows per decomposition (defaults to
+        ``2 * h + 1`` where ``h = period * (seasonal - 1) // 2`` so the read
+        position sits centered).
     ``lag``
-        The learned rows back the value is read at. ``None`` (the default)
-        is ``h``, plus 1 under ``closed="left"``.
+        Learned rows back at which the component is read (defaults to ``h``,
+        plus 1 under ``closed="left"``).
     ``closed``
-        ``"left"`` (the default): the window before the row, so the value
-        reads no row at or after the row's own. ``"right"``: the window
-        ending at the row, which reads the row's own value; a column
-        decomposed this way and used to predict itself leaks its target.
+        ``"left"`` (default) uses rows strictly before the current row (no
+        target leakage); ``"right"`` includes the current row in the ring.
     ``trend``, ``low_pass``
-        The spans of the trend and of the low-pass filter, odd and above the
-        period. ``None`` (the default) is statsmodels' default for each.
+        Trend and low-pass LOESS spans (odd integers above ``period``;
+        ``None`` uses statsmodels' defaults).
     ``seasonal_deg``, ``trend_deg``, ``low_pass_deg``
-        The degree of each loess, 0 or 1: 1 by default.
+        LOESS polynomial degrees, 0 or 1 (default 1).
     ``seasonal_jump``, ``trend_jump``, ``low_pass_jump``
-        The rows between the points each loess fits, the rest interpolated:
-        1 by default, every row.
+        Step sizes between LOESS fits with linear interpolation in between
+        (default 1, fitting every row).
     ``robust``, ``inner_iter``, ``outer_iter``
-        statsmodels' robust fit, which downweighs outliers, and its passes:
-        by default 5 inner and no outer, or 2 and 15 when robust. A robust
-        fit costs about 7 times a plain one.
+        Robust outlier down-weighting and inner/outer iteration counts
+        (default 5 inner and 0 outer, or 2 inner and 15 outer when
+        ``robust=True``; robust fits take roughly 7x longer than plain fits).
     ``max_state_bytes``
-        The most bytes a group's ring may hold, ``8 W + 24``: 262144 (256
-        KB) by default, at most the run's ``max_total_bytes``. A window past it
-        is refused when the run is built.
+        Per-group byte cap for the ring buffer ``8 * W + 24`` (default
+        262,144; at most the run's ``max_total_bytes``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column: null until a group has ``W`` learned rows, then the component.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows`: null
+    until a group accumulates ``W`` valid learned rows, then the requested
+    component at ``t - lag``.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``input`` is not a column name or an expression, or a setting is of
-        the wrong type.
+        Invalid type for ``input`` or any setting.
     ``ValueError``
-        A setting statsmodels refuses (an even span, a trend span not above
-        the period); a window under two periods; a lag outside the window; a
-        ring past ``max_state_bytes``.
+        Invalid STL spans or degrees, ``window_rows < 2 * period``, ``lag``
+        outside the window, or ring exceeding ``max_state_bytes``.
 
     .. rubric:: Examples
 
@@ -4235,9 +2905,15 @@ def stl(
 
     .. rubric:: See also
 
-    - :func:`mstl`, the same with several seasons.
-    - :func:`ewm_profile`, a seasonal profile read on the row itself, with no
-      delay.
+    - :func:`mstl`, multi-seasonal LOESS decomposition.
+    - :func:`ewm_profile`, zero-lag online seasonal profile.
+
+    .. rubric:: Notes
+
+    Runs Cleveland et al. (1990) STL in the exact operation order of
+    statsmodels' ``STL`` on the group's last ``W`` valid learned rows (null
+    inputs do not enter the ring or advance lag; clock breaks, session
+    changes, and resets clear the ring).
     """
     return seasonal_decomposition(
         input,
@@ -4290,76 +2966,56 @@ def mstl(
     outer_iter: int | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
-    """A component of MSTL, the decomposition with several seasons, read a few rows late.
+    """Extract a lagged MSTL multi-seasonal decomposition component over a rolling ring.
 
-    Use it for a series with more than one season, such as an hourly load
-    with a daily and a weekly shape, decomposed as statsmodels' ``MSTL``
-    does (Bandara, Hyndman and Bergmeir, 2021): the seasons in ascending
-    period, ``iterate`` times, each season added back, fitted by STL with its
-    own period and span, and taken out again. The trend is the last STL's;
-    the remainder is the series less every season and the trend. Each value
-    is read ``lag`` learned rows back, as :func:`stl` reads it.
+    Use it to decompose a regularly spaced series with multiple seasonal
+    periods (such as daily and weekly cycles in hourly data) matching
+    statsmodels' ``MSTL``, read ``lag`` rows back. For a single season, use
+    :func:`stl`; for a zero-lag online seasonal profile, use
+    :func:`ewm_profile`.
 
     .. rubric:: Parameters
 
     ``input``
-        The series: a column name, or an element-wise expression of the row.
+        Column name or element-wise ``pl.Expr`` (no nested window operators).
     ``periods``
-        Each season's length in learned rows, such as ``[24, 168]`` for a
-        daily and a weekly season of hourly rows. Each must be below half the
-        window.
+        Sequence of season lengths in learned rows (such as ``[24, 168]``),
+        each strictly below half of ``window_rows``.
     ``windows``
-        Each season's seasonal span, in the order of ``periods``. ``None``
-        (the default) is statsmodels': 11, 15, ... from the shortest period.
+        Optional seasonal smoother spans matching ``periods`` (``None`` uses
+        statsmodels' defaults: 11, 15, ... ordered by ascending period).
     ``iterate``
-        The passes over the seasons: 2 by default.
-    ``season``
-        For ``component="seasonal"``: the period whose seasonal to read.
+        Number of MSTL outer passes over the seasons (default 2).
     ``component``
-        ``"trend"`` (the default), ``"seasonal"`` or ``"resid"``, the
-        remainder ``x - S - T``.
-    ``window_rows``
-        ``W``, the learned rows each decomposition reads. ``None`` (the
-        default) is ``2 h + 1``, with ``h = max p (s - 1) / 2`` the seasonal
-        smoother's reach, so the row read sits at the window's center.
-    ``lag``
-        The learned rows back the value is read at. ``None`` (the default)
-        is ``h``, plus 1 under ``closed="left"``.
-    ``closed``
-        ``"left"`` (the default): the window before the row, so the value
-        reads no row at or after the row's own. ``"right"``: the window
-        ending at the row, which reads the row's own value; a column
-        decomposed this way and used to predict itself leaks its target.
-    ``trend``, ``low_pass``
-        The spans of the trend and of the low-pass filter, odd and above the
-        period. ``None`` (the default) is statsmodels' default for each.
+        Component to emit: ``"trend"`` (default), ``"seasonal"``, or
+        ``"resid"`` (series minus all seasons and trend).
+    ``season``
+        Required when ``component="seasonal"``: which period's seasonal
+        component to emit (refused for other components).
+    ``window_rows``, ``lag``, ``closed``, ``trend``, ``low_pass``
+        As in :func:`stl` (default ``window_rows`` uses the maximum seasonal
+        reach ``h = max_i periods[i] * (windows[i] - 1) // 2``).
     ``seasonal_deg``, ``trend_deg``, ``low_pass_deg``
-        The degree of each loess, 0 or 1: 1 by default.
+        LOESS polynomial degrees, as in :func:`stl`.
     ``seasonal_jump``, ``trend_jump``, ``low_pass_jump``
-        The rows between the points each loess fits, the rest interpolated:
-        1 by default, every row.
-    ``robust``, ``inner_iter``, ``outer_iter``
-        statsmodels' robust fit, which downweighs outliers, and its passes:
-        by default 5 inner and no outer, or 2 and 15 when robust. A robust
-        fit costs about 7 times a plain one.
-    ``max_state_bytes``
-        The most bytes a group's ring may hold, ``8 W + 24``: 262144 (256
-        KB) by default, at most the run's ``max_total_bytes``. A window past it
-        is refused when the run is built.
+        LOESS step sizes, as in :func:`stl`.
+    ``robust``, ``inner_iter``, ``outer_iter``, ``max_state_bytes``
+        Robustness iterations and per-group byte cap, as in :func:`stl`.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column: null until a group has ``W`` learned rows, then the component.
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows`: null
+    until a group accumulates ``W`` valid learned rows, then the requested
+    component at ``t - lag``.
 
     .. rubric:: Raises
 
     ``TypeError``
-        A setting is of the wrong type, or ``season`` is given without
+        Invalid type for any setting, or ``season`` passed without
         ``component="seasonal"``.
     ``ValueError``
-        As :func:`stl`; a period not below half the window; ``season`` not
-        among ``periods``.
+        As in :func:`stl`, plus any period not below half the window or
+        ``season`` not present in ``periods``.
 
     .. rubric:: Examples
 
@@ -4380,7 +3036,16 @@ def mstl(
 
     .. rubric:: See also
 
-    - :func:`stl`, one season.
+    - :func:`stl`, single-season LOESS decomposition.
+    - :func:`ewm_profile`, zero-lag online seasonal profile.
+
+    .. rubric:: Notes
+
+    Implements Bandara, Hyndman, and Bergmeir (2021) matching statsmodels'
+    ``MSTL``: iterates ``iterate`` times in ascending period order, refitting
+    each seasonal component via :func:`stl` and taking the trend from the
+    final STL pass. Ring buffering, null handling, and reset rules match
+    :func:`stl`.
     """
     return seasonal_decomposition(
         input,

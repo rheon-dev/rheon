@@ -1,105 +1,87 @@
-"""Streaming and online regression models for Polars.
+"""Streaming and online models for Polars.
 
-One Rust core, run three ways, with the same numbers from each:
+One Rust engine runs three ways with identical results:
 
-1. inside a Polars query: ``lf.rheon.fit_predict(specs)`` is a query
-   that feeds its rows through a bank when it runs, and
-   ``df.rheon.fit_predict(specs)`` fits a frame already in memory;
-2. :class:`ModelBank`, a model bank fed one chunk at a time, whose memory
-   grows with the models' state and never with the number of rows that
-   have passed. Handed a query, it reads the query a chunk at a time
-   (:meth:`ModelBank.fit_predict_batches`, :meth:`ModelBank.fit`);
-3. the ``rheon`` command line: Parquet, Arrow IPC, CSV or NDJSON
-   in and out, with the state saved and resumed between runs (`docs/RUNNER.md
+1. inside a Polars query (``lf.rheon.fit_predict(specs)`` streams chunks when
+   the query executes, and ``df.rheon.fit_predict(specs)`` fits an in-memory
+   frame);
+2. through :class:`ModelBank`, fed chunks from a loop or a query
+   (:meth:`ModelBank.fit_predict_batches`, :meth:`ModelBank.fit`) while
+   keeping memory bounded by model state rather than stream length;
+3. from the ``rheon`` command line over Parquet, Arrow IPC, CSV, or NDJSON
+   files with savable and resumable state (`docs/RUNNER.md
    <https://github.com/rheon-dev/rheon/blob/main/docs/RUNNER.md>`_).
 
-A spec names a model and the columns it reads (:mod:`rheon.spec`).
-Every way in takes a list of specs and writes one output column per spec. A
-target is a column, a column under a name of its own (:func:`target`), or a
-formula target, an expression over the window operators that looks ahead.
-To fit a target computed from its own row's columns, such as a price
-against the mid, make the column with Polars' ``with_columns`` in the query
-before the bank.
+Each spec (:mod:`rheon.spec`) names a model, its input columns, and its time
+settings, and adds one output column named after the spec. A target may be a
+column name, a renamed column (:func:`target`), or a :class:`FormulaTarget`
+containing a forward-looking window operator. To predict a derived same-row
+quantity, compute it first with Polars' ``with_columns`` before the bank.
 
-The modules around the bank:
+Companion modules:
 
 .. list-table::
    :header-rows: 1
    :widths: 30 70
 
    * - module
-     - what it does
+     - what it provides
    * - :mod:`rheon.polars.eval`
-     - scores a bank's output
+     - evaluation scores, interval and classification metrics, streaming sums,
+       model comparisons, and grid search
    * - :mod:`rheon.gram`
-     - solves and diagnoses the Grams a bank exports
+     - pooling, subsetting, solving, and diagnosing exported Grams
    * - :mod:`rheon.polars.stream`
-     - transforms a query: targets whose values arrive late, series that tick at
-       their own times, and exponentially weighted means, sums, rates,
-       variances and quantiles looking back or ahead
+     - streaming pre-bank transforms: window runs, embargoes, refresh-time
+       alignment, clock merges, activity bars, and multi-stage checkpoints
    * - :mod:`rheon.polars.ops`
-     - the window operators that :func:`rheon.polars.stream.with_windows`
-       computes, and that a formula target is built from
+     - window operators, row-wise root solving, seasonality and STL/MSTL
+       decompositions, open-hours clocks, and spline/hinge basis expansions
    * - :mod:`rheon.corr`
-     - repairs and reads correlation matrices
+     - correlation-matrix repair, shrinkage, spectral structure, and noise tests
    * - :mod:`rheon.polars.sim`
-     - simulates streams whose truth is known
+     - seeded correlation-regime simulator with ground truth
 
-**Errors follow one contract throughout**, and each docstring says which
-part of it applies:
+**Unified error contract:**
 
 .. list-table::
    :header-rows: 1
    :widths: 45 55
 
-   * - what went wrong
-     - the exception
-   * - a file that cannot be read or written
-     - the ``OSError`` subclass for what went wrong (``FileNotFoundError``,
-       ``PermissionError``, ...), with the path in the message
-   * - a value that is refused: a spec parameter, a config key, what a
-       column holds
-     - ``ValueError``, naming the spec and the parameter or column
-   * - a column a spec reads that the frame does not have
-     - :class:`ColumnNotFoundError`, naming the spec, the column's role and
-       the column: Polars' ``ColumnNotFoundError`` and a ``ValueError``
-       both, so either ``except`` catches it
-   * - a spec's output column that a scoring function's frame does not
-       have
-     - :class:`OutputColumnNotFoundError`, a :class:`ColumnNotFoundError`
-   * - a wrong type
-     - ``TypeError``; for a column of a type its role cannot take, or a
-       value of the wrong type in a spec, its subclass
-       :class:`WrongTypeError`
-   * - a value out of range, or a combination of settings refused
-     - ``ValueError``; for a combination, its subclass
-       :class:`RefusedValueError`
-   * - a spec name or position a bank does not have
+   * - condition
+     - exception raised
+   * - unreadable or unwritable file
+     - matching ``OSError`` subclass (``FileNotFoundError``,
+       ``PermissionError``, ...) naming the path
+   * - missing input column named by a spec or call
+     - :class:`ColumnNotFoundError` (inherits from ``ValueError`` and
+       ``polars.exceptions.ColumnNotFoundError``)
+   * - missing spec output column in :mod:`rheon.polars.eval`
+     - :class:`OutputColumnNotFoundError` (subclass of
+       :class:`ColumnNotFoundError`)
+   * - wrong argument or column type
+     - ``TypeError`` or its subclass :class:`WrongTypeError`
+   * - out-of-range value or incompatible setting combination
+     - ``ValueError`` or its subclass :class:`RefusedValueError`
+   * - unknown spec name or out-of-range spec index on a bank
      - ``KeyError`` or ``IndexError``
-   * - a bank fed from two threads at once
+   * - concurrent access to one bank from multiple threads
      - ``RuntimeError``
 
-**Subclasses of this library's own.** :class:`WrongTypeError` is a
-``TypeError``, :class:`RefusedValueError` a ``ValueError`` and
-:class:`OutputColumnNotFoundError` a :class:`ColumnNotFoundError`, each
-with the one parent the table above gives its problem, so catch the class
-the table names.
-
-Inside a running Polars query the same exception arrives wrapped in
-Polars' ``ComputeError`` under py-polars 1.x, carrying its message, and as
-itself under 2.0: how a query wraps an error is Polars' to change. A run
-the bank refuses, or one abandoned before its last row, never replaces a
-state file. A refused chunk leaves a bank
-as it was, apart from the two cases :meth:`ModelBank.fit_predict` names.
+Inside a Polars lazy query, exceptions arrive wrapped in Polars'
+``ComputeError`` on py-polars 1.x and directly on 2.0. A refused or aborted
+run never overwrites an existing state file, and a refused chunk leaves the
+bank unchanged except in the two partial-chunk cases noted in
+:meth:`ModelBank.fit_predict`.
 
 .. rubric:: See also
 
-- The `feature index
-  <https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md>`_,
-  every feature of the library with a line each.
-- The `highlights page
-  <https://github.com/rheon-dev/rheon/blob/main/docs/HIGHLIGHTS.md>`_,
-  four use cases run end to end.
+- `Feature index
+  <https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md>`_, a
+  one-line catalog of every public model, function, and setting.
+- `Highlights
+  <https://github.com/rheon-dev/rheon/blob/main/docs/HIGHLIGHTS.md>`_, four
+  end-to-end streaming workflows.
 """
 
 # ruff: noqa: E402  (the imports below follow the docstring and the gate on purpose)

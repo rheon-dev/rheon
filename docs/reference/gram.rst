@@ -6,17 +6,18 @@
 
 .. autodata:: rheon.gram.INTERCEPT
 
-Pooling Grams
--------------
+Pooling and reshaping Grams
+---------------------------
 
-The Grams a bank exports, and how to pool, narrow and read them.
+Pool union or within-part Grams, decode closed-group rows, select column
+subsets, and extract correlation matrices.
 
 .. entries:: gram-pool
 
-Solving Grams
--------------
+Solving and diagnosing Grams
+----------------------------
 
-Fits, paths, standard errors and collinearity diagnostics computed from a Gram.
+Compute ridge, constrained QP, elastic-net, and exact LARS paths, batched
+subset fits, standard errors, VIFs, and Belsley collinearity diagnostics.
 
 .. entries:: gram-solve
-

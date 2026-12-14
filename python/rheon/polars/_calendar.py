@@ -496,98 +496,64 @@ def active_time(
     week_mask: Iterable[bool] = _WEEK_MASK,
     special_days: Mapping[date, Sequence[tuple[time, time]]] | None = None,
 ) -> pl.Expr:
-    """A clock that counts only the time inside daily periods, such as an exchange's sessions.
+    """Build a clock expression counting only time inside open daily periods.
 
     Use it as the ``clock`` of a spec or of
-    :func:`rheon.polars.stream.with_windows`, so a model learns, decays and
-    keeps its windows on open hours alone: from one period's end to the
-    next one's start, almost no time passes. Pair it with
-    :func:`in_periods` as the spec's ``weight``, so the rows outside the
-    periods are predicted and teach nothing. For time features of the hour
-    of the day, use :func:`calendar_fourier`.
-
-    The value is the real time during which the local clock read inside a
-    period, in integer nanoseconds from a fixed zero, plus a tie-break of
-    1 ns for each real millisecond since 1970-01-01 UTC:
-
-    .. code-block:: text
-
-        clock(t) = | {u <= t : wall(u) inside a period} | + floor(t / 1 ms) ns
-
-    ``wall(u)`` is the local clock of instant ``u`` in ``time_zone``. On a
-    day the clocks change, a period counts the real time it holds: 01:00
-    to 04:00 is two hours on the day the clocks go forward an hour, and
-    four on the day they go back.
-
-    Without the tie-break, every row between two periods would share one
-    clock value. Those rows would form one instant, which a window operator
-    reads whole, so a row would read the rows after it until the next
-    morning. With the tie-break, two rows a millisecond or more apart never
-    share a value, and inside a period every nanosecond counts.
+    :func:`rheon.polars.stream.with_windows` so decay and windows advance
+    only during open hours (such as exchange sessions), compressing closed
+    gaps to near zero. Pair it with :func:`in_periods` as the spec's
+    ``weight`` so rows outside open periods emit predictions without
+    learning. For seasonal time-of-day features, use
+    :func:`~rheon.polars.ops.calendar_fourier`.
 
     .. rubric:: Parameters
 
     ``ts``
-        The timestamp: a column name or an expression, of a ``Datetime``
-        column. A zoned column is read at its instant; a naive one as UTC,
-        as Polars' ``convert_time_zone`` reads it. It is read in
-        nanoseconds, so a value outside the years 1678 to 2261 is refused
-        when the query runs.
+        Timestamp column name or ``pl.Expr`` of a ``Datetime`` column. Zoned
+        columns are read at their instant; naive columns are read as UTC
+        (matching Polars' ``convert_time_zone``). Must fall within the
+        nanosecond ``Datetime`` range (years 1678 to 2261).
     ``periods``
-        The local times each open day is open, as ``(start, end)`` pairs of
-        ``datetime.time``: several a day, such as a morning and an afternoon
-        around a lunch break. A period whose end is not after its start
-        runs past midnight to that time the next day, so ``(time(17),
-        time(16))`` is 23 hours and ``(time(0), time(0))`` the whole day. A
-        period belongs to the day it starts on, which is the day
-        ``holidays``, ``week_mask`` and ``special_days`` read. Two periods
-        of one day may touch but not overlap. For a schedule that changes
-        by date, give a mapping from each date the schedule starts on to
-        its periods: each holds until the next date, and no period is open
-        before the first. An empty list closes the days it covers.
+        Sequence of local ``(start, end)`` ``datetime.time`` pairs open on
+        each business day, or a mapping from effective start ``datetime.date``
+        to its period sequence (closed before the first start date; empty
+        sequence closes covered dates). A period with ``end <= start`` wraps
+        past midnight into the next day and belongs to its start date.
+        Periods may touch but not overlap.
     ``time_zone``
-        The zone the periods' times are read in, as Polars names zones,
-        such as ``"America/New_York"``. It has no default: a schedule is
-        local to some place, and UTC is rarely it.
+        IANA time zone name used to interpret ``periods`` (such as
+        ``"America/New_York"`` or ``"UTC"``). Required.
     ``holidays``
-        Dates that are not open, though ``week_mask`` would open them, as in
-        Polars' ``business_day_count``.
+        Dates closed even when enabled in ``week_mask``, as in Polars'
+        ``business_day_count``.
     ``week_mask``
-        Seven booleans, Monday first, for the days of the week that are
-        open, as in Polars' ``business_day_count``. The default opens Monday
-        to Friday. A schedule of Sunday-evening sessions opens Sunday.
+        Seven booleans, Monday first, marking open days of the week (default
+        Monday through Friday).
     ``special_days``
-        Dates with periods of their own, for that date alone, such as an
-        early close or a half-day: their periods replace the schedule's,
-        whatever ``week_mask`` says, so a special Saturday session opens a
-        Saturday. ``None``, the default, has none. An empty list closes the
-        date. A date may not be a holiday too.
+        Optional mapping from ``datetime.date`` to custom periods overriding
+        the regular schedule and ``week_mask`` for that date (empty sequence
+        closes the date; may not overlap ``holidays``).
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` of an integer ``Duration`` in nanoseconds, named after
-    ``ts`` (``"active_time"`` where Polars cannot tell its name), null where
-    ``ts`` is null. It is a function of its own row alone, so it streams and
-    is the same however the rows are chunked. Its zero is fixed by the
-    arguments, not by the data, so only its differences matter: two runs
-    over different rows agree. A ``half_life``, ``window_size`` or
-    ``gap_cap`` on it reads as open time, ``"5h"`` as five open hours.
+    A ``pl.Expr`` of ``Duration("ns")`` named after ``ts`` (or
+    ``"active_time"`` when unnamed), null where ``ts`` is null. Depends only
+    on the row's own timestamp, streaming identically under any chunking.
+    Only differences matter; ``half_life``, ``window_size``, and ``gap_cap``
+    on this clock measure open time (``"5h"`` means five open hours).
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``ts`` is neither a column name nor a ``pl.Expr``; a period is not a
-        pair of ``datetime.time``; a date is not a ``datetime.date`` (a
-        ``datetime`` is refused); ``time_zone`` is not text; ``holidays``,
-        ``week_mask`` or ``special_days`` is not the collection it names.
-    ``ValueError``
-        Two periods of a day overlap, or a period past midnight runs into
-        the next day's first period where the schedule changes between
-        them; a period's time carries a zone; no schedule has a period;
-        ``time_zone`` is not a zone Polars knows; ``week_mask`` is not
-        seven booleans with one ``True``; a date is both a holiday and a
-        special day. When the query runs: ``ts`` is not a ``Datetime``, or
-        is outside the years 1678 to 2261.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``ts``, ``periods``, dates (``datetime`` is refused
+        where ``date`` is required), ``time_zone``, ``holidays``,
+        ``week_mask``, or ``special_days``.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        Overlapping periods (including across midnight schedule changes),
+        zone-aware ``datetime.time`` values, all-empty schedules, unknown
+        ``time_zone``, invalid ``week_mask``, or a date in both ``holidays``
+        and ``special_days``; at query execution, non-``Datetime`` or
+        out-of-range ``ts``.
 
     .. rubric:: Examples
 
@@ -617,38 +583,24 @@ def active_time(
 
     .. rubric:: See also
 
-    - :func:`in_periods`, the flag of a row inside a period, which takes the
-      same arguments.
-    - :func:`rheon.polars.stream.with_windows`, whose window operators read
-      this clock.
+    - :func:`in_periods`, boolean indicator for rows inside open periods.
+    - :func:`rheon.polars.stream.with_windows`, window runs using this clock.
 
     .. rubric:: Notes
 
-    **The tie-break's cost is about 1e-5 of the weight a model carries.** It
-    adds a millionth of real time to the clock: 79 ms over a 22-hour night,
-    so a model with a 5-hour half-life weighs the rows before the night
-    3.0e-6 less than on the exact clock. That compounds over the nights a
-    half-life spans. Measured with an ``ewridge`` at a 5-hour half-life
-    over nine days of rows every 15 minutes, open 10:00 to 12:00 New York
-    time with a holiday, against the same clock without the tie-break:
-    ``weight_sum`` differs by at most 1.4e-5 relatively, and the
-    predictions by at most 4.6e-6. Two rows outside the periods within one
-    real millisecond still share a value, as rows at one timestamp do.
+    Computes ``clock(t) = |{u <= t : wall(u) inside a period}| + floor(t / 1 ms) ns``
+    in exact integer nanoseconds from a fixed origin, adjusting continuously
+    across DST offset transitions so open intervals measure true elapsed
+    time (for example, 01:00–04:00 counts two hours on spring-forward days
+    and four hours on fall-back days).
 
-    **How it is computed.** ``W(w)``, the length of the periods before a
-    wall-clock reading ``w``, is whole days by Polars'
-    ``business_day_count`` against the schedule in force, the special days'
-    differences, and the parts of the day before and of the day itself up
-    to ``w``. Between two changes of the zone's offset the local clock runs
-    with real time, so the clock and ``W`` grow together. At a change at
-    instant ``tau`` the local clock jumps from ``tau + off_before`` to
-    ``tau + off_after``, and the clock, an integral of real time, does not,
-    so it steps by ``W(tau + off_before) - W(tau + off_after)`` against
-    ``W``. The zone's changes are found once per zone, by Polars, over the
-    span a nanosecond ``Datetime`` holds, so the clock is exact in integer
-    arithmetic at any date in that span. On an arm64 Mac at a load of
-    about 8, Polars computes about 3.4 million rows a second of the clock,
-    and 2 million of the clock and :func:`in_periods` together.
+    The 1 ns per real millisecond tie-break prevents rows during closed
+    hours from collapsing onto one identical clock stamp (which would cause
+    window operators to pool an entire overnight gap into one instant). Its
+    effect on model decay is tiny: 79 ms over a 22-hour closed gap changes
+    ``weight_sum`` by at most 1.4e-5 and predictions by at most 4.6e-6 on a
+    5-hour half-life ``ewridge``. Rows within the same closed real
+    millisecond still share one clock value.
     """
     who = "rp.ops.active_time"
     expr, name = _ts(ts, who)
@@ -673,89 +625,36 @@ def in_periods(
     special_days: Mapping[date, Sequence[tuple[time, time]]] | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
 ) -> pl.Expr:
-    """Whether each row's local time is inside a daily period, such as an exchange's session.
+    """Test whether each row's local timestamp falls inside an open daily period.
 
-    Use it as a spec's ``weight`` beside :func:`active_time` as its
-    ``clock``, so the rows outside the periods are predicted and teach
-    nothing, or in ``pl.when`` to give a window operator only the rows
-    inside. It takes :func:`active_time`'s arguments, and ``closed``.
-
-    A row is inside when its local clock in ``time_zone`` reads a time
-    inside a period of its day, or of the day before where that period runs
-    past midnight. That is the condition under which :func:`active_time`
-    grows, apart from its tie-break.
+    Use it as a spec's ``weight`` beside :func:`active_time` as its ``clock``
+    so rows outside open sessions emit predictions without learning, or in
+    ``pl.when`` to mask inputs to window operators. For the elapsed open-time
+    clock itself, use :func:`active_time`.
 
     .. rubric:: Parameters
 
-    ``ts``
-        The timestamp: a column name or an expression, of a ``Datetime``
-        column. A zoned column is read at its instant; a naive one as UTC,
-        as Polars' ``convert_time_zone`` reads it. It is read in
-        nanoseconds, so a value outside the years 1678 to 2261 is refused
-        when the query runs.
-    ``periods``
-        The local times each open day is open, as ``(start, end)`` pairs of
-        ``datetime.time``: several a day, such as a morning and an afternoon
-        around a lunch break. A period whose end is not after its start
-        runs past midnight to that time the next day, so ``(time(17),
-        time(16))`` is 23 hours and ``(time(0), time(0))`` the whole day. A
-        period belongs to the day it starts on, which is the day
-        ``holidays``, ``week_mask`` and ``special_days`` read. Two periods
-        of one day may touch but not overlap. For a schedule that changes
-        by date, give a mapping from each date the schedule starts on to
-        its periods: each holds until the next date, and no period is open
-        before the first. An empty list closes the days it covers.
-    ``time_zone``
-        The zone the periods' times are read in, as Polars names zones,
-        such as ``"America/New_York"``. It has no default: a schedule is
-        local to some place, and UTC is rarely it.
-    ``holidays``
-        Dates that are not open, though ``week_mask`` would open them, as in
-        Polars' ``business_day_count``.
-    ``week_mask``
-        Seven booleans, Monday first, for the days of the week that are
-        open, as in Polars' ``business_day_count``. The default opens Monday
-        to Friday. A schedule of Sunday-evening sessions opens Sunday.
-    ``special_days``
-        Dates with periods of their own, for that date alone, such as an
-        early close or a half-day: their periods replace the schedule's,
-        whatever ``week_mask`` says, so a special Saturday session opens a
-        Saturday. ``None``, the default, has none. An empty list closes the
-        date. A date may not be a holiday too.
+    ``ts``, ``periods``, ``time_zone``, ``holidays``, ``week_mask``, ``special_days``
+        As in :func:`active_time`.
     ``closed``
-        Which edges of a period are inside, as in Polars' ``is_between``
-        and its rolling windows. ``"right"``, the default, is ``(start,
-        end]``, the default edge of Polars' rolling windows: a row is
-        inside once the period has been open before it, so the row at the
-        open learns nothing and the row at the close learns. ``"left"`` is
-        ``[start, end)``, and ``"both"`` and ``"none"`` are as named. It moves no
-        value of :func:`active_time`, which counts no time at an edge.
+        Which period boundaries count as inside, matching Polars'
+        ``is_between``: ``"right"`` (default, ``(start, end]``, so rows at the
+        open do not learn and rows at the close do), ``"left"``
+        (``[start, end)``), ``"both"``, or ``"none"``.
 
     .. rubric:: Returns
 
-    A ``pl.Expr`` of ``Boolean``, named after ``ts`` (``"in_periods"`` where
-    Polars cannot tell its name), null where ``ts`` is null. A ``Boolean``
-    is what Polars' own ``is_between`` and ``is_business_day`` give, it
-    filters a frame, and a spec's ``weight`` reads it as 1 and 0, so no
-    cast is needed anywhere it is used. It is a function of its own row
-    alone, so it streams and is the same however the rows are chunked.
+    A ``pl.Expr`` of ``Boolean`` named after ``ts`` (or ``"in_periods"`` when
+    unnamed), null where ``ts`` is null. Spec ``weight`` reads ``Boolean`` as
+    ``1`` and ``0`` without casting. Depends only on the row's own timestamp
+    and streams identically under any chunking.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``ts`` is neither a column name nor a ``pl.Expr``; a period is not a
-        pair of ``datetime.time``; a date is not a ``datetime.date`` (a
-        ``datetime`` is refused); ``time_zone`` is not text; ``holidays``,
-        ``week_mask`` or ``special_days`` is not the collection it names.
-    ``ValueError``
-        Two periods of a day overlap, or a period past midnight runs into
-        the next day's first period where the schedule changes between
-        them; a period's time carries a zone; no schedule has a period;
-        ``time_zone`` is not a zone Polars knows; ``week_mask`` is not
-        seven booleans with one ``True``; a date is both a holiday and a
-        special day. When the query runs: ``ts`` is not a ``Datetime``, or
-        is outside the years 1678 to 2261. Or ``closed`` is not one of
-        ``"right"``, ``"left"``, ``"both"`` and ``"none"``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        As in :func:`active_time`.
+    ``ValueError``, :class:`~rheon.RefusedValueError`
+        As in :func:`active_time`, plus an invalid ``closed`` value.
 
     .. rubric:: Examples
 
@@ -779,17 +678,17 @@ def in_periods(
 
     .. rubric:: See also
 
-    - :func:`active_time`, the clock of the time inside the periods.
-    - Polars' ``dt.is_business_day``, the same question for whole days.
+    - :func:`active_time`, clock counting elapsed open time over the same
+      schedule.
+    - Polars' ``dt.is_business_day``, whole-day business-day indicator.
 
     .. rubric:: Notes
 
-    The local clock is read from the row's instant, so on a day the clocks
-    go back an hour, a period around the repeated hour holds the rows of
-    both passes through it, and on a day they go forward, a period's edge
-    inside the skipped hour falls at the moment the clocks jump. A period
-    is a stretch of local clock readings, which is what an exchange's
-    session is, where the instants it holds come from the zone.
+    Checks local wall-clock readings in ``time_zone`` against the day's
+    periods and any period of the previous day wrapping past midnight. On
+    fall-back DST transitions, periods spanning the repeated hour match both
+    passes; on spring-forward transitions, edges inside the skipped hour fall
+    at the jump instant.
     """
     who = "rp.ops.in_periods"
     expr, name = _ts(ts, who)

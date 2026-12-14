@@ -1,4 +1,4 @@
-"""The model bank, fed one chunk at a time, whose memory holds its models' state and one chunk."""
+"""Streaming model bank processing rows one chunk at a time in bounded memory."""
 
 from __future__ import annotations
 
@@ -317,75 +317,61 @@ def _refuse_uint128(schema: pl.Schema, who: str, clocks: Collection[str | None] 
 
 
 class ModelBank:
-    """A set of models fitted together over the same rows, fed one chunk at a time.
+    """Collection of online models fitted together over a stream, one chunk at a time.
 
-    Use a model bank when you feed the rows yourself, from frames you hold or a
-    query you hand it to read in chunks, and when you want to read, save or
-    serve what it has learned between chunks. To run the same bank inside a
-    Polars query, use ``lf.rheon.fit_predict(specs)``, and to run it outside
-    Python, from a file to a file, use the ``rheon`` command line.
+    Use a model bank when you feed chunks yourself from frames or a query and
+    need to inspect, save, or serve state between chunks. To run inside a
+    Polars query, use ``lf.rheon.fit_predict`` (:func:`rheon.polars.fit_predict`);
+    to run file-to-file outside Python, use the ``rheon`` command line.
 
     .. rubric:: Parameters
 
     ``specs``
-        A list of the specs the :mod:`rheon.spec` builders make, at
-        least one, with distinct names. The bank keeps one model for each
-        spec and each group of the spec's ``group`` column, and adds one
-        output column per spec to each chunk it learns.
+        Non-empty iterable of spec dicts built with :mod:`rheon.spec`, each
+        with a distinct name. The bank maintains one model per spec and group
+        key, adding one output column per spec to every chunk.
     ``threads``
-        How many threads the bank's work runs on. ``None``, the default, is the
-        process's shared threads, whose number ``RHEON_MAX_THREADS``
-        sets when they are first used (unset or ``0``: one thread per core). An
-        integer ``n`` is ``n`` threads, which every bank given the same ``n``
-        shares and which end with the last of those banks, unless the process's
-        shared threads already number ``n``, in which case the bank runs on
-        those. The output and the saved state are the same to the bit at any
-        count (see Notes). The count is not saved with the state, so
-        :meth:`load` takes its own. A spec's ``gram_threads`` caps the threads
-        it uses to learn each row into its Gram, and ``marginal``'s ``shards``
-        splits its pair work across the bank's threads. Neither adds a thread.
+        Worker thread count. Default ``None`` uses the process's shared bank
+        threads sized by ``RHEON_MAX_THREADS`` on first use (unset or ``0``:
+        one thread per core). A positive integer ``n`` uses ``n`` threads
+        shared across banks created with that ``n`` (or reuses the shared bank
+        threads when their count already equals ``n``). Outputs and saved
+        states are identical to the bit at any thread count. Not saved in
+        state files; pass ``threads`` to :meth:`load` as needed. Spec-level
+        ``gram_threads`` and ``marginal``'s ``shards`` subdivide work within
+        these threads without spawning additional ones.
     ``max_total_bytes``
-        The bytes the bank may hold in all: every group of every spec, the
-        closed groups waiting to be read and the notices not yet taken.
-        ``float("inf")`` is no bound. ``None``, the default, is 1 GiB, which
-        the bank says in a warning at half of it and at it, and does not
-        refuse. Set, a chunk that would open groups past it, or the chunk
-        after one that took the bank past it, is refused whole and the bank
-        is left as it was. A group's own state is held to its spec's
-        ``max_state_bytes``; this bounds the groups together, whose count is
-        the data's. It also bounds each spec's ``max_state_bytes``, since one
-        group cannot hold more than every group together: a cap above it,
-        1 GiB where none is set, is refused when the bank is built, so a
-        group given more than 1 GiB needs a total that holds it, or
-        ``float("inf")``. Not saved with the state, so :meth:`load` takes
-        its own. :meth:`total_bytes` reads what the bank holds.
+        Total byte cap across every spec and group, unread closed groups, and
+        pending readiness warnings. Default ``None`` applies a soft 1 GiB
+        threshold that emits a :class:`~rheon.ReadinessWarning` at half and at
+        the full threshold without refusing chunks; ``float("inf")`` disables
+        the cap. When set to a finite byte limit, any chunk that would open
+        groups beyond the cap (or any chunk after the bank exceeds it) is
+        refused whole without altering state. Each spec's ``max_state_bytes``
+        must not exceed ``max_total_bytes`` (or 1 GiB when ``None``), checked
+        at construction. Not saved in state files; pass ``max_total_bytes`` to
+        :meth:`load` as needed. Read current usage via :meth:`total_bytes`.
 
     .. rubric:: Raises
 
     ``ValueError``
         When:
 
-        - ``specs`` is empty, two specs share a name, or an item is not a
-          spec (the message names the field);
-        - a spec's settings are refused, as its builder would refuse them;
-        - ``threads`` is below 1 (``None``, not 0, gives the shared threads:
-          one per core unless ``RHEON_MAX_THREADS`` is set), or above
-          1024 (or the machine's core count, where that is larger), refused
-          before any thread starts;
-        - from the bank's first call that runs, with ``threads=None``:
-          ``RHEON_MAX_THREADS`` is not a whole number, or is past
-          the same bound;
-        - ``max_total_bytes`` is not above 0, or a spec's ``max_state_bytes``
-          is above it (above 1 GiB where it is ``None``); the message names
-          the total that would hold the cap.
+        - ``specs`` is empty, repeats a spec name, or contains an invalid spec;
+        - ``threads`` is below ``1`` or above ``max(1024, cpu_count)``, or
+          ``RHEON_MAX_THREADS`` is invalid when ``threads=None`` first runs;
+        - ``max_total_bytes`` is not positive, or any spec's
+          ``max_state_bytes`` exceeds ``max_total_bytes`` (1 GiB when
+          ``None``).
     :class:`~rheon.WrongTypeError`
-        ``specs`` is one spec, a string or bytes, in place of a list of specs. It
-        is a ``TypeError``.
+        ``specs`` is a single spec dict, ``str``, or ``bytes`` instead of a
+        list of specs.
     ``TypeError``
-        ``specs`` is not iterable, or ``threads`` is not an integer, a bool
-        included.
+        ``specs`` is not iterable, or ``threads`` is not an integer (booleans
+        are refused).
     ``RuntimeError``
-        From any method: the bank is in use on another thread (see Notes).
+        From any method when the bank is concurrently in use on another thread
+        (see Notes).
 
     .. rubric:: Examples
 
@@ -408,33 +394,26 @@ class ModelBank:
 
     .. rubric:: See also
 
-    - :meth:`fit_predict`, :meth:`fit_predict_batches` and :meth:`fit`, which
+    - :meth:`fit_predict`, :meth:`fit_predict_batches`, and :meth:`fit`, to
       learn rows.
-    - :meth:`predict`, which predicts rows from the state and learns nothing.
-    - :meth:`coef`, :meth:`gram`, :meth:`marginal`, :meth:`last_row`,
-      :meth:`summary` and :meth:`describe`, which read what the bank has
-      learned without the rows.
-    - :meth:`save` and :meth:`load`, which write and read the state file.
-    - ``lf.rheon.fit_predict``, the same bank inside a query.
+    - :meth:`predict`, to serve predictions without learning.
+    - :meth:`coef`, :meth:`gram`, :meth:`marginal`, :meth:`dependence`,
+      :meth:`last_row`, :meth:`summary`, :meth:`describe`, and :meth:`check`,
+      to inspect learned state.
+    - :meth:`save` and :meth:`load`, to persist and restore state.
+    - :func:`rheon.polars.fit_predict`, to run a bank inside a Polars query.
 
     .. rubric:: Notes
 
-    A bank feeds each chunk to its models in stream order. Every prediction
-    is made before the model learns the row it is for. Memory holds the
-    models' state and one chunk, however long the stream, and the numbers do
-    not depend on how the stream is cut into chunks.
+    A bank processes rows in stream order, predicting each row strictly before
+    learning from it. Memory scales with model state and one chunk rather than
+    stream length, and results are identical to the bit regardless of chunk
+    boundaries or thread count.
 
-    The output and the state do not depend on ``threads``: each piece of work
-    is the same arithmetic whichever thread runs it, and the work is divided
-    by the data, not by the number of threads.
-
-    A bank is one ordered stream, so two threads cannot use it at once. A
-    method that finds the bank in use on another thread raises
-    ``RuntimeError``, so that two calls never interleave their rows. Without
-    the check they could, since :meth:`fit_predict` releases Python's global
-    interpreter lock while it works. :meth:`predict` learns nothing, so any
-    number of ``predict`` calls may run at once. Only a call that learns, in
-    flight, refuses them, and they refuse it.
+    Because learning mutates sequential state, concurrent calls that mutate
+    the bank raise ``RuntimeError`` (even though :meth:`fit_predict` releases
+    the GIL). Concurrent :meth:`predict` calls do not mutate state and may run
+    in parallel with one another, refusing only while a learning call is active.
     """
 
     def __init__(
@@ -477,34 +456,19 @@ class ModelBank:
         self._specs = _from_json(self._native.specs_json())
 
     def total_bytes(self) -> int:
-        """The bytes the bank holds in all, as ``max_total_bytes`` counts them.
+        """Return total accounted state bytes held by the bank.
 
-        Every group of every spec at the bytes its settings fix (a fresh
-        group's numbers, and its settings-sized diagnostics at the most they
-        hold), the parts of it its rows grow at the bytes their own caps count
-        (rows held for their labels, windows over the clock, a formula
-        target's window, a tree's leaves, a forest's points, a sketch's
-        centroids, live runs, a start's or a refit's buffer), the closed
-        groups waiting to be read, and the notices not yet taken. The groups'
-        parts are read after each chunk for the groups it touched.
-
-        These are the bytes of the numbers a state holds, not the process's
-        memory nor the state file's size: the file adds each field's name and
-        ran 0.7 to 2.5 times the count on the kinds whose rows grow their
-        state, and the live heap, which adds the allocator's slack and each
-        vector's spare room, 1.1 to 2.2 times it (measured on arm64 at each
-        kind's fullest state). A group whose state is small has a fixed part
-        the numbers leave out, its own struct and the allocations of its
-        parts, of about 6 to 8 KB whatever the model (and about 3 KB more for
-        each further instance of a grid), so with many such groups the heap
-        is many times the count: 5.5 times for a grouped ``ewridge`` on five
-        features, 27 times for a grouped ``seqtest``, at 20 rows a group. Size
-        a cap for many small groups by the groups' count times that
-        constant, not by the count alone.
+        Use this method to monitor memory against ``max_total_bytes``. Sums
+        fixed per-group state across every spec and group (including
+        settings-sized diagnostics), data-grown buffers counted by per-group
+        caps (held delayed rows, hard windows, formula-target windows, tree
+        leaves, forest points, sketch centroids, live runs, and warm-up or
+        refit buffers), unread closed groups, and pending readiness warnings.
+        Group totals refresh after each chunk for touched groups.
 
         .. rubric:: Returns
 
-        An ``int`` of bytes.
+        ``int``: accounted state bytes.
 
         .. rubric:: Examples
 
@@ -521,89 +485,91 @@ class ModelBank:
         .. code-block:: text
 
             True
+
+        .. rubric:: See also
+
+        - :class:`ModelBank`, for ``max_total_bytes`` enforcement.
+        - :meth:`drop_groups` and :meth:`closed_groups`, to release group
+          memory.
+
+        .. rubric:: Notes
+
+        This count measures logical state payload rather than OS heap RSS or
+        serialized file size. Serialized MessagePack files add field names
+        (measured at 0.7x to 2.5x on data-grown models), and live heap memory
+        adds allocator slack and vector capacity (1.1x to 2.2x at fullest state
+        on arm64). Each group also carries roughly 6 to 8 KB of fixed struct
+        and allocation overhead (plus about 3 KB per extra grid instance), so
+        many tiny groups occupy a larger heap multiple (5.5x for grouped
+        five-feature ``ewridge`` and 27x for grouped ``seqtest`` at 20 rows
+        per group). Size ``max_total_bytes`` for high-cardinality small groups
+        using that fixed per-group overhead as well as ``total_bytes()``.
         """
         return int(self._native.total_bytes())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
-        """The specs this bank runs, with every field filled in.
+        """Read-only copy of the normalized spec dicts run by this bank.
 
-        These are the dicts the builders made, with the fields a hand-written
-        dict may leave out filled in, such as ``targets`` for a model with no
-        target, and ``drift_action``. A state file carries them, so a bank
-        loaded from one reports its specs without being told what they are.
-        With :meth:`groups`, :attr:`output_fields` and the tables the bank's
-        readers return, a caller who knows nothing about a state file in
-        advance can find what it holds.
-
-        The list is a read-only copy. The bank runs from the state it built
-        when it was made, not from this list, so a change here could only
-        disagree with it, and a stale copy would put the wrong names on
-        coefficients. Assigning to ``bank.specs`` raises ``AttributeError``,
-        and changing what it returns changes nothing in the bank.
+        Every default field is populated, so a bank loaded from a state file
+        reports its complete specs without prior knowledge. Mutating the
+        returned list has no effect on the bank, and assigning to
+        ``bank.specs`` raises ``AttributeError``.
         """
         return copy.deepcopy(self._specs)
 
     @property
     def threads(self) -> int | None:
-        """The ``threads`` count the bank was made or loaded with.
+        """Worker thread count configured for this bank.
 
-        ``None`` means the process's shared threads (:class:`ModelBank`). A
-        bank that is pickled or copied with ``copy.deepcopy`` keeps its count.
+        ``None`` indicates the process's shared bank threads
+        (:class:`ModelBank`). Pickling and ``copy.deepcopy`` preserve this
+        setting.
         """
         return self._native.threads
 
     @property
     def is_broken(self) -> bool:
-        """Whether the bank stopped part of the way through a chunk.
+        """Whether an error aborted learning midway through a chunk.
 
-        A chunk refused after the bank had learned some of its rows, or a
-        call stopped there by a panic, leaves streams that hold rows whose
-        output was never returned. Such a bank refuses every further call
-        that learns, scores, saves, reads its state or drops groups, each
-        with a ``ValueError`` that names the first refusal. Fix what it
-        names, then :meth:`load` the bank's last saved state, or build the
-        bank again and fit it from the start of its input.
-
-        Most refusals come before any row is learned and leave the bank as
-        it was, so this stays ``False`` for them.
+        Most refusals happen before any row is learned, leaving this property
+        ``False`` and the bank unchanged. When an error occurs mid-chunk (or
+        after a panic), some models hold learned rows whose outputs were never
+        returned, so this property becomes ``True`` and subsequent learning,
+        serving, saving, reading, or group-dropping calls raise ``ValueError``
+        naming the original failure. Fix the cause and reload from your last
+        saved state with :meth:`load`, or rebuild the bank from the start.
         """
         return bool(self._native.is_broken)
 
     def explain(self) -> str:
-        """Say, for each spec, when a row is predicted, known, learned and aged.
+        """Describe when each spec predicts, knows targets, learns, and ages rows.
 
-        Use it to check the times a spec will read before a run, in the
-        spec's own column names and units. It reads the specs alone, no data.
+        Use this method to verify timing rules in your own column names and
+        units before running a bank. Reads only the specs (plus inherited
+        legacy window status on loaded banks) without touching data; use
+        :meth:`check_lookahead` to verify causality empirically on sample rows.
 
         .. rubric:: Returns
 
-        A string with one block per spec, in spec order. Each block names
-        the spec's model, clock and group, then gives one line for each of
-        these:
+        ``str``: one formatted block per spec in spec order, naming the model,
+        clock, group, and each timing rule:
 
-        - *predicted at*: the row's own clock value. A prediction reads only
-          rows learned before it.
-        - *target known at*: when the row's target may be used, its clock
-          plus the ``embargo``, its ``label_clock`` value, or its clock with
-          no delay.
-        - *learned*: just before the first row of weight above 0 at or past
-          that time is predicted.
-        - *age*: the clock from a learned row to the row predicted, a step
-          longer than ``gap_cap`` counted as ``gap_cap``. A step past
-          ``gap_cap`` or a session change is a break: a fit keeps what it
-          learned across it, and lags and window operators start over.
-        - *decay* and *window_size*: the weight and the window each read the
-          age, and nothing else. Under ``label_clock`` a row whose label
-          comes once it is ``window_size`` old is never learned.
-        - *diagnostics*, *prior_from* and a ``seqtest``'s sides, where set.
-
-        One line reads the bank's state rather than its specs: a
-        ``label_clock`` spec with a ``window_size``, in a bank loaded from a
-        file an earlier version saved, whose window still holds rows that
-        version kept by their label time, says so, and that every field
-        reading the window is withheld (``inherited_label_window``) until
-        those rows have left it.
+        - *predicted at*: the row's own clock value, using only rows learned
+          strictly before it.
+        - *target known at*: when the target becomes usable (the row's clock,
+          ``clock + embargo``, or ``label_clock``).
+        - *learned*: immediately before predicting the first positive-weight
+          row at or after the known time.
+        - *age*: clock elapsed from a learned row to the predicted row, each
+          step capped at ``gap_cap`` (steps past ``gap_cap`` or session
+          changes form clock breaks that reset lags and window operators while
+          preserving fitted parameters).
+        - *decay* and *window_size*: both depend solely on age; under
+          ``label_clock``, rows whose target arrives at or past
+          ``window_size`` age are never learned.
+        - *diagnostics*, *prior_from*, and ``seqtest`` sides where configured,
+          plus any ``inherited_label_window`` notice on a legacy loaded state.
 
         .. rubric:: Examples
 
@@ -619,10 +585,11 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`check_lookahead`, which checks the same times on your data.
+        - :meth:`check_lookahead`, which tests the same timing contract on
+          real rows.
         - `Time and decay
           <https://github.com/rheon-dev/rheon/blob/main/docs/explanation/time-and-decay.md>`_,
-          the rules for time that every spec follows.
+          for the complete rules of time.
         """
         from rheon._times import explain
 
@@ -641,51 +608,44 @@ class ModelBank:
         n: int = 20,
         seed: int | None = 0,
     ) -> pl.DataFrame:
-        """Check on your own data that no prediction uses a target before it is known.
+        """Verify on sample rows that no prediction uses a target before its known time.
 
-        Use it once on a sample of a stream, to check the whole wiring of a
-        bank: every spec, its groups, its delays, and the specs that read
-        another. It builds a model bank that starts with nothing learned from
-        this bank's specs, runs ``frame`` through it, then, for each of ``n``
-        rows drawn from ``frame``, changes that row's targets and runs it
-        again. A change to a target may move no output on a row before the
-        target's known time, and no field of the row itself but the ones
-        formed from its target (its residual, and the fit after it learns
-        the row). This bank is not changed.
-
-        It costs ``n + 1`` runs over ``frame``, so give it a sample of the
-        stream, a few thousand rows.
+        Use this method on a few thousand sample rows to verify the end-to-end
+        wiring of specs, groups, embargoes, ``label_clock``, and cross-spec
+        dependencies. Builds a new bank starting with nothing learned, runs
+        ``frame`` once as a baseline, then perturbs one row's numeric targets
+        at a time across ``n`` sampled rows (``n + 1`` runs total). Confirms
+        no output changes before the row's known time and no pre-target field
+        changes on the perturbed row itself. Leaves ``self`` unchanged.
 
         .. rubric:: Parameters
 
         ``frame``
-            The rows, a ``DataFrame`` or a ``LazyFrame``, as this bank would
-            be fed them.
+            Sample ``DataFrame`` or ``LazyFrame`` in the schema fed to this
+            bank.
         ``n``
-            How many rows to change, one at a time, drawn among the rows
-            with a usable numeric target. Default 20.
+            Number of rows with usable numeric targets to perturb one at a
+            time. Default ``20``.
         ``seed``
-            The seed of the draw, as Polars' ``sample`` takes it. Default 0.
+            Random seed forwarded to Polars' ``sample``. Default ``0``.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per spec and row changed:
+        ``DataFrame`` with one row per ``(spec, sampled row)``:
 
         ``spec``
-            The spec's name.
+            Spec name.
         ``row``
-            The changed row's index in ``frame``.
+            Zero-based row index in ``frame`` whose target was perturbed.
         ``known_clock``
-            When that row's target is known, as ``emit_clocks`` writes it.
+            Known time of that row's target, as written by ``emit_clocks``.
         ``first_moved_clock``
-            The clock of the first other row whose output moved, or null
-            where none did.
+            Clock of the earliest other row whose output changed, or null if
+            none changed.
         ``ok``
-            Whether nothing moved before ``known_clock``, and no field of
-            the changed row that is known at its own clock moved. On a spec
-            without a clock, whose clock counts each group's rows, "before"
-            is in the order of ``frame``'s rows: a row of another group is
-            compared by where it sits, not by its own group's count.
+            ``True`` when no output changed before ``known_clock`` and no
+            pre-target field changed on the perturbed row. On unclocked specs,
+            ordering follows ``frame`` row order across all rows.
 
         .. rubric:: Examples
 
@@ -702,17 +662,19 @@ class ModelBank:
 
             True
 
+        .. rubric:: See also
+
+        - :meth:`explain`, which summarizes each spec's timing rules without
+          running data.
+
         .. rubric:: Notes
 
-        It changes the target columns named by the specs: numeric ones, by
-        adding ``1 + |y|``. A formula target, which the bank derives from
-        rows after the one it sits on, is not changed, and its spec is not
-        listed. What it cannot see is a target known later than its spec
-        says: a column of forward returns given as a target with no
-        ``embargo`` reads as known at its row. Build a forward target as a
-        formula target, which carries its own known time, or compare
-        ``known_clock - scored_clock`` with the horizon the target was built
-        over.
+        Each numeric target column is perturbed by adding ``1 + |y|``. Formula
+        targets derive from later rows automatically and are omitted from the
+        returned table. This check verifies the declared timing contract, not
+        whether a precomputed column already hides future data: build forward
+        targets as formula targets or check ``known_clock - scored_clock``
+        against the target horizon.
         """
         from rheon._times import check_lookahead
 
@@ -725,69 +687,54 @@ class ModelBank:
 
     @property
     def rows_fed(self) -> int:
-        """The rows fed to the bank so far, over every chunk and group.
+        """Total rows fed to the bank across all chunks and groups.
 
-        Each row counts once, however many specs the bank holds. Skipped rows
-        count, as they do in :meth:`summary`'s ``rows_fed``, which gives the
-        count for each spec and group. So do the rows of groups since dropped with
-        :meth:`drop_groups`, or closed under ``group_close``, which
-        :meth:`summary` no longer lists.
-
-        It is a property, as :attr:`specs` is, and as Polars' ``height`` is:
-        a count the bank keeps, read without work. Calling it, as
-        ``bank.rows_fed()``, is refused with a ``TypeError`` that says so.
+        Each row counts once regardless of spec count, including skipped rows
+        and rows belonging to groups later removed with :meth:`drop_groups` or
+        closed under ``group_close``. Calling ``bank.rows_fed()`` raises
+        ``TypeError`` because it is a property.
         """
         return _CalledInt(self._native.rows_fed())
 
     rows_seen = renamed_method("ModelBank", "rows_seen", "rows_fed", read_as="bank.rows_fed")
 
     def groups(self, spec: str | int | None = None) -> pl.DataFrame:
-        """The groups the bank holds a model for, one row for each spec and group.
+        """Return every live group in the bank with its row count and last clock.
 
-        Use it to see which groups a bank has learned, such as a bank loaded
-        from a state file, and to find the groups that have gone quiet, whose
-        models stay in the bank until :meth:`drop_groups` removes them.
+        Use this method to inspect groups in a live or loaded bank and locate
+        inactive groups to free with :meth:`drop_groups`. For groups closed
+        automatically under ``group_close``, use :meth:`closed_groups`.
 
         .. rubric:: Parameters
 
         ``spec``
-            A spec's name or position, which narrows the table to that spec.
-            ``None``, the default, lists every spec.
+            Spec name or integer index. Default ``None`` includes every spec.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row for each spec and group, in the bank's
-        spec order, each spec's groups sorted by key: integer keys as
-        numbers, text keys as text, the null group first. Its columns:
+        ``DataFrame`` with one row per ``(spec, group)`` in spec order and
+        sorted group-key order (numeric for integer keys, lexicographic
+        otherwise, null group first):
 
         ``spec``, ``group``
-            The spec's name, and the group key as a string: ``""`` for a spec
-            without a ``group`` column, and null for the rows whose key was
-            null. A ``Datetime`` key with a time zone is written as its
-            instant's UTC wall time.
+            Spec name and stringified group key (``""`` for ungrouped specs,
+            null for null keys, UTC wall time for timezone-aware ``Datetime``
+            keys).
         ``rows_fed``
-            The rows the bank routed to the group, skipped rows included, as
-            :meth:`summary` counts them.
+            Total rows routed to that group, including skipped rows.
         ``clock_last``
-            The group's last clock value, exactly, in the clock column's own
-            type: a ``Datetime`` in its unit and time zone, a ``Date``, a
-            ``Duration``, an integer clock in its own width, and a
-            ``Float64`` for a float clock (the type ``emit_clocks`` gives
-            ``scored_clock``). It is null before the group's first row, and on
-            a spec without a clock. The column is a ``Float64`` of nulls only
-            when no spec read has a clock.
+            Most recent clock value in the clock column's exact dtype
+            (``Datetime``, ``Date``, ``Duration``, integer width, or
+            ``Float64``), null before the first row or on unclocked specs.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not hold. The message lists the
-            names.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not hold.
+            ``spec`` index is out of range.
         ``ValueError``
-            ``spec`` is ``None`` and the specs read clocks of different
-            types, which one ``clock_last`` column cannot hold. Read such a
-            bank one spec at a time.
+            ``spec=None`` and specs in the bank use incompatible clock dtypes.
 
         .. rubric:: Examples
 
@@ -825,51 +772,45 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`drop_groups`, which removes groups' models.
-        - :meth:`summary`, which counts each group's rows by what happened
-          to them.
-        - :meth:`closed_groups`, for the groups ``group_close`` ends.
+        - :meth:`drop_groups`, to remove inactive groups.
+        - :meth:`summary`, for detailed per-group row counts and readiness.
+        - :meth:`closed_groups`, for groups ended by ``group_close``.
         """
         n = len(self._native.spec_names())
         picked = range(n) if spec is None else [self._spec_index(spec, "ModelBank.groups")]
         return self._native.groups(list(picked))
 
     def drop_groups(self, keys: str | Iterable[str | None], spec: str | int | None = None) -> int:
-        """Remove the models of these groups, in every spec or in one.
+        """Remove live model state for the given group keys.
 
-        Use it to free the memory a long-running bank holds for groups that
-        have gone quiet, which :meth:`groups` finds. To have the bank end a
-        group's model itself, as its rows end, set the spec's
-        ``group_close``.
+        Use this method to reclaim memory from inactive groups found via
+        :meth:`groups`. To close and free groups automatically as they end,
+        configure ``group_close`` on the spec instead.
 
         .. rubric:: Parameters
 
         ``keys``
-            The group keys to drop, as :meth:`groups` writes them in its
-            ``group`` column: strings, with ``None`` for the null group. A
-            list of keys, or one key as a string, as Polars reads one column
-            name where it takes a list of them. A key the bank does not hold
-            drops nothing, and is not an error.
+            One group key string or an iterable of group key strings (use
+            ``[None]`` to drop the null group), matching the ``group`` column
+            of :meth:`groups`. Absent keys are ignored silently.
         ``spec``
-            A spec's name or position, which drops the groups from that spec
-            alone. ``None``, the default, drops them from every spec.
+            Spec name or integer index to drop from. Default ``None`` drops
+            the keys from every spec.
 
         .. rubric:: Returns
 
-        ``int``: the number of models dropped, one for each spec and group.
-        A dropped group that appears again starts with nothing learned, as a
-        group the bank has never seen does. Nothing else in the bank changes,
-        and :attr:`rows_fed` still counts the dropped groups' rows.
+        ``int``: number of ``(spec, group)`` models removed. Any dropped group
+        seen again later starts with nothing learned; :attr:`rows_fed` still
+        includes previously fed rows.
 
         .. rubric:: Raises
 
         ``TypeError``
-            A key is neither a string nor ``None``, or ``keys`` is neither a
-            list of keys nor a string, such as ``None`` alone.
+            ``keys`` is ``None`` or not a string or iterable of strings/``None``.
         ``KeyError``
-            ``spec`` is a name the bank does not hold.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not hold.
+            ``spec`` index is out of range.
 
         .. rubric:: Examples
 
@@ -891,7 +832,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`groups`, which lists the groups and their last clock values.
+        - :meth:`groups`, to list live groups and their last clock values.
+        - :meth:`total_bytes`, to verify reclaimed memory.
         """
         index = None if spec is None else self._spec_index(spec, "ModelBank.drop_groups")
         # A string alone is one key, not its characters: a group key is a
@@ -924,47 +866,44 @@ class ModelBank:
         spec: str | int | None = None,
         group: str | Iterable[str | None] | None = None,
     ) -> int:
-        """Advance the clock to ``clock`` and learn every held row whose wait has ended.
+        """Advance the clock to ``clock`` and learn all matured held rows.
 
-        Use it at the end of a stream or before scoring a checkpoint when
-        ``embargo`` or ``label_clock`` still holds rows whose labels have
-        matured, without feeding a dummy row. Validation and state-cap checks
-        run before any stream moves, so a refusal leaves the bank unchanged.
+        Use this method at stream end or before saving state when ``embargo``
+        or ``label_clock`` still holds rows whose targets have matured,
+        without feeding a synthetic row. Validation and memory-cap checks run
+        before mutating any group, so a refusal leaves the bank unchanged.
 
         .. rubric:: Parameters
 
         ``clock``
-            The time to advance to, in the type of the clock column: a
-            number, a ``date``, a ``datetime``, a ``timedelta``, or a
-            non-negative integer row index for a spec with no clock column.
-            Must be at or after each selected stream's last clock.
+            Target clock value matching the clock column's type (number,
+            ``date``, ``datetime``, ``timedelta``, or non-negative integer row
+            index for unclocked specs). Must be at or after each selected
+            group's last clock.
         ``spec``
-            A spec's name or position, which drains that spec alone.
-            ``None``, the default, drains every spec in the bank.
+            Spec name or integer index. Default ``None`` drains every spec.
         ``group``
-            A group key or list of keys, which drains those groups alone,
-            with ``None`` in a list for the null group. ``None``, the
-            default, drains every group.
+            Group key or iterable of keys (``[None]`` for the null group).
+            Default ``None`` drains every group.
 
         .. rubric:: Returns
 
-        ``int``: the number of held rows released and learned across the
-        selected specs and groups. :attr:`rows_fed` does not change, and no
-        new row is learned or buffered.
+        ``int``: count of held rows released and learned across the selected
+        specs and groups. :attr:`rows_fed` is unchanged and no new row is
+        buffered.
 
         .. rubric:: Raises
 
         :class:`~rheon.WrongTypeError`
-            ``clock`` does not match a selected spec's clock type or time
-            zone.
+            ``clock`` type or timezone disagrees with a selected spec's clock.
         ``ValueError``
-            ``clock`` is non-finite, steps backward behind a stream's last
-            clock, overflows clock arithmetic, or releasing held rows would
-            exceed a state cap or window budget.
+            ``clock`` is non-finite, steps back before a group's last clock,
+            overflows 64-bit clock bounds, mixes integer and float clocks
+            across specs without ``spec=``, or would exceed a state cap.
         ``KeyError``
-            ``spec`` is a name the bank does not hold.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not hold.
+            ``spec`` index is out of range.
 
         .. rubric:: Examples
 
@@ -996,9 +935,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`groups`, which reports each group's last clock value.
-        - :meth:`predict`, which scores against the updated state without
-          learning.
+        - :meth:`groups`, to read each group's current clock value.
+        - :meth:`predict`, to serve predictions from the drained state.
         """
         who = "ModelBank.drain_to"
         index = None if spec is None else self._spec_index(spec, who)
@@ -1019,75 +957,54 @@ class ModelBank:
     def skip_learned(
         self, frame: pl.DataFrame | pl.LazyFrame, *, clock_runs_on: bool = False
     ) -> pl.DataFrame | pl.LazyFrame:
-        """The rows of a frame or query that the bank has not learned.
+        """Filter a frame or query down to rows not yet learned by this bank.
 
-        Use it to resume a saved bank on input that overlaps what the bank
-        learned before it was saved, such as a rerun of the day or a file
-        that overlaps the last one. A loaded bank goes on from the next row,
-        so the overlap steps each group's clock back, which :meth:`fit_predict`
-        refuses unless ``restart_after_step_back`` reads it as a new start.
-        Without a clock in any spec, pass the bank only the rows after the
-        last one it learned.
+        Use this method when resuming a saved bank on input that overlaps
+        previously learned rows so :meth:`fit_predict` does not refuse the
+        overlap as a step back. Unclocked banks have no clock position to
+        compare against, so slice unclocked inputs manually past the last
+        learned row.
 
-        It finds the rows by each group's last clock, so it is right only
-        where, within a group, the clock never goes back. A spec with
-        ``session`` or ``restart_after_step_back`` lets a group's clock start
-        again lower, and on such a stream the last clock is not a place in
-        it: the rule would drop the next session's unlearned rows and keep
-        learned ones, and the bank would take them without a word. Nothing in
-        the frame or the state tells that stream from one whose clock runs on
-        across sessions, such as a timestamp with the day as the session, so
-        under those settings the call refuses unless ``clock_runs_on=True``
-        says the clock runs on.
+        Because filtering compares each row against each group's last clock,
+        it is safe only when a group's clock never steps back. If any clocked
+        spec sets ``session`` or ``restart_after_step_back``, pass
+        ``clock_runs_on=True`` to assert that the clock stays monotone across
+        sessions; otherwise filter on an external monotonic key before the
+        bank.
 
         .. rubric:: Parameters
 
         ``frame``
-            The input, a ``DataFrame`` or a ``LazyFrame``, holding each spec's
-            clock column and ``group`` column.
+            Input ``DataFrame`` or ``LazyFrame`` containing every clocked
+            spec's clock, group, and weight columns.
         ``clock_runs_on``
-            ``True`` declares that, within each group, the clock never goes
-            back, across sessions and step backs included. Needed when a spec
-            that reads a clock sets ``session`` or ``restart_after_step_back``;
-            accepted, and changing nothing, otherwise. Where the clock does
-            start again, do not set it: filter the input before the bank on a
-            column that orders the whole stream, such as a date or a row
-            number, instead.
+            Set ``True`` to confirm each group's clock never resets across
+            sessions or step backs. Required when any clocked spec sets
+            ``session`` or ``restart_after_step_back``. Default ``False``.
 
         .. rubric:: Returns
 
-        ``frame``'s rows that the bank has not learned, of the same type, in
-        the same order: a ``LazyFrame`` stays lazy. A row that some spec that
-        reads a clock has strictly before its group's last clock is dropped:
-        the bank is past it. So is a row of a group a spec with
-        ``group_close="monotone"`` closed, below the largest group key it has
-        read: that group was learned in full. Any other row is kept when at
-        least one spec has its clock after its group's last clock, its group
-        is one that spec has not seen, or its clock is null. A null clock is left for
-        :meth:`fit_predict` to judge. A row at its group's last clock counts as
-        learned by that spec, but only a spec that has learned the row can
-        say so: one spec's tie does not drop a row another spec has not
-        learned. A row of weight 0 at a last clock is kept, unless a spec that
-        learns from it at a positive weight has it there: it learns nothing and
-        moves no clock, so a resumed bank takes it again harmlessly, as it
-        takes the predict row of ``rp.stream.embargo``.
+        Filtered ``DataFrame`` or ``LazyFrame`` (matching ``frame``'s type) in
+        original row order. Drops rows strictly before any clocked spec's
+        group clock and rows of groups already closed under
+        ``group_close="monotone"``. Keeps rows strictly after a group's last
+        clock, rows of unseen groups, null-clock rows (left for
+        :meth:`fit_predict` to refuse), and zero-weight rows tied at the last
+        clock unless another spec learns them with positive weight.
 
         .. rubric:: Raises
 
         ``ValueError``
-            No spec reads a clock, so there is no position on a clock to
-            resume from; or a spec that reads a clock sets ``session`` or
-            ``restart_after_step_back`` and ``clock_runs_on`` is not ``True``.
+            No spec uses a clock, or a clocked spec sets ``session`` or
+            ``restart_after_step_back`` while ``clock_runs_on`` is ``False``.
         :class:`~rheon.WrongTypeError`
-            A clock column is not a number, a ``Date``, a ``Datetime`` or a
-            ``Duration``, or a clock is temporal in the frame and was numeric
-            in the bank, or the other way round. It is a ``TypeError``.
+            A clock column has an unsupported or mismatched dtype (temporal vs.
+            numeric).
         :class:`~rheon.ColumnNotFoundError`
-            A spec's clock or group column is not in the frame. It is both a
-            ``ValueError`` and Polars' ``ColumnNotFoundError``.
+            A required clock or group column is missing from ``frame``.
         ``TypeError``
-            ``frame`` is neither a ``DataFrame`` nor a ``LazyFrame``, such as
-            a dict, or ``clock_runs_on`` is not a bool.
+            ``frame`` is neither a ``DataFrame`` nor a ``LazyFrame``, or
+            ``clock_runs_on`` is not a ``bool``.
 
         .. rubric:: Examples
 
@@ -1114,24 +1031,18 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`load`, which loads the saved bank.
+        - :meth:`load`, to restore the saved bank.
         - `Resume from a saved state
           <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state>`_.
 
         .. rubric:: Notes
 
-        A temporal clock is compared at the instant each value stands for,
-        whatever its unit or time zone, against the integer nanoseconds the
-        bank keeps, and an integer clock in integers. A frame in a coarser
-        unit than the bank's, such as microseconds against a bank that
-        learned in nanoseconds, has no value at a last clock that falls
-        between two of its steps: its row a step below is before it, and is
-        dropped, and only a last clock on a whole step of the frame's unit
-        has rows at it. A float clock is compared as the doubles are. Since a
-        row of positive weight at its group's last clock counts as learned, a
-        stream that repeats a clock value and was saved between two rows with
-        that value loses the later ones. A kept row goes to every spec, so a
-        spec that has learned it already, at its last clock, learns it again.
+        Temporal clocks compare instants in integer nanoseconds regardless of
+        unit or time zone, integer clocks compare exact integers, and float
+        clocks compare doubles. Because positive-weight rows tied at the last
+        clock count as learned, saving between two tied timestamps drops later
+        rows with that timestamp. Any kept row is fed to every spec in the
+        bank.
         """
         if not isinstance(frame, (pl.DataFrame, pl.LazyFrame)):
             msg = (
@@ -1211,127 +1122,67 @@ class ModelBank:
         return names.index(spec)
 
     def fit_predict(self, df: pl.DataFrame) -> pl.DataFrame:
-        """Learn a frame's rows, and return them with each spec's output.
+        """Predict and learn a chunk in memory, returning it with each spec's output column.
 
-        Use it for rows held in memory as a frame, when you want the output
-        back as one frame. For a query or a stream too large to hold, use
-        ``lf.rheon.fit_predict`` or :meth:`fit_predict_batches`. To learn
-        without keeping the output, use :meth:`fit`, and to predict without
-        learning, :meth:`predict`.
+        Use this method for an in-memory ``DataFrame`` when you want the
+        output back in one frame. For streams larger than memory, use
+        ``lf.rheon.fit_predict`` or :meth:`fit_predict_batches`; to learn
+        without keeping output rows, use :meth:`fit`; to serve without
+        learning, use :meth:`predict`.
 
         .. rubric:: Parameters
 
         ``df``
-            The next rows of the stream, as one chunk: a ``DataFrame``
-            holding every column the bank's specs read. Those are the specs'
-            targets and features, the clock, session, weight, group and
-            ``label_clock`` columns they name, and the columns a formula
-            target's expression reads. In each group of a spec with a
-            clock, the rows continue the group's clock within each session.
-            A step back is refused, unless ``restart_after_step_back`` is
-            set below it, where the model resets.
+            Next chunk of the stream as a ``DataFrame`` containing every
+            column referenced by the bank's specs (targets, features, clock,
+            session, weight, group, ``label_clock``, and formula-target
+            inputs). Within each group and session, clocked rows must stay in
+            non-decreasing clock order unless ``restart_after_step_back`` or
+            ``on_step_back="skip"`` handles step backs.
 
         .. rubric:: Returns
 
-        ``df`` with one output column added for each spec, named after the
-        spec, whose value in each row is a record of named fields. For a
-        regression they are ``pred_<t>``, ``resid_<t>``, ``weight_sum``,
-        ``settled_frac``, ``withheld_reason`` and ``coef``, with
-        ``support_coef`` where the model reports it, ``lasso``'s
-        ``penalty_selected_<t>``, and the fields of the diagnostics switched
-        on. Under a grid of half-lives every field read from one instance
-        carries its suffix, such as ``weight_sum@h100`` (an instance is the
-        part of the model that fits one half-life). The fields that choose
-        across instances (``emit_selected``, ``emit_averaged``) and those
-        ``emit_clocks`` writes carry none. Under a grid of ``ridge`` values,
-        feature sets or penalties, each slot's fields, its ``pred``, its
-        ``resid`` and its diagnostics, carry the slot's suffix, such as
-        ``pred_y__r0.1``. :attr:`output_fields` lists a
-        bank's fields, :mod:`rheon.spec` describes them under *What
-        a spec writes*, and `docs/OUTPUTS.md
-        <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md>`_
-        gives every model's. Each prediction is out-of-sample: the model
-        makes it from what it learned before the row, and only then learns
-        the row. ``coef``, ``support_coef`` and the standard errors are the
-        fit after the row.
+        ``DataFrame`` equal to ``df`` with one output column appended per spec
+        (named after the spec), holding a record of named fields per row.
+        Regressions write ``pred_<t>``, ``resid_<t>``, ``weight_sum``,
+        ``settled_frac``, ``withheld_reason``, ``coef``, and any enabled
+        diagnostic fields. Across a half-life grid, per-instance fields carry
+        their instance suffix such as ``@h100`` (an instance is the sub-model
+        fitting one half-life); cross-instance selectors and ``emit_clocks``
+        carry none. Across ``ridge``, ``feature_sets``, or ``penalties``
+        grids, each slot's fields carry the slot suffix such as
+        ``pred_y__r0.1``. Every prediction is out-of-sample (computed before
+        learning the row); ``coef``, ``support_coef``, and standard errors
+        reflect the fit after learning. See :attr:`output_fields` and
+        `docs/OUTPUTS.md
+        <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md>`_.
 
         .. rubric:: Raises
 
         ``TypeError``
-            ``df`` is not a ``DataFrame``, such as a ``LazyFrame``.
+            ``df`` is not a ``DataFrame``.
         :class:`~rheon.ColumnNotFoundError`
-            A column a spec reads is not in ``df``. It is both a
-            ``ValueError`` and Polars' ``ColumnNotFoundError``.
+            A column required by a spec is missing from ``df``.
         :class:`~rheon.WrongTypeError`
-            A column of a type its role cannot take. It is a
-            ``TypeError``. When:
-
-            - a column of ``df`` is ``UInt128``, which rheon cannot
-              read;
-            - a target column (other than ``ew_class``'s), a feature or a
-              weight column is neither numeric nor Boolean;
-            - a clock is not a number, a Boolean, a ``Datetime``, a ``Date``
-              or a ``Duration`` (a ``Time`` starts again at midnight), or is
-              an ``Int128``;
-            - a temporal column is read as a feature, target or weight, or
-              by a formula target, other than as the clock;
-            - a ``label_clock`` column's type does not match the clock's, a
-              temporal one for a temporal clock and a numeric one for a
-              numeric clock;
-            - a group or session column, or an ``ew_class`` target, has a
-              type with no text form, such as a nested one;
-            - under ``group_close="monotone"``, the group column is not an
-              integer, String or Categorical type.
+            A column has an unsupported dtype (``UInt128``, non-numeric
+            feature/target/weight, unsupported clock or ``label_clock`` type,
+            nested group/session/``label`` column, or invalid
+            ``group_close="monotone"`` key type).
         ``ValueError``
-            When:
-
-            - a clock is a ``UInt64`` past the largest ``Int64``;
-            - between chunks, an integer clock column changes its width or
-              becomes a float, a float clock becomes an integer, or a group
-              or session column changes between integer, float, text and
-              Boolean keys;
-            - a spec gives its clock the other kind of clock parameter: a
-              plain number to a temporal clock, or a duration to a numeric
-              one (*Clock units* in :mod:`rheon.spec`), or a
-              ``gap_cap`` or ``restart_after_step_back`` finer than the
-              clock's smallest step;
-            - the clock has a null or non-finite value, or a step between
-              two of its values that is not a finite number;
-            - a weight is negative (a null weight skips the row);
-            - a spec is named like an input column, which its output column
-              would replace;
-            - a group's clock steps back within a session, with
-              ``restart_after_step_back`` not set, the default, or by no
-              more than it. A chunk that overlaps what a loaded state has
-              learned is refused the same way, and :meth:`skip_learned`
-              drops the overlap;
-            - under ``group_close="monotone"``, a group key is null or below
-              the key before it;
-            - a ``label_clock`` time is before its row's clock, or a group's
-              rows waiting for their ``label_clock`` times would pass
-              ``max_held_rows`` under ``held_overflow="refuse"``, the
-              default, or a group's rows held under an ``embargo`` would
-              pass ``max_held_rows``;
-            - a formula target's ``embargo`` is shorter than its longest
-              look-ahead ``window_size``;
-            - a chunk would take a hard window's snapshots past a
-              ``window_budget`` that refuses;
-            - a model refuses a value of its own, such as a ``strict_binary``
-              target that is not 0 or 1, as its builder's docstring says;
-            - the bank refused an earlier chunk after learning part of it
-              (see Notes);
-            - ``RHEON_MAX_THREADS`` is not a whole number, or is
-              above 1024 (or the machine's core count, where that is
-              larger), on a bank
-              with ``threads=None``, at the first call that runs on the
-              process's threads.
+            A column value, clock step, or cap is refused: ``UInt64`` clock
+            overflow, clock or key dtype change across chunks, mismatched
+            clock-parameter units, null or non-finite clock, negative weight,
+            spec name colliding with an input column, unhandled step back,
+            out-of-order monotone group key, ``label_clock`` earlier than
+            clock, ``max_held_rows`` or ``window_budget`` or
+            ``max_total_bytes`` overrun, formula-target ``embargo`` shorter
+            than look-ahead ``window_size``, model-specific value refusal,
+            broken bank state, or invalid ``RHEON_MAX_THREADS``.
         ``RuntimeError``
-            The bank is in use on another thread (:class:`ModelBank`).
+            The bank is currently in use on another thread.
         :class:`~rheon.ReadinessWarning`
-            A warning, not an error: issued when a finding that casts doubt
-            on what a model reports first holds, such as a gate still unmet
-            once the model has learned long enough to judge. That class's
-            docstring lists each finding and how often it is issued.
+            Warning emitted on first occurrence of readiness, horizon, cap, or
+            dropped-row conditions (:class:`~rheon.ReadinessWarning`).
 
         .. rubric:: Examples
 
@@ -1355,43 +1206,32 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - ``lf.rheon.fit_predict``, the same over a query, run as the query
-          runs.
-        - :meth:`fit_predict_batches`, the same over an iterator of chunks.
-        - :meth:`fit`, which learns and keeps no output.
-        - :meth:`predict`, which predicts and learns nothing.
+        - :func:`rheon.polars.fit_predict`, to run inside a Polars query.
+        - :meth:`fit_predict_batches`, to stream chunks from a query or
+          iterator.
+        - :meth:`fit`, to learn without keeping output rows.
+        - :meth:`predict`, to serve without learning.
         - `Why every prediction is out-of-sample
           <https://github.com/rheon-dev/rheon/blob/main/docs/explanation/out-of-sample.md>`_.
 
         .. rubric:: Notes
 
-        Chunk boundaries never change the numbers: a stream fed as one chunk
-        or a thousand gives the same predictions to the bit. By default they
-        move the rows ``coef`` is reported on, each group's last row in the
-        chunk; under ``coef_every`` or ``max_rows_between_coefs`` not even
-        those.
+        Predictions and state are identical to the bit regardless of chunk
+        boundaries; only default ``coef`` emission rows (each group's last row
+        per chunk) depend on chunking unless ``coef_every`` or
+        ``max_rows_between_coefs`` is set.
 
-        A refused chunk leaves the bank as it was, so the corrected chunk can
-        be fed. The bank checks every group's clock steps in every spec over
-        the whole chunk, and plays the chunk's clock through each hard
-        window's snapshot schedule, before it learns a row. Two overruns of
-        a ``window_budget`` are found only as the rows are learned: one under
-        ``drift_action="reset"``, whose resets the check cannot foresee, and
-        one where a snapshot grows within the chunk. Then the chunk is
-        refused after some of it has been learned, and the bank refuses
-        every later call that learns, predicts or saves: load its last saved
-        state with :meth:`load` and feed it the rows since that save.
+        Clock steps, monotone group keys, and hard-window snapshot schedules
+        are validated across the whole chunk before any row is learned, so
+        refusals leave the bank intact. Two ``window_budget`` overruns can
+        surface only mid-chunk (under ``drift_action="reset"`` or growing
+        snapshots); those mark :attr:`is_broken` ``True`` so you must reload
+        from :meth:`load`.
 
-        The call does not look for Ctrl-C while it runs. It releases the
-        GIL, but Python raises ``KeyboardInterrupt`` only once the call has
-        returned, so an interrupt during a large frame waits for the whole
-        frame, the bank learns every row, and the exception then replaces the
-        frame it would have returned: the predictions are lost and the bank
-        has moved on (on a clocked spec, feeding the frame again is a step
-        back). To be able to stop a long run, feed it as a ``LazyFrame``
-        through ``lf.rheon.fit_predict`` or :meth:`fit_predict_batches`,
-        which return to Python between chunks, or cut the frame into chunks
-        yourself.
+        Because the call releases the GIL without polling Ctrl-C mid-chunk,
+        ``KeyboardInterrupt`` triggers only after the whole frame finishes.
+        Stream large inputs in chunks via :meth:`fit_predict_batches` or
+        ``lf.rheon.fit_predict`` when interactive cancellation is needed.
         """
         return self._fit_predict_from(df, 0)
 
@@ -1425,72 +1265,57 @@ class ModelBank:
             warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
 
     def predict(self, df: pl.DataFrame) -> pl.DataFrame:
-        """Predict a frame's rows from the bank as it stands, learning nothing.
+        """Serve predictions for a frame from the current state without learning.
 
-        Use it to serve a bank that has learned: :meth:`load` it once, call ``predict``
-        for each request, and feed the same rows to :meth:`fit_predict` later,
-        in order, once their targets arrive. The bank is left exactly as it
-        was, so any number of threads may call ``predict`` at once, and row
-        order does not matter. For a query, use ``lf.rheon.predict``.
+        Use this method for online serving after loading or fitting a bank:
+        state never changes, row order does not affect results, and multiple
+        threads may call ``predict`` concurrently. Feed the same rows to
+        :meth:`fit_predict` later once targets arrive. For a lazy query, use
+        ``lf.rheon.predict`` (:func:`rheon.polars.predict`).
 
         .. rubric:: Parameters
 
         ``df``
-            The rows to predict, as a ``DataFrame``. Each row is predicted as
-            the next row of its group's stream would be. ``df`` needs each
-            spec's feature, clock and ``group`` columns. A target column is
-            optional: present, it gives ``resid`` and the standardized
-            residual, and absent, they are null. The session column is
-            optional, and is read for ``session_gap`` and
-            ``group_close="session"``. A weight column is not read.
+            ``DataFrame`` of rows to serve, containing each spec's feature,
+            clock, and group columns. Target columns are optional (providing
+            ``resid`` and ``zscore`` when present, null when omitted); session
+            columns are optional (applied for ``session_gap`` and
+            ``group_close="session"``); weight columns are ignored.
 
         .. rubric:: Returns
 
-        ``df`` with each spec's output column added, with the fields
-        :meth:`fit_predict` gives, computed from the current state. Some
-        fields and rows differ from what ``fit_predict`` would give:
+        ``DataFrame`` equal to ``df`` with each spec's output column appended,
+        computed from the frozen state:
 
         .. list-table::
            :header-rows: 1
            :widths: 40 60
 
-           * - the field or the row
-             - what ``predict`` gives
-           * - ``weight_sum``, ``penalty_selected_<t>``, ``sigma``, the residual
-               quantiles, the autocorrelation and the metrics
-             - the values the bank holds, unchanged by the rows
+           * - field or row
+             - behavior under ``predict``
+           * - ``weight_sum``, ``penalty_selected_<t>``, ``sigma``, residual
+               quantiles, autocorrelation, and streaming metrics
+             - frozen at the bank's current values
            * - ``coef``
-             - filled on each group's last row that is not skipped, since the
-               same coefficients predict every row. ``coef_every`` and
-               ``max_rows_between_coefs`` are not read
+             - emitted on each group's last non-skipped row; ``coef_every``
+               and ``max_rows_between_coefs`` are ignored
            * - ``drift``
              - never fires
-           * - a row of a group the bank has never seen, or a row whose
-               features are null
-             - null throughout, as a skipped row is in ``fit_predict``
-           * - under ``group_close="session"``, a row from a session other
-               than the group's current one
-             - the first row of a new stream, null with ``weight_sum`` 0,
-               since ``fit_predict`` would start the stream again there
-           * - a row on which ``session_gap="reset"`` would reset the model
-             - the same
-           * - a row before the group's last learned clock
-             - predicted from the state as it stands, whatever
-               ``restart_after_step_back`` says: predicting learns nothing,
-               so it neither refuses the row nor resets
+           * - unseen group or skipped row (null feature)
+             - all-null output record
+           * - new session under ``group_close="session"`` or
+               ``session_gap="reset"``
+             - predicted from an empty reset state (null prediction,
+               ``weight_sum=0``)
+           * - clock earlier than the group's last learned clock
+             - served from the current state without refusing or resetting
 
         .. rubric:: Raises
 
-        What :meth:`fit_predict` raises for a frame's columns and their
-        types, such as a missing column or a bad clock value, with these
-        differences:
-
-        - it does not refuse what only learning would: a step back, a
-          negative weight, a ``window_budget`` overrun or held rows past
-          ``max_held_rows``;
-        - a missing target column is not an error;
-        - ``RuntimeError`` comes only when a call that learns is in flight on
-          another thread, since ``predict`` calls may run at once.
+        The same column and dtype errors as :meth:`fit_predict`, except missing
+        target columns, step backs, negative weights, and learning memory caps
+        are not refused, and ``RuntimeError`` fires only when a learning call
+        is concurrently in flight.
 
         .. rubric:: Examples
 
@@ -1512,24 +1337,18 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`fit_predict`, which predicts each row and then learns it.
-        - :meth:`predict_arrow`, the same with the output as Arrow.
-        - ``lf.rheon.predict``, the same over a query.
+        - :meth:`fit_predict`, to predict and learn.
+        - :meth:`predict_arrow`, to export predictions via Arrow PyCapsule.
+        - :func:`rheon.polars.predict`, to serve over a lazy query.
 
         .. rubric:: Notes
 
-        A trend model (``holt``) extrapolates over the clock distance from the
-        row it last learned, capped by ``gap_cap``. A ``kalman`` with
-        ``revert_half_life`` shrinks its coefficients over that distance
-        exactly as the next ``fit_predict`` row would. The other models that
-        predict from coefficients use their current coefficients whatever the
-        clock says.
-
-        Under an ``embargo``, ``predict`` releases nothing. A held row whose
-        delay has passed by the predicted row's clock stays held, and the next
-        ``fit_predict`` learns it. So every row is predicted from the model
-        the last ``fit_predict`` left, its ``weight_sum`` and
-        ``learned_clock`` included.
+        ``holt`` extrapolates across elapsed clock distance from the last
+        learned row (capped at ``gap_cap``), and ``kalman`` with
+        ``revert_half_life`` reverts coefficients across that same distance.
+        Under ``embargo`` or ``label_clock``, ``predict`` releases no held
+        rows; call :meth:`drain_to` first if matured held rows should be
+        learned before serving.
         """
         return self._predict_from(df, 0)
 
@@ -1541,45 +1360,37 @@ class ModelBank:
         return _with_outputs(df, outs)
 
     def fit_predict_arrow(self, df: pl.DataFrame) -> list[ArrowStruct]:
-        """Learn a frame's rows, and return each spec's output as an Arrow array.
+        """Predict and learn a chunk, returning each spec's output as an Arrow array.
 
-        Use it to hand a bank's output to a library other than Polars, or to
-        take the output through the public Arrow PyCapsule interface, without
-        Polars' private series boundary (see Notes). For a frame
-        back, use :meth:`fit_predict`, the same call with the output added to
-        the frame for you.
+        Use this method to hand outputs to non-Polars consumers through the
+        public Arrow PyCapsule interface (``__arrow_c_array__``). To append
+        output columns directly to ``df``, use :meth:`fit_predict`.
 
         .. warning::
-            The Arrow output (this method, :meth:`predict_arrow` and
-            :class:`~rheon.ArrowStruct`) is **unstable**: it may change
-            in any release without that counting as a breaking change. Under
+            The Arrow export interface (this method, :meth:`predict_arrow`,
+            and :class:`~rheon.ArrowStruct`) is **unstable** and may change in
+            any release without constituting a breaking change. Under
             ``RHEON_WARN_UNSTABLE=1``, each call issues
             :class:`~rheon.UnstableWarning`.
 
         .. rubric:: Parameters
 
         ``df``
-            The next rows of the stream, as one chunk, a Polars ``DataFrame``,
-            as :meth:`fit_predict` takes it. Only the output is Arrow.
+            Input Polars ``DataFrame``, identical to :meth:`fit_predict`.
 
         .. rubric:: Returns
 
-        A list of :class:`~rheon.ArrowStruct`, one per spec, in the
-        order of the bank's specs. Each holds the spec's output column as an
-        Arrow struct array, with :meth:`fit_predict`'s values exactly, field
-        for field and null for null, and is named after its spec. A consumer
-        reads it through the Arrow PyCapsule interface
-        (``__arrow_c_array__``): Polars' ``pl.Series``, and pyarrow's
-        ``pa.array`` and ``pa.table``. DuckDB reads Arrow streams instead, so
-        give it ``pl.Series(s)``. Each struct can be read once (see Notes).
+        List of :class:`~rheon.ArrowStruct` objects in spec order, matching
+        :meth:`fit_predict` value for value and named after each spec. Consume
+        each struct once via ``pl.Series(s)``, ``pyarrow.array(s)``, or
+        ``pyarrow.table``; for DuckDB, pass ``pl.Series(s)``.
 
         .. rubric:: Raises
 
-        What :meth:`fit_predict` raises for the same frame.
+        All exceptions raised by :meth:`fit_predict` for the same input.
 
         :class:`~rheon.UnstableWarning`
-            A warning, not an error: issued by each call under
-            ``RHEON_WARN_UNSTABLE=1``.
+            Warning emitted when ``RHEON_WARN_UNSTABLE=1``.
 
         .. rubric:: Examples
 
@@ -1600,19 +1411,15 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`fit_predict`, the same with the output added to the frame.
-        - :meth:`predict_arrow`, which predicts and learns nothing.
+        - :meth:`fit_predict`, to return a Polars ``DataFrame``.
+        - :meth:`predict_arrow`, to serve predictions as Arrow without
+          learning.
 
         .. rubric:: Notes
 
-        A Polars ``Series`` crosses from the extension to Python through
-        Polars' private ``_export`` and ``_import``, an interface with no
-        promise of stability, which is why :class:`ModelBank` needs Polars
-        1.28.1 or later. The Arrow PyCapsule interface is a public standard, so a
-        consumer of it reads the struct directly. Reading a struct hands its
-        buffers to the consumer, so a second read raises ``ValueError``. The
-        struct's Arrow field carries its spec's name, which ``pl.Series``
-        gives the series it builds.
+        Each :class:`~rheon.ArrowStruct` transfers ownership of its Arrow
+        buffers on first export via ``__arrow_c_array__``, so a second read
+        raises ``ValueError``.
         """
         warn_unstable("ModelBank.fit_predict_arrow and the ArrowStruct it returns")
         self._check_frame(df, "fit_predict_arrow")
@@ -1621,38 +1428,35 @@ class ModelBank:
         return out
 
     def predict_arrow(self, df: pl.DataFrame) -> list[ArrowStruct]:
-        """Predict a frame's rows without learning, and return each spec's output as an Arrow array.
+        """Serve predictions without learning, returning each spec's output as an Arrow array.
 
-        Use it to serve a bank's predictions to a library other than Polars.
-        It is to :meth:`predict` what :meth:`fit_predict_arrow` is to
-        :meth:`fit_predict`: the same predictions, the same values, and the
-        bank left exactly as it was.
+        Use this method to serve a bank to non-Polars consumers over Arrow
+        PyCapsule without mutating state. For a Polars ``DataFrame``, use
+        :meth:`predict`.
 
         .. warning::
-            The Arrow output (:meth:`fit_predict_arrow`, this method and
-            :class:`~rheon.ArrowStruct`) is **unstable**: it may change
-            in any release without that counting as a breaking change. Under
-            ``RHEON_WARN_UNSTABLE=1``, each call issues
+            The Arrow export interface (:meth:`fit_predict_arrow`, this
+            method, and :class:`~rheon.ArrowStruct`) is **unstable** and may
+            change in any release without constituting a breaking change.
+            Under ``RHEON_WARN_UNSTABLE=1``, each call issues
             :class:`~rheon.UnstableWarning`.
 
         .. rubric:: Parameters
 
         ``df``
-            The rows to predict, as a Polars ``DataFrame``, as :meth:`predict`
-            takes it.
+            Input Polars ``DataFrame``, identical to :meth:`predict`.
 
         .. rubric:: Returns
 
-        A list of :class:`~rheon.ArrowStruct`, one per spec, as
-        :meth:`fit_predict_arrow` returns, each readable once.
+        List of single-use :class:`~rheon.ArrowStruct` objects in spec order,
+        matching :meth:`predict` value for value.
 
         .. rubric:: Raises
 
-        What :meth:`predict` raises for the same frame.
+        All exceptions raised by :meth:`predict` for the same input.
 
         :class:`~rheon.UnstableWarning`
-            A warning, not an error: issued by each call under
-            ``RHEON_WARN_UNSTABLE=1``.
+            Warning emitted when ``RHEON_WARN_UNSTABLE=1``.
 
         .. rubric:: Examples
 
@@ -1674,8 +1478,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`predict`, the same with the output added to the frame.
-        - :meth:`fit_predict_arrow`, which learns the rows too.
+        - :meth:`predict`, to return a Polars ``DataFrame``.
+        - :meth:`fit_predict_arrow`, to predict and learn as Arrow.
         """
         warn_unstable("ModelBank.predict_arrow and the ArrowStruct it returns")
         self._check_frame(df, "predict_arrow")
@@ -1721,70 +1525,60 @@ class ModelBank:
         closed_groups: str | os.PathLike[str] | None = None,
         chunk_size: int | None = None,
     ) -> Iterator[pl.DataFrame]:
-        """Learn a stream one chunk at a time, and yield each chunk with each spec's output.
+        """Stream a query, frame, or chunk iterator through the bank, yielding output chunks.
 
-        Use it for a stream too large to hold in memory, when you want the
-        output one chunk at a time, as a generator. For a frame in memory, use
-        :meth:`fit_predict`. To keep only the state, use :meth:`fit`, and to
-        run the bank as a step of a query, use ``lf.rheon.fit_predict``.
+        Use this method for streams larger than memory when you want output
+        one chunk at a time while keeping the live bank. For a single
+        in-memory frame use :meth:`fit_predict`; to discard outputs and keep
+        only state use :meth:`fit`; to compose inside a Polars query use
+        ``lf.rheon.fit_predict`` (:func:`rheon.polars.fit_predict`).
 
         .. rubric:: Parameters
 
         ``batches``
-            The stream: a ``LazyFrame``, a ``DataFrame`` or an iterator of
-            ``DataFrame`` chunks. A query is run ``chunk_size`` rows at a
-            time, and each chunk is learned when the generator reaches it. A
-            frame is one chunk, or slices of ``chunk_size`` rows when
-            ``chunk_size`` is given. An iterator's frames are learned as they
-            come.
+            Input stream: a ``LazyFrame`` (read ``chunk_size`` rows at a
+            time), a ``DataFrame`` (sliced by ``chunk_size`` when set), or an
+            iterable of ``DataFrame`` chunks.
         ``closed_groups``
-            A path to which to write the closed groups' rows, in the format
-            its extension names (see Notes). It takes a spec that closes
-            groups, under ``group_close``. ``None``, the default, leaves the
-            closed groups in the bank, for :meth:`closed_groups` to read.
+            Optional output path for closed-group rows (requires a spec with
+            ``group_close``; format inferred from extension). Default ``None``
+            keeps closed rows in the bank for :meth:`closed_groups`.
         ``chunk_size``
-            How many rows of a query or a frame make one chunk. ``None``, the
-            default, reads a query 100,000 rows at a time and takes a frame
-            whole. It does not cut an iterator's frames.
+            Rows per chunk for a query or frame. Default ``None`` reads
+            queries in 100,000-row chunks and feeds a ``DataFrame`` whole;
+            does not re-slice an iterable of frames.
 
         .. rubric:: Returns
 
-        A generator of ``DataFrame`` chunks, each the chunk's rows with one
-        output column added for each spec, as :meth:`fit_predict` returns
-        them.
+        Generator yielding one ``DataFrame`` per chunk with each spec's output
+        column appended, matching :meth:`fit_predict`.
 
         .. rubric:: Raises
 
-        When called, before a row is read:
+        Eagerly when called:
 
         :class:`~rheon.WrongTypeError`
-            ``chunk_size`` is not a whole number, such as ``2.5``. It is a
-            ``TypeError``.
+            ``chunk_size`` is not an integer.
         ``TypeError``
-            ``closed_groups`` is neither a string nor a path, or ``batches``
-            is neither a query, a frame nor an iterator of frames, such as
-            ``None`` or a dict of columns.
+            ``closed_groups`` is not a path, or ``batches`` is not a query,
+            frame, or iterable of frames.
         ``ValueError``
-            ``chunk_size`` is below 1, or ``closed_groups`` names no format
-            by its extension, or names a file beside specs none of which sets
-            ``group_close``, or names a CSV file while the closed rows hold a
-            nested column that CSV cannot hold.
+            ``chunk_size < 1``, unknown ``closed_groups`` extension, no spec
+            uses ``group_close``, or CSV requested with nested list columns.
         ``FileNotFoundError``
-            ``closed_groups`` names a file in a folder that does not exist.
+            Parent directory of ``closed_groups`` does not exist.
         :class:`~rheon.polars.OrderNotGuaranteedWarning`
-            A warning, not an error: issued when the query holds a step that
-            does not keep row order, naming the step (see Notes).
+            Warning when a query contains a step whose streaming row order
+            Polars does not guarantee (see Notes).
 
-        As the generator runs:
+        While iterating:
 
         ``TypeError``
-            An iterator yields something other than a ``DataFrame``.
-        Any error :meth:`fit_predict` raises
-            For the chunk where it happens. The chunks before it have been
-            learned.
+            An iterable yields an object other than a ``DataFrame``.
+        Any exception raised by :meth:`fit_predict`
+            Raised on the failing chunk; earlier chunks remain learned.
         :class:`~rheon.polars.ConsumedSourceWarning`
-            A warning, not an error: the query gave no rows, and it reads a
-            source written in Python, which may give its rows only once.
+            Warning if a Python-backed query yields zero rows.
 
         .. rubric:: Examples
 
@@ -1807,34 +1601,23 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`fit_predict`, the same over one frame.
-        - :meth:`fit`, which learns the same rows and keeps no output.
-        - :meth:`closed_groups`, which reads the closed groups between chunks.
-        - ``lf.rheon.fit_predict``, the bank as a step of a query.
+        - :meth:`fit_predict`, for one in-memory frame.
+        - :meth:`fit`, to learn chunks without yielding output.
+        - :meth:`closed_groups`, to drain closed groups manually between
+          chunks.
+        - :func:`rheon.polars.fit_predict`, to run inside a Polars query.
 
         .. rubric:: Notes
 
-        Memory holds the state and one chunk, however long the stream.
+        Memory stays proportional to model state plus one chunk. Because
+        online models depend on row order, preserve order in upstream Polars
+        queries with ``maintain_order="left"`` on ``join``,
+        ``maintain_order=True`` on ``group_by``, or an explicit ``sort``.
 
-        A model learns rows in their order, so the order in which Polars
-        delivers a query's rows is part of the result. A ``join``,
-        ``group_by`` or ``unique`` that does not keep order may deliver the
-        rows in another order than the query's whole result has, and in
-        another order from one run to the next. Give a join
-        ``maintain_order="left"``, a ``group_by`` ``maintain_order=True``,
-        and sort after a ``unique``, or sort before the bank.
-
-        Under ``closed_groups``, the bank's closed groups are read out after
-        every chunk, so none waits in the bank when a chunk is handed on,
-        and the rows read out are written to the file when the chunks stop.
-        Without it, or a call to :meth:`closed_groups` between chunks, every
-        closed group waits in the bank, and :meth:`save` writes them all. The
-        file is written however the chunks stop, at their end, at a
-        ``break`` or at an error, since a row read out of the bank is then in
-        no other place. The file and the bank together always hold every
-        group that closed. A CSV file holds each list column, such as
-        ``coef``, as JSON text, the bytes the command line writes. Read it
-        back with Polars' ``str.json_decode``.
+        When ``closed_groups`` is set, closed rows are drained after every
+        chunk and written to disk when iteration ends (including on ``break``
+        or error) so no drained row is lost; CSV encodes list columns as JSON
+        text (readable with Polars' ``str.json_decode``).
         """
         return self._batches(batches, closed_groups, chunk_size, "fit_predict_batches")
 
@@ -1995,42 +1778,39 @@ class ModelBank:
         closed_groups: str | os.PathLike[str] | None = None,
         chunk_size: int | None = None,
     ) -> None:
-        """Learn every row of a query, a frame or an iterator of frames, and keep only the state.
+        """Learn every row of a query, frame, or chunk iterator and keep only the state.
 
-        Use it when the product of a run is the state, such as a bank you
-        will save and serve, or coefficients you will read, and the
-        predictions on the way are not needed. It goes on from the state the
-        bank holds, as scikit-learn's ``partial_fit`` does, not as its
-        ``fit``, which starts over: for a bank that starts with nothing
-        learned, make a new :class:`ModelBank`. To keep the output too, use
+        Use this method when you only need the resulting state (for saving,
+        serving, or reading coefficients) and do not need per-row output.
+        Calling ``fit`` continues incrementally from the bank's current state,
+        like scikit-learn's ``partial_fit`` rather than resetting like
+        scikit-learn's ``fit``; create a new :class:`ModelBank` to start with
+        nothing learned. To yield per-chunk outputs, use
         :meth:`fit_predict_batches`.
 
         .. rubric:: Parameters
 
         ``batches``
-            The stream: a ``LazyFrame``, a ``DataFrame`` or an iterator of
-            ``DataFrame`` chunks, as :meth:`fit_predict_batches` takes it.
+            Input ``LazyFrame``, ``DataFrame``, or iterable of ``DataFrame``
+            chunks, as in :meth:`fit_predict_batches`.
         ``closed_groups``
-            A path to which to write the closed groups' rows, as
-            :meth:`fit_predict_batches` takes it. ``None``, the default,
-            leaves them in the bank.
+            Optional path to write closed-group rows, as in
+            :meth:`fit_predict_batches`. Default ``None`` leaves them in the
+            bank.
         ``chunk_size``
-            How many rows of a query or a frame make one chunk, as
-            :meth:`fit_predict_batches` takes it. ``None``, the default, reads
-            a query 100,000 rows at a time and takes a frame whole.
+            Rows per chunk for a query or frame. Default ``None`` reads
+            queries 100,000 rows at a time and feeds a ``DataFrame`` whole.
 
         .. rubric:: Raises
 
-        What :meth:`fit_predict_batches` raises, with two differences:
+        All exceptions raised by :meth:`fit_predict_batches`, with two
+        differences:
 
-        - :class:`~rheon.polars.OrderNotGuaranteedWarning` is not issued
-          when every spec reaches the same state in any row order (see
-          Notes);
-        - a spec whose ``embargo`` is shorter than its formula target's
-          longest look-ahead ``window_size`` is not refused: ``fit`` learns
-          each of its rows once the window the row's target reads has
-          closed, while :meth:`fit_predict`, which would give predictions
-          for them, refuses it.
+        - :class:`~rheon.polars.OrderNotGuaranteedWarning` is omitted when
+          every spec's final state is invariant to row order (see Notes);
+        - a formula target whose ``embargo`` is shorter than its look-ahead
+          ``window_size`` is accepted here because no per-row predictions are
+          returned; each row is learned once its forward window closes.
 
         .. rubric:: Examples
 
@@ -2051,50 +1831,30 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`fit_predict_batches`, the same run with its output yielded.
-        - :meth:`save`, which writes the state the run leaves.
+        - :meth:`fit_predict_batches`, to yield each chunk's outputs.
+        - :meth:`save`, to write the resulting state to disk.
 
         .. rubric:: Notes
 
-        ``fit`` is :meth:`fit_predict_batches` with each chunk's output
-        dropped as it comes, so no output is held and no frame is assembled
-        from the chunks. Over a long stream that saves the memory the output
-        would take. A spec whose output on each row is ``weight_sum`` alone
-        still writes gigabytes over a billion rows. A fit whose product is
-        its coefficients has no use for its predictions. The state ``fit`` leaves is
-        the state :meth:`fit_predict_batches` leaves over the same rows, byte
-        for byte. Each row is still predicted before it is learned, and the
-        output columns are still built before they are dropped. Two calls
-        over two days of rows leave the state one call over both would.
+        ``fit`` runs :meth:`fit_predict_batches` and discards each chunk's
+        output, leaving byte-identical state without holding output frames in
+        memory.
 
-        **A fit whose specs reach the same state in any row order is not
-        warned about row order.** Such a spec is an ``ewridge`` or ``rls``
-        with no decay (``lam=1.0`` or ``half_life=float("inf")``) and none
-        of the settings that read the row order, which are:
-
-        - a hard window, a session, a weight, an embargo or ``label_clock``;
-        - a drift reset, a ``coef`` cadence or a formula target;
-        - ``gram_block_rows``, ``restart_after_step_back`` or ``group_close``;
-        - a ``ridge_scale`` other than ``"mean"``, or a ``target_gaps`` other
-          than ``"own_rows"``;
-        - ``conformal``, ``long_half_life``, ``session_shrink`` or
-          ``emit_averaged``;
-        - any diagnostic but ``emit_drift``, ``emit_clocks`` and
-          ``emit_error_inflation``;
-        - any other setting not known to keep the state free of the row
-          order.
-
-        Such a spec's running sums are the same whatever order the rows are
-        added in, to rounding. Measured
-        over 200 rows, the coefficients differed by at most 6.7e-16 for
-        ``ewridge`` and 1.4e-15 for ``rls``. The warning stays for
-        :meth:`fit_predict_batches` over the same specs, whose predictions are
-        out-of-sample and so move with the order: by up to 0.087 for
-        ``ewridge`` on those rows. It stays for every model whose fit
-        depends on the order it learns rows (``sgd``, ``pa``, ``ftrl``,
-        ``quantile`` and a reweighting ``huber`` differ materially with no decay at all), and
-        for a model that chooses by its out-of-sample error, as ``lasso``
-        chooses its penalty.
+        **Order-invariant state check.** :class:`~rheon.polars.OrderNotGuaranteedWarning`
+        is omitted only when every spec is a no-decay ``ewridge`` or ``rls``
+        (``lam=1.0`` or ``half_life=float("inf")``) without order-dependent
+        options (no hard window, session, weight column, embargo,
+        ``label_clock``, drift reset, ``coef`` cadence, formula target,
+        ``gram_block_rows``, ``restart_after_step_back``, ``group_close``,
+        non-``"mean"`` ``ridge_scale``, non-``"own_rows"`` ``target_gaps``,
+        ``conformal``, ``long_half_life``, ``session_shrink``,
+        ``emit_averaged``, or order-dependent diagnostics). Across 200
+        reordered rows, final coefficients differed by at most 6.7e-16 for
+        ``ewridge`` and 1.4e-15 for ``rls``, whereas out-of-sample predictions
+        in :meth:`fit_predict_batches` moved by up to 0.087 for ``ewridge``.
+        Step-based, reweighting, and penalty-selecting models (``sgd``,
+        ``pa``, ``ftrl``, ``quantile``, ``huber``, ``lasso``) remain
+        order-dependent even with decay off.
         """
         # A formula target's window need not fit the embargo here: the run
         # keeps the state alone, and each row is learned once its window
@@ -2107,81 +1867,65 @@ class ModelBank:
     def coef(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return the coefficients of every fit the bank holds, one row per coefficient.
+        """Return learned coefficients across specs and groups, one row per coefficient.
 
-        Use it to read the coefficients from a bank, or from one loaded from a
-        state file, without a row of data. For the coefficients on each row of a
-        stream, read the ``coef`` field of :meth:`fit_predict`'s output, and for
-        the sums behind a fit, :meth:`gram`.
+        Use this method to inspect fitted coefficients from a live or loaded
+        bank without replaying data. For row-by-row coefficient paths read the
+        ``coef`` field of :meth:`fit_predict`, and for underlying sufficient
+        moments use :meth:`gram`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. The default, ``None``,
-            reads every spec and skips each one that has no coefficients (see
-            Raises). A bank whose specs have no coefficients at all gives an
-            empty frame, with the same columns.
+            Spec name or integer index. Default ``None`` reads every spec and
+            skips specs whose model has no indexed coefficients (returning an
+            empty frame with the same schema if none do).
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            One group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group; unseen keys return no
+            rows.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (spec, group, instance, position), in
-        spec order, then in :meth:`groups`' order. It leads with ``spec``, as
-        :meth:`last_row`, :meth:`summary` and :meth:`describe` do. Every frame
-        it returns has the same columns, so the frames of several banks stack
-        with a plain ``pl.concat``. The values are the fit after the last row
-        each model learned, which the next row's
-        ``pred_<t>`` is computed from. That is the fit the output's ``coef`` field
-        shows on the rows where it is written. The columns:
+        ``DataFrame`` with one row per ``(spec, group, instance, position)`` in
+        spec order and :meth:`groups` order, reflecting each model's fit after
+        its last learned row:
 
         ``spec``, ``group``, ``instance``
-            The spec's name, the group key as :meth:`groups` reports it, and the
-            instance's field suffix (``"@h500"``, or ``""`` for a spec with one
-            instance). An instance is the part of a model that fits one
-            half-life of a grid.
+            Spec name, group key, and instance suffix (``""`` for single
+            half-life specs, else e.g. ``"@h500"``; an instance is the
+            sub-model fitting one half-life).
         ``half_life``, ``lam``
-            The instance's decay, as :func:`rheon.spec.output_index`
-            gives it: the half-life in clock units (``inf`` for no decay), or
-            the ``lam``. The other one is null.
+            Instance decay in clock units (``inf`` without decay) or ``lam``;
+            the unset column is null.
         ``weight_sum``
-            The accumulated weight behind the fit, which the next row's
-            ``weight_sum`` field reports.
+            Accumulated weight behind the fit.
         ``position``, ``target``, ``ridge``, ``feature_set``, ``penalty``
-            :func:`rheon.spec.coef_index`'s columns: ``position``
-            indexes the flat ``coef`` list, and the others name the
-            slot it belongs to.
+            Columns from :func:`rheon.spec.coef_index` identifying the flat
+            ``coef`` position and slot.
         ``cluster``, ``state``, ``class``
-            ``coef_index``'s columns too: the ``kmeans`` center, the ``hmm``
-            state or the ``ew_class`` class a position belongs to. Null for
-            every other model.
+            Columns from :func:`rheon.spec.coef_index` naming ``kmeans``
+            cluster, ``hmm`` state, or ``ew_class`` class (null otherwise).
         ``term``
-            ``"intercept"``, a feature's name, ``"level"`` or ``"trend"`` for
+            ``"intercept"``, feature name, ``"level"``/``"trend"`` for
             ``holt``, or ``"rho"`` for ``deco``.
         ``coef``
-            The coefficient, in the features' original units. Null until the
-            model's first solve, and null wherever the model reports no
-            number, as the ``coef`` field is on those rows: a fit withheld as
-            too ill-conditioned to keep a digit, or an ``ew_class`` class no
-            row has carried yet.
+            Coefficient in original feature units; null before the first solve
+            or when withheld or unseen.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
-            ``spec`` names a spec whose model has no coefficients to index:
-            ``ew_cov``, which gives statistics; ``seqtest``, which gives
-            evidence; ``micro``, whose number of clusters varies; and
-            ``marginal``, ``rcov``, ``corrchange``, ``bocpd`` and ``audit``.
+            Named ``spec`` belongs to a model without indexed coefficients
+            (such as ``ew_cov``, ``seqtest``, ``micro``, ``marginal``,
+            ``rcov``, ``corrchange``, ``bocpd``, or ``audit``).
 
         .. rubric:: Examples
 
@@ -2203,36 +1947,26 @@ class ModelBank:
             x0: 1.97
             x1: -1.00
 
-        To read one slot of a grid, filter on its columns, such as
-        ``coefs.filter(pl.col("ridge") == 0.1)``. To lay the terms out as
-        columns, pivot the frame on every column that tells two fits apart:
-        ``pivot("term", index=["spec", "group", "instance", "target",
+        Filter grid points by column (for example,
+        ``coefs.filter(pl.col("ridge") == 0.1)``), or pivot terms into columns
+        with ``pivot("term", index=["spec", "group", "instance", "target",
         "ridge", "feature_set", "penalty", "cluster", "state", "class"],
         values="coef")``.
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.coef_index`, the layout of a spec's
-          ``coef`` list.
-        - :meth:`last_row`, the whole output of each model's last row.
-        - :meth:`gram`, the Gram a fit is solved from.
-        - :meth:`solve_failures`, the solves that needed help.
+        - :func:`rheon.spec.coef_index`, for the layout of ``coef``.
+        - :meth:`last_row`, for the full last non-skipped output record.
+        - :meth:`gram`, for the Gram matrix behind the fit.
+        - :meth:`solve_failures`, for jittered or failed solves.
 
         .. rubric:: Notes
 
-        ``coef`` can be filled before ``pred_<t>`` is. ``pred_<t>`` waits for
-        ``min_weight``, while ``coef`` reads each solve the model has run, and
-        a model's solve schedule can run one sooner. For example, an
-        ``ewridge`` with three coefficients, ``min_weight=10``, a half-life of
-        100 and the default schedule carries coefficients on its third row,
-        while its ``weight_sum`` reads near 2. :func:`rheon.spec.ewridge`
-        gives its schedule (``solve_every``). A coefficient read while ``weight_sum`` is below
-        ``min_weight`` comes from fewer rows than the spec asks of a
-        prediction.
-
-        Sweeping every spec skips the ones with no coefficients, since the
-        question was about the coefficients in the bank. Naming one of them
-        still raises, since then the question was about that spec.
+        ``coef`` may populate before ``pred_<t>`` passes ``min_weight``,
+        because solve schedules (such as ``ewridge``'s ``solve_every``) can
+        solve during warm-up. Every returned frame shares the same column
+        schema so outputs from multiple banks concatenate directly with
+        ``pl.concat``.
         """
         names = self._native.spec_names()
         keys = _group_keys(group, "ModelBank.coef")
@@ -2317,52 +2051,39 @@ class ModelBank:
     def last_row(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return each model's output on the last row it did not skip, one row per spec and group.
+        """Return each model's output on its last non-skipped row.
 
-        Use it to see how each model was doing at the end of a stream, from the
-        bank or from one loaded from a state file, without keeping the output
-        frame. For the coefficients alone, whichever row was last, use
-        :meth:`coef`, and for what each model was fed, :meth:`summary`.
+        Use this method to inspect end-of-stream predictions, diagnostics, and
+        readiness fields from a live or loaded bank without storing the full
+        output frame. For coefficients regardless of emission schedule use
+        :meth:`coef`; for row counters use :meth:`summary`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. The default, ``None``,
-            reads every spec.
+            Spec name or integer index. Default ``None`` reads every spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with ``spec`` and ``group``, then the row
-        :meth:`fit_predict` reported for that row, field for field, unnested:
-        ``pred_<t>``, ``resid_<t>``, ``weight_sum``, ``settled_frac``,
-        ``withheld_reason``, the diagnostics' fields, and ``coef`` where the
-        row carried it. Rows come in
-        spec order, then in :meth:`groups`' order. Specs with different fields
-        are stacked into one frame, so a field a spec does not write is null
-        on its rows; ``withheld_reason`` is a ``Categorical``, as every
-        spec's is. The row is the last one the model predicted, whether or
-        not it learned from it: a row of weight 0 or with a null target
-        replaces it, and a skipped row does not. A group whose every row so
-        far was skipped is a row of nulls.
-
-        ``coef`` is on the row where the output carried it: by default each
-        group's last row in a chunk that was not skipped, and under ``coef_every`` or
-        ``max_rows_between_coefs`` only a row on that schedule. So it can be
-        null here where :meth:`coef` has the fit.
+        ``DataFrame`` with ``spec``, ``group``, and every output field
+        unnested in spec order and :meth:`groups` order (fields absent from a
+        spec are null; ``withheld_reason`` is ``Categorical``). Includes the
+        last predicted row even if it had zero weight or a null target; groups
+        whose rows were all skipped appear as all-null records. ``coef`` is
+        populated only if that last row emitted ``coef`` under the active
+        cadence.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
 
         .. rubric:: Examples
@@ -2388,8 +2109,7 @@ class ModelBank:
             b2: 2.92
             b3: 1.80
 
-        To compare saved banks, stack their last rows, each marked with its
-        file:
+        Stack saved banks for comparison with ``pl.concat``:
 
         .. code-block:: python
 
@@ -2402,16 +2122,15 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`coef`, the coefficients of each fit, one row per
-          coefficient.
-        - :meth:`summary`, what each model was fed.
-        - :meth:`fit_predict`, whose output fields this row repeats.
+        - :meth:`coef`, for current coefficients regardless of cadence.
+        - :meth:`summary`, for per-group row counters and readiness.
+        - :meth:`fit_predict`, for per-row outputs during streaming.
 
         .. rubric:: Notes
 
-        The row travels with the state, so a bank loaded from a file gives the
-        row its saved bank would. :meth:`predict` does not move it, and a chunk
-        that ends in skipped rows leaves the row before them.
+        Stored inside saved state files so reloaded banks report the identical
+        record. :meth:`predict` does not alter ``last_row``, and trailing
+        skipped rows leave the preceding non-skipped record intact.
         """
         names = self._native.spec_names()
         picked = (
@@ -2435,157 +2154,90 @@ class ModelBank:
     def summary(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return what each model has been fed, one row per spec and group.
+        """Return per-spec, per-group row counts, clock bounds, and readiness summaries.
 
-        Use it after a run to see how many rows each model learned, skipped or
-        reset on, and whether it is warmed up, from the bank or from one
-        loaded from a state file. For each input column's statistics use
-        :meth:`describe`, and for findings about the data, :meth:`check`.
+        Use this method after a run or after loading a state file to audit how
+        many rows each model learned, skipped, or reset on, and whether
+        warm-up gates are satisfied. For per-column input statistics use
+        :meth:`describe`; for automated data-quality findings use
+        :meth:`check`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. The default, ``None``,
-            reads every spec.
+            Spec name or integer index. Default ``None`` reads every spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (spec, group), in spec order, then in
-        :meth:`groups`' order. The counts and ranges cover every row routed to
-        the group since its state began, undecayed, so they say what the model
-        learned from, not what it still remembers. Every count is an
-        ``Int64``. The columns:
+        ``DataFrame`` with one row per ``(spec, group)`` in spec order and
+        :meth:`groups` order. All counts are undecayed ``Int64`` totals over
+        the life of the group:
 
         ``spec``, ``group``
-            As :meth:`groups` reports them.
-        ``rows_fed``
-            The rows routed to the group, skipped or not, as :meth:`groups`
-            counts them.
-        ``rows_processed``
-            The rows the models saw: every feature and the weight usable.
-        ``rows_skipped``
-            ``rows_fed - rows_processed``: the rows with a null, NaN, infinite
-            or out-of-bound feature or weight.
-        ``rows_learned``
-            The processed rows with a positive weight and, for a model with
-            targets, at least one usable target. A formula target's row counts
-            when it is released with a value, once its window has closed.
-        ``rows_zero_weight``
-            The processed rows with weight 0: they were scored, nothing was
-            learned, and the clock stayed where it was.
+            Spec name and group key as in :meth:`groups`.
+        ``rows_fed``, ``rows_processed``, ``rows_skipped``
+            Total routed rows, rows with usable features and weights, and
+            skipped rows (``rows_fed - rows_processed``).
+        ``rows_learned``, ``rows_zero_weight``
+            Processed rows with positive weight and a usable target (counted
+            on release for formula targets), and processed weight-``0`` rows
+            (predicted without learning or advancing the clock).
         ``weight_sum``
-            The sum of the processed rows' weights, 1 for a row without a
-            weight column. It is undecayed, so it is not the output's
-            ``weight_sum`` field.
+            Undecayed sum of processed row weights (distinct from the decayed
+            output field ``weight_sum``).
         ``clock_min``, ``clock_max``, ``clock_last``
-            The range of the clock fed, and its last value, exactly, in the
-            clock column's own dtype, as :meth:`groups` gives ``clock_last``.
-            Null for a spec without a clock.
-        ``session_changes``
-            The rows whose session differed from the row before.
-        ``clock_backwards``
-            The rows whose clock fell below the row before within a session,
-            which ``on_step_back`` and ``restart_after_step_back`` decided
-            about (both resets and stale rows skipped under
-            ``on_step_back="skip"``).
-        ``resets``
-            The rows at which ``session_gap = "reset"`` or
-            ``restart_after_step_back`` reset the model.
-        ``solve_failures``
-            The solves that needed jitter or kept the previous fit, which
-            :meth:`solve_failures` reports.
-        ``refit_given_up``
-            The targets whose refit of their first rows was given up, past the
-            spec's ``refit_budget`` or past the cap on how long its buffer of
-            rows ages. Four models refit their first rows and count it:
-            ``huber``, ``quantile``, ``sgd(loss="huber")``, and a ``marginal``
-            whose bins refit (``bin_refit_rows``). 0 on every other spec.
-        ``labels_missing``, ``labels_dropped``
-            Under ``label_clock``, the rows whose targets were never learned.
-            ``labels_missing`` counts the rows not skipped whose
-            ``label_clock`` is null.
-            ``labels_dropped`` counts the rows held for their ``label_clock``
-            time and dropped, by ``held_overflow="drop_oldest"`` or by a clock
-            that reset the model. 0 on every other spec.
-        ``labels_outside_window``
-            Under ``label_clock`` with a ``window_size``, the rows whose label
-            came when the row was already ``window_size`` old, by its own
-            clock, at the row it would be learned before: never learned, since
-            the window holds rows by their own clock, not their label time.
-            Each still has its served prediction scored by the residual
-            diagnostics that keep no window, though by no windowed
-            ``sigma``. 0 on every other spec.
+            Observed clock bounds and last clock value in the clock column's
+            dtype; null on unclocked specs.
+        ``session_changes``, ``clock_backwards``, ``resets``
+            Count of session transitions, step-back rows (both resets and rows
+            dropped by ``on_step_back="skip"``), and full model resets.
+        ``solve_failures``, ``refit_given_up``
+            Solves requiring jitter or keeping prior fits
+            (:meth:`solve_failures`), and targets whose initial refit exceeded
+            ``refit_budget`` or buffer age limits (``huber``, ``quantile``,
+            ``sgd(loss="huber")``, and binned ``marginal``).
+        ``labels_missing``, ``labels_dropped``, ``labels_outside_window``
+            Under ``label_clock``: non-skipped rows with null ``label_clock``,
+            held rows evicted by ``held_overflow="drop_oldest"`` or resets,
+            and rows whose target arrived at or past ``window_size`` age so
+            they were never learned. ``0`` on other specs.
         ``label_window_inherited``
-            Under ``label_clock`` with a ``window_size``, in a bank loaded
-            from a file an earlier version saved: whether the group's window
-            still holds rows that version kept by their label time, which no
-            file can key again by their own time. While it does, every field
-            that reads the window is withheld, with ``withheld_reason``
-            ``inherited_label_window``; once those rows have left the window
-            it holds what a fresh run's does. Under a ``sigma`` cut by the
-            window, it stays true, and ``sigma`` and what reads it withheld,
-            until the errors of the predictions served from such a window
-            have left the residual spread's window too, up to a window more.
-            False on every other spec.
+            ``True`` when a loaded legacy ``label_clock`` + ``window_size``
+            state still holds rows keyed by arrival time (withholding windowed
+            fields as ``inherited_label_window`` until they age out);
+            ``False`` otherwise.
         ``label_max_age``
-            Under ``embargo``, ``label_clock`` or a formula target, the
-            largest age at which a held row was learned since the bank was
-            built or loaded: the clock from the
-            row to the row whose prediction it was learned before, a step
-            longer than ``gap_cap`` counted as ``gap_cap``, in clock units
-            (seconds on a temporal clock), as a ``Float64``. Under one
-            ``embargo`` it is the delay or a step more; under ``label_clock``
-            it says how old the slowest target was when it arrived, against
-            the spec's ``window_size`` and ``half_life``. Rows released at
-            the end of a stream by advancing the clock past them are not
-            counted. It is not saved with the state, since a file cannot
-            rebuild a maximum over rows it no longer holds: a loaded bank
-            counts from its load. Null with no delay, and before the first
-            held row is learned since then.
-        ``settled_frac``
-            How far the first instance (the part of the model that fits the
-            spec's first half-life) has come toward its steady state under
-            decay, after the last row: the fraction the next row's ``settled_frac`` field
-            reads. Under ``embargo`` it counts the clock the held rows have
-            covered too. Null where the model has no such reading.
-        ``weight_sum_settled``
-            The weight the model's ``weight_sum`` tops out at, projected from
-            where it stands (see Notes). It says, before the model gets there,
-            whether a ``min_weight`` can be met. Null after a single row, with
-            no decay, and under ``window_size``.
+            Maximum clock age (seconds on temporal clocks) at which a delayed
+            row was learned since bank creation or load (not persisted in
+            state files); null without delay or before any release.
+        ``settled_frac``, ``weight_sum_settled``
+            First instance's progress toward steady state under decay and
+            projected steady-state ``weight_sum`` ceiling (null without decay,
+            on a single row, or under a hard window).
         ``error_inflation``
-            The largest ratio the ``max_error_inflation`` gate checks, over the
-            first instance's slots (see Notes). Null where the model has no
-            such gate.
+            Maximum ``max_error_inflation`` ratio across slots of the first
+            instance (null where inapplicable).
         ``support_coef_min``, ``support_coef_min_feature``, ``n_coef``
-            The smallest coefficient's data share, the feature it belongs to,
-            and the number of coefficients a target, read from the model's
-            first instance after the last row, as ``settled_frac`` and
-            ``error_inflation`` are.
+            Minimum coefficient data share, its feature name, and coefficient
+            count per target in the first instance.
 
-        An ``audit`` (:func:`rheon.spec.audit`) reads every row and
-        learns from none: its ``rows_processed`` is ``rows_fed``, its
-        ``rows_skipped`` is 0, and its ``rows_learned`` and ``n_coef`` are
-        null. What it counted is :meth:`audit`'s.
+        For :func:`rheon.spec.audit` specs, ``rows_processed == rows_fed``,
+        ``rows_skipped == 0``, and ``rows_learned`` and ``n_coef`` are null.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
-            ``spec`` is ``None`` and two specs read clocks of different
-            dtypes, which one clock column cannot hold. Read them one spec at a
-            time, as for :meth:`groups`.
+            ``spec=None`` and specs in the bank use incompatible clock dtypes.
 
         .. rubric:: Examples
 
@@ -2610,50 +2262,27 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`describe`, each input column's statistics.
-        - :meth:`check`, findings about the data, read from this summary and
-          more.
-        - :meth:`solve_failures`, one of these columns alone.
+        - :meth:`describe`, for per-column input statistics.
+        - :meth:`check`, for automated data-quality findings.
+        - :meth:`solve_failures`, for failure counts alone.
         - `Is it ready?
-          <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready>`__,
-          on ``settled_frac``, ``error_inflation`` and ``weight_sum_settled``.
+          <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready>`__.
 
         .. rubric:: Notes
 
-        The counts are kept in the state file, so a bank loaded from a file
-        gives them too. :meth:`predict` moves none of them, and feeding the
-        same rows in one chunk or a thousand gives the same numbers to the
-        bit.
+        All counts except ``label_max_age`` persist in saved state files, are
+        unchanged by :meth:`predict`, and are chunk-invariant to the bit.
 
-        ``settled_frac`` reads the model's own decay, ``half_life``, as
-        ``min_settled_frac`` and the readiness warnings do. It does not read a
-        second memory the model keeps beside it, such as ``holt``'s trend: the
-        diagnostics wait for the longest of those instead (`One memory per
-        diagnostic
-        <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed>`__).
+        ``error_inflation`` reports ``sqrt(1 + edf / (n_kish - edf - 1))`` for
+        ``ewridge`` (``sqrt(1 + edf / n_kish)`` under
+        ``error_inflation_form="in_sample"``), ``sqrt(1 + k_total / n_kish)``
+        for ``rls``, ``sqrt(1 + df / n_kish)`` for ``lasso``, and the design
+        mean ``sqrt(1 + sum_i P_ii E[z_i^2] / R)`` for ``kalman``.
 
-        ``error_inflation`` is ``ewridge``'s ``sqrt(1 + edf / (n_kish - edf -
-        1))`` (``sqrt(1 + edf / n_kish)`` under
-        ``error_inflation_form="in_sample"``),
-        ``rls``'s ``sqrt(1 + k_total / n_kish)`` and ``lasso``'s
-        ``sqrt(1 + df / n_kish)``. ``kalman``'s gate reads each row's own
-        value, so its reading here is the gate's mean over the design,
-        ``sqrt(1 + sum_i P_ii E[z_i^2] / R)``.
-
-        ``weight_sum_settled`` is ``(W - w1 * (1 - s)) / s``. ``W`` is the
-        accumulated weight a next row would report as ``weight_sum``, ``w1`` a
-        row's weight (1 without a weight column, the rows' mean with one), and
-        ``s`` how far the learned rows have come toward their steady state.
-        ``s`` is ``settled_frac`` except under ``embargo``, where the held rows' clock
-        is left out: ``W`` has neither decayed by nor accumulated them, and the
-        projection pairs a weight with the clock it has covered. On a regular
-        stream, rows ``d`` apart of one weight, it is exactly the ceiling
-        ``1 / (1 - 2 ** (-d / half_life))`` times that weight, from the second
-        row on. It is exactly 0 where ``W - w1 * (1 - s)`` is within its own
-        rounding: a model whose weight is still its first row's alone, which
-        would otherwise read a few 1e-16 above or below 0, by the platform's
-        math library. The rounding allowed is ``8 * 2**-53`` times the rows
-        read times ``W + w1``.
+        ``weight_sum_settled`` equals ``(W - w1 * (1 - s)) / s`` where ``W``
+        is current ``weight_sum``, ``w1`` is mean row weight, and ``s`` is
+        learned-clock ``settled_frac`` (excluding embargo-held span), clamped
+        to ``0`` within floating-point rounding ``8 * 2**-53 * rows * (W + w1)``.
         """
         n = len(self._native.spec_names())
         picked = range(n) if spec is None else [self._spec_index(spec, "ModelBank.summary")]
@@ -2662,62 +2291,50 @@ class ModelBank:
     def describe(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return statistics of each input column each model was fed, one row per column.
+        """Return undecayed summary statistics for every input column fed to each model.
 
-        Use it to see the counts and moments of the features, targets and
-        weight each model was fed, from the bank or from one loaded from a
-        state file. For each model's row counts use :meth:`summary`, and for
-        findings about the data, :meth:`check`.
+        Use this method to inspect counts, means, spreads, and ranges of
+        features, targets, and weights from a live or loaded bank. For row
+        counters use :meth:`summary`; for automated data-quality checks use
+        :meth:`check`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. The default, ``None``,
-            reads every spec.
+            Spec name or integer index. Default ``None`` reads every spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (spec, group, input column), in spec
-        order, then in :meth:`groups`' order, and within each group the
-        features, then the targets, then the weight column. The columns:
+        ``DataFrame`` with one row per ``(spec, group, input column)`` ordered
+        by spec, :meth:`groups`, then features, targets, and weight:
 
         ``spec``, ``group``
-            As :meth:`groups` reports them.
+            Spec name and group key as in :meth:`groups`.
         ``column``, ``role``
-            The column's name, and ``"feature"``, ``"target"`` or ``"weight"``.
+            Column name and role (``"feature"``, ``"target"``, or
+            ``"weight"``).
         ``count``, ``unusable_count``
-            The rows fed, split in two. A value counts when it is finite and
-            within the input bound, as the models take it, and is unusable
-            otherwise: a Polars null, NaN, an infinity and a magnitude beyond
-            the bound alike. So ``unusable_count`` is not Polars'
-            ``null_count``, which counts the nulls alone.
+            Usable values (finite and within ``1e100`` in magnitude) and
+            unusable values (Polars null, NaN, infinite, or out of bound).
         ``mean``, ``std``, ``min``, ``max``
-            Over the counted values of every row fed, skipped rows included,
-            undecayed and in row order, so chunking
-            cannot move them. ``std`` is the sample standard deviation
-            (``ddof=1``), null below two values.
+            Undecayed moments over usable values in row order (``ddof=1`` for
+            ``std``, null below two values), including skipped rows.
 
-        A model with no targets lists none. An ``ew_class`` label column has
-        its counts only. A ``seqtest`` that compares two specs (``a=`` and
-        ``b=``) lists as its target the value it tests on each row,
-        ``|resid_b| - |resid_a|``, named as the spec names it. A formula target counts the
-        value each row is learned from, when the row is learned: a null until
-        the row's window closes and its ``embargo`` passes, and a null for a
-        row still held when the input ends.
+        ``ew_class`` ``label`` columns report counts only; two-spec
+        ``seqtest`` specs summarize ``|resid_b| - |resid_a|`` as their target;
+        formula targets count values only as held rows mature and release.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
 
         .. rubric:: Examples
@@ -2742,9 +2359,9 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`summary`, each model's row counts.
-        - :meth:`check`, which reads these statistics for its findings.
-        - :meth:`audit`, the fuller counts an ``audit`` spec keeps.
+        - :meth:`summary`, for per-group row counters and readiness.
+        - :meth:`check`, which diagnoses input anomalies from these tables.
+        - :meth:`audit`, for fuller column profiling from an ``audit`` spec.
         """
         names = self._native.spec_names()
         picked = (
@@ -2765,144 +2382,83 @@ class ModelBank:
         dtype: Any = "float64",
         layout: Literal["full", "packed"] = "full",
     ) -> list[Gram]:
-        """Return the Gram behind a spec's fit, per group and instance, as numpy arrays.
+        """Export the Gram matrices behind a spec's fit as NumPy arrays.
 
-        Use it to do with a fit's Gram what the model does not: a custom
-        penalty, an information criterion, a condition number, standard errors,
-        or a fit pooled over groups, with the functions of
-        :mod:`rheon.gram`. For the coefficients alone use :meth:`coef`,
-        and for the sums of a group that has closed, :meth:`closed_groups`.
+        Use this method to run offline solves, custom penalties, standard
+        errors, VIFs, subset solves, or pooled regressions across groups via
+        :mod:`rheon.gram`. For fitted coefficients alone use :meth:`coef`; for
+        closed groups use :meth:`closed_groups`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. Only ``ewridge``,
-            ``lasso`` and ``ew_cov`` report. Every other model gives an empty
-            list, which is not an error: ``huber`` and ``quantile`` keep a
-            reweighted Gram per target that is not exported, ``rls`` keeps a
-            Cholesky factor, ``kalman`` a covariance, and the gradient models
-            no second moment.
+            Spec name or integer index. Exported for ``ewridge``, ``lasso``,
+            and ``ew_cov``; other models return an empty list.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group, in :meth:`groups`' order. A key
-            the bank has never seen gives an empty list.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` exports every group in :meth:`groups`
+            order.
         ``dtype``
-            The dtype of ``comoments`` and ``lag_comoments``: ``"float64"``, the
-            default, or ``"float32"``, which halves their bytes (see Notes). A
-            numpy or Polars dtype of either is taken too. Every other array
-            stays float64.
+            Dtype of ``comoments`` and ``lag_comoments``: ``"float64"``
+            (default) or ``"float32"`` (also accepts matching NumPy or Polars
+            dtypes). All other arrays stay ``float64``.
         ``layout``
-            ``"full"``, the default, for ``comoments`` as a ``(k, k)`` matrix,
-            or ``"packed"`` for its upper triangle with the diagonal, row by row,
-            a 1-D array of ``k * (k + 1) // 2``: about half the bytes (see
-            Notes). ``lag_comoments`` is never packed, since a lagged matrix is
-            not symmetric.
+            ``"full"`` (default) for a ``(k, k)`` ``comoments`` matrix, or
+            ``"packed"`` for a 1-D upper-triangular array of length
+            ``k * (k + 1) // 2``. ``lag_comoments`` is always unpacked because
+            lagged cross-moments are asymmetric.
 
         .. rubric:: Returns
 
-        A list of dicts, one per (group, instance), an instance being the
-        part of the model that fits one half-life, and one per Gram where a
-        spec reads several. Under ``target_gaps = "own_rows"``, the default,
-        targets missing on different rows are fitted from Grams of their own,
-        one per set of targets present on the same rows, and each dict names
-        its ``targets``. ``k`` is the number of columns, and the arrays are
-        exponentially weighted (EW) and decayed on the model's own clock. Each
-        dict has:
+        List of :class:`~rheon.gram.Gram` dicts, one per ``(group, instance)``
+        (and per distinct target null-pattern Gram under
+        ``target_gaps="own_rows"``), with exponentially weighted moments in
+        original feature units (or hard-window moments under
+        ``window_size``):
 
         ``group``, ``instance``
-            The group key as :meth:`groups` reports it (``""`` for a spec
-            without a ``group`` column, ``None`` for a null key), and the
-            instance's field suffix (``"@h500"``, or ``""`` for a single
-            instance).
+            Group key (``""`` if ungrouped, ``None`` for null key) and
+            instance suffix (``""`` or e.g. ``"@h500"``).
         ``columns``, ``targets``
-            What the axes mean. ``columns`` is the spec's features, with
-            ``"intercept"`` first when the spec has one: the ``term`` names of
-            :func:`rheon.spec.coef_index`. ``targets`` is the target
-            names the per-target arrays are indexed by: the spec's, or the ones
-            this Gram's rows belong to. It is empty for ``ew_cov``, which
-            learns from none. The names make the dict self-describing, so
-            :mod:`rheon.gram` takes a column or a target by name.
-        ``weight_sum``
-            The accumulated weight behind these moments.
-        ``n_kish``
-            Kish's effective sample size, ``weight_sum**2 / sum(w**2)``: the
-            number of equally weighted rows these moments are worth, which a
-            standard error divides by (see Notes). ``None`` before the first
-            row, and under a hard window where subtracting the rows that leave
-            keeps no digit of the sum of squared weights.
-        ``means``
-            The EW column means, shape ``(k,)``.
-        ``comoments``
-            The centered co-moments, the EW analogue of a centered ``X'X / n``,
-            shape ``(k, k)``, or packed under ``layout="packed"``. Centering is
-            what keeps them accurate at a large offset.
-        ``cross_moments``
-            Per target, the uncentered cross-moments ``E[z*y]``, with ``z`` a
-            row's columns and ``y`` the target, over the rows the target was
-            present on, shape ``(n_targets, k)``. Empty for
-            ``ew_cov``.
-        ``means_by_target``
-            Per target, the column means over the rows it was present on, shape
-            ``(n_targets, k)``: what its cross-moments are centered at, and its
-            intercept is recovered from. They equal ``means``, to rounding, for
-            a target present on every row the Gram learned, which every target
-            is under ``target_gaps = "own_rows"``. Under ``"pairwise"`` a
-            target with gaps has its own. :func:`rheon.gram.solve` reads
-            them. Empty for ``ew_cov``.
-        ``cross_centered``
-            Per target, the cross-moments centered at its column means and its
-            own mean, ``E[(z - m_t) * (y - ybar_t)]``, shape
-            ``(n_targets, k)``: what the model solves from, and what
-            :func:`rheon.gram.solve` reads. Empty for ``ew_cov``.
-        ``target_weights``
-            Per target, the accumulated weight, shape ``(n_targets,)``. It
-            differs from ``weight_sum`` when targets have different null
-            patterns.
-        ``target_means``, ``target_vars``
-            Per target, the EW mean and centered variance of the target itself,
-            shape ``(n_targets,)``, in the same arithmetic as ``comoments``: a
-            target's variance here is, to the bit, the one an ``ew_cov`` over
-            that column would report. Empty for ``ew_cov``.
-        ``target_n_kish``
-            Per target, Kish's effective sample size over that target's rows,
-            ``target_weights**2 / sum(w**2)``. ``nan`` for a target that has not
-            seen a weighted row, and under a hard window where the squared
-            weights keep no digit, as for ``n_kish``. Empty for ``ew_cov``.
+            Axis labels: ``columns`` holds features with ``"intercept"`` first
+            when fitted; ``targets`` lists targets for this Gram (empty for
+            ``ew_cov``).
+        ``weight_sum``, ``n_kish``
+            Accumulated weight and Kish's effective sample size
+            ``weight_sum**2 / sum(w**2)`` (``None`` before the first row or
+            when hard-window subtraction leaves no precision).
+        ``means``, ``comoments``
+            EW column means of shape ``(k,)`` and centered feature co-moments
+            of shape ``(k, k)`` (or packed). Column ``0`` has zero variance
+            when ``"intercept"`` is present.
+        ``cross_moments``, ``means_by_target``, ``cross_centered``
+            Per-target ``(n_targets, k)`` arrays of raw ``E[z * y]``,
+            per-target column means ``m_t``, and centered
+            ``E[(z - m_t) * (y - ybar_t)]`` (empty for ``ew_cov``).
+        ``target_weights``, ``target_means``, ``target_vars``, ``target_n_kish``
+            Per-target ``(n_targets,)`` accumulated weight, EW mean, centered
+            variance, and Kish size (``nan`` before first weighted row; empty
+            for ``ew_cov``).
         ``lags``, ``lag_comoments``
-            The lags an ``ew_cov(lags=[...])`` accumulates at, in the order
-            given, and their cross-moments as an ``(L, k, k)`` array, ``L`` the
-            number of lags. ``lag_comoments[l][a][b]`` is
-            ``E_w[d_a(t) * d_b(t - lags[l])]``, both deviations taken against
-            the mean before the row. The matrix is not symmetric for a lag
-            above 0, since ``a`` leading ``b`` is not ``b`` leading ``a``, and
-            at lag 0 it would be ``comoments`` exactly. Both are ``None`` for a
-            spec without ``lags``.
-
-        Values are in the features' original units. The intercept, when the
-        spec has one, is column 0: a constant 1, so it has zero variance in
-        ``comoments``. Under a ``window_size`` every array is the hard
-        window's, the target moments included, since the window's snapshots
-        carry them too. So :func:`rheon.gram.solve` on it fits the
-        hard window as it stood after the last row.
+            Lag list and ``(L, k, k)`` lagged cross-moments for
+            ``ew_cov(lags=...)`` where ``lag_comoments[l][a][b]`` is
+            ``E_w[d_a(t) * d_b(t - lags[l])]``; ``None`` without ``lags``.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
-            ``dtype`` is not float64 or float32, or ``layout`` is not
-            ``"full"`` or ``"packed"``. Under ``dtype="float32"``, an entry
-            float32 cannot hold to its precision, which the message names by
-            its column (see Notes).
+            Invalid ``dtype`` or ``layout``, or a ``float32`` entry overflows
+            or underflows normal ``float32`` precision (about ``1.2e-38`` to
+            ``3.4e38``).
         ``ModuleNotFoundError``
-            numpy is not installed. It is not a dependency of this package, as
-            it is not of Polars: ``pip install rheon[numpy]`` adds it.
+            NumPy is not installed (install via ``pip install rheon[numpy]``).
 
         .. rubric:: Examples
 
@@ -2932,98 +2488,33 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :mod:`rheon.gram`, the functions that pool, narrow and solve
-          these dicts.
-        - :meth:`closed_groups`, the same sums for each group that has closed.
-        - :meth:`coef`, the fit the model solved.
+        - :mod:`rheon.gram`, for pooling, subsetting, solving, and diagnosing
+          Grams.
+        - :meth:`closed_groups`, for packed Grams emitted on group close.
+        - :meth:`coef`, for coefficients solved online.
         - `How a Gram stands in for the rows
           <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md#how-a-gram-stands-in-for-the-rows>`__.
 
         .. rubric:: Notes
 
-        **Why the Gram is exported.** The Gram is the expensive part of a
-        fit, and it is already exact, centered, decayed on the
-        model's own clock with its session and ``gap_cap`` handling, and
-        resumable. Without it, anything other than the model's own solve
-        (a custom penalty, an information criterion, ``cond(G)``, a scree
-        plot, forward stepwise, orthogonal matching pursuit, or a fit checked
-        by hand) would recompute ``X'X`` from the raw data in a second pass.
-        It comes from one pass over data that is never materialized, at
-        every point in the stream rather than one, and it holds the matrices
-        the deployed model solves against. It is not a speed claim: for one
-        Gram computed at once over materialized data, BLAS ``dgemm`` is blocked,
-        vectorized, and comfortably faster. The target moments make the
-        export a complete sufficient statistic. With the cross-moments alone
-        a saved Gram gives no residual variance, no R², no information
-        criterion and no standard error, since each of them needs ``Var[y]``.
-
-        **Kish's size.** ``weight_sum`` counts weight, not rows, so it is not
-        a sample size. ``(1 + lam**d) / (1 - lam**d)`` is the Kish size of an
-        EW window of unit rows ``d`` clock units apart, with
-        ``lam = 0.5 ** (1 / half_life)``. It is scale-free: decay scales
-        ``weight_sum**2`` and ``sum(w**2)`` by the same factor, so it does not
-        shrink when a stream goes quiet. It says how many rows these moments average, not how old
-        they are, which ``weight_sum`` and ``target_weights`` say. Under a
-        hard window it is ``None`` where the window's sum of squared weights is
-        no more than ``64 eps`` times the history's: a window of rows far lighter than
-        the history, where the ratio would be rounding.
-
-        **The centered cross-moments.** ``cross_centered[t]`` equals
-        ``cross_moments[t] - means_by_target[t] * ybar_t`` in exact
-        arithmetic. Formed in floating point at a level ``L``, that difference
-        carries a rounding error of about ``L**2 * eps``, so the model keeps
-        the centered form itself.
-
-        **The two moment forms.** Mixing the raw and the centered forms gives
-        a wrong answer, not an error, so the identities between them are
-        stated here, with ``coef[t]`` target ``t``'s coefficients, intercept
-        first. For a target present on every row the Gram holds, which is
-        every target under ``target_gaps = "own_rows"``:
+        Target moments make each Gram a complete sufficient statistic for
+        residual variance, R², information criteria, and standard errors. Raw
+        and centered forms relate by (up to ridge, with ``m =
+        means_by_target[t]`` and ``ybar = cross_moments[t][0]``):
 
         .. code-block:: text
 
             raw = comoments + outer(means, means)
-            raw @ coef[t] == cross_moments[t]                       (up to the ridge term)
-
-        and, for a spec with an intercept, every target's centered form the
-        model solves, up to the ridge term, with ``m = means_by_target[t]``
-        and ``ybar = cross_moments[t][0]``:
-
-        .. code-block:: text
-
+            raw @ coef[t] == cross_moments[t]
             comoments[1:, 1:] @ coef[t][1:] == cross_centered[t][1:]
             coef[t][0] == ybar - m[1:] @ coef[t][1:]
 
-        With an intercept, ``raw[0] == means``.
-
-        **A compact Gram.** ``comoments``, and ``lag_comoments`` under
-        ``lags``, are the arrays that grow as ``k²``: ``comoments`` is 800 MB
-        a Gram in float64 at 10,000 columns. Together, the two options make
-        ``comoments`` a quarter of its bytes and ``lag_comoments`` half, since
-        it is never packed. Every function of
-        :mod:`rheon.gram` takes either, merging and solving in float64
-        whatever it is given. The state itself stays float64 and whole: the
-        options shape only what is handed back.
-
-        Under ``dtype="float32"`` each entry is the float64 rounded to
-        nearest, so it is within ``2**-24`` of it, relative, about 6e-8, and a
-        solve read from it carries that error times the system's condition
-        number. The other arrays stay float64: they are ``k`` long, and the
-        means are what a merge's spread term is made of. An entry is refused
-        when float32 cannot hold it to that precision: past float32's largest
-        number, about 3.4e38, which would read ``inf``, or nonzero and below
-        its smallest normal number, about 1.2e-38, which would read 0 or keep
-        fewer digits. A column spread 1e20 wide, or 1e-20, gets there, since
-        its variance squares the scale. Rescale it with Polars before the
-        bank, or read the Gram in float64.
-
-        Under ``layout="packed"`` entry ``(i, j)`` with ``i <= j`` is at
-        ``i * (2 * k - i + 1) // 2 + (j - i)``, the order of
-        ``numpy.triu_indices(k)``, and ``(j, i)`` is the same entry. Laid back
-        into a ``k x k`` array ``m`` by ``m[np.triu_indices(k)] = packed`` and
-        mirrored, it is the full layout's matrix, bit for bit, since the
-        model keeps the matrix symmetric. A closed row's ``comoments`` is
-        packed the same way.
+        The internal state always stays ``float64`` and unpacked. Exporting
+        with ``dtype="float32"`` and ``layout="packed"`` shrinks ``comoments``
+        to one quarter of its size while :mod:`rheon.gram` promotes back to
+        ``float64`` when merging or solving. Packed entries follow
+        ``numpy.triu_indices(k)`` order at index
+        ``i * (2 * k - i + 1) // 2 + (j - i)`` for ``i <= j``.
         """
         try:
             import numpy as np
@@ -3115,121 +2606,68 @@ class ModelBank:
     def marginal(
         self, spec: str | int, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return the feature and target pairs a ``marginal`` spec keeps, one row per pair.
+        """Return pairwise feature-target screening statistics for a ``marginal`` spec.
 
-        Use it to rank features by how each one alone relates to a target, from
-        the bank or from one loaded from a state file. For a spec of another
-        model use :meth:`gram`, which gives an ``ew_cov``'s moments, and for
-        what an ``audit`` counted, :meth:`audit`.
+        Use this method to rank features against targets by linear moments,
+        lag correlations, or binned target profiles from a live or loaded
+        bank. For nonlinear dependence (mutual information, rank correlations,
+        Chatterjee's xi) use :meth:`dependence`; for joint feature covariance
+        use :meth:`gram`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The ``marginal`` spec to read, by name or by position.
+            ``marginal`` spec name or integer index.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives an empty frame.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (group, instance, feature, target),
-        an instance being the part of the model that fits one half-life:
-        groups sorted, targets in the spec's order, and features in the spec's
-        order within each. Its moments are exponentially weighted (EW). The
-        columns:
+        ``DataFrame`` with one row per ``(group, instance, feature, target)``
+        in sorted group order, then target and feature order:
 
-        ``spec``, ``group``, ``instance``
-            The spec's name, and the group and instance as :meth:`gram` reports
-            them: ``""`` for a spec without a ``group`` column, and ``""`` for a
-            single instance, else the field suffix, such as ``"@h500"``.
-        ``half_life``, ``lam``
-            The instance's decay, as :meth:`coef` gives it.
+        ``spec``, ``group``, ``instance``, ``half_life``, ``lam``
+            Spec name, group key, instance suffix (``""`` or e.g. ``"@h500"``),
+            and instance decay as in :meth:`coef`.
         ``feature``, ``target``
-            The pair's feature column, and the target's name: its column,
-            unless :func:`rheon.target` gave it another name.
-        ``weight_sum``
-            The target's accumulated weight ``W_t``: the rows where the target
-            was present, weighted and decayed. It differs from the output's
-            ``weight_sum`` when targets have different null patterns.
-        ``n_kish``
-            ``W_t^2 / Q_t``, with ``Q_t`` the accumulated squared weight:
-            Kish's effective sample size, the number of equally weighted rows
-            that carry the same information. Null before the target's first
-            row, and under a hard window where subtracting the rows that leave
-            keeps no digit of ``Q_t`` (at most ``64 eps`` times the history's).
+            Feature column name and target name.
+        ``weight_sum``, ``n_kish``
+            Target's accumulated decayed weight ``W_t`` and Kish effective
+            sample size ``W_t^2 / Q_t`` (null before the first row or when
+            hard-window subtraction leaves no precision).
         ``mean_x``, ``var_x``, ``mean_y``, ``var_y``, ``cov``
-            The pair's EW moments, in population form over the decayed
-            weights, so a variance is never negative.
+            Population EW moments over decayed weights.
         ``corr``, ``beta``, ``t_stat``
-            ``cov / sqrt(var_x var_y)``; ``cov / var_x``, the slope of the
-            target on that feature alone; and
-            ``corr * sqrt((n_kish - 2) / (1 - corr^2))``, the t-statistic of
-            that correlation at Kish's size.
-            Read ``t_stat`` as a scale to compare pairs by, not as a p-value:
-            the rows are neither independent nor Gaussian. Each is null until
-            ``weight_sum`` reaches the target's ``min_weight``, null while the
-            instance's ``settled_frac`` is below ``min_settled_frac``, and null
-            where it is undefined (a constant column, ``n_kish <= 2``). Both gates
-            withhold ``t_stat_serial``, the ``lag_corr_*`` columns, ``phi_x``,
-            ``phi_y`` and the split columns too. ``n_serial``, a count as
-            ``n_kish`` is, stays.
-
-        With ``lags``, four more list columns and four numbers:
-
-        ``lag_corr_xx``, ``lag_corr_yy``
-            Each series' own autocorrelation at the spec's lags (see Notes on
-            the first rows).
-        ``lag_corr_xy``, ``lag_corr_yx``
-            The feature now against the target ``l`` rows back, and the target
-            now against the feature ``l`` rows back, at each of ``cross_lags``
-            (every lag by default). Absent under ``cross_lags=[]``. Notes say
-            how to read them for a lead or a lag.
-        ``n_serial``, ``t_stat_serial``
-            ``n_kish`` divided by Bartlett's serial-dependence factor, and the
-            statistic against it. Null without ``serial_rule``.
-        ``phi_x``, ``phi_y``
-            The per-row decays fitted under ``serial_rule = "geometric"``. Null
-            otherwise, and null when fewer than two kept lags are positive.
-            They are fitted from the lag correlations, so both gates withhold
-            them where they withhold those.
-
-        With ``bins`` or ``bin_edges``, the nonlinear view. These columns are
-        present whenever the spec asked for bins, and hold empty lists and
-        nulls until the edges are fixed:
-
-        ``bin_edges``
-            The feature's interior edges, fixed once and never moved. Ragged: a
-            feature keeps only the bins it can support, so a binary feature has
-            two bins and a constant one has a single bin.
-        ``bin_n``, ``bin_mean_y``, ``bin_var_y``
-            The target's weight, mean and variance inside each bin: the
-            feature's response curve. Each has one more entry than
-            ``bin_edges``, since the outer two bins are open. A bin no row has
-            landed in has ``bin_n = 0`` and null for the two moments. Under
-            ``bin_stat="huber"`` the mean is Huber's M-location of the bin's
-            rows, and the variance the mean square of their deviations from
-            it, clipped at the cut. The weight is the rows' either way
-            (:func:`rheon.spec.marginal`).
-        ``split_gain``, ``split_at``
-            The fraction of the target's variance removed by the best single
-            cut of the feature, and where that cut falls. It compares directly
-            with ``corr ** 2``, so ``split_gain - corr ** 2`` is the nonlinear
-            surplus.
-        ``split_gain_t``
-            The ``t_stat`` a ``corr`` would need to match that gain, against
-            ``n_serial`` where there is one. It is optimistic, since the cut
-            was chosen as the best of the candidates: a ranking, not a p-value.
+            Pairwise correlation, univariate slope ``cov / var_x``, and
+            Kish-scaled t-statistic (for ranking, not i.i.d. p-values). Null
+            when ``weight_sum < min_weight``, ``settled_frac <
+            min_settled_frac``, or undefined.
+        ``lag_corr_xx``, ``lag_corr_yy``, ``lag_corr_xy``, ``lag_corr_yx``
+            Present with ``lags``: autocorrelations and cross-correlations
+            (feature now vs. lagged target, and target now vs. lagged feature;
+            cross columns omitted when ``cross_lags=[]``).
+        ``n_serial``, ``t_stat_serial``, ``phi_x``, ``phi_y``
+            Present with ``lags``: Bartlett-adjusted effective sample size and
+            t-statistic (when ``serial_rule`` is set), and fitted geometric
+            decays under ``serial_rule="geometric"``.
+        ``bin_edges``, ``bin_n``, ``bin_mean_y``, ``bin_var_y``
+            Present with ``bins`` or ``bin_edges``: fixed interior bin edges
+            and per-bin target weight, mean, and variance (Huber location and
+            spread under ``bin_stat="huber"``).
+        ``split_gain``, ``split_at``, ``split_gain_t``
+            Present with ``bins`` or ``bin_edges``: best single-cut variance
+            reduction (comparable to ``corr**2``), cut position, and ranking
+            t-statistic.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
             ``spec`` is not a ``marginal`` spec.
@@ -3259,32 +2697,19 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.marginal`, the spec, its lags and its
-          bins.
-        - :meth:`closed_groups`, the same columns for each group that has
-          closed, as ``pair_<column>``.
-        - :meth:`gram`, the moments of an ``ewridge``, ``lasso`` or
-          ``ew_cov``.
+        - :func:`rheon.spec.marginal`, for lag, serial, and binning options.
+        - :meth:`dependence`, for mutual information and rank dependence.
+        - :meth:`closed_groups`, for ``pair_*`` columns emitted on group
+          close.
 
         .. rubric:: Notes
 
-        The pairs are read from the state, so a bank loaded from a file
-        reports them as the bank that saved it would. Feeding the rows in one
-        chunk or a thousand gives the same numbers to the bit.
-
-        As in ``ew_cov``, a lagged moment starts at 0 and takes its first
-        product when a learned row has one ``l`` rows back. So each of the
-        four lag columns reads 0.0, not null, at a lag ``l`` while a group has
-        learned no more than ``l`` rows and ``weight_sum`` has reached
-        ``min_weight``. Below ``min_weight`` each is null, as ``corr`` is.
-
-        For two series that describe the same moment, a feature whose
-        ``lag_corr_yx[0]`` exceeds its ``corr`` leads the target, and one
-        whose ``lag_corr_xy[0]`` does follows it. That reading does not hold
-        against a forward-looking target, one built from the rows after its
-        own. There the target ``l`` rows back is built partly from the
-        feature's newest ``l`` rows, so a feature built from the same rows'
-        information shows ``lag_corr_xy`` above ``corr`` however it is sampled.
+        Persisted in saved state and chunk-invariant to the bit. Lagged
+        moments start at ``0.0`` until ``l + 1`` rows have been learned (null
+        below ``min_weight``). On contemporaneous series,
+        ``lag_corr_yx[0] > corr`` indicates the feature leads the target; this
+        interpretation does not hold against forward-looking targets whose
+        lagged values overlap recent rows.
         """
         return self._native.marginal(
             self._spec_index(spec, "ModelBank.marginal"), _group_keys(group, "ModelBank.marginal")
@@ -3293,58 +2718,56 @@ class ModelBank:
     def dependence(
         self, spec: str | int, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return the nonlinear dependence table a ``dependence`` spec keeps, one row per pair.
+        """Return pairwise nonlinear dependence statistics for a ``dependence`` spec.
 
-        Use it to inspect mutual information, Miller-Madow MI, Spearman's rho,
-        Kendall's tau-b, and Chatterjee's xi for every ``(feature, target)``
-        pair from a live bank or one loaded from a state file. For linear
-        moments, lags, and binned mean response curves, use :meth:`marginal`.
+        Use this method to inspect mutual information, Miller-Madow MI,
+        Spearman's rho, Kendall's tau-b, and Chatterjee's xi for every
+        ``(feature, target)`` pair from a live or loaded bank. For linear
+        moments, lags, and binned mean-target profiles, use :meth:`marginal`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The ``dependence`` spec to read, by name or by position.
+            ``dependence`` spec name or integer index.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives an empty frame with the same schema.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group; unseen keys return an
+            empty frame with the same schema.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per ``(group, instance, feature, target)``:
-        groups sorted, targets in the spec's order, and features in the spec's
-        order within each. The columns:
+        ``DataFrame`` with one row per ``(group, instance, feature, target)``
+        in sorted group order, then target and feature order:
 
-        ``spec``, ``group``, ``instance``
-            The spec's name, group key (``""`` without a ``group`` column), and
-            instance suffix (``""`` for a single instance, else ``"@h..."``).
-        ``half_life``, ``lam``
-            The instance's decay, as :meth:`marginal` and :meth:`coef` give it.
+        ``spec``, ``group``, ``instance``, ``half_life``, ``lam``
+            Spec name, group key, instance suffix (``""`` or e.g. ``"@h500"``),
+            and instance decay as in :meth:`marginal`.
         ``feature``, ``target``
-            The pair's feature column and target name.
+            Feature column name and target name.
         ``weight_sum``
-            The target's accumulated weight over the active sample (decayed, or
-            inside the rolling window).
+            Target's accumulated weight over the decayed history or active
+            hard window.
         ``mi``, ``mi_mm``, ``spearman``, ``kendall``, ``xi``
-            Included for each active measure in the spec's ``measures`` order.
-            Periodic rank measures (``spearman`` and ``xi``) are computed fresh
+            Columns for each measure enabled in the spec's ``measures`` order.
+            Periodic rank measures (``spearman`` and ``xi``) are recomputed
             from the current window even when ``rank_every`` or
-            ``rank_every_rows`` throttles per-row output. Any measure is null
-            while MI bin edges are still warming up, while the target is below
-            ``min_weight`` or ``settled_frac`` is below ``min_settled_frac``,
-            or when a column is constant in the window.
+            ``rank_every_rows`` throttles per-row output. Null during MI bin
+            warm-up, below ``min_weight`` or ``min_settled_frac``, or on
+            constant columns.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
+        ``TypeError``
+            ``group`` is not a string, iterable of strings/``None``, or
+            ``None``.
         ``ValueError``
             ``spec`` is not a ``dependence`` spec.
 
-        .. rubric:: Example
+        .. rubric:: Examples
 
         .. code-block:: python
 
@@ -3368,8 +2791,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.dependence`, the spec and its measures.
-        - :meth:`marginal`, the linear pair table and binned response curves.
+        - :func:`rheon.spec.dependence`, for measure and binning options.
+        - :meth:`marginal`, for linear pair moments and binned profiles.
         """
         return self._native.dependence(
             self._spec_index(spec, "ModelBank.dependence"),
@@ -3379,60 +2802,52 @@ class ModelBank:
     def smoothed_tail(
         self, spec: str | int, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return the smoother's last observations of a ``kalman`` spec, from the state.
+        """Return trailing fixed-lag smoothed coefficients from a ``kalman`` spec.
 
-        A ``kalman`` spec with ``smooth_lag = L`` writes an observation's
-        smoothed coefficients on the row that completes ``L`` observations
-        after it. The last ``L`` observations of each target have no such row
-        yet, and the stream may have none to come. Use this to read them from
-        the bank, or from one loaded from a state file, at the end of a
-        stream.
+        Use this method at stream end (or on a loaded bank) to read the final
+        observations still buffered inside a ``kalman`` spec's fixed-lag
+        smoother (``smooth_lag`` or ``smooth_span``) that have not yet been
+        emitted inline.
 
         .. rubric:: Parameters
 
         ``spec``
-            The ``kalman`` spec to read, by name or by position.
+            ``kalman`` spec name or integer index configured with
+            ``smooth_lag`` or ``smooth_span``.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives an empty frame.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (group, instance, target,
-        observation), groups sorted, targets in the spec's order, and each
-        target's observations oldest first. The newest is the filter's own
-        value; each older one is smoothed with the observations after it. The
-        columns:
+        ``DataFrame`` with one row per ``(group, instance, target,
+        observation)``, ordered by group, target, and oldest observation first
+        (the newest equals the filtered state; older rows incorporate later
+        observations):
 
         ``spec``, ``group``, ``instance``, ``half_life``, ``lam``
-            As :meth:`marginal` gives them.
+            Spec, group, instance suffix, and decay as in :meth:`marginal`.
         ``target``
-            The target's name.
+            Target name.
         ``smoothed_for``
-            The observation's clock, in the clock column's own type, or its
-            row index in the group with no clock column.
+            Observation clock in the clock column's dtype, or group row index
+            when unclocked.
         ``withheld_reason``
-            ``"below_min_weight"`` where the spec's ``min_weight`` withheld
-            that row's prediction, ``"not_observed"`` for a target its shared
-            covariance (``share_p``) had not yet seen, null where the value
-            stands.
-        ``smoothed_coef``
-            The coefficients, laid out like one target's ``coef``, null where
-            withheld and for a coefficient not yet sized.
-        ``smoothed_se_coef``
-            Under ``emit_smoothed_se``, their standard errors, laid out the
-            same way.
+            ``"below_min_weight"``, ``"not_observed"`` (under ``share_p``), or
+            null when emitted.
+        ``smoothed_coef``, ``smoothed_se_coef``
+            Smoothed coefficient vector (same layout as one target's ``coef``,
+            null when withheld or unsized), plus smoothed standard errors when
+            ``emit_smoothed_se=True``.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
             ``spec`` is not a ``kalman`` spec with ``smooth_lag`` or
@@ -3463,16 +2878,14 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.kalman`, ``smooth_lag`` and the smoothed fields.
+        - :func:`rheon.spec.kalman`, for ``smooth_lag``, ``smooth_span``, and
+          inline smoothed fields.
 
         .. rubric:: Notes
 
-        The values are read from the state, so a bank loaded from a file
-        reports them as the bank that saved it would, and feeding the rows in
-        one chunk or a thousand gives the same numbers to the bit. Under
-        ``embargo`` or a formula target, this covers the last ``L`` released
-        (learned) observations of each target; rows still waiting for their
-        labels are not included.
+        Persisted in saved states and chunk-invariant to the bit. Under
+        ``embargo`` or a formula target, covers only released (learned)
+        observations; rows still waiting for their targets are excluded.
         """
         return self._native.smoothed_tail(
             self._spec_index(spec, "ModelBank.smoothed_tail"),
@@ -3487,153 +2900,94 @@ class ModelBank:
         table: Literal["columns", "pairs", "clock"] = "columns",
         pooled: bool = False,
     ) -> pl.DataFrame:
-        """Return what an ``audit`` spec counted, one row per column, pair of columns or clock.
+        """Return column, pair, or clock profiling tables from an ``audit`` spec.
 
-        Use it to read the counts an ``audit`` keeps about the data itself:
-        sentinel values, frozen feeds, few distinct values, heavy tails,
-        duplicate columns and the clock's spacing. For the findings drawn from
-        them use :meth:`check`, and for the statistics every spec keeps,
-        :meth:`describe`.
+        Use this method to read detailed data-quality statistics collected by
+        :func:`rheon.spec.audit` (sentinel values, frozen feeds, distinct
+        counts, heavy tails, duplicate columns, and clock spacing). For
+        automated rule findings use :meth:`check`; for lighter input summaries
+        across every spec use :meth:`describe`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The ``audit`` spec to read, by name or by position
-            (:func:`rheon.spec.audit`). The default, ``None``, reads the
-            bank's one ``audit`` spec.
+            ``audit`` spec name or integer index. Default ``None`` selects the
+            bank's single ``audit`` spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
         ``table``
-            Which table to return: ``"columns"``, the default, one row per
-            (group, column); ``"pairs"``, one row per (group, pair of columns),
-            for a spec built with ``pairs=True``; or ``"clock"``, one row per
-            group.
+            Table to return: ``"columns"`` (default, per column), ``"pairs"``
+            (per column pair, requires ``pairs=True``), or ``"clock"`` (per
+            group clock spacing).
         ``pooled``
-            ``True`` merges the groups the frame covers into one audit, as if
-            they were one stream, and drops the ``group`` column. The counts
-            merge exactly and the moments to rounding, and the counters past the cap
-            and the digests approximately, as
-            :func:`rheon.spec.audit` says. The default, ``False``, gives
-            a row per group.
+            Set ``True`` to merge all selected groups into one pooled audit
+            without a ``group`` column (counts merge exactly, moments to
+            rounding, bounded sketches approximately). Default ``False``.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` led by ``spec``, as every reader of the bank's is, with
-        every count an ``Int64``. ``table="columns"`` has ``spec``, ``group``
-        and ``column``, then:
+        ``DataFrame`` led by ``spec`` with ``Int64`` counts.
 
-        ``rows_fed``, ``null_count``, ``nan_count``
-            The rows read, then two kinds of value a model cannot learn from:
-            the nulls, as Polars' ``null_count`` counts them, and the NaNs.
-        ``pos_inf_count``, ``neg_inf_count``, ``beyond_bound_count``, ``count``
-            The other kinds, each counted apart (``beyond_bound_count`` is
-            finite but past ``1e100`` in magnitude), and ``count``, the usable
-            values. The six counts add up to ``rows_fed``.
+        For ``table="columns"`` (``spec``, ``group``, ``column``):
+
+        ``rows_fed``, ``count``
+            Total rows fed and count of usable finite values within
+            ``[-1e100, 1e100]``.
+        ``null_count``, ``nan_count``, ``pos_inf_count``, ``neg_inf_count``, ``beyond_bound_count``
+            Five unusable-value counts (together with ``count``, six disjoint
+            counts summing to ``rows_fed``; ``beyond_bound_count`` counts
+            finite magnitudes above ``1e100``).
         ``mean``, ``std``, ``skew``, ``kurtosis``, ``min``, ``max``
-            Over the usable values: ``std`` with ``ddof = 1``, and ``skew`` and
-            the excess ``kurtosis`` as scipy's biased estimators. Null where
-            undefined: no usable value, one, or no spread.
+            Usable-value moments (``std`` with ``ddof=1``; biased sample skew
+            and excess kurtosis matching SciPy).
         ``median``, ``mad``, ``robust_z``
-            The median and the median absolute deviation, exact while
-            ``n_unique`` is not null and from a t-digest past the cap (about 1%
-            of the rows in rank), and the largest robust z,
-            ``max(max - median, median - min) / (1.4826 mad)``.
-        ``n_unique``
-            The distinct usable values, as Polars' ``n_unique`` counts them,
-            with ``-0`` read as ``0``. Null past the spec's ``distinct_cap``.
-        ``approx_n_unique``
-            Present only when ``distinct_precision`` is set on the spec. The
-            HyperLogLog++ estimated count of distinct usable values (whole
-            stream, or the active window under ``distinct_window_rows`` or
-            ``distinct_window_size``), rounded, an ``Int64``. Under
-            ``pooled=True``, plain sketches merge by register-wise maximum
-            and clock windows on a clock column merge their register
-            frontiers at the latest group stamp, the clock's own values being
-            one clock for every group. A row window, a clock window without a
-            clock column (each group counts its own rows, with no shared
-            clock), and a union past ``max_state_bytes`` do not pool: their
-            pooled ``approx_n_unique`` is null, and every other column and
-            table pools as ever.
+            Exact median and MAD up to ``distinct_cap`` (t-digest beyond the
+            cap, ~1% rank accuracy) and maximum robust z-score
+            ``max(max - median, median - min) / (1.4826 * mad)``.
+        ``n_unique``, ``approx_n_unique``
+            Exact distinct usable count (null past ``distinct_cap``; ``-0``
+            merged with ``0``), plus HyperLogLog++ ``approx_n_unique`` when
+            ``distinct_precision`` is set (under ``pooled=True``, plain and
+            clocked-window sketches merge; row windows, unclocked windows, or
+            unions past ``max_state_bytes`` return null).
         ``top_value``, ``top_count``, ``second_count``, ``count_error``
-            The most repeated value, its count and the next value's count.
-            They are exact while ``n_unique`` is, and past the cap each is at
-            most ``count_error`` short of the truth, where a value not held has
-            a count of at most ``count_error``.
+            Most frequent value, top two counts, and Space-Saving error bound
+            past ``distinct_cap``.
         ``longest_run``, ``equal_prev``, ``adjacent``, ``equal_by_chance``
-            ``longest_run`` is the longest run of one value on consecutive
-            rows. ``equal_prev`` counts the rows equal to the row before, out
-            of ``adjacent``, the rows whose row before was usable too.
-            ``equal_by_chance`` is ``sum p_v^2`` over the values' shares
-            ``p_v``: the share of ``adjacent`` rows that independent rows would
-            make equal, a lower bound past the cap.
+            Longest consecutive constant run, count of equal adjacent values
+            out of ``adjacent`` usable pairs, and chance repeat share
+            ``sum p_v^2``.
         ``min_change``, ``min_change_count``
-            The smallest nonzero change ``|x_t - x_(t-1)|`` between two
-            consecutive usable rows (null before there is one), and how many
-            changes sit at it. Two changes count as one size when they differ
-            by no more than the rounding of one step of a grid, ``8 eps`` of
-            the largest magnitude seen. :meth:`check`'s ``frozen`` weighs
-            ``min_change_count`` against ``equal_prev``, the changes at 0.
+            Smallest nonzero adjacent step ``|x_t - x_(t-1)|`` and count of
+            steps matching it within ``8 * eps`` of max magnitude.
         ``autocorr``, ``unit_root_t``
-            ``autocorr`` is the correlation of each usable row with the usable
-            row before it. ``unit_root_t`` is the Dickey-Fuller statistic of
-            that regression with a constant. It reads:
+            Lag-1 autocorrelation and Dickey-Fuller constant-only t-statistic
+            (above roughly ``-3`` for random walks, near ``-sqrt(n)`` for
+            stationary noise, ``+inf``/``-inf`` for zero-residual slopes).
 
-            - above about -3 for a random walk;
-            - about ``-sqrt(n)`` for rows that do not persist;
-            - ``+inf`` for a fit with no residual and a slope of 1, such as a
-              row counter;
-            - ``-inf`` for a fit with no residual and a slope below 1.
+        For ``table="pairs"``: ``spec``, ``group``, ``column_a``,
+        ``column_b``, ``count``, ``corr``, and ``equal``.
 
-        ``table="pairs"`` has ``spec``, ``group``, ``column_a``, ``column_b``,
-        and, over the rows where both are usable, ``count``, ``corr`` and
-        ``equal``, the rows on which the two are equal.
-
-        ``table="clock"`` has no rows for a spec without a ``clock``. Its
-        columns:
-
-        ``spec``, ``group``
-            As :meth:`groups` reports them.
-        ``steps``
-            The number of steps between consecutive rows.
-        ``duplicates``
-            How many steps are 0.
-        ``gaps``
-            How many steps are at or past ``gap_cap`` (a clock requires
-            ``gap_cap``). A step past ``gap_cap`` is a break: the fit keeps what it learned
-            across it and ages by ``gap_cap``, and lags start over.
-        ``regular``
-            How many steps are neither.
-        ``step_mean``, ``step_std``, ``step_cv``
-            The regular steps' mean, population standard deviation and
-            coefficient of variation.
-        ``step_max``
-            The largest step of all.
-
-        On a temporal clock ``step_mean``, ``step_std`` and ``step_max`` are a
-        ``Duration`` in the clock column's unit (milliseconds for a ``Date``),
-        on a number clock numbers in its units, and a ``Float64`` before a
-        chunk has said which.
+        For ``table="clock"`` (empty when unclocked): ``spec``, ``group``,
+        ``steps``, ``duplicates`` (zero steps), ``gaps`` (steps ``>=
+        gap_cap``), ``regular`` (neither), ``step_mean``, ``step_std``,
+        ``step_cv``, and ``step_max`` (``Duration`` on temporal clocks,
+        numeric otherwise).
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
-            When:
-
-            - ``spec`` is ``None`` and the bank holds no ``audit`` spec, or
-              several;
-            - ``spec`` is not an ``audit`` spec;
-            - ``table="pairs"`` reads a spec built without ``pairs=True``;
-            - ``table`` is not ``"columns"``, ``"pairs"`` or ``"clock"``.
+            ``spec=None`` with zero or multiple ``audit`` specs, non-``audit``
+            ``spec``, ``table="pairs"`` without ``pairs=True``, or unknown
+            ``table``.
 
         .. rubric:: Examples
 
@@ -3661,28 +3015,18 @@ class ModelBank:
             [('x0', 'x1', 390)]
             [(399, 399, 0)]
 
-        ``bank.audit(pooled=True)`` gives every group as one stream, with no
-        ``group`` column.
-
         .. rubric:: See also
 
-        - :func:`rheon.spec.audit`, the spec and what it keeps.
-        - :meth:`check`, the findings read from these tables.
-        - :meth:`describe`, the statistics every spec keeps.
+        - :func:`rheon.spec.audit`, for profiling options and memory caps.
+        - :meth:`check`, for automated findings drawn from these tables.
+        - :meth:`describe`, for lighter statistics kept on every spec.
 
         .. rubric:: Notes
 
-        The counts are read from the state, so a bank loaded from its file
-        reports what the bank that saved it would, and the stream's chunking
-        moves none of them.
-
-        A clock step is the time that passed between the two rows, uncapped:
-        a model ages by at most ``gap_cap`` of it, and the audit counts all of
-        it (across a session change under a numeric ``session_gap``, that
-        gap). A step back is refused, as for every spec. With
-        ``restart_after_step_back`` each one resets the audit's steps
-        instead (``0`` resets at every one), and :meth:`summary`'s
-        ``clock_backwards`` and :meth:`check`'s ``step_back`` count them.
+        Persisted in saved state and chunk-invariant. Clock steps record raw
+        uncapped elapsed steps (or numeric ``session_gap`` across sessions);
+        step backs reset steps under ``restart_after_step_back`` and are
+        counted in :meth:`summary`'s ``clock_backwards``.
         """
         if spec is None:
             audits = [i for i, s in enumerate(self._specs) if s["model"]["type"] == "audit"]
@@ -3715,114 +3059,88 @@ class ModelBank:
         causing: str | Iterable[str] | None = None,
         kind: Literal["f", "wald", "ssr_f", "ssr_chi2", "lr"] | None = None,
     ) -> pl.DataFrame:
-        """Return what a ``vector_ar`` spec's fit implies, read from its moments as they stand.
+        """Compute structural tables from a fitted ``vector_ar`` spec's current moments.
 
-        Use it for what a VAR is fitted for beyond its next row: the impulse
-        responses and their standard errors, the forecast-error variance
-        decomposition, whether the process is stable and its long-run mean,
-        every order's information criteria, and a Granger test of any two
-        sets of series asked after the fact. Each is computed when asked,
-        from the fit as it stands after the last row the bank learned, at
-        the order in force; none is kept in the state, so a bank loaded from
-        its file reads the same.
+        Use this method on a live or loaded bank to extract impulse responses,
+        orthogonalized impulse responses, variance decompositions, companion
+        eigenvalues, long-run means, lag-order information criteria, or
+        post-hoc Granger causality tests. For raw lag coefficients use
+        :meth:`coef`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The ``vector_ar`` spec to read, by name or by position
-            (:func:`rheon.spec.vector_ar`). The default, ``None``, reads the
-            bank's one ``vector_ar`` spec.
+            ``vector_ar`` spec name or integer index. Default ``None`` selects
+            the bank's single ``vector_ar`` spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it,
-            or a list of keys, with ``None`` in the list for the null group.
-            The default, ``None``, reads every group. A key the bank has
-            never seen gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
         ``table``
-            Which read to return (each described under Returns): ``"irf"``,
-            the default, ``"orth_irf"``, ``"fevd"``, ``"stability"``,
-            ``"mean"``, ``"order"`` or ``"causality"``.
+            Analysis table: ``"irf"`` (default), ``"orth_irf"``, ``"fevd"``,
+            ``"stability"``, ``"mean"``, ``"order"``, or ``"causality"``.
         ``steps``
-            The steps of the impulse responses (``0`` to ``steps``) and
-            the horizons of the decomposition (``1`` to ``steps``).
-            Default 10.
+            Number of periods for ``"irf"`` / ``"orth_irf"`` (``0`` to
+            ``steps``) and horizons for ``"fevd"`` (``1`` to ``steps``).
+            Default ``10``.
         ``se``
-            ``True`` adds each impulse response's asymptotic standard
-            error (column ``stderr``). Default ``False``.
+            When ``True``, appends asymptotic standard errors (``stderr``) to
+            ``"irf"`` and ``"orth_irf"``. Default ``False``.
         ``caused``, ``causing``, ``kind``
-            For ``table="causality"``: the target columns whose equations
-            the test reads (a name or a list; required), those whose lags
-            it tests (left out, every other target), and the statistic, as
-            :func:`rheon.spec.vector_ar`'s ``causality_kind`` (left out, the
-            spec's).
+            Options for ``table="causality"``: target(s) tested as driven
+            (required), target(s) whose lags are tested (default: all other
+            targets), and test statistic matching
+            :func:`rheon.spec.vector_ar`'s ``causality_kind``.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` led by ``spec``, ``group`` and ``instance`` (the
-        decay grid's suffix), one block per group and instance. With
-        ``Φ_0 = I``, ``Φ_i = Σ_{j ≤ min(i, q)} Φ_{i-j} A_j`` and
-        ``Σ_u = P Pᵀ`` (Cholesky, the targets in their given order):
+        ``DataFrame`` led by ``spec``, ``group``, and ``instance`` (with
+        ``Φ_0 = I``, ``Φ_i = Σ_{j ≤ min(i, q)} Φ_{i-j} A_j``, and Cholesky
+        ``Σ_u = P Pᵀ`` in target order):
 
         ``table="irf"``
-            ``period``, ``response``, ``impulse``, ``value``: ``Φ_i``'s entry,
-            the response of ``response`` ``period`` rows after a unit shock
-            to ``impulse``, statsmodels' ``irf(periods).irfs``. With
-            ``se``, ``stderr``, the square root of the diagonal of
-            ``Cov(vec Φ_i) = G_i Σ_α G_iᵀ``, its ``irf().stderr()``.
+            ``period``, ``response``, ``impulse``, ``value`` (and ``stderr``
+            when ``se=True``): effect on ``response`` at ``period`` steps
+            after a unit shock to ``impulse``, matching statsmodels
+            ``irf(periods).irfs`` and ``stderr()``.
         ``table="orth_irf"``
-            The same for ``Θ_i = Φ_i P``, the response to a shock of one
-            standard deviation of ``impulse``'s orthogonalized noise,
-            ``irf().orth_irfs``; its ``stderr`` adds the term from ``Σ_u``'s
-            own estimation, ``irf().stderr(orth=True)``.
+            Same columns for ``Θ_i = Φ_i P``, a one-standard-deviation
+            orthogonalized shock (matching ``orth_irfs`` and
+            ``stderr(orth=True)``).
         ``table="fevd"``
-            ``horizon``, ``response``, ``shock``, ``share``: the share of
-            ``response``'s forecast-error variance ``horizon`` rows ahead
-            that ``shock``'s orthogonalized noise accounts for,
-            statsmodels' ``fevd(periods).decomp``. Each response's shares
-            sum to 1 at every horizon.
+            ``horizon``, ``response``, ``shock``, ``share``: share of
+            ``horizon``-step prediction-error variance attributable to each
+            orthogonalized shock, matching statsmodels ``fevd(periods).decomp``.
         ``table="stability"``
-            ``root``, ``real``, ``imag``, ``modulus``, ``stable``: the
-            eigenvalues of the companion matrix, largest modulus first, and
-            whether every one is inside the unit circle. statsmodels'
-            ``roots`` are their reciprocals.
+            ``root``, ``real``, ``imag``, ``modulus``, ``stable``: companion
+            matrix eigenvalues sorted by descending modulus (reciprocals of
+            statsmodels ``roots``) and stability indicator (all moduli
+            ``< 1``).
         ``table="mean"``
-            ``target``, ``mean``: the long-run mean ``(I - Σ A_j)⁻¹ c``,
-            statsmodels' ``mean()``; null where ``I - Σ A_j`` is exactly
-            singular. Near a unit root it is a very large number: read it
-            beside ``table="stability"``, whose moduli at or near 1 say so.
+            ``target``, ``mean``: implied long-run mean ``(I - Σ A_j)⁻¹ c``
+            (null when ``I - Σ A_j`` is singular).
         ``table="order"``
             ``order``, ``aic``, ``aicc``, ``bic``, ``hqic``, ``fpe``,
-            ``in_force``: each order's criteria on the same rows (statsmodels'
-            ``select_order(lags).ics`` beside Bedrick–Tsai ``aicc`` on the same
-            per-observation scale), with Kish's count for the rows; null for an
-            order the moments do not identify or where a criterion is
-            undefined. ``in_force`` marks the order the fit reads at.
+            ``in_force``: information criteria per lag order using Kish's
+            count, marking the active order.
         ``table="causality"``
-            One row: ``order``, ``statistic``, ``p_value``, ``df_num``,
-            ``df_denom`` (null for a χ² law), as statsmodels'
-            ``test_causality`` and ``grangercausalitytests`` report them.
+            One row per group/instance: ``order``, ``statistic``,
+            ``p_value``, ``df_num``, ``df_denom`` (null for χ² tests),
+            matching statsmodels ``test_causality``.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
         ``ValueError``
-            When:
-
-            - ``spec`` is ``None`` and the bank holds no ``vector_ar`` spec,
-              or several;
-            - ``spec`` is not a ``vector_ar`` spec;
-            - a group's fit is not identified yet (the group and the reason
-              are named);
-            - ``table`` or ``kind`` is not one of its words;
-            - ``table="causality"`` without ``caused``, or naming a column
-              that is not a target, or one series on both sides;
-            - ``table="mean"`` of a spec with features, whose mean depends
-              on their values.
+            Zero or multiple ``vector_ar`` specs when ``spec=None``,
+            non-``vector_ar`` ``spec``, unidentified group fit, unknown
+            ``table`` or ``kind``, invalid ``caused``/``causing`` columns, or
+            ``table="mean"`` on a spec with exogenous features.
 
         .. rubric:: Examples
 
@@ -3851,9 +3169,9 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :func:`rheon.spec.vector_ar`, the spec, its tests per row and the
-          algebra.
-        - :meth:`coef`, the coefficients themselves.
+        - :func:`rheon.spec.vector_ar`, for spec parameters and inline
+          Granger fields.
+        - :meth:`coef`, for the fitted lag coefficient matrices.
         """
         who = "ModelBank.vector_ar"
         if spec is None:
@@ -3889,112 +3207,73 @@ class ModelBank:
         )
 
     def closed_groups(self, spec: str | int | None = None, *, drop: bool = True) -> pl.DataFrame:
-        """Return the groups that have closed and not yet been read, oldest first, as one frame.
+        """Return unread summaries for groups closed under ``group_close``, oldest first.
 
-        Use it with a spec that sets ``group_close``, to read each group's sums
-        and fit once no further row can join it, and to keep a bank over an
-        unbounded number of keys bounded. To have each chunk's closed groups
-        read for you, pass ``closed_groups=`` to :meth:`fit_predict_batches`.
-        For the sums of a group still open, use :meth:`gram`.
+        Use this method in chunk loops when specs configure ``group_close`` so
+        completed group Grams and fits are harvested while live memory stays
+        bounded. To stream closed rows directly to a file, pass
+        ``closed_groups=`` to :meth:`fit_predict_batches` or
+        ``lf.rheon.fit_predict``; for still-open groups use :meth:`gram`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec whose closed groups to read, by name or by position. The
-            default, ``None``, reads every spec's.
+            Spec name or integer index. Default ``None`` reads every spec.
         ``drop``
-            ``True``, the default, removes what it returns from the queue of
-            closed groups not yet read, as a
-            loop that reads after each chunk wants. ``False`` reads the queue and
-            leaves it as it is.
+            When ``True`` (default), removes returned rows from the internal
+            queue; when ``False``, peeks without removing.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per (group, instance), an instance being
-        the part of the model that fits one half-life, and one per Gram
-        where a spec reads several: under ``target_gaps = "own_rows"`` targets
-        missing on different rows are fitted from Grams of their own. The
-        columns every row has:
-
-        ``spec``, ``group``, ``instance``, ``half_life``, ``lam``, ``session``
-            Which group closed, and its instance with the instance's decay, as
-            :meth:`coef` gives it. ``session`` is the value of the session that
-            ended under ``group_close = "session"``, and null under
-            ``"monotone"``.
-        ``weight_sum``, ``n_kish``
-            As :meth:`gram` reports them, at the moment the group closed.
-        ``rows_fed``, ``rows_learned``, ``clock_min``, ``clock_max``
-            The span's own :meth:`summary` counts, ``Int64`` as there, and its
-            clock range, in the clock column's own dtype as there.
-        ``coef``
-            On a Gram's row, the coefficients of that Gram's ``targets``, and
-            on a kind that reports coefficients, its coefficients. Null on
-            the rows of a kind that reports none.
-
-        Then, for each kind of model among the specs that close groups, a block
-        of columns, null on the rows of the other kinds:
+        ``DataFrame`` with one row per ``(group, instance)`` (and per Gram
+        under ``target_gaps="own_rows"``). Common columns: ``spec``, ``group``,
+        ``instance``, ``half_life``, ``lam``, ``session`` (session value under
+        ``"session"``, null under ``"monotone"``), ``weight_sum``, ``n_kish``,
+        ``rows_fed``, ``rows_learned``, ``clock_min``, ``clock_max``, and
+        ``coef``. Model-specific blocks (null on other kinds):
 
         .. list-table::
            :header-rows: 1
            :widths: 24 36 40
 
-           * - kind
+           * - model kind
              - columns
-             - what they hold
-           * - a kind that keeps a Gram
+             - contents
+           * - Gram models (``ewridge``, ``lasso``, ``ew_cov``)
              - ``columns``, ``means``, ``comoments``, ``targets``,
                ``target_means``, ``target_vars``, ``target_weights``,
-               ``target_n_kish``, ``cross_moments``, ``means_by_target`` and
+               ``target_n_kish``, ``cross_moments``, ``means_by_target``,
                ``cross_centered``
-             - :meth:`gram`'s arrays, packed: ``comoments`` is the upper
-               triangle with the diagonal, row by row (``k(k+1)/2`` numbers),
-               and the per-target arrays are row-major ``(n_targets, k)``.
-               :func:`rheon.gram.from_row` expands them, and hands
-               back exactly what :meth:`gram` would have returned for that
-               group, so the exact solve on a closed group is
-               ``rp.gram.solve(rp.gram.from_row(row))``
-           * - an ``ew_cov`` with ``lags``
-             - ``lags`` and ``lag_comoments``
-             - :meth:`gram`'s, the co-moments at each lag flattened lag by
-               lag, row-major: ``L*k*k`` numbers for ``L`` lags
-           * - an ``ew_cov`` with ``pca``
-             - ``eig_vals`` and ``eig_vecs``
-             - the vectors signed to continue those of the previous closed row
-               of the same (spec, instance): the previous group under
-               ``"monotone"``, and the same group's previous close under
-               ``"session"``, never the previous chunk. So a sign flip between
-               two rows is a real rotation, not an eigensolver's arbitrary
-               choice
-           * - an ``rcov``
+             - packed upper-triangular ``comoments`` and row-major target
+               arrays; pass any row to :func:`rheon.gram.from_row` to recover
+               the exact :meth:`gram` dict
+           * - ``ew_cov`` with ``lags``
+             - ``lags``, ``lag_comoments``
+             - flattened row-major ``L * k * k`` lagged cross-moments
+           * - ``ew_cov`` with ``pca``
+             - ``eig_vals``, ``eig_vecs``
+             - sign-aligned to the previous closed row of the same
+               ``(spec, instance)`` (or same group under ``"session"``)
+           * - ``rcov``
              - ``rcov``, ``rcorr``, ``rcov_n``, ``rcov_kind``,
                ``rcov_bandwidth_used``, ``rcov_omega2``, ``rcov_iv_sparse``,
-               ``rcov_iq`` and ``rcov_psd_repaired``
-             - :func:`rheon.spec.rcov` explains each
-           * - a ``marginal``
+               ``rcov_iq``, ``rcov_psd_repaired``
+             - per-block realized covariance fields (:func:`rheon.spec.rcov`)
+           * - ``marginal``
              - ``pair_*``
-             - :meth:`marginal`'s frame turned on its side: ``pair_feature``
-               and ``pair_target`` name the pairs, and every other
-               ``marginal`` column becomes ``pair_<column>``, with one entry
-               per pair in the same order
-
-        A ``marginal`` column that is a list per pair there (the
-        ``lag_corr_*`` columns with ``lags``, and ``bin_edges``, ``bin_n``,
-        ``bin_mean_y`` and ``bin_var_y`` with ``bins``) is a list of lists
-        here, present when any closing ``marginal`` asked for it. A nested
-        list has no CSV form, so write a closed frame with them to parquet, or
-        keep it as a frame.
+             - :meth:`marginal` columns transposed into per-row lists
+               (nested lists when ``lags`` or ``bins`` are set, requiring
+               Parquet or IPC rather than CSV)
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``ValueError``
-            ``spec`` is ``None`` and the specs that close groups read clocks of
-            different dtypes, which one clock column cannot hold. The message
-            names them, and nothing is removed from the queue. Read them one
-            spec at a time, as for :meth:`groups`.
+            ``spec=None`` and closing specs use incompatible clock dtypes
+            (leaves the queue intact).
 
         .. rubric:: Examples
 
@@ -4021,27 +3300,18 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`fit_predict_batches`, whose ``closed_groups=`` reads the
-          queue after each chunk.
-        - :func:`rheon.gram.from_row`, a closed row's sums as
-          :meth:`gram` gives them.
+        - :meth:`fit_predict_batches`, for automatic ``closed_groups=`` export.
+        - :func:`rheon.gram.from_row`, to expand packed Gram rows.
         - `Close groups and read each one's row
-          <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/close-groups.md>`__,
-          a worked example.
+          <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/close-groups.md>`__.
 
         .. rubric:: Notes
 
-        A spec with ``group_close`` gives a group's sums at the moment the
-        bank can prove no further row will join it, and then drops its
-        model. Under ``"monotone"`` that is at the end of the chunk in which a
-        larger key arrives, and
-        under ``"session"`` when the group's session ends. Without
-        ``group_close``, every key ever seen stays in memory. A closed group's
-        model is freed when the group closes, whether or not the queue is
-        read. Its rows (see Returns) stay in the queue until
-        they are read, so read it between chunks. What is unread is saved with
-        the state, so a loop that saves between chunks loses no row.
-        :meth:`predict` never closes a group.
+        Under ``group_close="monotone"`` a group closes when a strictly larger
+        key arrives; under ``"session"`` when a group's session changes. Live
+        model state is freed immediately on close, while unread closed rows
+        remain queued (and persist across :meth:`save` / :meth:`load`) until
+        drained. :meth:`predict` never closes groups.
         """
         idx = None if spec is None else self._spec_index(spec, "ModelBank.closed_groups")
         return self._native.closed_groups(idx, drop)
@@ -4049,57 +3319,43 @@ class ModelBank:
     def check(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return findings about the data each model was fed, one row per problem, the worst first.
+        """Return data-quality and readiness findings across the bank, worst severity first.
 
-        Run it after a first pass over the data, before trusting a fit: it
-        names features null on many rows, constant or collinear features, leakage, a clock
-        that steps back, models that never warmed up, and more. To find what
-        no model keeps, such as sentinel values or a frozen feed, put an
-        :func:`rheon.spec.audit` in the bank, and read its counts with
-        :meth:`audit`.
+        Use this method after a first pass over your data (or on a loaded
+        bank) to catch missing columns, constant or collinear features,
+        leakage, step backs, unready models, and delayed conformal
+        instability. Add an :func:`rheon.spec.audit` spec to also check for
+        sentinels, frozen feeds, unit roots, heavy tails, duplicate columns,
+        and clock irregularities.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to check, by name or by position. The default, ``None``,
-            checks every spec.
+            Spec name or integer index. Default ``None`` checks every spec.
         ``group``
-            The group to check: one group key, as :meth:`groups` reports it, or
-            a list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, checks every group. A key the bank has never
-            seen gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` checks every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with one row per finding, in severity order, then spec
-        order, then :meth:`groups`' order. A bank that has seen no rows gives
-        an empty frame. The columns:
+        ``DataFrame`` with one row per finding sorted by ``severity``,
+        ``spec``, :meth:`groups` order, ``code``, and ``column`` (empty when
+        no rows have been fed):
 
         ``severity``
-            ``error`` (the model cannot learn), ``warning`` (the fit is
-            unreliable) or ``info``: an ``Enum`` in that order, worst first.
+            ``Enum(["error", "warning", "info"])`` ordered worst first.
         ``code``
-            Which check found it: a short name that stays the same across
-            releases, one of the codes listed under Returns. It is a ``String``, not an
-            ``Enum`` as ``severity`` is. A minor release may add a check, and
-            an ``Enum``'s categories are part of its dtype, so a new code would
-            change the column's type under code that pins it.
-        ``spec``, ``group``
-            The spec and group, as :meth:`summary` names them. ``group`` is null for
-            ``not_checked``, which is about the spec as a whole.
-        ``column``
-            The input column the finding is about, where there is one.
+            Stable ``String`` identifier from the tables below.
+        ``spec``, ``group``, ``column``
+            Spec name, group key (null for spec-wide ``not_checked``), and
+            relevant input column (null when group-wide).
         ``value``, ``threshold``
-            The measured number, and the line it crossed. Null for
-            ``withheld`` and ``not_checked``.
+            Measured statistic and crossed threshold (null for ``withheld``
+            and ``not_checked``).
         ``message``
-            What is wrong and, for most codes, what to do. It ends with
-            a link to the code's section of `docs/DATA-QUALITY.md
-            <https://github.com/rheon-dev/rheon/blob/main/docs/DATA-QUALITY.md>`_,
-            which shows what the problem does to each model and how to fix it
-            with Polars, before the bank, in a program that runs.
+            Actionable diagnosis ending with a link to ``docs/DATA-QUALITY.md#<code>``.
 
-        The codes every spec can find:
+        Codes checked across every spec:
 
         .. list-table::
            :header-rows: 1
@@ -4110,111 +3366,83 @@ class ModelBank:
              - fires when
            * - ``nothing_learned``
              - error
-             - a model was fed rows and learned from none; the column null
-               most often is named
+             - rows were fed but zero rows were learned (names the column most
+               often unusable)
            * - ``missing``
              - warning
-             - a feature or the weight column is null, NaN, infinite or past
-               1e100 on 10% of the rows or more, each of them skipped; an
-               error at 100%, and information for a target missing on half the
-               rows or more, since sparse targets are a design, not a fault
+             - feature or weight unusable on ``>= 10%`` of rows (``error`` at
+               100%); ``info`` when a target is null on ``>= 50%`` of rows
            * - ``few_learned``
              - warning
-             - more than half the rows were skipped for a missing feature or
-               weight, whichever columns caused it
+             - more than half of fed rows were skipped for unusable features
+               or weights
            * - ``constant``
              - error, warning
-             - a target (error) or a feature (warning) took one value on
-               every row
+             - a target (``error``) or feature (``warning``) had zero spread
            * - ``level_over_spread``
              - warning, info
-             - a feature's ``|mean| / std`` passes the limit of a model that
-               does not center it (Notes); information past 1e6 for the models
-               that do
+             - feature ``|mean| / std`` exceeds the uncentered model limit
+               (see Notes), or ``>= 1e6`` (``info``) on centered models
            * - ``scales_apart``
              - warning
-             - the widest feature's spread over the narrowest's passes the
-               limit of a model whose fit is not scale-free (Notes)
+             - widest-to-narrowest feature spread ratio exceeds the model's
+               scale-sensitivity limit (see Notes)
            * - ``ridge_shrinks``
              - warning
-             - ``ewridge``, ``huber``, ``quantile``, or ``expectile`` without
-               ``standardize``, at ``ridge_scale="mean"`` (the default;
-               ``expectile`` defaults to ``standardize=True``, and ``glm``
-               sits out because its ridge is on the sum scale): the smallest
-               ridge is a quarter of a feature's variance or more, so it takes
-               a fifth of that coefficient
+             - unstandardized ``ewridge``, ``huber``, ``quantile``, or
+               ``expectile`` at ``ridge_scale="mean"`` has smallest
+               ``ridge / var >= 0.25``
            * - ``collinear``
              - warning
-             - the largest variance inflation factor, or the condition index
-               of the design the model solves, over the features passes 30,
-               from the Gram of an ``ewridge`` or ``lasso`` (information for
-               an ``ew_cov``). A model with an intercept centers, so its index
-               is the features' correlation matrix's, ``sqrt(d_max / d_min)``;
-               one fitted through the origin reads Belsley's uncentered index
+             - max VIF or design condition index exceeds ``30`` on ``ewridge``
+               or ``lasso`` (``info`` on ``ew_cov``), using correlation matrix
+               with intercept or Belsley's uncentered index without
                (:func:`rheon.gram.condition`)
            * - ``leakage``
              - warning
-             - a feature correlates with a target at 0.9999 or more, from
-               the Gram or a ``marginal``: it contains the target, both are
-               one random walk, or the relation is nearly exact (a
-               correlation of 0.9999 is an R² of 0.9998 for that feature
-               alone)
+             - ``|corr(feature, target)| >= 0.9999`` in a Gram or ``marginal``
            * - ``step_back``
              - warning
-             - the clock stepped back, a reset under
-               ``restart_after_step_back`` or a stale row skipped under
-               ``on_step_back="skip"``
+             - clock stepped back (reset under ``restart_after_step_back`` or
+               skipped under ``on_step_back="skip"``)
            * - ``resets``
              - info
-             - a model reset at a ``session_gap = "reset"`` or a step back
+             - model reset via ``session_gap="reset"`` or step back
            * - ``few_rows``
              - warning
-             - a regression learned from fewer rows than it has
-               coefficients
+             - regression learned fewer rows than its coefficient count
            * - ``group_sizes``
              - info
-             - the largest group learned from 100 times the rows of the
-               smallest or more
+             - largest group learned at least ``100x`` as many rows as the
+               smallest group
            * - ``never_settled``
              - warning
-             - a model has seen less than one half-life of clock
-               (``settled_frac`` below 0.5)
+             - ``settled_frac < 0.5`` (under one half-life of elapsed clock)
            * - ``below_min_weight``
              - warning
-             - the weight a model's ``weight_sum`` tops out at
-               (``weight_sum_settled``) is
-               below the spec's ``min_weight``, so its predictions stay null
+             - projected ``weight_sum_settled`` lies below ``min_weight``
            * - ``withheld``
              - warning
-             - a model's last row had its predictions withheld, with the
-               reason
+             - last non-skipped row withheld predictions (names reason)
            * - ``low_support``
              - warning
-             - the smallest coefficient's data share is below 0.5, the
-               command line's readiness line; not repeated for a column
-               already found constant, collinear or shrunk by the ridge
+             - minimum coefficient data share ``< 0.5`` on a feature not
+               already flagged constant, collinear, or ridge-shrunk
            * - ``solve_failures``
              - warning, info
-             - a model's :meth:`solve_failures` count is above 0
-               (warning); for ``lasso``, more than 5% of solves over at least
-               20 learned rows (information)
+             - :meth:`solve_failures` ``> 0`` (``warning``), or ``lasso`` cap
+               hits significantly above 5% of solves (``info``)
            * - ``conformal_delay``
              - warning
-             - a spec with ``conformal`` and a fixed numeric ``conformal_rate``
-               has enough rows waiting under ``embargo`` or ``label_clock``
-               that the delayed feedback loop gain ``rate * g(alpha) * n``
-               reaches 1.0, where the interval overshoots and widens; set
-               ``conformal_rate="auto"`` or lower ``conformal_rate``
+             - fixed numeric ``conformal_rate`` with delayed rows reaches
+               feedback loop gain ``rate * g(alpha) * n >= 1.0``
            * - ``not_checked``
              - info
-             - numpy is not installed, so ``collinear`` and ``leakage`` were
-               not checked on a spec with a Gram and a group to read it from;
-               said only of a spec with a group to check
+             - NumPy is absent so Gram checks (``collinear`` and ``leakage``)
+               could not run
 
-        An ``audit`` knows no roles, so its column's ``missing`` share is
-        information (an error at every row), and its ``constant`` a warning.
-        ``step_back`` and ``resets`` are read from its :meth:`summary` as for
-        any spec. Its own codes, read from :meth:`audit`:
+        Additional codes checked on :func:`rheon.spec.audit` specs (where
+        ``missing`` is ``info``/``error`` and ``constant`` is ``warning``):
 
         .. list-table::
            :header-rows: 1
@@ -4225,62 +3453,46 @@ class ModelBank:
              - fires when
            * - ``sentinel``
              - warning, info
-             - a column holds ``+inf``, ``-inf`` or a value past ``1e100``
-               (warning); holds NaN, not null (information); or one value is
-               1% of its usable rows or more, at least 5 times as often as any
-               other can be (warning), unless the column has 10 values or
-               fewer or is frozen
+             - column contains ``±inf`` or ``|x| > 1e100`` (``warning``), NaN
+               (``info``), or a single value accounts for ``>= 1%`` of usable
+               rows and ``>= 5x`` any other value (excluding ``<= 10`` unique
+               or frozen columns)
            * - ``frozen``
              - warning
-             - the rows equal to the row before, less those the column's
-               value frequencies give by chance, outnumber the changes at its
-               smallest step by five standard errors,
-               ``(repeats - chance - at_step) / sqrt(repeats + at_step)``,
-               where that step is less than half the column's moves: an
-               atom of changes at zero, which a stale feed adds and a column
-               on a coarse grid (an hour, a regime, a price in ticks) does
-               not show
+             - excess adjacent repeats exceed smallest-step moves by ``>= 5``
+               standard errors on a non-coarse-grid column
            * - ``few_values``
              - info
-             - 10 distinct values or fewer, and the set of them complete:
-               the distinct values over the usable rows, which bounds Good
-               and Turing's estimate of the chance the next row brings a
-               value not yet seen, is 0.05 or less (a flag's two values over
-               40 rows, ten over 200)
+             - ``<= 10`` distinct values with Good-Turing unseen probability
+               ``<= 0.05``
            * - ``random_walk``
              - warning
-             - the column persists (its lag-1 slope is told from 0 at
-               ``t > 1.96``) and its Dickey-Fuller statistic is above the
-               MacKinnon (2010) 1% finite-sample critical value (toward
-               -3.43 asymptotically); the alarm misses a true random walk 1
-               time in 100
+             - lag-1 slope ``t > 1.96`` and Dickey-Fuller statistic above
+               MacKinnon (2010) 1% finite-sample critical value
            * - ``heavy_tails``
              - info
-             - an excess kurtosis of 5 or more, or a value 10 robust standard
-               deviations or more from the median; ``value`` is the robust z
-               where it fired, the kurtosis otherwise, each beside its own
-               threshold
+             - excess kurtosis ``>= 5`` or maximum robust z-score ``>= 10``
            * - ``duplicate``
              - warning
-             - with ``pairs=True``, two columns correlate at 0.999 or more
+             - two columns correlate at ``|corr| >= 0.999`` (``pairs=True``)
            * - ``duplicate_stamps``
              - info
-             - a row shares the clock of the row before
+             - consecutive rows share an identical clock value
            * - ``gaps``
              - info
-             - a step reaches ``gap_cap``
+             - at least one clock step reaches ``gap_cap``
            * - ``irregular_clock``
              - info
-             - the regular steps' coefficient of variation is 0.5 or more
+             - regular clock steps have coefficient of variation ``>= 0.5``
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
 
         .. rubric:: Examples
@@ -4302,40 +3514,30 @@ class ModelBank:
 
             [('warning', 'constant', 'x2')]
 
-        To keep only what needs action, drop the information:
+        Filter out informational rows with
         ``problems.filter(pl.col("severity") != "info")``.
 
         .. rubric:: See also
 
         - `Data quality
           <https://github.com/rheon-dev/rheon/blob/main/docs/DATA-QUALITY.md>`__,
-          each problem, what it does to each model, and its fix.
-        - :meth:`summary`, :meth:`describe` and :meth:`audit`, the counts the
-          findings are read from.
-        - :func:`rheon.spec.audit`, the spec that keeps what no model
-          keeps.
+          for remedies and code recipes for every code.
+        - :meth:`summary`, :meth:`describe`, and :meth:`audit`, the underlying
+          state tables.
+        - :func:`rheon.spec.audit`, for standalone column profiling.
 
         .. rubric:: Notes
 
-        ``check`` reads only what the bank keeps anyway: :meth:`summary`,
-        :meth:`describe`, :meth:`solve_failures`, :meth:`last_row`, and
-        :meth:`gram`, :meth:`marginal` or :meth:`audit` where the spec has
-        one. So it adds no work to the run, a bank loaded from its file gives
-        the same findings as the bank that saved it, and the input's chunking
-        moves none of them.
+        Reads only existing state tables (:meth:`summary`, :meth:`describe`,
+        :meth:`solve_failures`, :meth:`last_row`, :meth:`gram`,
+        :meth:`marginal`, :meth:`audit`), adding zero work during streaming
+        and matching on loaded banks. Groups already freed by ``group_close``
+        are not checked.
 
-        **Every threshold was measured before it shipped**, for how often it
-        finds a planted problem and how often it fires on clean data. `How
-        the checks work
-        <https://github.com/rheon-dev/rheon/blob/main/docs/DATA-QUALITY.md#how-the-checks-work>`__
-        gives the clean streams, the planted problems and the numbers each
-        line was set from.
-
-        ``level_over_spread`` and ``scales_apart`` read a limit for each
-        model: the largest value at which its out-of-sample R² fell by no more
-        than 0.05, at half-lives of 20, 200 and infinite (for ``rls``'s level
-        limit, at half-lives of 200, 2,000 and infinite, over 2,000 and
-        20,000 rows).
+        Per-model ``level_over_spread`` and ``scales_apart`` limits (calibrated
+        to at most 0.05 out-of-sample R² loss; guarded by 5-sigma finite-sample
+        tests and exact F/t Gram significance tests so small groups stay
+        quiet):
 
         .. list-table::
            :header-rows: 1
@@ -4343,9 +3545,12 @@ class ModelBank:
            * - model
              - level limit
              - spread-ratio limit
-           * - ``ftrl``
+           * - ``ftrl``, ``standardize=False``
              - 0.5
              - 1.5
+           * - ``ftrl``, ``fit_intercept=False``
+             - 1
+             - none
            * - ``kalman``, ``standardize=False``
              - 2
              - 2
@@ -4377,7 +3582,7 @@ class ModelBank:
              - 8
              - none
            * - ``rls``
-             - ``0.9 sqrt(W / delta_left)``
+             - ``0.9 * sqrt(W / delta_left)``
              - 30
            * - ``expectile``, ``fit_intercept=False`` (default ``standardize=True``)
              - 250
@@ -4385,44 +3590,6 @@ class ModelBank:
            * - ``expectile``, ``fit_intercept=False`` (``standardize=False`` or ``ridge=0``)
              - 1e6
              - 1e6
-
-        ``rls``'s level limit is read from the summary. A level lowers its
-        accuracy only through the part of its prior ``delta I`` it still
-        holds, ``delta_left = delta (1 - settled_frac)`` (all of ``delta``
-        without decay), set against the weight its fit holds, ``W``
-        (``settled_frac * weight_sum_settled``, or ``weight_sum`` without
-        decay). So a decaying ``rls`` that has forgotten its prior is told
-        nothing, at any level. The models that center their features
-        (``ewridge``, ``lasso``, ``huber``, ``quantile``, ``expectile`` with
-        an intercept, and ``kalman``, ``sgd`` and ``pa`` at their default
-        ``standardize=True``) lost nothing up to a level of 1e12 to 1e14 times
-        the spread. Nor did they at spreads 1e8 apart, except where a narrow
-        feature met an unstandardized ridge, which ``ridge_shrinks`` finds.
-        ``glm`` with ``standardize=True`` and an intercept centers its slope
-        penalty (so spreads apart cost it nothing to 1e8 and offsets stay
-        accurate to 1e6), but its Gram matrix stays uncentered and loses
-        precision past 1e6. Without an intercept, ``expectile`` solves an
-        uncentered system whose Cholesky pivot floor cuts off past 1e6 in
-        level or spread ratio, and whose default standardized ridge penalizes
-        raw mean squares past a level of 250.
-
-        A level or a spread ratio counts only when it is five standard errors
-        from what a centered column, or two of equal spread, would show by
-        chance in that many rows. The Gram's checks wait for ten Kish rows a
-        coefficient. Both guards keep a small group quiet.
-
-        **What it cannot see.** :meth:`describe` keeps every row's moments
-        undecayed, so a feature that drifted slowly can sit far above its
-        recent spread without showing as a level. The Gram's checks cover the
-        three models whose Gram the bank exports (:meth:`gram`), and
-        ``leakage`` also reads a ``marginal``. An ``audit`` measures what no
-        model keeps: sentinel values counted apart from nulls, a frozen feed, a
-        column of few distinct values, a level fed as a feature, heavy tails,
-        duplicate columns, and the clock's duplicate stamps, gaps and irregular
-        spacing. Without one in the bank, nothing is said about them. A group a
-        spec closes (``group_close``) leaves the bank with its model, so
-        nothing is said about it either: the findings cover the groups still
-        open. An ``audit`` refuses ``group_close`` for that reason.
         """
         from rheon.polars._check import check
 
@@ -4431,95 +3598,53 @@ class ModelBank:
     def solve_failures(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
     ) -> pl.DataFrame:
-        """Return how many of each model's solves needed help, one row per spec and group.
+        """Return counts of jittered solves, failed factorizations, or capped iterations per model.
 
-        Use it to find the models whose inputs are degenerate (constant or
-        collinear features, or far too few rows for the number of features),
-        or whose refit or seeding stopped at its pass cap. A
-        count above 0 means a solve needed help, not that anything crashed.
-        For every count of a model at once, use :meth:`summary`, which
-        carries this one as its ``solve_failures`` column.
+        Use this method to identify groups with collinear features,
+        insufficient rows, or non-convergent refits or seeding. For every
+        summary count together, use :meth:`summary`.
 
         .. rubric:: Parameters
 
         ``spec``
-            The spec to read, by name or by position. The default, ``None``,
-            reads every spec.
+            Spec name or integer index. Default ``None`` reads every spec.
         ``group``
-            The group to read: one group key, as :meth:`groups` reports it, or a
-            list of keys, with ``None`` in the list for the null group. The
-            default, ``None``, reads every group. A key the bank has never seen
-            gives no rows.
+            Group key string or iterable of keys (``[None]`` for the null
+            group). Default ``None`` reads every group.
 
         .. rubric:: Returns
 
-        A ``DataFrame`` with ``spec``, ``group`` (as :meth:`groups` reports it)
-        and ``solve_failures``, an ``Int64``, in spec order, then in
-        :meth:`groups`' order. What each model counts:
+        ``DataFrame`` with columns ``spec``, ``group``, and
+        ``solve_failures`` (``Int64``) in spec order and :meth:`groups` order:
 
         ``ewridge``, ``huber``, ``quantile``
-            A solve that needed jitter, or failed at every jitter and kept the
-            previous fit, the standardized solve included. ``huber`` and
-            ``quantile`` also count each target whose refit of its first rows
-            took all 200 of its passes, where the fit of the last pass stands.
-        ``sgd(loss="huber")``
-            Each target whose refit of its first rows took all 200 of its
-            passes.
-        ``marginal``
-            Each target whose bins' refit of their first rows took all 200 of
-            its passes, under ``bin_refit_rows``.
+            Solves needing diagonal jitter or retaining prior coefficients,
+            plus targets hitting the 200-pass refit limit on ``huber`` and
+            ``quantile``.
+        ``sgd(loss="huber")``, ``marginal``
+            Targets whose initial Huber or bin refit hit its 200-pass limit.
         ``lasso``
-            A coordinate descent that ran out of ``max_iter`` sweeps before
-            every coefficient moved less than ``tol``, one per target and path
-            point. Not counted: one whose Gram has too few effective rows
-            (Kish's size) for its features to settle in ``max_iter`` sweeps
-            even if they were independent. A sweep shrinks the error by about
-            ``1 - 2 * lmin``, ``lmin`` the smallest eigenvalue of the
-            correlation matrix, with the ridge share of the penalty added, so
-            settling to ``tol`` takes about ``ln(1/tol) / (2 * lmin)``
-            sweeps. ``n`` independent rows of ``k`` features give at best
-            ``lmin = (1 - sqrt(k / dof)) ** 2``, ``dof`` being ``n``, less one
-            with an intercept. Below ``ln(1/tol) / (2 * max_iter)`` that
-            says nothing about the data, and the fit is where the descent
-            stopped. At 100 sweeps and the default ``tol`` that is under about
-            2.3 rows a feature, at 1,000 sweeps 1.25. Past it every cap hit
-            counts, so nearly dependent features show here. So does every
-            cap hit under a decay whose Kish size stays below that bound
-            (about ``(1 + lam) / (1 - lam)`` rows for ``lam`` the decay a
-            row), or under a ``window_size`` once rows have aged out of a
-            window that holds fewer than that bound, which no more rows
-            would lift: the stream is then never out of its warm-up. A
-            ``max_iter``
-            below ``ln(1/tol) / 2``, about 12, is never excused: no number of
-            rows would settle it.
-        ``kmeans``
-            Each run of a ``"lloyd"`` start that was still moving rows after
-            300 passes, and stopped there.
-        ``ew_class``
-            A row on which a class covariance could not be factorized.
-        ``hmm``
-            A row whose state densities could not be evaluated, where the
-            filter is left where it stands, and, as for ``kmeans``, each run
-            of a ``"lloyd"`` start of its seeding that was still moving rows
-            after 300 passes.
-        ``bocpd``
-            A row whose predictive density could not be evaluated. It reports
-            nulls and leaves the run-length posterior where it stands, and the
-            count makes a run of them visible.
+            Coordinate-descent passes hitting ``max_iter`` before meeting
+            ``tol`` (excusing early warm-up Grams whose Kish size is too
+            small for even independent features to converge within
+            ``max_iter``, unless ``max_iter < ln(1/tol) / 2``).
+        ``kmeans``, ``hmm``
+            ``"lloyd"`` seeding runs still moving points after 300 passes,
+            plus ``hmm`` rows whose state densities could not be evaluated.
+        ``ew_class``, ``bocpd``
+            Rows where class covariance factorization (``ew_class``) or
+            predictive density evaluation (``bocpd``) failed.
 
-        Every other model reports 0 because it counts nothing, not because
-        nothing can fail: ``rls`` keeps a Cholesky factor and ``kalman`` a
-        covariance, and the gradient models keep no second moment to
-        factorize.
+        Other models report ``0``.
 
         .. rubric:: Raises
 
         ``KeyError``
-            ``spec`` is a name the bank does not have.
+            ``spec`` names a spec not in this bank.
         ``IndexError``
-            ``spec`` is a position the bank does not have.
+            ``spec`` index is out of range.
         ``TypeError``
-            ``group`` is not a str, a list of them with ``None`` allowed, or
+            ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
 
         .. rubric:: Examples
@@ -4538,26 +3663,20 @@ class ModelBank:
 
             [('ridge', '', 0)]
 
-        To find the models that need a look, keep the rows above 0:
-        ``bank.solve_failures().filter(pl.col("solve_failures") > 0)``.
-
         .. rubric:: See also
 
-        - :meth:`summary`, which carries this count beside the rest.
-        - :meth:`check`, whose ``solve_failures`` finding reads it.
-        - :meth:`coef`, the fits the solves gave.
+        - :meth:`summary`, which includes ``solve_failures``.
+        - :meth:`check`, which surfaces nonzero failure counts.
+        - :meth:`coef`, for the resulting fits.
 
         .. rubric:: Notes
 
-        A solve never returns NaN silently. A near-singular system is tried
-        again with a larger diagonal jitter at each try, and a solve that
-        fails at every jitter keeps the previous coefficients. Both are
-        counted here.
-
-        Past about 20% of outliers on one side, a Huber refit converges
-        slowly. Over 3,000 simulated targets of 50 to 500 rows, with up to 45%
-        of the rows on one side moved by a level, 50 passes ran out on 149 of
-        them, and 200 passes on 9, all nine past 39%.
+        Near-singular solves retry with increasing diagonal jitter and retain
+        prior coefficients if every retry fails, so solves never silently emit
+        NaN. On ``lasso``, each full pass shrinks error by roughly
+        ``1 - 2 * lmin``, where ``lmin = (1 - sqrt(k / dof)) ** 2`` for
+        independent features; cap hits past the corresponding effective-row
+        threshold indicate correlated features or insufficient window size.
         """
         names = self._native.spec_names()
         picked = (
@@ -4581,13 +3700,11 @@ class ModelBank:
 
     @property
     def output_fields(self) -> dict[str, list[str]]:
-        """Each spec's name, mapped to the names of its output column's fields, in order.
+        """Mapping from each spec name to its output column's ordered field names.
 
-        For each spec, the list is :func:`rheon.spec.output_fields`
-        of that spec. The spec fixes its fields, so this is the output's
-        layout before any row is fed. It is a property, as :attr:`specs` is.
-        Calling it, as ``bank.output_fields()``, is refused with a
-        ``TypeError`` that says so.
+        Matches :func:`rheon.spec.output_fields` for each spec before any rows
+        are fed. Calling ``bank.output_fields()`` raises ``TypeError`` because
+        it is a property.
         """
         return _CalledDict(
             zip(self._native.spec_names(), self._native.output_fields(), strict=True)
@@ -4595,43 +3712,34 @@ class ModelBank:
 
     @renamed_keywords("ModelBank.save", {"path": "file"})
     def save(self, file: str | os.PathLike[str] | IO[bytes]) -> None:
-        """Write the bank's state to a file that :meth:`load` reads on any supported OS.
+        """Write the bank's complete state to a portable binary state file.
 
-        Use it to keep what a bank has learned, to resume it later or to
-        serve from it. For the bytes without a file, use :meth:`save_bytes`,
-        and to read a state outside this library, use :meth:`write_json`.
+        Use this method to persist learned state for resuming or serving
+        across supported OSes. For in-memory bytes use :meth:`save_bytes`; for
+        human-readable inspection outside rheon use :meth:`write_json`.
 
-        The file loads in this release and every later one, a spec's formula
-        target (an expression in ``targets`` holding a window operator of
-        :mod:`rheon.polars.ops` that looks ahead) and the rows its windows
-        hold included: the file names its version, and each later layout
-        ships a loader for the one before.
+        State files written by this release load in this release and every
+        later release, including formula targets and their held window rows,
+        because files are schema-versioned with backward-compatible loaders.
 
         .. rubric:: Parameters
 
         ``file``
-            A path, or a file object opened for binary writing, such as
-            ``open(..., "wb")`` or an ``io.BytesIO``, as Polars' ``write_*``
-            methods take either. A path is replaced safely: an interrupted
-            save leaves the file that was there before (see Notes). A file
-            object is handed the bytes in one ``write``, and whether that
-            write can be interrupted is up to whoever opened it.
+            Destination path (written atomically via temp file + sync +
+            rename) or binary writable file object (such as ``open(..., "wb")``
+            or ``io.BytesIO``).
 
         .. rubric:: Raises
 
         ``OSError``
-            The file cannot be written, with the path in the message:
-            ``FileNotFoundError`` for a folder that does not exist,
-            ``PermissionError`` for one that cannot be written. A file that
-            was there is left untouched.
+            Path cannot be written (e.g. ``FileNotFoundError``,
+            ``PermissionError``); any existing file stays untouched.
         ``TypeError``
-            ``file`` is neither a path nor a binary file object, such as a
-            file opened for text or an ``io.StringIO``.
+            ``file`` is not a path or binary writable stream.
         ``ValueError``
-            A refused chunk left the bank unable to go on
-            (:meth:`fit_predict`, Notes).
+            Bank is broken after a partial-chunk failure (:attr:`is_broken`).
         ``RuntimeError``
-            A call that learns is in flight on another thread.
+            A learning call is concurrently in flight on another thread.
 
         .. rubric:: Examples
 
@@ -4652,32 +3760,22 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`load`, which reads the file back.
-        - :meth:`save_bytes` and :meth:`write_json`, the state as bytes and as
-          JSON.
+        - :meth:`load`, to restore the saved bank.
+        - :meth:`save_bytes` and :meth:`write_json`, for bytes and JSON
+          exports.
         - `Resume from a saved state
           <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/resume-from-a-saved-state.md>`_.
 
         .. rubric:: Notes
 
-        The state is versioned MessagePack. A path is written to a temporary
-        file beside it, synced to the disk, and renamed into place, so a
-        crash or power loss never leaves a truncated or empty file where a
-        good state was: readers see either the previous state or the new one.
-        On Unix, ``ModelBank.save`` does not fsync the parent directory after
-        the rename, so a sudden power loss right after ``save`` returns can
-        still leave the previous file in place until the directory entry
-        reaches disk. When the rename itself must survive an immediate power
-        loss (for example, before committing external offsets or pairing state
-        with output), sync the parent directory as well, use
-        :func:`rheon.stream.save_checkpoint`, or run the ``rheon`` command
-        line, both of which sync the parent directory after each rename. The
-        file sync takes about 4 ms on macOS, against about 0.1 ms to write a
-        state of 396 KiB. In the same measurement, on a Mac, a whole save of
-        500 groups (encoding the state, writing it and renaming it) took
-        5.0 ms with the sync and 0.5 ms without it. A save after every chunk
-        is dominated by the sync, and a save after every hundredth chunk is
-        not.
+        States serialize as versioned MessagePack, and a state saved in one
+        release loads in every later release. Path writes sync the
+        temporary file before atomic rename, ensuring readers never see a
+        truncated file. On Unix, ``save`` does not fsync the parent directory
+        after rename; when durability across sudden power loss is required,
+        sync the parent directory, use
+        :func:`rheon.polars.stream.save_checkpoint`, or use the ``rheon``
+        command line.
         """
         if isinstance(file, (str, os.PathLike)):
             self._native.save(os.fspath(file))
@@ -4698,23 +3796,22 @@ class ModelBank:
         file.write(bytes(self._native.save_bytes()))
 
     def save_bytes(self) -> bytes:
-        """The bytes :meth:`save` writes, for a store that is not a file.
+        """Serialize the bank's complete state to portable MessagePack bytes.
 
-        Use it to keep a state in a database or an object store, and read it
-        back with :meth:`load_bytes`. Pickle and ``copy.deepcopy`` carry a
-        bank as these bytes.
+        Use this method to store state in databases, caches, or object stores,
+        and restore with :meth:`load_bytes`. Pickle and ``copy.deepcopy``
+        serialize banks through these bytes.
 
         .. rubric:: Returns
 
-        ``bytes``: the state, as :meth:`save` writes it to a file.
+        ``bytes``: serialized state identical to what :meth:`save` writes.
 
         .. rubric:: Raises
 
         ``RuntimeError``
-            A call that learns is in flight on another thread.
+            A learning call is concurrently in flight on another thread.
         ``ValueError``
-            A refused chunk left the bank unable to go on
-            (:meth:`fit_predict`, Notes).
+            Bank is broken after a partial-chunk failure (:attr:`is_broken`).
 
         .. rubric:: Examples
 
@@ -4735,8 +3832,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`load_bytes`, which reads the bytes back.
-        - :meth:`save`, which writes them to a file.
+        - :meth:`load_bytes`, to restore from bytes.
+        - :meth:`save`, to write atomically to a file.
         """
         return bytes(self._native.save_bytes())
 
@@ -4754,47 +3851,38 @@ class ModelBank:
         *,
         pretty: bool = True,
     ) -> str | None:
-        """Write the bank's state as JSON, which can be read without this library.
+        """Export the bank's state as human-readable JSON.
 
-        Use it to look at a state, to compare two states, or to hand one to a
-        program that is not Python. It is an export, not a second form of
-        state file: :meth:`load` reads only what :meth:`save` writes.
+        Use this method to inspect, diff, or pass state to external tools.
+        JSON is an export format only; use :meth:`save` and :meth:`load` for
+        resumable state files.
 
         .. rubric:: Parameters
 
         ``file``
-            Where to write: a path, or a file object, text or binary (the
-            bytes are UTF-8). ``None``, the default, returns the text, as
-            Polars' ``DataFrame.write_json()`` does. A path is written
-            directly, without :meth:`save`'s safe replacement: an export of a
-            state kept elsewhere is mended by writing it again.
+            Output path, text or binary writable file object (UTF-8), or
+            ``None`` (default) to return the JSON string directly. Paths are
+            written directly without atomic rename.
         ``pretty``
-            Whether to indent the JSON over several lines. ``True`` by
-            default. ``False`` writes it on one line.
+            Indent JSON across multiple lines when ``True`` (default), or emit
+            compact single-line JSON when ``False``.
 
         .. rubric:: Returns
 
-        The JSON text when ``file`` is ``None``, and otherwise ``None``. It
-        holds everything :meth:`save` writes, every value included: NaN and
-        the infinities, which JSON has no literal for, are written as the
-        strings ``"nan"``, ``"inf"`` and ``"-inf"``, the spellings a spec's
-        ``half_life`` takes. A NaN keeps its bits: one whose sign bit is set
-        is ``"-nan"``, and any other but the usual one is ``"nan:0x"`` and
-        the 16 hex digits of its bits.
+        JSON ``str`` when ``file`` is ``None``, else ``None``. Non-finite
+        floats encode losslessly as ``"nan"``, ``"-nan"``, ``"nan:0x<hex>"``,
+        ``"inf"``, and ``"-inf"``.
 
         .. rubric:: Raises
 
         ``ValueError``
-            The export, read back, does not give the state's MessagePack
-            byte for byte (see Notes), or a refused chunk left the bank
-            unable to go on.
+            Round-trip MessagePack verification fails, or the bank is broken.
         ``TypeError``
-            ``file`` is neither a path, a file object nor ``None``.
+            ``file`` is not a path, file object, or ``None``.
         ``OSError``
-            A path cannot be written, such as ``FileNotFoundError`` for a
-            folder that does not exist.
+            Path cannot be written.
         ``RuntimeError``
-            A call that learns is in flight on another thread.
+            A learning call is concurrently in flight on another thread.
 
         .. rubric:: Examples
 
@@ -4818,14 +3906,12 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`save`, which writes the state :meth:`load` reads.
+        - :meth:`save`, to write a reloadable binary state file.
 
         .. rubric:: Notes
 
-        Every export is read back and converted to MessagePack, which must
-        match the state's byte for byte. One that does not raises
-        ``ValueError`` naming the problem, so the export is never a file that
-        is wrong without saying so.
+        Every JSON export is round-tripped back to MessagePack internally and
+        compared byte for byte against the live state before returning.
         """
         text = str(self._native.save_json_string(pretty))
         if file is None:
@@ -4864,68 +3950,52 @@ class ModelBank:
         threads: int | None = None,
         max_total_bytes: float | None = None,
     ) -> ModelBank:
-        """Load a bank from a state file :meth:`save` wrote, on this OS or any other.
+        """Load a bank from a state file, binary stream, or serialized bytes.
 
-        Use it to resume a saved bank, or to serve predictions from it with
-        :meth:`predict`. The file carries the bank's specs, so you need not
-        give them. For bytes from a store that is not a file, this call takes
-        them as well, as :meth:`load_bytes` does.
+        Use this method to resume learning or serve predictions from a state
+        written by :meth:`save` or :meth:`save_bytes` on any supported OS. The
+        state carries its specs, so ``specs`` is optional unless you want to
+        assert an exact match. Cap validation (``max_total_bytes`` and each
+        spec's ``max_state_bytes``) runs before allocating model state.
 
         .. rubric:: Parameters
 
         ``source``
-            A path, the bytes :meth:`save_bytes` gave, or a file object opened
-            for binary reading, such as ``open(..., "rb")`` or an
-            ``io.BytesIO``, as Polars' ``read_*`` functions take any of the
-            three.
+            File path, serialized ``bytes``/``bytearray``/``memoryview``, or
+            binary readable stream (such as ``open(..., "rb")`` or
+            ``io.BytesIO``).
         ``specs``
-            The specs you expect the file to hold. Given, the load is refused
-            unless they are the file's, which is how a job that resumes
-            checks that the state it found belongs to the bank it is about to
-            run. ``None``, the default, takes the file's specs unchecked.
-            Their ``max_state_bytes`` is yours to set: a cap is a setting of
-            the run, not of the fit, so a state saved under one goes on under
-            another, and one that already holds more than yours is refused
-            in the cap's words.
+            Optional expected specs. When provided, load fails if the saved
+            specs differ, except that ``max_state_bytes`` may be changed for
+            the new run (refused if existing group state already exceeds the
+            new cap). Default ``None`` accepts the saved specs as stored.
         ``threads``
-            The loaded bank's ``threads``, as :class:`ModelBank` takes it.
-            The file carries no count, so a bank saved on eight threads and
-            loaded with none runs on the process's shared threads, with the
-            same numbers.
+            Worker thread count for the loaded bank (not persisted in state
+            files). Default ``None`` uses shared bank threads.
         ``max_total_bytes``
-            The loaded bank's ``max_total_bytes``, as :class:`ModelBank`
-            takes it; the file carries none.
+            Total byte cap for the loaded bank (not persisted in state files;
+            checked against each spec's ``max_state_bytes`` and the loaded
+            state before allocating models). Default ``None`` uses the soft
+            1 GiB warning threshold.
 
         .. rubric:: Returns
 
-        A :class:`ModelBank` holding the saved state, which goes on from the
-        row after the last one it learned before the save.
+        Restored :class:`ModelBank` ready to resume from the next row or serve
+        via :meth:`predict`.
 
         .. rubric:: Raises
 
         ``OSError``
-            The file cannot be read, such as ``FileNotFoundError`` for a path
-            that does not exist.
+            Path cannot be read (e.g. ``FileNotFoundError``).
         ``TypeError``
-            ``source`` is not a path, bytes or a file object, or the file
-            object gives text rather than bytes. ``threads`` is not an
-            integer.
+            ``source`` is invalid or yields text instead of bytes, or
+            ``threads`` is not an integer.
         ``ValueError``
-            The file can be read but is not a bank this build loads:
-
-            - it is not a bank's state file, or it is damaged in a way the
-              checks find (see Notes);
-            - a newer build wrote it, under a format or state version above
-              this build's;
-            - a build of 0.13.0 or earlier wrote it, below the oldest state
-              version this build loads, which is 1.0's
-              (:func:`rheon.schema_version` gives the current one):
-              fit the bank again from its input;
-            - a state contradicts its own spec, such as an ``sgd`` state
-              without the scaler its ``standardize`` needs;
-            - ``specs`` are given and differ from the file's;
-            - ``threads`` is below 1, or above 1024 (or the machine's core
-              count, where that is larger).
+            Invalid or corrupt envelope, unsupported schema version (newer
+            than :func:`rheon.schema_version` or older than 1.0's schema),
+            inconsistent state shapes, mismatched ``specs``, invalid
+            ``threads``, ``max_state_bytes > max_total_bytes``, or loaded
+            state exceeding ``max_state_bytes`` or ``max_total_bytes``.
 
         .. rubric:: Examples
 
@@ -4949,22 +4019,17 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`save`, which writes the state file.
-        - :meth:`skip_learned`, for input that overlaps what the state has
-          learned.
+        - :meth:`save`, to write the state file.
+        - :meth:`load_bytes`, to load directly from bytes.
+        - :meth:`skip_learned`, to drop overlapping rows before resuming.
         - `Resume from a saved state
           <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/resume-from-a-saved-state.md>`_.
 
         .. rubric:: Notes
 
-        **The file carries no checksum.** The load checks the file's envelope
-        (its magic number, its format and state versions, its number of
-        states) and each state's shape against its spec, every vector at the
-        length its spec gives it. A damaged file that still decodes and passes
-        those checks loads: a flipped bit in a stored number is a slightly
-        different state, consistent with itself, and the model goes on from
-        it. Keep a state file where it cannot be damaged, or keep a checksum
-        beside it.
+        State files validate magic bytes, schema versions, and internal vector
+        dimensions against specs, but carry no cryptographic checksum; keep an
+        external checksum if bit-rot detection is required.
         """
         threads = _check_threads(threads)
         if isinstance(source, (bytes, bytearray, memoryview)):
@@ -4998,35 +4063,37 @@ class ModelBank:
         threads: int | None = None,
         max_total_bytes: float | None = None,
     ) -> ModelBank:
-        """Load a bank from the bytes :meth:`save_bytes` gave.
+        """Load a bank from serialized bytes returned by :meth:`save_bytes`.
 
-        Use it for a state kept in a store that is not a file. :meth:`load`
-        takes bytes as well, with the same checks.
+        Use this method to restore state from in-memory stores or databases;
+        :meth:`load` also accepts bytes with identical validation, including
+        pre-allocation ``max_total_bytes`` and ``max_state_bytes`` checks.
 
         .. rubric:: Parameters
 
         ``data``
-            The bytes :meth:`save_bytes` returned, or a ``bytearray`` or
-            ``memoryview`` of them.
+            ``bytes``, ``bytearray``, or ``memoryview`` produced by
+            :meth:`save_bytes`.
         ``specs``
-            The specs you expect the bytes to hold, checked as :meth:`load`
-            checks them. ``None``, the default, takes their specs unchecked.
+            Optional expected specs verified as in :meth:`load`. Default
+            ``None``.
         ``threads``
-            The loaded bank's ``threads``, as :class:`ModelBank` takes it.
+            Worker thread count for the loaded bank (:class:`ModelBank`).
         ``max_total_bytes``
-            The loaded bank's ``max_total_bytes``, as :class:`ModelBank`
-            takes it.
+            Total byte cap enforced before model allocation (:class:`ModelBank`).
 
         .. rubric:: Returns
 
-        A :class:`ModelBank` holding the saved state.
+        Restored :class:`ModelBank`.
 
         .. rubric:: Raises
 
-        ``ValueError`` and ``TypeError``
-            As :meth:`load` raises them, for bytes that are not a bank this
-            build loads, and for a ``threads`` it refuses. ``TypeError`` also
-            when ``data`` is not ``bytes``, a ``bytearray`` or a ``memoryview``.
+        ``TypeError``
+            ``data`` is not ``bytes``, ``bytearray``, or ``memoryview``, or
+            ``threads`` is not an integer.
+        ``ValueError``
+            All validation, version, spec-mismatch, and memory-cap errors
+            raised by :meth:`load`.
 
         .. rubric:: Examples
 
@@ -5047,8 +4114,8 @@ class ModelBank:
 
         .. rubric:: See also
 
-        - :meth:`save_bytes`, which gives the bytes.
-        - :meth:`load`, which reads a file too.
+        - :meth:`save_bytes`, to serialize a bank to bytes.
+        - :meth:`load`, to load from a file path, binary stream, or bytes.
         """
         # Bytes-like, as `load` takes it; anything else named here, where
         # pyo3's text named neither the call nor the argument (review fable2, Y4).

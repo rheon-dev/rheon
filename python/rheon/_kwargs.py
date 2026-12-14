@@ -1,12 +1,10 @@
-"""The keyword parameters every spec builder shares, as one ``TypedDict``
-(PEP 692).
+"""Shared keyword arguments accepted by spec builders as a PEP 692 ``TypedDict``.
 
-The builders in :mod:`rheon.spec` take the shared parameters as
-``**common``, annotated as ``Unpack[CommonKwargs]``. So an editor completes
-them and a type checker finds a misspelled one, where ``**kwargs: Any``
-would show nothing and leave a typo to be found when the call runs. A
-``TypedDict`` has no defaults: each builder's signature gives them, and
-:mod:`rheon.spec` describes each parameter.
+Builders in :mod:`rheon.spec` accept shared stream, time, warm-up, diagnostic,
+and grouping options through ``**common: Unpack[CommonKwargs]``. This lets
+editors autocomplete shared keywords and lets static type checkers catch
+misspelled options before runtime. Defaults live in each builder's signature,
+and parameter descriptions live in :mod:`rheon.spec`.
 """
 
 # Notes for whoever changes this file (docs/IMPROVEMENTS.md U4):
@@ -41,8 +39,7 @@ __all__ = [
 
 
 class CommonKwargs(TypedDict, total=False):
-    """What the builders take as ``**common``: every parameter the models
-    share, the group and its close policy among them."""
+    """Shared stream, clock, warm-up, diagnostic, and grouping keywords for spec builders."""
 
     fit_intercept: bool
     clock: str | None

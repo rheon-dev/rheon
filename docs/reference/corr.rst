@@ -6,24 +6,28 @@
 
 .. autodata:: rheon.corr.Z_CLIP
 
-Repairing and reading a matrix
-------------------------------
+Repair and Fisher transforms
+----------------------------
 
-A correlation matrix made valid, shrunk, or moved to Fisher's z and back.
+Project non-PSD matrices to the nearest correlation matrix, apply Ledoit-Wolf
+shrinkage, and transform correlations to and from Fisher's ``z`` with standard
+errors.
 
 .. entries:: corr-matrix
 
-Structure
----------
+Structure summaries
+-------------------
 
-One correlation for a whole matrix, or one for each block, and the spectrum's share in each mode.
+Summarize correlation matrices via global or block equicorrelation, absorption
+ratios, and leading eigenpairs.
 
 .. entries:: corr-structure
 
-Noise
------
+Noise edges, scoring, and Epps correction
+-----------------------------------------
 
-How much of a correlation matrix is noise, and how far one matrix is from another.
+Compare spectra against Marchenko-Pastur noise bounds, separate signal from
+sampling noise, score predicted correlation matrices, and undo Epps
+attenuation.
 
 .. entries:: corr-noise
-

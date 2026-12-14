@@ -513,82 +513,45 @@ def bspline(
     extrapolation: Literal["constant", "linear", "null"] = "constant",
     prefix: str | None = None,
 ) -> list[pl.Expr]:
-    """Clamped B-spline basis functions of a column, as plain Polars expressions.
+    """Build clamped B-spline basis expressions for a numeric column.
 
-    Use it to expand a numeric feature into smooth piecewise-polynomial columns
-    for any linear or generalized linear model in a bank, such as a spline
-    calibrator with ``rheon.spec.sgd`` or a smooth nonlinear effect with
-    ``rheon.spec.ewridge``. Each column depends only on its own row's value, so
-    it needs no state, streams natively, and gives identical output under any
-    chunking.
-
-    Given ``K >= 2`` strictly increasing knots ``k_0 < k_1 < ... < k_{K-1}``
-    (the boundary knots ``k_0`` and ``k_{K-1}`` plus any interior knots) and
-    degree ``d``, the clamped knot vector repeats both boundary knots with
-    multiplicity ``d + 1``:
-
-    .. code-block:: text
-
-        t = [k_0, ..., k_0, k_1, ..., k_{K-2}, k_{K-1}, ..., k_{K-1}]
-             |-- d + 1 ---|                    |------ d + 1 -------|
-
-    Cox-de Boor recursion defines ``K + d - 1`` non-negative basis functions
-    that sum to 1 everywhere on ``[k_0, k_{K-1}]``, matching
-    ``scipy.interpolate.BSpline.design_matrix`` and R's ``splines::bs``. Under
-    the default ``include_bias=False``, the first basis function is dropped so
-    the remaining ``K + d - 2`` columns do not collinearize with a model's
-    intercept:
-
-    .. code-block:: text
-
-        B_{i,0}(x) = 1 if t_i <= x < t_{i+1}, else 0
-        B_{i,p}(x) = (x - t_i) / (t_{i+p} - t_i) B_{i,p-1}(x)
-                   + (t_{i+p+1} - x) / (t_{i+p+1} - t_{i+1}) B_{i+1,p-1}(x)
-
-    Each ``B_{i,d}`` is a polynomial of degree ``d`` on each knot span
-    ``[k_s, k_{s+1}]``, nonzero on at most ``d + 1`` of them. A column is
-    evaluated as that polynomial: with ``u = (x - k_s) / h_s`` and
-    ``h_s = k_{s+1} - k_s``, the recursion is run once when the expression is
-    built, in exact rational arithmetic over the knots, and gives each
-    span's polynomial in ``u``; its zeros at the ends of the span are
-    factored out as powers of ``u`` and ``v = (k_{s+1} - x) / h_s``, and the
-    rest is evaluated by Horner's rule in ``u - 1/2`` on coefficients
-    rounded once. The column is one ``when/then`` over the spans.
+    Use it to expand a feature into smooth piecewise-polynomial columns for
+    any linear or generalized linear model in a bank, such as a spline
+    calibrator with :func:`rheon.spec.sgd` or a smooth nonlinear effect with
+    :func:`rheon.spec.ewridge`. For cubic splines constrained to extrapolate
+    linearly outside the boundary knots, use :func:`natural_spline`; for
+    piecewise-linear thresholds, use :func:`hinge`. Each basis column reads
+    only its own row, so it requires no state and streams identically under
+    any chunking.
 
     .. rubric:: Parameters
 
     ``input``
-        The feature to expand: a numeric column name or a single-column
+        Numeric feature to expand: a column name or single-column
         ``pl.Expr``.
     ``knots``
         Strictly increasing finite knot positions ``[k_0, ..., k_{K-1}]``
         (boundary knots and any interior knots), with at least two values.
     ``degree``
-        Polynomial degree of the spline basis, an integer from 0 to 10.
-        Default 3 (cubic). A column holds a polynomial of ``degree`` on each
-        of up to ``degree + 1`` spans, so its cost a row grows with the
-        square of the degree: over 12 knots on one thread, the whole basis
-        takes about 100 ns a row at degree 3, 270 at 5, 490 at 7 and 1,060
-        at 10.
+        Spline polynomial degree, an integer from 0 to 10 (default 3, cubic).
+        Per-row evaluation work grows quadratically with ``degree`` (on 12
+        knots, roughly 100 ns/row at degree 3, 270 ns at 5, 490 ns at 7, and
+        1,060 ns at 10 on one thread).
     ``include_bias``
         Whether to keep all ``K + degree - 1`` basis columns (which sum to 1
         on ``[k_0, k_{K-1}]``). Default ``False`` drops the first basis column
-        so the columns can sit beside a model's intercept without
-        collinearity. scikit-learn's ``SplineTransformer`` defaults to
-        ``True``; this default is ``False``, as patsy's ``bs``, because a
-        model fits its own intercept.
+        so the basis does not collinearize with a model's intercept (unlike
+        scikit-learn's ``SplineTransformer``, which defaults to ``True``).
     ``extrapolation``
-        How values outside ``[k_0, k_{K-1}]`` are evaluated:
+        Behavior outside ``[k_0, k_{K-1}]``:
 
-        - ``"constant"`` (default): clamp ``x`` to ``[k_0, k_{K-1}]`` so each
-          basis holds its boundary value;
-        - ``"linear"``: continue each basis linearly along its boundary
-          tangent ``B(k) + (x - k) B'(k)``;
-        - ``"null"``: emit null outside ``[k_0, k_{K-1}]``.
+        - ``"constant"`` (default): hold boundary values;
+        - ``"linear"``: extrapolate linearly along boundary tangents
+          ``B(k) + (x - k) B'(k)``;
+        - ``"null"``: emit null outside the boundary knots.
     ``prefix``
-        Prefix for output column names, producing ``{prefix}_0``,
-        ``{prefix}_1``, and so on. ``None`` (the default) uses ``{name}_bs``,
-        where ``name`` is ``input`` or its output name.
+        Prefix for output names ``{prefix}_0``, ``{prefix}_1``, …. ``None``
+        (default) uses ``{name}_bs`` from ``input``'s output name.
 
     .. rubric:: Returns
 
@@ -598,18 +561,17 @@ def bspline(
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a sequence
-        of real numbers; ``degree`` is not an int; ``include_bias`` is not a
-        bool; ``extrapolation`` is not a ``str``; or ``prefix`` is neither a
-        ``str`` nor ``None``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a
+        sequence of real numbers; ``degree`` is not an int; ``include_bias``
+        is not a bool; ``extrapolation`` is not a ``str``; or ``prefix`` is
+        neither a ``str`` nor ``None``.
     ``ValueError``
-        ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; their span, or a gap between neighbors, is
-        not a normal double; ``degree`` is outside 0 to 10; ``degree=0``
-        with two knots and ``include_bias=False`` (which leaves no basis
-        column); ``extrapolation`` is not one of ``"constant"``, ``"linear"`` or
-        ``"null"``; or ``input`` or ``prefix`` is empty.
+        ``knots`` has fewer than two values, non-finite values, non-increasing
+        order, or a span/gap outside normal doubles; ``degree`` is outside
+        0..10; ``degree=0`` with 2 knots and ``include_bias=False`` (leaving
+        zero columns); ``extrapolation`` is invalid; or ``input`` / ``prefix``
+        is empty or multi-output.
 
     .. rubric:: Examples
 
@@ -628,10 +590,20 @@ def bspline(
 
     .. rubric:: See also
 
-    - :func:`natural_spline`, a cubic spline basis constrained to be linear
-      outside the boundary knots.
+    - :func:`natural_spline`, natural cubic B-spline basis with linear tails.
     - :func:`hinge`, piecewise-linear hinge terms at given knots.
     - :func:`interactions`, polynomial interaction products of columns.
+
+    .. rubric:: Notes
+
+    Repeats both boundary knots with multiplicity ``degree + 1`` and evaluates
+    the Cox-de Boor recursion in exact rational arithmetic at expression-build
+    time, matching ``scipy.interpolate.BSpline.design_matrix`` and R's
+    ``splines::bs``. On each knot span ``[k_s, k_{s+1}]`` of width ``h_s``,
+    boundary zeros are factored as powers of ``u = (x - k_s) / h_s`` and
+    ``v = (k_{s+1} - x) / h_s``, and the remaining polynomial is evaluated by
+    Horner's rule in ``u - 1/2`` from once-rounded coefficients inside a
+    single ``when/then`` chain.
     """
     who = "rp.ops.bspline"
     x, out_prefix = _resolve_input(input, prefix, "bs", who)
@@ -691,75 +663,49 @@ def natural_spline(
     include_bias: bool = False,
     prefix: str | None = None,
 ) -> list[pl.Expr]:
-    """QR-projected natural cubic B-spline basis of a column, as Polars expressions.
+    """Build natural cubic B-spline basis expressions with linear extrapolation.
 
-    Use it when a nonlinear feature must extrapolate linearly past its boundary
-    knots without wild cubic tails, such as a probability calibrator or a
-    yield-curve factor. Each column depends only on its own row's value, so it
-    needs no state, streams natively, and gives identical output under any
-    chunking.
-
-    Starting from the clamped cubic B-spline basis ``B(x)`` on ``K >= 2``
-    strictly increasing knots ``k_0 < ... < k_{K-1}`` (dropping ``B_0`` first
-    when ``include_bias=False``), the boundary second-derivative constraint
-    matrix ``C = [B''(k_0); B''(k_{K-1})]`` is factored by Householder QR,
-    ``C^T = Q R``, and the orthonormal nullspace ``Z = Q[:, 2:]`` projects the
-    basis onto the natural cubic spline space:
-
-    .. code-block:: text
-
-        N(x) = B(x) Z,     N''(k_0) = 0,     N''(k_{K-1}) = 0
-
-    Each ``N_j`` is a cubic on each knot span, so ``B``'s polynomials there
-    (see :func:`bspline`, exact over the knots) are folded with ``Z`` into
-    one cubic a span when the expression is built: a column is one
-    ``when/then`` over the spans with Horner's rule in each, not a sum of
-    ``K`` B-spline columns. ``C`` is the second derivatives rounded once
-    from their exact values.
-
-    Outside ``[k_0, k_{K-1}]``, each basis function extrapolates linearly along
-    its boundary tangent ``N(k) + (x - k) N'(k)``. This matches R's
-    ``splines::ns`` and spans the exact natural cubic spline space of dimension
-    ``K`` (``include_bias=True``) or ``K - 1`` (``include_bias=False``).
+    Use it when a nonlinear feature must extrapolate linearly past its
+    boundary knots without cubic tail blow-up, such as a probability
+    calibrator or a yield-curve factor. For an unconstrained B-spline of any
+    degree, use :func:`bspline`; for piecewise-linear thresholds, use
+    :func:`hinge`. Each basis column reads only its own row, so it requires
+    no state and streams identically under any chunking.
 
     .. rubric:: Parameters
 
     ``input``
-        The feature to expand: a numeric column name or a single-column
+        Numeric feature to expand: a column name or single-column
         ``pl.Expr``.
     ``knots``
         Strictly increasing finite knot positions ``[k_0, ..., k_{K-1}]``
         (boundary knots and any interior knots), with at least two values.
     ``include_bias``
-        Whether to include the intercept direction (returning ``K`` columns).
-        Default ``False`` drops the first B-spline column before the QR
-        projection (returning ``K - 1`` columns, each zero at ``k_0``) so the
-        basis does not collinearize with a model's intercept, which a model
-        here fits itself.
+        Whether to keep the intercept direction (returning ``K`` columns).
+        Default ``False`` drops the first B-spline column before projection
+        (returning ``K - 1`` columns, each zero at ``k_0``) so the basis does
+        not collinearize with a model's intercept.
     ``prefix``
-        Prefix for output column names, producing ``{prefix}_0``,
-        ``{prefix}_1``, and so on. ``None`` (the default) uses ``{name}_ns``,
-        where ``name`` is ``input`` or its output name.
+        Prefix for output names ``{prefix}_0``, ``{prefix}_1``, …. ``None``
+        (default) uses ``{name}_ns`` from ``input``'s output name.
 
     .. rubric:: Returns
 
     A list of ``pl.Expr``, one per natural spline basis column, named
-    ``{prefix}_{i}`` (0-based). Null inputs produce null outputs and NaN inputs
-    produce NaN outputs.
+    ``{prefix}_{i}`` (0-based). Null inputs produce null outputs and NaN
+    inputs produce NaN outputs.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a sequence
-        of real numbers; ``include_bias`` is not a bool; or ``prefix`` is
-        neither a ``str`` nor ``None``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a
+        sequence of real numbers; ``include_bias`` is not a bool; or
+        ``prefix`` is neither a ``str`` nor ``None``.
     ``ValueError``
-        ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; their span, or a gap between neighbors, is
-        not a normal double, or the second derivative at a boundary knot,
-        which the natural spline is held to, is not one (knots under about
-        ``1e-154`` apart or ``1e154`` across); or ``input`` or ``prefix`` is
-        empty.
+        ``knots`` has fewer than two values, non-finite values, non-increasing
+        order, a span/gap outside normal doubles, or boundary second
+        derivatives outside normal doubles (gaps below ~``1e-154`` or span
+        above ~``1e154``); or ``input`` / ``prefix`` is empty or multi-output.
 
     .. rubric:: Examples
 
@@ -778,8 +724,17 @@ def natural_spline(
 
     .. rubric:: See also
 
-    - :func:`bspline`, an unconstrained clamped B-spline basis of any degree.
+    - :func:`bspline`, unconstrained clamped B-spline basis of any degree.
     - :func:`hinge`, piecewise-linear hinge terms at given knots.
+
+    .. rubric:: Notes
+
+    Computes the Householder QR nullspace ``Z = Q[:, 2:]`` of the boundary
+    second-derivative constraint matrix ``C = [B''(k_0); B''(k_{K-1})]`` so
+    ``N(x) = B(x) Z`` satisfies ``N''(k_0) = N''(k_{K-1}) = 0`` and matches
+    R's ``splines::ns``. Each ``N_j`` is folded into a single cubic per knot
+    span at expression-build time and extrapolated linearly along
+    ``N(k) + (x - k) N'(k)`` outside ``[k_0, k_{K-1}]``.
     """
     who = "rp.ops.natural_spline"
     x, out_prefix = _resolve_input(input, prefix, "ns", who)
@@ -829,43 +784,40 @@ def hinge(
     *,
     prefix: str | None = None,
 ) -> list[pl.Expr]:
-    """Piecewise-linear hinge terms ``max(0, x - k)`` at given knots.
+    """Build piecewise-linear hinge expressions at given knots.
 
     Use it to let a linear model change slope at known thresholds without
-    duplicating the linear column ``input`` itself. Only the hinge terms
-    ``(x - k)_+`` are emitted; keep ``input`` in the model's features if you also
-    want the baseline slope below the first knot. Each term depends only on its
-    own row's value, so it needs no state and streams natively.
-
-    .. code-block:: text
-
-        h_i(x) = max(0, x - k_i),   i = 0 .. len(knots) - 1
+    duplicating ``input`` itself. For smooth polynomial splines, use
+    :func:`bspline` or :func:`natural_spline`. Keep ``input`` in the model's
+    features to retain the baseline slope below the first knot. Each term
+    reads only its own row, so it requires no state and streams natively.
 
     .. rubric:: Parameters
 
     ``input``
-        The feature to expand: a numeric column name or a single-column
+        Numeric feature to expand: a column name or single-column
         ``pl.Expr``.
     ``knots``
         Strictly increasing finite knot positions, with at least one value.
     ``prefix``
-        Prefix for output column names, producing ``{prefix}_0``,
-        ``{prefix}_1``, and so on. ``None`` (the default) uses ``{name}_hinge``,
-        where ``name`` is ``input`` or its output name.
+        Prefix for output names ``{prefix}_0``, ``{prefix}_1``, …. ``None``
+        (default) uses ``{name}_hinge`` from ``input``'s output name.
 
     .. rubric:: Returns
 
-    A list of ``pl.Expr``, one per knot, named ``{prefix}_{i}`` (0-based). Null
-    inputs produce null outputs and NaN inputs produce NaN outputs.
+    A list of ``pl.Expr``, one per knot, computing ``max(0, x - k_i)`` and
+    named ``{prefix}_{i}`` (0-based). Null inputs produce null outputs and
+    NaN inputs produce NaN outputs.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a sequence
-        of real numbers; or ``prefix`` is neither a ``str`` nor ``None``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a
+        sequence of real numbers; or ``prefix`` is neither a ``str`` nor
+        ``None``.
     ``ValueError``
-        ``knots`` is empty, holds a non-finite value, or is not strictly
-        increasing; or ``input`` or ``prefix`` is empty.
+        ``knots`` is empty, non-finite, or not strictly increasing; or
+        ``input`` / ``prefix`` is empty or multi-output.
 
     .. rubric:: Examples
 
@@ -902,49 +854,49 @@ def interactions(
     include_self: bool = False,
     separator: str = "_x_",
 ) -> list[pl.Expr]:
-    """Polynomial interaction products of columns up to a given degree.
+    """Build polynomial interaction product expressions up to a given degree.
 
-    Use it to add pairwise or higher-order product features to a frame before
-    feeding a bank. Every interaction of order ``2`` through ``degree`` is
-    emitted in lexicographic order, matching the nonlinear columns of
-    scikit-learn's ``PolynomialFeatures(degree=degree,
-    interaction_only=not include_self, include_bias=False)``. Each product
-    depends only on its own row, so it needs no state and streams natively.
+    Use it to add pairwise or higher-order product features before feeding a
+    bank, matching the degree ``2..degree`` terms of scikit-learn's
+    ``PolynomialFeatures(degree=degree, interaction_only=not include_self,
+    include_bias=False)``. For single-column nonlinear expansions, use
+    :func:`bspline`, :func:`natural_spline`, or :func:`hinge`. Each product
+    reads only its own row, so it requires no state and streams natively.
 
     .. rubric:: Parameters
 
     ``inputs``
-        The columns to combine: a sequence of column names or single-column
-        ``pl.Expr`` objects, with unique output names. At least two columns are
-        required when ``include_self=False`` (and at least ``degree`` columns
-        in total), or at least one column when ``include_self=True``.
+        Sequence of column names or single-column ``pl.Expr`` objects with
+        unique output names. Requires at least ``degree`` entries when
+        ``include_self=False``, or at least one entry when
+        ``include_self=True``.
     ``degree``
-        Highest interaction order to include, an integer from 2 to 6. Default
-        2 emits pairwise products; ``degree=3`` emits all 2-way and 3-way
-        products.
+        Highest interaction order to include, an integer from 2 to 6 (default
+        2, emitting pairwise products; ``degree=3`` emits all 2-way and 3-way
+        products).
     ``include_self``
-        Whether a column may multiply itself (such as ``a_x_a`` for ``a^2``).
-        Default ``False`` emits only cross-column products.
+        Whether to include self-products such as ``a_x_a`` for ``a²``
+        (default ``False``, cross-column products only).
     ``separator``
-        Separator joined between the factor names in each output column name.
-        Default ``"_x_"`` (for example ``"a_x_b"``).
+        Separator joined between factor names in output column names (default
+        ``"_x_"``).
 
     .. rubric:: Returns
 
-    A list of ``pl.Expr``, one per product term, named by joining the factor
-    names with ``separator``. Null or NaN factors propagate to their products.
+    A list of ``pl.Expr``, one per product term in lexicographic order, named
+    by joining factor names with ``separator``. Null or NaN factors propagate
+    to their products.
 
     .. rubric:: Raises
 
-    ``TypeError``
+    ``TypeError``, :class:`~rheon.WrongTypeError`
         ``inputs`` is a string or not a sequence, or holds an item that is
         neither a ``str`` nor a ``pl.Expr``; ``degree`` is not an int;
         ``include_self`` is not a bool; or ``separator`` is not a ``str``.
     ``ValueError``
-        ``inputs`` has too few items for ``degree`` and ``include_self``, has an
-        empty or multi-output entry, or has duplicate factor names; ``degree``
-        is outside 2 to 6; ``separator`` is empty; or two generated output names
-        collide under ``separator``.
+        ``inputs`` has too few items, duplicate names, or an empty /
+        multi-output entry; ``degree`` is outside 2..6; ``separator`` is
+        empty; or generated column names collide.
 
     .. rubric:: Examples
 
@@ -963,8 +915,8 @@ def interactions(
 
     .. rubric:: See also
 
-    - :func:`bspline`, :func:`natural_spline`, :func:`hinge`, single-column
-      basis expansions that combine with ``interactions``.
+    - :func:`bspline`, :func:`natural_spline`, and :func:`hinge`,
+      single-column basis expansions that combine with ``interactions``.
     """
     who = "rp.ops.interactions"
     if isinstance(inputs, (str, bytes, pl.Expr)) or not isinstance(inputs, Sequence):

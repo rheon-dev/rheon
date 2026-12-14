@@ -1,13 +1,10 @@
-"""``ModelBank.check``: findings about the data a bank was fed, read from what
-every bank already keeps (docs/PLAN.md task 223 (a)).
+"""Implementation of :meth:`~rheon.polars.ModelBank.check` over persisted bank state.
 
-Nothing here runs during :meth:`~rheon.polars.ModelBank.fit_predict`. Each
-check reads a table the bank keeps anyway (``summary``, ``describe``,
-``solve_failures``, ``last_row``, ``gram``, ``marginal``, ``audit``). So it
-adds no work to the run, and a bank loaded from a file gives the same findings
-as the bank that saved it. Every threshold in this module was measured before
-it shipped, and the docstring of :meth:`~rheon.polars.ModelBank.check` gives
-each one with its rates.
+Every check reads existing state tables (``summary``, ``describe``,
+``solve_failures``, ``last_row``, ``gram``, ``marginal``, and ``audit``),
+adding no work during streaming and returning identical findings on loaded
+banks. Thresholds and severity rules are documented in
+:meth:`~rheon.polars.ModelBank.check`.
 """
 
 from __future__ import annotations
@@ -405,8 +402,7 @@ class _Finding:
 
 
 def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
-    """The level and spread-ratio limits of a spec whose model does not centre
-    its features, or ``None`` for one that does (or is not a regression)."""
+    """Return level and spread-ratio limits for an uncentered model, or ``None``."""
     model = spec["model"]
     kind = model["type"]
     if kind not in _UNCENTRED_LIMITS:
@@ -455,7 +451,7 @@ def _who(group: str | None) -> str:
 def check(
     bank: ModelBank, spec: str | int | None, group: str | Iterable[str | None] | None
 ) -> pl.DataFrame:
-    """The findings frame :meth:`ModelBank.check` returns."""
+    """Build the findings ``DataFrame`` returned by :meth:`~rheon.polars.ModelBank.check`."""
     from rheon.polars._bank import _group_keys
 
     names = bank._native.spec_names()

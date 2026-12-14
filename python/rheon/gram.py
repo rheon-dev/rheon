@@ -1,68 +1,54 @@
-"""Pool, narrow, solve and diagnose the Grams a bank exports.
+"""Pool, subset, solve, and diagnose Grams exported from a bank.
 
-A Gram is the set of sums behind a least-squares fit: the weight of the
-rows, the columns' means and co-moments, and each target's moments.
-:meth:`~rheon.polars.ModelBank.gram` returns one for each group and each
-instance of a spec (the part of a model that fits one half-life), from one
-pass over data that is never held in memory.
-This module works on them after the pass, in five kinds of call:
+A Gram holds the running sufficient statistics behind a least-squares fit:
+total weight, column means and centered co-moments, and per-target moments.
+:meth:`~rheon.polars.ModelBank.gram` exports one per group and model instance
+(each half-life fit) from a single streaming pass. This module operates on
+exported Grams offline in five groups of calls:
 
 .. list-table::
    :header-rows: 1
    :widths: 24 76
 
-   * - what you want
-     - the calls
-   * - shape a Gram
-     - :func:`merge` pools shards into their union, or within each part;
-       :func:`subset` keeps some of the columns; :func:`from_row` reads a
-       closed group's row
-   * - fit it
-     - :func:`solve` for a ridge; :func:`lasso_path` for the elastic net
-       over a grid of penalties; :func:`lars_path` and :func:`lars_paths`
-       for the lasso path from its start, knot by knot
-   * - judge a fit
-     - :func:`coef_stats`: residual variance, standard errors and ``t``
-   * - many fits at once
-     - :func:`solve_subsets` merges each subset of the Grams and fits it
-   * - diagnose the design
-     - :func:`correlation`, :func:`vif` and :func:`condition`
+   * - Task
+     - Functions
+   * - Reshape or load a Gram
+     - :func:`merge` (union or within-part pooling), :func:`subset` (column
+       selection), and :func:`from_row` (closed-group row decoding)
+   * - Fit coefficients
+     - :func:`solve` (ridge, OLS, linear equality constraints, box/sum QP),
+       :func:`lasso_path` (elastic-net grid), :func:`lars_path`, and
+       :func:`lars_paths` (exact knot-by-knot LARS-lasso path)
+   * - Inference and fit stats
+     - :func:`coef_stats` (residual variance, standard errors, ``t``-stats,
+       and ``R^2``)
+   * - Batched subset fits
+     - :func:`solve_subsets` (parallel merge-and-fit across subsets, draws,
+       and per-job feature sets)
+   * - Design diagnostics
+     - :func:`correlation`, :func:`vif`, and :func:`condition`
 
-Every function but :func:`from_row` takes the mappings ``gram()`` returns,
-one or a list, described by :class:`Gram`. Between them, the functions
-read its ``columns``, ``targets``, ``means``, ``comoments``,
-``lag_comoments``, ``cross_moments``, ``means_by_target``,
-``cross_centered``, ``target_weights``, ``target_means``, ``target_vars``,
-``weight_sum``, ``n_kish`` and ``target_n_kish``. :func:`merge`, :func:`subset` and
-:func:`from_row` return a mapping of the same shape, so a closed group's
-row (:meth:`~rheon.polars.ModelBank.closed_groups`) is read the same way.
-The compact forms ``gram()`` returns under ``dtype="float32"`` or
-``layout="packed"`` are taken too, and read in float64. :func:`merge` with
-``within=True`` returns two more keys, ``within_parts`` and
-``target_within_parts``, which every fit reads.
+Every function except :func:`from_row` accepts :class:`Gram` mappings from
+:meth:`~rheon.polars.ModelBank.gram` (including compact ``dtype="float32"`` and
+``layout="packed"`` forms, promoted to float64). :func:`merge`, :func:`subset`,
+and :func:`from_row` return the same :class:`Gram` structure, so closed-group
+rows from :meth:`~rheon.polars.ModelBank.closed_groups` interoperate directly.
+``merge(within=True)`` adds ``within_parts`` and ``target_within_parts``, which
+every solver and diagnostic respects.
 
-The arithmetic is the models' own, so :func:`solve` on a spec's Gram
-reproduces that spec's coefficients where it takes the spec's penalty, and
-:func:`lasso_path` reproduces the ``lasso`` model's path. It does not agree
-to the last bit. The models factorize with ``faer``'s Cholesky. Here numpy
-runs LAPACK's symmetric eigendecomposition (``numpy.linalg.eigh``) in
-:func:`solve` and :func:`vif`, and an inverse (``numpy.linalg.inv``) in
-:func:`coef_stats`. Where the columns' scales differ, :func:`solve` takes
-an LU solve for each ridge above 0 (its Notes say when). Each of these
-rounds differently in the last place or two, so the tests hold the two to
-a relative tolerance, not to equality.
-The paths and :func:`solve_subsets` run in Rust. :func:`lars_paths` and
-:func:`solve_subsets` run on the process's threads, or on as many as their
-``threads`` gives.
+Offline arithmetic matches the streaming models to floating-point rounding.
+Streaming models factorize via ``faer`` Cholesky, whereas here numpy runs
+symmetric eigendecomposition (``numpy.linalg.eigh``) in :func:`solve` and
+:func:`vif`, matrix inversion (``numpy.linalg.inv``) in :func:`coef_stats`, and
+equilibrated solves for positive ridges on unevenly scaled columns (see
+:func:`solve` Notes). Path solvers, bounded QP, and :func:`solve_subsets` run
+in Rust, with optional multi-threading via ``threads``.
 
-The module needs numpy, an optional extra of this package (``pip install
-rheon[numpy]``) and not a dependency, since it is not one of
-Polars' either. Without it, every function raises ``ModuleNotFoundError``.
-Nothing here needs scipy or scikit-learn.
-
-`docs/GRAM.md <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ is the guide:
-the theory behind each function, and a table from each task on weekly blocks from one pass to
-the how-to whose recipe runs it.
+Requires the optional ``numpy`` extra (``pip install rheon[numpy]``); raises
+``ModuleNotFoundError`` if numpy is absent. Needs neither scipy nor
+scikit-learn. See `docs/GRAM.md
+<https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ for theory and
+worked recipes.
 """
 
 from __future__ import annotations
@@ -110,13 +96,12 @@ INTERCEPT = "intercept"
 
 
 class Gram(TypedDict):
-    """The mapping that :meth:`~rheon.polars.ModelBank.gram` returns and the functions here take.
+    """Typed mapping representing an exported Gram matrix and target moments.
 
-    It holds the Gram behind one fit as numpy arrays: the weight of the rows,
-    the columns' means and co-moments, and each target's moments. Use it as
-    the type of a Gram you pass between the functions of this module.
-    :meth:`~rheon.polars.ModelBank.gram` says what each key holds and its
-    shape.
+    Returned by :meth:`~rheon.polars.ModelBank.gram`, :func:`merge`,
+    :func:`subset`, and :func:`from_row`, and accepted by every solver and
+    diagnostic in :mod:`rheon.gram` and :mod:`rheon.corr`. See
+    :meth:`~rheon.polars.ModelBank.gram` for the meaning and shape of each key.
 
     .. rubric:: Examples
 
@@ -137,17 +122,15 @@ class Gram(TypedDict):
 
     .. rubric:: See also
 
-    - :meth:`~rheon.polars.ModelBank.gram`, which returns it and describes
-      each key.
-    - :func:`from_row`, which builds one from a closed group's row.
+    - :meth:`~rheon.polars.ModelBank.gram`, which exports Grams and documents
+      each field.
+    - :func:`from_row`, which decodes a closed-group row into a :class:`Gram`.
 
     .. rubric:: Notes
 
-    :func:`merge`, :func:`subset` and :func:`from_row` return the same keys,
-    so a Gram from any of them goes on to any other function here. The
-    arrays are typed ``Any`` because numpy is an optional extra of this
-    package. ``within_parts`` and ``target_within_parts`` are present only on
-    a Gram pooled within parts (``merge(within=True)``).
+    Array values are typed ``Any`` because ``numpy`` is an optional extra.
+    ``within_parts`` and ``target_within_parts`` appear only on Grams created
+    with ``merge(..., within=True)``.
     """
 
     group: str | None
@@ -445,73 +428,49 @@ def _comoments(np: Any, g: Gram) -> Any:
 
 
 def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
-    """Pool the Grams of disjoint sets of rows into the Gram of their union, or within each part.
+    """Pool Grams of disjoint row sets into their union or within-part Gram.
 
-    Use it to combine Grams that share a weighting: one per shard of a pass,
-    one per group, one per worker, or one per week of a stream. To keep some
-    of a Gram's columns, use :func:`subset`. To merge many subsets and fit
-    each in one call, use :func:`solve_subsets`.
+    Use it to combine Grams sharing a weighting scheme—across shards, groups,
+    workers, or time blocks. To select columns instead, use :func:`subset`; to
+    merge and fit many subsets in parallel, use :func:`solve_subsets`.
 
     .. rubric:: Parameters
 
     ``grams``
-        The parts, each as :meth:`~rheon.polars.ModelBank.gram` returns it,
-        all with the same ``columns`` and ``targets``. Merging one Gram
-        without ``within`` returns it unchanged. Parts in a compact form
-        (``ModelBank.gram(dtype="float32")`` or ``layout="packed"``) merge in
-        float64. Under ``target_gaps="own_rows"`` a spec may have a Gram per
-        set of targets: merge the entries with the same ``targets`` across
-        the shards.
+        Non-empty sequence of :class:`Gram` mappings with identical ``columns``
+        and ``targets`` (compact ``float32`` / ``packed`` forms merge in
+        float64). Merging a single Gram with ``within=False`` returns a shallow
+        copy unchanged. Under ``target_gaps="own_rows"``, merge Grams sharing
+        the same ``targets`` list across shards.
     ``within``
-        ``False``, the default, pools the parts into the Gram of their
-        union. ``True`` pools each part's moments about its own means and
-        leaves out the gaps between the parts' means: the Gram of the rows
-        demeaned part by part, whose fit has an intercept per part (the
-        within, or fixed-effects, estimator). Notes give the arithmetic of
-        both.
+        ``False`` (default) pools into the union Gram. ``True`` pools moments
+        about each part's own means, dropping between-part mean differences to
+        form the within (fixed-effects) Gram (see Notes).
 
     .. rubric:: Returns
 
-    A mapping of the same shape as each part (:class:`Gram`). When every
-    part is packed, the merge is packed too, entry for entry; otherwise it
-    is the whole matrix. Some keys come back ``None``:
+    A pooled :class:`Gram`. Preserves ``packed`` layout if every input part is
+    packed; otherwise returns a full ``comoments`` matrix. Sets ``lags``,
+    ``lag_comoments``, ``group``, and ``instance`` to ``None``, and drops
+    ``n_kish``, target moments, ``means_by_target``, or ``cross_centered`` if
+    unavailable on any weighted input part.
 
-    - ``lags`` and ``lag_comoments``: a lagged cross-moment pairs a row with
-      the row ``l`` back within its own part, and no part holds the pairs
-      across a part boundary.
-    - ``group`` and ``instance``: a pooled Gram belongs to no one group or
-      instance (the part of a model that fits one half-life).
-    - ``n_kish``, where a part has none, such as a part under a hard window
-      whose sum of squared weights kept no digit
-      (:meth:`~rheon.polars.ModelBank.gram`): the sum behind it is not
-      there to add. A part that learned nothing is the one case apart: it
-      has no ``n_kish`` and adds nothing to the sum.
-    - the target moments, where a part has none, such as a mapping built by
-      hand without them.
-    - ``means_by_target`` and ``cross_centered``, where a part has none.
-      :func:`solve` then forms them from ``cross_moments``.
-
-    With ``within=True`` it has two keys more: ``within_parts`` counts the
-    parts with weight, and ``target_within_parts`` counts, per target, the
-    parts with weight for it. A part already pooled within adds its own
-    counts. Every fit reads them: :func:`solve`, :func:`lasso_path`,
-    :func:`lars_path` and :func:`solve_subsets` give the slopes and ``nan``
-    for the intercept, and :func:`coef_stats` takes one degree of freedom
-    per part in place of the intercept's one.
+    With ``within=True``, adds ``within_parts`` and ``target_within_parts``
+    counting weighted parts (summing existing counts if inputs were already
+    within-pooled); downstream solvers emit ``nan`` for the intercept and
+    :func:`coef_stats` deducts one degree of freedom per part.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        When ``grams`` is empty, when the parts differ in ``columns`` or
-        ``targets``, or when, without ``within``, several parts include one
-        pooled within parts. Such a part's means are 0, so a union would add
-        the gap from 0 to the other parts' means, as if its rows had not
-        been demeaned. With ``within=True``, also when a part has no
-        ``cross_centered`` and neither an intercept column nor
-        ``target_means`` to center its cross-moments at. And when a part has
-        an array not sized to the Gram's columns and targets, such as a ``means`` of one entry.
+    :class:`~rheon.WrongTypeError`
+        An element of ``grams`` is not a mapping.
     ``KeyError``
-        When a part has no ``columns`` key, such as a mapping built by hand.
+        An element lacks a ``"columns"`` key.
+    ``ValueError``
+        ``grams`` is empty; parts differ in ``columns`` or ``targets``; arrays
+        do not match column/target counts; union pooling mixes in a
+        within-pooled Gram; or ``within=True`` receives a part lacking
+        ``cross_centered`` and both an intercept and ``target_means``.
 
     .. rubric:: Examples
 
@@ -536,23 +495,19 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
 
     .. rubric:: See also
 
-    - :func:`solve_subsets`, which merges many subsets of the Grams and fits
-      each.
-    - :func:`subset`, which keeps some of a Gram's columns.
+    - :func:`solve_subsets`, parallel merge-and-fit across many subsets.
+    - :func:`subset`, column subsetting on a single Gram.
     - *Pooling blocks* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Pool blocks, and score a fit on blocks held out
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out>`__,
-      a recipe for pooling, for aging a block first, and for pooling within
-      blocks.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Pool blocks, and score a fit on blocks held out
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out>`__.
 
     .. rubric:: Notes
 
-    **The union** follows Chan, Golub and LeVeque: the pooled
-    co-moments are the weighted average of the parts' plus the spread
-    between their means. With weights ``W_a`` and ``W_b``, means ``m_a`` and
-    ``m_b``, co-moments ``C_a`` and ``C_b``, squared-weight sums ``Q_a`` and
-    ``Q_b``, and the gap between the means ``d = m_b - m_a``:
+    **Union pooling** uses Chan, Golub, and LeVeque's centered parallel-update
+    equations (folding parts sequentially with weights ``W_a``, ``W_b``, means
+    ``m_a``, ``m_b``, co-moments ``C_a``, ``C_b``, squared-weight sums ``Q_a``,
+    ``Q_b``, and mean gap ``d = m_b - m_a``):
 
     .. code-block:: text
 
@@ -561,49 +516,35 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         C = (W_a * C_a + W_b * C_b) / W + (W_a * W_b / W**2) * outer(d, d)
         Q = Q_a + Q_b
 
-    Each target's ``means_by_target`` pools over its own rows, by its
-    ``target_weights``, and its ``cross_centered`` as the co-moments do, with
-    the gaps between the parts' column means and target means.
+    Each target's ``means_by_target`` and ``cross_centered`` pool analogously
+    by ``target_weights``. Power-of-two weight scaling keeps ``Q = W**2 / n_kish``
+    exact within normal float64 range while avoiding underflow/overflow past
+    ``1.5e-154`` / ``1.3e154``; zero-weight parts contribute nothing even if
+    their moments are ``nan``.
 
-    **Weights of any size.** ``Q = W**2 / n_kish`` is read back from each
-    part, and each target's from ``target_n_kish``, over ``s**2``, with
-    ``s`` the power of two at or below the largest weight among the parts:
-    a power of two divides exactly, so within the doubles' range the sizes
-    are the plain form's to the bit, and a weight below ``1.5e-154`` or
-    past ``1.3e154``, whose square leaves the doubles, still pools. Where
-    a product such as ``W_a * C_a`` would leave them, the weights are read
-    as shares, ``(W_a / W) * C_a``. A part of weight 0 adds nothing, even
-    where its moments are ``nan``. A part with weight for a target but no
-    Kish size for it (``nan``, or 0) leaves that target's ``target_n_kish``
-    ``nan``: the size cannot count the part's weight and none of its rows.
-
-    **Each part enters centered at its own means**, never as a raw sum that
-    a mean is subtracted from afterwards, so data far from zero keep their
-    digits. The parts are folded in one at a time, so the rounding grows
-    with their number. It was measured on 100,000 rows of three columns at a
-    level of 1e4 standard deviations, against the exact union in rational
-    arithmetic, relative to the spread:
+    Because every part enters centered at its own mean, offset features retain
+    precision. Measured on 100,000 rows of three columns offset by ``1e4``
+    standard deviations against exact rational arithmetic (relative to spread):
 
     .. list-table::
        :header-rows: 1
        :widths: 60 40
 
-       * - how the union was formed
-         - the co-moments' error
-       * - this merge of 2 parts, each exact to float64
+       * - How the union was formed
+         - Co-moments relative error
+       * - This merge of 2 parts, each exact to float64
          - 2.4e-15
-       * - this merge of 1,000 parts
+       * - This merge of 1,000 parts
          - 3.8e-14
-       * - raw sums of 2 parts, centered afterwards
+       * - Raw sums of 2 parts, centered afterwards
          - 4.0e-08
-       * - raw sums of 1,000 parts, centered afterwards
+       * - Raw sums of 1,000 parts, centered afterwards
          - 2.5e-07
-       * - one bank's own Gram, learned over all the rows
+       * - One bank's own Gram, learned over all rows
          - 3.8e-14
 
-    **Pooling within parts.** For parts ``i`` with weights ``W_i``,
-    co-moments ``C_i``, and for each target its weights ``T_i``, centered
-    cross-moments ``c_i`` and variances ``V_i``:
+    **Within-part pooling** (Wooldridge 2010, ch. 10) averages centered moments
+    directly:
 
     .. code-block:: text
 
@@ -611,30 +552,14 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         T = sum T_i          c = sum T_i c_i / T          V = sum T_i V_i / T
         n_kish = W**2 / sum(W_i**2 / n_kish_i),   target_n_kish likewise
 
-    folded in the parts' order as the union is, so where the parts' means
-    are equal the two forms give the same numbers. Each feature is less its
-    part's mean, over the target's rows for that target's moments, and each
-    target less its part's mean. So the result's ``means`` and
-    ``means_by_target`` are 0, the intercept's 1 aside, its
-    ``cross_moments`` are its ``cross_centered``, and its ``target_means``
-    are 0. Wooldridge (2010, chapter 10) calls a regression on it the
-    within, or fixed-effects, estimator. Its slopes say how the columns and
-    the target move together inside each part, and the parts' levels drop
-    out. A part with no weight for a target (``T_i = 0``) adds to ``C`` and
-    not to that target's moments.
+    setting ``means``, ``means_by_target``, and ``target_means`` to ``0`` (with
+    the intercept mean ``1``) and ``cross_moments = cross_centered``.
 
-    **To merge two halves of a decayed stream in time order, decay the
-    earlier half to the later half's last row first.** Halves run under
-    ``half_life=float("inf")`` merge as they are. Under a finite half-life,
-    each half's weights are relative to its own last row, so the earlier
-    half is over-weighted by exactly the decay between them. Multiply the earlier half's
-    ``weight_sum`` and ``target_weights`` by ``0.5 ** (dt / half_life)``,
-    with ``dt`` the clock from its last row to the later half's last row,
-    each step capped at ``gap_cap`` as the bank caps it. Leave every other
-    key as it is. The means and co-moments are weighted means, and
-    ``n_kish`` and ``target_n_kish`` do not change when every weight is
-    scaled, so the sums of squared weights the merge recovers from them
-    decay with the weights. For example, this code reads ``df`` from
+    **Merging decayed time halves.** Under finite ``half_life``, scale the
+    earlier half's ``weight_sum`` and ``target_weights`` by
+    ``0.5 ** (dt / half_life)`` (where ``dt`` is the gap-capped elapsed clock
+    between halves' end rows) before merging; means, co-moments, and Kish sizes
+    are scale-invariant and stay untouched. This code reads ``df`` from
     `Example data
     <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
@@ -1016,39 +941,36 @@ def _floats(np: Any, v: Any) -> Any:
 
 
 def from_row(row: Any) -> Gram:
-    """Read a closed group's row as the Gram :meth:`~rheon.polars.ModelBank.gram` would return.
+    """Decode a closed group's row into a :class:`Gram`.
 
-    Use it on the rows :meth:`~rheon.polars.ModelBank.closed_groups` writes,
-    or on those rows read back from a file, so that every function in this
-    module works on them. For a group still open in the bank, use
-    :meth:`~rheon.polars.ModelBank.gram` itself.
+    Use it on rows returned by :meth:`~rheon.polars.ModelBank.closed_groups`
+    (or reloaded from Parquet/IPC) so every :mod:`rheon.gram` and
+    :mod:`rheon.corr` function works on closed groups. For groups still open in
+    the bank, call :meth:`~rheon.polars.ModelBank.gram` directly.
 
     .. rubric:: Parameters
 
     ``row``
-        One closed group's row: a one-row frame of
-        :meth:`~rheon.polars.ModelBank.closed_groups`, a row of its
-        ``iter_rows(named=True)``, or a mapping. A closed group writes one
-        row per Gram, so a row's ``targets`` are the targets of that one
-        Gram. A row that names ``cross_centered`` by its old British spelling,
-        ``cross_centred``, is refused (see Raises).
+        A one-row ``DataFrame`` from
+        :meth:`~rheon.polars.ModelBank.closed_groups`, a row dict from
+        ``closed.iter_rows(named=True)``, or an equivalent mapping. Rows using
+        the retired spelling ``cross_centred`` are refused.
 
     .. rubric:: Returns
 
-    A :class:`Gram`. The row's ``comoments`` is the upper triangle with the
-    diagonal, row by row, and its ``cross_moments``, ``means_by_target`` and
-    ``cross_centered`` are row-major ``(n_targets, k)``, with ``k`` the
-    number of columns. This function expands all four.
+    A :class:`Gram` with packed upper-triangle ``comoments`` unpacked to a full
+    symmetric ``(k, k)`` float64 matrix and flattened ``cross_moments``,
+    ``means_by_target``, and ``cross_centered`` reshaped to ``(n_targets, k)``.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        When the row is of a model that keeps no Gram (its ``columns`` is
-        null), when a frame holds more or fewer than one row, or when
-        ``comoments`` does not hold ``k (k + 1) / 2`` entries.
     ``TypeError``
-        When ``row`` is none of the three forms, or names ``cross_centred``,
-        the old spelling of ``cross_centered``.
+        ``row`` is not a one-row frame or mapping, or contains the deprecated
+        key ``cross_centred``.
+    ``ValueError``
+        The row comes from a model without a Gram (``columns`` is null), the
+        frame does not have exactly one row, or ``comoments`` length does not
+        equal ``k * (k + 1) // 2``.
 
     .. rubric:: Examples
 
@@ -1076,18 +998,16 @@ def from_row(row: Any) -> Gram:
 
     .. rubric:: See also
 
-    - :meth:`~rheon.polars.ModelBank.closed_groups`, which writes the rows.
+    - :meth:`~rheon.polars.ModelBank.closed_groups`, which produces these rows.
     - `Read Grams from saved files
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/read-grams-from-saved-files.md>`__,
-      a recipe that runs, with numpy alone too.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/read-grams-from-saved-files.md>`__.
 
     .. rubric:: Notes
 
-    The result is what ``gram()`` would have returned for that group, bit
-    for bit. The model keeps one triangle of its co-moment matrix and reads
-    the other through its mirror, so the upper triangle the row holds loses
-    nothing, and keeping only that triangle makes the row about half the
-    size of the whole matrix.
+    The decoded Gram is the same to the bit as what
+    :meth:`~rheon.polars.ModelBank.gram` would have returned before the group
+    closed. Storing only the upper triangle cuts serialized matrix size nearly
+    in half with no loss of precision.
     """
     np = _np()
     d = _row_mapping(row)
@@ -1246,48 +1166,46 @@ def _blend(np: Any, w: float, a: Any, wb: float, b: Any, total: float) -> Any:
 
 @renamed_keywords("rheon.gram.subset", {"cols": "columns"})
 def subset(g: Gram, columns: Sequence[str | int]) -> Gram:
-    """Keep some of a Gram's columns, in the order given.
+    """Select a subset of a Gram's columns in the order given.
 
-    Use it to fit or diagnose a narrower design from a Gram that holds more
-    columns: forward stepwise selection, an information criterion over
-    feature sets, or an ``r``-column fit read off a ``k``-column stream, all
-    from one pass. To narrow one fit, :func:`solve`, :func:`lasso_path`,
-    :func:`lars_path` and :func:`coef_stats` take ``features`` instead.
+    Use it to fit or diagnose a smaller design—such as stepwise selection or
+    information-criterion search—from a wider single-pass Gram. For a single
+    fit without building a new Gram, pass ``features`` directly to
+    :func:`solve`, :func:`lasso_path`, :func:`lars_path`, or
+    :func:`coef_stats`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it.
+        A :class:`Gram` returned by :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, or :func:`from_row`.
     ``columns``
-        The columns to keep, by name or by position, as the Gram's own
-        ``columns`` key names them. A negative position counts from the
-        end. The intercept may be kept like any other column. **Leave the
-        intercept out, and every fit on the subset goes through the
-        origin**, as a spec with ``fit_intercept=False`` does: :func:`solve`
-        and the paths then read the raw moments, ``E[z z']`` and ``E[z y]``,
-        and center nothing. Keep it for a fit with an intercept. The
-        keyword's older name, ``cols``, is refused, naming ``columns``.
+        Column names or integer positions (negative positions count from the
+        end) to keep. Include ``"intercept"`` (:data:`INTERCEPT`) to keep an
+        intercept; **omitting it makes all downstream fits go through the
+        origin** (reading raw moments ``E[z z']`` and ``E[z y]`` without
+        centering, matching ``fit_intercept=False``). The deprecated keyword
+        ``cols`` is refused.
 
     .. rubric:: Returns
 
-    A :class:`Gram` of the columns kept: its ``columns``, ``means``,
-    ``comoments``, ``cross_moments``, ``means_by_target``,
-    ``cross_centered`` and ``lag_comoments`` narrowed to them, its
-    ``comoments`` in float64, packed if ``g``'s is. The targets are
-    untouched, since they index a different axis.
+    A :class:`Gram` restricted to ``columns`` (promoting ``comoments`` to
+    float64 while preserving ``packed`` layout if present). Targets are
+    unchanged.
 
     .. rubric:: Raises
 
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
     ``KeyError``
-        A name the Gram does not have.
+        A column name is not in ``g`` (or ``g`` lacks ``"columns"``).
     ``IndexError``
-        A position outside the Gram's columns.
+        A column position is out of range.
     ``TypeError``
-        ``columns`` and its older name ``cols`` are given together.
+        Deprecated keyword ``cols`` is passed.
     ``ValueError``
-        A column named twice, by name or by position, since two copies of
-        one column make the subset's matrix singular; an array not sized to
-        the Gram's columns and targets, such as a ``means`` of one entry.
+        A column is named twice, or an array in ``g`` does not match its column
+        or target count.
 
     .. rubric:: Examples
 
@@ -1311,17 +1229,14 @@ def subset(g: Gram, columns: Sequence[str | int]) -> Gram:
 
     .. rubric:: See also
 
-    - :func:`solve`, whose ``features`` narrows one fit without a new Gram.
+    - :func:`solve`, whose ``features`` narrows one fit in place.
     - *Every least-squares fit is a function of the Gram* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory and a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__.
 
     .. rubric:: Notes
 
-    The subset is exact. The moments of some of the columns are a
-    sub-block of the moments of all of them, so this selects that block,
-    and a regression on the subset is the regression the whole Gram implies
-    for those columns.
+    Subsetting is exact: moments of a column subset are the corresponding
+    principal sub-block of the full Gram.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.subset")
@@ -1359,25 +1274,32 @@ def subset(g: Gram, columns: Sequence[str | int]) -> Gram:
 def correlation(g: Gram) -> Any:
     """Compute the correlation matrix of a Gram's columns from their co-moments.
 
-    Use it to read how a Gram's columns move together, or to pass a
-    correlation matrix on to :mod:`rheon.corr`, whose functions read
-    a Gram this way themselves. To judge whether a fit on the columns is
-    determined, use :func:`vif` or :func:`condition`.
+    Use it to inspect column correlations or feed :mod:`rheon.corr` (whose
+    functions also accept a :class:`Gram` directly, stripping the intercept).
+    To check collinearity, use :func:`vif` or :func:`condition`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it, in
-        any of its forms.
+        A :class:`Gram` in any form returned by
+        :meth:`~rheon.polars.ModelBank.gram`, :func:`merge`, :func:`subset`, or
+        :func:`from_row`.
 
     .. rubric:: Returns
 
-    A ``k x k`` float array, with ``k`` the number of columns:
-    ``C_ij / sqrt(C_ii C_jj)`` from the co-moments ``C``. Its entries are
-    ``nan`` in the row and the column of a constant column, the intercept
-    included: a constant has no correlation with anything, and reporting 0
-    there would read as "independent". The diagonal is 1, to rounding,
-    where the variance is above 0.
+    A ``k x k`` float64 array ``C_ij / sqrt(C_ii C_jj)`` for the ``k`` columns
+    of ``g``. Constant columns (including the intercept) have ``nan`` across
+    their row and column rather than ``0.0``; columns with positive variance
+    have ``1.0`` on the diagonal to rounding.
+
+    .. rubric:: Raises
+
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
+    ``KeyError``
+        ``g`` lacks ``"columns"``.
+    ``ValueError``
+        An array in ``g`` does not match its column or target count.
 
     .. rubric:: Examples
 
@@ -1402,14 +1324,12 @@ def correlation(g: Gram) -> Any:
 
     .. rubric:: See also
 
-    - :func:`vif` and :func:`condition`, which diagnose the same design.
-    - :mod:`rheon.corr`, which repairs, summarizes and scores a
-      correlation matrix.
+    - :func:`vif` and :func:`condition`, design collinearity diagnostics.
+    - :mod:`rheon.corr`, correlation repair, summaries, and scoring.
     - *Is the fit determined?* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Find the columns that leave a fit undetermined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__.
 
     .. rubric:: Notes
 
@@ -1441,97 +1361,80 @@ def solve(
     coef_max: float | Sequence[float] | None = None,
     coef_sum: float | None = None,
 ) -> Any:
-    """Compute ridge coefficients from a Gram, in the features' original units.
+    """Compute ridge or least-squares coefficients from a Gram in original feature units.
 
-    Use it to fit a ridge, or least squares at ``ridge=0``, on a Gram after
-    the pass: the spec's own fit, a grid of penalties, or a fit on some of
-    its columns. For the lasso or the elastic net, use :func:`lasso_path` or
-    :func:`lars_path`. To fit many merged subsets of Grams at once, use
+    Use it to solve least squares (``ridge=0``), a ridge grid, linearly
+    constrained ridge, or box/sum-constrained quadratic programs offline on an
+    exported :class:`Gram`. For L1/elastic-net grids use :func:`lasso_path`;
+    for exact LARS knots use :func:`lars_path`; for parallel subset fits use
     :func:`solve_subsets`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it, or as
-        :func:`merge`, :func:`subset` or :func:`from_row` return one.
+        A :class:`Gram` from :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, :func:`subset`, or :func:`from_row`.
     ``ridge``
-        The penalty, added to the co-moments, which are weighted means. It
-        is a spec's ``ridge`` under its default ``ridge_scale="mean"``, in
-        the features' squared units unless ``standardize``. A sequence gives
-        one row of coefficients per value. Default 0, least squares.
-        Refused unless finite and at least 0, as a spec's ``ridge`` is.
+        Non-negative finite ridge penalty added to the mean-scale co-moments
+        (matching :func:`rheon.spec.ewridge` under ``ridge_scale="mean"``), or
+        a sequence of penalties returning one row per value. Default ``0.0``
+        (ordinary least squares).
     ``target``
-        The target, by name or by position among the Gram's ``targets``.
-        Default 0, the first.
+        Target name or integer position among ``g["targets"]``. Default ``0``.
     ``features``
-        The columns to fit on, by name or position: the fit on a
-        :func:`subset` of these columns and the intercept, returned over all
-        the Gram's columns with 0 for each column left out. Default
-        ``None``, every column. The intercept is refused here, since the
-        solve handles it itself, and so is a column named twice.
+        Optional feature column names or positions to fit on (omitted columns
+        receive ``0.0`` in the returned vector). Default ``None`` fits all
+        non-intercept columns. Refuses ``"intercept"`` and duplicates.
     ``standardize``
-        ``True`` scales the system to correlation form, adds ``ridge`` there
-        and scales back, so ``ridge`` means the same thing whatever the
-        features' units. A column with no variance (no raw second moment,
-        without an intercept) is then dropped with a coefficient of 0,
-        where it would make the system singular. Pass the ``standardize``
-        the spec used, or the numbers will not match its ``coef()``.
+        When ``True``, solve in correlation form before rescaling back to
+        original units (dropping zero-variance columns at ``0.0``). Match the
+        spec's ``standardize`` flag to reproduce :meth:`~rheon.polars.ModelBank.coef`.
         Default ``False``.
     ``constraints``
-        Optional linear equality constraints ``(R, r)`` on the slope
-        coefficients (never the intercept), enforcing ``R @ beta_slopes = r``
-        in the features' original units. ``R`` has shape ``(q, k)`` for ``q``
-        linearly independent constraints over the ``k`` active slope columns
-        (``features`` if given, else every non-intercept column of ``g``),
-        and ``r`` has length ``q``. Solved in closed form via
-        ``beta_c = beta - A R' (R A R')^-1 (R beta - r)``. Default ``None``.
-        Refused if ``R`` or ``r`` has wrong shape, non-finite values, a zero
-        row, or linearly dependent rows, or if combined with ``coef_min``,
-        ``coef_max`` or ``coef_sum``; returns ``nan`` if ``R A R'`` is
-        singular for a given ridge.
+        Optional linear equality constraints ``(R, r)`` enforcing
+        ``R @ beta_slopes = r`` on active slopes (never the intercept) in
+        original feature units, where ``R`` has shape ``(q, k)`` with full row
+        rank and ``r`` has length ``q``. Solved in closed form as
+        ``beta_c = beta - A R' (R A R')^-1 (R beta - r)`` (returning ``nan``
+        if ``R A R'`` is singular). Mutually exclusive with ``coef_min``,
+        ``coef_max``, and ``coef_sum``. Default ``None``.
     ``coef_min``, ``coef_max``, ``coef_sum``
-        Optional slope box bounds and fixed slope sum (never the intercept),
-        in the features' original units (even when ``standardize=True``).
-        ``coef_min`` and ``coef_max`` take a single number broadcast to every
-        active slope column or a sequence of length ``k`` (``-inf`` and
-        ``inf`` leave an edge unbounded); ``coef_sum`` fixes the sum of the
-        active slopes to a finite number. Solved by the same primal active-set
-        quadratic program as bounded :func:`rheon.spec.ewridge`, so a pooled
-        or exported Gram matches ``ewridge`` to the bit. Emits a
-        :class:`~rheon.ReadinessWarning` if any ridge reaches the solver's
-        iteration limit. Refused beside ``constraints``, or when bounds are
-        infeasible or malformed. Default ``None``.
+        Optional slope box bounds and fixed slope sum (never the intercept) in
+        original feature units (even with ``standardize=True``). ``coef_min``
+        and ``coef_max`` accept a scalar broadcast across active slopes or a
+        length-``k`` sequence (``-inf`` / ``inf`` leave an edge unbounded);
+        ``coef_sum`` fixes the sum of active slopes to a finite scalar. Solved
+        by the same Rust primal active-set QP as bounded
+        :func:`rheon.spec.ewridge` (matching it to the bit), emitting
+        :class:`~rheon.ReadinessWarning` if any ridge hits the iteration limit.
+        Mutually exclusive with ``constraints``. Default ``None``.
 
     .. rubric:: Returns
 
-    A float array over the Gram's columns, the intercept first when there
-    is one, in :func:`rheon.spec.coef_index` order. With a sequence
-    of ridges, a 2-d array, one row per value. At ``ridge=0`` on a singular
-    Gram (an equilibrated eigenvalue at or below
-    ``d_max * max(k, sqrt(n)) * eps``, where ``n`` is the Gram's effective
-    sample size), each
-    identified coefficient—one with zero weight in every null direction—keeps
-    its exact least-squares value, each unidentified coefficient is ``nan``,
-    and the intercept is ``nan`` exactly when the feature means load on a
-    null direction. On a Gram pooled within parts
-    (``merge(within=True)``) the slopes are the within estimator's and the
-    intercept is ``nan``: each part had an intercept of its own, and the
-    pooled Gram holds none of them.
+    A 1-d float64 array over ``g["columns"]`` (or 2-d ``(len(ridge), k)`` when
+    ``ridge`` is a sequence), in :func:`rheon.spec.coef_index` order. At
+    ``ridge=0`` on a collinear or singular Gram (any equilibrated eigenvalue at
+    or below ``d_max * max(k, sqrt(n)) * eps``, where ``n`` is ``n_kish`` if
+    positive, else ``target_n_kish[target]``, else ``weight_sum``), each
+    identified coefficient (zero loading on every null direction) keeps its
+    exact least-squares value, each unidentified coefficient is ``nan``, and
+    the intercept is ``nan`` whenever the feature mean loads on a null
+    direction. On a within-pooled Gram (``merge(within=True)``), the intercept
+    is ``nan``.
 
     .. rubric:: Raises
 
-    ``KeyError``
-        A target or column name the Gram does not have, or a target named
-        for a Gram with no targets.
-    ``IndexError``
-        A target or column position outside the Gram's, or any target
-        position, the default ``0`` included, on a Gram with no targets.
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping, or ``constraints`` has invalid structure.
+    ``TypeError``
+        Non-numeric ``coef_min``, ``coef_max``, or ``coef_sum``.
+    ``KeyError``, ``IndexError``
+        Unknown or out-of-range ``target`` or ``features`` entry, or target
+        requested on a target-less Gram.
     ``ValueError``
-        The intercept among ``features``, or a column named twice in them
-        (one column solved twice is a singular system, and only one of its
-        two coefficients could be reported); a ``ridge`` that is not finite
-        and at least 0; an array not sized to the Gram's columns and
-        targets, such as a ``means`` of one entry.
+        Invalid ``ridge``, duplicate or intercept column in ``features``,
+        mismatched Gram array sizes, ``constraints`` combined with bounds, or
+        malformed / infeasible constraints or bounds.
 
     .. rubric:: Examples
 
@@ -1557,63 +1460,34 @@ def solve(
 
     .. rubric:: See also
 
-    - :func:`coef_stats`, the standard errors and ``t`` of the fit.
-    - :func:`lasso_path` and :func:`lars_path`, the lasso's fits.
+    - :func:`coef_stats`, standard errors, ``t``-statistics, and ``R^2``.
+    - :func:`lasso_path` and :func:`lars_path`, L1/elastic-net paths.
     - *A ridge and its t* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Fit a ridge from a Gram
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Fit a ridge from a Gram
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md>`__.
 
     .. rubric:: Notes
 
-    **The arithmetic is the model's own**: the ``ewridge`` model's solve, so
-    the result is the fit that spec would report on the same Gram. Three
-    cases differ from a spec's ``coef()``: ``ridge_scale="sum"``, a decaying
-    prior on the sum scale that reaches the intercept; ``coef_prior``, a
-    prior centered on values other than 0; and ``ridge=0`` on collinear
-    columns, where ``ewridge`` reports its jittered split beside a
-    :class:`~rheon.ReadinessWarning` while ``solve`` returns the identified
-    coefficients and ``nan`` for the unidentified ones.
+    Matches :func:`rheon.spec.ewridge` on the same Gram except for
+    ``ridge_scale="sum"``, nonzero ``coef_prior``, and ``ridge=0`` on collinear
+    columns (where ``ewridge`` emits a jittered split with a
+    :class:`~rheon.ReadinessWarning`, while :func:`solve` returns exact
+    identified coefficients and ``nan`` for unidentified ones).
 
-    With an intercept among the columns, it is eliminated, and the slopes
-    ``b`` solve the centered system:
+    With an intercept column, slopes solve the centered system
+    ``(C + ridge * I) b = c`` using ``cross_centered[t]`` (or
+    ``cross_moments[t] - m * ybar`` if absent) and recover
+    ``b_0 = ybar - m . b``; without an intercept, all columns solve the
+    uncentered system ``(E[z z'] + ridge * I) b = E[z y]``.
 
-    .. code-block:: text
-
-        (C + ridge * I) b = c
-        b_0 = ybar - m . b
-
-    ``C`` is the features' centered ``comoments``. ``c = cross_centered[t]``
-    is target ``t``'s cross-moments centered at its own column means ``m``
-    (``means_by_target``) and its mean ``ybar``, as the model holds them.
-    That is the raw normal equations with the intercept unpenalized,
-    exactly, where the target was present on every row the Gram holds, and
-    it is what ``target_gaps="pairwise"`` solves where it was not. A
-    mapping without ``cross_centered`` forms ``cross_moments[t] - m * ybar`` instead, which
-    at a level ``L`` carries a rounding error of about ``L**2 * eps``, with
-    ``eps`` the float64
-    rounding unit. Without an intercept nothing is centered:
-    ``(E[z z'] + ridge * I) b = E[z y]``, and every column is penalized.
-
-    **A grid of ridges shares one eigendecomposition where the system's
-    diagonal is even**, under ``standardize`` or on columns of like scale.
-    With ``V d V'`` in hand, every ridge ``r`` is ``V diag(1/(d + r)) V' c``,
-    so a grid of fifty takes one factorization and fifty matrix products.
-
-    **The solve is accurate to the condition of the system with each column
-    scaled by the root of its diagonal**, as the model's Cholesky is. So the
-    features' units do not enter: columns from ``1e-10`` to ``1e10`` are
-    solved as well as columns of unit scale. ``numpy.linalg.eigh`` is
-    accurate only relative to the largest eigenvalue, so the system is
-    scaled that way before it is decomposed, and the answer scaled back. A
-    uniform ridge is not uniform once the columns are scaled. So where the
-    diagonal of ``C + ridge * I`` spreads by more than a factor of 4,
-    largest over smallest, each ridge takes a solve of its own: an LU solve
-    of the scaled system for a ridge above 0, its eigendecomposition at 0.
-    On columns from ``1e-3`` to ``1e3`` in scale, a grid of fifty ridges
-    took 1.4 ms at 50 columns and 8.4 ms at 200, three times the single
-    decomposition's time (measured on an Apple M4 Pro under load).
+    When ``diag(C + ridge * I)`` spans a ratio of at most ``4`` (including all
+    ``standardize=True`` calls), a single eigendecomposition ``V d V'`` solves
+    an entire grid of ridges as ``V diag(1 / (d + r)) V' c``. For wider
+    diagonal spreads, each ridge equilibrates columns by the square root of
+    their diagonals so feature units from ``1e-10`` to ``1e10`` do not degrade
+    conditioning, using a direct solve for ``ridge > 0`` and an equilibrated
+    eigendecomposition at ``ridge == 0``.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.solve")
@@ -2095,74 +1969,59 @@ def lasso_path(
     max_iter: int = 1000,
     tol: float = 1e-10,
 ) -> Any:
-    """Compute the elastic-net path from a Gram, one row of coefficients per penalty.
+    """Compute the elastic-net path from a Gram across a penalty grid.
 
-    Use it to fit the lasso or the elastic net on a Gram over a grid of
-    penalties you choose, as the ``lasso`` model does over its stream. For
-    the start of the lasso path, knot by knot and exactly, use
-    :func:`lars_path`. For a ridge, use :func:`solve`.
+    Use it to fit the lasso or elastic net offline over user-chosen penalties,
+    matching :func:`rheon.spec.lasso`. For exact lasso knots without choosing a
+    grid, use :func:`lars_path`; for pure ridge, use :func:`solve`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it.
+        A :class:`Gram` from :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, :func:`subset`, or :func:`from_row`.
     ``penalties``
-        The penalties ``l``, from large to small, as a path is meant to be
-        walked: each penalty's descent starts from the fit at the one before
-        it, which makes the walk faster and better conditioned. They are a
-        ``lasso`` spec's ``penalties``, and ``bank.coef()`` reports each as
-        ``penalty``. Each is refused unless finite and at least 0. The
-        keyword's older name, ``lambdas``, is refused, and the error names
-        this one.
+        Sequence of non-negative finite penalties ``l`` (preferably ordered
+        from large to small so each penalty warm-starts from the previous one),
+        matching :func:`rheon.spec.lasso`'s ``penalties``. The deprecated
+        keyword ``lambdas`` is refused.
     ``l1_ratio``
-        The share of the penalty that is L1. Default 1, the lasso; below 1,
-        an elastic net. Refused outside ``[0, 1]``.
+        L1 share of the penalty in ``[0, 1]`` (``1.0`` is lasso; ``0.0`` is
+        standardized ridge). Default ``1.0``.
     ``penalty_weights``
-        A scale on the penalty per feature, in ``features`` order (or in
-        ``columns`` order without the intercept): 0 leaves a column
-        unpenalized. A column with no variance in the Gram is dropped whatever
-        its weight. Default ``None``, every weight 1. The ``lasso`` model
-        takes no such parameter: here the path is walked again on every
-        call, so each call may weigh the columns its own way. Refused at the
-        wrong length, or with a weight that is not finite and at least 0.
+        Optional non-negative finite per-feature penalty multipliers in
+        ``features`` order (or non-intercept ``columns`` order). ``0.0`` leaves
+        a feature unpenalized; zero-variance columns are still dropped. Default
+        ``None`` sets all weights to ``1.0``.
     ``target``, ``features``
-        As for :func:`solve`.
+        As in :func:`solve`.
     ``max_iter``
-        The most sweeps of the coordinate descent at each penalty. Default
-        1,000, where the model's is 100, since this path starts its first
-        penalty from zero and the model starts each solve from its last
-        fit. Refused below 1.
+        Maximum coordinate-descent sweeps per penalty (at least ``1``). Default
+        ``1000``.
     ``tol``
-        The stopping rule: a sweep ends the descent when it moves no
-        standardized coefficient by ``tol * s`` or more, or moves none at
-        all, with ``s`` the target's spread (Notes). Default 1e-10, the
-        model's. Refused unless finite and above 0.
+        Positive finite stopping tolerance: descent stops when no standardized
+        coefficient moves by ``tol * s`` or more, where ``s`` is the target's
+        spread (see Notes). Default ``1e-10``.
 
     .. rubric:: Returns
 
-    A float array of shape ``(len(penalties), k)`` over the Gram's ``k``
-    columns, the intercept first when there is one, in the features'
-    original units with the intercept recovered from the means, so a row is
-    directly comparable to ``bank.coef()``. On a Gram pooled within parts
-    (``merge(within=True)``) the intercept is ``nan``: such a Gram has an
-    intercept per part and none of its own.
+    A ``(len(penalties), k)`` float64 array over ``g["columns"]`` in original
+    feature units with recovered intercept (``nan`` on within-pooled Grams),
+    comparable directly to :meth:`~rheon.polars.ModelBank.coef`. Emits
+    :class:`~rheon.ReadinessWarning` listing any penalty that reached
+    ``max_iter`` without meeting ``tol``.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        A number outside its range, by the rule a spec applies to the same
-        parameter (each listed under Parameters); ``penalty_weights`` of the
-        wrong length; the intercept or a column named twice among
-        ``features``, as for :func:`solve`.
-    ``KeyError``, ``IndexError``
-        As for :func:`solve`.
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
     ``TypeError``
-        ``penalties``' older name, ``lambdas``, is given.
-    :class:`~rheon.ReadinessWarning`
-        A warning, not an error: issued for each penalty whose descent runs
-        out of sweeps before it meets ``tol``. That row keeps the
-        coefficients where the descent stopped. Increase ``max_iter``, or
-        take the knots exactly from :func:`lars_path`.
+        Deprecated keyword ``lambdas`` is passed.
+    ``KeyError``, ``IndexError``
+        As in :func:`solve`.
+    ``ValueError``
+        Out-of-range ``penalties``, ``l1_ratio``, ``max_iter``, ``tol``, or
+        ``penalty_weights``; invalid ``features``; or mismatched Gram arrays.
 
     .. rubric:: Examples
 
@@ -2186,55 +2045,33 @@ def lasso_path(
 
     .. rubric:: See also
 
-    - :func:`lars_path`, the lasso path's knots, exactly.
-    - :func:`solve`, a ridge on the same Gram.
+    - :func:`lars_path`, exact lasso knots without a penalty grid.
+    - :func:`solve`, ridge solutions on the same Gram.
     - *Choosing columns on the lasso path* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Choose columns on the lasso path
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-columns-on-the-lasso-path.md#choose-columns-on-a-grams-lasso-path>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Choose columns on the lasso path
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-columns-on-the-lasso-path.md#choose-columns-on-a-grams-lasso-path>`__.
 
     .. rubric:: Notes
 
-    **The descent is the model's own**: the ``lasso`` model's, run on the standardized
-    (correlation-form) matrix, each penalty starting from the fit at the
-    one before it:
+    Runs the Rust cyclic coordinate-descent kernel from :func:`rheon.spec.lasso`
+    in standardized (correlation) coordinates, warm-starting each penalty from
+    the previous one:
 
     .. code-block:: text
 
         b_i = soft(rho_i, l * l1_ratio * pw_i) / (C_ii + l * (1 - l1_ratio) * pw_i)
         soft(v, t) = sign(v) * max(|v| - t, 0)
 
-    where ``b_i`` is column ``i``'s standardized coefficient, ``rho_i`` its
-    standardized cross-correlation with the target less the other columns'
-    contributions, ``C_ii`` its standardized variance and ``pw_i`` its
-    penalty weight. With an intercept the system is centered at the
-    target's own means, as the model's descent reads it. Through the origin
-    nothing is centered and the raw moments are used, as the model does.
-
-    **The stopping rule has no units.** ``s`` is the target's spread, read
-    from the Gram's target moments: its standard deviation with an
-    intercept, its root mean square through the origin. The standardized
-    coefficients are in the target's units, so the target scaled by a power
-    of two, with the penalties, gives the same path scaled, to the bit,
-    stopped on the same sweep. ``s`` is never below the largest standardized
-    cross-moment ``|d_i|``, which cannot exceed the target's spread, so a
-    Gram without target moments has a scale too. On 15 features at seven
-    penalties, ``tol=1e-10`` cost the same as 1e-7 (0.07 ms) and landed
-    3e-10 from the converged path, where 1e-7 landed 4e-7.
-
-    **A descent on columns that nearly repeat each other takes many
-    sweeps.** A cyclic descent shrinks the error along two columns of
-    correlation ``rho`` by ``rho**2`` a sweep. Their correlation matrix's
-    condition number is ``kappa = (1 + rho) / (1 - rho)``, so ``rho**2 =
-    ((kappa - 1) / (kappa + 1))**2``, about ``1 - 4 / kappa``, and each
-    e-fold of the error takes about ``kappa / 4`` sweeps.
-
-    **The descent runs in Rust.** On 40 penalties at 15 strongly correlated
-    columns it took 1.8 ms, where the same descent as a Python loop took
-    129 ms. Each sweep moves the coordinates in the loop's order, so a row
-    matches the loop's to rounding (``2e-15`` there), not to the bit: the
-    sum over the other columns runs in a different order.
+    With an intercept, moments are centered at the target's own means; without
+    an intercept, raw moments are used. The scale-free stopping threshold uses
+    target spread ``s`` (standard deviation with an intercept, root mean square
+    through the origin, floored by ``max_i |d_i|``). On 15 features across
+    seven penalties, ``tol=1e-10`` took the same time as ``1e-7`` (0.07 ms)
+    while landing within ``3e-10`` of the converged path. Strongly correlated
+    features with condition number ``kappa`` slow cyclic descent to roughly
+    ``kappa / 4`` sweeps per e-fold; use :func:`lars_path` when exact knots are
+    needed on collinear designs.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.lasso_path")
@@ -2436,87 +2273,67 @@ def lars_path(
     penalty_weights: Sequence[float] | None = None,
     threads: int | None = None,
 ) -> dict[str, Any]:
-    """Compute the lasso path from its start, knot by knot, by least angle regression.
+    """Compute exact lasso path knots from a Gram via least angle regression.
 
-    Use it to find which columns the lasso chooses first, and the exact
-    penalties at which each enters or leaves, without choosing a grid of
-    penalties. For a grid of penalties, a penalty weight of 0 or an elastic
-    net, use :func:`lasso_path`. For many Grams or targets in one call, use
+    Use it to trace which features enter or leave the lasso active set and at
+    what exact penalties without specifying a penalty grid. For user-chosen
+    grids, zero penalty weights, or elastic-net penalties, use
+    :func:`lasso_path`; for multiple Grams or targets in parallel, use
     :func:`lars_paths`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it.
+        A :class:`Gram` from :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, :func:`subset`, or :func:`from_row`.
     ``target``, ``features``
-        As for :func:`solve`.
+        As in :func:`solve`.
     ``max_iter``
-        Stop after this many knots past the path's first, each knot one
-        penalty however many columns change at it. Default ``None``, no
-        limit. Refused unless a whole number of at least 1. The keyword's
-        older name, ``max_steps``, is refused, naming ``max_iter``.
+        Optional positive integer stopping after this many knots past the first
+        knot. Default ``None`` (no limit). The deprecated keyword ``max_steps``
+        is refused.
     ``max_active``
-        Stop at the first knot with this many columns active or more (more
-        than ``max_active`` where columns tie there). Default ``None``, no
-        limit. Refused unless a whole number of at least 1. With neither
-        limit, the path runs to ``l = 0``. A selection reads only the start
-        of a path, and each step costs ``O(k |A|)`` operations (Notes), so
-        stop it early.
+        Optional positive integer stopping at the first knot with at least
+        ``max_active`` active features (more if features tie). Default ``None``
+        runs to ``l = 0``; set a cap when selecting only the leading features
+        since each step takes ``O(k |A|)`` operations.
     ``penalty_weights``
-        A scale ``w_j`` on the penalty per feature, as for
-        :func:`lasso_path`, but each finite and above 0. A weight of 0 would
-        keep a column in the fit at every penalty, and a path that starts
-        at ``l_max``, where every coefficient is 0, cannot hold such a
-        column. Use :func:`lasso_path` for that, and for an elastic net, whose
-        path is not piecewise linear. Default ``None``, every weight 1. Refused at the wrong length.
+        Optional sequence of strictly positive finite feature weights (at least
+        ``sys.float_info.min``). Default ``None`` weights every feature ``1.0``.
+        Zero weights require :func:`lasso_path`.
     ``threads``
-        How many threads the path runs on, as :class:`~rheon.polars.ModelBank`
-        takes it: ``None``, the default, is the process's threads, and an
-        integer that many threads. One path is one thread's work, so it
-        matters only to :func:`lars_paths`. The numbers are the same at any
-        count. Refused unless an integer of at least 1, or ``None``.
+        Optional positive integer thread count (default ``None`` uses the
+        process thread pool). One path is single-threaded; this setting affects
+        :func:`lars_paths` and leaves results unchanged.
 
     .. rubric:: Returns
 
-    A dict:
+    A ``dict`` with four keys:
 
     ``penalties``
-        The penalty ``l`` at each knot, falling, in the units of
-        :func:`lasso_path` and of the ``lasso`` model.
+        Decreasing 1-d float64 array of knot penalties in :func:`lasso_path` /
+        :func:`rheon.spec.lasso` units.
     ``coef``
-        Shape ``(n_knots, k)``: each knot's coefficients over the Gram's
-        ``k`` columns, in the features' original units with the intercept
-        recovered, as a row of :func:`lasso_path` gives them (the intercept
-        ``nan`` on a Gram pooled within parts).
+        ``(n_knots, k)`` float64 array of coefficients in original feature
+        units with recovered intercept (``nan`` on within-pooled Grams).
     ``active``
-        The active set below each knot, by name, in the order its columns
-        entered, those entering at one knot in ``features`` order. A column
-        entering at a knot is in that knot's set with its coefficient still
-        0, and grows from there. A column leaving at a knot is out of its
-        set. So the first knot's set holds the first columns to enter, one
-        unless several tie, and a knot's nonzero coefficients are the set
-        before it, less any column leaving at it. A tie that turns a slope
-        back as it reaches 0 is the one case apart: that column stays in
-        the set at 0.
+        List of active feature-name lists immediately below each knot, ordered
+        by entry (ties broken in ``features`` order).
     ``stop``
-        Why the path stopped: ``"max_iter"``, ``"max_active"``, or
-        ``"end"``, where ``l`` reached 0 or no column can enter.
+        Stopping reason: ``"max_iter"``, ``"max_active"``, or ``"end"``.
 
     .. rubric:: Raises
 
     :class:`~rheon.WrongTypeError`
-        A limit that is not a whole number or ``None``. It is a
-        ``TypeError``.
-    ``ValueError``
-        A limit below 1; ``penalty_weights`` of the wrong length, or not
-        finite and at least the least normal double, ``2.2250738585072014e-308``;
-        ``threads`` below 1; the intercept or a column
-        named twice among ``features``, as for :func:`solve`.
+        ``g`` is not a mapping, or ``max_iter`` / ``max_active`` is not an
+        integer or ``None``.
     ``TypeError``
-        ``threads`` that is not an integer or ``None``, such as a bool or a
-        float; or ``max_steps``, the older name of ``max_iter``.
+        Invalid ``threads`` type or deprecated keyword ``max_steps``.
     ``KeyError``, ``IndexError``
-        As for :func:`solve`.
+        As in :func:`solve`.
+    ``ValueError``
+        Limits or ``threads`` below ``1``; invalid ``penalty_weights``; or
+        invalid ``features`` / Gram array sizes.
 
     .. rubric:: Examples
 
@@ -2546,73 +2363,25 @@ def lars_path(
 
     .. rubric:: See also
 
-    - :func:`lars_paths`, the same for many Grams and targets at once.
-    - :func:`lasso_path`, the lasso at penalties you choose.
+    - :func:`lars_paths`, parallel LARS paths across Grams and targets.
+    - :func:`lasso_path`, coordinate-descent elastic net over a penalty grid.
     - *Choosing columns on the lasso path* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Choose columns on the lasso path
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-columns-on-the-lasso-path.md#choose-columns-on-a-grams-lasso-path>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Choose columns on the lasso path
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-columns-on-the-lasso-path.md#choose-columns-on-a-grams-lasso-path>`__.
 
     .. rubric:: Notes
 
-    **The path is Efron, Hastie, Johnstone and Tibshirani's LARS (2004)
-    with their lasso modification**, on the correlation form
-    :func:`lasso_path` standardizes the Gram to. ``R`` is the features'
-    correlation matrix and ``d`` their standardized cross-moments with the
-    target, centered at the target's own means where there is an intercept.
-    The lasso minimizes
-
-    .. code-block:: text
-
-        f(b) = 0.5 * b' R b - d' b + l * sum_j w_j * |b_j|
-
-    and its solution is piecewise linear in the penalty ``l``. The path
-    starts at ``l_max = max_j |d_j| / w_j``, where every slope is 0. Each
-    knot is where a column enters the active set ``A``, or leaves it as its
-    slope crosses 0. Between knots, each active column's correlation with
-    the residual, ``c_j = d_j - (R b)_j``, stays at ``l * w_j`` in size:
-
-    .. code-block:: text
-
-        delta_A = inv(R_AA) (w_A * s_A)       s_j = sign(c_j)
-        b_A    += gamma * delta_A
-        l      -= gamma
-
-    The step ``gamma`` is the first at which a column outside ``A`` reaches
-    the active correlation, an active slope reaches 0, or ``l`` reaches 0.
-    At ``l = 0`` the fit is least squares on ``A``.
-
-    **A knot's coefficients are the lasso's exactly at its penalty**, so
-    ``lasso_path(g, [l])`` at a knot's ``l`` gives the same row where its
-    descent has converged. That descent's ``tol`` bounds a sweep's largest
-    move, not the distance from the solution: at a condition number of 1e8
-    a descent at ``tol=1e-14`` stopped 0.48 from a knot in the intercept, at
-    an objective above the knot's.
-
-    **Columns that tie change at one knot.** Where several columns reach
-    the active correlation at once, as two with equal ``|d_j|`` do on an
-    orthogonal design, they are decided together at that one knot. A tie is
-    read to within rounding: steps within ``64 * eps * l_max`` of the
-    smallest are one knot, since ``l`` is computed to about that. The lasso
-    decides which tied columns enter. A tied column stays out when the
-    direction that includes it would move its slope against its sign, and
-    it can enter further down the path. scikit-learn 1.9.1's
-    ``lars_path_gram`` takes tied columns one at a time and ends off least
-    squares: on an identity Gram with ``d = [1, 1]``, at ``[2, 1]``, where
-    least squares is ``[1, 1]``.
-
-    **Some columns never enter.** A column that is constant on the Gram's
-    rows never enters. A column that would enter collinear with the active
-    set is set aside, since it adds no direction: its pivot in the factor
-    of ``R_AA`` is below ``1e-12`` of its variance. It takes no step and
-    makes no knot, so each knot but the last at ``l = 0`` is one column or
-    more entering or leaving.
-
-    **A path is fast.** A step takes ``O(k |A|)`` operations. Measured on
-    an M4 Pro, the path's own arithmetic takes 9 microseconds whole at 15
-    columns, and the call from Python 0.04 ms. At 200 columns, 40 knots take
-    0.2 ms, and at 2,000 columns 3 ms.
+    Implements Efron, Hastie, Johnstone, and Tibshirani's (2004) LARS algorithm
+    with the lasso modification on the standardized correlation system
+    ``0.5 * b' R b - d' b + l * sum_j w_j |b_j|``, starting at
+    ``l_max = max_j |d_j| / w_j`` and stepping piecewise linearly to ``l = 0``.
+    Features tying within ``64 * eps * l_max`` are resolved simultaneously at a
+    single knot (matching exact lasso optimality rather than sequential
+    one-at-a-time tie breaking). Constant columns and columns collinear with
+    the active set (Cholesky pivot below ``1e-12`` of variance) are skipped
+    without creating spurious knots. Each step runs in Rust in ``O(k |A|)``
+    operations.
     """
     return _lars_paths(
         [g],
@@ -2637,43 +2406,41 @@ def lars_paths(
     penalty_weights: Sequence[float] | None = None,
     threads: int | None = None,
 ) -> list[list[dict[str, Any]]]:
-    """Compute :func:`lars_path` for many Grams and targets at once, on the process's threads.
+    """Compute :func:`lars_path` across multiple Grams and targets in parallel.
 
-    Use it to walk the lasso path of every group's Gram, or of every target,
-    in one call. To pool subsets of the Grams first and walk each pooled
-    Gram's path, use :func:`solve_subsets`. For one path, :func:`lars_path`
-    is the same arithmetic.
+    Use it to trace exact lasso paths for every group's Gram or every target in
+    one multi-threaded Rust call without merging Grams. To pool subsets of
+    Grams first, use :func:`solve_subsets`; for a single path, use
+    :func:`lars_path`.
 
     .. rubric:: Parameters
 
     ``grams``
-        The Grams, each as :meth:`~rheon.polars.ModelBank.gram` returns it,
-        all with the same ``columns``. Each is fitted as it is: nothing is
-        merged, and a Gram pooled within parts has its intercept ``nan``.
+        Sequence of :class:`Gram` mappings sharing identical ``columns``. Each
+        Gram is fitted independently (nothing is merged).
     ``targets``
-        The targets to walk, by name or position, in each Gram. Default
-        ``None``, every target of each Gram.
+        Optional sequence of target names or positions to trace in each Gram.
+        Default ``None`` traces every target.
     ``features``, ``max_iter``, ``max_active``, ``penalty_weights``
-        As for :func:`lars_path`, applied to every path, ``max_iter``'s
-        older name ``max_steps`` refused, as for :func:`lars_path`.
+        As in :func:`lars_path` (applied to every path; deprecated ``max_steps``
+        is refused).
     ``threads``
-        How many threads the Grams run on, beside each other: ``None``, the
-        default, is the process's threads, which
-        ``RHEON_MAX_THREADS`` sizes, and an integer that many
-        threads, as :class:`~rheon.polars.ModelBank` takes it. Refused
-        unless an integer of at least 1, or ``None``.
+        Optional positive integer thread count; default ``None`` uses the
+        process thread pool (capped by ``RHEON_MAX_THREADS``). Results are
+        invariant to thread count.
 
     .. rubric:: Returns
 
-    One list per Gram, with one path per target, each the dict
-    :func:`lars_path` returns. An empty ``grams`` gives an empty list.
+    Nested list ``paths[gram_idx][target_idx]`` of :func:`lars_path` result
+    dicts (empty list if ``grams`` is empty).
 
     .. rubric:: Raises
 
     ``ValueError``
-        Grams of different ``columns``, as for :func:`merge`.
-
-    Otherwise, it raises what :func:`lars_path` raises.
+        Grams have differing ``columns``, plus all ``ValueError`` conditions of
+        :func:`lars_path`.
+    :class:`~rheon.WrongTypeError`, ``TypeError``, ``KeyError``, ``IndexError``
+        As in :func:`lars_path`.
 
     .. rubric:: Examples
 
@@ -2696,19 +2463,14 @@ def lars_paths(
 
     .. rubric:: See also
 
-    - :func:`lars_path`, one path.
-    - :func:`solve_subsets`, whose ``jobs`` give each path columns of its
-      own, on pooled subsets of the Grams.
+    - :func:`lars_path`, single-Gram single-target path.
+    - :func:`solve_subsets`, pooled subsets with per-job features and weights.
 
     .. rubric:: Notes
 
-    Each Gram's column scaling is formed once, and its targets' paths run
-    beside each other on it, each reading only its active columns' rows of
-    the correlation matrix from the co-moments. A path is the same arithmetic on one
-    thread whatever the number of threads, so its numbers are those of
-    :func:`lars_path` to the bit. :func:`solve_subsets` with ``path`` and
-    one Gram a subset, ``[[0], [1], ...]``, gives each subset the path
-    :func:`lars_path` gives on that Gram, to the bit.
+    Column standardization is computed once per Gram while targets and Grams
+    run concurrently across threads, producing results that are the same to the
+    bit as calling :func:`lars_path` individually.
     """
     return _lars_paths(
         grams,
@@ -2796,133 +2558,85 @@ def solve_subsets(
     threads: int | None = None,
     jobs: Sequence[Mapping[str, Any]] | pl.DataFrame | None = None,
 ) -> list[Any]:
-    """Merge each subset of the Grams and fit it, for many subsets at once.
+    """Merge subsets of Grams and fit ridge or lasso paths across all subsets in parallel.
 
-    Use it for many fits over pooled Grams in one call, such as each
-    block's own fit (the spread of a coefficient's ``t`` across the blocks
-    says how stable it is), the halves of a stability selection (each a
-    merge of about half the blocks), and their null runs under random signs.
-    For one merge and one fit, use :func:`merge` and then :func:`solve`,
-    :func:`coef_stats` or :func:`lars_path`. To walk paths on Grams without
-    merging them, use :func:`lars_paths`.
+    Use it for batched subset estimation in Rust—such as per-block fits,
+    complementary-pair stability selection halves, and sign-flip null runs—
+    without Python per-subset copying. For a single merge and fit, use
+    :func:`merge` followed by :func:`solve`, :func:`coef_stats`, or
+    :func:`lars_path`; for unmerged paths, use :func:`lars_paths`.
 
     .. rubric:: Parameters
 
     ``grams``
-        The Grams, each as :meth:`~rheon.polars.ModelBank.gram` returns
-        it, all with the same ``columns`` and ``targets``, and each with
-        ``means_by_target`` and ``cross_centered``.
+        Non-empty sequence of :class:`Gram` mappings with identical
+        ``columns`` and ``targets``, each carrying ``means_by_target`` and
+        ``cross_centered``.
     ``subsets``
-        One list of positions in ``grams`` per fit, each naming a Gram at
-        most once, since a Gram twice in one merge counts its rows twice.
-        ``[[0], [1], ...]`` fits each Gram alone. A subset's parts are
-        pooled as :func:`merge` pools them.
+        Sequence of non-empty index lists into ``grams`` (no duplicate indices
+        within a subset). ``[[0], [1], ...]`` fits each Gram alone.
     ``targets``
-        The targets to fit, by name or position. Default ``None``, every
-        target. Refused beside ``jobs``, whose jobs name their own.
+        Optional target names or positions to fit (default ``None`` fits all
+        targets). Mutually exclusive with ``jobs``.
     ``features``
-        As for :func:`solve`.
+        As in :func:`solve`.
     ``ridge``, ``standardize``
-        As for :func:`solve`. A sequence of ridges fits each value, and
-        gives ``coef``, ``se`` and ``t`` one row per value and
-        ``resid_var``, ``sigma2`` and ``r2`` one entry per value, with ``n``
-        once. Not read under ``path``, since a path is in correlation form.
+        As in :func:`solve`. For a sequence of ridges, ``coef``, ``se``, and
+        ``t`` gain a leading ridge axis and ``resid_var``, ``sigma2``, and
+        ``r2`` become 1-d arrays (``n`` stays scalar). Ignored when ``path`` is
+        set.
     ``path``
-        ``None``, the default, for a ridge fit with its statistics, as
-        :func:`solve` and then :func:`coef_stats` give them. Or a dict of
-        :func:`lars_path`'s ``max_iter``, ``max_active`` and
-        ``penalty_weights`` (``{}`` for none of them) for each target's lasso
-        path instead. The key's older name, ``max_steps``, is refused, naming ``max_iter``. Any
-        other key is refused.
+        ``None`` (default) runs ridge fits with :func:`coef_stats` diagnostics.
+        Pass a dict of :func:`lars_path` options (``max_iter``, ``max_active``,
+        ``penalty_weights``, or ``{}`` for defaults) to trace exact LARS-lasso
+        paths instead. Deprecated key ``max_steps`` and unknown keys are
+        refused.
     ``within``
-        ``True`` pools each subset within its parts, as :func:`merge` with
-        ``within=True``: each fit's intercept is ``nan``, and a ridge fit's
-        degrees of freedom lose one per part. Default ``False``, the union.
+        When ``True``, pool each subset within its parts (as
+        ``merge(..., within=True)``): intercepts are ``nan`` and degrees of
+        freedom deduct one per weighted part. Default ``False`` pools unions.
     ``target_signs``
-        ``None``, the default, or an array of shape ``(len(grams), draws)``,
-        each entry +1 or -1, only with ``within=True``. Column ``d`` is a
-        draw: a sign ``s_i`` for each Gram, which multiplies its targets'
-        centered cross-moments before each subset is pooled,
-        ``c = sum T_i s_i c_i / T``. That is what negating Gram ``i``'s
-        target rows gives, since its co-moments, its target weights and its
-        target variances do not move, so a draw needs no second merge of
-        the co-moments. Every subset is fitted once per draw, so a draw of
-        random signs is a null run of a selection: what it chooses where no
-        column's effect keeps its sign across the Grams. Under a union a
-        negated Gram's target mean moves the gaps between the parts' means
-        too, and the shortcut does not hold, so it is refused there.
+        Optional 2-d ``(len(grams), n_draws)`` array of ``+1`` / ``-1`` signs
+        (requires ``within=True``). Column ``d`` negates selected Grams'
+        centered target cross-moments without re-merging co-moments, enabling
+        sign-flip null runs across every subset. Default ``None``.
     ``threads``
-        How many threads the subsets are fitted on, beside each other:
-        ``None``, the default, is the process's threads, and an integer
-        that many threads, as :class:`~rheon.polars.ModelBank` takes it.
-        Each fit is one thread's arithmetic, so the numbers are the same at
-        any count. Refused unless an integer of at least 1, or ``None``.
+        Optional positive integer thread count; default ``None`` uses the
+        process thread pool. Results are invariant to thread count.
     ``jobs``
-        ``None``, the default, fits every subset, draw and target on
-        ``features``. Otherwise the fits to run, each on columns of its
-        own: a list of mappings, as ``pl.DataFrame.to_dicts()`` gives them,
-        or a Polars ``DataFrame`` of them, one row per job. A job's keys are
-
-        - ``"subset"``, a position in ``subsets``;
-        - ``"target"``, a name or position, as in ``targets``;
-        - ``"draw"``, a column of ``target_signs``, given with it and only
-          with it;
-        - ``"features"``, the job's columns, as ``features`` names them;
-          missing or ``None`` is ``features``, and so every feature when
-          that is ``None`` too;
-        - ``"penalty_weights"``, for a path only: one per column of the job.
-          Missing or ``None`` is ``path``'s, which must then have one per
-          column of the job too, or every weight 1.
-
-        A job's fit is that of its columns merged alone, to the bit (Notes).
+        Optional list of job dicts or Polars ``DataFrame`` specifying per-fit
+        feature sets and weights, with keys ``"subset"`` (index in
+        ``subsets``), ``"target"`` (name or index), ``"draw"`` (column index of
+        ``target_signs``, required iff ``target_signs`` is set), optional
+        ``"features"`` (overrides call-level ``features``), and optional
+        ``"penalty_weights"`` (with ``path`` only). Mutually exclusive with
+        ``targets``. Default ``None``.
 
     .. rubric:: Returns
 
-    One list per subset, with one dict per target. A ridge fit's dict has
-    ``coef``, the coefficients over the Gram's columns, and
-    :func:`coef_stats`' ``resid_var``, ``sigma2``, ``r2``, ``n``, ``se``
-    and ``t``; under a sequence of ridges each number but ``n`` has one row
-    or entry per ridge. A path's dict is :func:`lars_path`'s. With
-    ``target_signs``, one such list per draw. With ``jobs``, one such dict per job, in their
-    order, over every column of the Grams: 0, or ``nan`` for ``se`` and
-    ``t``, at a column the job does not read.
+    Nested list ``results[subset_idx][target_idx]`` (or
+    ``results[draw_idx][subset_idx][target_idx]`` when ``target_signs`` is set;
+    or flat ``results[job_idx]`` when ``jobs`` is set). Each ridge entry is a
+    dict containing ``coef`` plus :func:`coef_stats` keys (``resid_var``,
+    ``sigma2``, ``r2``, ``n``, ``se``, ``t``); each ``path`` entry is a
+    :func:`lars_path` dict. Unfitted columns in ``jobs`` receive ``0.0`` for
+    ``coef`` and ``nan`` for ``se`` / ``t``.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        When:
-
-        - ``grams`` is empty, or the Grams differ in columns or targets;
-        - a subset is empty, or holds a position out of range or twice;
-        - without ``within``, a subset of several holds a Gram pooled within
-          parts (as :func:`merge`);
-        - ``target_signs`` is given without ``within``, has another shape, or
-          holds an entry other than +1 or -1;
-        - ``path`` has an unknown key, a limit below 1, or
-          ``penalty_weights`` of the wrong length or not finite and above 0,
-          as for :func:`lars_path`;
-        - with ``jobs``: ``targets`` is given; a job has a key it does not
-          take, lacks its ``subset`` or ``target``, has a ``subset`` or
-          ``draw`` out of range, a ``draw`` without ``target_signs`` or none
-          with them, ``features`` that are one name, hold the intercept or
-          name a column twice, or ``penalty_weights`` without ``path``, of
-          another length than its columns, or not finite and above 0;
-        - a Gram has no ``means_by_target`` or ``cross_centered``, which
-          :func:`merge` forms after pooling and this does not;
-        - for a ridge fit, ``ridge`` is not finite and at least 0, or a Gram
-          has no target moments (as :func:`coef_stats`);
-        - ``threads`` is below 1.
     :class:`~rheon.WrongTypeError`
-        ``jobs`` is neither a list nor a ``DataFrame``, a job is not a
-        mapping, or a limit in ``path`` is not a whole number. It is a
-        ``TypeError``.
+        Non-integer subset indices, non-sequence/frame ``jobs``, non-mapping
+        job entry, or non-integer ``path`` limits.
     ``TypeError``
-        ``threads`` is not an integer or ``None``, or ``path`` has ``max_steps``,
-        the older name of ``max_iter``.
+        Invalid ``threads`` type or deprecated ``max_steps`` in ``path``.
     ``KeyError``, ``IndexError``
-        As for :func:`solve` and :func:`lars_path`: a job's column or target
-        the Grams do not have is a ``KeyError``, and its position out of
-        range an ``IndexError``, each naming the job.
+        Unknown or out-of-range target or column name/position.
+    ``ValueError``
+        Empty ``grams`` or subset; mismatched columns/targets; out-of-range or
+        duplicate subset indices; union pooling containing a within-pooled
+        Gram; ``target_signs`` without ``within=True`` or invalid values;
+        invalid ``path``, ``jobs``, ``ridge``, or ``threads``; or Grams missing
+        required target moments.
 
     .. rubric:: Examples
 
@@ -2946,24 +2660,18 @@ def solve_subsets(
 
     .. rubric:: See also
 
-    - :func:`merge`, :func:`solve`, :func:`coef_stats` and :func:`lars_path`,
-      one merge and one fit at a time.
-    - *Stability selection over halves of the weeks*, *Per-block
-      coefficients*, *A null for the selection, by sign flips* and *A
-      screen of its own for each path* in `docs/GRAM.md
+    - :func:`merge`, :func:`solve`, :func:`coef_stats`, and :func:`lars_path`,
+      single-subset equivalents.
+    - `docs/GRAM.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Select columns that hold across the weeks
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/select-columns-stably-over-weeks.md>`__
-      and `Fit each block alone, and read the spread
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread>`__,
-      a recipe of each use.
-    - `Pool within blocks to leave their levels out
+      `Select columns that hold across the weeks
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/select-columns-stably-over-weeks.md>`__,
+      and `Pool within blocks to leave their levels out
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-weekly-grams-in-one-pass.md#pool-within-blocks-to-leave-their-levels-out>`__.
 
     .. rubric:: Notes
 
-    **A path over each pair of blocks, its null runs under random signs,
-    and a screen of its own for each job**, on the example's blocks:
+    Paths over block pairs, sign-flip nulls, and per-job screens in one call:
 
     .. code-block:: python
 
@@ -2988,72 +2696,19 @@ def solve_subsets(
 
         [['x0'], ['x0']] 20 2 [['x0'], ['x0']]
 
-    **The ridge fit** is
+    **Ridge statistics and factorization.** Ridge fits solve
+    ``(A + ridge * I) b = r_t`` and compute ``resid_var``, ``sigma2`` (using
+    ``n = target_n_kish`` and deducting degrees of freedom for active
+    positive-variance features plus the intercept or ``target_within_parts``),
+    ``se``, and ``t`` via Rust Cholesky (matching :func:`solve` and
+    :func:`coef_stats` to condition-number rounding, with ``nan`` when a
+    factorization fails or a column has zero variance; zero-variance columns
+    use no degree of freedom).
 
-    .. code-block:: text
-
-        (A + ridge * I) b = r_t            A, r_t as solve() forms them
-        b_0       = ybar_t - m_t . b       the intercept, with one
-        resid_var = S_yy - 2 b' r_t + b' A b
-        sigma2    = resid_var * n / (n - p)      n = target_n_kish
-        se        = sqrt(diag(inv(A)) * sigma2 / n),   t = b / se
-        se_0      = sqrt((1 + m_t' inv(A) m_t) * sigma2 / n)
-
-    with ``p`` the columns with variance and the intercept, or under
-    ``within`` the columns with variance and the parts the target has rows
-    in. A column of none, such as a constant that ``standardize`` drops at
-    0, has no coefficient to estimate and spends no degree of freedom. With
-    an intercept, ``A`` is the columns' centered co-moments, ``r_t`` the
-    target's centered cross-moments, ``m_t`` its column means, ``ybar_t``
-    its mean and ``S_yy`` its variance. Without one they are the raw
-    moments and ``E[y**2]``, as :func:`coef_stats` reads them, and there is
-    no ``se_0``. Under ``within`` the intercept has none either. Under
-    ``standardize`` the system is solved in correlation form, as
-    :func:`solve` solves it.
-
-    **The ridge fit's system and the inverse its errors read are both
-    factorized by Cholesky**, where :func:`solve` runs
-    numpy's symmetric eigendecomposition and :func:`coef_stats` its
-    inverse, so the two agree to rounding: the system's condition number
-    times ``1e-16``, measured within ``5e-13`` of each number's size at
-    2,000 columns. A system whose factorization fails, such as a constant
-    column under a ridge of 0, gives ``nan`` here, where :func:`solve`
-    divides by an eigenvalue of 0 or of rounding size. A nearly singular one
-    gives what any solve of it gives, rounding noise. A column of no
-    variance, such as a constant that ``standardize`` drops at 0, has
-    ``nan`` for its ``se`` and ``t``, and the other columns' are read from
-    the inverse of the columns kept, as a fit without it gives them.
-
-    **The Grams are read once**, into memory the call holds while it runs,
-    and every subset is merged and fitted there, on the process's threads,
-    without a Python copy of a matrix per subset. The copy is the Grams' size again
-    for the call's length. A subset's merge is formed on the columns its
-    fits read and the intercept alone, and dropped when its fits are done.
-    Its targets share one factorization. The merge is :func:`merge`'s
-    arithmetic entry for entry, so it agrees with it to the bit. For 38
-    Grams and 100 subsets of 19, measured on an M4 Pro on 2026-11-08 under
-    a load near 10, it took 0.015 s at 200 columns and 3.3 s at 2,000, where
-    the loop of :func:`merge`, :func:`solve` and :func:`coef_stats` took
-    0.51 s and 80 s.
-
-    **Jobs.** Each subset is merged once, on the intercept and every column
-    its jobs read, and each draw pools its cross-moments again once per
-    subset. A job's fit is that of its columns merged alone, to the bit: a
-    path is :func:`lars_path` on ``subset(merge(parts, within=within),
-    ["intercept", *features])`` (without ``"intercept"`` on a Gram through
-    the origin) of the subset's Grams, each with its
-    targets' cross-moments times its sign in the draw. A ridge fit is this
-    call's on ``[subsets[subset]]``, ``target_signs[:, [draw]]``,
-    ``features`` and ``targets=[target]``. Jobs that share a subset, draw
-    and columns share that design's factorization, and the jobs run beside
-    each other on the threads, as the subsets do. A screen per subset, per
-    target and per draw, as complementary-pairs stability selection runs,
-    is then one call. It was measured on an M4 Pro on 2026-11-08 under a
-    load near 5, with 100 subsets of 19 of 38 Grams, 11 draws and 10
-    targets: 11,000 jobs, each a path to 10 columns on 400 of 1,500
-    columns. The call took 13 ms a subset. The loop took 700 ms a subset:
-    :func:`merge` of the subset's signed Grams for each draw, then
-    :func:`subset` and :func:`lars_path` for each job.
+    **Execution and sharing.** Input Grams are copied once into Rust; each
+    subset merges only required columns, shares factorizations across targets
+    (and across jobs sharing a subset, draw, and feature set), and matches
+    :func:`merge` and :func:`lars_path` to the bit.
     """
     np = _np()
     threads = _check_threads(threads)
@@ -3522,58 +3177,52 @@ def coef_stats(
     target: str | int = 0,
     features: Sequence[str | int] | None = None,
 ) -> dict[str, Any]:
-    """Compute the residual variance, standard errors and t-statistics of a fit from a Gram.
+    """Compute residual variance, standard errors, and ``t``-statistics for a fit from a Gram.
 
-    Use it to judge a fit read off a Gram, such as one :func:`solve`
-    returns: how good it is, and which coefficients are real, without the
-    rows. For many merged subsets of Grams at once, :func:`solve_subsets`
-    returns the same statistics beside each fit.
+    Use it to evaluate any coefficient vector (such as one from :func:`solve`)
+    without re-reading raw rows. To compute fits and statistics across many
+    merged subsets at once, use :func:`solve_subsets`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it, with
-        its target moments (``target_vars`` and ``target_n_kish``).
+        A :class:`Gram` carrying target moments (``target_vars`` and
+        ``target_n_kish``, plus ``target_means`` if no intercept column is
+        present).
     ``coef``
-        The fit, one entry per Gram column, as :func:`solve` returns it.
+        Coefficient vector of length ``len(g["columns"])``, matching
+        :func:`solve` output order.
     ``target``
-        The target the fit predicts, by name or position. Default 0, the
-        first.
+        Target name or integer position. Default ``0``.
     ``features``
-        The columns fitted, as for :func:`solve`. The other columns' entries
-        in ``coef`` are not read, and their ``se`` and ``t`` are ``nan``.
-        Default ``None``, every column.
+        Optional feature subset matching the fitted columns; unfitted columns
+        are ignored and receive ``nan`` for ``se`` and ``t``. Default ``None``
+        includes every non-intercept column.
 
     .. rubric:: Returns
 
-    A dict:
+    A ``dict`` with six keys:
 
     ``resid_var``, ``sigma2``, ``r2``
-        The residual variance of the fit, its estimate corrected for the
-        degrees of freedom, and ``1 - resid_var / Var[y]``.
+        Residual mean square, degrees-of-freedom-adjusted error variance
+        ``resid_var * n / (n - p)``, and ``1 - resid_var / S_yy``.
     ``n``
-        Kish's effective sample size, which the correction and the errors
-        use (``target_n_kish``).
+        Kish's effective sample size ``target_n_kish[target]``.
     ``se``, ``t``
-        Arrays over the same columns as ``coef``, the intercept's included
-        (``nan`` on a Gram pooled within parts), and ``nan`` for a column
-        not fitted. A fitted column of no variance, such as a constant that
-        :func:`solve`'s ``standardize`` drops at 0, has ``nan`` too, and the others' are
-        read from the inverse of the columns with variance, as a fit without
-        it gives them. A ``coef`` that is ``nan``, such as :func:`solve`'s
-        on a constant column without ``standardize``, gives ``nan``
-        throughout.
+        Float64 arrays over ``g["columns"]``. Unfitted columns, zero-variance
+        columns, and within-pooled intercepts receive ``nan``; any ``nan``
+        entry in ``coef`` propagates ``nan`` across statistics.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        A ``coef`` without one entry per Gram column; a Gram without target
-        moments, such as a mapping built by hand without them
-        (:meth:`~rheon.polars.ModelBank.gram` reports both); the intercept
-        or a column named twice among ``features``, as for :func:`solve`;
-        an array not sized to the Gram's columns and targets, such as a ``means`` of one entry.
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
     ``KeyError``, ``IndexError``
-        As for :func:`solve`.
+        As in :func:`solve`.
+    ``ValueError``
+        ``coef`` length does not match ``g["columns"]``; ``g`` lacks
+        ``target_vars``, ``target_n_kish``, or (without intercept)
+        ``target_means``; invalid ``features``; or mismatched Gram array sizes.
 
     .. rubric:: Examples
 
@@ -3596,71 +3245,38 @@ def coef_stats(
 
     .. rubric:: See also
 
-    - :func:`solve`, the fit.
-    - :func:`solve_subsets`, the fit and these statistics for many merged
-      subsets.
+    - :func:`solve`, to compute the coefficient vector.
+    - :func:`solve_subsets`, batched fits and statistics over Gram subsets.
     - *A ridge and its t* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Fit a ridge from a Gram
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Fit a ridge from a Gram
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md>`__.
 
     .. rubric:: Notes
 
-    **The statistics** read the target's variance ``Var[y]`` from the Gram:
+    With an intercept column, statistics read centered moments:
 
     .. code-block:: text
 
         resid_var = Var[y] - 2 b' Cov[X, y] + b' C b + (b_0 + m . b - ybar)**2
-        sigma2    = resid_var * n / (n - k)          # n = target_n_kish
+        sigma2    = resid_var * n / (n - p)                # n = target_n_kish
         se        = sqrt(diag(inv(C)) * sigma2 / n)
-        se_0      = sqrt((1 + m' inv(C) m) * sigma2 / n)   # the intercept's
+        se_0      = sqrt((1 + m' inv(C) m) * sigma2 / n)
         t         = b / se
         r2        = 1 - resid_var / Var[y]
 
-    ``b`` is the slopes, ``b_0`` the intercept, ``C`` the features'
-    centered co-moments, ``Cov[X, y]`` the target's centered cross-moments
-    (``cross_centered``), ``m`` the column means over the target's rows and
-    ``ybar`` the target's mean. The last term is the intercept's error
-    against least squares' ``ybar - m . b``, so ``resid_var`` is the
-    residuals' mean square for any coefficients: for those :func:`solve`
-    returns it is 0, to a rounding. ``k`` counts the
-    features with variance and the intercept: a column of none, such as a
-    constant that ``standardize`` drops at 0, has no coefficient to
-    estimate and spends no degree of freedom. ``se_0`` is least squares'
-    error of the intercept, ``ybar - m . b``: the mean and the slopes are
-    uncorrelated, so its variance is ``Var[ybar] + m' Var[b] m``. On a Gram
-    pooled within parts (``merge(within=True)``), ``k`` counts the features
-    with variance and one intercept per part the target has rows in
-    (``target_within_parts``). The intercept then has no error, since each
-    part had its own. The fit's ``r2`` is the share of the variance inside
-    the parts that it explains.
+    Zero-variance features use no degree of freedom and keep ``nan`` for ``se``
+    and ``t``; on within-pooled Grams (``merge(within=True)``), ``p`` counts
+    positive-variance features plus ``target_within_parts[target]`` and the
+    intercept has ``nan`` error. Without an intercept column, statistics read
+    raw second moments (``E[z z']``, ``E[z y]``, ``E[y**2]``), matching
+    uncentered OLS through the origin.
 
-    **For a ridge fit, the standard errors are those of least squares, at
-    the ridge fit's residual variance.** ``inv(C)`` is the inverse of the
-    unpenalized matrix, so the errors take no account of the shrinkage,
-    which makes a ridge's coefficients less variable than least squares',
-    nor of the bias it adds. At a ridge near 0 they are least squares' own.
-
-    **Without an intercept, the statistics read the raw moments, as least
-    squares through the origin does.** On a Gram without an intercept
-    column, as a :func:`subset` without ``"intercept"`` gives, ``C`` is
-    ``E[z z']``, the co-moments plus the outer product of the means,
-    ``Cov[X, y]`` is ``E[z y]`` (``cross_moments``), and ``Var[y]`` is
-    ``E[y**2]``. So ``resid_var`` is the residuals' mean square, ``se`` and
-    ``t`` are least squares' through the origin, and ``r2`` is uncentered,
-    ``1 - E[e**2] / E[y**2]``, as statsmodels reports a fit with no
-    constant. ``k`` counts the features alone, those not identically 0. On
-    a Gram pooled within parts the means are 0, the target's too, so the
-    raw moments are the centered ones and nothing moves.
-
-    **The sample size is Kish's effective sample size, not the weight.**
-    ``n`` is ``target_n_kish``, not ``weight_sum``: a weighted stream's
-    weight sum is not a count, and dividing by it would report standard
-    errors too small by the factor the weights are unequal by. The rows
-    behind an exponentially weighted fit are also neither independent nor
-    identically distributed, so read a ``t`` here as a scale for comparing
-    coefficients, not as a p-value.
+    For ridge coefficients, ``inv(C)`` uses the unpenalized design inverse at
+    the ridge fit's ``resid_var`` (ignoring ridge shrinkage variance reduction
+    and bias). Because exponentially weighted rows are neither independent nor
+    identically distributed, treat ``t`` as a relative scale rather than an
+    exact p-value.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.coef_stats")
@@ -3763,44 +3379,40 @@ def coef_stats(
 
 
 def vif(g: Gram, *, features: Sequence[str | int] | None = None) -> Any:
-    """Compute each column's variance inflation factor from a Gram.
+    """Compute each feature's variance inflation factor from a Gram.
 
-    Use it to find the columns whose coefficients a fit cannot pin down,
-    because the other columns explain them. To see which columns share a
-    near-dependency, use :func:`condition`. To read the correlations
-    themselves, use :func:`correlation`.
+    Use it to spot features explained by linear combinations of the other
+    features. To see which features share each near-dependency, use
+    :func:`condition`; to inspect pairwise correlations directly, use
+    :func:`correlation`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it.
+        A :class:`Gram` from :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, :func:`subset`, or :func:`from_row`.
     ``features``
-        The columns to diagnose, by name or position. Default ``None``, the
-        Gram's columns without the intercept: a constant is explained
-        perfectly by any other constant, so its factor is undefined. The
-        intercept, or a column named twice, is refused.
+        Optional feature names or positions to diagnose (default ``None``
+        includes all non-intercept columns). Refuses ``"intercept"`` and
+        duplicate columns.
 
     .. rubric:: Returns
 
-    A float array over ``features``: ``1 / (1 - R2_j)`` for each column
-    ``j``, with ``R2_j`` the share of its variance the other columns
-    explain. A column the model found constant reports ``inf``. Above
-    about 10, a common rule of thumb, the column's coefficient has more than
-    ten times the variance it would have on uncorrelated columns. Fit such a
-    column with a ridge, on a subset, or as a feature set the spec fits
-    beside the full one (``ewridge``'s ``feature_sets``). Read anything past
-    1e10 as an exact dependency (Notes).
+    A 1-d float64 array ``1 / (1 - R2_j)`` over ``features``. Constant columns
+    report ``inf``; values above roughly ``10`` indicate noticeable variance
+    inflation and values above ``1e10`` indicate exact linear dependence (see
+    Notes). Regularize affected designs with ridge or fit alternate feature
+    subsets via :func:`rheon.spec.ewridge`'s ``feature_sets``.
 
     .. rubric:: Raises
 
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
+    ``KeyError``, ``IndexError``
+        Unknown or out-of-range column in ``features``.
     ``ValueError``
-        The intercept or a column named twice among ``features``; an array
-        not sized to the Gram's columns and targets, such as a ``means`` of
-        one entry.
-    ``KeyError``
-        A name the Gram does not have.
-    ``IndexError``
-        A position outside the Gram's columns.
+        ``"intercept"`` or duplicate column in ``features``, or mismatched Gram
+        array sizes.
 
     .. rubric:: Examples
 
@@ -3822,39 +3434,22 @@ def vif(g: Gram, *, features: Sequence[str | int] | None = None) -> Any:
 
     .. rubric:: See also
 
-    - :func:`condition`, which says which columns share a near-dependency.
+    - :func:`condition`, variance-decomposition proportions across columns.
     - *Is the fit determined?* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Find the columns that leave a fit undetermined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__.
 
     .. rubric:: Notes
 
-    **The factors are the diagonal of the inverse correlation matrix**,
-    read from its eigendecomposition ``R = V diag(d) V'`` as
-    ``VIF_j = sum_i V_ji^2 / d_i``. An eigenvalue at or below numpy's rank
-    tolerance, ``d_max * k * eps``, with ``k`` the number of columns and
-    ``eps`` the float64 rounding unit, is a dependency: a column with a
-    weight past ``sqrt(eps)`` in its direction reports ``inf``. A
-    pseudo-inverse would drop that direction instead, and it read an exact
-    duplicate at 0.25, below the floor of 1 a factor cannot go under.
-
-    **A column that is an exact linear combination of the others reads**
-    ``inf`` **or a number past 1e10, not always** ``inf``. Its ``R2_j`` is
-    1, but rounding in the accumulated moments can leave the dependency's
-    eigenvalue just above the tolerance, and the column then reads about
-    1e14. On 5,000 rows, a copy times 100 plus 3 read 2.2e14 at ``lam =
-    0.999`` and ``inf`` at ``lam = 1``. Three columns where the third is the
-    sum of the first two read 1.2e14 to 2.4e14 at ``lam = 1`` and ``inf`` at
-    0.999.
-
-    **A factor near 1 does not say a column is in no dependency.** A column
-    whose part in a dependency is tiny reads near 1, as if it stood apart.
-    Take ``c = a + b`` with ``a`` spread a million times as wide as ``b``:
-    ``b``'s weight in the dependency's direction, in correlation units, is
-    5e-13, far below ``sqrt(eps)``. It read 1.0002 where ``a`` and ``c``
-    read ``inf``.
+    Computes the diagonal of ``R^-1`` from the correlation matrix
+    eigendecomposition ``R = V diag(d) V'`` as ``VIF_j = sum_i V_ji^2 / d_i``.
+    Any eigenvalue at or below ``d_max * k * eps`` marks a null direction, and
+    any feature with squared loading above ``sqrt(eps)`` in the null space
+    reports ``inf``. Rounding in moment accumulation can leave an exact linear
+    combination just above rank tolerance (reporting ``~1e14`` instead of
+    ``inf``), and a tiny-scale term in an exact dependency can load below
+    ``sqrt(eps)`` and read near ``1``.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.vif")
@@ -3877,52 +3472,47 @@ def vif(g: Gram, *, features: Sequence[str | int] | None = None) -> Any:
 
 
 def condition(g: Gram, *, features: Sequence[str | int] | None = None) -> dict[str, Any]:
-    """Compute Belsley's collinearity diagnostics for the design a Gram holds.
+    """Compute Belsley's collinearity diagnostics for a Gram's design matrix.
 
-    Use it to find which columns share a near-dependency, and how close to
-    singular the design is. :func:`vif` says only that a column is in a
-    dependency, and a single condition number only that there is one.
+    Use it to identify which columns share each near-dependency and how close
+    the design is to singular. For per-column variance inflation alone, use
+    :func:`vif`.
 
     .. rubric:: Parameters
 
     ``g``
-        The Gram, as :meth:`~rheon.polars.ModelBank.gram` returns it.
+        A :class:`Gram` from :meth:`~rheon.polars.ModelBank.gram`,
+        :func:`merge`, :func:`subset`, or :func:`from_row`.
     ``features``
-        The columns to diagnose, by name or position. Default ``None``,
-        every column of the Gram, the intercept included.
+        Optional column names or positions to diagnose. Default ``None``
+        includes every column in ``g``, including the intercept.
 
     .. rubric:: Returns
 
-    A dict:
+    A ``dict`` with five keys:
 
     ``columns``
-        The columns diagnosed, in order.
+        Diagnosed column names in order.
     ``singular_values``
-        The singular values of the column-scaled design, largest first.
+        Singular values of the unit-column-scaled raw design, largest first.
     ``condition_indexes``
         ``s_max / s_j`` for each singular value ``s_j``.
     ``kappa``
-        The largest condition index.
+        Largest condition index (``nan`` if ``columns`` is empty).
     ``proportions``
-        The variance-decomposition proportions: one row per component and
-        one column per column diagnosed, each column summing to 1.
-
-    A component with a large condition index and a large share of two or
-    more columns' variance is a near-dependency between exactly those
-    columns. Belsley's rule of thumb is an index above 30 with two
-    proportions above 0.5.
+        Variance-decomposition proportions with shape ``(k, k)`` (rows are
+        components, columns sum to ``1``). Belsley's rule of thumb flags any
+        component with condition index above ``30`` and two or more column
+        proportions above ``0.5``.
 
     .. rubric:: Raises
 
-    ``KeyError``
-        A name the Gram does not have.
-    ``IndexError``
-        A position outside the Gram's columns.
+    :class:`~rheon.WrongTypeError`
+        ``g`` is not a mapping.
+    ``KeyError``, ``IndexError``
+        Unknown or out-of-range column in ``features``.
     ``ValueError``
-        A column named twice, by name or by position: two copies of one
-        column are an exact dependency, which needs no diagnosis. Or an
-        array not sized to the Gram's columns and targets, such as a
-        ``means`` of one entry.
+        Duplicate column in ``features``, or mismatched Gram array sizes.
 
     .. rubric:: Examples
 
@@ -3945,20 +3535,18 @@ def condition(g: Gram, *, features: Sequence[str | int] | None = None) -> dict[s
 
     .. rubric:: See also
 
-    - :func:`vif`, each column's variance inflation.
+    - :func:`vif`, per-feature variance inflation factors.
     - *Is the fit determined?* in `docs/GRAM.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Find the columns that leave a fit undetermined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
-      a recipe that runs.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__ and
+      `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__.
 
     .. rubric:: Notes
 
-    The design is scaled to unit column length first, Belsley's
-    prescription, but not centered: the intercept is part of the
-    collinearity when a column is nearly constant, and centering hides that.
-    ``singular_values`` are of that scaled raw matrix, so they are the
-    square roots of the eigenvalues of the scaled second-moment matrix.
+    Following Belsley, columns are scaled to unit norm on the uncentered second-
+    moment matrix ``comoments + outer(means, means)`` without centering, so
+    near-constant columns collinear with the intercept are surfaced rather than
+    masked.
     """
     np = _np()
     _check_shapes(np, g, "rheon.gram.condition")

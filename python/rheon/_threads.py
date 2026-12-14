@@ -43,47 +43,41 @@ def _check_threads(threads: object) -> int | None:
 
 
 def thread_pool_size(*, threads: int | None = None) -> int:
-    """The number of threads a bank given this ``threads`` argument runs on.
+    """Return the number of worker threads a model bank runs on.
 
-    Use it to see how many threads a bank will use before you build one, or
-    what ``RHEON_MAX_THREADS`` gives. Polars' own threads are
-    separate, set by ``POLARS_MAX_THREADS``, and ``pl.thread_pool_size()``
-    reports those.
+    Use this function to inspect the effective thread count before creating a
+    :class:`~rheon.polars.ModelBank`, or to check how ``RHEON_MAX_THREADS``
+    resolves. Polars manages its own threads separately via
+    ``POLARS_MAX_THREADS`` and ``pl.thread_pool_size()``.
 
     .. rubric:: Parameters
 
     ``threads``
-        The count a bank would be given, as :class:`ModelBank` takes it.
-        ``None``, the default, names the process's shared threads, which
-        every bank given no ``threads`` runs on. ``RHEON_MAX_THREADS``
-        sets their number when they are first used (unset or ``0``: one
-        thread per core), and the number never changes after that. This call
-        starts them if nothing has yet. An integer ``n`` names ``n`` threads,
-        which this call checks without starting them.
+        Worker thread count, matching :class:`~rheon.polars.ModelBank`'s
+        ``threads`` argument. Default ``None`` queries the shared bank threads
+        governed by ``RHEON_MAX_THREADS`` (unset or ``0`` selects one thread
+        per core; fixed on first use and initialized here if not yet started).
+        Passing a positive integer validates and returns that count without
+        starting new threads.
 
     .. rubric:: Returns
 
-    ``int``: the number of threads.
+    ``int``: resolved number of bank worker threads.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``threads`` is not an integer, a bool included.
+        ``threads`` is not an integer (booleans are refused).
     ``ValueError``
-        ``threads`` is below 1, or above 1024 (or the machine's core count,
-        where that is larger); or ``threads`` is ``None`` and
-        ``RHEON_MAX_THREADS`` is set to anything but a whole number,
-        or to a count past the same bound. More threads than cores run no
-        faster, and a pool starts all of its threads at once. A bank refuses
-        the same values: a ``threads`` when it is made, and a bad
-        ``RHEON_MAX_THREADS`` at its first call that runs. Both are
-        checked before any thread starts.
+        ``threads`` is below ``1`` or above ``max(1024, cpu_count)``, or
+        ``threads`` is ``None`` and ``RHEON_MAX_THREADS`` is not a valid
+        non-negative integer within the same upper bound.
 
     .. rubric:: Examples
 
     .. code-block:: python
 
-        print(rp.thread_pool_size(threads=2))   # 2: checked, and no thread starts
+        print(rp.thread_pool_size(threads=2))   # 2: validated without starting threads
 
     .. code-block:: text
 
@@ -91,6 +85,7 @@ def thread_pool_size(*, threads: int | None = None) -> int:
 
     .. rubric:: See also
 
-    - :class:`ModelBank`, whose ``threads`` argument this reads.
+    - :class:`rheon.polars.ModelBank`, whose ``threads`` argument uses the
+      same validation and limits.
     """
     return int(_native.thread_pool_size(_check_threads(threads)))

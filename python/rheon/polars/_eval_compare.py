@@ -1,9 +1,9 @@
-"""Forecast comparison tests: loss builders for :func:`diebold_mariano`,
-Giacomini-White conditional predictive ability (:func:`giacomini_white`), and
-anytime-valid bounded mean sequential tests (:func:`mean_seqtest`).
+"""Prediction comparison tests for :mod:`rheon.polars.eval`.
 
-Split out of ``eval.py`` so every source file stays well below the repository
-size cap. Public functions are re-exported from :mod:`rheon.polars.eval`.
+Implements loss builders for :func:`~rheon.polars.eval.diebold_mariano`,
+Giacomini-White conditional predictive ability (:func:`giacomini_white`), and
+anytime-valid bounded mean sequential tests (:func:`mean_seqtest`). Public
+functions are re-exported from :mod:`rheon.polars.eval`.
 """
 
 from __future__ import annotations
@@ -988,10 +988,7 @@ def _gw_state_bytes(q: int, lags: int, instrument_lags: int, horizon: int = 1) -
 
 
 def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
-    """A group key as a dict key: every NaN the one object ``math.nan``, so
-    a NaN key is one key as Polars' ``group_by`` reads it, where a NaN read
-    a row at a time equalled nothing and opened a state of its own (review
-    584, P7-13)."""
+    """Normalize a group key tuple so every NaN maps to ``math.nan``."""
     return tuple(math.nan if isinstance(v, float) and v != v else v for v in vals)
 
 
@@ -1221,113 +1218,102 @@ def giacomini_white(
 ) -> pl.DataFrame | pl.LazyFrame:
     """Test conditional equal predictive ability between two specs.
 
-    Applies Giacomini and White's (2006) Wald test. Unlike
-    :func:`diebold_mariano`, which tests whether the unconditional mean
-    loss differential is zero, this test regresses the loss differential
-    ``d_t = L(resid_b) - L(resid_a)`` on a vector of instruments ``h_t``
-    (a constant, ``instrument_lags`` lagged differentials, and any extra
-    ``instruments`` columns) and computes the HAC Wald statistic
-    ``n Z̄' Ω⁻¹ Z̄ ~ χ²(q)`` where ``Z_t = h_t d_t`` and ``q = 1 +
-    instrument_lags + len(instruments)``. The p-value is read against the
-    asymptotic ``χ²(q)`` (normal-limit) distribution rather than a fixed-b
-    law, so large bandwidth ratios ``(lags + 1) / n`` still over-reject.
+    Use it to ask whether one spec's loss differential is predictable from
+    information known at prediction time. Unlike
+    :func:`~rheon.polars.eval.diebold_mariano`, which tests whether the
+    unconditional mean loss differential is zero, this test projects the loss
+    differential onto an instrument vector (a constant, lagged differentials,
+    and optional instrument columns) and computes a HAC Wald statistic. For
+    unconditional tests use :func:`~rheon.polars.eval.diebold_mariano` or
+    :func:`~rheon.polars.eval.clark_west`; for sequential row-by-row testing
+    use :func:`~rheon.polars.eval.seqtest` or :func:`mean_seqtest`.
 
     .. rubric:: Parameters
 
     ``df``
         A ``DataFrame`` or ``LazyFrame`` holding both specs' output columns.
     ``a``, ``b``
-        The names of the two specs' output columns.
+        Names of the two specs' output columns.
     ``targets``, ``a_suffix``, ``b_suffix``
-        As in :func:`diebold_mariano`.
+        As in :func:`~rheon.polars.eval.diebold_mariano`.
     ``loss``, ``quantile``, ``linex_a``
         Loss function applied to each residual: ``"squared"`` (default),
         ``"absolute"``, ``"pinball"`` (requires ``quantile`` in ``(0, 1)``),
         ``"linex"`` (requires non-zero ``linex_a``), or a callable mapping a
         residual Polars expression to a loss expression.
     ``lags``
-        Newey-West Bartlett lag truncation order ``L >= 0`` of ``Ω``, the
-        variance's, or ``None`` (the default), which uses ``0`` when
-        ``horizon=1`` and ``2 * horizon`` when ``horizon > 1``. Raising
-        ``lags`` reduces Bartlett truncation bias from overlapping errors at
-        the cost of noisier variance estimates and requiring at least
+        Newey-West Bartlett lag truncation order ``L >= 0`` for the long-run
+        variance, or ``None`` (default) for ``0`` when ``horizon=1`` and
+        ``2 * horizon`` when ``horizon > 1``. Raising ``lags`` reduces
+        truncation bias from overlapping residuals, increases variance
+        estimation noise, and requires at least
         ``max(q + 1, 4) * (lags + 1)`` effective rows before reporting a
-        statistic (shorter groups return null). Passing an explicit ``lags``
-        below ``horizon - 1`` emits a :class:`~rheon.RheonWarning`, because
-        overlapping shocks then understate ``Ω`` and inflate false
-        rejections. It widens the variance and does nothing for the
-        instruments' mean.
+        statistic (shorter groups return null). An explicit ``lags`` below
+        ``horizon - 1`` emits :class:`~rheon.RheonWarning`, because
+        overlapping shocks understate the variance and inflate false
+        rejections.
     ``instrument_lags``
         Number of lagged loss differentials included in the instrument vector
-        beside the constant (1 by default; 0 gives the unconditional test):
+        beside the constant (default 1; 0 gives the unconditional test):
         ``d_{t-horizon}, ..., d_{t-horizon-instrument_lags+1}``.
     ``horizon``
-        The rows the target looks ahead, 1 by default (a target of the row
-        itself). An instrument must be known when the row is forecast, and
-        the newest differential known then is ``d_{t-horizon}``: under a
-        target summed over the next ``h`` rows, ``d_{t-1}`` shares ``h - 1``
-        shocks with ``d_t``, so with the instruments starting at lag 1 the
-        test rejected an exact null on every stream of 500 rows at ``h = 5``
-        (5% at lag ``h``, measured on 400 streams).
+        Rows the target looks ahead (default 1 for a single-step target).
+        Instruments must be known at prediction time, so the newest lagged
+        differential used is ``d_{t-horizon}``.
     ``instruments``
         Optional sequence of numeric column names in ``df`` appended to the
-        instrument vector ``h_t``. Each must be known at the row's forecast
-        time: a feature of the row is, a column made from the target is
-        not.
+        instrument vector. Each column must be known when the row is
+        predicted.
     ``group``
-        Optional group column or list of columns to test each group separately.
+        Optional group column or list of columns to test each group
+        separately.
     ``half_life``
         ``None`` (default) returns one summary row per ``(group, target)``.
-        A finite positive number of rows adds one output column ``name`` with
-        the exponentially weighted per-row statistic ``gw_<target>``: each
-        row before weighed by ``w = λ^age``, ``λ = 0.5 ** (1 / half_life)``,
-        the statistic is ``S' V⁻¹ S`` with ``S = Σ w_t Z_t`` and ``V`` its
-        variance, ``Σ_l k_l Σ_t w_t w_{t-l} (Z_t Z_{t-l}' + Z_{t-l} Z_t')``
-        (``k_0 = 1/2``, Bartlett's ``k_l = 1 - l / (L + 1)``). The variance
-        of a weighted sum is summed at the squares of its weights, so a
-        stretch of rows whose differentials are more variable than the rest
-        counts in ``V`` at the weight it has in ``S``: averaged at ``w``, a
-        spread tripled over the last half half-life (``half_life=20``)
-        rejected a true null at a nominal 5% on 10.7% of 20,000 streams, and
-        summed at ``w²`` on 4.4%.
-        Unweighted, this is ``n Z̄' Ω⁻¹ Z̄``.
+        A finite positive number of rows adds an output column ``name`` with
+        the exponentially weighted per-row statistic ``gw_<target>`` (see
+        Notes).
     ``min_samples``
         Minimum effective sample size required before reporting a statistic
-        (30 by default): the complete observations ``Z_t`` without
-        ``half_life``, and with it the size of the variance's own sum,
-        ``(Σ w²)² / Σ w⁴``, about half Kish's ``(Σ w)² / Σ w²``. The
-        statistic also requires at least ``q`` of them and Bartlett effective
-        degrees of freedom, that size over ``lags + 1``, of at least
-        ``max(q + 1, 4)``.
+        (default 30): complete observations without ``half_life``, or the
+        variance sum's effective sample size ``(Σ w²)² / Σ w⁴`` with
+        ``half_life``. The statistic also requires at least ``q`` observations
+        and Bartlett effective degrees of freedom (that size over
+        ``lags + 1``) of at least ``max(q + 1, 4)``.
     ``name``
-        Output column name when ``half_life`` is set (``"giacomini_white"``
-        by default).
+        Output column name when ``half_life`` is set (default
+        ``"giacomini_white"``).
     ``max_state_bytes``
-        The bytes one target's state may hold per group, ``None`` (the
-        default) for 262,144 (256 KiB). Each target keeps its own state per
-        group — the instruments' sums and the ``lags + 1`` cross-moment
-        matrices of ``q`` by ``q``, with a ring of
-        ``instrument_lags + horizon - 1`` differentials and ``lags``
-        instrument vectors, fixed by the call — so the cap is enforced per
-        target (not summed across targets). A call past the cap is refused
-        before it reads a row, naming the bytes it needs. Any whole number
-        above 0; the test runs over one frame, so no run total bounds it.
+        The bytes one target's state may hold per group, or ``None`` (default)
+        for 262,144 (256 KiB). Each target keeps its own state per group —
+        instrument sums, ``lags + 1`` cross-moment matrices of ``q`` by ``q``,
+        and ring buffers of ``instrument_lags + horizon - 1`` differentials
+        and ``lags`` instrument vectors — so the cap applies per target (not
+        summed across targets). Calls past the cap are refused before reading
+        a row, naming the required byte count.
 
     .. rubric:: Returns
 
-    Without ``half_life``, a ``DataFrame`` with columns ``[*group, "target",
-    "n", "df", "gw", "p_value"]``. With ``half_life``, ``df`` (or a streaming
-    ``LazyFrame``) with an output column ``name`` holding ``gw_<target>``.
+    Without ``half_life``, a ``DataFrame`` with columns
+    ``[*group, "target", "n", "df", "gw", "p_value"]``. With ``half_life``,
+    ``df`` (or a streaming ``LazyFrame``) with an added output column ``name``
+    holding ``gw_<target>`` per target.
 
     .. rubric:: Raises
 
     ``ValueError``
-        A group column named like a column of the summary (``target``,
-        ``n``, ``df``, ``gw`` or ``p_value``) without ``half_life``; a
-        state past ``max_state_bytes``, or a ``max_state_bytes`` below 1; a
-        ``half_life`` whose variance's size ``(Σ w²)² / Σ w⁴`` never
-        reaches what ``min_samples``, ``q`` and ``lags`` ask for, since its
-        statistic would be null on every row.
+        Invalid ``loss``, ``horizon``, ``lags``, ``instrument_lags``,
+        ``min_samples``, or ``max_state_bytes``; duplicate instrument names; a
+        group column colliding with summary output columns (``target``, ``n``,
+        ``df``, ``gw``, ``p_value``); per-target state exceeding
+        ``max_state_bytes``; or a ``half_life`` whose variance size
+        ``(Σ w²)² / Σ w⁴`` can never reach the threshold required by
+        ``min_samples``, ``q``, and ``lags``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``, an argument has
+        the wrong type, or an instrument column is non-numeric.
+    :class:`~rheon.OutputColumnNotFoundError`, :class:`~rheon.ColumnNotFoundError`
+        ``a``, ``b``, a ``group`` column, or an instrument column is missing
+        from ``df``.
 
     .. rubric:: Examples
 
@@ -1340,6 +1326,35 @@ def giacomini_white(
         b = rp.spec.rls("rls", targets=["y"], features=["x0", "x1"], half_life=100.0)
         out = rp.ModelBank([a, b]).fit_predict(df)
         res = rp.eval.giacomini_white(out, a="ridge", b="rls", instrument_lags=1, lags=2)
+
+    .. rubric:: See also
+
+    - :func:`~rheon.polars.eval.diebold_mariano`, unconditional loss-differential test.
+    - :func:`~rheon.polars.eval.clark_west`, nested-spec comparison test.
+    - :func:`mean_seqtest`, anytime-valid sequential test of bounded means.
+
+    .. rubric:: Notes
+
+    Implements Giacomini and White's (2006) Wald test. For
+    ``d_t = L(resid_b) - L(resid_a)`` and instrument vector ``h_t`` of length
+    ``q = 1 + instrument_lags + len(instruments)``, let ``Z_t = h_t d_t``. The
+    unweighted statistic is ``n Z̄' Ω⁻¹ Z̄ ~ χ²(q)``. The p-value uses the
+    asymptotic ``χ²(q)`` (normal-limit) law rather than a fixed-b limit, so
+    large bandwidth ratios ``(lags + 1) / n`` still over-reject.
+
+    Under a target summed over the next ``h`` rows, ``d_{t-1}`` shares
+    ``h - 1`` shocks with ``d_t``; starting lagged instruments at lag 1
+    rejected an exact null on every stream of 500 rows at ``h = 5``, while
+    starting at lag ``h`` held 5% (measured over 400 streams).
+
+    With ``half_life``, each earlier row carries weight ``w = lam^age`` where
+    ``lam = 0.5 ** (1 / half_life)``, and the statistic is ``S' V⁻¹ S`` with
+    ``S = Σ w_t Z_t`` and
+    ``V = Σ_l k_l Σ_t w_t w_{t-l} (Z_t Z_{t-l}' + Z_{t-l} Z_t')``
+    (``k_0 = 1/2``, Bartlett ``k_l = 1 - l / (L + 1)``). Weighting ``V`` by
+    ``w²`` matches the variance of ``S``: when residual spread tripled over
+    the final half half-life (``half_life=20``), weighting by ``w`` rejected a
+    true 5% null on 10.7% of 20,000 streams, whereas ``w²`` rejected on 4.4%.
     """
     from rheon.polars import eval as _eval
 
@@ -1819,38 +1834,16 @@ def mean_seqtest(
     min_samples: int = 1,
     name: str = "mean_seqtest",
 ) -> pl.DataFrame | pl.LazyFrame:
-    """Anytime-valid sequential test of the mean of bounded observations or
-    bounded loss differentials.
+    """Test the mean of bounded observations or loss differentials sequentially.
 
-    Unlike :func:`seqtest`, which tests whether the sign leans one way, this
-    tests the mean ``E[d_t]`` directly for observations bounded in
-    ``[-bound, bound]``, remaining valid under optional stopping at every row
-    on one condition: each ``d_t`` has the tested mean given the rows before
-    it. Differentials that persist break it, since the running mean then
-    predicts the next value: over 400 mean-zero streams of 5,000 rows at
-    ``alpha=0.05``, ``reject_<t>`` was true on some row of 2.5% of
-    independent streams, of 99.8% where the differential is an AR(1) at 0.9,
-    and of 75.2% where the target looks 5 rows ahead. Under such errors test
-    one row in each block longer than the errors' memory, as :func:`seqtest`
-    advises.
-
-    Each row ``r = (d / bound + 1) / 2`` is in ``[0, 1]``. Under
-    ``method="cm_eb"`` the running mean is ``μ_t = Σ r / t``, the
-    intrinsic time ``v_t = Σ (r_s - μ_{s-1})²`` (``μ_0 = 1/2``), and the
-    bounds ``μ_t ± b(v_t) / t``, clipped to ``[0, 1]``, where ``b`` is
-    Howard et al.'s gamma-exponential mixture boundary tuned to ``v_opt``
-    (in the units of ``r``, squared, not of ``d``), each side at ``alpha /
-    2``; the bounds are read back in ``d``'s units. Under
-    ``method="betting"`` with ``u = d / bound``, the bets ``λ⁺ = clip(μ /
-    (σ² + μ²), 0, 1/2)`` and ``λ⁻ = clip(-μ / (σ² + μ²), 0, 1/2)`` are
-    taken from the rows before (``μ`` and ``σ²`` their mean and variance of
-    ``u``), and ``log e⁺ += ln(1 + λ⁺ u)``, ``log e⁻ += ln(1 - λ⁻ u)``; a
-    side rejects once its ``log e`` reaches ``ln(2 / alpha)``, each side at
-    ``alpha / 2``.
-
-    ``reject_<t>`` is the row's own reading and can go back to false: the
-    test's rejection is the first row it is true. Under ``clip=True`` the
-    mean tested is the clipped differential's, not ``d``'s.
+    Use it for anytime-valid testing of ``E[d_t] = 0`` on observations
+    bounded in ``[-bound, bound]``, either directly on numeric columns or on
+    loss differentials between two specs. Unlike
+    :func:`~rheon.polars.eval.seqtest`, which tests whether the sign leans
+    one way, this tests the mean directly and stays valid under optional
+    stopping at every row when each observation has mean zero given prior
+    rows. For a fixed-sample test with HAC autocorrelation adjustment, use
+    :func:`~rheon.polars.eval.diebold_mariano` or :func:`giacomini_white`.
 
     .. rubric:: Parameters
 
@@ -1863,34 +1856,32 @@ def mean_seqtest(
         outside ``[-B, B]`` raise :class:`~rheon.RefusedValueError` unless
         ``clip=True``.
     ``targets``, ``a``, ``b``, ``a_suffix``, ``b_suffix``
-        As in :func:`seqtest`.
+        As in :func:`~rheon.polars.eval.seqtest`.
     ``loss``, ``quantile``, ``linex_a``
-        Loss function for compare mode (as in :func:`diebold_mariano`); ignored
-        at defaults in column mode and refused if customized in column mode.
+        Loss function for compare mode (as in
+        :func:`~rheon.polars.eval.diebold_mariano`); refused if customized in
+        column mode.
     ``method``
-        ``"cm_eb"`` (default): conjugate-mixture empirical-Bernstein confidence
-        sequence (Howard et al. 2021), reporting ``mean_<t>``, ``lower_<t>``,
-        ``upper_<t>``, ``reject_<t>``, and ``n_<t>``.
-        ``"betting"``: predictable aGRAPA-style betting e-process, reporting
-        ``log_e_a_<t>`` / ``log_e_b_<t>`` (or ``log_e_pos_<t>`` /
-        ``log_e_neg_<t>`` in column mode), ``mean_<t>``, ``reject_<t>``, and
-        ``n_<t>``.
+        ``"cm_eb"`` (default) computes a conjugate-mixture empirical-Bernstein
+        confidence sequence; ``"betting"`` computes a predictable betting
+        e-process.
     ``alpha``
-        Two-sided significance level in ``(0, 1)`` (0.05 by default).
+        Two-sided significance level in ``(0, 1)`` (default 0.05).
     ``v_opt``
-        Intrinsic-time variance target for ``method="cm_eb"`` (1.0 by default).
+        Intrinsic-time variance target for ``method="cm_eb"`` in scaled
+        ``[0, 1]`` units squared (default 1.0).
     ``running_intersection``
-        If ``True`` under ``method="cm_eb"``, tighten ``lower`` / ``upper``
-        monotonically via running intersection (``False`` by default).
+        If ``True`` under ``method="cm_eb"``, tighten ``lower`` and ``upper``
+        monotonically by running intersection (default ``False``).
     ``clip``
-        If ``True``, clip out-of-range observations to ``[-bound, bound]``;
-        ``False`` (default) refuses values past ``bound``.
+        If ``True``, clip out-of-range values to ``[-bound, bound]`` (testing
+        the clipped mean); ``False`` (default) refuses values past ``bound``.
     ``group``
         Optional group column or list of columns to run one test per group.
     ``min_samples``
-        Minimum observations folded before emitting test fields (1 by default).
+        Minimum observations folded before emitting test fields (default 1).
     ``name``
-        Name of the output column added (``"mean_seqtest"`` by default).
+        Name of the added output column (default ``"mean_seqtest"``).
 
     .. rubric:: Returns
 
@@ -1900,6 +1891,19 @@ def mean_seqtest(
     ``log_e_a_<t>`` / ``log_e_b_<t>`` (``log_e_pos_<t>`` / ``log_e_neg_<t>``
     in column mode), ``mean_<t>``, ``reject_<t>``, and ``n_<t>`` under
     ``method="betting"``.
+
+    .. rubric:: Raises
+
+    :class:`~rheon.RefusedValueError`
+        An observation exceeds ``bound`` in magnitude when ``clip=False``.
+    ``ValueError``
+        Invalid ``bound``, ``alpha``, ``v_opt``, ``method``, ``min_samples``,
+        or mode combination, or ``name`` already exists in ``df``.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        ``df`` is neither a ``DataFrame`` nor a ``LazyFrame``, an argument has
+        the wrong type, or a column-mode target is non-numeric.
+    :class:`~rheon.OutputColumnNotFoundError`, :class:`~rheon.ColumnNotFoundError`
+        ``a``, ``b``, a ``group`` column, or a column-mode target is missing.
 
     .. rubric:: Examples
 
@@ -1912,6 +1916,37 @@ def mean_seqtest(
         b = rp.spec.rls("rls", targets=["y"], features=["x0", "x1"], half_life=100.0)
         out = rp.ModelBank([a, b]).fit_predict(df)
         res = rp.eval.mean_seqtest(out, a="ridge", b="rls", bound=5.0, clip=True)
+
+    .. rubric:: See also
+
+    - :func:`~rheon.polars.eval.seqtest`, sequential sign test by betting.
+    - :func:`~rheon.polars.eval.diebold_mariano`, fixed-sample HAC loss test.
+    - :func:`giacomini_white`, conditional predictive ability test.
+
+    .. rubric:: Notes
+
+    Each row is rescaled to ``r = (d / bound + 1) / 2`` in ``[0, 1]``. Under
+    ``method="cm_eb"`` (Howard et al., 2021), the running mean is
+    ``μ_t = Σ r / t``, intrinsic time is ``v_t = Σ (r_s - μ_{s-1})²``
+    (``μ_0 = 1/2``), and bounds are ``μ_t ± b(v_t) / t`` clipped to ``[0, 1]``
+    using the gamma-exponential mixture boundary tuned to ``v_opt`` at
+    ``alpha / 2`` per side, then mapped back to ``d``'s units. Under
+    ``method="betting"`` with ``u = d / bound``, predictable aGRAPA bets
+    ``lam⁺ = clip(μ / (σ² + μ²), 0, 1/2)`` and
+    ``lam⁻ = clip(-μ / (σ² + μ²), 0, 1/2)`` from prior rows update
+    ``log e⁺ += ln(1 + lam⁺ u)`` and ``log e⁻ += ln(1 - lam⁻ u)``, rejecting
+    once either reaches ``ln(2 / alpha)``.
+
+    ``reject_<t>`` reflects the current row and can return to ``False``; the
+    sequential rejection time is the first row where it is ``True``. Under
+    ``clip=True``, the test applies to the clipped differential.
+
+    Anytime validity requires that each ``d_t`` has mean zero given prior
+    rows. Serial correlation breaks that condition: over 400 mean-zero streams
+    of 5,000 rows at ``alpha=0.05``, ``reject_<t>`` triggered on 2.5% of
+    independent streams, 99.8% of AR(1) (0.9) streams, and 75.2% of 5-step
+    overlapping streams. Thin autocorrelated streams to blocks longer than
+    their memory before testing, as in :func:`~rheon.polars.eval.seqtest`.
     """
     from rheon.polars import eval as _eval
 

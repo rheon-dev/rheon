@@ -1,16 +1,13 @@
-"""The API reference's families: every public object, placed once.
+"""API reference families placing every public object once.
 
-Each module page of the reference (``rheon.html``, ``spec.html``,
-``eval.html`` and the rest) keeps its address and its module docstring, and
-lists its objects grouped by family, each with a link to a page of its own.
-Those pages are generated at build time (``conf.py``) from the lists here.
-
-A module page once documented its objects in place, so a link such as
-``spec.html#rheon.spec.ewridge`` pointed into it. The README of every
-release already on PyPI carries those links, so each module page keeps an
-anchor with every old id beside the link to the object's new page
-(``tests/test_reference_pages.py`` holds them). The build fails if a public
-object is placed in no family, or in two (``conf.py``, ``_check_placed``).
+Each module page (``rheon.html``, ``spec.html``, ``eval.html``, and the rest)
+keeps its module URL and docstring while grouping its objects by family, with
+each object linking to its own page generated under ``api/`` by ``conf.py``.
+Every module page also emits legacy HTML anchors (such as
+``spec.html#rheon.spec.ewridge``) beside each entry so external README and
+guide links remain valid (verified by ``tests/test_reference_pages.py``).
+``conf.py`` fails the Sphinx build if any public object is missing or placed
+more than once.
 """
 
 from __future__ import annotations
@@ -84,7 +81,7 @@ FAMILIES: tuple[Family, ...] = (
         paged=frozenset({f"{_FRAME}.LazyFrameRheonNamespace", f"{_FRAME}.DataFrameRheonNamespace"}),
     ),
     Family(
-        "regressions",
+        "regression",
         "spec",
         tuple(
             f"{_SPEC}.{m}"
@@ -93,59 +90,69 @@ FAMILIES: tuple[Family, ...] = (
                 "rls",
                 "lasso",
                 "kalman",
+                "huber",
+                "quantile",
+                "expectile",
                 "sgd",
                 "pa",
                 "ftrl",
                 "glm",
+                "isotonic",
+            )
+        ),
+    ),
+    Family(
+        "forecasting-trees",
+        "spec",
+        tuple(
+            f"{_SPEC}.{m}"
+            for m in (
                 "holt",
                 "ar",
                 "sarima",
-                "isotonic",
-                "krls",
                 "vector_ar",
+                "krls",
                 "hoeffding_tree_regressor",
                 "amf_regressor",
             )
         ),
     ),
-    Family("robust", "spec", (f"{_SPEC}.huber", f"{_SPEC}.quantile", f"{_SPEC}.expectile")),
     Family(
-        "covariance",
+        "covariance-moments",
         "spec",
         tuple(
             f"{_SPEC}.{m}"
             for m in (
                 "ew_cov",
-                "ewm_moments",
                 "pca",
+                "ewm_moments",
                 "marginal",
-                "dependence",
                 "deco",
                 "rcov",
                 "audit",
-                "hmm",
-                "garch",
-                "dcc",
-                "realized",
-                "power_variation",
-                "tdigest",
-                "ddsketch",
                 "spectral",
+                "dependence",
             )
         ),
     ),
     Family(
-        "distributions",
+        "volatility-distributions",
         "spec",
-        (f"{_SPEC}.dist_fit",),
+        tuple(
+            f"{_SPEC}.{m}"
+            for m in (
+                "garch",
+                "dcc",
+                "realized",
+                "power_variation",
+                "dist_fit",
+                "tdigest",
+                "ddsketch",
+            )
+        ),
     ),
     Family(
-        "sequential",
-        "spec",
-        tuple(f"{_SPEC}.{m}" for m in ("seqtest", "corrchange", "bocpd", "hawkes")),
-    ),
-    Family(
-        "clustering",
+        "clustering-classification",
         "spec",
         tuple(
             f"{_SPEC}.{m}"
@@ -158,6 +165,11 @@ FAMILIES: tuple[Family, ...] = (
                 "amf_classifier",
             )
         ),
+    ),
+    Family(
+        "sequential-regimes",
+        "spec",
+        tuple(f"{_SPEC}.{m}" for m in ("seqtest", "corrchange", "bocpd", "hmm", "hawkes")),
     ),
     Family(
         "bandits-anomaly",
