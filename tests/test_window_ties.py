@@ -4,8 +4,9 @@ a stamp is read whole, later rows included. ``"prefix"`` holds the stamp's rows
 up to and including the row, in the frame's order, so no row reads a later
 row of its stamp.
 
-The oracles: Polars' ``rolling_*_by`` over the frame cut after each row,
-whose last row's window is exactly the rows of its stamp up to it; Polars'
+The oracles: Polars' ``DataFrame.rolling`` and ``rolling_*_by`` over the
+frame cut after each row, whose last row's window is exactly the rows of its
+stamp up to it; Polars'
 ``ewm_mean_by``, which gives a later tied row no weight, so on the rows with
 a value it is the prefix mean, and filled forward it is the prefix mean on
 the null rows; scipy's ``rankdata`` over the window written out; and on a
@@ -22,10 +23,15 @@ import polars as pl
 import pytest
 from scipy.stats import rankdata
 
+from polars_version import INSTALLED
 from rheon import polars as rp
 from rheon.polars._formula import from_tree, to_tree
 
 TIER = "essential"
+
+#: The first py-polars whose ``rolling_*_by`` takes a column with a null:
+#: 1.37.1 refuses one, and 1.38.0 was yanked (``tests/test_rolling_extrema.py``).
+ROLLING_BY_TAKES_NULLS = (1, 38, 1)
 
 CLOCK: dict[str, Any] = {"clock": "t", "gap_cap": 1e9}
 
@@ -117,10 +123,14 @@ def test_the_prefix_mean_is_polars_ewm_mean_by_filled_forward() -> None:
 
 @pytest.mark.parametrize("closed", ["right", "both"])
 def test_a_prefix_window_is_polars_rolling_over_the_rows_so_far(closed: str) -> None:
-    """Polars' ``rolling_*_by`` over the frame cut after row ``i``: the cut
+    """Polars' rolling windows over the frame cut after row ``i``: the cut
     frame's last row holds exactly the rows of its stamp up to it, which is
-    the prefix window at row ``i``. For the rank, scipy's ``rankdata`` of the
-    window written out."""
+    the prefix window at row ``i``. Two of them: ``DataFrame.rolling``'s
+    aggregations, on every Polars, and ``rolling_*_by``, which refuses a
+    column with a null before py-polars 1.38.1 (1.37.1 refuses, and 1.38.0
+    was yanked), wherever it runs; on 1.38.1 and 2.1.0 the two agree to the
+    bit on this stream. For the rank, scipy's ``rankdata`` of the window
+    written out."""
     df = _stream(70, 5, tie=0.5, null=0.15)
     w = 3
     out = rp.stream.with_windows(
@@ -143,17 +153,32 @@ def test_a_prefix_window_is_polars_rolling_over_the_rows_so_far(closed: str) -> 
     x = df["x"].to_list()
     by = {"window_size": f"{w}i", "closed": closed}
     for i in range(df.height):
-        cut = df.head(i + 1).select(
-            s=pl.col("x").rolling_sum_by("t", **by),
-            hi=pl.col("x").rolling_max_by("t", **by),
-            lo=pl.col("x").rolling_min_by("t", **by),
-            q=pl.col("x").rolling_quantile_by("t", quantile=0.3, interpolation="linear", **by),
-        )
-        for c in ("s", "hi", "lo", "q"):
-            want, got = cut[c][-1], out[c][i]
-            if c == "s":
-                got = 0.0 if got is None else got
-            assert got == pytest.approx(want, rel=1e-12), (c, i)
+        cut = df.head(i + 1)
+        oracles = [
+            cut.rolling(index_column="t", period=f"{w}i", closed=closed).agg(
+                s=pl.col("x").sum(),
+                hi=pl.col("x").max(),
+                lo=pl.col("x").min(),
+                q=pl.col("x").quantile(0.3, interpolation="linear"),
+            )
+        ]
+        if INSTALLED >= ROLLING_BY_TAKES_NULLS:
+            oracles.append(
+                cut.select(
+                    s=pl.col("x").rolling_sum_by("t", **by),
+                    hi=pl.col("x").rolling_max_by("t", **by),
+                    lo=pl.col("x").rolling_min_by("t", **by),
+                    q=pl.col("x").rolling_quantile_by(
+                        "t", quantile=0.3, interpolation="linear", **by
+                    ),
+                )
+            )
+        for oracle in oracles:
+            for c in ("s", "hi", "lo", "q"):
+                want, got = oracle[c][-1], out[c][i]
+                if c == "s":
+                    got = 0.0 if got is None else got
+                assert got == pytest.approx(want, rel=1e-12), (c, i)
         lo_edge = t[i] - w
         inside = [
             j
