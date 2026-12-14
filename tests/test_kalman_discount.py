@@ -84,16 +84,32 @@ def test_irregular_clock_matches_statsmodels_wls_and_rls():
     np.testing.assert_allclose(got_k, got_r, rtol=1e-8, atol=1e-8)
 
 
+def _eigen_discount(P: np.ndarray, d: float, h: float, cap: float) -> np.ndarray:
+    """Eigen-direction capped discount step over clock span `d`."""
+    if d <= 0.0:
+        return P
+    evals, evecs = np.linalg.eigh(0.5 * (P + P.T))
+    f2 = float(np.exp2(d / h))
+    lam_new = np.where(
+        evals >= cap,
+        evals,
+        cap if not math.isfinite(f2) else np.minimum(np.maximum(evals, 0.0) * f2, cap),
+    )
+    out = (evecs * lam_new) @ evecs.T
+    return 0.5 * (out + out.T)
+
+
 def test_information_kept_across_gap_and_fifty_half_lives_cap():
     """Information kept across a gap `D` in `[0.1h, 5h]` is `2^(-D/h)` before
-    `p0` binds, caps cleanly at `p0` once bound, and after 50 half-lives of
-    silence `P` equals `p0` and never exceeds it."""
+    `p0` binds, caps eigenvalues cleanly at `p0` once bound, and after 50
+    half-lives of silence `P` equals `p0 * I` and never exceeds it."""
     h = 50.0
     rng = np.random.default_rng(17)
     n = 400
     x = rng.normal(size=n)
     y = 1.0 + 2.0 * x + 0.5 * rng.normal(size=n)
     base_df = pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y})
+    Z = np.column_stack([np.ones(n), x])
 
     for p0 in (100.0, 0.05):
         spec = rp.spec.kalman(
@@ -113,6 +129,16 @@ def test_information_kept_across_gap_and_fifty_half_lives_cap():
         bank = rp.ModelBank([spec], threads=1)
         out_before = bank.fit_predict(base_df)["k"].struct.unnest()
         var_before = out_before["se_coef"][-1].to_numpy() ** 2
+
+        P_ref = p0 * np.eye(2)
+        for i in range(n):
+            if i > 0:
+                P_ref = _eigen_discount(P_ref, 1.0, h, p0)
+            z = Z[i]
+            pz = P_ref @ z
+            P_ref = P_ref - np.outer(pz, pz) / (float(z @ pz) + 1.0)
+        np.testing.assert_allclose(var_before, np.diag(P_ref), rtol=1e-9, atol=1e-12)
+
         buf = io.BytesIO()
         bank.save(buf)
         saved_bytes = buf.getvalue()
@@ -127,8 +153,12 @@ def test_information_kept_across_gap_and_fifty_half_lives_cap():
                 )
             )["k"].struct.unnest()
             var_after = out_after["se_coef"][-1].to_numpy() ** 2
-            expected = np.minimum(var_before * np.exp2(gap / h), p0)
+            expected = np.diag(_eigen_discount(P_ref, gap, h, p0))
             np.testing.assert_allclose(var_after, expected, rtol=1e-9, atol=1e-12)
+            if p0 == 100.0 and frac <= 5.0:
+                np.testing.assert_allclose(
+                    var_after, var_before * np.exp2(gap / h), rtol=1e-9, atol=1e-12
+                )
             assert (var_after <= p0 * (1.0 + 1e-11)).all()
             if frac == 50.0:
                 np.testing.assert_allclose(var_after, p0, rtol=1e-9, atol=1e-12)
@@ -339,23 +369,11 @@ def test_smoother_and_horizons_match_numpy_discount_rts_and_correlated_per_slot(
     want_fvar = np.zeros((n, len(spans)))
     for i in range(n):
         d = dt[i]
-        s = (
-            np.minimum(np.exp2(d / (2.0 * h)), np.sqrt((p0 * r_obs) / np.diag(P)))
-            if d > 0
-            else np.ones(k)
-        )
-        s = np.where(np.diag(P) >= p0 * r_obs, 1.0, s)
-        Pm = (P * s[:, None]) * s[None, :]
+        Pm = _eigen_discount(P, d, h, p0 * r_obs)
         Pms.append(Pm)
         z = Z[i]
         for hi, sp in enumerate(spans):
-            sf = (
-                np.minimum(np.exp2(sp / (2.0 * h)), np.sqrt((p0 * r_obs) / np.diag(Pm)))
-                if sp > 0
-                else np.ones(k)
-            )
-            sf = np.where(np.diag(Pm) >= p0 * r_obs, 1.0, sf)
-            Pf = (Pm * sf[:, None]) * sf[None, :]
+            Pf = _eigen_discount(Pm, sp, h, p0 * r_obs)
             want_fvar[i, hi] = float(z @ Pf @ z) + r_obs
         pz = Pm @ z
         inn = float(z @ pz) + r_obs
@@ -466,11 +484,209 @@ def test_gap2_05_tiny_revert_half_life_never_emits_unexplained_null_prediction(k
         half_life=50.0,
         **kw,
     )
-    out = rp.ModelBank([spec], threads=1).fit_predict(df)["k"].struct.unnest()
+    with pytest.warns(rp.ReadinessWarning, match="revert_half_life"):
+        out = rp.ModelBank([spec], threads=1).fit_predict(df)["k"].struct.unnest()
     pred_null = out["pred_y"].is_null()
     has_reason = out["withheld_reason"].is_not_null()
     unexplained = int((pred_null & ~has_reason).sum())
     assert unexplained == 0, f"kw={kw}: {unexplained} null predictions had null withheld_reason"
+
+
+def test_correlated_features_retain_half_life_silence_and_split_gap():
+    """Under strongly correlated features (rho = 0.995 / 0.999), eigen-direction
+    capping keeps discounting the observed sum direction at `coef_half_life`
+    (matching `rls`), satisfies split-gap invariance across the binding cap, and
+    returns an uncorrelated prior `p0 * I` after long silence."""
+    h = 20.0
+    for rho in (0.995, 0.999):
+        recs_k, recs_r, recs_5h = [], [], []
+        for seed in range(20):
+            rng = np.random.default_rng(7 + seed)
+            n = 340
+            z = rng.normal(size=n)
+            x1 = z + math.sqrt(1.0 - rho * rho) * rng.normal(size=n)
+            x2 = z + math.sqrt(1.0 - rho * rho) * rng.normal(size=n)
+            b = np.where(np.arange(n) < 200, 1.0, 2.0)
+            y = b * (x1 + x2) + 0.2 * rng.normal(size=n)
+            df = pl.DataFrame({"t": np.arange(n, dtype=float), "x1": x1, "x2": x2, "y": y})
+            specs = [
+                rp.spec.kalman(
+                    "k",
+                    targets=["y"],
+                    features=["x1", "x2"],
+                    fit_intercept=False,
+                    clock="t",
+                    gap_cap=1e6,
+                    half_life=500.0,
+                    coef_half_life=h,
+                    p0=1.0,
+                    standardize=False,
+                    min_weight=0.0,
+                    coef_every=1,
+                ),
+                rp.spec.rls(
+                    "r",
+                    targets=["y"],
+                    features=["x1", "x2"],
+                    fit_intercept=False,
+                    clock="t",
+                    gap_cap=1e6,
+                    half_life=h,
+                    delta=1.0,
+                    min_weight=0.0,
+                    coef_every=1,
+                ),
+            ]
+            out = rp.ModelBank(specs, threads=1).fit_predict(df)
+            idx_h = 200 + int(h)
+            idx_5h = 200 + int(5 * h)
+            ck_h = out["k"].struct.field("coef")[idx_h].to_numpy()
+            cr_h = out["r"].struct.field("coef")[idx_h].to_numpy()
+            ck_5h = out["k"].struct.field("coef")[idx_5h].to_numpy()
+            # True sum of slopes `b1 + b2` steps from 2.0 to 4.0 at row 200.
+            rec_k_h = (ck_h[0] + ck_h[1]) / 2.0 - 1.0
+            rec_r_h = (cr_h[0] + cr_h[1]) / 2.0 - 1.0
+            rec_k_5h = (ck_5h[0] + ck_5h[1]) / 2.0 - 1.0
+            assert abs(rec_k_h - rec_r_h) < 0.06, (rho, seed, rec_k_h, rec_r_h)
+            recs_k.append(rec_k_h)
+            recs_r.append(rec_r_h)
+            recs_5h.append(rec_k_5h)
+        assert abs(float(np.mean(recs_k)) - float(np.mean(recs_r))) < 0.03, (
+            rho,
+            np.mean(recs_k),
+            np.mean(recs_r),
+        )
+        assert 0.45 <= float(np.mean(recs_k)) <= 0.55, (rho, np.mean(recs_k), np.mean(recs_r))
+        assert float(np.mean(recs_5h)) > 0.93, (rho, np.mean(recs_5h))
+
+    # Split-gap invariance and long-silence uncorrelated prior `p0 * I`.
+    rng = np.random.default_rng(11)
+    n = 150
+    z = rng.normal(size=n)
+    x1 = z + 0.05 * rng.normal(size=n)
+    x2 = z + 0.05 * rng.normal(size=n)
+    y = x1 + x2 + 0.2 * rng.normal(size=n)
+    base = pl.DataFrame(
+        {"t": np.arange(n, dtype=float), "x1": x1, "x2": x2, "y": y, "w": np.ones(n)}
+    )
+    spec = rp.spec.kalman(
+        "k",
+        targets=["y"],
+        features=["x1", "x2"],
+        fit_intercept=False,
+        clock="t",
+        gap_cap=1e6,
+        weight="w",
+        half_life=500.0,
+        coef_half_life=h,
+        obs_var=1.0,
+        p0=1.0,
+        standardize=False,
+        min_weight=0.0,
+        forecast_spans=[0.0],
+    )
+    t_end = float(n - 1)
+    d1, d2 = 17.0, 23.0
+    probe = pl.DataFrame(
+        {"t": [t_end + d1 + d2], "x1": [1.0], "x2": [-1.0], "y": [0.5], "w": [1.0]}
+    )
+    mid = pl.DataFrame({"t": [t_end + d1], "x1": [0.0], "x2": [0.0], "y": [0.0], "w": [0.0]})
+    b_one = rp.ModelBank([spec], threads=1)
+    o_one = b_one.fit_predict(pl.concat([base, probe]))["k"].struct.unnest()
+    b_two = rp.ModelBank([spec], threads=1)
+    o_two = b_two.fit_predict(pl.concat([base, mid, probe]))["k"].struct.unnest()
+    assert o_two["pred_y"][-1] == pytest.approx(o_one["pred_y"][-1], rel=1e-11, abs=1e-11)
+    assert o_two["forecast_var_h0_y"][-1] == pytest.approx(
+        o_one["forecast_var_h0_y"][-1], rel=1e-11, abs=1e-11
+    )
+    np.testing.assert_allclose(
+        b_two.coef("k")["coef"].to_numpy(), b_one.coef("k")["coef"].to_numpy(), rtol=1e-11
+    )
+
+    # After 50 * h of silence, P = p0 * I so forecast_var_h0_y along [1, 1] and
+    # [1, -1] both equal 2 * p0 + obs_var = 3.0 (zero stale correlation).
+    b_sil = rp.ModelBank([spec], threads=1)
+    b_sil.fit(base)
+    buf = io.BytesIO()
+    b_sil.save(buf)
+    saved = buf.getvalue()
+    for qx1, qx2 in ((1.0, 1.0), (1.0, -1.0)):
+        b_q = rp.ModelBank.load_bytes(saved, specs=[spec])
+        out_q = b_q.fit_predict(
+            pl.DataFrame(
+                {"t": [t_end + 50.0 * h], "x1": [qx1], "x2": [qx2], "y": [None], "w": [1.0]},
+                schema={
+                    "t": pl.Float64,
+                    "x1": pl.Float64,
+                    "x2": pl.Float64,
+                    "y": pl.Float64,
+                    "w": pl.Float64,
+                },
+            )
+        )["k"].struct.unnest()
+        assert out_q["forecast_var_h0_y"][0] == pytest.approx(3.0, rel=1e-9, abs=1e-9)
+
+
+def test_tiny_revert_half_life_warnings_and_withheld_reason_contracts():
+    """Underflowing `revert_half_life` warns at spec time on row clock and at
+    fit time on explicit clocks; row 0 under `min_weight=0.0` emits
+    `below_warm_rows` while skipped null-feature rows stay all-null."""
+    # Row clock: warns immediately when 2^(-2 / r) underflows to 0.
+    with pytest.warns(rp.RheonWarning, match="revert_half_life"):
+        rp.spec.kalman(
+            "row_tiny",
+            targets=["y"],
+            features=["x"],
+            half_life=50.0,
+            coef_half_life=20.0,
+            revert_half_life=1e-3,
+        )
+
+    # Explicit clock: does not warn at spec construction (step size unknown),
+    # warns once at fit_predict when a clock step underflows 2^(-2*d/r).
+    import warnings
+
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        spec_clk = rp.spec.kalman(
+            "clk_tiny",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            gap_cap=10.0,
+            half_life=50.0,
+            q=[1e-3, 1e-3],
+            revert_half_life=1e-3,
+        )
+    assert not [w for w in rec if issubclass(w.category, rp.RheonWarning)]
+    df = pl.DataFrame(
+        {"t": [0.0, 1.0, 2.0, 3.0], "x": [1.0, 2.0, 3.0, 4.0], "y": [1.0, 2.0, 3.0, 4.0]}
+    )
+    with pytest.warns(rp.ReadinessWarning, match="revert_half_life"):
+        rp.ModelBank([spec_clk], threads=1).fit_predict(df)
+
+    # Row 0 under min_weight=0.0 carries withheld_reason="below_warm_rows",
+    # while a skipped null-feature row leaves both pred_y and withheld_reason null.
+    spec_mw0 = rp.spec.kalman(
+        "mw0",
+        targets=["y"],
+        features=["x"],
+        half_life=50.0,
+        coef_half_life=20.0,
+        min_weight=0.0,
+    )
+    df_null = pl.DataFrame(
+        {"x": [1.0, 2.0, None, 3.0], "y": [1.0, 2.0, 3.0, 4.0]},
+        schema={"x": pl.Float64, "y": pl.Float64},
+    )
+    out = rp.ModelBank([spec_mw0], threads=1).fit_predict(df_null)["mw0"].struct.unnest()
+    assert out["pred_y"][0] is None
+    assert out["withheld_reason"][0] == "below_warm_rows"
+    assert out["pred_y"][1] is not None
+    assert out["withheld_reason"][1] is None
+    assert out["pred_y"][2] is None
+    assert out["withheld_reason"][2] is None
+    assert out["pred_y"][3] is not None
 
 
 @pytest.mark.parametrize("gap", [5.0, 25.0, 50.0, 100.0])

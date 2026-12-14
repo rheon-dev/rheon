@@ -4802,6 +4802,19 @@ fn run_instance(
             let target = inst.spec.targets.get(tj).map_or("", String::as_str);
             inst.notified.raise(unstable_rate_notice(inst.spec, target));
         }
+        if is_kalman
+            && !inst.notified.revert_underflow.0
+            && let Some((step_d, rev_hl)) = inst.model.get().kalman_revert_underflow()
+        {
+            inst.notified.revert_underflow.0 = true;
+            inst.notified.raise(format!(
+                "revert_half_life={rev_hl} underflows 2^(-2*d/r) to 0 at clock step {step_d}, \
+                 so reverting coefficients forget all state on every step (likely a clock-unit \
+                 mismatch, such as seconds against nanoseconds). Under explicit q without obs_var \
+                 this can keep the prior unsized (below_warm_rows). Raise revert_half_life to \
+                 match the clock's units, or set revert_half_life=float(\"inf\") for a random walk."
+            ));
+        }
         // The noise gate has not been met: the stream has all but settled,
         // the gate has withheld every row for a further half-life, and the
         // ratio's projection to steady state at the rows' spacing so far is

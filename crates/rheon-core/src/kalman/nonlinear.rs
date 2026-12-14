@@ -985,7 +985,7 @@ fn add_noise_rw_to(
 /// `k x k` matrix `p`, respecting `open` (unstarted level) and `sized_before`
 /// (slots sized before `transition` ran).
 #[allow(clippy::too_many_arguments)]
-fn add_noise_to(
+pub(super) fn add_noise_to(
     cfg: &KalmanCfg,
     q: &[f64],
     d: f64,
@@ -1681,6 +1681,7 @@ impl Kalman {
                     *ph = phi_portable(&self.cfg, i, d_clock);
                 }
             }
+            self.check_revert_underflow(d_clock);
             let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
             let g_opt = coupled.then_some(&g[..]);
             for b in &mut self.beta {
@@ -1924,11 +1925,13 @@ impl Kalman {
             work.ensure(k, m);
             let obs = &self.cfg.obs;
 
+            let mut any_seen = false;
             for (j, slot) in pred.iter_mut().enumerate() {
                 let pi = if self.cfg.share_p { 0 } else { j };
                 if self.wj[j] <= 0.0 {
                     continue;
                 }
+                any_seen = true;
                 let mut p_now = self.p[pi].clone();
                 if d_clock != 0.0 && !forms::unsized_of::<false>(&p_now, k) {
                     if self.cfg.q.is_some() {
@@ -1995,6 +1998,9 @@ impl Kalman {
                     }
                     KalmanFilter::Linear => {}
                 }
+            }
+            if !any_seen && withheld == crate::Reason::None {
+                withheld = crate::Reason::WarmRows;
             }
             if !self.cfg.horizons.is_empty() {
                 let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g_opt, None);
@@ -2094,10 +2100,12 @@ impl Kalman {
         let r_scale = self.cfg.obs.obs_scale(&self.cfg, 1.0);
 
         let mut post_unsized = false;
+        let mut any_seen = false;
         // One covariance a target: a nonlinear observation refuses `share_p`
         // and `forecast_spans`, and a Gaussian one on the identity link is
         // the linear filter's (`KalmanObs::validate`).
         for (j, pred_slot) in pred.iter_mut().enumerate() {
+            any_seen |= self.wj[j] > 0.0;
             let predicts = self.predicts_as::<false>(j);
             if !predicts && self.wj[j] > 0.0 {
                 post_unsized = true;
@@ -2221,7 +2229,7 @@ impl Kalman {
                 self.wsig[j] *= lam;
             }
         }
-        if post_unsized {
+        if ready && (post_unsized || !any_seen) {
             out.withhold(crate::Reason::WarmRows);
         }
         self.nl_work = Some(work);

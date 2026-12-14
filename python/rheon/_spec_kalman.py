@@ -73,9 +73,11 @@ def kalman(
         standardized features: over clock step ``d``, the information held
         about coefficient ``i`` is discounted by ``2 ** (-d / h_i)`` — that
         is, ``P`` is inflated by congruence ``F P F`` with
-        ``F_ii = 2 ** (d / (2 * h_i))``, capped at the prior variance ``p0``
-        (scaling row and column ``i`` by ``min(1, sqrt(p0 / P_ii))`` so
-        ``P`` stays positive definite and stops at ``p0`` after a long
+        ``F_ii = 2 ** (d / (2 * h_i))``, capped along each eigen-direction
+        at the prior variance ``p0`` (keeping every eigenvalue already at or
+        above ``p0`` fixed and capping ``lambda_m * f ** 2`` at ``p0`` so
+        correlated directions continue forgetting at their half-life while
+        ``P`` stays positive definite and returns to ``p0 * I`` after a long
         silence). The half-life is exact across irregular spacing, split
         gaps, and runs of null targets, matching exponentially weighted
         least squares and :func:`rls` on the same clock (*The drift* in
@@ -738,14 +740,18 @@ def kalman(
     Ornstein-Uhlenbeck form when reverting) is likewise additive over any
     split of a gap.
 
-    **Correlated features.** Because multiplicative discounting scales
-    ``P`` uniformly when all slots share one ``coef_half_life = h`` below
-    the ``p0`` cap, every direction of a correlated design forgets at the
-    same half-life ``h``, matching :func:`rls`. When different slots have
-    different half-lives or explicit ``q`` is used, directions forget at
-    rates set by their per-slot speeds. Under ``coef_half_life`` the gain
-    reads no noise estimate, so a step in the truth is learned at that
-    memory however much it inflates the residual variance.
+    **Correlated features.** Because multiplicative discounting acts
+    direction by direction — uniformly below the ``p0`` cap, and capping
+    individual eigen-directions rather than coordinate diagonals once the
+    cap binds — well-observed combinations of strongly correlated features
+    continue forgetting at ``coef_half_life = h`` (matching :func:`rls`)
+    while poorly observed combinations stay bounded at ``p0``. After a long
+    silence every finite-half-life direction returns to ``p0`` with zero
+    stale correlations. When different slots have different half-lives or
+    explicit ``q`` is used, directions forget at rates set by their
+    per-slot speeds. Under ``coef_half_life`` the gain reads no noise
+    estimate, so a step in the truth is learned at that memory however much
+    it inflates the residual variance.
 
     **The prior.** Without ``obs_var`` the intercept's prior is diffuse. The
     first row that observes the target fills the intercept with its whole
@@ -984,4 +990,32 @@ def kalman(
             ),
             stacklevel=_user_stacklevel(),
         )
+    # On a row clock (step = 1), warn immediately when any finite
+    # `revert_half_life` underflows `2 ** (-2 / r)` to 0: every reverting slot
+    # then forgets all state on every row.
+    if common.get("clock") is None and revert_half_life is not None:
+        rev_entries = revert_half_life if isinstance(revert_half_life, list) else [revert_half_life]
+        underflow = next(
+            (
+                float(r)
+                for r in rev_entries
+                if isinstance(r, int | float)
+                and not isinstance(r, bool)
+                and math.isfinite(r)
+                and r > 0.0
+                and 2.0 ** (-2.0 / float(r)) == 0.0
+            ),
+            None,
+        )
+        if underflow is not None:
+            warnings.warn(
+                RheonWarning(
+                    f"spec {quoted(name)}: revert_half_life={underflow:g} underflows "
+                    "2 ** (-2 / r) to 0 on unit row steps, so reverting coefficients forget "
+                    "all state on every row (and under explicit q without obs_var can keep "
+                    "the prior unsized under below_warm_rows). Raise revert_half_life, or "
+                    "set revert_half_life=float('inf') for a random walk."
+                ),
+                stacklevel=_user_stacklevel(),
+            )
     return spec

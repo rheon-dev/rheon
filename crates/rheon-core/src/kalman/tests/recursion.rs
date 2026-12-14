@@ -126,7 +126,6 @@ fn the_standardized_filter_is_its_recursion() {
                 }
             }
             if d != 0.0 {
-                let f_disc = libm::exp2(d / (2.0 * hq));
                 let have_pre: Vec<f64> = sig2.iter().copied().filter(|v| *v > 0.0).collect();
                 let shared_pre = if have_pre.is_empty() {
                     0.0
@@ -164,23 +163,7 @@ fn the_standardized_filter_is_its_recursion() {
                             f64::INFINITY
                         }
                     };
-                    let sc: Vec<f64> = (0..k)
-                        .map(|a| {
-                            let da = pp[a * k + a];
-                            if da <= 0.0 || (cap.is_finite() && da >= cap) {
-                                1.0
-                            } else if cap.is_finite() {
-                                f_disc.min((cap / da).sqrt())
-                            } else {
-                                f_disc
-                            }
-                        })
-                        .collect();
-                    for a in 0..k {
-                        for bb in 0..k {
-                            pp[a * k + bb] *= sc[a] * sc[bb];
-                        }
-                    }
+                    super::oracle_eigen_discount(pp, k, &[hq], &phi, d, cap);
                 }
             }
             let (mean, scale, usable) = moments(&history);
@@ -461,7 +444,6 @@ fn the_filter_is_its_recursion() {
             let w = 0.5 + (lcg(&mut s) + 1.0);
             let d = if i == 0 { 0.0 } else { 1.0 };
             if d != 0.0 {
-                let f_disc = libm::exp2(d / (2.0 * hq));
                 let have_pre: Vec<f64> = sig2.iter().copied().filter(|v| *v > 0.0).collect();
                 let shared_pre = if have_pre.is_empty() {
                     0.0
@@ -474,23 +456,7 @@ fn the_filter_is_its_recursion() {
                     }
                     let s2 = if share { shared_pre } else { sig2[pi] };
                     let cap = if s2 > 0.0 { p0 * s2 } else { f64::INFINITY };
-                    let sc: Vec<f64> = (0..k)
-                        .map(|a| {
-                            let da = pp[a * k + a];
-                            if da <= 0.0 || (cap.is_finite() && da >= cap) {
-                                1.0
-                            } else if cap.is_finite() {
-                                f_disc.min((cap / da).sqrt())
-                            } else {
-                                f_disc
-                            }
-                        })
-                        .collect();
-                    for a in 0..k {
-                        for bb in 0..k {
-                            pp[a * k + bb] *= sc[a] * sc[bb];
-                        }
-                    }
+                    super::oracle_eigen_discount(pp, k, &[hq], &vec![1.0; k], d, cap);
                 }
             }
             let lam = 0.5f64.powf(d / h);

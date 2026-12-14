@@ -949,6 +949,15 @@ impl AnyModel {
         }
     }
 
+    /// First `(d_clock, revert_half_life)` on which a `kalman` filter's
+    /// reversion factor `2^(-2 d_clock / r)` underflowed to `0.0`, if any.
+    pub fn kalman_revert_underflow(&self) -> Option<(f64, f64)> {
+        match self {
+            AnyModel::Kalman(m) => m.revert_underflow(),
+            _ => None,
+        }
+    }
+
     /// What went wrong in a model's solves, counted (docs/PLAN.md §7):
     /// `ewridge` and `robust` count their jittered or failed factorizations,
     /// `lasso` its coordinate descents that ran out of sweeps, `ew_class` the

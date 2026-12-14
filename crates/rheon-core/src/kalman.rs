@@ -585,6 +585,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, EwDiag};
 
+mod discount;
 mod forms;
 mod horizons;
 mod innovation;
@@ -967,6 +968,18 @@ impl GapFactors {
     }
 }
 
+/// One-shot diagnostic marker set when `revert_half_life` underflows `phi²`
+/// (`2^(-2 d / r) == 0`) on a clock step `d > 0`, ignored by equality and
+/// serialization (like [`GapFactors`]).
+#[derive(Debug, Clone, Copy, Default)]
+struct RevertUnderflow(Option<(f64, f64)>);
+
+impl PartialEq for RevertUnderflow {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// How far the moments may drift from the anchor before `b` and `P` are
 /// re-mapped to them (the module doc): a scale by a factor of `1 + τ`
 /// either way, a mean by `τ` of the anchor's scale.
@@ -1184,6 +1197,10 @@ pub struct Kalman {
     smoother: Option<Box<smooth::Smoother>>,
     #[serde(skip)]
     nl_work: Option<Box<nonlinear::NonlinearWork>>,
+    /// First `(d_clock, revert_half_life)` that underflowed `phi²` to `0.0`,
+    /// for a one-time stream warning (not state).
+    #[serde(skip)]
+    revert_underflow: RevertUnderflow,
 }
 
 /// The layout `Kalman` loads, checked on the way in: every vector at the
@@ -1430,7 +1447,7 @@ impl TryFrom<KalmanV4> for Kalman {
             vec![false; n_p]
         };
         // The scratch buffers are sized by `ensure_buffers` on the first use.
-        Ok(Self {
+        let mut model = Self {
             cfg,
             stats: v.stats,
             anchor_hi: v.anchor_hi,
@@ -1474,7 +1491,15 @@ impl TryFrom<KalmanV4> for Kalman {
             xbuf: vec![],
             smoother: v.smoother,
             nl_work: None,
-        })
+            revert_underflow: RevertUnderflow::default(),
+        };
+        // Pre-74 states saved inside a run of null targets carry pending
+        // covariance ageing in `elapsed`; apply it once under the current law
+        // before dropping `elapsed`.
+        if !v.elapsed.is_empty() {
+            model.apply_legacy_elapsed(&v.elapsed);
+        }
+        Ok(model)
     }
 }
 
@@ -1562,6 +1587,7 @@ impl Kalman {
             xbuf: vec![],
             smoother: None,
             nl_work: None,
+            revert_underflow: RevertUnderflow::default(),
             cfg,
         };
         model.ensure_buffers();
@@ -2533,8 +2559,9 @@ impl Kalman {
                 .map(|h| libm::exp2(d_clock / (2.0 * h))),
         };
         // O(k) fast path for dense covariance with scalar `coef_half_life`:
-        // avoids the O(k²) `eᵀ P e` diagonal read and all per-slot `exp2`/
-        // `div`/`sqrt` calls whenever every sized slot sits safely below `cap`.
+        // avoids the O(k²) diagonal/Gershgorin reads and all eigendecomposition
+        // calls whenever `tr(P_cur) * f² <= cap` guarantees no eigenvalue can
+        // reach `cap`.
         if !FACTOR && let Some(h) = scalar_h {
             if h.is_infinite() {
                 if !self.cfg.reverts() {
@@ -2572,6 +2599,7 @@ impl Kalman {
                     let mut any_sized = false;
                     let mut sum_p = 0.0;
                     let mut sum_c2 = 0.0;
+                    let mut trace_upper = 0.0;
                     let mut idx = off * (k + 1);
                     for i in off..k {
                         let pii = p[idx];
@@ -2582,6 +2610,7 @@ impl Kalman {
                         let d_i = if stdz { a[i] * a[i] * pii } else { pii };
                         if d_i > 0.0 && d_i <= fast_thresh {
                             any_sized = true;
+                            trace_upper += d_i;
                             if stdz && off == 1 && !open {
                                 sum_p += pii;
                                 sum_c2 += c[i] * c[i];
@@ -2596,30 +2625,25 @@ impl Kalman {
                         if !stdz {
                             if p0 > 0.0 && p0 <= fast_thresh {
                                 any_sized = true;
+                                trace_upper += p0;
                             } else if p0 != 0.0 {
                                 all_fast = false;
                             }
                         } else {
                             // For PSD `P`, `0 <= eᵀ P e <= 2 (p0 + b)` with
-                            // `b = (Σ c_i²) (Σ P_ii)`. When at least one slope is
-                            // already sized (`any_sized`), both `diag[0] == 0`
-                            // (skipped) and `0 < diag[0] <= fast_thresh` (scaled
-                            // by `f`) yield the exact same `Uniform(f)` plan as
-                            // the full pass, so only the upper bound is needed.
-                            // When no slope is sized, `sum_p == 0` so `b == 0`
-                            // and `diag[0] == p0`.
+                            // `b = (Σ c_i²) (Σ P_ii)`, so `trace_upper` is an
+                            // exact upper bound on `tr(P_cur) >= λ_max(P_cur)`.
                             let b = sum_c2 * sum_p;
-                            if p0 > 0.0
-                                && 2.0 * (p0 + b) <= fast_thresh
-                                && (any_sized || b < 0.5 * p0)
-                            {
+                            let d0_upper = 2.0 * (p0 + b);
+                            if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {
                                 any_sized = true;
+                                trace_upper += d0_upper;
                             } else {
                                 all_fast = false;
                             }
                         }
                     }
-                    if all_fast {
+                    if all_fast && (!cap.is_finite() || trace_upper <= fast_thresh) {
                         return if !any_sized || f == 1.0 {
                             DiscountPlan::Noop
                         } else {
@@ -2629,8 +2653,25 @@ impl Kalman {
                 }
             }
         }
-        forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
         let open = self.cfg.fit_intercept && !forms::sized_in::<FACTOR>(p, k, 0);
+        // When `cap` is finite and two or more sized slots have finite
+        // `coef_half_life`, delegate to the eigen-direction cap (which first
+        // checks an O(k²) Gershgorin / Frobenius bound before any EVD/SVD).
+        if cap.is_finite() {
+            let mut n_finite = 0usize;
+            for i in 0..k {
+                if open && i == 0 {
+                    continue;
+                }
+                if forms::sized_in::<FACTOR>(p, k, i) && self.cfg.half_life_of(i).is_finite() {
+                    n_finite += 1;
+                    if n_finite >= 2 {
+                        return DiscountPlan::Eigen;
+                    }
+                }
+            }
+        }
+        forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
         if open {
             diag[0] = 0.0;
         }
@@ -2692,21 +2733,7 @@ impl Kalman {
                 DiscountPlan::Uniform(s0)
             };
         }
-        let coupled = if self.cfg.standardize && off == 1 && !open {
-            let mut any = false;
-            g[0] = 0.0;
-            for i in 1..k {
-                g[i] = if diag[i] > 0.0 && diag[i].is_finite() {
-                    c[i] * (scale[0] - scale[i])
-                } else {
-                    0.0
-                };
-                any |= g[i] != 0.0;
-            }
-            any
-        } else {
-            false
-        };
+        let coupled = self.discount_coupling(open, diag, c, scale, g);
         DiscountPlan::General { coupled }
     }
 
@@ -2767,6 +2794,33 @@ impl Kalman {
                 forms::transit_cov::<FACTOR>(p, scale, coupled.then_some(&g[..]), v);
                 false
             }
+            DiscountPlan::Eigen => self.apply_discount_eigen::<FACTOR>(
+                p, d_clock, cap, a, c, phi, diag, scale, g, v, cached_f, 0.0,
+            ),
+        }
+    }
+
+    /// First `(d_clock, revert_half_life)` on which `2^(-2 d_clock / r)`
+    /// underflowed to `0.0`, if any (KAL-03 / GAP2-05).
+    pub fn revert_underflow(&self) -> Option<(f64, f64)> {
+        self.revert_underflow.0
+    }
+
+    /// Record a `revert_half_life` underflow (`phi² == 0` for finite `r`) once.
+    pub(super) fn check_revert_underflow(&mut self, d_clock: f64) {
+        if self.revert_underflow.0.is_some() || d_clock <= 0.0 {
+            return;
+        }
+        let k = self.cfg.k_total();
+        for i in 0..k {
+            let r = self.cfg.revert_of(i);
+            if r.is_finite() {
+                let ph = self.phi[i];
+                if ph * ph == 0.0 {
+                    self.revert_underflow = RevertUnderflow(Some((d_clock, r)));
+                    return;
+                }
+            }
         }
     }
 
@@ -2810,6 +2864,7 @@ impl Kalman {
                     *ph = self.cfg.phi(i, d_clock);
                 }
             }
+            self.check_revert_underflow(d_clock);
             let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
             let g_opt = coupled.then_some(&g[..]);
             for b in &mut self.beta {
@@ -3149,8 +3204,10 @@ impl Kalman {
             g,
             zc,
             q,
+            pa,
             diag,
             scale,
+            v,
             ..
         } = b;
         self.anchored_in(x, z, live, za);
@@ -3183,9 +3240,9 @@ impl Kalman {
             }
             let cap = self.prior_cap(pi, r);
             let plan = self.discount_factors::<false>(p, d_clock, cap, a, c, phi, diag, scale, g);
-            let (vec_w, mult): (&[f64], f64) = match plan {
-                DiscountPlan::Noop => (za, 1.0),
-                DiscountPlan::Uniform(s0) => (za, s0 * s0),
+            let (mat_p, vec_w, mult): (&[f64], &[f64], f64) = match plan {
+                DiscountPlan::Noop => (p, za, 1.0),
+                DiscountPlan::Uniform(s0) => (p, za, s0 * s0),
                 DiscountPlan::General { coupled } => {
                     w.clear();
                     w.extend((0..k).map(|i| {
@@ -3195,7 +3252,17 @@ impl Kalman {
                             scale[i] * za[i]
                         }
                     }));
-                    (w, 1.0)
+                    (p, w, 1.0)
+                }
+                DiscountPlan::Eigen => {
+                    pa.clear();
+                    pa.extend_from_slice(p);
+                    v.clear();
+                    v.resize(k, 0.0);
+                    self.apply_discount_eigen::<false>(
+                        pa, d_clock, cap, a, c, phi, diag, scale, g, v, None, 0.0,
+                    );
+                    (pa, za, 1.0)
                 }
             };
             let mut quad = 0.0;
@@ -3203,7 +3270,7 @@ impl Kalman {
                 let row = i * k;
                 let mut acc = 0.0;
                 for jj in 0..k {
-                    acc += p[row + jj] * vec_w[jj];
+                    acc += mat_p[row + jj] * vec_w[jj];
                 }
                 quad += vec_w[i] * acc;
             }
@@ -3435,6 +3502,7 @@ enum DiscountPlan {
     Noop,
     Uniform(f64),
     General { coupled: bool },
+    Eigen,
 }
 
 /// `b <- Phi_a b` in place (the module doc): `b_i <- phi_i b_i`, and with
@@ -4536,8 +4604,10 @@ impl OnlineModel for Kalman {
                 };
                 let mut post_unsized = false;
                 let mut overflowed = false;
+                let mut any_seen = false;
                 for (j, p) in pred.iter_mut().enumerate() {
                     let pi = if self.cfg.share_p { 0 } else { j };
+                    any_seen |= self.wj[j] > 0.0;
                     let sized = if aged {
                         self.wj[j] > 0.0 && sized_after[pi]
                     } else {
@@ -4564,7 +4634,7 @@ impl OnlineModel for Kalman {
                         post_unsized = true;
                     }
                 }
-                if post_unsized {
+                if post_unsized || !any_seen {
                     withheld = crate::Reason::WarmRows;
                 } else if overflowed {
                     withheld = crate::Reason::NotIdentified;
@@ -4803,10 +4873,12 @@ impl Kalman {
         let ready = n_eff >= self.cfg.min_weight;
         let mut post_unsized = false;
         let mut overflowed = false;
+        let mut any_seen = false;
         out.pred.clear();
         out.pred.resize(m, f64::NAN);
         if ready || !self.cfg.min_weight_holds_learning {
             for (j, p) in out.pred.iter_mut().enumerate() {
+                any_seen |= self.wj[j] > 0.0;
                 if self.predicts_as::<FACTOR>(j) {
                     let v = a_number_or_none(self.zb[j]);
                     if !v.is_finite() {
@@ -4819,7 +4891,7 @@ impl Kalman {
             }
         }
         if ready {
-            if post_unsized {
+            if post_unsized || !any_seen {
                 out.withheld = crate::Reason::WarmRows;
             } else if overflowed {
                 out.withheld = crate::Reason::NotIdentified;

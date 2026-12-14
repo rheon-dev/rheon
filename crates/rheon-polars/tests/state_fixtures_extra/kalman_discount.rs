@@ -1,8 +1,8 @@
 //! Kept bank fixtures of schema 73 and earlier holding `kalman` specs moved by
 //! the discount-factor form (`coef_half_life`), linear process noise (`q * D`),
 //! exact OU reversion variance, and clock-only ageing (`elapsed` retired;
-//! review 2026-12-11, TS-01 / RUN-10; rule 5's exception NN, the user's grant
-//! of 2026-12-12).
+//! review 2026-12-11, TS-01 / RUN-10; rule 5's seventy-third exception, the
+//! user's grant of 2026-12-12).
 //!
 //! - `bank_since_2_0` holds `state` (`kalman`, `q`, `obs_var`, `square_root`
 //!   on a unit row clock) beside `vol` (`garch`) and `events` (`hawkes`).
@@ -36,7 +36,7 @@ pub(crate) fn kept_bytes(schema: u32, name: &str) -> bool {
 }
 
 /// Kept bank fixtures holding a `kalman` spec whose continued outputs move
-/// under TS-01 / RUN-10 (rule 5's exception NN). `bank_since_2_0` is excluded
+/// under TS-01 / RUN-10 (rule 5's seventy-third exception). `bank_since_2_0` is excluded
 /// because its `kalman` spec (`q`, `obs_var`, unit row clock) continues to
 /// the bit.
 pub(crate) fn kept_kalman(schema: u32, name: &str) -> bool {

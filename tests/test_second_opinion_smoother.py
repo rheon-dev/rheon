@@ -105,13 +105,11 @@ def _discount_smoother(
     bs, Ps, Pms = [], [], []
     for i in range(n):
         if i > 0:
-            diag = np.diag(P)
-            s = np.where(
-                diag >= cap,
-                1.0,
-                np.minimum(2.0 ** (1.0 / (2.0 * HL)), np.sqrt(cap / np.maximum(diag, 1e-300))),
-            )
-            Pm = P * np.outer(s, s)
+            evals, evecs = np.linalg.eigh(0.5 * (P + P.T))
+            f2 = 2.0 ** (1.0 / HL)
+            lam_new = np.where(evals >= cap, evals, np.minimum(np.maximum(evals, 0.0) * f2, cap))
+            Pm = (evecs * lam_new) @ evecs.T
+            Pm = 0.5 * (Pm + Pm.T)
         else:
             Pm = P.copy()
         Pms.append(Pm)

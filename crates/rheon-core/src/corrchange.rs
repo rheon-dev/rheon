@@ -2363,8 +2363,7 @@ impl CorrChange {
 
     /// Rescaled, cancellation-free two-pass computation of `mean(ξ_k²)` over
     /// `rows` plus `row` for pair `(a, b)`. Invoked only when the O(1) Pébay
-    /// formula overflows (`|x| > 1e77`) or approaches collinearity
-    /// (`1 − r² ≤ 1e-3`).
+    /// formula overflows or underflows (`|x| > 1e77` or `|x| < 1e-77`).
     #[cold]
     #[inline(never)]
     fn mon_xi2_scaled(rows: &[Vec<f64>], row: &[f64], a: usize, b: usize) -> f64 {
@@ -2532,6 +2531,7 @@ impl CorrChange {
         let c4 = nf * (nf * nf * nf + 1.0);
         let k_bias = (kf - 1.0) / (kf + 1.0);
         let cap = 1.0 - 0.5 / kf;
+        let z_cap = libm::atanh(cap);
         let d = self.cfg.n_features;
         let (mut best, mut at) = (f64::NAN, 0);
         let mut idx = 0;
@@ -2556,12 +2556,14 @@ impl CorrChange {
                 // resolution, about `1 − 1/(2k)`: four tied rows such as
                 // `(0,0),(1,1),(0,0),(−1,−1)` read `ρ̂ = 1` exactly, an
                 // infinite `z` and a flag on the fourth row of data in
-                // ticks, whatever the history. Bounded there, a true move to
-                // collinearity is still flagged, `z = ½ ln(4k − 1)` growing
-                // with the rows that show it.
+                // ticks, whatever the history. Bound BOTH sides of the
+                // difference at the same resolution cap `±z_cap = ±atanh(cap)`
+                // so a stable near-collinear pair reads `z = 0` until `k` can
+                // resolve it, while a genuine drop or move to collinearity
+                // still flags cleanly.
                 let r_raw = crate::window_moments::pair_corr(c, m2a, m2b);
                 let rho = r_raw.clamp(-cap, cap);
-                let z = libm::atanh(rho) - mon.z_level[idx];
+                let z = libm::atanh(rho) - mon.z_level[idx].clamp(-z_cap, z_cap);
                 let vh0 = mon.var0_h[idx];
                 let ach = mon.ac_h[idx];
                 let omr2_k = 1.0 - r_raw * r_raw;
@@ -2572,45 +2574,43 @@ impl CorrChange {
                     && r_raw.is_finite())
                 {
                     f64::NAN
-                } else if omr2_k <= 64.0 * f64::EPSILON {
-                    // Collinear monitored rows have vanishing influence and
-                    // `(1 − r²)²`; keep the history's debiased scale so a
-                    // genuine move to collinearity still flags cleanly.
+                } else if omr2_k <= 1e-5 {
+                    // Nearly collinear or collinear monitored rows (`1 − r² ≤
+                    // 1e-5`, `|r| ≥ 0.999995`) suffer fourth-moment
+                    // cancellation in `mean(ξ_k²)` and vanishing `(1 − r²)²`;
+                    // keep the history's debiased scale in O(1) so a genuine
+                    // move to collinearity still flags cleanly and a stable
+                    // near-collinear pair never triggers quadratic rescans.
                     let z_var_pool = vh0 * ach;
                     let infl = mon.infl_for(idx, info_h, 0.0);
                     (factor * z.abs() / z_var_pool.sqrt()) / w / infl
                 } else {
-                    let mean_xi2 = if omr2_k > 1e-3 {
-                        let m4b = mon.m4[bb] - 4.0 * ay * mon.m3[bb]
-                            + 6.0 * ay2 * m2b_old
-                            + c4 * ay2 * ay2;
-                        let m31 = mon.m31[idx] - ay * mon.m3[a] - 3.0 * ax * mon.m21[idx]
-                            + 3.0 * ax * ay * m2a_old
-                            + 3.0 * ax2 * c_old
-                            + c4 * ax2 * ax * ay;
-                        let m13 = mon.m13[idx] - ax * mon.m3[bb] - 3.0 * ay * mon.m12[idx]
-                            + 3.0 * ax * ay * m2b_old
-                            + 3.0 * ay2 * c_old
-                            + c4 * ax * ay * ay2;
-                        let m22 = mon.m22[idx] - 2.0 * ay * mon.m21[idx] - 2.0 * ax * mon.m12[idx]
-                            + ay2 * m2a_old
-                            + ax2 * m2b_old
-                            + 4.0 * ax * ay * c_old
-                            + c4 * ax2 * ay2;
-                        let prod = (m2a * m2b).sqrt();
-                        let mu40 = kf * m4a / (m2a * m2a);
-                        let mu04 = kf * m4b / (m2b * m2b);
-                        let mu22 = kf * m22 / (m2a * m2b);
-                        let mu31 = kf * m31 / (m2a * prod);
-                        let mu13 = kf * m13 / (m2b * prod);
-                        let r2 = r_raw * r_raw;
-                        let fast = (1.0 + 0.5 * r2) * mu22 - r_raw * (mu31 + mu13)
-                            + 0.25 * r2 * (mu40 + mu04);
-                        if fast.is_finite() && fast >= 0.0 {
-                            fast
-                        } else {
-                            Self::mon_xi2_scaled(&mon.rows, row, a, bb)
-                        }
+                    let m4b =
+                        mon.m4[bb] - 4.0 * ay * mon.m3[bb] + 6.0 * ay2 * m2b_old + c4 * ay2 * ay2;
+                    let m31 = mon.m31[idx] - ay * mon.m3[a] - 3.0 * ax * mon.m21[idx]
+                        + 3.0 * ax * ay * m2a_old
+                        + 3.0 * ax2 * c_old
+                        + c4 * ax2 * ax * ay;
+                    let m13 = mon.m13[idx] - ax * mon.m3[bb] - 3.0 * ay * mon.m12[idx]
+                        + 3.0 * ax * ay * m2b_old
+                        + 3.0 * ay2 * c_old
+                        + c4 * ax * ay * ay2;
+                    let m22 = mon.m22[idx] - 2.0 * ay * mon.m21[idx] - 2.0 * ax * mon.m12[idx]
+                        + ay2 * m2a_old
+                        + ax2 * m2b_old
+                        + 4.0 * ax * ay * c_old
+                        + c4 * ax2 * ay2;
+                    let prod = (m2a * m2b).sqrt();
+                    let mu40 = kf * m4a / (m2a * m2a);
+                    let mu04 = kf * m4b / (m2b * m2b);
+                    let mu22 = kf * m22 / (m2a * m2b);
+                    let mu31 = kf * m31 / (m2a * prod);
+                    let mu13 = kf * m13 / (m2b * prod);
+                    let r2 = r_raw * r_raw;
+                    let fast =
+                        (1.0 + 0.5 * r2) * mu22 - r_raw * (mu31 + mu13) + 0.25 * r2 * (mu40 + mu04);
+                    let mean_xi2 = if fast.is_finite() && fast >= 0.0 {
+                        fast
                     } else {
                         Self::mon_xi2_scaled(&mon.rows, row, a, bb)
                     };

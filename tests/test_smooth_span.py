@@ -98,9 +98,9 @@ def _ks(x: np.ndarray, y: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.nda
 def _ks_discount(
     x: np.ndarray, y: np.ndarray, t: np.ndarray, hl: float = HL
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Exact numpy RTS smoother for multiplicative discount ageing
-    ``P^- = S P S`` with ``S_ii = min(2^(d/(2 hl)), sqrt(p0 / P_ii))``
-    (matching ``coef_half_life = hl`` on a temporal clock)."""
+    """Exact numpy RTS smoother for multiplicative discount ageing with
+    eigen-direction capping at ``p0`` (matching ``coef_half_life = hl`` on a
+    temporal clock)."""
     n = len(y)
     k = 3
     p0 = R
@@ -112,11 +112,11 @@ def _ks_discount(
     for i in range(n):
         if i > 0:
             d = float(t[i] - t[i - 1])
-            f = 2.0 ** (d / (2.0 * hl))
-            s = np.array(
-                [1.0 if p[j, j] >= p0 else min(f, np.sqrt(p0 / p[j, j])) for j in range(k)]
-            )
-            p = (s[:, None] * p) * s[None, :]
+            f2 = 2.0 ** (d / hl)
+            evals, evecs = np.linalg.eigh(0.5 * (p + p.T))
+            lam_new = np.where(evals >= p0, evals, np.minimum(np.maximum(evals, 0.0) * f2, p0))
+            p = (evecs * lam_new) @ evecs.T
+            p = 0.5 * (p + p.T)
         p_pred[i] = p
         z = np.array([1.0, x[i, 0], x[i, 1]])
         inn_var = float(z @ p @ z) + R
