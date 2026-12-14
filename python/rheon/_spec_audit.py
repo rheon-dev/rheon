@@ -27,165 +27,91 @@ def audit(
     closed: Literal["right", "both"] = "right",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """A count of what a stream's columns hold, read in one pass by a spec that fits
-    nothing and predicts nothing.
+    """Single-pass stream quality audit that records column statistics without fitting a model.
 
-    Use it to find what a model cannot tell you, such as a column that is
-    ``-999`` on a twentieth of its rows, a feed that stopped with its last
-    value carried forward, or a price level where a change was meant. Run
-    it alone before choosing a model, or beside the models in the same pass
-    (``rp.ModelBank([audit, model])``), and
-    :meth:`rheon.polars.ModelBank.check` reads its counts and says so. Use
-    :meth:`~rheon.polars.ModelBank.describe` for a few statistics of the
-    columns a model has already been fed.
+    Use it to catch data issues before or alongside modeling, such as sentinel codes,
+    stale repeated feeds, heavy tails, or non-stationary levels. Run it alone or in a
+    bank beside models and inspect findings with :meth:`rheon.polars.ModelBank.check`
+    and :meth:`rheon.polars.ModelBank.audit`. Use :meth:`~rheon.polars.ModelBank.describe`
+    for basic column statistics on models you have already fitted.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``
-    and ``session``, are in :mod:`rheon.spec`. ``gap_cap`` is
-    required with a ``clock``, as for every spec, and is the line a gap is
-    counted at. An audit takes ``columns`` in place of ``targets`` and
-    ``features``. ``fit_intercept`` has nothing to act on, as there is no
-    regression. An audit counts and does not fit, so it refuses these:
-
-    .. list-table::
-       :header-rows: 1
-       :widths: 30 70
-
-       * - refused
-         - why
-       * - ``half_life``, ``lam``
-         - nothing decays
-       * - ``weight``
-         - a value is a value whatever its row weighs. To audit a weight
-           column, list it in ``columns``
-       * - ``embargo``, ``label_clock``
-         - there is no target to wait for
-       * - ``min_weight``
-         - there is no prediction to withhold
-       * - ``group_close``
-         - a closed group's counts would leave the bank with it, where
-           :meth:`~rheon.polars.ModelBank.audit` and
-           :meth:`~rheon.polars.ModelBank.check` cannot read them
-
-    This model's own:
+    The shared stream parameters (such as ``clock``, ``group``, and ``session``) are
+    documented in :mod:`rheon.spec`, and ``gap_cap`` is required with ``clock`` to define
+    the gap threshold. An audit takes ``columns`` instead of ``targets`` and
+    ``features``, ignores ``fit_intercept``, and refuses ``half_life``, ``lam``,
+    ``weight``, ``embargo``, ``label_clock``, ``min_weight``, and ``group_close``
+    because nothing decays, predicts, or drops closed groups. This model's own
+    parameters:
 
     ``columns``
-        The columns to audit, any number, each once. They are a spec's
-        ``features`` in the bank's tables
-        (:meth:`~rheon.polars.ModelBank.describe` lists them with role
-        ``"feature"``). Required, and not empty.
+        Non-empty list of unique column names to audit. Reported with role ``"feature"``
+        in :meth:`~rheon.polars.ModelBank.describe`. Required.
     ``pairs``
-        Keep each pair of columns' correlation and the rows on which the two
-        are equal, which ``check()`` reads for its ``duplicate`` finding. Memory and work
-        grow as ``k^2`` for ``k`` columns. Default ``False``.
+        Track pairwise correlation and exact-equality counts for
+        :meth:`~rheon.polars.ModelBank.check`'s ``duplicate`` finding. Memory and
+        per-row work grow as ``k^2`` for ``k`` columns. Default ``False``.
     ``distinct_cap``
-        The number of counters each column keeps. The distinct count is
-        exact up to this many values, and the most repeated value's count within
-        ``n / (distinct_cap + 1)`` past it. ``None`` (the default) is 256,
-        where a value on 3% of a continuous column's rows was found on ten
-        seeds of ten as a sentinel; at 1,024 one on 2% was. At least 1 and at
-        most 65,536.
+        Number of exact value counters kept per column, from 1 to 65,536. Past this cap,
+        counters switch to a Misra-Gries summary bounded within ``n / (distinct_cap + 1)``.
+        Default ``None`` uses 256 counters (reliably flagging sentinels on 3% of rows).
     ``distinct_precision``
-        Precision ``p`` (from 8 to 16) for a HyperLogLog++ distinct-count
-        sketch per column, with ``m = 2^p`` registers (relative standard error
-        about ``1.04 / sqrt(m)``: ~1.6% at ``p = 12``, 4 KiB per column).
-        When set, :meth:`~rheon.polars.ModelBank.audit` adds an
-        ``approx_n_unique`` column beside ``n_unique`` (the sketch's count
-        stays defined past ``distinct_cap``, where ``n_unique`` is null), and
-        ``fit_predict`` emits per-row ``approx_n_unique_<col>`` fields, each
-        read from the sketch before the row joins it. Both are ``Int64``, the
-        estimate rounded, as Polars' ``approx_n_unique`` is: the fraction
-        carries nothing at the sketch's error. The estimate, from the
-        registers ``M_j`` (each the highest rank of the hashed values that
-        fell in register ``j``) and the ``V`` registers still 0: ``m ·
-        ln(m / V)`` while that is at most the precision's threshold, else ``E
-        = α_m m² / Σ_j 2^(−M_j)``, ``α_m = 0.7213 / (1 + 1.079 / m)``, less
-        the mean bias of the six nearest tabled estimates while ``E ≤ 5m``
-        (HyperLogLog++, as ``datasketch`` computes it). Default ``None``
-        (off).
+        Precision ``p`` (8 to 16) for a per-column HyperLogLog++ sketch with ``m = 2^p``
+        registers (relative standard error near ``1.04 / sqrt(m)``). When set,
+        :meth:`~rheon.polars.ModelBank.audit` adds ``approx_n_unique`` and
+        ``fit_predict`` emits out-of-sample ``approx_n_unique_<col>`` as ``Int64``.
+        Default ``None`` disables the sketch.
     ``distinct_window_rows``
-        Window the HyperLogLog++ distinct-count sketch to the last this many
-        rows (at least 1): a row's field reads the ``W`` rows before it. Every
-        row counts, a row whose value is null included (it adds no value).
-        Requires ``distinct_precision``; mutually exclusive with
-        ``distinct_window_size``. Other audit statistics stay whole-stream.
+        Restrict the HyperLogLog++ sketch to the latest this many rows (at least 1,
+        counting null rows too). Other audit counts remain whole-stream. Requires
+        ``distinct_precision`` and is mutually exclusive with ``distinct_window_size``.
         Default ``None``.
     ``distinct_window_size``
-        Window the HyperLogLog++ distinct-count sketch to the last this many
-        clock units (a number of rows without a clock, a number of clock units
-        on a numeric clock, or a duration such as ``"5m"`` on a temporal
-        clock), on the clock column's own values: a gap past ``gap_cap``,
-        which caps the step a model ages by, empties a window it outlasts,
-        and a session step moves nothing. A row's field reads the rows less
-        than ``W`` before its own place (on the row clock under ``closed =
-        "right"``, the ``W − 1`` rows before it, where ``distinct_window_rows
-        = W`` reads ``W``). Requires ``distinct_precision``; mutually
-        exclusive with ``distinct_window_rows``. Other audit statistics stay
-        whole-stream. Default ``None``.
+        Restrict the HyperLogLog++ sketch to rows within this span on the raw clock, in
+        clock units (or a duration such as ``"5m"`` on a temporal clock). Other audit
+        counts remain whole-stream. Requires ``distinct_precision`` and is mutually
+        exclusive with ``distinct_window_rows``. Default ``None``.
     ``closed``
-        Which edge of ``distinct_window_size`` keeps a row exactly one window
-        old: ``"right"`` (the default, drops a row exactly one window old) or
-        ``"both"`` (keeps it). Applies only when ``distinct_window_size`` is
-        set.
+        Boundary inclusion for ``distinct_window_size``: ``"right"`` (default, drops
+        rows at exact age ``distinct_window_size``) or ``"both"`` (keeps them). Refused
+        without ``distinct_window_size``.
     ``max_state_bytes``
-        Maximum state bytes per group (default 256 KB, at most the bank's
-        ``max_total_bytes``). Left out, the default cap holds what the sketch
-        adds: its registers, at spec creation, and as rows go in its window's
-        entries, so setting
-        ``distinct_precision`` refuses no audit that ran without it; set, it
-        holds the whole state. It warns once past half of the cap and
-        refuses a row atomically before it is passed. A plain sketch takes
-        ``2^p`` bytes a column. A windowed one takes ``8 · 2^p`` bytes a
-        column for its registers' heads and tails, and its lazy heap's slack
-        of 64 entries (1,024 bytes on rows, 3,072 on a clock), and then 48
-        bytes (on rows) or 120 bytes (on a clock) for each value in the
-        window that no later value of its register dominates: about 0.74
-        entries a register when the window holds ``m`` distinct values, 1.17
-        at ``2m``, 1.66 at ``4m``, half an entry more for each doubling. At
-        ``p = 12`` on a clock window of one column the default cap is passed
-        at about 1,500 distinct values in the window; each column halves
-        that, so a window of several columns, or of more values, sets
-        ``max_state_bytes`` to the bytes above. Default ``None``.
+        Maximum state size per group in bytes (default ``None``, applying a 256 KB cap
+        to the HyperLogLog++ sketch alone; setting an explicit byte cap bounds the whole
+        audit state). Issues a readiness warning past half and refuses a row atomically
+        before exceeding the cap. See Notes for sliding-sketch memory sizing.
 
     .. rubric:: Output
 
-    One output column, named after the spec. Without ``distinct_precision``,
-    its value in each row is a record holding ``weight_sum`` alone, the count
-    of rows before this one. With ``distinct_precision`` set, each row also
-    holds ``approx_n_unique_<col>`` per audited column, read before that row
-    updates the sketch. `docs/OUTPUTS.md#audit
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#audit>`_
-    gives its type. What the audit counted is read back with
-    :meth:`rheon.polars.ModelBank.audit`, one row per column (and with
-    ``table="pairs"`` and ``table="clock"``), and judged by
-    :meth:`rheon.polars.ModelBank.check`. *What it counts* in Notes defines
-    each measurement.
+    One output column, named after the spec. Without ``distinct_precision``, each row
+    holds ``weight_sum`` alone (the number of rows seen before this one). With
+    ``distinct_precision``, each row also holds out-of-sample ``approx_n_unique_<col>``
+    per column. `docs/OUTPUTS.md#audit
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#audit>`_ lists field
+    types. Full counts are read via :meth:`rheon.polars.ModelBank.audit` (``table``
+    ``"columns"``, ``"pairs"``, or ``"clock"``) and diagnosed by
+    :meth:`rheon.polars.ModelBank.check`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets`` and for ``features``, which an audit calls ``columns``, and
-    ``ValueError`` naming the problem for:
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    - an empty ``columns``, or one that names a column twice;
-    - ``half_life``, ``lam``, ``weight``, ``embargo``, ``label_clock``,
-      ``min_weight`` or ``group_close``;
-    - a ``distinct_cap`` outside 1 to 65,536;
-    - a ``distinct_precision`` outside 8 to 16;
-    - ``distinct_window_rows`` or ``distinct_window_size`` without
-      ``distinct_precision``, both set together, ``distinct_window_rows``
-      below 1, or ``distinct_window_size`` non-positive or non-finite;
-    - ``closed="both"`` without ``distinct_window_size``;
-    - ``max_state_bytes`` of 0, or smaller than the fixed state.
+    - ``TypeError`` if ``targets`` or ``features`` is passed.
+    - ``ValueError`` for empty or duplicate ``columns``, refused shared parameters
+      (``half_life``, ``lam``, ``weight``, ``embargo``, ``label_clock``, ``min_weight``,
+      ``group_close``), ``distinct_cap`` outside ``1..65536``, ``distinct_precision``
+      outside ``8..16``, window options without ``distinct_precision`` or set together,
+      ``distinct_window_rows < 1``, non-positive or non-finite ``distinct_window_size``,
+      ``closed="both"`` without ``distinct_window_size``, or ``max_state_bytes`` of 0 or
+      smaller than fixed state.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per column, each row's value ``x`` is first classified: a null, a NaN,
-    ``+inf``, ``-inf`` and a finite value past ``1e100`` in magnitude each
-    add one to its own count, and anything else is *usable*. A usable value
-    is added to the moments by Terriberry's update of the central sums
-    ``M2``, ``M3`` and ``M4``, with ``n`` the usable values before it:
+    Each value ``x`` is classified as null, NaN, ``+inf``, ``-inf``, finite past
+    ``1e100`` in magnitude, or usable. Usable values advance central sums ``M2``,
+    ``M3``, and ``M4`` (with prior usable count ``n``) by Terriberry's one-pass
+    recursion:
 
     .. code-block:: text
 
@@ -195,26 +121,20 @@ def audit(
         M3' = M3 + t * e * (n' - 2) - 3 e * M2
         M2' = M2 + t
 
-    and to its counter: a held value's count adds one, a new value takes a
-    counter while fewer than ``distinct_cap`` are held, and otherwise takes
-    one from every counter and drops those at 0 (a Misra-Gries summary). When
-    ``distinct_precision`` is set, each usable value (with ``-0.0`` mapped to
-    ``0.0``) is hashed with SplitMix64 into a register index ``j`` (low ``p``
-    bits) and leading-zero rank ``rho`` (remaining ``64 - p`` bits plus one):
-    plain HLL++ keeps ``max(rho)`` per register and estimates cardinality via
-    HyperLogLog++ linear counting and empirical bias correction; under
-    ``distinct_window_rows`` or ``distinct_window_size`` each register keeps
-    its Pareto-optimal frontier of ``(rho, stamp)`` pairs (strictly decreasing
-    ranks, strictly increasing stamps) and trims expired fronts before reading.
-    A zero-weight row reaches no HLL++ register and advances no window clock.
-    A usable row whose row before was usable adds the pair to the lag-1
-    regression and counts whether the two are equal. Nothing decays.
+    Distinct counts use exact counters up to ``distinct_cap`` and Misra-Gries decrement
+    thereafter. When ``distinct_precision`` is set, usable values (mapping ``-0.0`` to
+    ``0.0``) hash via SplitMix64 into register ``j`` (low ``p`` bits) and leading-zero
+    rank ``rho`` (remaining ``64 - p`` bits plus one). With ``V`` zero registers and
+    ``alpha_m = 0.7213 / (1 + 1.079 / m)``, cardinality follows HyperLogLog++ linear
+    counting ``m * ln(m / V)`` below the precision threshold and empirical bias-corrected
+    ``E = alpha_m * m^2 / sum_j 2^(-M_j)`` above it. Under ``distinct_window_rows`` or
+    ``distinct_window_size``, each register keeps a Pareto frontier of ``(rho, stamp)``
+    pairs and expires old entries before reading.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code audits a column with ``-999`` planted on about 5% of its rows
-    beside a random walk, and prints what :meth:`~rheon.polars.ModelBank.check`
-    finds in each:
+    This example plants ``-999`` on 5% of a column beside a random walk and prints the
+    findings from :meth:`~rheon.polars.ModelBank.check`:
 
     .. code-block:: python
 
@@ -240,16 +160,14 @@ def audit(
 
     .. rubric:: See also
 
-    - :meth:`rheon.polars.ModelBank.audit`, the counts, one row per column.
-    - :meth:`rheon.polars.ModelBank.check`, what the counts say is wrong.
-    - :meth:`rheon.polars.ModelBank.describe`, a few statistics of every
-      column each spec has been fed.
+    - :meth:`rheon.polars.ModelBank.audit`, for per-column, pair, and clock tables.
+    - :meth:`rheon.polars.ModelBank.check`, for automated data-quality findings.
+    - :meth:`rheon.polars.ModelBank.describe`, for summary statistics on fitted models.
 
     .. rubric:: Notes
 
-    **What it counts.** Per column, over every row the stream holds, in the
-    order it holds them. Every statistic but the counts of values that are
-    not usable is over the usable values.
+    **What it counts.** Every measurement except unusable-value tallies runs over usable
+    values in stream order:
 
     .. list-table::
        :header-rows: 1
@@ -257,129 +175,82 @@ def audit(
 
        * - measurement
          - definition
-       * - what is not usable
-         - nulls, NaNs, ``+inf``, ``-inf`` and finite values past ``1e100``,
-           each counted apart (:meth:`~rheon.polars.ModelBank.describe`'s
-           ``null_count`` lumps them together, as the models do)
+       * - unusable values
+         - separate counts of nulls, NaNs, ``+inf``, ``-inf``, and finite values past
+           ``1e100`` in magnitude
        * - moments
-         - the mean, the standard deviation (``ddof = 1``), the skew
-           ``sqrt(n) M3 / M2^1.5`` and the excess kurtosis ``n M4 / M2^2 - 3``
-           (scipy's biased estimators), the smallest and the largest value.
-           One pass, by Terriberry's update of the central sums ``M2``,
-           ``M3``, ``M4``, with the mean kept to twice a double's precision
+         - mean (kept to double-double precision), sample standard deviation
+           (``ddof = 1``), biased skewness ``sqrt(n) M3 / M2^1.5``, excess kurtosis
+           ``n M4 / M2^2 - 3``, minimum, and maximum via Terriberry's recursion
        * - repeats
-         - each distinct value's count, exact up to ``distinct_cap`` distinct
-           values, so the distinct count is exact up to the cap. Past it a
-           Misra-Gries summary: a value not held takes one from every
-           counter, and no count is more than ``count_error`` short of the
-           truth, ``count_error`` being at most ``n / (distinct_cap + 1)``.
-           The most repeated value and the next count are read from it
+         - exact counts up to ``distinct_cap`` unique values; beyond that, a Misra-Gries
+           summary with error at most ``n / (distinct_cap + 1)``
        * - runs
-         - the longest run of one value on consecutive rows, and how many
-           rows equal the row before (out of those whose row before was
-           usable), beside ``sum p_v^2`` over the values' shares, which is
-           what independent rows would give. A row that is not usable ends
-           a run
-       * - the smallest change
-         - the smallest nonzero change between two consecutive usable rows,
-           and how many changes sit at it, to the rounding two changes of
-           one step of a grid differ by: whether the column's repeats are
-           one of its steps or an atom a stale feed adds
+         - longest consecutive run of one value, count of consecutive repeats, and
+           independent-row baseline ``sum p_v^2``; unusable values break runs
+       * - smallest change
+         - smallest nonzero change between consecutive usable rows and count of steps
+           matching it within rounding, separating discrete ticks from stale repeats
        * - persistence
-         - the lag-1 autocorrelation, the correlation of each usable row with
-           the row before it where that row is usable too, and the
-           Dickey-Fuller statistic of the
-           same regression with a constant, ``(rho - 1) / se(rho)``, as
-           statsmodels' ``adfuller`` gives it with no lags. A random walk
-           reads near 0; independent rows read about ``-sqrt(n)``; a fit
-           with no residual reads ``+inf`` at a slope of 1 or more (a row
-           counter, a clock in epoch seconds) and ``-inf`` below
-       * - location and spread, robustly
-         - the median and the median absolute deviation, exact while the
-           counts are, and otherwise from a t-digest whose centroids hold at
-           most ``2n / 200`` rows each, so a rank is known to about 1% of the
-           rows. The largest robust z is ``max(max - median, median - min)
-           / (1.4826 MAD)``
-       * - pairs, with ``pairs=True``
-         - for every pair of columns, over the rows where both are usable,
-           the correlation and the rows on which the two are equal
-       * - the clock, with a ``clock`` column
-         - each step between consecutive rows, the time that passed,
-           uncapped, is a duplicate stamp (0), a gap (past ``gap_cap``,
-           which caps a step past it, the step a model ages by) or a regular
-           step. The regular steps' mean, population spread and coefficient
-           of variation are kept, with the largest step of all. On a
-           temporal clock the mean, the spread and the largest step are
-           ``Duration`` values
+         - lag-1 autocorrelation over consecutive usable pairs and Dickey-Fuller
+           statistic ``(rho - 1) / se(rho)`` with intercept (matching ``statsmodels``
+           ``adfuller`` with zero lags)
+       * - robust scale
+         - exact median and MAD while within ``distinct_cap``; otherwise a t-digest
+           accurate to about 1% rank, plus largest robust z-score
+           ``max(max - median, median - min) / (1.4826 * MAD)``
+       * - pairs (``pairs=True``)
+         - pairwise correlation and exact-equality count on rows where both columns are
+           usable
+       * - clock (with ``clock``)
+         - uncapped clock steps classified as duplicates (0), gaps (past ``gap_cap``), or
+           regular steps, plus regular-step mean, spread, coefficient of variation, and
+           maximum (``Duration`` on temporal clocks)
 
-    **Every row is read.** Every other model skips a row whose feature is not
-    usable, and an audit counts it, since that is what it is for. A reset,
-    at a session gap set to ``"reset"`` or a step back past
-    ``restart_after_step_back``, starts its runs and its clock steps over
-    and keeps its counts and its window: an audit is a record of what the
-    stream held, not a fit. Where the clock went back, the window empties at
-    the row that stepped back, its values not before that row. An audit
-    records the clock as fed, so a numeric ``session_gap`` changes none of
-    its rows or tables. A step back of the clock is refused,
-    as for every spec: to count the steps back instead, set
-    ``restart_after_step_back`` (``0`` resets at each), and
-    :meth:`~rheon.polars.ModelBank.summary`'s ``clock_backwards`` and
-    ``check()``'s ``step_back`` count them.
-    :meth:`~rheon.polars.ModelBank.predict` counts nothing, as it learns
-    nothing. The counts are the same whether the stream comes in one chunk
-    or a thousand, and are kept in the state, so an audit saved after one
-    file goes on over the next. An audit predicts nothing but its
-    ``approx_n_unique_<col>`` fields, each read before its row joins the
-    sketch.
+    **Clock behavior and resets.** Unlike fitting models, ``audit`` counts unusable
+    values rather than skipping them. A reset (``session_gap="reset"`` or a step back
+    past ``restart_after_step_back``) clears runs and clock steps while keeping column
+    counts; a step back clears any active distinct window. Numeric ``session_gap`` does
+    not alter recorded clock gaps, and ``predict`` records nothing.
 
-    **Groups merge.** ``ModelBank.audit(pooled=True)`` reads one audit of
-    every group, as if they were one stream. The counts, the moments
-    (Pébay's pairwise formulas), the longest run, the repeats of the row
-    before, the lag pairs, the pairs and the clock merge exactly, up to
-    rounding. Two do not: past the cap the counters merge as Misra-Gries
-    summaries do (Agarwal et al. 2012, the errors added), and the digests by
-    compressing their centroids together. A run or a lag pair across two
-    groups is not one, so none is counted. The distinct-count sketch merges
-    exactly where its windows are on one clock: a plain sketch, and
-    ``distinct_window_size`` on a clock column. A row window, or a clock
-    window without a clock column, counts each group's own rows with no
-    shared clock, and a union past ``max_state_bytes`` is not held: there
-    the pooled table's ``approx_n_unique`` is null, and the rest pools.
+    **HyperLogLog++ memory sizing.** A plain sketch uses ``2^p`` bytes per column. Under
+    a distinct window, each column uses ``8 * 2^p`` bytes for register heads and tails,
+    a 64-entry lazy heap slack (1,024 bytes on rows, 3,072 bytes on a clock), plus 48
+    bytes (rows) or 120 bytes (clock) per undominated entry (~0.74 entries per register
+    at ``m`` distinct values, growing by ~0.5 per doubling). At ``p = 12`` on a clock
+    window of one column, 256 KB holds roughly 1,500 distinct values in the window;
+    raise ``max_state_bytes`` for multiple columns or larger windows.
 
-    **Cost.** A value costs one lookup in a hash table of a column's
-    counters, held or not. Past the cap, a new value takes one from every
-    counter, which empties the table at most once in ``distinct_cap + 1``
-    new values, so a continuous column pays a few operations a row at any
-    cap. The digest compresses every 256 rows, a few comparisons a row
-    amortized, and ``pairs`` adds ``k(k - 1)/2`` pair sums to move a row
-    for ``k`` columns. Memory does not grow with the rows. At the defaults it is
-    about 14 KiB a column, and 72 bytes a pair, in every group. A column's
-    share is a table of ``distinct_cap`` counters, 16 bytes each and as much
-    again of the table's slack, and a digest of at most about 200 centroids
-    and 256 values waiting.
+    **Group merging.** ``ModelBank.audit(pooled=True)`` merges groups exactly for counts,
+    moments (Pébay pairwise merge), runs, pairs, and clock tables (never creating runs
+    or lag pairs across group boundaries). Past ``distinct_cap``, Misra-Gries summaries
+    merge by summing error bounds (Agarwal et al. 2012) and t-digests recompress
+    centroids. Plain HLL++ sketches and clock-column ``distinct_window_size`` sketches
+    merge exactly within ``max_state_bytes``; row windows and non-clock windows emit
+    null ``approx_n_unique`` when pooled.
 
-    Measured through :meth:`~rheon.polars.ModelBank.fit_predict` on frames
-    in memory, of columns drawn from ``N(0, 1)``, the best of seven runs on an
-    Apple M4 Pro under a load average of 22 to 24 (polars 2.0.0):
+    **Throughput and saved size.** Memory stays bounded at ~14 KiB per column plus 72
+    bytes per pair at default settings. Measured via
+    :meth:`~rheon.polars.ModelBank.fit_predict` on standard-normal frames (best of 7
+    runs, Apple M4 Pro, load 22–24, Polars 2.0.0):
 
     .. list-table::
        :header-rows: 1
        :widths: 64 36
 
-       * - what ran
-         - million rows a second
-       * - one column, 100,000 rows, at 256 / 8,192 / 65,536 counters
+       * - workload
+         - million rows per second
+       * - 1 column, 100,000 rows (256 / 8,192 / 65,536 counters)
          - 9.3 / 9.4 / 9.1
-       * - ten columns, 500,000 rows
+       * - 10 columns, 500,000 rows
          - 1.71
-       * - the same, with ``pairs=True``
+       * - 10 columns, 500,000 rows with ``pairs=True``
          - 1.51
-       * - an ``ewridge`` on the same columns (nine features, one target)
+       * - ``ewridge`` on the same 10 columns (9 features, 1 target)
          - 4.4
 
-    The saved state of those ten columns held 4.8 KB a column
-    (:meth:`~rheon.polars.ModelBank.save_bytes`, 48,625 bytes, of which an
-    unfed bank is 996), and 4.7 KB a column at fifty.
+    Saved state measured ~4.8 KB per column at 10 columns and ~4.7 KB per column at 50
+    columns.
     """
     # Every problem at once, where several hold.
     who = f"spec {quoted(name)}"

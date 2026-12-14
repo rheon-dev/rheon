@@ -101,196 +101,141 @@ def dependence(
 ) -> dict[str, Any]:
     """Online nonlinear dependence between every feature and target pair.
 
-    Use it to detect nonlinear, non-monotone, or rank relationships that linear
-    correlation misses: parabolic, periodic, threshold, and heavy-tailed pairs.
-    Every measure is read **before** the current row is learned, both in
-    per-row struct fields and on demand as a tidy table via
-    :meth:`rheon.polars.ModelBank.dependence`.
+    Use it to detect nonlinear, non-monotone, or rank relationships such as parabolic,
+    periodic, or threshold patterns that linear correlation misses. Every measure is
+    computed out-of-sample before learning each row and is also available as a tidy
+    table via :meth:`rheon.polars.ModelBank.dependence`. Use :func:`marginal` for linear
+    slopes and binned averages, or :func:`ew_cov` for joint linear correlations.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group`` and
-    ``weight``, are in :mod:`rheon.spec`. ``half_life`` or ``lam`` decays the
-    mutual-information tables; unset, every row counts alike (or inside the
-    window, when ``window_rows`` or ``window_size`` is set). Finite decay is
-    mutually exclusive with windows and with rank measures.
-    A row of weight 0 counts in no clock, no window, and no warm-up; a row
-    whose target is null adds nothing to that target's pairs.
+    The shared stream parameters (such as ``clock``, ``group``, and ``weight``) are
+    documented in :mod:`rheon.spec`. ``half_life`` or ``lam`` decays the
+    mutual-information tables; when omitted, rows carry equal weight (across all history
+    or inside a hard window). Finite decay is mutually exclusive with hard windows and
+    with rank measures. A weight-0 row counts in no clock, window, or warm-up, and a
+    null target leaves that target's pairs unchanged. This model's own parameters:
 
-    This model's own parameters:
-
+    ``targets``
+        Target columns (or formula targets) paired with every column in ``features``.
+        Required.
     ``features``
-        Columns paired with every column of ``targets``.
+        Feature columns paired with every column in ``targets``. Required.
     ``measures``
-        Non-empty subset of ``"mi_mm"`` (Miller-Madow bias-corrected binned
-        mutual information in nats: its correction
-        ``(B_xy - B_x - B_y + 1) / (2 N_e)`` reads Kish's size of the weights,
-        ``N_e = (Σw)² / Σw²``, decayed or inside the window, the row count at
-        unit weights without decay), ``"mi"`` (uncorrected plug-in binned MI in
-        nats), ``"spearman"`` (windowed Spearman rank correlation),
-        ``"kendall"`` (windowed Kendall's tau-b), and ``"xi"`` (windowed
-        Chatterjee's xi). Unset defaults to ``["mi_mm"]`` because plug-in
-        ``"mi"`` carries an upward finite-sample bias of roughly
-        ``(B_x - 1)(B_y - 1) / (2 N_e)`` under independence. A negative
-        ``"mi_mm"`` value means no dependence was found: under independence an
-        unbiased estimator reads below 0 about half the time, and clamping at 0
-        reintroduces upward bias.
-    ``bins``, ``target_bins``
-        Number of bins for each feature and each target when ``"mi"`` or
-        ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` fits the
-        sample the table is read from where its size ``N`` is known when the
-        spec is built (``window_rows``, or ``(1 + lam) / (1 - lam)`` rows for
-        a decay on the row clock): the largest ``B`` up to 16 with ``5 B² <=
-        N``, five rows a joint cell, so 7 at a window of 300 rows and 5 at a
-        half-life of 50. Plug-in MI is biased up by about ``(B - 1)² / (2 N)``:
-        at 16 bins a half-life of 50 read 0.67 nats on independent columns,
-        where a correlation of 0.7 has 0.34. Elsewhere (all history, or a
-        window or a decay on a clock column) 16. When rows carry unequal
-        weights via ``weight``, the builder cannot know the realized Kish
-        effective sample size in advance; set ``bins`` explicitly so that
-        ``5 * bins * target_bins`` does not exceed the expected Kish size to
-        avoid slight Miller-Madow over-correction. ``target_bins`` defaults to
-        ``bins``. Refused beside ``bin_edges``
-        or ``target_bin_edges``, or when neither MI measure is active.
+        Non-empty subset of ``"mi_mm"`` (Miller-Madow bias-corrected binned mutual
+        information in nats), ``"mi"`` (plug-in binned MI in nats), ``"spearman"``
+        (Spearman rank correlation), ``"kendall"`` (Kendall's tau-b), and ``"xi"``
+        (Chatterjee's xi). Default ``None`` selects ``["mi_mm"]`` to remove the upward
+        finite-sample bias of plug-in ``"mi"`` on independent streams.
+    ``bins``
+        Number of bins per feature when ``"mi"`` or ``"mi_mm"`` is active (2 to 65,534).
+        Default ``None`` chooses the largest ``B <= 16`` keeping at least five rows per
+        joint cell when sample size is known at spec time, or 16 otherwise (see Notes).
+        Refused alongside ``bin_edges`` or when neither MI measure is active.
+    ``target_bins``
+        Number of bins per target when ``"mi"`` or ``"mi_mm"`` is active (2 to 65,534).
+        Default ``None`` matches ``bins``. Refused alongside ``target_bin_edges`` or
+        when neither MI measure is active.
     ``bin_rule``
-        How interior bin edges are learned from the warm-up sample:
-        ``"quantile"`` (the default, equal-weight quantiles) or ``"fixed"``
-        (equal-width splits across the warm-up range).
+        Rule for learning interior bin edges during warm-up: ``"quantile"`` (default,
+        equal-weight quantiles) or ``"fixed"`` (equal-width intervals across the warm-up
+        range).
     ``bin_warm_rows``
-        Positive-weight rows held before bin edges are fixed and replayed into
-        the joint tables (at least 2). Unset, defaults to
-        ``max(ceil(125 * max(B_x, B_y)**2 / 32), 5 * B_x * B_y)``: every edge's
-        rank standard error within a quarter of a bin, and at least 5 rows
-        expected in each joint cell (shrunk to
-        ``window_rows`` under ``window_rows`` and capped to fit
-        ``max_state_bytes``). Mutually exclusive with ``bin_warm_span``.
-        Each column's edges rest on its own values: without a window, a
-        column with fewer than this many of its own (Kish's effective count
-        of their weights) when the warm-up ends waits, the rows still held,
-        and its pairs read null until it has them, when its edges are learned
-        from them and its pairs read MI over every row since the start. A
-        held column that would take the state past half ``max_state_bytes``
-        is given up, its pairs null. Under a window whose rows a rank measure
-        holds as values, every column's edges are learned again from the
-        window on the ranks' cadence, so a column that starts late or drifts
-        keeps equal-mass bins of the rows read.
+        Positive-weight rows held before bin edges are fixed and replayed into the joint
+        tables (at least 2). Default ``None`` sizes the warm-up from the bin counts (see
+        Notes). Mutually exclusive with ``bin_warm_span``.
     ``bin_warm_span``
-        Clock span held before bin edges are fixed (at least 2 positive-weight
-        rows): a number of the clock column's units (rows when the spec has no
-        clock), or a duration on a temporal clock. Checked live against
-        ``max_state_bytes``. Mutually exclusive with ``bin_warm_rows``.
-    ``bin_edges``, ``target_bin_edges``
-        Fixed strictly increasing interior bin edges per feature (or target),
-        as a dict keyed by column name or a list of lists in ``features`` (or
-        ``targets``) order. When both are given, no warm-up is held and MI is
-        ready from the first row.
+        Span held before bin edges are fixed (requiring at least 2 positive-weight
+        rows), in clock units (or a duration on a temporal clock). Checked live against
+        ``max_state_bytes``; mutually exclusive with ``bin_warm_rows``. Default ``None``.
+    ``bin_edges``
+        Fixed strictly increasing interior bin edges per feature, as a dict keyed by
+        column name or a list of lists in ``features`` order. Default ``None``.
+    ``target_bin_edges``
+        Fixed strictly increasing interior bin edges per target, as a dict keyed by
+        target name or a list of lists in ``targets`` order. Providing both
+        ``bin_edges`` and ``target_bin_edges`` skips warm-up so MI starts immediately.
+        Default ``None``.
     ``window_rows``
-        Exact rolling window of the last this many positive-weight rows
-        (at least 2). Required when any rank measure is active unless
-        ``window_size`` is set. Refused beside ``window_size`` or finite decay.
+        Hard window of the latest this many positive-weight rows (at least 2). Required
+        when any rank measure is active unless ``window_size`` is set. Refused alongside
+        ``window_size`` or finite decay. Default ``None``.
     ``window_size``
-        Exact rolling window of the last this long on the clock: a number of
-        the clock column's units (rows when the spec has no clock), or a
-        duration on a temporal clock. The data decides how many rows fall in
-        the span, so state bytes are checked live against ``max_state_bytes``.
-        Refused beside ``window_rows`` or finite decay.
+        Hard window spanning this duration, in clock units (or a duration on a temporal
+        clock). Checked live against ``max_state_bytes``; required for rank measures
+        unless ``window_rows`` is set. Refused alongside ``window_rows`` or finite
+        decay. Default ``None``.
     ``closed``
-        Which edge of ``window_size`` keeps a row exactly that old, in Polars'
-        words (``rolling_sum_by(closed=)``): ``"right"`` (the default, strictly
-        less than ``window_size`` old) or ``"both"`` (less than or equal).
-        Refused without ``window_size``.
-    ``rank_every``, ``rank_every_rows``
-        Refresh cadence for ``"spearman"`` and ``"xi"`` in per-row output:
-        ``rank_every_rows`` refreshes every this many learned rows (default 1),
-        and ``rank_every`` refreshes every this long on the clock. Held between
-        refreshes; :meth:`rheon.polars.ModelBank.dependence` always computes
-        fresh exact ranks from the current window. Mutually exclusive, and
-        refused when neither ``"spearman"`` nor ``"xi"`` is in ``measures``.
+        Boundary inclusion for ``window_size``: ``"right"`` (default, excludes rows at
+        exact age ``window_size``) or ``"both"`` (includes them). Refused without
+        ``window_size``.
+    ``rank_every``
+        Refresh cadence for per-row ``"spearman"`` and ``"xi"`` values, in clock units
+        (or a duration on a temporal clock). Held constant between refreshes, while
+        :meth:`rheon.polars.ModelBank.dependence` always computes fresh ranks. Mutually
+        exclusive with ``rank_every_rows`` and refused when neither measure is active.
+        Default ``None``.
+    ``rank_every_rows``
+        Refresh cadence for per-row ``"spearman"`` and ``"xi"`` values in learned rows
+        (at least 1). Default ``None`` refreshes every learned row. Mutually exclusive
+        with ``rank_every`` and refused when neither measure is active.
     ``max_state_bytes``
-        Maximum state bytes per group (default 256 KB, ``262144``; at most
-        the bank's ``max_total_bytes``). Fixed state sizes are checked when the
-        spec is built; dynamic sizes (``window_size`` or ``bin_warm_span``) are
-        checked as rows arrive, raising a notice once past half and stopping
-        before exceeding the cap.
+        Maximum state size per group in bytes (default ``262144``, 256 KB; at most the
+        bank's ``max_total_bytes``). Fixed sizes are checked when building the spec;
+        dynamic sizes under ``window_size`` or ``bin_warm_span`` issue a readiness
+        warning past half and fail before exceeding the cap.
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields in
-    each row. `docs/OUTPUTS.md#dependence
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#dependence>`_
-    gives each field's type and when it is null:
+    One output column, named after the spec, holds a record of these fields on each row.
+    `docs/OUTPUTS.md#dependence
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#dependence>`_ lists
+    every field's type and null conditions:
 
-    ``<measure>_<feature>_<target>``
-        For each active measure in ``measures`` order, each feature, and each
-        target: ``mi_<f>_<t>``, ``mi_mm_<f>_<t>``, ``spearman_<f>_<t>``,
-        ``kendall_<f>_<t>``, ``xi_<f>_<t>``. Null while MI edges are still
-        warming up, before enough observations exist, when a column is constant
-        in the window (for MI, a column still waiting for its own warm-up
-        values reads null, and one whose edges placed no bin edge, being
-        constant, or given up, reads null for good rather than an MI of 0;
-        and a column whose weight in the table sits in one bin, as a drifting
-        column's does once its values leave edges learned once, reads null
-        while it does). The rank
-        measures count rows and do not read the ``weight`` column, while
-        ``weight_sum`` and the gate beside them sum it.
+    ``mi_mm_<f>_<t>``, ``mi_<f>_<t>``, ``spearman_<f>_<t>``, ``kendall_<f>_<t>``, ``xi_<f>_<t>``
+        One field per active measure in ``measures`` order, feature ``f``, and target
+        ``t``. Null while MI edges are warming up, before enough observations exist, or
+        when a column is constant or confined to a single bin. Rank measures count rows
+        unweighted, while ``weight_sum`` sums row weights.
     ``weight_sum``
-        Accumulated positive weight across learned rows (decayed, or inside the
-        window) before the row.
+        Accumulated positive weight before the current row (decayed or inside the hard
+        window).
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`); ``withheld_reason`` is
-        ``"below_warm_rows"`` while MI bin edges are still warming up: MI's
-        reason, which can stand beside rank measures already reported.
-
-    The same pairs can be read at any time as a tidy table with
-    :meth:`rheon.polars.ModelBank.dependence`.
+        Standard readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reports
+        ``"below_warm_rows"`` while MI bin edges are warming up, even when rank measures
+        are already emitting.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for empty or unknown ``measures``, duplicate measures, rank
-    measures without ``window_rows`` or ``window_size``, finite decay beside a
-    window or ranks, both ``window_rows`` and ``window_size``,
-    ``closed="both"`` without ``window_size``, invalid bin counts or non-monotone
-    edges, unused binning or rank-cadence settings, or a fixed state exceeding
-    ``max_state_bytes``. ``fit_predict`` raises if dynamic state under
-    ``window_size`` or ``bin_warm_span`` would pass ``max_state_bytes``.
+    In addition to the shared spec errors (:mod:`rheon.spec`), ``ValueError`` for empty,
+    duplicate, or unknown ``measures``, rank measures without ``window_rows`` or
+    ``window_size``, finite decay alongside a hard window or rank measure, both
+    ``window_rows`` and ``window_size`` set, ``closed="both"`` without ``window_size``,
+    invalid bin counts or non-monotone edges, unused binning or rank-cadence settings,
+    or state exceeding ``max_state_bytes`` (checked at build time for fixed state and
+    during ``fit_predict`` for dynamic spans).
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    For each pair ``(x, y)`` over the active sample (all history, exponentially
-    decayed, or the rolling window):
+    For each feature-target pair ``(x, y)`` over the active sample (all history, decayed
+    tables, or the hard window), with joint bin weights ``n_ab``, marginals ``n_a`` and
+    ``n_b``, total weight ``N``, occupied bin counts ``B_xy``, ``B_x``, ``B_y``, Kish
+    effective count ``N_e = (sum w)**2 / sum(w**2)``, concordant/discordant pair
+    counts ``n_c``/``n_d``, tie counts ``n_1``/``n_2``, total pairs ``n_0``, and sorted
+    ranks ``r_i``/``l_i``:
 
     .. code-block:: text
 
         MI     = sum_{n_ab > 0} (n_ab / N) * ln((n_ab / n_a) * (N / n_b))
-        MI_MM  = MI - (B_xy - B_x - B_y + 1) / (2 * N_e)      N_e = (Σw)² / Σw²
+        MI_MM  = MI - (B_xy - B_x - B_y + 1) / (2 * N_e)
         tau_b  = (n_c - n_d) / sqrt((n_0 - n_1) * (n_0 - n_2))
         rho    = corr(avg_rank(x), avg_rank(y))
         xi     = 1 - n * sum |r_{i+1} - r_i| / (2 * sum l_i * (n - l_i))
 
-    ``MI`` is computed in nats from the ratio form with ``libm::log``, clamped
-    at 0 against rounding noise, and matches
-    ``sklearn.metrics.mutual_info_score`` on the same discretized bins;
-    ``MI_MM`` subtracts the Miller-Madow finite-sample bias correction and is
-    left unclamped below 0 so independent columns stay centered at 0 (a
-    negative reading means no dependence found; clamping at 0 puts bias back).
-    ``tau_b`` is maintained incrementally in ``O(W)`` per row per pair, and
-    under ``window_size`` the window is trimmed at the row's stamp before it
-    is read, so the read is the counters as they stand. ``rho`` matches
-    ``scipy.stats.spearmanr``. ``xi`` is ``scipy.stats.chatterjeexi``'s
-    estimator averaged over its random tie breaks in ``x``, exactly: inside
-    a tie group of ``m`` rows the numerator's expectation is ``(2/m)
-    Σ_{a<b} |r_a - r_b|``, and between consecutive groups the mean of
-    ``|r_a - r_b|`` over their cross pairs, from sorted ranks and prefix
-    sums. Breaking ties by arrival order, which a stream makes time order,
-    read a serially dependent target as dependence on any tied feature
-    (0.89 for a random walk against a constant).
+    .. rubric:: Examples
 
-    .. rubric:: Example
-
-    This code feeds a noisy parabola ``y = x**2`` where linear correlation is
-    near zero, and reads nonlinear dependence from both the stream and the
-    bank table:
+    This example generates a noisy parabola ``y = x**2`` with near-zero linear
+    correlation and reads nonlinear dependence from :meth:`rheon.polars.ModelBank.dependence`:
 
     .. code-block:: python
 
@@ -321,12 +266,46 @@ def dependence(
 
     .. rubric:: See also
 
-    - :meth:`rheon.polars.ModelBank.dependence`, the tidy table of every pair's
+    - :meth:`rheon.polars.ModelBank.dependence`, for the tidy table of every pair's
       current nonlinear dependence readings.
-    - :func:`marginal`, for linear correlation, slope, lags, and binned mean
-      response curves across many features.
-    - :func:`ew_cov`, for joint exponentially weighted covariance and linear
-      correlation.
+    - :func:`marginal`, for linear correlation, slope, lags, and binned mean target
+      curves.
+    - :func:`ew_cov`, for joint exponentially weighted covariance and linear correlation.
+
+    .. rubric:: Notes
+
+    **Miller-Madow bias correction.** Plug-in ``"mi"`` matches
+    ``sklearn.metrics.mutual_info_score`` on the same discretized bins and is clamped at
+    0 against rounding noise, leaving an upward finite-sample bias of roughly
+    ``(B_x - 1)(B_y - 1) / (2 * N_e)`` under independence. ``"mi_mm"`` (the default)
+    subtracts the Miller-Madow correction using Kish's effective count ``N_e`` and
+    stays unclamped below 0 so averages over independent streams stay centered near 0; a
+    negative reading indicates no detected dependence.
+
+    **Automatic bin count and warm-up sizing.** When ``bins`` is omitted and sample size
+    ``N`` is known at spec time (``window_rows`` or ``(1 + lam) / (1 - lam)`` on a row
+    clock), ``bins`` picks the largest ``B <= 16`` with ``5 * B**2 <= N`` (for example,
+    7 at a 300-row window or 5 at a 50-row half-life) to keep plug-in bias small;
+    otherwise it defaults to 16. Under unequal row ``weight``, set ``bins`` explicitly so
+    ``5 * bins * target_bins`` does not exceed the expected Kish size. When
+    ``bin_warm_rows`` is omitted, it defaults to
+    ``max(ceil(125 * max(B_x, B_y)**2 / 32), 5 * B_x * B_y)`` (shrunk to ``window_rows``
+    and capped to fit ``max_state_bytes``), holding each edge's rank standard error
+    within a quarter of a bin.
+
+    **Per-column warm-up and window re-binning.** Without a hard window, any column whose
+    effective count falls short when warm-up finishes keeps buffering until ready (or is
+    abandoned as null if buffering would pass half of ``max_state_bytes``). A column that
+    is constant during warm-up or drifts into a single bin emits null rather than 0. When
+    a hard window also stores values for a rank measure, bin edges are re-learned from
+    the window on the rank cadence so drifting columns keep equal-mass bins.
+
+    **Rank measures and tie handling.** ``tau_b`` runs incrementally in ``O(W)`` per row
+    per pair and trims expired rows at the row's clock stamp before reading. ``rho``
+    matches ``scipy.stats.spearmanr``. ``xi`` equals ``scipy.stats.chatterjeexi``
+    averaged analytically over random tie breaks in ``x`` using sorted ranks and prefix
+    sums, avoiding spurious dependence when arrival order matches time order on tied
+    features.
     """
     who = _who(name)
     feat_list = list(features)

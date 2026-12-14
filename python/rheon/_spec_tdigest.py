@@ -20,147 +20,92 @@ def tdigest(
     compression: float = 100.0,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Quantiles and expected shortfalls of each target column, from a
-    merging t-digest whose error is uniform in rank.
+    """Rank-uniform quantiles and expected shortfalls per target from a merging t-digest.
 
-    Use it for the quantiles of a column whose values sit near 0 or take
-    both signs, where a sketch of relative accuracy misreads: returns,
-    residuals, spreads. Each target gets its own digest in each group, and
-    each row reports every level from the rows before it, so the row's own
-    value is never in its own quantile. The digest never forgets: for a
-    quantile and tail mean that do, use :func:`ddsketch` with a
-    ``half_life``, ``lam``, ``window_rows`` or ``window_size``.
+    Use it for signed or zero-centered series (returns, residuals, spreads) where
+    relative-accuracy sketches lose precision near zero. Every level is read before
+    learning the row so outputs stay out-of-sample, accumulating all history without
+    forgetting. Use :func:`ddsketch` for decaying or hard-window quantiles, or
+    :func:`dist_fit` for parametric tail fits.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``group`` and
-    ``weight``, are in :mod:`rheon.spec`; ``half_life`` and ``lam`` are
-    refused. A window would take a row out of a centroid's mean, which a
-    merging digest cannot. A decay could be built -- it scales every
-    centroid's weight alike, and the merge reads only weight ratios -- but
-    is not: the smallest and largest rows the read's end pieces run to
-    would not decay.
-    A row's ``weight`` is its mass in the digest; scaling every weight
-    changes nothing but ``weight_sum``. A row of weight 0, or whose target
-    is null, adds nothing to that target's digest; it is still read.
-
+    The shared stream parameters (such as ``group`` and ``weight``) are documented in
+    :mod:`rheon.spec`. ``half_life`` and ``lam`` are refused because a merging digest
+    neither subtracts exiting rows nor decays min/max endpoints. Row ``weight`` sets
+    centroid mass; weight-0 rows and null targets emit pre-row fields without learning.
     This model's own parameters:
 
+    ``targets``
+        One or more target columns, each maintaining its own digest per group. Required.
     ``quantiles``
-        The levels read, each above 0 and below 1, no two alike; two outputs
-        a level and a target, the quantile (the value at risk) and its
-        tail's mean (the expected shortfall). A level below 0.5 reads the
-        lower tail, one at or above it the upper: the median's tail is the
-        upper by that convention, and its quantile is the best identified
-        level there is.
+        Non-empty list of unique levels in ``(0, 1)`` emitting both ``q<level>_<t>`` and
+        expected shortfall ``es<level>_<t>``. Levels below 0.5 integrate the lower tail;
+        levels at or above 0.5 (including the median) integrate the upper tail. Levels
+        closer to 0 or 1 than ``sin(pi / compression)**2 / 2`` are refused (increase
+        ``compression`` to at least ``pi / asin(sqrt(2 * p))``). Required.
     ``compression``
-        The digest's ``delta``, at least 10, with no ceiling but
-        ``max_state_bytes``: at most ``delta + 1`` centroids a target, 16
-        bytes each, beside a buffer of ``8 delta`` rows. Default 100,
-        whose rank error was measured at most 2.0e-3 (held under 3.8e-3);
-        200 halves it, at most 9.3e-4 (held under 1.8e-3), for twice the
-        state. Both measured at 100,000 rows of normal, lognormal,
-        Student-t(3) and Pareto(2.5) values over 20 seeds, at the levels
-        0.01, 0.05, 0.5, 0.95 and 0.99. A level nearer 0 or 1 than
-        ``sin(pi / delta)**2 / 2`` (4.9e-4 at 100) falls in the outer half of
-        the end centroid once the stream is long, where the read is a line to
-        the smallest or largest row seen, so it is refused, naming the
-        compression that resolves it (``pi / asin(sqrt(2 p))``: 223 for
-        0.0001).
+        Digest scale factor ``delta >= 10``, trading state size for rank accuracy.
+        Default ``100.0`` (roughly 14.5 KB per target, rank error at most ``2.0e-3`` on
+        100,000-row benchmarks; ``200.0`` halves rank error for twice the state).
     ``max_state_bytes``
-        The bytes a group's state may hold: each target's fullest digest
-        and buffer. A spec past it is refused. Default 256 KB, ``262144``;
-        at most the bank's ``max_total_bytes``.
+        Maximum state size per group in bytes, checked at spec creation against each
+        target's full centroid table and buffer (default ``262144``, 256 KB; at most the
+        bank's ``max_total_bytes``).
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields
-    in each row. `docs/OUTPUTS.md#tdigest
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#tdigest>`_
-    gives each field's type and when it is null:
+    One output column, named after the spec, holds a record of these fields per row.
+    `docs/OUTPUTS.md#tdigest
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#tdigest>`_ lists every
+    field's type and null conditions:
 
     ``q<level>_<t>``
-        Per target and level: the quantile of the target's rows before this
-        one. Null until the rows identify the level (see the update), and
-        below ``min_weight``.
+        Per target and level: pre-row quantile. Null until Kish's effective count
+        identifies the level or below ``min_weight``.
     ``es<level>_<t>``
-        Per target and level: the mean of the target's rows past
-        ``q<level>_<t>``, below it at a level under 0.5 and above it at one
-        of 0.5 or over (the expected shortfall), from the same digest. Its sign
-        is the values', not a loss's. Null where ``q<level>_<t>`` is.
+        Per target and level: pre-row tail mean past ``q<level>_<t>`` (lower tail below
+        0.5, upper tail at or above 0.5), keeping the target's own sign. Null wherever
+        ``q<level>_<t>`` is null.
     ``weight_sum``
-        The weight the model has learned before the row: every learned
-        row's weight, with no decay.
+        Cumulative weight learned before the current row (no decay).
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`);
-        ``withheld_reason`` is ``"level_beyond_sample"`` on a row where a
-        level is null because its rows do not identify it yet.
+        Standard readiness fields (:mod:`rheon.spec`). Emits ``"level_beyond_sample"``
+        when a level lies beyond the sample extremes.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); ``TypeError`` for
-    ``features``, which this model does not take; and ``ValueError`` naming
-    the problem for an empty ``quantiles``, a level not above 0 and below
-    1, listed twice or nearer 0 or 1 than the compression resolves, a
-    ``compression`` under 10,
-    ``half_life`` or ``lam``, and a state past ``max_state_bytes``, or a
-    ``max_state_bytes`` of 0.
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    .. rubric:: The update
+    - ``TypeError`` if ``features`` is passed.
+    - ``ValueError`` for empty, duplicate, or out-of-range ``quantiles``, levels closer
+      to 0 or 1 than ``compression`` resolves, ``compression < 10``, passing
+      ``half_life`` or ``lam``, or fixed state exceeding ``max_state_bytes`` (or
+      ``max_state_bytes == 0``).
 
-    Each target ``t`` keeps a merging t-digest ``D_t`` (Dunning and Ertl,
-    2019, scale function ``k_1``) over its rows, with the weight ``W_t``
-    and the squared weights ``S_t`` of the rows it holds. For a row of
-    weight ``w`` and value ``y``:
+    .. rubric:: Update equation
 
-    .. code-block:: text
-
-        q_p,t  = D_t.quantile(p)        read first: the rows before this one
-        es_p,t = the centroids' mean past q_p,t, the boundary one split
-        D_t   ← D_t + (y, w)           when w > 0 and y is present
-        W_t   ← W_t + w,   S_t ← S_t + w²
-
-    The digest keeps centroids ``(c, m)`` ascending by mean, each spanning
-    at most 1 in ``k(q) = delta / (2π) asin(2q - 1)``, and merges a buffer
-    of ``8 delta`` rows into them; the quantile interpolates between the
-    centroids' centers, from the smallest row to the largest. Until the
-    first merge the buffer is every row, and is read as the rows
-    themselves; after it, the centroids with the buffer merged into a
-    copy. The tail's mean is the partial-mass rule over the centroids: the
-    mass ``m = p W_t`` from the smallest mean below 0.5,
-    ``m = (1 - p) W_t`` from the largest at or above it, each centroid
-    wholly inside at its mean and the boundary one split, counted at only
-    the weight the tail still needs and at no further in than the
-    quantile, since ``E[X | X <= q] <= q`` for every distribution:
+    Each target ``t`` maintains a merging t-digest ``D_t`` (Dunning and Ertl 2019, scale
+    function ``k(q) = delta / (2 * pi) * asin(2 * q - 1)``), total weight ``W_t``, and
+    squared-weight sum ``S_t``. With centroid means ``c_i``, masses ``m_i``, cumulative
+    mass ``M``, and tail mass ``m`` (``p * W_t`` below 0.5, ``(1 - p) * W_t`` at or above
+    0.5):
 
     .. code-block:: text
 
-        es_p,t = (sum_{i<j} m_i c_i + (m - M_{j-1}) min(c_j, q_p,t)) / m      (lower)
-        es_p,t = (sum_{i<j} m_i c_i + (m - M_{j-1}) max(c_j, q_p,t)) / m      (upper)
+        q_{p,t}  = D_t.quantile(p)                 (read before learning row)
+        es_{p,t} = (sum_{i < j} m_i * c_i + (m - M_{j-1}) * min(c_j, q_{p,t})) / m   (lower)
+        es_{p,t} = (sum_{i < j} m_i * c_i + (m - M_{j-1}) * max(c_j, q_{p,t})) / m   (upper)
+        D_t     <- D_t + (y, w)                    (when w > 0 and y is present)
+        W_t     <- W_t + w,   S_t <- S_t + w**2
 
-    It is within 4.3% of the exact tail mean, and within 1.2% at
-    compression 200, on 100,000 rows of the four streams above.
+    A level is withheld as ``"level_beyond_sample"`` while Kish's effective count
+    ``n_t = W_t**2 / S_t`` satisfies ``p * (n_t + 1) < 1`` or ``p * (n_t + 1) > n_t``.
 
+    .. rubric:: Examples
 
-    A level is reported where the rows identify it: with Kish's effective
-    size ``n_t = W_t² / S_t`` (the rows themselves, for rows of equal
-    weight), the ``i``-th smallest of ``n`` rows sits at level
-    ``i / (n + 1)`` in expectation, so a level is null while
-
-    .. code-block:: text
-
-        p (n_t + 1) < 1   or   p (n_t + 1) > n_t
-
-    that is, while it lies past the smallest or the largest row. Levels of
-    0.25 and 0.75 are reported from the fourth row, 0.05 and 0.95 from the
-    twentieth, 0.01 and 0.99 from the hundredth. The state is at most
-    ``delta + 1`` centroids and ``8 delta`` buffered rows a target, 16 bytes each,
-    whatever the stream's length.
-
-    .. rubric:: Example
-
-    This code reads the 5% and 95% quantiles of a normal column as it
-    streams, with the mean of each tail, and prints the last row's:
+    This example streams 20,000 standard-normal draws and prints the final 5% quantile
+    and lower-tail expected shortfall:
 
     .. code-block:: python
 
@@ -182,10 +127,30 @@ def tdigest(
 
     .. rubric:: See also
 
-    - :func:`ddsketch`, for a quantile and tail mean that forget (a
-      half-life or a window), accurate relative to the value rather than in
-      rank.
-    - :func:`ew_cov`, for a decayed mean and variance.
+    - :func:`ddsketch`, for relative-accuracy quantiles supporting decay or hard windows.
+    - :func:`dist_fit`, for parametric quantiles and expected shortfall.
+    - :func:`ew_cov`, for decayed means and variances.
+
+    .. rubric:: Notes
+
+    **Accuracy and tail means.** Benchmarked over 20 seeds of 100,000 normal, lognormal,
+    Student-t(3), and Pareto(2.5) rows at levels 0.01, 0.05, 0.5, 0.95, and 0.99:
+    maximum rank error was ``2.0e-3`` at ``compression=100`` (bounded under ``3.8e-3``)
+    and ``9.3e-4`` at ``compression=200`` (under ``1.8e-3``). Centroid tail means stayed
+    within 4.3% of exact expected shortfall at ``100`` and 1.2% at ``200``. Clamping the
+    boundary centroid at ``q_{p,t}`` guarantees ``E[X | X <= q] <= q`` (and
+    ``E[X | X >= q] >= q`` in the upper tail).
+
+    **Extreme levels and gating.** At ``compression=100``, levels within ``4.9e-4`` of 0
+    or 1 fall in the outer half of an end centroid and are refused upfront (use
+    ``compression=223`` for ``0.0001``). Under unit weights, levels ``0.25``/``0.75``
+    open on row 4, ``0.05``/``0.95`` on row 20, and ``0.01``/``0.99`` on row 100.
+
+    **State size and compute.** Each target holds at most ``delta + 1`` centroids and
+    ``8 * delta`` buffered rows (16 bytes each, fixed at ~14.5 KB per target at
+    ``delta = 100``). Before the first merge, queries read buffered rows directly;
+    afterward, each per-row read merges a temporary copy of the buffer in
+    ``O(delta * log delta)`` per target.
     """
     model: dict[str, Any] = {"type": "tdigest", "quantiles": list(quantiles)}
     # Each absent when not given, as the Rust spec leaves it out, so a bank
