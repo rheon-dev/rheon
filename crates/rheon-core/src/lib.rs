@@ -1359,15 +1359,16 @@ pub use window::{
 ///   and re-saves to the bit. Schema 73's fixtures are kept
 ///   (`tests/state_fixtures/v73/`).
 ///   Also at 74 (2026-12-13, review 2026-12-11, TS-01 / RUN-10; rule 5's
-///   exception NN): `kalman` retires `elapsed` (ageing now runs on every row
-///   by `d_clock` alone, using multiplicative discounting for
-///   `coef_half_life`, linear `q * D` for explicit `q`, and exact OU variance
-///   for `revert_half_life`), persists `observed_at_instant` alongside
-///   `wn`/`wr` under `calibrated_noise` for tied-instant tracking, and writes
-///   `moments_gap` only when nonzero. A schema 61..73 `kalman` state loads
-///   through `KalmanV4`'s trailing `#[serde(default)] elapsed` field, derives
-///   `observed_at_instant` and any omitted `moments_gap` from it, and drops
-///   `elapsed` on save.
+///   seventy-third exception): `kalman` retires `elapsed` (ageing now runs on
+///   every row by `d_clock` alone, using eigen-direction capped multiplicative
+///   discounting for `coef_half_life`, linear `q * D` for explicit `q`, and
+///   exact OU variance for `revert_half_life`), persists `observed_at_instant`
+///   alongside `wn`/`wr` under `calibrated_noise` for tied-instant tracking,
+///   and writes `moments_gap` only when nonzero. A schema 61..73 `kalman`
+///   state loads through `KalmanV4`'s trailing `#[serde(default)] elapsed`
+///   field, derives `observed_at_instant` and any omitted `moments_gap` from
+///   it, applies any pending `elapsed[pi] > 0` covariance ageing under the
+///   current transition law, and drops `elapsed` on save.
 pub const SCHEMA_VERSION: u32 = 74;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

@@ -260,29 +260,14 @@ impl Recursion {
         Self { p, cap: p0 * r, k }
     }
 
-    /// Age `P` across clock step `d` by the discount congruence capped at `cap`
-    /// and return `P⁻`.
+    /// Age `P` across clock step `d` by the eigen-direction capped discount
+    /// step and return `P⁻`.
     fn carry(&mut self, d: f64, coef_hl: f64) -> Vec<f64> {
         if d == 0.0 {
             return self.p.clone();
         }
         let k = self.k;
-        let f = (d / (2.0 * coef_hl)).exp2();
-        let sc: Vec<f64> = (0..k)
-            .map(|a| {
-                let da = self.p[a * k + a];
-                if da >= self.cap {
-                    1.0
-                } else {
-                    f.min((self.cap / da).sqrt())
-                }
-            })
-            .collect();
-        for a in 0..k {
-            for e in 0..k {
-                self.p[a * k + e] *= sc[a] * sc[e];
-            }
-        }
+        super::oracle_eigen_discount(&mut self.p, k, &[coef_hl], &vec![1.0; k], d, self.cap);
         self.p.clone()
     }
 

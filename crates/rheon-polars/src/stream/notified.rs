@@ -4,6 +4,16 @@
 
 use super::*;
 
+/// Non-serialized once-per-run dedup flag ignored by equality and serde.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EphemeralFlag(pub bool);
+
+impl PartialEq for EphemeralFlag {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// Which readiness notices one model instance has raised
 /// (docs/WARMUP-AND-CONVERGENCE.md §3), each once per stream, and the
 /// messages raised since the bank last drained them.
@@ -53,6 +63,10 @@ pub struct Notified {
     /// set, so a state never restarted keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub learned_since_restart: Option<u64>,
+    /// One-shot runtime notice raised when `kalman`'s `revert_half_life`
+    /// underflows `2^(-2 d / r)` at a stream clock step (not state).
+    #[serde(skip)]
+    pub revert_underflow: EphemeralFlag,
 }
 
 /// A readiness notice raised and not yet said: its text, and the session

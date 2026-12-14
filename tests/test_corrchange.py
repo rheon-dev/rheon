@@ -2128,3 +2128,95 @@ def test_the_sequential_power_is_at_least_the_reviews(brk):
     assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
     # The delay is a median of a few thousand: within a tenth of the review's.
     assert np.median(late - k) <= 1.1 * delay, (brk, np.median(late - k))
+
+
+def test_sequential_high_correlation_holds_level_and_detects_drop():
+    """Symmetric resolution clamping of both monitored and history Fisher-z
+    prevents stable near-collinear pairs (rho = 0.999 / 0.9999) from
+    false-flagging, while a genuine drop (0.999 -> 0.90) still flags cleanly."""
+    m = 100
+    for rho in (0.999, 0.9999):
+        flagged = 0
+        reps = 40
+        for seed in range(reps):
+            rng = np.random.default_rng(7_100 + seed)
+            x0 = rng.standard_normal(2 * m)
+            x1 = rho * x0 + math.sqrt(1.0 - rho * rho) * rng.standard_normal(2 * m)
+            df = pl.DataFrame({"x0": x0, "x1": x1})
+            out = (
+                rp.ModelBank(
+                    [
+                        rp.spec.corrchange(
+                            "c",
+                            features=["x0", "x1"],
+                            kind="sequential",
+                            window_rows=m,
+                            monitor_rows=m,
+                        )
+                    ],
+                    threads=1,
+                )
+                .fit_predict(df)["c"]
+                .struct.unnest()
+            )
+            if out["flag"].fill_null(False).any():
+                flagged += 1
+        assert flagged / reps <= 0.15, (rho, flagged, reps)
+
+    # Genuine drop 0.999 -> 0.90 flags reliably.
+    detected = 0
+    for seed in range(10):
+        rng = np.random.default_rng(7_200 + seed)
+        x0 = rng.standard_normal(2 * m)
+        e = rng.standard_normal(2 * m)
+        rho_arr = np.where(np.arange(2 * m) < m + 10, 0.999, 0.90)
+        x1 = rho_arr * x0 + np.sqrt(1.0 - rho_arr * rho_arr) * e
+        out = (
+            rp.ModelBank(
+                [
+                    rp.spec.corrchange(
+                        "c",
+                        features=["x0", "x1"],
+                        kind="sequential",
+                        window_rows=m,
+                        monitor_rows=m,
+                    )
+                ],
+                threads=1,
+            )
+            .fit_predict(pl.DataFrame({"x0": x0, "x1": x1}))["c"]
+            .struct.unnest()
+        )
+        if out["flag"].fill_null(False).any():
+            detected += 1
+    assert detected >= 9, detected
+
+
+def test_sequential_nearly_collinear_long_cycle_stays_finite():
+    """Long monitoring cycles near collinearity (1 - r_k^2 <= 1e-3 and <= 1e-5)
+    run in O(1) per row and keep every emitted statistic finite."""
+    m = 200
+    mon = 10_000
+    for rho in (0.9997, 0.999999):
+        rng = np.random.default_rng(7_300)
+        x0 = rng.standard_normal(m + mon)
+        x1 = rho * x0 + math.sqrt(1.0 - rho * rho) * rng.standard_normal(m + mon)
+        out = (
+            rp.ModelBank(
+                [
+                    rp.spec.corrchange(
+                        "c",
+                        features=["x0", "x1"],
+                        kind="sequential",
+                        window_rows=m,
+                        monitor_rows=mon,
+                    )
+                ],
+                threads=1,
+            )
+            .fit_predict(pl.DataFrame({"x0": x0, "x1": x1}))["c"]
+            .struct.unnest()
+        )
+        stats = out["stat"].drop_nulls().to_numpy()
+        assert stats.size > 0
+        assert np.isfinite(stats).all(), rho

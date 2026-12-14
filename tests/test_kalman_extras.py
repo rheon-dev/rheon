@@ -469,13 +469,11 @@ def test_loglik_and_mahal_under_learned_noise_match_statsmodels_and_are_calibrat
         w_bar = ws / ns if ns > 0.0 else 1.0
         if i > 0:
             cap = 1.0 / w_bar
-            diag = np.diag(P)
-            s_vec = np.where(
-                diag >= cap,
-                1.0,
-                np.minimum(2.0 ** (1.0 / (2.0 * h)), np.sqrt(cap / np.maximum(diag, 1e-300))),
-            )
-            P = P * np.outer(s_vec, s_vec)
+            evals, evecs = np.linalg.eigh(0.5 * (P + P.T))
+            f2 = 2.0 ** (1.0 / h)
+            lam_new = np.where(evals >= cap, evals, np.minimum(np.maximum(evals, 0.0) * f2, cap))
+            P = (evecs * lam_new) @ evecs.T
+            P = 0.5 * (P + P.T)
         z = Z[i]
         pz = P @ z
         F = float(z @ pz) + 1.0 / w[i]

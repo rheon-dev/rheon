@@ -141,6 +141,34 @@ fn information_kept_across_a_gap_is_two_to_the_minus_d_over_h() {
                     base.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
                 }
                 let before = base.current_diagonal(0);
+                let mut before_cur = base.cov(0).into_owned();
+                if standardize {
+                    let k = 3usize;
+                    let live: Vec<bool> = (0..k).map(|i| base.is_live(i)).collect();
+                    let (mut a, mut c) = (vec![1.0; k], vec![0.0; k]);
+                    base.map_into(&live, &mut a, &mut c);
+                    let p_act = before_cur.clone();
+                    let mut u = p_act[0..k].to_vec();
+                    for l in 1..k {
+                        for q in 0..k {
+                            u[q] += c[l] * p_act[l * k + q];
+                        }
+                    }
+                    let mut p00 = u[0];
+                    for l in 1..k {
+                        p00 += c[l] * u[l];
+                    }
+                    before_cur[0] = p00;
+                    for q in 1..k {
+                        before_cur[q] = u[q] * a[q];
+                        before_cur[q * k] = before_cur[q];
+                    }
+                    for r in 1..k {
+                        for q in 1..k {
+                            before_cur[r * k + q] = a[r] * a[q] * p_act[r * k + q];
+                        }
+                    }
+                }
                 for frac in [0.1, 0.5, 1.0, 2.0, 5.0] {
                     let gap = frac * h;
                     let mut m = base.clone();
@@ -148,8 +176,10 @@ fn information_kept_across_a_gap_is_two_to_the_minus_d_over_h() {
                     // variances isolate the discount step and p0 cap exactly.
                     m.step(&[0.0, 0.0], &[None], gap, 0.0);
                     let after = m.current_diagonal(0);
+                    let mut expected_cur = before_cur.clone();
+                    super::oracle_eigen_discount(&mut expected_cur, 3, &[h], &[1.0; 3], gap, p0);
                     for i in 0..3 {
-                        let expected_var = (before[i] * (gap / h).exp2()).min(p0);
+                        let expected_var = expected_cur[i * 3 + i];
                         let rel = (after[i] - expected_var).abs() / expected_var.max(1e-12);
                         assert!(
                             rel < 1e-10,
@@ -165,7 +195,7 @@ fn information_kept_across_a_gap_is_two_to_the_minus_d_over_h() {
                             after[i]
                         );
                         // Uncapped: information kept = (1/after) / (1/before) = 2^(-gap/h).
-                        if before[i] * (gap / h).exp2() < p0 * 0.999 {
+                        if p0 > 10.0 {
                             let info_kept = before[i] / after[i];
                             let want = (-gap / h).exp2();
                             assert!(
@@ -652,4 +682,359 @@ fn per_slot_discount_smoother_keeps_positive_variances_on_correlated_features() 
             );
         }
     }
+}
+
+/// KAL-01: with strongly correlated features (`rho = 0.995`, VIF ~ 100),
+/// eigen-direction capping keeps the well-observed sum direction forgetting at
+/// `coef_half_life = h` (matching `rls(half_life=h)`), returns `P_cur` to
+/// diagonal `p0 * I` with zero stale correlations after a long silence, stays
+/// exact across split gaps (including pinned intercept `[inf, h, h]`), and
+/// agrees between `Covariance`, `SquareRoot`, and `oracle::sym_eigen` to 1e-13
+/// on a single binding step.
+#[test]
+fn kal_01_correlated_step_recovery_silence_split_gap_and_oracle_parity() {
+    // 1. Step recovery on correlated x1, x2 (rho = 0.995) + independent x3,
+    // matching `lead_kal01.py` / `collinear.py` design.
+    let rho = 0.995f64;
+    let orth = (1.0 - rho * rho).sqrt();
+    let h = 20.0;
+    let t0 = 1000usize;
+    let n = t0 + 4 * (h as usize) + 1;
+    let rand_normal = |s: &mut u64| -> f64 {
+        let u1 = (0.5 * (lcg(s) + 1.0)).clamp(1e-12, 1.0 - 1e-12);
+        let u2 = 0.5 * (lcg(s) + 1.0);
+        (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+    };
+
+    for standardize in [true, false] {
+        for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+            let mut sum_h = 0.0;
+            let mut sum_3h = 0.0;
+            let mut rls_h = 0.0;
+            let mut rls_3h = 0.0;
+            let seeds = 4usize;
+            for seed in 0..seeds {
+                let mut s = 1000 + seed as u64 * 97 + 1;
+                let mut kc = discount_cfg(3, h, 1.0);
+                kc.standardize = standardize;
+                kc.obs_var = None;
+                kc.decay = Decay::Halflife(f64::INFINITY);
+                let mut km = Kalman::new(kc).unwrap().with_covariance_form(form).unwrap();
+                let mut rm = Rls::new(RlsCfg {
+                    n_features: 3,
+                    n_targets: 1,
+                    fit_intercept: true,
+                    decay: Decay::Halflife(h),
+                    delta: 1.0,
+                    coef_prior: None,
+                    min_weight: 0.0,
+                    constraints: None,
+                })
+                .unwrap();
+                let mut ks = Vec::with_capacity(n);
+                let mut rs = Vec::with_capacity(n);
+                for i in 0..n {
+                    let x1 = rand_normal(&mut s);
+                    let x2 = rho * x1 + orth * rand_normal(&mut s);
+                    let x3 = rand_normal(&mut s);
+                    let b = if i < t0 { 1.0 } else { 2.0 };
+                    let y = b * (x1 + x2) + b * x3 + rand_normal(&mut s);
+                    let d = if i == 0 { 0.0 } else { 1.0 };
+                    km.step(&[x1, x2, x3], &[Some(y)], d, 1.0);
+                    rm.step(&[x1, x2, x3], &[Some(y)], d, 1.0);
+                    let ck = km.coefficients()[0].clone();
+                    let cr = rm.coefficients()[0].clone();
+                    ks.push(0.5 * (ck[1] + ck[2]));
+                    rs.push(0.5 * (cr[1] + cr[2]));
+                }
+                let (i0, i1, i3) = (t0 - 1, t0 + h as usize - 1, t0 + 3 * h as usize - 1);
+                sum_h += ks[i1] - ks[i0];
+                sum_3h += ks[i3] - ks[i0];
+                rls_h += rs[i1] - rs[i0];
+                rls_3h += rs[i3] - rs[i0];
+            }
+            sum_h /= seeds as f64;
+            sum_3h /= seeds as f64;
+            rls_h /= seeds as f64;
+            rls_3h /= seeds as f64;
+            assert!(
+                sum_h > 0.40 && (sum_h - rls_h).abs() < 0.08,
+                "std={standardize} {form:?}: sum recovery after h={sum_h:.3} vs rls={rls_h:.3}"
+            );
+            assert!(
+                sum_3h > 0.78 && (sum_3h - rls_3h).abs() < 0.08,
+                "std={standardize} {form:?}: sum recovery after 3h={sum_3h:.3} vs rls={rls_3h:.3}"
+            );
+        }
+    }
+
+    // 2. Long silence (100 * h) on strongly correlated features returns `P` to
+    // diagonal `p0 * I` with zero stale correlations (sum direction var = p0).
+    for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+        let mut kc = discount_cfg(2, 20.0, 1.0);
+        kc.obs_var = None;
+        kc.standardize = false;
+        let mut m = Kalman::new(kc).unwrap().with_covariance_form(form).unwrap();
+        let mut s = 4242u64;
+        for i in 0..500 {
+            let x1 = rand_normal(&mut s);
+            let x2 = 0.995 * x1 + (1.0 - 0.995f64 * 0.995).sqrt() * rand_normal(&mut s);
+            let y = 1.0 + x1 + x2 + rand_normal(&mut s);
+            m.step(&[x1, x2], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        // Single-step oracle parity for Covariance and SquareRoot when binding.
+        let mut oracle_p = m.cov(0).into_owned();
+        super::oracle_eigen_discount(&mut oracle_p, 3, &[20.0], &[1.0; 3], 5.0, 1.0);
+        let mut step_one = m.clone();
+        step_one.step(&[0.0, 0.0], &[None], 5.0, 0.0);
+        for (idx, (&g, &w)) in step_one.cov(0).iter().zip(&oracle_p).enumerate() {
+            assert!(
+                (g - w).abs() <= 1e-13 * (1.0 + w.abs()),
+                "{form:?} single binding step slot {idx}: {g} vs {w}"
+            );
+        }
+
+        // Split-gap invariance crossing the cap on strongly correlated features.
+        let mut whole = m.clone();
+        whole.step(&[0.0, 0.0], &[None], 60.0, 0.0);
+        let mut split = m.clone();
+        for dp in [10.0, 15.0, 20.0, 15.0] {
+            split.step(&[0.0, 0.0], &[None], dp, 0.0);
+        }
+        for (idx, (&a, &b)) in whole.cov(0).iter().zip(split.cov(0).iter()).enumerate() {
+            assert!(
+                (a - b).abs() <= 1e-11 * (1.0 + a.abs()),
+                "{form:?} correlated split gap slot {idx}: {a} vs {b}"
+            );
+        }
+
+        // 100 half-lives of silence returns diagonal `p0 * I`, zero off-diagonals.
+        m.step(&[0.0, 0.0], &[None], 2000.0, 0.0);
+        let cov = m.cov(0);
+        for r in 0..3 {
+            for c in 0..3 {
+                let want = if r == c { 1.0 } else { 0.0 };
+                assert!(
+                    (cov[r * 3 + c] - want).abs() <= 1e-11,
+                    "{form:?} long silence P[{r},{c}] = {} expected {want}",
+                    cov[r * 3 + c]
+                );
+            }
+        }
+    }
+
+    // 3. Pinned intercept `[inf, 20, 20]` with correlated slopes: split-gap
+    // invariance holds across the eigen cap in both forms.
+    for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+        let mut kc = discount_cfg(2, 20.0, 1.0);
+        kc.half_life = vec![f64::INFINITY, 20.0, 20.0];
+        kc.obs_var = None;
+        kc.standardize = true;
+        let mut m = Kalman::new(kc).unwrap().with_covariance_form(form).unwrap();
+        let mut s = 777u64;
+        for i in 0..200 {
+            let x1 = rand_normal(&mut s);
+            let x2 = 0.995 * x1 + (1.0 - 0.995f64 * 0.995).sqrt() * rand_normal(&mut s);
+            let y = 2.0 + x1 + x2 + rand_normal(&mut s);
+            m.step(&[x1, x2], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        let mut whole = m.clone();
+        whole.step(&[0.0, 0.0], &[None], 50.0, 0.0);
+        let mut split = m.clone();
+        for dp in [12.5, 12.5, 25.0] {
+            split.step(&[0.0, 0.0], &[None], dp, 0.0);
+        }
+        for (idx, (&a, &b)) in whole.cov(0).iter().zip(split.cov(0).iter()).enumerate() {
+            assert!(
+                (a - b).abs() <= 1e-11 * (1.0 + a.abs()),
+                "{form:?} pinned-intercept split gap slot {idx}: {a} vs {b}"
+            );
+        }
+    }
+}
+
+/// KAL-02 / PIN-03: loading a pre-74 state saved inside a run of null targets
+/// (carrying `elapsed[pi] > 0`) ages `P` over `elapsed[pi]` under the current
+/// transition law before dropping `elapsed`, matching a whole-stream run on
+/// the new build across discount, explicit `q`, and reverting specs.
+#[test]
+fn kal_02_legacy_pre74_state_with_pending_elapsed_matches_whole_stream() {
+    let cases: Vec<(&str, KalmanCfg)> = vec![
+        ("discount", discount_cfg(2, 20.0, 100.0)),
+        (
+            "discount std",
+            KalmanCfg {
+                standardize: true,
+                obs_var: None,
+                ..discount_cfg(2, 20.0, 100.0)
+            },
+        ),
+        (
+            "explicit q walk",
+            KalmanCfg {
+                half_life: Vec::new(),
+                q: Some(vec![0.01, 0.01, 0.01]),
+                ..discount_cfg(2, 20.0, 1.0)
+            },
+        ),
+        (
+            "explicit q revert OU",
+            KalmanCfg {
+                half_life: Vec::new(),
+                q: Some(vec![0.01, 0.01, 0.01]),
+                revert_half_life: vec![30.0],
+                ..discount_cfg(2, 20.0, 1.0)
+            },
+        ),
+        (
+            "discount revert",
+            KalmanCfg {
+                revert_half_life: vec![30.0],
+                ..discount_cfg(2, 20.0, 100.0)
+            },
+        ),
+    ];
+
+    for (name, c) in cases {
+        for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+            let mut base = Kalman::new(c.clone())
+                .unwrap()
+                .with_covariance_form(form)
+                .unwrap();
+            let mut s = 560u64;
+            for i in 0..200 {
+                let x = [lcg(&mut s), lcg(&mut s)];
+                let y = 1.0 + 1.5 * x[0] - 0.8 * x[1] + 0.3 * lcg(&mut s);
+                base.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            let n_null_before = 40usize;
+            let n_null_after = 40usize;
+
+            // Reference: new build running through all 80 null rows and resuming.
+            let mut whole = base.clone();
+            for _ in 0..(n_null_before + n_null_after) {
+                whole.step(&[0.0, 0.0], &[None], 1.0, 0.0);
+            }
+
+            // Simulate a pre-74 state saved after `n_null_before` null rows:
+            // pre-74 ran `transition` (`Phi(d)` on `beta` and `P`) on every
+            // null row and deferred covariance ageing into `elapsed[0] = 40.0`.
+            let mut legacy = base.clone();
+            if legacy.cfg.reverts() {
+                legacy.ensure_buffers();
+                let k = legacy.cfg.k_total();
+                let mut phi = vec![1.0; k];
+                for (i, ph) in phi.iter_mut().enumerate() {
+                    *ph = legacy.cfg.phi(i, n_null_before as f64);
+                }
+                let mut g = vec![0.0; k];
+                let coupled = legacy.coupling(&phi, &legacy.map_c, &legacy.live, &mut g);
+                let g_opt = coupled.then_some(&g[..]);
+                for b in &mut legacy.beta {
+                    transit(b, &phi, g_opt);
+                }
+                let mut v = vec![0.0; k];
+                for p in &mut legacy.p {
+                    if form == CovarianceForm::SquareRoot {
+                        forms::transit_cov::<true>(p, &phi, g_opt, &mut v);
+                    } else {
+                        forms::transit_cov::<false>(p, &phi, g_opt, &mut v);
+                    }
+                }
+            }
+            let raw = rmp_serde::to_vec_named(&legacy.state()).unwrap();
+            let mut val = rmpv::decode::read_value(&mut &raw[..]).unwrap();
+            // Inject schema 73 `elapsed = [40.0]` and strip `observed_at_instant`.
+            if let rmpv::Value::Map(ref mut top) = val {
+                for (k, v) in top.iter_mut() {
+                    if k.as_str() == Some("schema") {
+                        *v = rmpv::Value::from(73u32);
+                    }
+                    if k.as_str() == Some("model")
+                        && let rmpv::Value::Map(model_map) = v
+                        && let Some((_, rmpv::Value::Map(kal_map))) = model_map.first_mut()
+                    {
+                        kal_map.retain(|(fk, _)| fk.as_str() != Some("observed_at_instant"));
+                        kal_map.push((
+                            rmpv::Value::from("elapsed"),
+                            rmpv::Value::Array(vec![rmpv::Value::from(n_null_before as f64)]),
+                        ));
+                    }
+                }
+            }
+            let mut pre74_bytes = Vec::new();
+            rmpv::encode::write_value(&mut pre74_bytes, &val).unwrap();
+            let loaded_state: crate::State = rmp_serde::from_slice(&pre74_bytes).unwrap();
+            let mut restored = Kalman::restore(&loaded_state).unwrap();
+
+            // Re-saving drops `elapsed` and roundtrips byte-identically.
+            let resaved = rmp_serde::to_vec_named(&restored.state()).unwrap();
+            let decoded_again: crate::State = rmp_serde::from_slice(&resaved).unwrap();
+            let resaved2 =
+                rmp_serde::to_vec_named(&Kalman::restore(&decoded_again).unwrap().state()).unwrap();
+            assert_eq!(resaved, resaved2, "{name} {form:?}: tier (a) roundtrip");
+
+            for _ in 0..n_null_after {
+                restored.step(&[0.0, 0.0], &[None], 1.0, 0.0);
+            }
+            for (idx, (&a, &b)) in restored.cov(0).iter().zip(whole.cov(0).iter()).enumerate() {
+                assert!(
+                    (a - b).abs() <= 1e-10 * (1.0 + b.abs()),
+                    "{name} {form:?}: cov[{idx}] restored={a} whole={b}"
+                );
+            }
+            for i in 0..20 {
+                let x = [lcg(&mut s), lcg(&mut s)];
+                let y = 1.0 + 1.5 * x[0] - 0.8 * x[1] + 0.3 * lcg(&mut s);
+                let pw = whole.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+                let pr = restored.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+                assert!(
+                    (pw - pr).abs() <= 1e-10 * (1.0 + pw.abs()),
+                    "{name} {form:?} row {i}: pred restored={pr} whole={pw}"
+                );
+            }
+        }
+    }
+}
+
+/// KAL-03: row 0 under `min_weight = 0.0` carries `Reason::WarmRows` in both
+/// `step` and `predict` (never `Reason::None`), and tiny `revert_half_life`
+/// records `revert_underflow()` on the first underflowing clock step.
+#[test]
+fn kal_03_row_zero_min_weight_zero_has_warm_reason_and_records_revert_underflow() {
+    for standardize in [true, false] {
+        for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+            let mut c = discount_cfg(2, 50.0, 1.0);
+            c.standardize = standardize;
+            c.obs_var = None;
+            c.min_weight = 0.0;
+            let mut m = Kalman::new(c).unwrap().with_covariance_form(form).unwrap();
+            let pr = m.predict(&[0.5, -0.3], 0.0);
+            let st = m.step(&[0.5, -0.3], &[Some(1.2)], 0.0, 1.0);
+            assert!(pr.pred[0].is_nan());
+            assert!(st.pred[0].is_nan());
+            assert_eq!(
+                pr.withheld,
+                Reason::WarmRows,
+                "std={standardize} {form:?} predict"
+            );
+            assert_eq!(
+                st.withheld,
+                Reason::WarmRows,
+                "std={standardize} {form:?} step"
+            );
+            assert_eq!(m.revert_underflow(), None);
+        }
+    }
+
+    // Tiny `revert_half_life = 1e-3` underflows `phi^2` at `d = 1.0`.
+    let mut c = discount_cfg(2, 50.0, 1.0);
+    c.half_life = Vec::new();
+    c.q = Some(vec![1e-3; 3]);
+    c.revert_half_life = vec![1e-3];
+    let mut m = Kalman::new(c).unwrap();
+    m.step(&[0.5, -0.3], &[Some(1.0)], 0.0, 1.0);
+    assert_eq!(m.revert_underflow(), None);
+    m.step(&[0.2, 0.4], &[Some(1.5)], 1.0, 1.0);
+    assert_eq!(m.revert_underflow(), Some((1.0, 1e-3)));
 }
