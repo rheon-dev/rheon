@@ -1206,7 +1206,139 @@ Peak RSS (isolated single-shot processes, `20` rows/group, `50k` chunks) and liv
 
 #### 6.7.3 x86-64 timings owed by `CHANGELOG.md`
 
-Deferred until after `§3.8` per the coordinator's priority order (`§3.8`: "This comes before the rest of 3.7"). Will follow after the `§3.8` instruction-count batches complete.
+- **Status:** `done` (measurements and record only — zero product code changed on `delegate/2026-12-11`; `§3.21` Wave 5 `2e0494ba3` acknowledged with no further Intel code tasks).
+- **Host, toolchain & protocol:** `AMD EPYC 9B14` (`x86_64`, 4 vCPUs / 2 physical cores x 2 SMT threads, 15 GiB RAM, Linux KVM), uniform `rustc 1.99.1 (58cf8f9c3 2026-10-13)` + `LLD` (`lto = "thin"`, `codegen-units = 1`, `CARGO_PROFILE_RELEASE_STRIP=none` for `nm` checks) across every before/after commit pair. Both layouts built for every pair: `default` and `aligned64` (`-C llvm-args=-align-all-functions=6`, verified `0` misaligned text symbols in every `aligned64` binary via `nm -n`). Every timing sweep pinned to core 2 (`taskset -c 2 nice -n 10`, `POLARS_MAX_THREADS=1 RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 RHEON_MAX_THREADS=1`) with balanced interleaved ABBA rounds (`A, B, A'` / `B, A', A`), identical-binary control (`A'/A`), `uptime` load logged, active-output finite checks on row `0` and the final row (`1/1`), and 64-bit FNV-1a full-output parity (`SAME_BITS` vs `DIFF`). Pure-`rheon-core` entries ran directly on `OnlineModel::step_into`; bank/window entries ran through `Bank::fit_predict` (`set_threads(Some(1))`) or `WindowsRun::feed`.
+
+**1. Six consecutive v2.1.0 entries (`6e30453c1 -> 5eed008cd`, `CHANGELOG.md` "A grouped bank takes a group's last row..." through "`holt` takes 4% fewer instructions a row")**
+
+- **Commits & alignment (`nm`):** Each entry timed on its own exact parent/child commits (`6e30453c1 -> 42a573447` `holt`, `42a573447 -> 2333ca6c9` `ftrl`, `2333ca6c9 -> 0c2dfe31e` `ewridge` NaN slots, `0c2dfe31e -> aff254a2d` `Cross::advance` history share, combined `2333ca6c9 -> aff254a2d`, `aff254a2d -> 9de0b5c0a` `hmm`, and `9de0b5c0a -> 5eed008cd` grouped bank `LastRow::take`). Core binaries (`rheon_core`): default `485–502 / 675–676` misaligned, aligned-64 **`0 / 675–676`**. Bank binaries (`rheon_polars`): default `4,773 / 6,257` & `4,639 / 6,262` misaligned, aligned-64 **`0 / 6,257` & `0 / 6,262`**.
+- **Load (`uptime`, `10x5` ABBA):** core `holt`/`ftrl` `1.00 -> 1.00`, `hmm` `0.86 -> 0.96`, `ewridge` `0.64 -> 1.08`; grouped bank `1.11 -> 1.29` def, `1.29 -> 1.47` aln.
+
+| Entry & case (`before -> after`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | x86-64 Verdict (vs arm64) |
+|---|---:|---|---:|---|---|---|
+| (1a) Bank `LastRow` `seqtest_g1000_c1k` (`9de0b5c0a -> 5eed008cd`) | `1,354.6 -> 1,302.1` | **`0.963x`** (`0.045`; ctl `0.998x`) | `1,316.8 -> 1,290.0` | **`0.983x`** (`0.030`; ctl `0.991x`) | `SAME_BITS` | **FASTER both** (`-1.7–3.7%`; arm64 `0.98–0.99x`) |
+| (1a) Bank `LastRow` `seqtest_g100_c100` (`9de0b5c0a -> 5eed008cd`) | `1,427.5 -> 1,360.9` | **`0.954x`** (`0.020`; ctl `0.976x`) | `1,377.7 -> 1,331.6` | **`0.964x`** (`0.014`; ctl `1.009x`) | `SAME_BITS` | **FASTER both** (`-3.6–4.6%`) |
+| (1a) Bank `LastRow` `ewridge_k5_g1000_c1k` (`9de0b5c0a -> 5eed008cd`) | `4,053.1 -> 3,915.1` | **`0.953x`** (`0.060`; ctl `0.983x`) | `3,932.2 -> 3,865.9` | **`0.980x`** (`0.037`; ctl `1.004x`) | `SAME_BITS` | **FASTER both** (`-2.0–4.7%`) |
+| (1b) `hmm` factor cache `hmm_2x4` (`aff254a2d -> 9de0b5c0a`) | `635.5 -> 636.4` | `1.004x` (`0.034`; ctl `1.006x`) | `635.1 -> 621.4` | **`0.979x`** (`0.010`; ctl `1.001x`) | `SAME_BITS` | **Level / faster** (`-2.1%` aln; arm64 `0.97x`) |
+| (1c) `Cross::advance` `ewridge_k5` (`0c2dfe31e -> aff254a2d`) | `806.9 -> 813.9` | `1.006x` (`0.064`; ctl `0.993x`) | `840.3 -> 819.6` | **`0.980x`** (`0.013`; ctl `0.999x`) | `SAME_BITS` | **Level / faster** (`-2.0%` aln) |
+| (1d) `ewridge` NaN slots `ewridge_k5` (`2333ca6c9 -> 0c2dfe31e`) | `821.8 -> 810.4` | `0.985x` (`0.018`; ctl `0.995x`) | `825.9 -> 832.8` | `1.012x` (`0.015`; ctl `1.003x`) | `SAME_BITS` | **Level** (opposite signs; `memset_pattern16` is macOS-only) |
+| (1c+1d) Combined `ewridge_k5` (`2333ca6c9 -> aff254a2d`) | `816.1 -> 812.9` | `0.995x` (`0.019`; ctl `1.002x`) | `821.6 -> 820.1` | `0.999x` (`0.005`; ctl `1.000x`) | `SAME_BITS` | **Level** (`0.995–0.999x`; arm64 `0.95–0.96x` from macOS C call) |
+| (1e) `ftrl` scaler warm-up `ftrl_k20` (`42a573447 -> 2333ca6c9`) | `245.5 -> 242.6` | **`0.988x`** (`0.005`; ctl `0.998x`) | `245.6 -> 242.1` | **`0.986x`** (`0.005`; ctl `1.001x`) | `SAME_BITS` | **FASTER both** (`-1.2–1.4%`; arm64 `0.99x`) |
+| (1f) `holt` horizon pass `holt` 1-tgt, 0h (`6e30453c1 -> 42a573447`) | `32.90 -> 36.77` | **`1.136x`** (`0.030`; ctl `0.986x`) | `32.23 -> 36.38` | **`1.129x`** (`0.028`; ctl `0.999x`) | `SAME_BITS` | **SLOWER both on x86-64** (`+12.9–13.6%`, `+3.9–4.2 ns`; arm64 `0.96x`) |
+| (1f) `holt` horizon pass `holt_h3` 1-tgt, 3h (`6e30453c1 -> 42a573447`) | `41.54 -> 48.64` | **`1.179x`** (`0.020`; ctl `1.007x`) | `40.81 -> 48.32` | **`1.182x`** (`0.022`; ctl `1.001x`) | `SAME_BITS` | **SLOWER both on x86-64** (`+17.9–18.2%`, `+7.1–7.5 ns`) |
+
+- **Takeaway (Item 1):** Five of the six entries are faster or level on Linux x86-64 (all `SAME_BITS`): `LastRow::take` (`-1.7–4.7%` in both layouts), `ftrl` (`-1.2–1.4%` in both layouts), `hmm` (`-2.1%` aligned-64, level default), and `ewridge` NaN + `Cross::advance` combined level (`0.995–0.999x`, since Linux LLVM already inlined the 1-slot fill without macOS's `memset_pattern16`). The notable x86-64 divergence is **`holt` (`42a573447`)**: separating horizon forecasting into a second loop ahead of the learning loop saved `-4%` on arm64 (`0.96x`), but adds **`+3.9–4.2 ns/row` (`+12.9–13.6%`)** without horizons and **`+7.1–7.5 ns/row` (`+17.9–18.2%`)** with 3 horizons in both layouts on EPYC x86-64 (`32 -> 36 ns/row`, `SAME_BITS`).
+
+**2. `kalman` GLM observation family (PLAN 497, `343f74972 -> 34b92d9ed`)**
+
+- **Workload & alignment (`nm` on `rheon_core`):** Matches `crates/rheon-bench/examples/nonlinear_kalman_bench.rs` directly on `Kalman::step_into` (`2,000` warm-up, `40k` rows at `k=5`, `15k` rows at `k=20`, `5k` rows for `merwe` at `k=20`; `standardize = true`, `half_life = 1000.0`, `q = [1e-4; k+1]`, `p0 = 1.0`, `min_weight = k`), extending Poisson/log to Binomial/logit and Gamma/log at `k = 20`. Alignment: `343f74972` default `65/93`, `34b92d9ed` default `80–93/115` misaligned; aligned-64 **`0/93` and `0/115`**.
+- **Linear parity cross-commit (`343f74972 -> 34b92d9ed`, `10x5` ABBA, load `0.96 -> 1.05`):**
+  - `linear_k5`: default `240.48 -> 238.35 ns` (`0.998x`, IQR `0.049`, ctl `0.985x`), aligned-64 `239.24 -> 240.65 ns` (`1.001x`, IQR `0.028`, ctl `0.999x`), `SAME_BITS` — **level**.
+  - `linear_k20`: default `740.31 -> 719.20 ns` (`0.975x`, IQR `0.010`, ctl `0.997x`), aligned-64 `727.45 -> 722.95 ns` (`0.994x`, IQR `0.020`, ctl `0.996x`), `SAME_BITS` — **level / faster**.
+- **GLM EKF & UKF `scalar_index` vs `merwe` (`34b92d9ed`, `8x5` interleaved rounds with `A vs A` control, load `1.08 -> 1.05`):**
+
+| Case (`Kalman::step_into` at `34b92d9ed`) | Default `med` (IQR; ctl) ns/row | Aligned-64 `med` (IQR; ctl) ns/row | Ratio vs linear / `merwe / scalar_index` (def / aln) |
+|---|---:|---:|---|
+| `linear_k5` (Gaussian identity) | `239.0` (`2.3`; ctl `0.999x`) | `240.6` (`3.5`; ctl `0.996x`) | `1.000x` baseline |
+| `ekf_poisson_k5` | `249.5` (`2.8`; ctl `1.004x`) | `253.2` (`2.2`; ctl `1.002x`) | `1.045x / 1.053x` linear (`+10–13 ns`) |
+| `ukf_scalar_poisson_k5` | `283.9` (`1.9`; ctl `1.000x`) | `284.8` (`2.1`; ctl `1.004x`) | `1.188x / 1.181x` linear |
+| `ukf_merwe_poisson_k5` | `523.1` (`2.7`; ctl `0.999x`) | `524.4` (`2.9`; ctl `1.002x`) | **`1.845x / 1.840x`** `ukf_scalar` (`scalar` `0.542–0.543x`) |
+| `linear_k20` (Gaussian identity) | `722.1` (`6.6`; ctl `1.001x`) | `718.3` (`7.9`; ctl `1.002x`) | `1.000x` baseline |
+| `ekf_poisson_k20` | `762.4` (`4.4`; ctl `1.002x`) | `762.2` (`7.6`; ctl `1.003x`) | `1.059x / 1.062x` linear (`+40–44 ns`) |
+| `ukf_scalar_poisson_k20` | `798.4` (`5.1`; ctl `0.995x`) | `801.4` (`7.4`; ctl `0.992x`) | `1.108x / 1.113x` linear |
+| `ukf_merwe_poisson_k20` | `2,905.0` (`24.3`; ctl `0.996x`) | `2,928.4` (`36.1`; ctl `1.001x`) | **`3.628x / 3.655x`** `ukf_scalar` (`scalar` `0.274–0.276x`; arm64 `4.07x`) |
+| `ekf_binomial_k20` | `780.1` (`7.5`; ctl `1.000x`) | `780.6` (`8.7`; ctl `0.999x`) | `1.080x / 1.087x` linear |
+| `ukf_scalar_binomial_k20` | `826.4` (`7.1`; ctl `1.002x`) | `828.6` (`10.7`; ctl `1.009x`) | `1.144x / 1.154x` linear |
+| `ukf_merwe_binomial_k20` | `3,050.1` (`15.3`; ctl `0.999x`) | `3,069.4` (`58.5`; ctl `1.001x`) | **`3.697x / 3.705x`** `ukf_scalar` (`scalar` `0.270x`) |
+| `ekf_gamma_k20` | `785.9` (`7.2`; ctl `1.000x`) | `780.2` (`14.4`; ctl `1.008x`) | `1.088x / 1.086x` linear |
+| `ukf_scalar_gamma_k20` | `809.5` (`7.9`; ctl `1.001x`) | `811.9` (`7.9`; ctl `1.002x`) | `1.121x / 1.130x` linear |
+| `ukf_merwe_gamma_k20` | `2,852.5` (`24.0`; ctl `0.999x`) | `2,873.9` (`34.1`; ctl `1.000x`) | **`3.525x / 3.533x`** `ukf_scalar` (`scalar` `0.283–0.284x`) |
+
+- **Takeaway (Item 2):** Linear `kalman` is bit-identical and level (`0.975–1.001x`). At `k = 20`, GLM EKF adds only `+5.9–8.8%` over linear (`762–786 ns/row`), and default `ukf_rule="scalar_index"` adds only `+10.8–15.4%` (`798–829 ns/row`), running **`3.53–3.70x` faster than `"merwe"`** (`2,852–3,069 ns/row`) consistently across Poisson, Binomial, and Gamma in both layouts (vs `4.07x` on arm64).
+
+**3. Row-only `with_windows` calls (`0ad9480f4 -> 622699be0`, `WINDOWS_VERSION` 14 -> 15)**
+
+- **Workload & alignment (`nm` on `rheon_polars`):** `WindowsRun::feed` over `50,000` measured rows (`200` warm-up for `1g`, `500` for `100g`) across all 6 row-only operators (`clock_step`, `increment`, `tick_sign`, `run_length`, `clock_lag`, `clock_drift`). Alignment: default `881/1,156` -> `853/1,156` misaligned; aligned-64 **`0/1,156` -> `0/1,156`**.
+- **Load (`uptime`, `10x5` ABBA):** default `1.83 -> 1.72`, aligned-64 `1.72 -> 1.65`.
+
+| Case (`WindowsRun::feed`, `50k` rows) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Speedup (vs arm64 `-31%..-60%`) |
+|---|---:|---|---:|---|---|---|
+| `clock_step_1g` | `333.6 -> 226.0` | **`0.674x`** (`0.010`; ctl `0.997x`) | `331.5 -> 223.5` | **`0.675x`** (`0.011`; ctl `1.001x`) | `SAME_BITS` | **`-32.5–32.6%`** (`1.48x` faster) |
+| `clock_step_100g` | `284.4 -> 201.8` | **`0.710x`** (`0.018`; ctl `1.001x`) | `286.7 -> 202.0` | **`0.698x`** (`0.006`; ctl `0.999x`) | `SAME_BITS` | **`-29.0–30.2%`** (`1.41–1.43x`) |
+| `increment_1g` | `234.6 -> 163.8` | **`0.703x`** (`0.012`; ctl `1.004x`) | `235.1 -> 164.0` | **`0.700x`** (`0.013`; ctl `1.000x`) | `SAME_BITS` | **`-29.7–30.0%`** (`1.42–1.43x`) |
+| `increment_100g` | `208.0 -> 129.3` | **`0.621x`** (`0.014`; ctl `0.994x`) | `209.8 -> 128.9` | **`0.619x`** (`0.011`; ctl `1.000x`) | `SAME_BITS` | **`-37.9–38.1%`** (`1.61–1.62x`) |
+| `tick_sign_1g` | `243.8 -> 171.6` | **`0.703x`** (`0.012`; ctl `0.993x`) | `242.7 -> 173.4` | **`0.715x`** (`0.015`; ctl `0.999x`) | `SAME_BITS` | **`-28.5–29.7%`** (`1.40–1.42x`) |
+| `tick_sign_100g` | `219.9 -> 139.6` | **`0.639x`** (`0.008`; ctl `0.997x`) | `220.3 -> 139.6` | **`0.637x`** (`0.012`; ctl `0.997x`) | `SAME_BITS` | **`-36.1–36.3%`** (`1.57x`) |
+| `run_length_1g` | `241.1 -> 170.2` | **`0.706x`** (`0.008`; ctl `0.998x`) | `240.4 -> 172.8` | **`0.718x`** (`0.011`; ctl `1.002x`) | `SAME_BITS` | **`-28.2–29.4%`** (`1.39–1.42x`) |
+| `run_length_100g` | `215.8 -> 136.7` | **`0.632x`** (`0.018`; ctl `1.006x`) | `215.9 -> 137.8` | **`0.634x`** (`0.009`; ctl `1.009x`) | `SAME_BITS` | **`-36.6–36.8%`** (`1.58x`) |
+| `clock_lag_1g` | `263.1 -> 208.7` | **`0.794x`** (`0.004`; ctl `1.021x`) | `263.3 -> 210.8` | **`0.796x`** (`0.011`; ctl `1.002x`) | `SAME_BITS` | **`-20.4–20.6%`** (`1.26x`) |
+| `clock_lag_100g` | `232.2 -> 153.8` | **`0.663x`** (`0.014`; ctl `1.000x`) | `234.0 -> 156.9` | **`0.667x`** (`0.018`; ctl `0.997x`) | `SAME_BITS` | **`-33.3–33.7%`** (`1.50–1.51x`) |
+| `clock_drift_1g` | `270.5 -> 207.5` | **`0.765x`** (`0.022`; ctl `1.004x`) | `270.6 -> 208.8` | **`0.772x`** (`0.010`; ctl `0.996x`) | `SAME_BITS` | **`-22.8–23.5%`** (`1.30–1.31x`) |
+| `clock_drift_100g` | `236.7 -> 158.8` | **`0.670x`** (`0.008`; ctl `1.006x`) | `239.7 -> 160.1` | **`0.670x`** (`0.008`; ctl `0.991x`) | `SAME_BITS` | **`-33.0%`** (`1.49x`) |
+
+- **Takeaway (Item 3):** Clean **`-20.4% to -38.1%` (`1.26–1.62x` faster)** across all 12 cases (all 6 row-only operators at `1g` and `100g`) in both layouts, `12/12 SAME_BITS`.
+
+**4. PLAN 639 `spectral` Lomb-Scargle anchored sums (`5c9b51014 -> 02a541a66`)**
+
+- **Workload & alignment (`nm` on `rheon_core`):** `Spectral::step_into` (`method = LombScargle`, `detrend = true`, `2` targets, `half_life = 200.0`, irregular clock `dt in [0.5, 1.5)`), `150k` rows unwindowed (`2k` warm) and `30k` rows windowed (`window = 100.0`, `500` warm) at level `3.0` and at level `1e8` (where pre-639 withholds `not_identified` `0/0` while post-639 serves valid anchored powers `1/1`). Alignment: default `44/52` -> `41/52` misaligned; aligned-64 **`0/52` -> `0/52`**.
+- **Load (`uptime`, `8x5` ABBA):** default `1.05 -> 1.11`, aligned-64 `1.11 -> 1.15`.
+
+| Case (`Spectral::step_into`, `2` targets) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict (vs arm64) |
+|---|---:|---|---:|---|---|---|
+| `ls_4f_unwin` (4 freqs, unwindowed) | `163.4 -> 168.6` | `1.015x` (`0.054`; ctl `1.012x`) | `163.7 -> 164.1` | `1.007x` (`0.022`; ctl `0.999x`) | `SAME_BITS` | **Level** (arm64 flat) |
+| `ls_1f_unwin` (1 freq, unwindowed) | `71.3 -> 76.2` | **`1.067x`** (`0.007`; ctl `1.005x`) | `71.4 -> 76.0` | **`1.069x`** (`0.011`; ctl `1.000x`) | `SAME_BITS` | **`+4.6–4.9 ns`** (`+2.3 ns/tgt`; arm64 `+1 ns/tgt`) |
+| `ls_4f_win100` (4 freqs, `window = 100`) | `1,912.1 -> 1,959.7` | **`1.024x`** (`0.017`; ctl `0.999x`) | `1,910.2 -> 1,946.5` | **`1.022x`** (`0.065`; ctl `1.001x`) | `SAME_BITS` | **`+2.2–2.4%`** (`+36–48 ns`; arm64 `+0.7%`) |
+| `ls_1f_win100` (1 freq, `window = 100`) | `898.0 -> 936.5` | **`1.042x`** (`0.036`; ctl `1.000x`) | `900.5 -> 934.5` | **`1.043x`** (`0.072`; ctl `1.006x`) | `SAME_BITS` | **`+4.2–4.3%`** (`+34–39 ns`) |
+| `ls_4f_win100_lvl1e8` (4 freqs, `window = 100`, `L = 1e8`) | `1,888.6 -> 1,983.8` | **`1.044x`** (`0.032`; ctl `1.008x`) | `1,891.9 -> 1,958.3` | **`1.040x`** (`0.065`; ctl `1.002x`) | `DIFF` | **`+4.0–4.4%`** (pre-639 withheld `0/0`; post-639 served `1/1`) |
+
+- **Takeaway (Item 4):** Windowed Lomb-Scargle pays a consistent **`+34–48 ns/row` (`+2.2–2.4%` at 4 freqs, `+4.2–4.3%` at 1 freq)** in both layouts (`SAME_BITS` on ordinary levels, slightly above arm64's `+0.7%`), and unwindowed 4-freq is level (`1.007–1.015x`).
+
+**5. PLAN 641 `gmm` tied per-row path (`1079c8dfb -> 6fee6f2f2`)**
+
+- **Workload & alignment (`nm` on `rheon_core`):** `Gmm::step_into` (`GmmCovariance::Tied`, `half_life = 500.0`, `1,500` warm-up, `25k–60k` measured rows, components separated by `7` noise scales) across the exact four `(k, K)` pairs in `CHANGELOG.md`. Alignment: default `198/273` -> `203/270` misaligned; aligned-64 **`0/273` -> `0/270`**.
+- **Load (`uptime`, `8x5` ABBA):** default `1.15 -> 1.19`, aligned-64 `1.19 -> 1.15`.
+
+| Case (`Gmm::step_into`, `covariance_type="tied"`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict (vs arm64) |
+|---|---:|---|---:|---|---|---|
+| `gmm_tied_k2_K2` (`k = 2, K = 2`, `60k`) | `802.4 -> 769.7` | **`0.955x`** (`0.042`; ctl `0.998x`) | `794.7 -> 770.0` | **`0.964x`** (`0.020`; ctl `0.995x`) | `DIFF` | **FASTER both** (`-3.6–4.5%`; arm64 `-2.1%`) |
+| `gmm_tied_k5_K4` (`k = 5, K = 4`, `40k`) | `2,069.6 -> 2,409.0` | **`1.169x`** (`0.039`; ctl `1.001x`) | `2,037.3 -> 2,389.6` | **`1.167x`** (`0.023`; ctl `0.997x`) | `DIFF` | **SLOWER both** (`+16.7–16.9%`, `+340–352 ns`; arm64 flat) |
+| `gmm_tied_k10_K3` (`k = 10, K = 3`, `35k`) | `2,858.4 -> 2,638.6` | **`0.921x`** (`0.015`; ctl `0.990x`) | `2,867.3 -> 2,651.2` | **`0.921x`** (`0.035`; ctl `0.988x`) | `DIFF` | **FASTER both** (`-7.9%`; arm64 `-4.7%`) |
+| `gmm_tied_k20_K2` (`k = 20, K = 2`, `25k`) | `4,637.7 -> 3,560.9` | **`0.766x`** (`0.026`; ctl `0.988x`) | `4,734.6 -> 3,693.1` | **`0.782x`** (`0.008`; ctl `1.001x`) | `DIFF` | **FASTER both** (`-21.8–23.4%`; arm64 `-14.6%`) |
+
+- **Takeaway (Item 5):** Outputs move slightly as expected (`DIFF`, `1/1` finite; `<= 8e-12` relative on ordinary streams while fixing `1e8` separation cancellation). Larger `k` wins big on x86-64 (`-7.9%` at `k = 10, K = 3`; `-21.8–23.4%` at `k = 20, K = 2`), while high-component/small-`k` (`k = 5, K = 4`) is **`+16.7–16.9%` slower** on x86-64 (vs flat on arm64) because the pooled recursion applies `K` per-component rank-one outer updates per row instead of maintaining one shared total moment.
+
+**6. PLAN 602 `ewridge` resolution check — original (`38dcc5c4a -> 2bdb71063`) and `budget-602` optimization (`84dd77df6 -> b64ac4f90`)**
+
+- **Cross-reference & scope:** Original `38dcc5c4a -> 2bdb71063` was previously measured on this host on `rustc 1.100.1` in `docs/records/DELEGATION-2026-12-09.md` (`20cedef7f`, `ewridge_k20_update` `1.139x` def / `1.071x` aln, `ewridge_k20_block16_update` `1.297x` / `1.296x`). Below re-verifies `38dcc5c4a -> 2bdb71063` on `rustc 1.99.1` AND adds the first x86-64 wall-clock ABBA of the subsequent `budget-602` optimization merge (`84dd77df6 -> b64ac4f90`, containing `2526c0e1d`, `3b154d18c`, `b9ebc792c`).
+- **Alignment (`nm` on `rheon_core`):** `602-orig` default `619/813` -> `602/813`, aligned-64 **`0/813` -> `0/813`**; `602-opt` default `651/863` -> `661/864`, aligned-64 **`0/863` -> `0/864`**. Load (`8x5` ABBA): `602-orig` `1.15 -> 1.41`, `602-opt` `1.41 -> 1.23`.
+
+Original PLAN 602 (`38dcc5c4a -> 2bdb71063`, `rustc 1.99.1`, all `SAME_BITS`):
+
+| Case (`step_into`, `standardize=true`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Verdict (vs arm64 / 12-09) |
+|---|---:|---|---:|---|---|
+| `ewridge_k20_update` (`solve_every=1e9`, `120k`) | `214.4 -> 229.8` | **`1.074x`** (`0.008`; ctl `1.005x`) | `223.0 -> 229.0` | **`1.026x`** (`0.022`; ctl `0.998x`) | **SLOWER both** (`+2.6–7.4%`; arm64 `+5.5%`, 12-09 `+7.1–13.9%`) |
+| `ewridge_k20_block16_update` (`block=16`, `100k`) | `428.6 -> 557.5` | **`1.303x`** (`0.009`; ctl `1.007x`) | `428.3 -> 555.8` | **`1.298x`** (`0.019`; ctl `0.999x`) | **SLOWER both** (`+29.8–30.3%`, `+128 ns`; 12-09 `+29.6–29.7%`) |
+| `ew_cov_k20_update` (accumulate-only, `150k`) | `293.5 -> 321.8` | **`1.096x`** (`0.001`; ctl `1.002x`) | `294.1 -> 322.0` | **`1.095x`** (`0.005`; ctl `0.999x`) | **SLOWER both** (`+9.5–9.6%`, `+28 ns`) |
+| `ewridge_k5_solve` (solve every row, `60k`) | `858.8 -> 866.7` | `1.009x` (`0.015`; ctl `0.992x`) | `839.4 -> 854.1` | `1.015x` (`0.040`; ctl `0.989x`) | **Level / small** (`+0.9–1.5%`; arm64 `1.003x`) |
+| `ewridge_k20_solve` (solve every row, `20k`) | `2,781.0 -> 2,915.1` | `1.052x` (`0.008`; ctl `1.008x`) | `2,899.1 -> 2,923.9` | `1.009x` (`0.022`; ctl `0.993x`) | **Level in aln** (`1.009x` aln; layout-sensitive in def) |
+| `sgd_k5` (`150k`) | `104.3 -> 109.1` | **`1.048x`** (`0.014`; ctl `0.992x`) | `103.9 -> 107.7` | **`1.037x`** (`0.009`; ctl `1.000x`) | **SLOWER both** (`+3.7–4.8%`; arm64 `+2.8%`) |
+| `sgd_k20` (`100k`) | `154.9 -> 157.5` | `1.024x` (`0.026`; ctl `0.996x`) | `155.1 -> 157.1` | `1.013x` (`0.032`; ctl `0.993x`) | **Small** (`+1.3–2.4%`; arm64 `1.002x`) |
+| `kalman_k5` (`40k`) | `268.5 -> 272.4` | `1.009x` (`0.028`; ctl `1.003x`) | `263.7 -> 273.1` | `1.032x` (`0.020`; ctl `0.994x`) | **Level / small** (`+0.9–3.2%`; arm64 `0.992x`) |
+
+Subsequent `budget-602` cost optimization (`84dd77df6 -> b64ac4f90`, `rustc 1.99.1`, all `SAME_BITS`):
+
+| Case (`step_into`, `standardize=true`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Verdict (recovery) |
+|---|---:|---|---:|---|---|
+| `ewridge_k20_update` (`solve_every=1e9`, `120k`) | `221.8 -> 216.7` | `0.976x` (`0.032`; ctl `0.993x`) | `221.2 -> 225.0` | `1.016x` (`0.015`; ctl `0.992x`) | **Level** (net `~+1–2%` vs pre-602) |
+| `ewridge_k20_block16_update` (`block=16`, `100k`) | `545.7 -> 499.7` | **`0.916x`** (`0.004`; ctl `1.001x`) | `543.8 -> 497.8` | **`0.916x`** (`0.004`; ctl `0.999x`) | **FASTER both** (`-8.4%`, `-46 ns/row` recovered) |
+| `ew_cov_k20_update` (accumulate-only, `150k`) | `322.1 -> 314.7` | **`0.977x`** (`0.003`; ctl `1.001x`) | `322.4 -> 314.5` | **`0.976x`** (`0.003`; ctl `0.998x`) | **FASTER both** (`-2.3–2.5%`, `-7–8 ns/row` recovered) |
+| `ewridge_k5_solve` (`60k`) | `840.0 -> 852.1` | `1.015x` (`0.007`; ctl `1.002x`) | `861.4 -> 852.1` | `0.991x` (`0.020`; ctl `0.996x`) | **Level** (opposite signs) |
+| `ewridge_k20_solve` (`20k`) | `2,783.8 -> 2,775.7` | `0.998x` (`0.006`; ctl `1.007x`) | `2,906.4 -> 2,921.6` | `1.007x` (`0.015`; ctl `0.995x`) | **Level** |
+| `sgd_k5` (`150k`) | `108.8 -> 108.3` | `0.995x` (`0.008`; ctl `1.006x`) | `108.1 -> 108.7` | `1.007x` (`0.021`; ctl `1.010x`) | **Level** |
+| `sgd_k20` (`100k`) | `157.7 -> 164.5` | **`1.046x`** (`0.008`; ctl `0.992x`) | `156.8 -> 165.9` | **`1.051x`** (`0.015`; ctl `1.001x`) | **SLOWER both** (`+4.6–5.1%`, `+7–9 ns` from `comp::resolved`) |
+| `kalman_k5` (`40k`) | `272.5 -> 266.5` | **`0.974x`** (`0.024`; ctl `0.989x`) | `278.6 -> 272.1` | **`0.975x`** (`0.003`; ctl `1.005x`) | **FASTER both** (`-2.5–2.6%`, `-6 ns` recovered) |
+
+- **Takeaway (Item 6):** On `rustc 1.99.1`, `602` originally cost `+2.6–7.4%` on `ewridge_k20_update` (consistent with arm64 `+5.5%`), `+9.5–9.6%` on `ew_cov_k20_update`, and `+29.8–30.3%` on `ewridge_k20_block16_update`. The `budget-602` merge (`b64ac4f90`) recovered **`-8.4%` (`-46 ns/row`)** on `ewridge_k20_block16_update`, **`-2.3–2.5%`** on `ew_cov_k20_update`, and **`-2.5–2.6%`** on `kalman_k5` in both layouts (leaving net `ewridge_k20_update` within `~+1–2%` of pre-602), while nudging `sgd_k20` `+4.6–5.1%` (`+7–9 ns/row`).
 
 #### 6.7.4 Profiling `smooth_span` on `kalman` and `hmm` (x86-64 Callgrind + Allocation Audit)
 
@@ -1322,7 +1454,25 @@ Expected wall-clock gain on both arm64 and x86-64 is **2.1x–2.3x** overall, br
 
 #### 6.7.5 `breaks-factor` x86-64 ABBA
 
-Deferred until after `§3.8` per the coordinator's priority order (`§3.8`). Note from the `§6.8` Callgrind sweep below that `breaks-factor` (`a488f1bd7..52bab8957`) caused **zero instruction-count regressions** across all 47 budget cases.
+- **Status:** `done` (measurements and record only — zero product code changed on `delegate/2026-12-11`; confirms `§6.8` Callgrind finding that `breaks-factor` caused zero instruction-count regressions across all 47 budget cases).
+- **Commits:** Exact before/after of `delegate/breaks-factor` (`e996bdae7`, merged via `a488f1bd7`): **`before = 2bfd8cc2a`** vs **`after = 52bab8957`** (schema 74, PLAN 596 breaks long-run factor fix).
+- **Workload & protocol:** `Bank::fit_predict` (`set_threads(Some(1))`, `half_life = 200.0`, `gap_cap = 100.0`, unit clock `dt = 1.0`, `min_weight = k`, `emit_breaks = true`) on `ewridge` (`ridge = 1e-6`) and `rls` (`delta = 100.0`) at `k = 5` and `k = 20`, without a horizon (`2,000` warm-up, `10k` chunks: `40k` rows at `k=5`, `20k` at `k=20`), with a clock horizon (`horizon_span = 20.0`, `max_state_bytes = 64 MiB`, `2,500` warm-up, `5k` chunks: `25k` rows at `k=5`, `15k` at `k=20`), plus `ewridge` `k = 5` row-horizon (`horizon_rows = 5`, `30k` rows) and breaks-off control (`ewridge_k5_nobrk`, `40k` rows). Built with `rustc 1.99.1` + `LLD` (`lto = "thin"`, `codegen-units = 1`, `CARGO_PROFILE_RELEASE_STRIP=none`), `8x3` balanced ABBA rounds pinned to core 2 (`taskset -c 2 nice -n 10`, single-threaded env), checking `pred_y0`, `cusum_y0`, `cusum_sq_y0`, and `break_wald_y0` non-null/finite on row `0` and the final row (`1/1` on every case).
+- **Alignment (`nm` on `rheon_core`) & load (`uptime`):** default `4,312/5,742` -> `4,372/5,749` misaligned (load `2.30 -> 1.58`); aligned-64 **`0/5,742` -> `0/5,749`** (load `1.58 -> 1.17`).
+
+| Case (`2bfd8cc2a -> 52bab8957`, `Bank::fit_predict`) | Default `A -> B` (us/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (us/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `ewridge_k5_brk_noh` (`k = 5`, no horizon) | `4.446 -> 4.412` | `0.989x` (`0.027`; ctl `1.005x`) | `4.395 -> 4.355` | `0.988x` (`0.014`; ctl `1.005x`) | `SAME_BITS` | **Level / `-1.1%`** (zero overhead) |
+| `ewridge_k20_brk_noh` (`k = 20`, no horizon) | `26.898 -> 26.682` | `0.993x` (`0.013`; ctl `1.009x`) | `26.042 -> 26.062` | `0.998x` (`0.024`; ctl `1.010x`) | `SAME_BITS` | **Level** (zero overhead) |
+| `rls_k5_brk_noh` (`k = 5`, no horizon) | `3.983 -> 4.051` | `1.013x` (`0.027`; ctl `1.018x`) | `4.009 -> 3.958` | `0.969x` (`0.049`; ctl `1.020x`) | `SAME_BITS` | **Level** (opposite signs; zero overhead) |
+| `rls_k20_brk_noh` (`k = 20`, no horizon) | `25.906 -> 25.703` | `0.997x` (`0.018`; ctl `1.003x`) | `25.032 -> 25.514` | `1.008x` (`0.012`; ctl `1.011x`) | `SAME_BITS` | **Level** (opposite signs; zero overhead) |
+| `ewridge_k5_nobrk` (`k = 5`, breaks off, ctl) | `0.597 -> 0.592` | `0.992x` (`0.047`; ctl `1.002x`) | `0.605 -> 0.597` | `0.996x` (`0.037`; ctl `1.002x`) | `SAME_BITS` | **Level** (zero overhead) |
+| `ewridge_k5_brk_hspan20` (`k = 5`, `horizon_span = 20`) | `5.362 -> 6.013` | **`1.116x`** (`0.015`; ctl `0.999x`) | `5.348 -> 5.946` | **`1.112x`** (`0.012`; ctl `1.005x`) | `DIFF` | **SLOWER both** (`+11.2–11.6%`, `+598–651 ns/row`) |
+| `ewridge_k20_brk_hspan20` (`k = 20`, `horizon_span = 20`) | `27.784 -> 28.826` | **`1.035x`** (`0.006`; ctl `0.998x`) | `27.071 -> 28.043` | **`1.036x`** (`0.024`; ctl `1.002x`) | `DIFF` | **SLOWER both** (`+3.5–3.6%`, `+972–1,042 ns/row`) |
+| `ewridge_k5_brk_hrows5` (`k = 5`, `horizon_rows = 5`) | `4.566 -> 5.192` | **`1.135x`** (`0.033`; ctl `1.008x`) | `4.600 -> 5.164` | **`1.127x`** (`0.055`; ctl `1.009x`) | `DIFF` | **SLOWER both** (`+12.7–13.5%`, `+563–626 ns/row`) |
+| `rls_k5_brk_hspan20` (`k = 5`, `horizon_span = 20`) | `4.961 -> 5.565` | **`1.111x`** (`0.016`; ctl `0.998x`) | `4.951 -> 5.538` | **`1.118x`** (`0.067`; ctl `0.990x`) | `DIFF` | **SLOWER both** (`+11.1–11.8%`, `+587–604 ns/row`) |
+| `rls_k20_brk_hspan20` (`k = 20`, `horizon_span = 20`) | `27.122 -> 27.897` | **`1.033x`** (`0.026`; ctl `0.993x`) | `26.066 -> 27.252` | **`1.046x`** (`0.021`; ctl `1.012x`) | `DIFF` | **SLOWER both** (`+3.3–4.6%`, `+774–1,185 ns/row`) |
+
+- **Verdict (`§3.7.5`):** Without a horizon (and with breaks off), `breaks-factor` has **zero measurable overhead and is 100% `SAME_BITS`** across `ewridge` and `rls` at both `k = 5` and `k = 20` (`0.969–1.013x` across both layouts, matching arm64 "with no horizon 920 ns either way"). Under a horizon (`horizon_span = 20.0` or `horizon_rows = 5`), outputs move as intended (`DIFF`, schema 74 centred long-run factor + Student's t / `F -> chi2` tail reads), adding **`+560–650 ns/row` at `k = 5`** (`+11.1–11.8%` clock horizon, `+12.7–13.5%` row horizon, consistent with arm64's `+363 ns` at `k = 2` `horizon_rows = 5` and `+692 ns` under `embargo = 5`) and **`+770–1,185 ns/row` at `k = 20`** (`+3.3–4.6%`, where `break_wald` maps `F(21, nu)` onto `chi2(21)`).
 
 ### 6.8 Task 3.8: All 47 Instruction-Count Regressions vs v2.1.0 (`143eb1f23` -> `52bab8957` / `2e11f3983`) — Batch 1
 
