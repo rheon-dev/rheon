@@ -9,6 +9,96 @@ use serde::{Deserialize, Serialize};
 use super::pinned::LimitPin;
 use super::{ModelKind, Span, Spec};
 
+/// Deserialize `HalfSpaceTreesSpec::limits`, accepting `null`, `"learned"`
+/// (identical to `None`), or a map whose entries are either `[lo, hi]` pairs
+/// or `"learned"` (resolved as omitted / learned).
+fn de_hst_limits<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<BTreeMap<String, [f64; 2]>>, D::Error> {
+    struct EntryVisitor;
+    enum LimitEntry {
+        Bounds([f64; 2]),
+        Learned,
+    }
+    impl<'de> serde::de::Deserialize<'de> for LimitEntry {
+        fn deserialize<D2: serde::Deserializer<'de>>(d2: D2) -> Result<Self, D2::Error> {
+            d2.deserialize_any(EntryVisitor)
+        }
+    }
+    impl<'de> serde::de::Visitor<'de> for EntryVisitor {
+        type Value = LimitEntry;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a pair [lo, hi] of numbers, or \"learned\"")
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<LimitEntry, E> {
+            if v == "learned" {
+                Ok(LimitEntry::Learned)
+            } else {
+                Err(E::custom(format!(
+                    "expected a pair [lo, hi] or \"learned\", got {v:?}"
+                )))
+            }
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<LimitEntry, A::Error> {
+            let lo: f64 = seq
+                .next_element()?
+                .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
+            let hi: f64 = seq
+                .next_element()?
+                .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
+            if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                return Err(serde::de::Error::invalid_length(3, &self));
+            }
+            Ok(LimitEntry::Bounds([lo, hi]))
+        }
+    }
+
+    struct LimitsVisitor;
+    impl<'de> serde::de::Visitor<'de> for LimitsVisitor {
+        type Value = Option<BTreeMap<String, [f64; 2]>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a mapping from feature names to [lo, hi] or \"learned\", or \"learned\"")
+        }
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(
+            self,
+            d2: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            d2.deserialize_any(self)
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            if v == "learned" {
+                Ok(None)
+            } else {
+                Err(E::custom(format!(
+                    "expected a mapping of feature bounds or \"learned\", got {v:?}"
+                )))
+            }
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, v)) = map.next_entry::<String, LimitEntry>()? {
+                if let LimitEntry::Bounds(b) = v {
+                    out.insert(k, b);
+                }
+            }
+            Ok(Some(out))
+        }
+    }
+    d.deserialize_option(LimitsVisitor)
+}
+
 /// Half-Space Trees (`rheon_core::HalfSpaceTrees`) settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,8 +119,13 @@ pub struct HalfSpaceTreesSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_size: Option<Span>,
     /// Optional per-feature workspace bounds `(lo, hi)`. Unspecified features
-    /// learn their bounds from the withheld first tumbling window.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// (or `"learned"`) learn their bounds from the withheld first tumbling
+    /// window.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_hst_limits"
+    )]
     pub limits: Option<BTreeMap<String, [f64; 2]>>,
     /// Philox4x64-10 draw stream seed; default `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

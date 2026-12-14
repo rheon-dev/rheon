@@ -373,9 +373,12 @@ impl KMeansCfg {
                     self.k, self.warm_rows, self.k
                 ));
             }
-            // The budget is the default's bound: a written max_state_bytes
-            // past it is the budget (PLAN 700).
-            let limit = crate::budget::mib_within(KMeans::WARM_BUDGET_MIB, self.max_state_bytes);
+            // The default budget is 256 MiB; a written `max_state_bytes`
+            // replaces it directly — both above 256 MiB (to raise it) and below
+            // 256 MiB (so a smaller written cap holds the warm-up buffer too).
+            let limit = self
+                .max_state_bytes
+                .map_or(KMeans::WARM_BUDGET_MIB, |c| c as f64 / f64::from(1 << 20));
             let lift = crate::budget::lift(self.max_state_bytes);
             let mib = KMeans::warm_mib(self.warm_rows, self.n_features);
             if mib > limit {
@@ -528,8 +531,83 @@ struct KMeansInertia {
     w: f64,
 }
 
+/// Decompose positive finite `x` into `(m, e)` such that `x = m * 2^e` with
+/// `m` in `[0.5, 1.0)`, exact with zero mantissa rounding.
+#[inline]
+fn split_pow2(x: f64) -> (f64, i64) {
+    let bits = x.to_bits();
+    let raw_exp = (bits >> 52) & 0x7ff;
+    if raw_exp == 0 {
+        // Subnormal: scale by 2^54 to normalize exactly, then adjust exponent.
+        let scaled = x * f64::from_bits((1023u64 + 54) << 52);
+        let (m, e) = split_pow2(scaled);
+        return (m, e - 54);
+    }
+    let e = raw_exp as i64 - 1022;
+    let m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | (1022u64 << 52));
+    (m, e)
+}
+
+/// Multiply `x` by `2^e` cleanly in pure Rust without overflow or underflow
+/// artifacts (handles arbitrarily negative `e`).
+#[inline]
+fn scale_pow2(mut x: f64, mut e: i64) -> f64 {
+    if e <= -2048 {
+        return 0.0;
+    }
+    while e < -1022 {
+        x *= f64::from_bits(1u64 << 52); // 2^-1022
+        e += 1022;
+    }
+    while e > 1023 {
+        x *= f64::from_bits(2046u64 << 52); // 2^1023
+        e -= 1023;
+    }
+    x * f64::from_bits(((e + 1023) as u64) << 52)
+}
+
+/// Lazy `O(1)` weight-ageing tracker for the warm-up buffer (`#[serde(skip)]`).
+///
+/// Keeps `scale` normalized in `[0.5, 1.0)` with exact power-of-two exponent
+/// `exp` so neither underflow nor subnormal decay can occur on long warm-ups.
+/// Entry `i`'s effective weight is `0.0` when `i < zero_before`, otherwise
+/// `buf_w[i] * scale * 2^(exp - exps[i])`.
+#[derive(Debug, Clone)]
+struct BufAge {
+    scale: f64,
+    exp: i64,
+    zero_before: usize,
+    exps: Vec<i64>,
+}
+
+impl Default for BufAge {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            exp: 0,
+            zero_before: 0,
+            exps: Vec::new(),
+        }
+    }
+}
+
+impl BufAge {
+    #[inline]
+    fn is_identity(&self) -> bool {
+        self.scale == 1.0 && self.exp == 0 && self.zero_before == 0
+    }
+
+    #[inline]
+    fn reset(&mut self) {
+        self.scale = 1.0;
+        self.exp = 0;
+        self.zero_before = 0;
+        self.exps.clear();
+    }
+}
+
 /// Exponentially weighted k-means; see the [module docs](self).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct KMeans {
     cfg: KMeansCfg,
     /// EW mean/variance per feature; its weight is `n_eff`.
@@ -552,6 +630,9 @@ pub struct KMeans {
     /// Warm-up rows and their decayed weights; cleared at seeding.
     buf: Vec<Vec<f64>>,
     buf_w: Vec<f64>,
+    /// Lazy weight-ageing scale/exponent for warm-ups past `EXACT_AGE_LIMIT`.
+    #[serde(skip)]
+    buf_age: BufAge,
     /// The far rows of each cluster since the last split–merge check, as
     /// Welford summaries about their own mean; empty until seeded, then
     /// exactly `k`, and only fed while `split_merge > 0`.
@@ -604,6 +685,42 @@ pub struct KMeans {
     cap_for_test: Option<u64>,
 }
 
+impl PartialEq for KMeans {
+    fn eq(&self, other: &Self) -> bool {
+        self.cfg == other.cfg
+            && self.moments == other.moments
+            && self.mw == other.mw
+            && self.clusters == other.clusters
+            && self.rows == other.rows
+            && self.batch == other.batch
+            && self.clean == other.clean
+            && self.factors == other.factors
+            && self.buf == other.buf
+            && self.buf_w.len() == other.buf_w.len()
+            && (0..self.buf_w.len()).all(|i| self.effective_buf_w(i) == other.effective_buf_w(i))
+            && self.far == other.far
+            && self.far_rows == other.far_rows
+            && self.far_factor == other.far_factor
+            && self.r2_typical == other.r2_typical
+            && self.far_cut == other.far_cut
+            && self.window_w == other.window_w
+            && self.since == other.since
+            && self.since_sm == other.since_sm
+            && self.n_merges == other.n_merges
+            && self.n_dead == other.n_dead
+            && self.solve_failures == other.solve_failures
+            && self.place == other.place
+            && self.warm_first == other.warm_first
+            && self.since_update == other.since_update
+            && self.since_split == other.since_split
+            && self.over == other.over
+            && self.warned == other.warned
+            && self.inertia == other.inertia
+            && self.warning == other.warning
+            && self.cap_for_test == other.cap_for_test
+    }
+}
+
 impl Serialize for KMeans {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let has_inertia = self.inertia.is_some();
@@ -626,7 +743,14 @@ impl Serialize for KMeans {
         s.serialize_field("rows", &self.rows)?;
         s.serialize_field("batch", &self.batch)?;
         s.serialize_field("buf", &self.buf)?;
-        s.serialize_field("buf_w", &self.buf_w)?;
+        if self.buf_age.is_identity() {
+            s.serialize_field("buf_w", &self.buf_w)?;
+        } else {
+            let aged: Vec<f64> = (0..self.buf_w.len())
+                .map(|i| self.effective_buf_w(i))
+                .collect();
+            s.serialize_field("buf_w", &aged)?;
+        }
         s.serialize_field("far", &self.far)?;
         s.serialize_field("far_rows", &self.far_rows)?;
         s.serialize_field("far_factor", &self.far_factor)?;
@@ -754,6 +878,7 @@ impl KMeans {
             factors: StepFactors::default(),
             buf: Vec::new(),
             buf_w: Vec::new(),
+            buf_age: BufAge::default(),
             far,
             far_rows,
             far_factor: 1.0 + FAR_SIGMAS * (2.0 / p as f64).sqrt(),
@@ -1261,6 +1386,84 @@ impl KMeans {
         }
     }
 
+    /// Up to this many buffered rows, warm-up weight ageing runs the direct
+    /// per-row multiplication so default warm-ups (`warm_rows <= 500`) and all
+    /// frozen fixtures remain bit-identical; past it, [`BufAge`] runs in O(1)
+    /// per row.
+    const EXACT_AGE_LIMIT: usize = 512;
+
+    /// Effective decayed weight of warm-up entry `i`.
+    #[inline]
+    fn effective_buf_w(&self, i: usize) -> f64 {
+        if self.buf_age.is_identity() {
+            return self.buf_w[i];
+        }
+        if i < self.buf_age.zero_before {
+            return 0.0;
+        }
+        let base = self.buf_w[i] * self.buf_age.scale;
+        let entry_exp = self.buf_age.exps.get(i).copied().unwrap_or(0);
+        let exp_diff = self.buf_age.exp - entry_exp;
+        if exp_diff == 0 {
+            base
+        } else {
+            scale_pow2(base, exp_diff)
+        }
+    }
+
+    /// Materialize all lazily aged warm-up weights into `self.buf_w`.
+    fn flush_buf_w(&mut self) {
+        if self.buf_age.is_identity() {
+            return;
+        }
+        for i in 0..self.buf_w.len() {
+            self.buf_w[i] = self.effective_buf_w(i);
+        }
+        self.buf_age.reset();
+    }
+
+    /// Age every buffered warm-up weight by `lam` in O(1) per row once past
+    /// [`Self::EXACT_AGE_LIMIT`] (or whenever `lam == 1.0`).
+    fn age_buf_w(&mut self, lam: f64) {
+        if self.buf_w.is_empty() || lam == 1.0 {
+            return;
+        }
+        if self.buf_w.len() <= Self::EXACT_AGE_LIMIT && self.buf_age.is_identity() {
+            for w in &mut self.buf_w {
+                *w *= lam;
+            }
+            return;
+        }
+        if lam == 0.0 {
+            self.buf_age.zero_before = self.buf_w.len();
+            self.buf_age.scale = 1.0;
+            self.buf_age.exp = 0;
+            return;
+        }
+        let (lam_m, lam_e) = split_pow2(lam);
+        let mut s = self.buf_age.scale * lam_m;
+        let mut e = self.buf_age.exp.saturating_add(lam_e);
+        if s < 0.5 {
+            s *= 2.0;
+            e = e.saturating_sub(1);
+        }
+        self.buf_age.scale = s;
+        self.buf_age.exp = e;
+    }
+
+    /// Append a new warm-up row's weight under the active ageing scale.
+    fn push_buf_w(&mut self, weight: f64) {
+        if self.buf_age.is_identity() {
+            self.buf_w.push(weight);
+        } else {
+            if self.buf_age.exps.len() < self.buf_w.len() {
+                self.buf_age.exps.resize(self.buf_w.len(), 0);
+            }
+            self.buf_w.push(weight / self.buf_age.scale);
+            self.buf_age.exps.push(self.buf_age.exp);
+        }
+    }
+
     /// The buffer's far cut: `far_factor` times its weighted mean squared
     /// distance to the EW mean, which is the buffer's own weighted mean.
     fn buffer_cut(&self) -> f64 {
@@ -1293,6 +1496,7 @@ impl KMeans {
         if self.buf.len() < target {
             return;
         }
+        self.flush_buf_w();
         let allow_dup = self.buf.len() >= target.max(Self::BUF_CAP);
         let cut = self.buffer_cut();
         let kept: Vec<usize> = (0..self.buf.len())
@@ -1700,9 +1904,7 @@ impl OnlineModel for KMeans {
             f.decay(lam);
         }
         self.window_w *= lam;
-        for w in &mut self.buf_w {
-            *w *= lam;
-        }
+        self.age_buf_w(lam);
 
         // Decay moves no centre and the metric is refreshed only below, so
         // this is exactly what `predict` reads. Inertia is read before its
@@ -1723,7 +1925,7 @@ impl OnlineModel for KMeans {
                     self.learn_row(x, weight, near);
                 } else {
                     self.buf.push(x.to_vec());
-                    self.buf_w.push(weight);
+                    self.push_buf_w(weight);
                     self.try_seed(now);
                     if now.is_some() {
                         let (bytes, cap) = (self.warm_bytes(self.buf.len()), self.warm_cap());
@@ -1818,7 +2020,9 @@ impl OnlineModel for KMeans {
     }
 
     fn state(&self) -> State {
-        State::new(ModelState::KMeans(Box::new(self.clone())))
+        let mut copy = self.clone();
+        copy.flush_buf_w();
+        State::new(ModelState::KMeans(Box::new(copy)))
     }
 
     fn restore(s: &State) -> Result<Self, StateError> {
@@ -4316,5 +4520,134 @@ mod tests {
             assert!(with.seeded(), "{case}: the fixture");
             assert_eq!(bytes(&with), bytes(&without), "{case}");
         }
+    }
+
+    /// CAP-07 (a): a written `max_state_bytes` below 256 MiB bounds the
+    /// warm-up buffer instead of letting it grow to the 256 MiB fallback.
+    #[test]
+    fn cap07_written_cap_below_256_mib_bounds_warmup() {
+        let mut c = cfg(4);
+        c.k = 3;
+        c.warm_rows = 100_000;
+        c.max_state_bytes = Some(1 << 20);
+        let err = KMeans::new(c.clone()).unwrap_err();
+        assert!(err.contains("max_state_bytes"), "{err}");
+
+        // Omitting the cap keeps the default 256 MiB warm-up allowance.
+        c.max_state_bytes = None;
+        assert!(KMeans::new(c).is_ok());
+    }
+
+    /// CAP-07 (b): warm-up weight ageing past 512 rows uses O(1) lazy scaling,
+    /// matches direct ageing, handles save/restore mid-warmup and edge decays
+    /// (`lam = 1.0`, `lam = 0.0`, rapid underflow), and runs in linear time.
+    #[test]
+    fn cap07_lazy_warmup_ageing_accuracy_roundtrip_and_linear_time() {
+        // 1. Accuracy against naive direct per-row ageing past EXACT_AGE_LIMIT (512).
+        let warm = 700usize;
+        let lam = 0.995_f64;
+        let mut c = cfg(2);
+        c.k = 3;
+        c.warm_rows = warm;
+        c.decay = Decay::Lam(lam);
+        c.seed_rule = SeedRule::First;
+        let mut m = KMeans::new(c.clone()).unwrap();
+        let mut naive_w: Vec<f64> = Vec::with_capacity(warm);
+        let mut mid_saved: Option<State> = None;
+        let rows: Vec<[f64; 2]> = (0..warm + 20)
+            .map(|i| [(i as f64 * 0.37).sin(), (i as f64 * 0.71).cos()])
+            .collect();
+        for (i, x) in rows.iter().enumerate() {
+            let w = 0.5 + (i % 5) as f64 * 0.25;
+            if i < warm {
+                for bw in &mut naive_w {
+                    *bw *= lam;
+                }
+                naive_w.push(w);
+            }
+            m.step(x, &[], 1.0, w);
+            if i == 649 {
+                // Save mid-warmup past 512 rows and verify flushed weights
+                // match naive direct ageing to floating-point precision.
+                let st = m.state();
+                let ModelState::KMeans(ref inner) = st.model else {
+                    panic!("expected KMeans state");
+                };
+                assert_eq!(inner.buf_w.len(), naive_w.len());
+                for (idx, (&got, &want)) in inner.buf_w.iter().zip(&naive_w).enumerate() {
+                    let tol = 1e-12 * want.abs().max(1e-30);
+                    assert!(
+                        (got - want).abs() <= tol,
+                        "row {idx}: got {got} vs naive {want}"
+                    );
+                }
+                mid_saved = Some(st);
+            }
+        }
+        assert!(m.seeded());
+        // Restoring mid-warmup state and feeding the remaining rows must match
+        // the unsplit run to the bit.
+        let mut restored = KMeans::restore(&mid_saved.unwrap()).unwrap();
+        let mut unsplit = KMeans::new(c).unwrap();
+        for (i, x) in rows.iter().enumerate() {
+            let w = 0.5 + (i % 5) as f64 * 0.25;
+            let a = unsplit.step(x, &[], 1.0, w);
+            if i >= 650 {
+                let b = restored.step(x, &[], 1.0, w);
+                for (pa, pb) in a.pred.iter().zip(&b.pred) {
+                    if pa.is_nan() {
+                        assert!(pb.is_nan());
+                    } else {
+                        assert!(
+                            (pa - pb).abs() <= 1e-12 * pa.abs().max(1.0),
+                            "row {i}: {pa} vs {pb}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(restored.seeded());
+
+        // 2. Edge decays: lam = 1.0 (no decay), tiny half-life whose factor
+        // underflows to 0.0 on dt = 1.0, and rapid decay lam = 0.1 over 800
+        // rows produce finite seeded centres with no NaN/Inf.
+        for edge_decay in [Decay::Lam(1.0), Decay::Halflife(1e-6), Decay::Lam(0.1)] {
+            let mut ec = cfg(2);
+            ec.k = 3;
+            ec.warm_rows = 800;
+            ec.decay = edge_decay;
+            ec.seed_rule = SeedRule::First;
+            let mut em = KMeans::new(ec).unwrap();
+            for i in 0..805 {
+                let x = [(i as f64 * 0.13).sin(), (i as f64 * 0.29).cos()];
+                em.step(&x, &[], 1.0, 1.0);
+            }
+            assert!(em.seeded(), "decay={edge_decay:?}");
+            let out = em.predict(&[0.2, -0.3], 1.0);
+            assert!(
+                out.pred.iter().all(|v| v.is_finite()),
+                "decay={edge_decay:?}: non-finite pred {:?}",
+                out.pred
+            );
+        }
+
+        // 3. Linear warm-up timing: 20,000 rows finishes in well under 1s.
+        let mut lc = cfg(2);
+        lc.k = 3;
+        lc.warm_rows = 20_000;
+        lc.decay = Decay::Lam(0.9999);
+        lc.seed_rule = SeedRule::First;
+        let mut lm = KMeans::new(lc).unwrap();
+        let t0 = std::time::Instant::now();
+        for i in 0..20_000 {
+            let x = [(i as f64 * 0.17).sin(), (i as f64 * 0.41).cos()];
+            lm.step(&x, &[], 1.0, 1.0);
+        }
+        let elapsed = t0.elapsed();
+        assert!(lm.seeded());
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "20k warm-up took {elapsed:?}, expected O(n)"
+        );
     }
 }

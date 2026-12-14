@@ -1436,3 +1436,30 @@ fn select_aicc_excludes_ineligible_orders_matches_ar_and_roundtrips_state() {
         assert_eq!(whole.order(), restored.order(), "row {t}");
     }
 }
+
+/// CAP-04 & CAP-05: byte budget is computed with checked arithmetic before
+/// allocating lag buffers, avoiding 64-bit wrap and naming the true byte need
+/// (plus `max_total_bytes` past 1 GiB) when refusing oversized `lags`.
+#[test]
+fn cap04_huge_lags_checked_before_alloc_and_names_true_bytes() {
+    // 64-bit wrap cases (previously wrapped `d * (d + 1) / 2` and allocated
+    // billions of indices in `ridge_cfg` before checking the cap).
+    for cap in [Some(16u64 << 30), Some(512u64 << 30), Some(u64::MAX)] {
+        let mut c = cfg(1, (1usize << 31) - 2, 0, INF);
+        c.max_state_bytes = cap;
+        let err = VectorAr::new(c).unwrap_err();
+        assert!(
+            err.contains("max_state_bytes") || err.contains("byte range") || err.contains("lags"),
+            "cap={cap:?}: {err}"
+        );
+    }
+
+    // CAP-05 (b): `lags = 2^20 + 1` with `n_targets = 1` needs
+    // ~35 TB for the Gram matrix, not 8 MiB for the lag ring alone.
+    let c = cfg(1, (1usize << 20) + 1, 0, INF);
+    let err = VectorAr::new(c).unwrap_err();
+    assert!(
+        err.contains("35184741190960") && err.contains("max_total_bytes"),
+        "{err}"
+    );
+}

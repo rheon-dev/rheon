@@ -382,13 +382,30 @@ impl Spec {
                 // no max_state_bytes is written, what a written one holds
                 // past it (PLAN 700). The type holds only the count guard,
                 // and refuses past it in its own words.
-                if let Some(&l) = lags.as_ref().and_then(|l| l.iter().max())
+                if let Some(lag_list) = lags.as_ref()
+                    && let Some(&l) = lag_list.iter().max()
                     && l <= rheon_core::lag_most(rheon_core::COUNT_GUARD)
                 {
-                    no.take(
-                        rheon_core::check_lag_ceiling("lags", l, self.state_cap_given())
+                    let instances = self.decays().map_or(1, |d| d.len()) as u64;
+                    let bytes = rheon_core::EwLagCov::checked_state_bytes(self.k(), lag_list)
+                        .and_then(|b| b.checked_mul(instances));
+                    if bytes.is_none() {
+                        no.refuse(format!(
+                            "spec {:?}: lags sizes a ring whose byte count overflows 64 bits. \
+                             Lower each lag in lags.",
+                            self.name
+                        ));
+                    } else {
+                        no.take(
+                            rheon_core::check_lag_ceiling_bytes(
+                                "lags",
+                                l,
+                                self.state_cap_given(),
+                                bytes,
+                            )
                             .map_err(|e| format!("spec {:?}: {e}", self.name)),
-                    );
+                        );
+                    }
                 }
                 // The shrinkage's own rules (an estimator's name, an
                 // intensity in [0, 1], a symmetric PSD target of `k` by `k`
@@ -1719,10 +1736,25 @@ impl Spec {
                 }
                 // The lag ring is sized before the first row: `[2^62]`
                 // panicked inside the builder (review 2026-10-06, CD10).
-                if let Some(&l) = lags.as_ref().and_then(|l| l.iter().max()) {
+                if let Some(lag_list) = lags.as_ref()
+                    && let Some(&l) = lag_list.iter().max()
+                {
+                    let instances = self.decays().map_or(1, |d| d.len()) as u64;
+                    let b = rheon_core::marginal_lag_bytes(
+                        self.k(),
+                        self.m(),
+                        lag_list,
+                        cross_lags.as_deref(),
+                    );
+                    let bytes = (b < u64::MAX).then(|| b.checked_mul(instances)).flatten();
                     no.take(
-                        rheon_core::check_lag_ceiling("lags", l, self.state_cap_given())
-                            .map_err(|e| format!("spec {:?}: {e}", self.name)),
+                        rheon_core::check_lag_ceiling_bytes(
+                            "lags",
+                            l,
+                            self.state_cap_given(),
+                            bytes,
+                        )
+                        .map_err(|e| format!("spec {:?}: {e}", self.name)),
                     );
                 }
             }

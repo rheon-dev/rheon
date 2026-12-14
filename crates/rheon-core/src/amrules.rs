@@ -51,8 +51,8 @@ use serde::{Deserialize, Serialize};
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 use crate::hoeffding_tree_regressor::qo::{
-    QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, QoSplitCandidate,
-    TargetVar, kish_n, reliability_var,
+    KISH_SCHEDULE_SLACK, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver,
+    QoSplitCandidate, TargetVar, incremental_kish_n, kish_n, reliability_var,
 };
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
@@ -77,8 +77,8 @@ const AMRULES_HEADER_BYTES: u64 = 64;
 /// `fallback_weight`, `n_drifts`, `n_anomalies`).
 const AMRULES_TARGET_HEADER_BYTES: u64 = 40;
 /// Packed fixed bytes per rule (`total_weight`, `total_w2`, `last_expansion_at`,
-/// `TargetVar` 24 B, flags).
-const AMRULES_RULE_FIXED_BYTES: u64 = 56;
+/// `last_expansion_w2`, `TargetVar` 24 B, flags).
+const AMRULES_RULE_FIXED_BYTES: u64 = 64;
 /// Packed bytes per conjunctive literal (`feature: u32`, `threshold: f64`,
 /// `upper_bound: bool`).
 const AMRULES_LITERAL_BYTES: u64 = 16;
@@ -434,6 +434,11 @@ struct AmRule {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     splitters: Vec<QoObserver>,
     active_splitter: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
+    )]
+    last_expansion_w2: f64,
 }
 
 struct ExpansionChoice {
@@ -491,6 +496,7 @@ impl AmRule {
             drift_detector: if with_drift { cfg.new_adwin() } else { None },
             splitters,
             active_splitter,
+            last_expansion_w2: 0.0,
         }
     }
 
@@ -617,15 +623,24 @@ impl AmRule {
         if !self.active_splitter {
             return None;
         }
-        let n_exp = kish_n(self.total_weight, self.total_w2);
-        if n_exp < self.last_expansion_at {
-            self.last_expansion_at = n_exp;
+        if self.total_weight < self.last_expansion_at {
+            self.last_expansion_at = self.total_weight;
         }
-        if n_exp - self.last_expansion_at < cfg.n_min {
+        if self.total_w2 < self.last_expansion_w2 {
+            self.last_expansion_w2 = self.total_w2;
+        }
+        let n_inc = incremental_kish_n(
+            self.total_weight,
+            self.total_w2,
+            self.last_expansion_at,
+            self.last_expansion_w2,
+        );
+        if n_inc < cfg.n_min * KISH_SCHEDULE_SLACK {
             return None;
         }
-        self.last_expansion_at = n_exp;
-        if !(n_exp.is_finite() && n_exp > 0.0) {
+        self.last_expansion_at = self.total_weight;
+        self.last_expansion_w2 = self.total_w2;
+        if !(self.total_weight.is_finite() && self.total_weight > 0.0) {
             return None;
         }
 
@@ -770,6 +785,7 @@ impl AmRule {
         self.total_weight = 0.0;
         self.total_w2 = 0.0;
         self.last_expansion_at = 0.0;
+        self.last_expansion_w2 = 0.0;
         if let Some(fs) = self.feat_stats.get_mut(split_feature) {
             *fs = TargetVar::default();
         }
@@ -841,6 +857,8 @@ impl AmRule {
             }
             && self.last_expansion_at.is_finite()
             && self.last_expansion_at >= 0.0
+            && self.last_expansion_w2.is_finite()
+            && self.last_expansion_w2 >= 0.0
             && self.target_stats.is_valid())
         {
             return false;
@@ -1814,7 +1832,7 @@ mod tests {
                 .iter()
                 .find(|r| r.covers(&xs))
                 .is_some_and(|r| r.feat_stats[1].n > with.cfg.m_min);
-            if i % 25 == 0 && judged {
+            if i % 20 == 0 && judged {
                 with.step(&xs, &[Some(500.0)], 1.0, 1.0);
                 injected += 1;
             } else {

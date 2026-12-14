@@ -86,6 +86,14 @@ use crate::{Decay, EwRidge, EwRidgeCfg, TargetGaps};
 /// increasing (their order is the coefficients' order), none past
 /// [`crate::lag_most`] under `cap`, the model's `max_state_bytes`.
 pub fn check_lags(lags: &[usize], cap: Option<u64>) -> Result<(), String> {
+    check_lags_with_bytes(lags, cap, None)
+}
+
+fn check_lags_with_bytes(
+    lags: &[usize],
+    cap: Option<u64>,
+    bytes: Option<Option<u64>>,
+) -> Result<(), String> {
     let mut no = crate::Refusals::new();
     if lags.is_empty() {
         no.refuse(
@@ -106,7 +114,11 @@ pub fn check_lags(lags: &[usize], cap: Option<u64>) -> Result<(), String> {
         ));
     }
     if let Some(&max) = lags.iter().max() {
-        no.take(crate::check_lag_ceiling("lags", max, cap).map_err(|e| format!("ar: {e}")));
+        let res = match bytes {
+            Some(b) => crate::check_lag_ceiling_bytes("lags", max, cap, b),
+            None => crate::check_lag_ceiling("lags", max, cap),
+        };
+        no.take(res.map_err(|e| format!("ar: {e}")));
     }
     no.finish()
 }
@@ -215,7 +227,11 @@ impl ArCfg {
                  lags, but it has none. Name at least one column in targets.",
             );
         }
-        no.take(check_lags(&self.lags, self.max_state_bytes));
+        no.take(check_lags_with_bytes(
+            &self.lags,
+            self.max_state_bytes,
+            Some(Ar::checked_state_bytes(self)),
+        ));
         if !(self.ridge.is_finite() && self.ridge >= 0.0) {
             no.refuse(format!(
                 "ar: ridge must be finite and at least 0, but it is {}. Set ridge to 0 for \
@@ -254,25 +270,37 @@ impl ArCfg {
             }
         }
         no.stop_here()?;
+        // Check byte budget with checked arithmetic BEFORE building `ridge_cfg()`.
+        match Ar::checked_state_bytes(self) {
+            None => {
+                no.refuse(format!(
+                    "ar: the state of {} lags and {} features over {} targets overflows a 64-bit \
+                     byte count. Use fewer or shorter lags.",
+                    self.lags.len(),
+                    self.n_features,
+                    self.n_targets
+                ));
+            }
+            Some(bytes) if bytes > self.cap() => {
+                no.refuse(format!(
+                    "ar: the state of {} lags and {} features over {} targets would hold {bytes} \
+                     bytes, past {}. Use fewer or shorter lags, or {}.",
+                    self.lags.len(),
+                    self.n_features,
+                    self.n_targets,
+                    crate::cap_words::cap_of(self.cap()),
+                    crate::cap_words::raise_at_least_clause(bytes)
+                ));
+            }
+            Some(_) => {}
+        }
+        no.stop_here()?;
         // The window's own settings, in the words its fits refuse them by.
         no.take(
             self.ridge_cfg()
                 .validate()
                 .map_err(|e| e.replace("ewridge: ", "ar: ")),
         );
-        no.stop_here()?;
-        let bytes = Ar::state_bytes(self);
-        if bytes > self.cap() {
-            no.refuse(format!(
-                "ar: the state of {} lags and {} features over {} targets would hold {bytes} \
-                 bytes, past {}. Use fewer or shorter lags, or raise \
-                 max_state_bytes.",
-                self.lags.len(),
-                self.n_features,
-                self.n_targets,
-                crate::cap_words::cap_of(self.cap())
-            ));
-        }
         no.finish()
     }
 
@@ -401,19 +429,43 @@ pub(crate) struct SelectWork {
 impl Ar {
     pub fn new(cfg: ArCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let ridge = EwRidge::new(cfg.ridge_cfg())?;
         let depth = cfg.max_lag();
+        let mut rings = crate::cap_words::try_vec_with_capacity("ar", cfg.n_targets)?;
+        for _ in 0..cfg.n_targets {
+            rings.push(crate::cap_words::try_deque_with_capacity("ar", depth)?);
+        }
+        let z = crate::cap_words::try_vec_with_capacity("ar", cfg.n_regressors())?;
+        let ridge_cfg = cfg.ridge_cfg();
+        let k_total = ridge_cfg.k_total();
+        if k_total > 4096 {
+            let elems = k_total
+                .checked_mul(k_total)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| {
+                    "ar: Gram matrix size overflows addressable memory. Use fewer lags or \
+                     features."
+                        .to_string()
+                })?;
+            let _probe = crate::cap_words::try_vec_with_capacity::<f64>("ar", elems)?;
+        }
+        let ridge = EwRidge::new(ridge_cfg)?;
+        let mut fits = crate::cap_words::try_vec_with_capacity("ar", cfg.n_targets)?;
+        for _ in 0..cfg.n_targets {
+            fits.push(ridge.clone());
+        }
+        let defined = crate::cap_words::try_vec_zeroed("ar", cfg.n_targets, false)?;
+        let mut chosen = crate::cap_words::try_vec_with_capacity("ar", cfg.n_targets)?;
+        chosen.resize_with(cfg.n_targets, Vec::new);
+        let orders = crate::cap_words::try_vec_zeroed("ar", cfg.n_targets, None)?;
         Ok(Self {
-            fits: vec![ridge; cfg.n_targets],
-            rings: (0..cfg.n_targets)
-                .map(|_| VecDeque::with_capacity(depth))
-                .collect(),
-            z: Vec::with_capacity(cfg.n_regressors()),
+            fits,
+            rings,
+            z,
             one: Step::default(),
             work: Work::default(),
-            defined: vec![false; cfg.n_targets],
-            chosen: vec![Vec::new(); cfg.n_targets],
-            orders: vec![None; cfg.n_targets],
+            defined,
+            chosen,
+            orders,
             pos: 0.0,
             settle_held: false,
             cfg,
@@ -763,6 +815,22 @@ impl Ar {
         &self.cfg
     }
 
+    /// Checked upper bound on state bytes, returning `None` on 64-bit integer
+    /// overflow so huge lag counts can never wrap or saturate past a cap.
+    pub fn checked_state_bytes(cfg: &ArCfg) -> Option<u64> {
+        let k = (cfg.lags.len() as u64)
+            .checked_add(cfg.n_features as u64)?
+            .checked_add(u64::from(cfg.fit_intercept))?;
+        let ring = 8u64.checked_mul(cfg.max_lag() as u64)?;
+        let fit = 4u64
+            .checked_mul(k)?
+            .checked_mul(k)?
+            .checked_add(17u64.checked_mul(k)?)?
+            .checked_add(64)?
+            .checked_mul(8)?;
+        ring.checked_add(fit)?.checked_mul(cfg.n_targets as u64)
+    }
+
     /// The bytes the state holds at most, by its settings: per target the
     /// ring, `8 max(lags)`, and the fit's arrays, at most `8 (4k² + 17k +
     /// 64)` for `k = k_total` (its centred Gram and the factor it solves
@@ -771,9 +839,7 @@ impl Ar {
     /// `tests` holds this above the bytes a state writes, fresh and after a
     /// stream.
     pub fn state_bytes(cfg: &ArCfg) -> u64 {
-        let k = cfg.k_total() as u64;
-        let per = 8 * cfg.max_lag() as u64 + 8 * (4 * k * k + 17 * k + 64);
-        per.saturating_mul(cfg.n_targets as u64)
+        Self::checked_state_bytes(cfg).unwrap_or(u64::MAX)
     }
 
     /// Each target's coefficients, `k_total` each: the constant (with
@@ -1443,7 +1509,16 @@ impl OnlineModel for Ar {
                     ));
                 }
                 for ring in &mut m.rings {
-                    ring.reserve_exact(depth - ring.len());
+                    if ring.try_reserve_exact(depth - ring.len()).is_err() {
+                        crate::model::check_cfg(
+                            "ar",
+                            Err(format!(
+                                "ar: cannot allocate {} lag entries ({} bytes). Lower lags.",
+                                depth,
+                                Self::state_bytes(&m.cfg)
+                            )),
+                        )?;
+                    }
                 }
                 // Each fit through its own loader, which checks its shape and
                 // rebuilds what it keeps out of the file.
@@ -1454,7 +1529,13 @@ impl OnlineModel for Ar {
                         .map_err(|_| crate::model::damaged("ar", "a target's fit is damaged"))?;
                     m.fits.push(fit);
                 }
-                m.z = Vec::with_capacity(m.cfg.n_regressors());
+                m.z = match crate::cap_words::try_vec_with_capacity("ar", m.cfg.n_regressors()) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        crate::model::check_cfg("ar", Err(e))?;
+                        unreachable!()
+                    }
+                };
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

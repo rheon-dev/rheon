@@ -293,14 +293,57 @@ fn gini_range_is_one_minus_inv_c_under_merit_preprune_and_one_in_river_mode() {
 #[test]
 fn should_split_respects_both_sides_of_tau_and_beats_null() {
     // Noise tie past eps < tau: must NOT split under merit_preprune.
-    assert!(!should_split(0.002, Some(0.001), 0.04, 0.05, true, false));
+    assert!(!should_split(
+        0.002,
+        Some(0.001),
+        0.04,
+        0.05,
+        true,
+        false,
+        false
+    ));
     // River mode splits the same tie.
-    assert!(should_split(0.002, Some(0.001), 0.04, 0.05, false, false));
-    // Signal tie (ANOVA passes) past eps < tau: splits when tau > eps, waits when tau < eps.
-    assert!(should_split(0.03, Some(0.029), 0.04, 0.05, true, true));
-    assert!(!should_split(0.03, Some(0.029), 0.04, 0.02, true, true));
+    assert!(should_split(
+        0.002,
+        Some(0.001),
+        0.04,
+        0.05,
+        false,
+        false,
+        false
+    ));
+    // Signal tie (both best and runner-up pass ANOVA): splits when tau > eps, waits when tau < eps.
+    assert!(should_split(
+        0.03,
+        Some(0.029),
+        0.04,
+        0.05,
+        true,
+        true,
+        true
+    ));
+    assert!(!should_split(
+        0.03,
+        Some(0.029),
+        0.04,
+        0.02,
+        true,
+        true,
+        true
+    ));
+    // SPL-03: informative feature against noise runner-up (!second_beats_null)
+    // splits immediately without waiting for eps < tau.
+    assert!(should_split(
+        0.03,
+        Some(0.001),
+        0.04,
+        0.02,
+        true,
+        true,
+        false
+    ));
     // Zero-merit cut never splits even if ANOVA passed.
-    assert!(!should_split(0.0, None, 0.04, 0.05, true, true));
+    assert!(!should_split(0.0, None, 0.04, 0.05, true, true, false));
 }
 
 /// TREE-05: under `merit_preprune`, `cut_bounds` restricts candidate thresholds
@@ -348,5 +391,159 @@ fn cut_bounds_clips_outlier_under_merit_preprune_and_keeps_minmax_in_river_mode(
         count_bulk(r_lo, r_hi) <= 1,
         "min-max should have <= 1 cut in bulk, got {}",
         count_bulk(r_lo, r_hi)
+    );
+}
+
+/// SPL-01: causal observer clipping prevents a single gross outlier (`M=200`
+/// or `M=1000`) or heavy-tailed `t(2)` noise from inflating one class's
+/// variance and tripping false splits, while river mode (`merit_preprune=false`)
+/// leaves raw observations untouched.
+#[test]
+fn spl01_outlier_and_heavy_tail_noise_do_not_cause_false_splits() {
+    for criterion in [SplitCriterion::InfoGain, SplitCriterion::Gini] {
+        let mut splits = 0usize;
+        for s in 0..20u64 {
+            let mut rng = 5100 + s * 97 + 1;
+            let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+                n_features: 3,
+                n_classes: 2,
+                split_criterion: criterion,
+                ..Default::default()
+            })
+            .unwrap();
+            for i in 0..6_000 {
+                let mut x = [
+                    next_norm(&mut rng),
+                    next_norm(&mut rng),
+                    next_norm(&mut rng),
+                ];
+                if i == 100 {
+                    x[0] = 200.0;
+                } else if i == 300 {
+                    x[1] = 1000.0;
+                }
+                let cls = (next_u64(&mut rng) & 1) as f64;
+                m.step(&x, &[Some(cls)], 1.0, 1.0);
+            }
+            if m.n_leaves() > 1 {
+                splits += 1;
+            }
+        }
+        assert_eq!(
+            splits, 0,
+            "criterion {criterion:?}: expected 0/20 false splits under gross outliers, got {splits}"
+        );
+    }
+
+    // Heavy-tailed t(2) noise (Z / sqrt(chi2_2 / 2)): clipped observers hold
+    // false splits near zero across 15 streams of 12,000 rows (vs ~80% before).
+    let mut t2_splits = 0usize;
+    for s in 0..15u64 {
+        let mut rng = 8200 + s * 131 + 1;
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            ..Default::default()
+        })
+        .unwrap();
+        for _ in 0..12_000 {
+            let mut x = [0.0; 3];
+            for v in &mut x {
+                let z = next_norm(&mut rng);
+                let g1 = next_norm(&mut rng);
+                let g2 = next_norm(&mut rng);
+                let denom = (0.5 * (g1 * g1 + g2 * g2)).sqrt().max(1e-6);
+                *v = (z / denom).clamp(-1e6, 1e6);
+            }
+            let cls = (next_u64(&mut rng) & 1) as f64;
+            m.step(&x, &[Some(cls)], 1.0, 1.0);
+        }
+        if m.n_leaves() > 1 {
+            t2_splits += 1;
+        }
+    }
+    assert!(
+        t2_splits <= 1,
+        "expected <= 1/15 false splits on t(2) noise, got {t2_splits}"
+    );
+
+    // River mode (`merit_preprune = false`) must never clip observer values.
+    let mut river = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 1,
+        n_classes: 2,
+        grace_period: 1e9,
+        merit_preprune: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut rng = 777u64;
+    for i in 0..50 {
+        let x = if i == 40 { 200.0 } else { next_norm(&mut rng) };
+        river.step(&[x], &[Some((i % 2) as f64)], 1.0, 1.0);
+    }
+    let obs = river.leaves[0].obs.as_deref().unwrap();
+    assert_eq!(obs[0].max, 200.0, "river mode must preserve raw max");
+}
+
+/// SPL-03: with one weak informative feature alongside noise features, the
+/// winner splits as soon as ANOVA rejects without waiting for `eps < tau`
+/// against noise runners-up; two equally informative features still wait
+/// when `tau == 0`.
+#[test]
+fn spl03_multi_feature_weak_signal_splits_without_waiting_for_tau() {
+    let mut first_splits = Vec::new();
+    for s in 0..5u64 {
+        let mut rng = 9300 + s * 73 + 1;
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 5,
+            n_classes: 2,
+            grace_period: 100.0,
+            tau: 0.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut split_at = None;
+        for i in 1..=2_500 {
+            let cls = (next_u64(&mut rng) & 1) as usize;
+            let x = [
+                next_norm(&mut rng) + if cls == 1 { 0.53 } else { 0.0 },
+                next_norm(&mut rng),
+                next_norm(&mut rng),
+                next_norm(&mut rng),
+                next_norm(&mut rng),
+            ];
+            m.step(&x, &[Some(cls as f64)], 1.0, 1.0);
+            if split_at.is_none() && m.n_leaves() > 1 {
+                split_at = Some(i);
+                break;
+            }
+        }
+        first_splits.push(split_at.expect("weak signal with 4 noise features must split"));
+    }
+    let max_wait = *first_splits.iter().max().unwrap();
+    assert!(
+        max_wait <= 1_500,
+        "SPL-03: expected multi-feature split well below 3,300 rows (tau=0), got {first_splits:?}"
+    );
+
+    // Two identical informative features with tau=0 still wait because both beat the null.
+    let mut rng = 9401u64;
+    let mut tied = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 100.0,
+        tau: 0.0,
+        ..Default::default()
+    })
+    .unwrap();
+    for _ in 0..1_200 {
+        let cls = (next_u64(&mut rng) & 1) as usize;
+        let v = next_norm(&mut rng) + if cls == 1 { 0.53 } else { 0.0 };
+        tied.step(&[v, v], &[Some(cls as f64)], 1.0, 1.0);
+    }
+    assert_eq!(
+        tied.n_leaves(),
+        1,
+        "two identical informative features with tau=0 must still wait"
     );
 }

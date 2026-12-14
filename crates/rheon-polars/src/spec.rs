@@ -3696,7 +3696,7 @@ impl Spec {
     pub fn check(&mut self) -> Result<(), String> {
         self.fill_defaults();
         self.validate()?;
-        crate::stream::build_models(self)?;
+        crate::stream::check_models(self)?;
         // Two outputs rendered to one field name, named by their inputs
         // (task 144); the bank's tripwire for a spec built some other way.
         if let Some(err) = crate::bank::duplicate_field(self) {
@@ -4653,9 +4653,21 @@ impl Spec {
         // The tracker's buffer is sized from the lag before the first row,
         // as the models' lag rings are (review 2026-10-06, CD10).
         if let Some(l) = self.resid_autocorr_lag.filter(|l| *l > 0) {
+            let slots = (self.decays().map_or(1, |d| d.len()) as u64)
+                .saturating_mul(self.m() as u64)
+                .saturating_mul(crate::stream::combos(self).len() as u64);
+            let bytes = (l as u64)
+                .checked_add(1)
+                .and_then(|v| v.checked_mul(8))
+                .and_then(|v| v.checked_mul(slots));
             no.take(
-                rheon_core::check_lag_ceiling("resid_autocorr_lag", l, self.state_cap_given())
-                    .map_err(|e| format!("spec {name:?}: {e}")),
+                rheon_core::check_lag_ceiling_bytes(
+                    "resid_autocorr_lag",
+                    l,
+                    self.state_cap_given(),
+                    bytes,
+                )
+                .map_err(|e| format!("spec {name:?}: {e}")),
             );
         }
         if let Some(v) = self.average_eta.filter(|v| v.0 <= 0.0 || v.0.is_nan()) {

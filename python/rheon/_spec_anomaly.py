@@ -7,7 +7,7 @@ source file. :mod:`rheon.spec` documents them with the rest.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Unpack
+from typing import Any, Literal, Unpack
 
 from rheon._duration import Duration
 from rheon._kwargs import CommonKwargs
@@ -24,7 +24,7 @@ def half_space_trees(
     height: int = 8,
     window_rows: int | None = None,
     window_size: float | Duration | None = None,
-    limits: Mapping[str, Sequence[float]] | None = None,
+    limits: Mapping[str, Sequence[float] | Literal["learned"]] | Literal["learned"] | None = None,
     seed: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
@@ -79,24 +79,27 @@ def half_space_trees(
         if not finite and above 0.
     ``limits``
         Optional mapping from feature column name to a ``(lo, hi)`` workspace
-        interval with ``lo < hi``. Default ``None``: every omitted feature
-        learns its ``(min, max)`` range from the positive-weight rows of the
-        withheld first window and expands it symmetrically by half its span
-        (``[min - 0.5 * span, max + 0.5 * span]``, or a scale-equivariant
-        symmetric box where ``min == max``) so the observed support sits in
-        the middle half of the workspace and splits cover both interior
-        structure and exterior outliers. When the first window closes, trees
-        are built on the unit hypercube ``[0, 1]^k`` and mapped linearly onto
-        each feature's resolved bounds, giving per-feature shift and
+        interval with ``lo < hi`` or ``"learned"``, or the string ``"learned"``
+        to learn every feature's bounds. Default ``None`` (identical to
+        ``"learned"``): every omitted or ``"learned"`` feature
+        learns robust weighted quantile bounds from the positive-weight rows
+        of the withheld first window, centered at ``(q05 + q95) / 2`` with
+        half-width ``1.7 * (q95 - q05)`` (falling back to the observed span or
+        a scale-equivariant symmetric box when ``q95 == q05``), so the bulk
+        support sits near the middle of the workspace while up to 5% gross
+        early outliers cannot blow up the box. When the first window closes,
+        trees are built on the unit hypercube ``[0, 1]^k`` and mapped linearly
+        onto each feature's resolved bounds, giving per-feature shift and
         positive-scale equivariance, and the bounded first-window buffer is
         replayed into the reference profile and freed so scores begin from the
         second window onward. Passing explicit ``limits`` fixes domain bounds
         immediately with no first-window row buffer and preserves exact
         ``river.anomaly.HalfSpaceTrees`` parity at unit weights, at the trade
-        of inverted or collapsed scores if feature values fall outside those
-        bounds; when any explicit feature's first-window values fall outside
-        its configured ``limits``, a one-time :class:`~rheon.ReadinessWarning`
-        is emitted. Keys not present in ``features`` are refused.
+        of inverted or collapsed scores if a material share of feature values
+        fall outside those bounds; when more than 10% of an explicit feature's
+        first-window weight falls outside its configured ``limits``, a
+        one-time :class:`~rheon.ReadinessWarning` is emitted reporting that
+        share. Keys not present in ``features`` are refused.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream that builds the trees. Default ``None``, which is 0, so a run draws
@@ -139,8 +142,9 @@ def half_space_trees(
     - ``n_trees < 1``, ``height`` below 1 or past 58, ``window_rows < 1``, or
       ``window_size`` that is not finite and above 0;
     - ``window_rows`` and ``window_size`` together;
-    - a ``limits`` key not in ``features``, an entry that is not a pair
-      ``(lo, hi)``, or bounds with ``lo >= hi`` or non-finite values;
+    - a ``limits`` key not in ``features``, an entry that is neither a pair
+      ``(lo, hi)`` nor ``"learned"``, or bounds with ``lo >= hi`` or
+      non-finite values;
     - a forest whose mass-profile state exceeds ``max_state_bytes``;
     - ``coef_every`` or any residual-based diagnostic switch.
 
@@ -204,16 +208,24 @@ def half_space_trees(
     bit-for-bit.
     """
     targets = _mirror_target(name, "half_space_trees", features, common, "it scores")
-    if limits is not None:
+    if limits is not None and limits != "learned":
         checked_limits: dict[str, list[float]] = {}
         for col, bounds in limits.items():
+            if bounds == "learned":
+                if col not in features:
+                    raise ValueError(
+                        f"spec {quoted(name)}: half_space_trees: limits names {quoted(col)}, "
+                        f"which is not in features {features!r}. "
+                        "Name only feature columns in limits."
+                    )
+                continue
             if len(bounds) != 2:
                 raise ValueError(
                     f"spec {quoted(name)}: limits[{quoted(col)}] must hold two bounds (lo, hi), "
                     f"but it has {len(bounds)}. Pass a pair (lo, hi) for each bounded feature."
                 )
             checked_limits[col] = [float(bounds[0]), float(bounds[1])]
-        limits_out: dict[str, list[float]] | None = checked_limits
+        limits_out: dict[str, list[float]] | None = checked_limits or None
     else:
         limits_out = None
     model: dict[str, Any] = {

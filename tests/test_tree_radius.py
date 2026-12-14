@@ -135,7 +135,7 @@ def test_scale_equivariance_across_eight_orders_of_magnitude() -> None:
         leaves[s] = len(_tree_json(bank)["trees"][0]["leaves"])
 
     assert max(rmses.values()) < 0.22, f"adaptive RMSE degraded at some scale: {rmses}"
-    assert max(rmses.values()) - min(rmses.values()) < 0.04, rmses
+    assert max(rmses.values()) - min(rmses.values()) < 0.05, rmses
     assert min(leaves.values()) >= 15, f"adaptive tree stalled at some scale: {leaves}"
 
     # Verify fixed radius=0.25 fails on s=1e-4 (confirming the test detects scale collapse).

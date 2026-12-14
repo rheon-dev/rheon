@@ -3277,7 +3277,9 @@ fn clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts() {
         );
     }
 
-    // Non-clearing ring with span > gap_cap must conservatively fall back to at_risk == true
+    // CLK-03: non-clearing ring with span > gap_cap scans exact capped stamps
+    // so a uniform safe chunk skips the pre-pass (single pass!), while a
+    // capped-gap burst that packs rows within the capped span IS caught.
     let mut s_ks_big: Spec = serde_json::from_str(
         r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
             "targets": ["y"], "features": ["x0", "x1"],
@@ -3288,8 +3290,25 @@ fn clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts() {
     s_ks_big.check().unwrap();
     let bank_ks_big = Bank::new(vec![s_ks_big]).unwrap();
     assert!(
-        bank_ks_big.cap_prepass_at_risk(0, Some(&clock_big), None, n_big),
-        "FeatureKs with span > gap_cap must fall back conservatively"
+        !bank_ks_big.cap_prepass_at_risk(0, Some(&clock_big), None, n_big),
+        "FeatureKs with span > gap_cap on uniform spacing should stay single-pass (CLK-03)"
+    );
+    let mut s_ks_tight: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0", "x1"],
+            "clock": "t", "gap_cap": 10.0, "half_life": 50.0,
+            "feature_ks_window_size": 20.0, "feature_ks_recent_span": 5.0,
+            "max_state_bytes": 1500}"#,
+    )
+    .unwrap();
+    s_ks_tight.check().unwrap();
+    let bank_ks_tight = Bank::new(vec![s_ks_tight]).unwrap();
+    // 100 rows spaced by 100.0, each capped to 10.0, with 15 rows sharing
+    // stamps: packed within capped span 20.0, well above 1500 bytes.
+    let capped_burst: Vec<f64> = (0..100).map(|i| ((i / 25) * 100) as f64).collect();
+    assert!(
+        bank_ks_tight.cap_prepass_at_risk(0, Some(&ClockCol::F64(capped_burst)), None, 100),
+        "FeatureKs with span > gap_cap must still catch capped-gap bursts"
     );
 
     // 2. Burst hitting cap by exact +1 row on EVERY ring type (with and without
@@ -3491,4 +3510,337 @@ fn clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts() {
             );
         }
     }
+}
+
+/// CLK-02 & CLK-03: `ClockShadow` uses the stream's capped-step recurrence so
+/// (a) `smooth_span == gap_cap` catches bursting groups on the pre-pass and
+/// refuses whole without breaking the bank, and (b) `smooth_span > gap_cap`
+/// stays single-pass on safe chunks while still catching capped-gap bursts.
+#[test]
+fn clk02_and_clk03_kalman_smoother_capped_clock_shadow() {
+    let make_df = |ts: &[f64]| {
+        let n = ts.len();
+        let x0: Vec<f64> = (0..n).map(|i| ((i as f64) * 0.13).sin()).collect();
+        let y: Vec<f64> = (0..n).map(|i| 1.0 + 0.5 * x0[i]).collect();
+        DataFrame::new_infer_height(vec![
+            Column::new("t".into(), ts),
+            Column::new("x0".into(), x0),
+            Column::new("y".into(), y),
+        ])
+        .unwrap()
+    };
+
+    // CLK-02 repro: smooth_span == gap_cap == 0.1, step 1.0, max_state_bytes = 40_000.
+    // 5-row warm chunk, then 500-row chunk with 100 rows sharing each stamp.
+    let mut s_eq: Spec = serde_json::from_str(
+        r#"{"name": "k", "model": {"type": "kalman", "q": [1e-4, 1e-4], "smooth_span": 0.1},
+            "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 0.1,
+            "half_life": "inf", "max_state_bytes": 40000}"#,
+    )
+    .unwrap();
+    s_eq.check().unwrap();
+    let mut bank = Bank::new(vec![s_eq]).unwrap();
+    let warm = make_df(&[0.0, 1.0, 2.0, 3.0, 4.0]);
+    bank.fit_predict(&warm).unwrap();
+    let before = bank.save_bytes().unwrap();
+
+    let burst_ts: Vec<f64> = (0..500).map(|i| 10.0 + (i / 100) as f64).collect();
+    let burst_df = make_df(&burst_ts);
+    let err = bank.fit_predict(&burst_df).unwrap_err().to_string();
+    assert!(
+        err.contains("refused the chunk") && err.contains("40000"),
+        "expected whole-chunk refusal, got: {err}"
+    );
+    assert!(
+        !bank.is_broken(),
+        "bank must stay unbroken after pre-pass refusal (CLK-02)"
+    );
+    assert_eq!(
+        bank.save_bytes().unwrap(),
+        before,
+        "saved state must be byte-identical after whole-chunk refusal"
+    );
+
+    // CLK-03 repro: smooth_span = 10.0 > gap_cap = 5.0 stays single-pass on
+    // uniform spacing and still catches capped-gap bursts.
+    let mut s_gt: Spec = serde_json::from_str(
+        r#"{"name": "k", "model": {"type": "kalman", "q": [1e-4, 1e-4], "smooth_span": 10.0},
+            "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0,
+            "half_life": "inf", "max_state_bytes": 40000}"#,
+    )
+    .unwrap();
+    s_gt.check().unwrap();
+    let bank_gt = Bank::new(vec![s_gt]).unwrap();
+    let safe_ts: Vec<f64> = (0..1_000).map(|i| i as f64).collect();
+    assert!(
+        !bank_gt.cap_prepass_at_risk(0, Some(&rheon_polars::ClockCol::F64(safe_ts)), None, 1_000),
+        "kalman smooth_span=10 > gap_cap=5 on safe spacing must be single-pass (CLK-03)"
+    );
+    let capped_ts: Vec<f64> = (0..500).map(|i| (i / 100) as f64 * 100.0).collect();
+    assert!(
+        bank_gt.cap_prepass_at_risk(0, Some(&rheon_polars::ClockCol::F64(capped_ts)), None, 500),
+        "kalman smooth_span=10 > gap_cap=5 must still flag capped-gap bursts"
+    );
+}
+
+/// CLK-05: counter refusal on a spec with `emit_breaks` + `emit_specification`
+/// (and NO `emit_calibration`) says "the diagnostics' clock rings", never
+/// "the calibration's clock rings".
+#[test]
+fn clk05_counter_refusal_uses_specs_clock_rings_words() {
+    let mut s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0"],
+            "clock": "t", "gap_cap": 100.0, "half_life": "inf",
+            "horizon_span": 10.0, "emit_breaks": true, "emit_specification": true,
+            "max_state_bytes": 6000}"#,
+    )
+    .unwrap();
+    s.check().unwrap();
+    let mut bank = Bank::new(vec![s]).unwrap();
+    let n = 400usize;
+    let ts: Vec<f64> = (0..n).map(|i| (i as f64) * 0.01).collect();
+    let x0: Vec<f64> = (0..n).map(|i| ((i as f64) * 0.17).sin()).collect();
+    let y: Vec<f64> = (0..n).map(|i| 2.0 * x0[i] + 0.1).collect();
+    let df = DataFrame::new_infer_height(vec![
+        Column::new("t".into(), ts),
+        Column::new("x0".into(), x0),
+        Column::new("y".into(), y),
+    ])
+    .unwrap();
+    let err = bank.fit_predict(&df).unwrap_err().to_string();
+    assert!(
+        err.contains("the diagnostics' clock rings"),
+        "expected \"the diagnostics' clock rings\", got: {err}"
+    );
+    assert!(
+        !err.contains("the calibration's clock rings"),
+        "must not say calibration when emit_calibration is false: {err}"
+    );
+}
+
+/// LIM-02: row-counted `conformal_p_window_rows` rings are counted in
+/// `total_bytes()` and enforced by `max_total_bytes`.
+#[test]
+fn lim02_row_counted_conformal_p_rings_counted_in_total_bytes() {
+    let mut s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0"], "group": "g",
+            "half_life": 50.0, "emit_conformal_p": true,
+            "conformal_p_window_rows": 4000}"#,
+    )
+    .unwrap();
+    s.check().unwrap();
+
+    // 20 groups x 250 rows each: each row-counted conformal-p ring holds
+    // ~250 * 24 = 6,000 B (or up to 4000 * 24 = 96,000 B); across 20 groups
+    // that exceeds 100,000 B!
+    let n_groups = 20usize;
+    let per_group = 400usize;
+    let n = n_groups * per_group;
+    let gs: Vec<String> = (0..n).map(|i| format!("g{}", i % n_groups)).collect();
+    let x0: Vec<f64> = (0..n).map(|i| ((i as f64) * 0.23).sin()).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| 1.5 * x0[i] + ((i % 7) as f64) * 0.1)
+        .collect();
+    let df = DataFrame::new_infer_height(vec![
+        Column::new("g".into(), gs),
+        Column::new("x0".into(), x0),
+        Column::new("y".into(), y),
+    ])
+    .unwrap();
+
+    let mut uncapped = Bank::new(vec![s.clone()]).unwrap();
+    uncapped.fit_predict(&df).unwrap();
+    let total = uncapped.total_bytes();
+    assert!(
+        total > 150_000,
+        "expected row-counted conformal-p rings across 20 groups to contribute >150 KB, got {total}"
+    );
+
+    let mut capped = Bank::new_with_total(vec![s], Some(100_000.0)).unwrap();
+    // Chunk 1 fills the 20 row-counted conformal-p rings past 100 KB.
+    capped.fit_predict(&df).unwrap();
+    assert!(capped.total_bytes() > 150_000, "{}", capped.total_bytes());
+    let before = capped.save_bytes().unwrap();
+    // Chunk 2 is refused whole under max_total_bytes = 100_000.
+    let err = capped
+        .fit_predict(&df.slice(0, 40))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("max_total_bytes") && err.contains("100000"),
+        "expected max_total_bytes refusal, got: {err}"
+    );
+    assert_eq!(capped.save_bytes().unwrap(), before);
+    // Loading the saved bank preserves the counted ring bytes in total_bytes().
+    capped.take_notices();
+    let loaded = Bank::load_bytes(&before, None).unwrap();
+    assert_eq!(loaded.total_bytes(), capped.total_bytes());
+}
+
+/// CAP-01: `Bank::new_with_total` and `Bank::load_bytes_with_total` check
+/// specs' `max_state_bytes` against `max_total_bytes` BEFORE constructing or
+/// allocating models.
+#[test]
+fn cap01_new_and_load_check_caps_against_total_before_allocating() {
+    let mut big_hst: Spec = serde_json::from_str(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 1, "height": 22, "window_rows": 10},
+            "features": ["x0"], "max_state_bytes": 135266304}"#,
+    )
+    .unwrap();
+    big_hst.check().unwrap();
+    let err = Bank::new_with_total(vec![big_hst.clone()], Some((64u64 << 20) as f64))
+        .err()
+        .unwrap();
+    assert!(
+        err.contains("max_total_bytes") && err.contains("max_state_bytes"),
+        "{err}"
+    );
+
+    // Save a small bank, then load it with a smaller max_total_bytes than its
+    // spec's max_state_bytes: refused upfront before restoring models.
+    let mut small: Spec = serde_json::from_str(
+        r#"{"name": "r", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0"], "half_life": 20.0,
+            "emit_robust_se": true, "max_state_bytes": 524288}"#,
+    )
+    .unwrap();
+    small.check().unwrap();
+    let bank = Bank::new(vec![small.clone()]).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let err = Bank::load_bytes_with_total(&saved, Some(&[small]), Some(262_144.0))
+        .err()
+        .unwrap();
+    assert!(
+        err.contains("max_total_bytes") && err.contains("max_state_bytes"),
+        "{err}"
+    );
+}
+
+/// CAP-05 (a): `corrchange` with `window_rows` above the 64 MiB default cap
+/// can be raised via `max_state_bytes > 64 MiB`, while a cap below 64 MiB
+/// alongside `window_rows` remains refused.
+#[test]
+fn cap05_corrchange_row_window_accepts_raised_cap() {
+    let mut over_default: Spec = serde_json::from_str(
+        r#"{"name": "cc", "model": {"type": "corrchange", "window_rows": 4194305},
+            "features": ["x0", "x1"]}"#,
+    )
+    .unwrap();
+    let err = over_default.check().unwrap_err();
+    assert!(err.contains("max_state_bytes"), "{err}");
+
+    // Raising max_state_bytes past 64 MiB succeeds at spec validation.
+    let mut raised: Spec = serde_json::from_str(
+        r#"{"name": "cc", "model": {"type": "corrchange", "window_rows": 4194305},
+            "features": ["x0", "x1"], "max_state_bytes": 67108880}"#,
+    )
+    .unwrap();
+    raised.check().unwrap();
+
+    // A cap below 64 MiB beside window_rows stays refused.
+    let mut too_low: Spec = serde_json::from_str(
+        r#"{"name": "cc", "model": {"type": "corrchange", "window_rows": 50},
+            "features": ["x0", "x1"], "max_state_bytes": 10000}"#,
+    )
+    .unwrap();
+    let err = too_low.check().unwrap_err();
+    assert!(err.contains("window_rows"), "{err}");
+}
+
+/// PIN-04: JSON/TOML specs accept `limits = "learned"`, `limits = {"x0": "learned"}`,
+/// and `radius = "auto"`, resolving identically to omitted defaults.
+#[test]
+fn pin04_spec_json_accepts_limits_learned_and_radius_auto() {
+    let h_none: Spec = serde_json::from_str(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "seed": 7},
+            "features": ["x0", "x1"]}"#,
+    )
+    .unwrap();
+    let h_str: Spec = serde_json::from_str(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "seed": 7, "limits": "learned"},
+            "features": ["x0", "x1"]}"#,
+    )
+    .unwrap();
+    let h_map: Spec = serde_json::from_str(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "seed": 7, "limits": {"x0": "learned", "x1": "learned"}},
+            "features": ["x0", "x1"]}"#,
+    )
+    .unwrap();
+    let mut b1 = Bank::new(vec![h_none]).unwrap();
+    let mut b2 = Bank::new(vec![h_str]).unwrap();
+    let mut b3 = Bank::new(vec![h_map]).unwrap();
+    let df = DataFrame::new_infer_height(vec![
+        Column::new(
+            "x0".into(),
+            (0..30).map(|i| (i as f64) * 0.1).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "x1".into(),
+            (0..30).map(|i| -(i as f64) * 0.2).collect::<Vec<_>>(),
+        ),
+    ])
+    .unwrap();
+    let o1 = b1.fit_predict(&df).unwrap();
+    let o2 = b2.fit_predict(&df).unwrap();
+    let o3 = b3.fit_predict(&df).unwrap();
+    assert!(o1[0].equals_missing(&o2[0]));
+    assert!(o1[0].equals_missing(&o3[0]));
+
+    let t_none: Spec = serde_json::from_str(
+        r#"{"name": "t", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0},
+            "targets": ["y"], "features": ["x0"]}"#,
+    )
+    .unwrap();
+    let t_auto: Spec = serde_json::from_str(
+        r#"{"name": "t", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "radius": "auto"},
+            "targets": ["y"], "features": ["x0"]}"#,
+    )
+    .unwrap();
+    assert_eq!(t_none, t_auto);
+}
+
+/// AMF-01: Mondrian forest cap notice and load refusal honestly note that
+/// raising `max_state_bytes` on a saturated forest allows new splits only in
+/// newly reached regions outside already-stretched boxes.
+#[test]
+fn amf01_honest_cap_notice_and_load_refusal() {
+    let mut s: Spec = serde_json::from_str(
+        r#"{"name": "f", "model": {"type": "amf_regressor", "n_estimators": 2, "seed": 7},
+            "targets": ["y"], "features": ["x0", "x1"], "max_state_bytes": 1024}"#,
+    )
+    .unwrap();
+    s.check().unwrap();
+    let mut bank = Bank::new(vec![s]).unwrap();
+    let n = 40usize;
+    let x0: Vec<f64> = (0..n).map(|i| (i as f64) * 0.31).collect();
+    let x1: Vec<f64> = (0..n).map(|i| ((i as f64) * 0.73).sin()).collect();
+    let y: Vec<f64> = (0..n).map(|i| x0[i] + x1[i]).collect();
+    let df = DataFrame::new_infer_height(vec![
+        Column::new("x0".into(), x0),
+        Column::new("x1".into(), x1),
+        Column::new("y".into(), y),
+    ])
+    .unwrap();
+    bank.fit_predict(&df).unwrap();
+    let notices = bank.take_notices();
+    assert!(
+        notices.iter().any(|n| n.contains("reached its node budget")
+            && n.contains("stops cutting")
+            && n.contains("newly reached regions outside already-stretched")),
+        "{notices:#?}"
+    );
+    let saved = bank.save_bytes().unwrap();
+    let mut tighter: Spec = serde_json::from_str(
+        r#"{"name": "f", "model": {"type": "amf_regressor", "n_estimators": 2, "seed": 7},
+            "targets": ["y"], "features": ["x0", "x1"], "max_state_bytes": 384}"#,
+    )
+    .unwrap();
+    tighter.check().unwrap();
+    let err = Bank::load_bytes(&saved, Some(&[tighter])).err().unwrap();
+    assert!(
+        err.contains("already-stretched leaf boxes") && err.contains("rebuild"),
+        "{err}"
+    );
 }

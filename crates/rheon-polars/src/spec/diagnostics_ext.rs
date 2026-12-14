@@ -241,9 +241,18 @@ impl Spec {
             no.refuse(needs("robust_se_lags", "emit_robust_se"));
         }
         if let Some(l) = self.robust_se_lags {
+            let bytes = {
+                let b = self.robust_se_bytes();
+                (b < u64::MAX).then_some(b)
+            };
             no.take(
-                rheon_core::check_lag_ceiling("robust_se_lags", l, self.state_cap_given())
-                    .map_err(|e| format!("spec {name:?}: {e}")),
+                rheon_core::check_lag_ceiling_bytes(
+                    "robust_se_lags",
+                    l,
+                    self.state_cap_given(),
+                    bytes,
+                )
+                .map_err(|e| format!("spec {name:?}: {e}")),
             );
         }
         if self.emit_error_inflation && !self.has_row_error_inflation() {

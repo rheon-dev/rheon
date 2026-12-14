@@ -1319,6 +1319,8 @@ ENUM_PROBES: list[
     ),
     ("bandit.policy", "bandit", {}, "model.policy", "word"),
     ("bandit.alpha", "bandit", {}, "model.alpha", "word"),
+    ("half_space_trees.limits", "half_space_trees", {}, "model.limits", "word"),
+    ("hoeffding_tree_regressor.radius", "hoeffding_tree_regressor", {}, "model.radius", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

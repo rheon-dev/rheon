@@ -25,9 +25,30 @@ pub(crate) const QO_HEADER_BYTES: u64 = 2;
 pub(crate) const QO_ADAPTIVE_HEADER_BYTES: u64 = 9;
 
 /// Default adaptive observer span in feature standard deviations (`±4 sd`),
-/// giving bucket width `radius_f = (8 / max_slots) * sd_f` (`0.25 * sd_f` at
-/// `max_slots = 32`, matching the former fixed `0.25` at unit spread).
+/// giving bucket width `radius_f = pow2_nearest((8 / max_slots) * scale_f)`
+/// (`0.25 * scale_f` at `max_slots = 32`, where `scale_f = (q84 - q16) / 2`
+/// equals `sd` for a Gaussian, matching the former fixed `0.25` at unit spread).
 pub(crate) const DEFAULT_RADIUS_SPAN_SD: f64 = 8.0;
+
+/// Lower and upper Gaussian 1-sigma quantiles `Phi(-1)` and `Phi(+1)` used for
+/// robust bucket-scale estimation `(q84 - q16) / 2` (15.87% breakdown point,
+/// equal to `sd` for a Gaussian, avoiding exact integer weight ties).
+const QUANTILE_LO: f64 = 0.158_655_253_931_457_07;
+const QUANTILE_HI: f64 = 1.0 - QUANTILE_LO;
+
+/// Relative slack on Kish split-schedule comparisons (`1 - 1e-9`) so
+/// non-dyadic constant row weights (such as `0.1`) never slip by a row at an
+/// exact integer grace-period tie while unit-weight streams stay bit-identical.
+pub(crate) const KISH_SCHEDULE_SLACK: f64 = 1.0 - 1.0e-9;
+
+/// Predicate for `#[serde(skip_serializing_if)]` on optional zero-initialized
+/// `f64` fields (omits positive `+0.0` so states before the field was populated
+/// stay compact and backwards-compatible).
+#[inline]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_zero(v: &f64) -> bool {
+    *v == 0.0 && v.is_sign_positive()
+}
 
 /// Largest power of two `<= v` for finite `v > 0.0`.
 ///
@@ -230,6 +251,18 @@ pub(crate) fn kish_n(w: f64, w2: f64) -> f64 {
     }
 }
 
+/// Incremental Kish effective sample size `(W - W_at)^2 / (W2 - W2_at)` of
+/// observations arrived since a previous split attempt recorded `(w_at, w2_at)`.
+///
+/// Under unit weights both differences equal the exact integer row count since
+/// the last attempt, giving that integer to the bit. Under constant rescaling
+/// of all weights it is invariant; under growing weights it restarts from zero
+/// after each attempt instead of saturating at `2 * tau`.
+#[inline]
+pub(crate) fn incremental_kish_n(w: f64, w2: f64, w_at: f64, w2_at: f64) -> f64 {
+    kish_n(w - w_at, w2 - w2_at)
+}
+
 /// The reliability-weights variance `S / (W - W2 / W)`, unbiased for rows
 /// whose weights are importances rather than counts (it is numpy's
 /// `cov(aweights=...)`), or `0.0` unless `W^2 > W2` (Kish's `n > 1`). At
@@ -353,60 +386,114 @@ impl QoSlot {
     }
 }
 
-/// Reliability-weighted standard deviation of bucket feature means `x_mean`
-/// across `slots` (`None` when fewer than 2 slots exist or variance is zero /
-/// non-finite).
+/// Robust weighted quantile half-range `(q84 - q16) / 2` across sorted
+/// buckets (`None` when fewer than 2 buckets exist, weights are non-positive,
+/// or the two quantiles coincide).
 ///
-/// Exact to the bit under power-of-two scaling of `x_mean` and invariant under
-/// positive constant rescaling of row weights.
-pub(crate) fn slots_x_sd(slots: &[QoSlot]) -> Option<f64> {
+/// Equals the standard deviation for a Gaussian feature while holding a
+/// ~16% breakdown point against gross outliers, remaining bit-exact under
+/// power-of-two scaling of bucket means and invariant under positive constant
+/// rescaling of row weights.
+pub(crate) fn weighted_quantile_scale<T>(
+    slots: &[T],
+    x_of: impl Fn(&T) -> f64,
+    w_of: impl Fn(&T) -> f64,
+) -> Option<f64> {
     if slots.len() < 2 {
         return None;
     }
-    // Rescale `x_mean` by an exact power of two `pow2_floor(max_abs)` so
-    // intermediate squared deviations stay in O(1) without overflow or
-    // underflow across the entire finite `f64` range, while preserving
-    // bit-exact equivariance under power-of-two feature scaling.
-    let max_abs = slots.iter().map(|s| s.x_mean.abs()).fold(0.0_f64, f64::max);
-    if !(max_abs.is_finite() && max_abs > 0.0) {
-        return None;
-    }
-    let scale = pow2_floor(max_abs);
-    let mut tv = TargetVar::default();
-    let mut w2_sum = 0.0;
+    let mut total_w = 0.0;
     for s in slots {
-        tv.update(s.x_mean / scale, s.y_var.n);
-        let nw2 = w2_sum + s.w2;
-        w2_sum = if nw2.is_finite() { nw2 } else { f64::MAX };
-    }
-    let mut v = reliability_var(&tv, w2_sum);
-    if !(v > 0.0 && v.is_finite()) && (tv.s == f64::MAX || !tv.n.is_finite() || w2_sum == f64::MAX)
-    {
-        // Extreme weight magnitude overflowed intermediate sums; rescale slot
-        // weights by `1 / max_w`, leaving `reliability_var` mathematically identical.
-        let max_w = slots.iter().map(|s| s.y_var.n).fold(0.0_f64, f64::max);
-        if max_w > 0.0 && max_w.is_finite() {
-            let inv = 1.0 / max_w;
-            let inv2 = inv * inv;
-            let mut rtv = TargetVar::default();
-            let mut rw2 = 0.0;
-            for s in slots {
-                let sw = s.y_var.n * inv;
-                if sw > 0.0 {
-                    rtv.update(s.x_mean / scale, sw);
-                    let sw2 = if s.w2 < f64::MAX {
-                        s.w2 * inv2
-                    } else {
-                        sw * sw
-                    };
-                    rw2 += sw2;
-                }
-            }
-            v = reliability_var(&rtv, rw2);
+        let w = w_of(s);
+        if w > 0.0 && w.is_finite() {
+            total_w += w;
         }
     }
-    let sd = (v > 0.0 && v.is_finite()).then(|| v.sqrt() * scale)?;
-    (sd > 0.0 && sd.is_finite()).then_some(sd)
+    let weight_scale = if total_w > 0.0 && total_w.is_finite() {
+        1.0
+    } else {
+        // Extreme weight magnitude overflowed the sum; rescale by `1 / max_w`,
+        // leaving every weighted quantile mathematically identical.
+        let max_w = slots
+            .iter()
+            .map(&w_of)
+            .filter(|w| w.is_finite() && *w > 0.0)
+            .fold(0.0_f64, f64::max);
+        if !(max_w > 0.0 && max_w.is_finite()) {
+            return None;
+        }
+        let inv = 1.0 / max_w;
+        total_w = 0.0;
+        for s in slots {
+            let w = w_of(s);
+            if w > 0.0 && w.is_finite() {
+                total_w += w * inv;
+            }
+        }
+        if !(total_w > 0.0 && total_w.is_finite()) {
+            return None;
+        }
+        inv
+    };
+    let target_lo = QUANTILE_LO * total_w;
+    let target_hi = QUANTILE_HI * total_w;
+    let mut acc = 0.0;
+    let mut prev: Option<(f64, f64)> = None;
+    let mut q_lo: Option<f64> = None;
+    let mut q_hi: Option<f64> = None;
+    let mut last_x = 0.0;
+    let interp = |target: f64, p: Option<(f64, f64)>, mid: f64, x: f64| -> f64 {
+        match p {
+            Some((pm, px)) if mid > pm => {
+                let t = ((target - pm) / (mid - pm)).clamp(0.0, 1.0);
+                let dx = x - px;
+                if dx.is_finite() {
+                    px + t * dx
+                } else {
+                    px * (1.0 - t) + x * t
+                }
+            }
+            _ => x,
+        }
+    };
+    for s in slots {
+        let w = w_of(s);
+        if !(w > 0.0 && w.is_finite()) {
+            continue;
+        }
+        let ws = w * weight_scale;
+        let mid = acc + 0.5 * ws;
+        acc += ws;
+        let x = x_of(s);
+        last_x = x;
+        if q_lo.is_none() && mid >= target_lo {
+            q_lo = Some(interp(target_lo, prev, mid, x));
+        }
+        if q_hi.is_none() && mid >= target_hi {
+            q_hi = Some(interp(target_hi, prev, mid, x));
+            break;
+        }
+        prev = Some((mid, x));
+    }
+    let q_lo = q_lo?;
+    let q_hi = q_hi.unwrap_or(last_x);
+    if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {
+        return None;
+    }
+    let diff = q_hi - q_lo;
+    let half = if diff.is_finite() {
+        0.5 * diff
+    } else {
+        0.5 * q_hi - 0.5 * q_lo
+    };
+    (half > 0.0 && half.is_finite()).then_some(half)
+}
+
+/// Robust weighted quantile scale `(q84 - q16) / 2` of bucket feature means
+/// `x_mean` across sorted [`QoSlot`]s (`None` when fewer than 2 slots exist or
+/// the two quantiles coincide).
+pub(crate) fn slots_x_scale(slots: &[QoSlot]) -> Option<f64> {
+    weighted_quantile_scale(slots, |s| s.x_mean, |s| s.y_var.n)
 }
 
 /// Best candidate binary split returned by a single feature's [`QoObserver`].
@@ -862,9 +949,10 @@ impl QoObserver {
     }
 
     /// Freeze a provisional adaptive observer at the leaf's first split
-    /// attempt: sets `radius_f = c * sd_f` (`c = 8 / max_slots`), coarsening
-    /// cleanly on the nested dyadic grid when already quantized or bucketing
-    /// the exact points directly when `radius == 0.0`.
+    /// attempt: sets `radius_f = pow2_nearest(c * scale_f)` (`c = 8 / max_slots`,
+    /// `scale_f = (q84 - q16) / 2`), coarsening cleanly on the nested dyadic
+    /// grid when already quantized or bucketing the exact points directly when
+    /// `radius == 0.0`.
     ///
     /// A feature that has not varied (`slots.len() < 2`) keeps `radius == 0.0`
     /// and stays provisional so it is never scored and never divides by zero.
@@ -881,9 +969,9 @@ impl QoObserver {
             let first_x = self.slots.first().unwrap().x_mean;
             let last_x = self.slots.last().unwrap().x_mean;
             let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
-            let mut r = match slots_x_sd(&self.slots) {
-                Some(sd) => {
-                    let raw = c * sd;
+            let mut r = match slots_x_scale(&self.slots) {
+                Some(scale) => {
+                    let raw = c * scale;
                     if raw.is_finite() && raw > 0.0 {
                         raw.max(r_floor)
                     } else {
@@ -909,12 +997,12 @@ impl QoObserver {
             });
             return true;
         }
-        // Dyadic provisional grid: coarsen up to `pow2_nearest(c * sd)` while
+        // Dyadic provisional grid: coarsen up to `pow2_nearest(c * scale)` while
         // keeping at least two distinct buckets.
         let mut r = a.radius;
         let mut changed = false;
-        if let Some(sd) = slots_x_sd(&self.slots) {
-            let target = c * sd;
+        if let Some(scale) = slots_x_scale(&self.slots) {
+            let target = c * scale;
             if target.is_finite() && target > 0.0 {
                 let r_want = pow2_nearest(target);
                 while r < r_want {
@@ -943,18 +1031,19 @@ impl QoObserver {
         changed
     }
 
-    /// Adaptive child radius `c * sd` computed from a slice of parent buckets
-    /// (`0.0` when fewer than 2 buckets exist or variance is zero, so the
-    /// child starts provisional on that feature).
+    /// Adaptive child radius `c * scale` computed from weighted quantiles
+    /// `(q84 - q16) / 2` of a slice of parent buckets (`0.0` when fewer than
+    /// 2 buckets exist or the quantiles coincide, so the child starts
+    /// provisional on that feature).
     pub fn child_radius_from_slice(slots: &[QoSlot], max_slots: usize) -> f64 {
-        let Some(sd) = slots_x_sd(slots) else {
+        let Some(scale) = slots_x_scale(slots) else {
             return 0.0;
         };
         let c = DEFAULT_RADIUS_SPAN_SD / (max_slots as f64);
         let first_x = slots.first().unwrap().x_mean;
         let last_x = slots.last().unwrap().x_mean;
         let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
-        let raw = c * sd;
+        let raw = c * scale;
         if !(raw.is_finite() && raw > 0.0) {
             return 0.0;
         }
@@ -1054,9 +1143,9 @@ impl ObsKishGuard {
     /// Consume one safe fast-path step for a single row `(w, w2_row)`.
     ///
     /// Returns `true` iff it is mathematically guaranteed (including worst-case
-    /// IEEE-754 summation rounding across slots) that neither
-    /// `n_obs < last_split_attempt` nor
-    /// `(n_obs - last_split_attempt) >= grace_period` can hold on this row.
+    /// IEEE-754 summation rounding across slots) that
+    /// `incremental_kish_n(w_obs, w2_obs, w_at, w2_at) < grace_period * KISH_SCHEDULE_SLACK`
+    /// still holds on this row.
     #[inline]
     pub fn consume_safe(&mut self, w: f64, w2_row: f64) -> bool {
         if self.safe_steps > 0 && w2_row == w * w && w >= self.w_lo && w <= self.w_hi {
@@ -1068,14 +1157,13 @@ impl ObsKishGuard {
     }
 
     /// Arm the guard from an exact `(w_obs, w2_obs)` scan where
-    /// `n_obs = kish_n(w_obs, w2_obs) >= last_split_attempt` and
-    /// `(n_obs - last_split_attempt) < grace_period`.
+    /// `incremental_kish_n(w_obs, w2_obs, w_at, w2_at) < grace_period * KISH_SCHEDULE_SLACK`.
     pub fn arm(
         &mut self,
         w_obs: f64,
         w2_obs: f64,
-        n_obs: f64,
-        last_split_attempt: f64,
+        w_at: f64,
+        w2_at: f64,
         grace_period: f64,
         n_slots: usize,
     ) {
@@ -1083,25 +1171,27 @@ impl ObsKishGuard {
         if n_slots > Self::MAX_SAFE_SLOTS
             || !(w_obs.is_finite()
                 && w2_obs.is_finite()
-                && n_obs.is_finite()
-                && last_split_attempt.is_finite()
+                && w_at.is_finite()
+                && w2_at.is_finite()
                 && grace_period.is_finite())
-            || w_obs < Self::MIN_SAFE_W_OBS
-            || w2_obs < Self::MIN_SAFE_W2_OBS
+            || (w_obs > 0.0 && (w_obs < Self::MIN_SAFE_W_OBS || w2_obs < Self::MIN_SAFE_W2_OBS))
             || w_obs > Self::MAX_SAFE_W_OBS
             || w2_obs > Self::MAX_SAFE_W2_OBS
+            || w_at < 0.0
+            || w2_at < 0.0
+            || w_obs < w_at
+            || w2_obs < w2_at
         {
             return;
         }
-        // Upper bound via Titu's lemma: adding `k` single rows (`w2 = w^2`)
-        // increases exact Kish `n` by at most `k`. Keeping `(n_obs + k)` below
-        // `(last + grace_period) * (1 - 1e-8)` leaves >200x margin above
-        // worst-case Higham summation error (`< 5e-11`).
-        let target = last_split_attempt + grace_period;
-        if !target.is_finite() {
-            return;
-        }
-        let safe_limit = target * (1.0 - 1.0e-8) - n_obs;
+        let dw0 = w_obs - w_at;
+        let dw2_0 = w2_obs - w2_at;
+        let n_inc = kish_n(dw0, dw2_0);
+        // Upper bound via Titu's lemma on incremental sums `(dw, dw2)`: adding
+        // `k` single rows (`w2 = w^2`) increases exact incremental Kish `n` by
+        // at most `k`. Keeping `(n_inc + k) <= grace_period * (1 - 1e-5)`
+        // leaves >100x headroom above worst-case subtraction rounding.
+        let safe_limit = grace_period * (1.0 - 1.0e-5) - n_inc;
         if !safe_limit.is_finite() || safe_limit < 1.0 {
             return;
         }
@@ -1111,26 +1201,24 @@ impl ObsKishGuard {
             safe_limit as u32
         };
 
-        // Lower bound preventing `n_obs_new < last_split_attempt`:
-        // - At `last_split_attempt == 0.0`, `kish_n >= 0.0` always holds.
-        // - At `last_split_attempt > 0.0`, keeping every row in
-        //   `[1e-6 * W0, 1.5 * (W2_0 / W0)]` implies `u = sum(w) / W0 >= 1e-6`
-        //   and `sum(w^2) <= 1.5 * u * W2_0`, so exact
-        //   `N_new >= N0 * (1 + (0.5u + u^2) / (1 + 1.5u)) > N0 * (1 + 4.99e-7)`,
-        //   exceeding worst-case IEEE-754 rounding (`< 5e-11`) by >10,000x.
-        let (w_lo, w_hi) = if last_split_attempt == 0.0 {
-            (Self::MIN_SAFE_W, Self::MAX_SAFE_W)
+        let w_lo = if w_at == 0.0 && w2_at == 0.0 {
+            Self::MIN_SAFE_W
         } else {
-            let lo = (1.0e-6 * w_obs).max(Self::MIN_SAFE_W);
-            let hi = (1.5 * (w2_obs / w_obs)).min(Self::MAX_SAFE_W);
-            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+            let eps_sum = (n_slots as f64 + Self::MAX_SAFE_STEPS as f64) * f64::EPSILON;
+            let min_dw = 1.0e7 * eps_sum * w_obs;
+            let min_dw2 = 1.0e7 * eps_sum * w2_obs;
+            if (dw0 > 0.0 && dw0 < min_dw) || (dw2_0 > 0.0 && dw2_0 < min_dw2) {
                 return;
             }
-            (lo, hi)
+            let lo = min_dw.max(min_dw2.sqrt()).max(Self::MIN_SAFE_W);
+            if !lo.is_finite() || lo > Self::MAX_SAFE_W {
+                return;
+            }
+            lo
         };
 
         self.w_lo = w_lo;
-        self.w_hi = w_hi;
+        self.w_hi = Self::MAX_SAFE_W;
         self.safe_steps = steps;
     }
 }

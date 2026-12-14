@@ -27,7 +27,7 @@ use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
 use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_weights};
 use crate::hoeffding_tree_regressor::ceil_rows;
-use crate::hoeffding_tree_regressor::qo::kish_n;
+use crate::hoeffding_tree_regressor::qo::{KISH_SCHEDULE_SLACK, incremental_kish_n, kish_n};
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
 
@@ -41,8 +41,8 @@ const ARF_CLF_MEMBER_FIXED_BYTES: u64 = 48;
 const ARF_CLF_TREE_HEADER_BYTES: u64 = 24;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const ARF_CLF_BRANCH_BYTES: u64 = 20;
-/// Packed fixed leaf bytes (`last`, `mc`, `nb` = 24, `depth: u16` = 2, `flags: u8` = 1).
-const ARF_CLF_LEAF_FIXED_BYTES: u64 = 27;
+/// Packed fixed leaf bytes (`last`, `last_w2`, `mc`, `nb` = 32, `depth: u16` = 2, `flags: u8` = 1).
+const ARF_CLF_LEAF_FIXED_BYTES: u64 = 35;
 /// Packed bytes of one class's squared-weight sum at an active leaf.
 const ARF_CLF_W2_BYTES: u64 = 8;
 /// Default effective depth ceiling when `max_depth` is `None`.
@@ -384,6 +384,11 @@ struct ArfClfLeaf {
     /// while `obs` lives, empty otherwise).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     w2: Vec<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
+    )]
+    last_split_attempt_w2: f64,
 }
 
 impl ArfClfLeaf {
@@ -404,6 +409,7 @@ impl ArfClfLeaf {
             subspace,
             obs: None,
             w2: Vec::new(),
+            last_split_attempt_w2: 0.0,
         }
     }
 
@@ -423,15 +429,21 @@ impl ArfClfLeaf {
     }
 
     #[inline]
-    fn obs_kish_n(&self, nc: usize) -> f64 {
+    fn obs_w_w2(&self, nc: usize) -> (f64, f64) {
         match self.obs.as_deref() {
             Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
                 let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
                 let w2 = sum_slice(&self.w2);
-                kish_n(w, w2)
+                (w, w2)
             }
-            _ => 0.0,
+            _ => (0.0, 0.0),
         }
+    }
+
+    #[inline]
+    fn obs_kish_n(&self, nc: usize) -> f64 {
+        let (w, w2) = self.obs_w_w2(nc);
+        kish_n(w, w2)
     }
 
     #[inline]
@@ -774,6 +786,7 @@ impl ArfClfTree {
                 lf.capped = false;
                 lf.drop_obs();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.total() };
+                lf.last_split_attempt_w2 = 0.0;
             }
         }
     }
@@ -1046,12 +1059,22 @@ impl ArfClfTree {
         let nw2 = leaf.w2[c] + w2_eff;
         leaf.w2[c] = if nw2.is_finite() { nw2 } else { f64::MAX };
         if cfg.merit_preprune {
-            let n_obs = leaf.obs_kish_n(nc);
-            if n_obs < leaf.last_split_attempt {
-                leaf.last_split_attempt = n_obs;
+            let (w_obs, w2_obs) = leaf.obs_w_w2(nc);
+            if w_obs < leaf.last_split_attempt {
+                leaf.last_split_attempt = w_obs;
             }
-            if n_obs - leaf.last_split_attempt >= cfg.grace_period {
-                leaf.last_split_attempt = n_obs;
+            if w2_obs < leaf.last_split_attempt_w2 {
+                leaf.last_split_attempt_w2 = w2_obs;
+            }
+            let n_inc = incremental_kish_n(
+                w_obs,
+                w2_obs,
+                leaf.last_split_attempt,
+                leaf.last_split_attempt_w2,
+            );
+            if n_inc >= cfg.grace_period * KISH_SCHEDULE_SLACK {
+                leaf.last_split_attempt = w_obs;
+                leaf.last_split_attempt_w2 = w2_obs;
                 self.try_split(li, parent, went_right, tree_cap, cfg, stream, tree_idx, seq);
             }
         } else {
@@ -1117,6 +1140,7 @@ impl ArfClfTree {
             if lf.counts.len() != nc
                 || !lf.counts.iter().all(|c| c.is_finite() && *c >= 0.0)
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
                 || !(lf.mc_correct.is_finite() && lf.mc_correct >= 0.0)
                 || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
                 || (lf.active && lf.capped)

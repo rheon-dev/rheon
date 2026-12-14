@@ -103,6 +103,18 @@ pub fn lift_clause(cap: Option<u64>, unit: &str) -> String {
 /// `resid_autocorr_lag`); a caller adds where it happened, the spec or the
 /// model, in front.
 pub fn check_lag_ceiling(param: &str, lag: usize, cap: Option<u64>) -> Result<(), String> {
+    check_lag_ceiling_bytes(param, lag, cap, (lag as u64).checked_mul(8))
+}
+
+/// Like [`check_lag_ceiling`], naming the caller's actual byte need `bytes`
+/// (`None` when the byte count overflows 64 bits) in the raise remedy rather
+/// than the 8-bytes-per-lag lower bound.
+pub fn check_lag_ceiling_bytes(
+    param: &str,
+    lag: usize,
+    cap: Option<u64>,
+    bytes: Option<u64>,
+) -> Result<(), String> {
     let most = lag_most(cap);
     if lag <= most {
         return Ok(());
@@ -120,23 +132,24 @@ pub fn check_lag_ceiling(param: &str, lag: usize, cap: Option<u64>) -> Result<()
             param,
         )
     };
-    Err(match cap {
-        // The guard alone: no count of bytes holds the ring.
-        COUNT_GUARD => format!(
+    let min_need = (lag as u64).checked_mul(8);
+    let actual = bytes.and_then(|b| min_need.map(|m| b.max(m)));
+    Err(match (cap, actual) {
+        // The guard alone, or a byte count that overflows 64 bits: no cap holds it.
+        (COUNT_GUARD, _) | (_, None) => format!(
             "{what}: no count of bytes holds a ring that deep. Set {each} to {most} or below."
         ),
-        None => format!(
-            "{what}: memory for that many rows is set aside before the first row. Set {each} \
-             to {most} or below, or write max_state_bytes to hold a deeper ring, at least 8 \
-             bytes a lagged row."
+        (None, Some(need)) => format!(
+            "{what}: memory for that many rows is set aside before the first row ({need} bytes). \
+             Set {each} to {most} or below, or write max_state_bytes of at least {need}{}.",
+            crate::clock_span::total_too(need)
         ),
-        Some(c) => {
-            let need = (lag as u64).saturating_mul(8);
+        (Some(c), Some(need)) => {
             format!(
-                "{what}: a ring of that many rows takes at least 8 bytes each, past \
-                 max_state_bytes of {c}. Set {each} to {most} or below, or raise \
-                 max_state_bytes to at least {need}{}.",
-                crate::clock_span::total_too(need)
+                "{what}: that ring needs {need} bytes, past {cap_w0}. Set {each} to {most} or \
+                 below, or {}.",
+                crate::cap_words::raise_at_least_clause(need),
+                cap_w0 = crate::cap_words::cap_of(c)
             )
         }
     })
@@ -163,19 +176,26 @@ pub struct EwLagCov {
 }
 
 impl EwLagCov {
+    /// Checked bytes [`Self::new`] sets aside for `k` columns at `lags`,
+    /// returning `None` on 64-bit integer overflow.
+    pub fn checked_state_bytes(k: usize, lags: &[usize]) -> Option<u64> {
+        let max = lags.iter().copied().max().unwrap_or(0) as u64;
+        let k = k as u64;
+        let row = k.checked_mul(8)?.checked_add(24)?;
+        let ring = max.checked_mul(row)?;
+        let sums = (lags.len() as u64)
+            .checked_mul(k)?
+            .checked_mul(k)?
+            .checked_mul(8)?;
+        ring.checked_add(sums)
+    }
+
     /// The bytes [`Self::new`] sets aside for `k` columns at `lags`, before
     /// the first row: the ring of `max(lags)` rows of `k` (a vector each)
     /// and `L k^2` sums. Saturating, so a list past any count reads as
     /// past any cap (review 584, X3-3).
     pub fn state_bytes(k: usize, lags: &[usize]) -> u64 {
-        let max = lags.iter().copied().max().unwrap_or(0) as u64;
-        let k = k as u64;
-        max.saturating_mul(k.saturating_mul(8).saturating_add(24))
-            .saturating_add(
-                (lags.len() as u64)
-                    .saturating_mul(k.saturating_mul(k))
-                    .saturating_mul(8),
-            )
+        Self::checked_state_bytes(k, lags).unwrap_or(u64::MAX)
     }
 
     /// `Err` naming the problem: an empty list, a zero lag, a list that is
@@ -185,13 +205,23 @@ impl EwLagCov {
         Self::check_lags(&lags)?;
         let l = lags.len();
         let max = *lags.iter().max().expect("non-empty");
+        let c_len = l
+            .checked_mul(k)
+            .and_then(|v| v.checked_mul(k))
+            .ok_or_else(|| {
+                "ew_cov: lag cross-moment matrix size overflows addressable memory. Use fewer \
+                 lags or fewer features."
+                    .to_string()
+            })?;
+        // Reserved up to the default's bound; a deeper ring grows as
+        // its rows come.
+        let ring = crate::cap_words::try_deque_with_capacity("ew_cov", max.min(MAX_LAG))?;
+        let c = crate::cap_words::try_vec_zeroed("ew_cov", c_len, 0.0)?;
         Ok(Self {
             k,
             lags,
-            // Reserved up to the default's bound; a deeper ring grows as
-            // its rows come.
-            ring: VecDeque::with_capacity(max.min(MAX_LAG)),
-            c: vec![0.0; l * k * k],
+            ring,
+            c,
             now: Default::default(),
             then: Default::default(),
         })
@@ -742,5 +772,26 @@ mod tests {
             -0.5,
         );
         assert_eq!(lc, before);
+    }
+
+    /// CAP-01 / CAP-05 (b): lag ceiling refusal names the true byte need for
+    /// width `k`, and unallocatable cross-moment matrices fail cleanly without aborting.
+    #[test]
+    fn cap01_cap05_lag_refusal_names_true_bytes_and_fallible_alloc() {
+        let lag = MAX_LAG + 1;
+        let need = EwLagCov::checked_state_bytes(10, &[lag]).unwrap();
+        let err = check_lag_ceiling_bytes("lags", lag, None, Some(need)).unwrap_err();
+        assert!(
+            err.contains(&need.to_string()),
+            "expected true byte count {need} in refusal: {err}"
+        );
+        // Overflow in `checked_state_bytes` returns None cleanly.
+        assert!(EwLagCov::checked_state_bytes(usize::MAX / 2, &[1]).is_none());
+        // Overflow in `c_len = l * k * k` inside `EwLagCov::new` fails cleanly.
+        let err_oom = EwLagCov::new(usize::MAX / 2, vec![1]).unwrap_err();
+        assert!(
+            err_oom.contains("overflows") || err_oom.contains("cannot allocate"),
+            "{err_oom}"
+        );
     }
 }

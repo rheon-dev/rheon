@@ -1,6 +1,6 @@
 use super::qo::{
     QoAdaptive, QoObserver, QoSlot, pow2_ceil, pow2_floor, pow2_nearest, safe_radius_floor,
-    slots_x_sd,
+    slots_x_scale,
 };
 use super::*;
 use crate::amrules::{AmRules, AmRulesCfg};
@@ -146,7 +146,7 @@ fn qo_adaptive_provisional_dyadic_freeze_and_child_inheritance() {
     assert_eq!(rl2.to_bits(), (rl1 * scale).to_bits());
     assert_eq!(rr2.to_bits(), (rr1 * scale).to_bits());
 
-    // Extreme magnitude slots_x_sd never overflows or underflows.
+    // Extreme magnitude slots_x_scale never overflows or underflows.
     let s_big = [
         QoSlot {
             idx: 0,
@@ -169,9 +169,8 @@ fn qo_adaptive_provisional_dyadic_freeze_and_child_inheritance() {
             w2: 10.0,
         },
     ];
-    let k_unbiased = (20.0_f64 / 19.0).sqrt();
-    let sd_big = slots_x_sd(&s_big).expect("big sd");
-    assert!(sd_big.is_finite() && (sd_big - k_unbiased * 1e200).abs() / 1e200 < 1e-12);
+    let scale_big = slots_x_scale(&s_big).expect("big scale");
+    assert!(scale_big.is_finite() && (scale_big - 1e200).abs() / 1e200 < 1e-12);
     let s_tiny = [
         QoSlot {
             idx: 0,
@@ -184,8 +183,8 @@ fn qo_adaptive_provisional_dyadic_freeze_and_child_inheritance() {
             ..s_big[1]
         },
     ];
-    let sd_tiny = slots_x_sd(&s_tiny).expect("tiny sd");
-    assert!(sd_tiny.is_finite() && (sd_tiny - k_unbiased * 1e-200).abs() / 1e-200 < 1e-12);
+    let scale_tiny = slots_x_scale(&s_tiny).expect("tiny scale");
+    assert!(scale_tiny.is_finite() && (scale_tiny - 1e-200).abs() / 1e-200 < 1e-12);
 
     // Mode validation rejects mismatches and corrupted adaptive metadata.
     assert!(obs.is_valid_mode(max_slots, true));
@@ -478,5 +477,76 @@ fn amrules_arf_hat_sgt_pow2_bit_identical_and_extreme_scales() {
     assert!(
         run_sgtc([1e-4, 1e4]).1 >= 2,
         "SgtClassifier failed at 1e-4/1e4"
+    );
+}
+
+#[test]
+fn spl02_early_gross_outlier_preserves_splitting_and_tail_rmse() {
+    // Reproduce lead_trees6.py: y = sin(2 * u0) + 0.1 * e, x0 = 5.0 + u0,
+    // with one gross value M = 1000.0 at row 50 (inside the first grace period).
+    // Under the quantile-scale adaptive radius the root keeps a bulk-resolution
+    // grid and achieves low tail RMSE instead of collapsing into a 1-leaf stump.
+    let next_norm = |rng: &mut SplitMix| -> f64 {
+        let u1 = rng.next_f64().clamp(1e-12, 1.0 - 1e-12);
+        let u2 = rng.next_f64();
+        (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+    };
+
+    for seed in [701u64, 702, 703] {
+        let mut rng = SplitMix::new(seed);
+        let n = 20_000usize;
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 1,
+            n_targets: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut sq_err = 0.0;
+        let mut tail_n = 0usize;
+        for i in 0..n {
+            let u0 = next_norm(&mut rng);
+            let e = next_norm(&mut rng);
+            let y = (2.0 * u0).sin() + 0.1 * e;
+            let x0 = if i == 50 { 1000.0 } else { 5.0 + u0 };
+            let pred = m.step(&[x0], &[Some(y)], 1.0, 1.0).pred[0];
+            if i >= n - 4_000 && pred.is_finite() {
+                let r = y - pred;
+                sq_err += r * r;
+                tail_n += 1;
+            }
+        }
+        let rmse = (sq_err / tail_n as f64).sqrt();
+        assert!(
+            m.n_leaves(0) >= 10,
+            "seed {seed}: expected multi-leaf tree after early outlier, got {} leaves",
+            m.n_leaves(0)
+        );
+        assert!(
+            rmse < 0.25,
+            "seed {seed}: tail RMSE {rmse:.4} too high (leaves={})",
+            m.n_leaves(0)
+        );
+    }
+
+    // SGT's adaptive observer shares the same quantile-scale rule.
+    let mut rng = SplitMix::new(704);
+    let mut sgt = SgtRegressor::new(SgtRegressorCfg {
+        n_features: 1,
+        n_targets: 1,
+        grace_period: 50.0,
+        delta: 1e-2,
+        ..Default::default()
+    })
+    .unwrap();
+    for i in 0..4_000 {
+        let u0 = next_norm(&mut rng);
+        let y = (2.0 * u0).sin() + 0.1 * next_norm(&mut rng);
+        let x0 = if i == 20 { 1000.0 } else { 5.0 + u0 };
+        sgt.step(&[x0], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(
+        sgt.total_leaves() >= 3,
+        "SgtRegressor should split after early gross outlier, got {} leaves",
+        sgt.total_leaves()
     );
 }

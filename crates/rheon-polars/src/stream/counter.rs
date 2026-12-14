@@ -468,7 +468,12 @@ impl Stream {
                 out.push((format!("the conformal p-value rings{which}"), p[1]));
             }
             if p[2] > 0 {
-                out.push((format!("the calibration's clock rings{which}"), p[2]));
+                let words = self
+                    .persisted
+                    .checks
+                    .get(i)
+                    .map_or_else(|| spec.clock_rings_words(), Checks::clock_rings_words);
+                out.push((format!("{words}{which}"), p[2]));
             }
             if p[4] > 0 {
                 out.push((format!("the feature KS rings{which}"), p[4]));

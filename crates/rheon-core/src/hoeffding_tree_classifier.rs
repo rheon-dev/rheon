@@ -155,8 +155,8 @@ pub use split::SplitTest;
 const CLF_HEADER_BYTES: u64 = 40;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const CLF_BRANCH_BYTES: u64 = 20;
-/// Packed fixed leaf bytes (`last`, `mc`, `nb` = 24, `depth: u16` = 2, `flags: u8` = 1).
-const CLF_LEAF_FIXED_BYTES: u64 = 27;
+/// Packed fixed leaf bytes (`last`, `last_w2`, `mc`, `nb` = 32, `depth: u16` = 2, `flags: u8` = 1).
+const CLF_LEAF_FIXED_BYTES: u64 = 35;
 /// Packed bytes of one class's squared-weight sum at an active leaf.
 const CLF_W2_BYTES: u64 = 8;
 /// Packed bytes of a mixed feature's index in a leaf's list of them (`u32`).
@@ -601,6 +601,11 @@ struct ClfLeaf {
     /// its observers start again (a split, a cap).
     #[serde(default, skip_serializing_if = "is_false")]
     plain_nb: bool,
+    /// Observed squared-weight sum `W2` at the last split attempt under
+    /// `merit_preprune` (paired with `last_split_attempt` = `W_at` for
+    /// incremental Kish scheduling `(W - W_at)^2 / (W2 - W2_at) >= grace_period`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    last_split_attempt_w2: f64,
 }
 
 #[inline]
@@ -637,6 +642,21 @@ impl ClfLeaf {
             mixed: Vec::new(),
             nz: Vec::new(),
             plain_nb: false,
+            last_split_attempt_w2: 0.0,
+        }
+    }
+
+    /// Observed `(W, W2)` totals of the rows seen by this leaf's active
+    /// observers (`(0.0, 0.0)` while observers are absent or empty).
+    #[inline]
+    fn obs_w_w2(&self, nc: usize) -> (f64, f64) {
+        match self.obs.as_deref() {
+            Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
+                let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                let w2 = sum_slice(&self.w2);
+                (w, w2)
+            }
+            _ => (0.0, 0.0),
         }
     }
 
@@ -644,14 +664,8 @@ impl ClfLeaf {
     /// active observers (`0.0` while observers are absent or empty).
     #[inline]
     fn obs_kish_n(&self, nc: usize) -> f64 {
-        match self.obs.as_deref() {
-            Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
-                let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
-                let w2 = sum_slice(&self.w2);
-                crate::hoeffding_tree_regressor::qo::kish_n(w, w2)
-            }
-            _ => 0.0,
-        }
+        let (w, w2) = self.obs_w_w2(nc);
+        crate::hoeffding_tree_regressor::qo::kish_n(w, w2)
     }
 
     /// Packed bytes of the leaf's nonzero statistics: `24 C + 4` a mixed
@@ -1901,6 +1915,7 @@ impl HoeffdingTreeClassifier {
                 } else {
                     lf.total()
                 };
+                lf.last_split_attempt_w2 = 0.0;
             }
         }
     }
@@ -1976,25 +1991,40 @@ impl HoeffdingTreeClassifier {
         let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * n_obs)).sqrt();
         let best_cand = &scored[scored.len() - 1];
         let best_m = best_cand.merit;
-        let second = (scored.len() >= 2).then(|| scored[scored.len() - 2].merit);
+        let second_cand = (scored.len() >= 2).then(|| &scored[scored.len() - 2]);
+        let second = second_cand.map(|c| c.merit);
         // Under `merit_preprune`, the null split competes on every attempt
-        // (review 2026-12-11, TREE-01, TREE-04): even when `eps < tau` breaks
-        // a tie between the top two features, the winner must still beat the
-        // null split (`anova_passes || best_m > eps` under `ClassMeans`, or
-        // `best_m > eps` under `Hoeffding`).
-        let anova_ok = if self.cfg.merit_preprune
-            && self.cfg.split_test == SplitTest::ClassMeans
-            && best_m > 0.0
-            && best_m <= eps
-        {
+        // (review 2026-12-11, TREE-01, TREE-04, SPL-03): even when `eps < tau`
+        // breaks a tie between the top two features, the winner must still beat
+        // the null split (`anova_passes || best_m > eps` under `ClassMeans`, or
+        // `best_m > eps` under `Hoeffding`), and ranks only against a runner-up
+        // that itself beats the null.
+        let check_anova = |cand: &SplitCand| -> bool {
             let obs_all = self.leaves[li].obs.as_deref().expect("active observers");
-            let f = best_cand.feature;
+            let f = cand.feature;
             split::anova_passes(
                 &obs_all[f * nc..(f + 1) * nc],
                 &self.leaves[li].w2,
                 self.cfg.delta,
                 self.cfg.n_features,
             )
+        };
+        let best_anova_ok = self.cfg.merit_preprune
+            && self.cfg.split_test == SplitTest::ClassMeans
+            && best_m > 0.0
+            && best_m <= eps
+            && check_anova(best_cand);
+        let best_beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);
+        let second_anova_ok = if self.cfg.merit_preprune
+            && best_beats_null
+            && self.cfg.split_test == SplitTest::ClassMeans
+            && let Some(sc) = second_cand
+            && sc.merit > 0.0
+            && sc.merit <= eps
+            && (best_m - sc.merit) <= eps
+            && eps >= self.cfg.tau
+        {
+            check_anova(sc)
         } else {
             false
         };
@@ -2004,7 +2034,8 @@ impl HoeffdingTreeClassifier {
             eps,
             self.cfg.tau,
             self.cfg.merit_preprune,
-            anova_ok,
+            best_anova_ok,
+            second_anova_ok,
         );
         if !should {
             return false;
@@ -2137,6 +2168,7 @@ impl HoeffdingTreeClassifier {
             if lf.counts.len() != nc
                 || !lf.counts.iter().all(|c| c.is_finite() && *c >= 0.0)
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
                 || !(lf.mc_correct.is_finite() && lf.mc_correct >= 0.0)
                 || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
                 || (lf.active && lf.capped)
@@ -2295,6 +2327,18 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 ..
             } = leaf;
             let obs = obs.as_mut().expect("allocated above");
+            let w2_tot = if self.cfg.merit_preprune {
+                sum_slice(w2)
+            } else {
+                0.0
+            };
+            let clip_span = if self.cfg.merit_preprune && w2_tot > 0.0 {
+                let w_tot: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                let n_eff = crate::hoeffding_tree_regressor::qo::kish_n(w_tot, w2_tot);
+                split::clip_span_sd(n_eff)
+            } else {
+                None
+            };
             if hurdle && !*plain_nb {
                 let mut j = 0usize;
                 for (f, &xf) in x.iter().enumerate().take(k) {
@@ -2311,11 +2355,21 @@ impl OnlineModel for HoeffdingTreeClassifier {
                         j += 1;
                         grew = true;
                     }
-                    obs[f * nc + c].update(xf, weight);
+                    let xf_obs = if let Some(span_sd) = clip_span {
+                        split::clip_to_pooled_span(&obs[f * nc..(f + 1) * nc], w2_tot, span_sd, xf)
+                    } else {
+                        xf
+                    };
+                    obs[f * nc + c].update(xf_obs, weight);
                 }
             } else {
                 for (f, &xf) in x.iter().enumerate().take(k) {
-                    obs[f * nc + c].update(xf, weight);
+                    let xf_obs = if let Some(span_sd) = clip_span {
+                        split::clip_to_pooled_span(&obs[f * nc..(f + 1) * nc], w2_tot, span_sd, xf)
+                    } else {
+                        xf
+                    };
+                    obs[f * nc + c].update(xf_obs, weight);
                 }
             }
             let nw2 = w2[c] + w2_row;
@@ -2330,14 +2384,26 @@ impl OnlineModel for HoeffdingTreeClassifier {
         let max_d = self.cfg.effective_max_depth();
         if self.leaves[li].active && (self.leaves[li].depth as usize) < max_d {
             if self.cfg.merit_preprune {
-                let n_obs = self.leaves[li].obs_kish_n(nc);
-                if n_obs < self.leaves[li].last_split_attempt {
-                    self.leaves[li].last_split_attempt = n_obs;
+                let (w_obs, w2_obs) = self.leaves[li].obs_w_w2(nc);
+                if w_obs < self.leaves[li].last_split_attempt {
+                    self.leaves[li].last_split_attempt = w_obs;
                 }
-                if (n_obs - self.leaves[li].last_split_attempt) >= self.cfg.grace_period
+                if w2_obs < self.leaves[li].last_split_attempt_w2 {
+                    self.leaves[li].last_split_attempt_w2 = w2_obs;
+                }
+                let n_inc = crate::hoeffding_tree_regressor::qo::incremental_kish_n(
+                    w_obs,
+                    w2_obs,
+                    self.leaves[li].last_split_attempt,
+                    self.leaves[li].last_split_attempt_w2,
+                );
+                if n_inc
+                    >= self.cfg.grace_period
+                        * crate::hoeffding_tree_regressor::qo::KISH_SCHEDULE_SLACK
                     && !self.attempt_split(li, parent, went_right)
                 {
-                    self.leaves[li].last_split_attempt = n_obs;
+                    self.leaves[li].last_split_attempt = w_obs;
+                    self.leaves[li].last_split_attempt_w2 = w2_obs;
                 }
             } else if (self.leaves[li].total() - self.leaves[li].last_split_attempt)
                 >= self.cfg.grace_period
@@ -2452,14 +2518,23 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 if s.schema_version < 74 && m.cfg.merit_preprune {
                     m.cfg.split_test = SplitTest::Hoeffding;
                     for lf in &mut m.leaves {
-                        lf.last_split_attempt = match lf.obs.as_deref() {
+                        let (w_at, w2_at) = match lf.obs.as_deref() {
                             Some(obs) if obs.len() >= nc => {
                                 let w_obs: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                                let w2_obs = sum_slice(&lf.w2);
                                 let inherited = (lf.total() - w_obs).max(0.0);
-                                (lf.last_split_attempt - inherited).clamp(0.0, w_obs)
+                                let w_at = (lf.last_split_attempt - inherited).clamp(0.0, w_obs);
+                                let w2_at = if w_obs > 0.0 {
+                                    (w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)
+                                } else {
+                                    0.0
+                                };
+                                (w_at, w2_at)
                             }
-                            _ => 0.0,
+                            _ => (0.0, 0.0),
                         };
+                        lf.last_split_attempt = w_at;
+                        lf.last_split_attempt_w2 = w2_at;
                     }
                 }
                 if !m.has_shape() {

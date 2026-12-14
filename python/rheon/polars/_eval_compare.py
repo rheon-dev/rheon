@@ -26,9 +26,8 @@ from rheon._warnings import RheonWarning, _user_stacklevel
 
 LossSpec = Literal["squared", "absolute", "pinball", "linex"] | Callable[[pl.Expr], pl.Expr]
 
-#: Per-group byte cap for Giacomini-White HAC state (256 KiB).
-#: A group's Giacomini-White state where the caller writes no
-#: ``max_state_bytes``: the default's bound, which a written cap replaces.
+#: Per-group, per-target byte cap for Giacomini-White HAC state (256 KiB):
+#: the default's bound, which a written ``max_state_bytes`` replaces.
 _GW_CAP_BYTES = 256 * 1024
 
 
@@ -39,13 +38,13 @@ def _check_gw_cap(who: str, max_state_bytes: object) -> int | None:
     if isinstance(max_state_bytes, bool) or not isinstance(max_state_bytes, int):
         msg = (
             f"{who}: max_state_bytes must be a whole number of bytes or None, but it is "
-            f"{max_state_bytes!r}. Give the bytes a group's state may hold, or None."
+            f"{max_state_bytes!r}. Give the bytes one target's state per group may hold, or None."
         )
         raise TypeError(msg)
     if not 1 <= max_state_bytes <= 2**64 - 1:
         msg = (
             f"{who}: max_state_bytes must be above 0, but it is {max_state_bytes}. Give the "
-            "bytes a group's state may hold, or None for 262,144."
+            "bytes one target's state per group may hold, or None for 262,144."
         )
         raise ValueError(msg)
     return max_state_bytes
@@ -1304,14 +1303,15 @@ def giacomini_white(
         Output column name when ``half_life`` is set (``"giacomini_white"``
         by default).
     ``max_state_bytes``
-        The bytes a group's state may hold, ``None`` (the default) for
-        262,144 (256 KiB). The state is the instruments' sums and the
-        ``lags + 1`` cross-moment matrices of ``q`` by ``q``, with a ring of
+        The bytes one target's state may hold per group, ``None`` (the
+        default) for 262,144 (256 KiB). Each target keeps its own state per
+        group — the instruments' sums and the ``lags + 1`` cross-moment
+        matrices of ``q`` by ``q``, with a ring of
         ``instrument_lags + horizon - 1`` differentials and ``lags``
-        instrument vectors, fixed by the call: a call past the cap is
-        refused before it reads a row, naming the bytes it needs. Any whole
-        number above 0; the test runs over one frame, so no run total bounds
-        it.
+        instrument vectors, fixed by the call — so the cap is enforced per
+        target (not summed across targets). A call past the cap is refused
+        before it reads a row, naming the bytes it needs. Any whole number
+        above 0; the test runs over one frame, so no run total bounds it.
 
     .. rubric:: Returns
 
@@ -1383,7 +1383,7 @@ def giacomini_white(
     if state_bytes > (_GW_CAP_BYTES if cap is None else cap):
         verb = "set" if cap is None else "raise"
         msg = (
-            f"{who}: state per group at q={q} instruments and lags={lags_i} would hold "
+            f"{who}: state per group and target at q={q} instruments and lags={lags_i} would hold "
             f"{state_bytes} bytes, past max_state_bytes of "
             f"{_GW_CAP_BYTES if cap is None else cap}. Lower lags, instrument_lags, or the "
             f"number of instruments, or {verb} max_state_bytes to at least {state_bytes}."

@@ -37,6 +37,43 @@
 
 use super::*;
 
+/// Initialize `rheon_core`'s physical-memory ceiling once per process so
+/// fallible reservations refuse impossible counts before overcommitting
+/// virtual memory (e.g., jemalloc `mmap` on macOS).
+pub fn init_host_memory() {
+    static INIT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    INIT.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            unsafe extern "C" {
+                fn sysctlbyname(
+                    name: *const std::ffi::c_char,
+                    oldp: *mut std::ffi::c_void,
+                    oldlenp: *mut usize,
+                    newp: *mut std::ffi::c_void,
+                    newlen: usize,
+                ) -> std::ffi::c_int;
+            }
+            let mut mem: u64 = 0;
+            let mut len = std::mem::size_of::<u64>();
+            // SAFETY: `hw.memsize` is a standard macOS sysctl returning a
+            // single `u64` physical memory byte count into `mem`.
+            let rc = unsafe {
+                sysctlbyname(
+                    c"hw.memsize".as_ptr(),
+                    std::ptr::from_mut(&mut mem).cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            if rc == 0 && len == std::mem::size_of::<u64>() && mem > 0 {
+                rheon_core::cap_words::set_host_memory_bytes(mem);
+            }
+        }
+    });
+}
+
 /// What a bank may hold in all, and what it holds. Not state: the cap is the
 /// caller's, given again on a load, and the sums are read again from the
 /// groups a load restores.
@@ -62,6 +99,69 @@ pub(crate) struct Total {
     pub held_said: Vec<bool>,
 }
 
+/// Counting `io::Write` sink so `fresh_group_bytes` measures the compact
+/// encoded size without allocating a serialized `Vec<u8>` buffer.
+struct ByteCount(u64);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len() as u64);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Fixed pre-allocated bytes for model kinds whose `new()` allocates large
+/// count-sized arrays up front (`half_space_trees`, `hmm`, `ar`, `vector_ar`),
+/// computed analytically from settings without building or cloning a model.
+fn analytic_large_model_bytes(spec: &Spec) -> Option<u64> {
+    let instances = spec.decays().map_or(1, |d| d.len()) as u64;
+    let one = match &spec.model {
+        ModelKind::HalfSpaceTrees(_) => crate::spec::half_space_trees_cfg(spec, 0, 0)
+            .ok()
+            .map(|c| c.state_bytes())?,
+        ModelKind::Hmm {
+            k,
+            smooth_lag,
+            exog_tvtp,
+            ..
+        } => {
+            let chain = rheon_core::Hmm::chain_bytes(*k, spec.k());
+            let smooth = smooth_lag.map_or(0, |l| {
+                usize::try_from(l).map_or(u64::MAX, |lag| {
+                    rheon_core::Hmm::smoother_bytes(*k, lag, exog_tvtp.is_some())
+                })
+            });
+            chain.saturating_add(smooth)
+        }
+        ModelKind::Ar { .. } => {
+            let decay = spec
+                .decays()
+                .ok()
+                .and_then(|d| d.into_iter().next())
+                .map_or(rheon_core::Decay::Lam(1.0), |(_, d)| d);
+            crate::stream::ar_cfg(spec, decay)
+                .ok()
+                .map(|c| rheon_core::Ar::state_bytes(&c))?
+        }
+        ModelKind::VectorAr(_) => {
+            let decay = spec
+                .decays()
+                .ok()
+                .and_then(|d| d.into_iter().next())
+                .map_or(rheon_core::Decay::Lam(1.0), |(_, d)| d);
+            crate::spec::vector_ar_cfg(spec, decay)
+                .ok()
+                .map(|c| rheon_core::VectorAr::state_bytes(&c))?
+        }
+        _ => return None,
+    };
+    Some(one.saturating_mul(instances))
+}
+
 /// The bytes a fresh group of `spec` takes: its state's numbers as the
 /// compact encoding writes them (the file adds each field's name), and the
 /// parts its settings size at the most they hold -- the robust standard
@@ -70,15 +170,67 @@ pub(crate) struct Total {
 /// fill (task 624). The rows `max_held_rows` holds are counted as they are
 /// held, with the parts the data sizes.
 pub(super) fn fresh_group_bytes(spec: &Spec) -> u64 {
-    let fresh = Stream::new_for(spec, 0)
-        .ok()
-        .and_then(|s| rmp_serde::to_vec(&s.save()).ok())
-        .map_or(0, |b| b.len() as u64);
+    // Skip allocating and cloning a multi-megabyte fresh model when its fixed
+    // size is already known analytically from settings (`CAP-01`).
+    const ANALYTIC_FROM: u64 = 1 << 20;
+    let fresh = match analytic_large_model_bytes(spec) {
+        Some(bytes) if bytes >= ANALYTIC_FROM => bytes,
+        _ => Stream::new_for(spec, 0)
+            .ok()
+            .and_then(|s| {
+                let mut count = ByteCount(0);
+                rmp_serde::encode::write(&mut count, &s.save()).ok()?;
+                Some(count.0)
+            })
+            .unwrap_or(0),
+    };
     spec.settings_parts()
         .iter()
         .filter(|&&(what, _)| what != "max_held_rows")
         .map(|&(_, b)| b)
         .fold(fresh, u64::saturating_add)
+}
+
+/// Validate `max_total_bytes` before constructing or loading a bank.
+pub(crate) fn check_total_cap(cap: Option<f64>) -> Result<(), String> {
+    if let Some(c) = cap
+        && (c.is_nan() || c <= 0.0)
+    {
+        return Err(format!(
+            "bank: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
+             but it is {c}. Give the bytes the bank may hold in all, or leave it out for 1 \
+             GiB."
+        ));
+    }
+    Ok(())
+}
+
+/// Check every byte cap in `specs` against `total` (1 GiB where `None`, no
+/// bound under `inf`) before any model is allocated.
+pub(crate) fn check_specs_caps_within(specs: &[Spec], total: Option<f64>) -> Result<(), String> {
+    for spec in specs {
+        let caps = [
+            spec.max_state_bytes,
+            spec.model.model_max_state_bytes(),
+            spec.drift_options.as_ref().and_then(|d| d.max_state_bytes),
+        ];
+        let words = [
+            "max_state_bytes",
+            "max_state_bytes",
+            "drift_options' max_state_bytes",
+        ];
+        for (cap, what) in caps.into_iter().zip(words) {
+            if let Some(c) = cap {
+                rheon_core::check_cap_within_total(
+                    &format!("bank: spec {:?}", spec.name),
+                    what,
+                    c,
+                    total,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The bytes a closed row waiting takes, as the file writes it.
@@ -114,15 +266,7 @@ impl Bank {
     /// A cap that is not a number above 0, or one below a group's cap a
     /// spec gives ([`Self::check_caps_within`]).
     pub fn set_max_total_bytes(&mut self, cap: Option<f64>) -> Result<(), String> {
-        if let Some(c) = cap
-            && (c.is_nan() || c <= 0.0)
-        {
-            return Err(format!(
-                "bank: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
-                 but it is {c}. Give the bytes the bank may hold in all, or leave it out for 1 \
-                 GiB."
-            ));
-        }
+        check_total_cap(cap)?;
         self.check_caps_within(cap)?;
         self.total.cap = cap;
         Ok(())
@@ -139,29 +283,7 @@ impl Bank {
     ///
     /// The first spec whose cap is above the total, in the total's words.
     pub(crate) fn check_caps_within(&self, total: Option<f64>) -> Result<(), String> {
-        for spec in &self.specs {
-            let caps = [
-                spec.max_state_bytes,
-                spec.model.model_max_state_bytes(),
-                spec.drift_options.as_ref().and_then(|d| d.max_state_bytes),
-            ];
-            let words = [
-                "max_state_bytes",
-                "max_state_bytes",
-                "drift_options' max_state_bytes",
-            ];
-            for (cap, what) in caps.into_iter().zip(words) {
-                if let Some(c) = cap {
-                    rheon_core::check_cap_within_total(
-                        &format!("bank: spec {:?}", spec.name),
-                        what,
-                        c,
-                        total,
-                    )?;
-                }
-            }
-        }
-        Ok(())
+        check_specs_caps_within(&self.specs, total)
     }
 
     /// The bytes the bank holds in all: every group of every spec, the

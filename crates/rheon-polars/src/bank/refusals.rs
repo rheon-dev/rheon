@@ -492,12 +492,28 @@ pub(crate) fn over_state_cap_message(
         // The load prefixes the spec and the group.
         CapFound::AtLoad => {
             let need = spec.total_cap_for_part(bytes);
-            format!(
-                "{window} holds {bytes} bytes in the state file, above {given}. Load it with \
-                 max_state_bytes of at least {need}{}: the cap is a setting of the run, not of \
-                 the fit, so the state goes on under it.",
-                rheon_core::total_too(need)
-            )
+            if matches!(owner, crate::stream::StateCapOwner::Model)
+                && matches!(
+                    spec.model,
+                    ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_)
+                )
+            {
+                format!(
+                    "{window} holds {bytes} bytes in the state file, above {given}. Load it \
+                     with max_state_bytes of at least {need}{}, or rebuild under a larger cap \
+                     if it stood at its cap for long, since raising max_state_bytes on a \
+                     saturated forest allows new splits only in newly reached regions outside \
+                     already-stretched leaf boxes.",
+                    rheon_core::total_too(need)
+                )
+            } else {
+                format!(
+                    "{window} holds {bytes} bytes in the state file, above {given}. Load it with \
+                     max_state_bytes of at least {need}{}: the cap is a setting of the run, not of \
+                     the fit, so the state goes on under it.",
+                    rheon_core::total_too(need)
+                )
+            }
         }
     }
 }

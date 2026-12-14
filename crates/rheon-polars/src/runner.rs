@@ -633,6 +633,10 @@ impl RunConfig {
         // bank would have filled (review 2026-09-12, S25).
         // A run that resumes a saved state is not refused what a load spares
         // (`Bank::resuming`): the state's own load says it.
+        // Check the run's total cap against every spec's caps BEFORE building
+        // any model so oversized caps fail immediately without allocating.
+        crate::bank::total::check_total_cap(self.max_total_bytes)?;
+        crate::bank::total::check_specs_caps_within(&self.specs, self.max_total_bytes)?;
         let bank = if self.load_state.is_some() {
             Bank::resuming(self.specs.clone())?
         } else {
@@ -903,8 +907,6 @@ impl RunConfig {
     pub fn open_bank(&self) -> PolarsResult<Bank> {
         let mut bank = self.open_bank_state()?;
         bank.set_threads(self.threads)?;
-        bank.set_max_total_bytes(self.max_total_bytes)
-            .map_err(|e| polars_err!(ComputeError: "{}", e))?;
         Ok(bank)
     }
 
@@ -913,15 +915,17 @@ impl RunConfig {
         match &self.load_state {
             Some(p) => {
                 let bytes = std::fs::read(p).map_err(|e| io_err("loading state", p, e))?;
-                Bank::load_bytes(&bytes, Some(&self.specs)).map_err(|e| {
-                    // The bank's refusal names the state file; this names
-                    // which one, in its place.
-                    let e = e.to_string();
-                    let body = e.strip_prefix("state file: ").unwrap_or(&e);
-                    polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
-                })
+                Bank::load_bytes_with_total(&bytes, Some(&self.specs), self.max_total_bytes)
+                    .map_err(|e| {
+                        // The bank's refusal names the state file; this names
+                        // which one, in its place.
+                        let e = e.to_string();
+                        let body = e.strip_prefix("state file: ").unwrap_or(&e);
+                        polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
+                    })
             }
-            None => Bank::new(self.specs.clone()).map_err(|e| polars_err!(ComputeError: "{}", e)),
+            None => Bank::new_with_total(self.specs.clone(), self.max_total_bytes)
+                .map_err(|e| polars_err!(ComputeError: "{}", e)),
         }
     }
 }

@@ -411,6 +411,10 @@ impl SarimaCfg {
         }
         let [p, d, q] = self.order;
         let [sp, sd, sq, s] = self.seasonal_order;
+        let est_bytes = {
+            let b = Sarima::state_bytes(self);
+            (b < u64::MAX).then_some(b)
+        };
         for (name, v) in [
             ("p", p),
             ("d", d),
@@ -421,7 +425,7 @@ impl SarimaCfg {
             ("s", s),
         ] {
             no.take(
-                crate::check_lag_ceiling(name, v, self.max_state_bytes)
+                crate::check_lag_ceiling_bytes(name, v, self.max_state_bytes, est_bytes)
                     .map_err(|e| format!("sarima: {e}")),
             );
         }

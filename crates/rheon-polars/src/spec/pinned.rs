@@ -1361,17 +1361,14 @@ impl Spec {
             }
             (_, Era::Released) => 20.0,
             (_, Era::Current) => {
+                let delta = self.drift_delta_or_default();
+                let cap = self.drift_cap_for(era);
                 if let Some(r) = far {
-                    rheon_core::page_hinkley_threshold(
-                        r,
-                        self.drift_delta_or_default(),
-                        self.drift_cap_for(era),
-                    )?
+                    rheon_core::page_hinkley_threshold(r, delta, cap)?
                 } else {
-                    code(
-                        "drift_threshold",
-                        rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD,
-                    )
+                    let h = rheon_core::page_hinkley_default_threshold(delta, cap)
+                        .unwrap_or(rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD);
+                    code("drift_threshold", h)
                 }
             }
         };
@@ -1779,11 +1776,12 @@ impl Spec {
     }
 
     /// The drift detector's threshold in `sigma` times clock units: for
-    /// Page-Hinkley, `8.0` unless set (paired with `cap = 4.0`) or derived
-    /// from `drift_options.false_alarm_rate` via the capped half-normal Wald
-    /// exponent; for CUSUM, derived from `false_alarm_rate` (default `1e-4`,
-    /// `h ≈ 8.05` at `drift_delta = 0.5`) via Siegmund's two-sided Gaussian
-    /// ARL inversion.
+    /// Page-Hinkley, derived from `(drift_delta, cap)` via the capped
+    /// half-normal Wald exponent to match the default `(cap = 4.0, delta = 0.5,
+    /// threshold = 8.0)` Gaussian false-alarm rate (returning `8.0` exact at
+    /// the defaults), or from `drift_options.false_alarm_rate` when given; for
+    /// CUSUM, derived from `false_alarm_rate` (default `1e-4`, `h ≈ 8.05` at
+    /// `drift_delta = 0.5`) via Siegmund's two-sided Gaussian ARL inversion.
     pub fn drift_threshold_or_default(&self) -> f64 {
         if let Some(t) = self
             .drift_threshold
@@ -1804,19 +1802,16 @@ impl Spec {
                 .unwrap_or(5.0);
             code("cusum_threshold", h)
         } else {
+            let delta = self.drift_delta_or_default();
+            let cap = self.drift_cap_or_default();
             if let Some(r) = far
-                && let Some(h) = rheon_core::page_hinkley_threshold(
-                    r,
-                    self.drift_delta_or_default(),
-                    self.drift_cap_or_default(),
-                )
+                && let Some(h) = rheon_core::page_hinkley_threshold(r, delta, cap)
             {
                 return h;
             }
-            code(
-                "drift_threshold",
-                rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD,
-            )
+            let h = rheon_core::page_hinkley_default_threshold(delta, cap)
+                .unwrap_or(rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD);
+            code("drift_threshold", h)
         }
     }
 

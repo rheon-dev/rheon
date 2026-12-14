@@ -805,10 +805,13 @@ impl Spec {
                 smooth_lag: None,
                 smooth_span: None,
                 ..
-            } | ModelKind::CorrChange {
+            }
+        ) && !matches!(
+            &self.model,
+            ModelKind::CorrChange {
                 window_size: None,
                 ..
-            }
+            } if self.state_cap_given().is_none_or(|c| c <= 64 << 20)
         )
     }
 
