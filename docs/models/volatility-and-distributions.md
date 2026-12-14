@@ -29,7 +29,7 @@ Online conditional variance estimation across the GARCH family, fitting process 
 
 Use `garch` on returns or zero-mean residuals whose magnitude clusters in time, whenever you need a strictly out-of-sample variance estimate before each row arrives (for risk limits, position sizing, or standardized residuals downstream). Each target is modeled independently with its own parameters. Warm-up rows report null until an adaptive start (doubling from `64` rows by default) identifies the volatility process. Afterward, every row reports its conditional variance, its standardized residual, and—at each horizon in `forecast_rows`—both the single-step variance ahead and the cumulative return variance over that span.
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch), and output fields in [OUTPUTS.md](../OUTPUTS.md#garch). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam`, which `garch` refuses because the recursion steps per observation and weights every learned row equally in the likelihood. Optional `features` enter the variance equation as exogenous GARCH-X inputs (described below). Row weights scale likelihood contributions. Rows with weight `0` or a null target emit pre-row fields without advancing lags or learning.
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch), and output fields in [OUTPUTS.md](../OUTPUTS.md#garch). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam`, which `garch` refuses because the recursion steps per observation and weights every learned row equally in the likelihood. Optional `features` enter the variance equation as exogenous GARCH-X inputs. Row weights scale likelihood contributions. Rows with weight `0` or a null target emit pre-row fields without advancing lags or learning.
 
 #### The processes
 
@@ -79,7 +79,7 @@ $$
 
 **Identification gate.** When returns have constant variance, `β` becomes unidentifiable whenever `α = 0` and any fit along that flat ridge is pure noise. A start therefore opens only after passing three checks:
 
-1. **Likelihood-ratio test against constant variance:** `2 (l_fit − l_const)` at Kish's effective count must exceed χ² for the constant-variance restrictions. Under Gaussian QML (`dist="normal"`), the statistic divides by `max(c_z, c_satt)`, where `c_z = max(1, (κ̂_z − 1) / 2)` uses the fitted standardized residuals `y / √s` and `c_satt` is Kent's (1982) Satterthwaite QML factor on the tested dynamics block (Bollerslev and Wooldridge 1992). That keeps null starts within three times the stated level down to `t(3)` without penalizing genuine Gaussian GARCH or GARCH-X. Student's t and skewed t carry tail weight in their likelihood and keep the factor `1`. Restrictions count `2` for `garch` (`α = β = 0`), `3` for `gjr`, `egarch`, and `figarch` (`d = 0`, `φ = β` collapsing to `ω/(1 − β)`), plus `1` per input (`π = 0`). The `0.001` alpha budget is spent as `0.001 / (j (j + 1))` on try `j`, summing to `0.001` across all tries. First-try cuts are `15.2` (2 restrictions), `17.7` (3), and `20.0` (4), rising for 2 restrictions to `17.4` on try `2` and `23.2` on try `10`. Constant-variance Student's t fits obey the same convergence tolerance.
+1. **Likelihood-ratio test against constant variance:** `2 (l_fit − l_const)` at Kish's effective count must exceed χ² for the constant-variance restrictions. Under Gaussian QML (`dist="normal"`), the statistic divides by `max(c_z, c_satt)`, where `c_z = max(1, (κ̂_z − 1) / 2)` uses the fitted standardized residuals `y / √s` and `c_satt` is Kent's (1982) Satterthwaite QML factor on the tested dynamics block (Bollerslev and Wooldridge 1992). That keeps null starts within three times the stated level down to `t(3)` without penalizing genuine Gaussian GARCH or GARCH-X. Because `c_z` scales with the fourth moment of standardized residuals, heavy-tailed series or even a single extreme shock (inflating the divisor roughly as `z⁴ / n`) can lengthen the wait before `dist="normal"` starts. Use `dist="t"` or `"skewt"` on heavy-tailed or outlier-prone returns so the likelihood handles extreme shocks directly (keeping the factor at `1`). Restrictions count `2` for `garch` (`α = β = 0`), `3` for `gjr`, `egarch`, and `figarch` (`d = 0`, `φ = β` collapsing to `ω/(1 − β)`), plus `1` per input (`π = 0`). The `0.001` alpha budget is spent as `0.001 / (j (j + 1))` on try `j`, summing to `0.001` across all tries. First-try cuts are `15.2` (2 restrictions), `17.7` (3), and `20.0` (4), rising for 2 restrictions to `17.4` on try `2` and `23.2` on try `10`. Constant-variance Student's t fits obey the same convergence tolerance.
 2. **Parameter localization:** Asymptotic standard errors at Kish's count must bound each dimensionless parameter (`α`, `β`, `γ`, `γ/2`, `d`, `2/ν`, `λ/2`) within `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` of its domain width. Under Gaussian QML (`dist="normal"`), those expected Fisher errors multiply by `√c_z`, where `c_z = max(1, (κ̂_z − 1) / 2)` uses the fitted standardized residuals `y / √s`. That keeps a two-sided `99.9%` interval inside the domain. Without inputs, explicit `warm_rows`/`warm_span` starts bound relative errors on `SE(ω)/ω` at `1 / Φ⁻¹(0.90) ≈ 0.78`, shock feedback at `1 / Φ⁻¹(0.99) ≈ 0.43`, and `1 − P` at `2`. Default starts halve those bounds, take a third for t shape, and hold `1 − P` (plus `egarch`'s `α` and `1 − β`) to `1 / Φ⁻¹(0.975) ≈ 0.51`. Looser default bounds left online estimates `2×`–`7×` farther from `arch` at `10,000` and `100,000` rows. Active bounds—persistence at `1 − 10⁻⁴` (seen on BTCUSDT 1-minute closes), `ω` at its floor, or an uninformative input at `π = 0`—are not tested against zero. Very persistent interior processes (`0.999`) may exceed the default `16,372`-row buffer cap under default bounds and start sooner with an explicit `warm_rows`.
 3. **Input conditioning (GARCH-X):** With exogenous inputs, collinear or constant features are rejected whenever any Cholesky pivot of the diagonally scaled variance-equation information matrix falls to or below `10⁻¹⁰` of the largest diagonal entry.
 
@@ -283,7 +283,7 @@ Related correlation and volatility models:
 
 **Two-stage separation.** As in standard two-stage DCC, margin estimation error is not propagated into the correlation quasi-likelihood, and each margin uses `garch` unchanged.
 
-**Correlation targeting (Engle vs. cDCC).** `dcc` uses Engle's (2002) correlation targeting, setting `Q̄` to the weighted sample mean of `z zᵀ`. Under the DCC recursion that mean estimates the average correlation `E[R_t]` rather than the long-run `E[Q_t]`, because `R_t` rescales `Q_t` to a unit diagonal (Aielli 2013). One-step correlations move by less than `0.01` even under high persistence, though fitted parameters and `Q̄` reflect the choice. Aielli's corrected form (cDCC) is planned as an opt-in setting in a later release.
+**Correlation targeting (Engle vs. cDCC).** `dcc` uses Engle's (2002) correlation targeting, setting `Q̄` to the weighted sample mean of `z zᵀ`. Under the DCC recursion that mean estimates the average correlation `E[R_t]` rather than the long-run `E[Q_t]`, because `R_t` rescales `Q_t` to a unit diagonal (Aielli 2013). One-step correlations move by less than `0.01` even under high persistence, though fitted parameters and `Q̄` reflect Engle's targeting rather than Aielli's cDCC.
 
 ### `realized` — how much did it move, and did it jump?
 
@@ -320,7 +320,9 @@ $$
 
 `RV` estimates integrated variance plus squared jumps, whereas `BV` and `TV` isolate integrated variance alone. Under no jumps, `bns` is asymptotically standard normal, turning large and positive when jumps occur. Similarly, `√(2/π) · lm` approaches standard normal once `σ_i` averages enough prior products (following a Student's t with few degrees of freedom early on). Every output except `lm` and `lm_jump` uses strictly prior returns, so each row's return enters only its own jump test statistic and never the baseline volatility it is tested against.
 
-**Bipower weight-ratio factor.** `BV` sums one product fewer than there are returns, so `realized` multiplies bipower variation by `NW / PW` in both `bv` and `bns`. In an equal-weight window of `W` returns this ratio equals `W / (W - 1)` (Huang and Tauchen 2005), removing the `+1.28 / sqrt(W)` upward finite-sample bias in windows and early rows while approaching `1` after many half-lives. Tripower terms (`TV` and `TQ`) carry no finite-sample multiplier. See [Tested against](#tested-against) below for exact conversion factors against libraries with other conventions.
+**Bipower weight-ratio factor.** `BV` sums one product fewer than there are returns, so `realized` multiplies bipower variation by `NW / PW` in both `bv` and `bns`. In an equal-weight window of `W` returns this ratio equals `W / (W - 1)` (Huang and Tauchen 2005), removing the `+1.28 / sqrt(W)` upward finite-sample bias in windows and early rows while approaching `1` after many half-lives. Tripower terms (`TV` and `TQ`) carry no finite-sample multiplier. See [Tested against](#tested-against) for exact conversion factors against libraries with other conventions.
+
+**Zero returns and uneven spans.** Every zero return zeros out two adjacent bipower products while leaving `RV` unchanged, biasing `bv` downward and pushing `bns` toward false jump rejections. Represent stale or non-trading intervals as `null` (or omit unchanged rows) rather than `0.0` returns. Uneven sampling spans also slightly depress `bv` relative to `rv` by the geometric-to-arithmetic mean ratio of adjacent step spans.
 
 **Window boundary counts.** A window of `W` returns contains `W - 1` adjacent pairs and `W - 2` adjacent triples, keeping every product inside the window only while all contributing returns remain inside.
 
@@ -380,7 +382,7 @@ Use `power_variation` when you need custom multipower or kernel-weighted return 
 - **Kernel terms** (`kernel`, `bandwidth`): `Σ_j [r_j² + 2 Σ_h c_h r_j r_{j-h}]` through lag `H` using Bartlett (Newey-West), Parzen, Tukey-Hanning, or rectangular weights `c_h = k(h/(H + 1))`. Setting `flat_top` assigns full weight to lag `1` via `c_h = k((h - 1)/H)` for flat-top realized kernels that cancel bid-ask bounce. Setting `center` centers returns about their mean, returning the weighted HAC long-run variance multiplied by `W`. Divide by `weight_sum_<t>` (`emit_target_weight=True`) instead of `n_kish`: under decay, `W = 1/(1 - λ)` whereas `n_kish = (1 + λ)/(1 - λ)` is roughly twice as large (both equal `n` at unit weights without decay).
 - **Multi-scale subsampling** (`scale = K`): applies either term type to `K`-step overlapping returns averaged across all `K` offset grids (divided by `K`). Combining two scales yields two-scale realized variance `sub_K - (n̄_K / n̄_J) sub_J`, with `n̄_K = (n - K + 1) / K`. Here `n` is the unweighted return count without decay (or total weight `W` under weights or decay).
 
-Every target emits `n_kish` (`(Σ w)² / Σ w²`, equal to row count at equal weights) beside its terms. No term includes small-sample adjustments like `n/(n - h)`. Apply any convention in Polars afterward. Memory modes match `realized`: cumulative (`half_life=inf`), exponential decay, row window (validated against `max_state_bytes` upfront), or clock window (validated live), retaining a term in a window only while all contributing returns remain inside. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation).
+Every target emits `n_kish` (`(Σ w)² / Σ w²`, equal to row count at equal weights) beside its terms. No term includes small-sample adjustments such as `n/(n - h)` or `realized`'s `NW / PW` bipower weight-ratio factor—apply any convention in Polars afterward (multiplying normalized `[1, 1]` by `NW / PW` reproduces `realized`'s `bv`). As in `realized`, represent stale intervals as `null` rather than `0.0` returns so zero returns do not zero out adjacent multipower products. Memory modes match `realized`: cumulative (`half_life=inf`), exponential decay, row window (validated against `max_state_bytes` upfront), or clock window (validated live), retaining a term in a window only while all contributing returns remain inside. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation).
 
 ### `dist_fit` — what values will the target take?
 
@@ -476,42 +478,51 @@ $$
 \log f(y) = \ln \nu - \ln 2 - \ln \text{scale} - \ln \Gamma(1 / \nu) - \lvert z \rvert^\nu
 $$
 
-Because `|z|^ν` follows a Gamma(`1/ν`) law, scores and expected information have closed forms. Online estimation runs Fisher scoring over `θ = (loc, ln scale, ν)` from a buffered start initialized at `ν = 2`. At `ν ≤ 1`, the cusp at `z = 0` yields a subgradient interval, so updates stopping on the cusp contribute their active first-order subgradient to the convergence check. A Wald test of `ν = 2` (`χ²₁`, threshold `3.8415`) gates shape reporting via `shape_unidentified`. State adds `136` bytes per target.
+Because `|z|^ν` follows a Gamma(`1/ν`) law, scores and expected information have closed forms. Online estimation runs Fisher scoring over `θ = (loc, ln scale, ν)` from a buffered start initialized at `ν = 2`, reporting once rows learned since the last anchor carry at least half the total weight. At `ν ≤ 1`, the cusp at `z = 0` yields a subgradient interval, so steps stopping on the cusp contribute their active first-order subgradient to the convergence check. A Wald test of `ν = 2` (`χ²₁`, threshold `3.8415`) gates shape reporting via `shape_unidentified`. State adds `136` bytes per target.
 
 #### Johnson's SU and the normal inverse Gaussian
 
-`family="johnsonsu"` (`scipy.stats.johnsonsu`) and `family="nig"` (`norminvgauss`) share scipy's `loc` and `scale` conventions, adding skew `γ` and tail `δ` (`gamma_<t>`, `delta_<t>`) for Johnson's SU or tail `a` and skew `b` (`a_<t>`, `b_<t>`) for NIG. Both approach the normal only in the limit (`δ → ∞`, `a → ∞`) rather than at an interior point. Because normal streams have no interior maximum, both families first run a one-sided Jarque-Bera score test (`½χ²₁ + ½χ²₂`, threshold `5.1384`) on weighted moments. Until it rejects, output reports `shape_unidentified` with normal `loc` and `scale`, and buffered starts wait for rejection.
+`family="johnsonsu"` (`scipy.stats.johnsonsu`) and `family="nig"` (`norminvgauss`) share scipy's `loc` and `scale` conventions, adding skew `γ` and tail `δ ∈ [0.25, 100]` (`gamma_<t>`, `delta_<t>`) for Johnson's SU or tail `a` and skew `b` (`a_<t>`, `b_<t>`, `|b| < a`) for NIG. With `z = (y − loc)/scale`, `q = √(1 + z²)`, and `ζ = √(a² − b²)`:
 
-Both step in orthogonalized coordinates `(mean, ln sd, skew, ln tail)` rather than scipy's coupled `(loc, scale, skew, tail)` coordinates, preventing ordinary rows near normality from throwing the fit along a ridge. Neither has closed-form expected information (computed via quadrature), and NIG additionally evaluates quantiles and shortfalls by Gauss-Legendre integration. State adds `288` bytes per target plus the start buffer (capped at the target's share of `max_state_bytes` on normal streams that never reject).
+$$
+\begin{aligned}
+\texttt{johnsonsu:}\quad u &= \gamma + \delta \operatorname{asinh}(z) \sim \mathcal{N}(0, 1), & f(y) &= \frac{\delta}{\text{scale} \cdot \sqrt{2\pi}\sqrt{1 + z^2}} \exp\!\left(-\frac{u^2}{2}\right) \\
+\texttt{nig:}\quad f(y) &= \frac{a K_1(a q)}{\pi \cdot \text{scale} \cdot q} \exp(\zeta + b z)
+\end{aligned}
+$$
+
+Both approach the normal only in the limit (`δ → ∞`, `a → ∞`) rather than at an interior point. Because normal streams have no interior maximum, both families first run a one-sided Jarque-Bera score test `n (S²/6 + max(K, 0)²/24)` (`½χ²₁ + ½χ²₂`, threshold `5.1384`) over weighted skewness `S`, excess kurtosis `K`, and Kish size `n`. Until it rejects, output reports `shape_unidentified` with normal `loc` and `scale`, and buffered starts wait for rejection.
+
+Both step in orthogonalized coordinates (`(mean, ln sd, skew, ln tail)`, using `asinh(b/ζ)` and `ln ζ` for NIG) rather than scipy's coupled coordinates, preventing ordinary rows near normality from throwing the fit along a ridge. Expected information uses quadrature for both families. Johnson's SU has closed-form quantiles `q_p = loc + scale sinh((Φ⁻¹(p) − γ)/δ)` and shortfalls. NIG integrates its density by Gauss-Legendre quadrature in `asinh z`, switching to direct log-tail integration near `10⁻⁹` tails (preserving accuracy down to `10⁻³⁰⁰` within `10⁻¹⁵` of 30-digit references) and reporting `level_not_converged` if a quantile solve fails tolerance. State adds `288` bytes per target plus the start buffer (capped at the target's share of `max_state_bytes` on normal streams that never reject).
 
 #### Positive families (`lognormal`, `gamma`, `weibull`)
 
 `family="lognormal"`, `"gamma"` and `"weibull"` fit distributions on `y > floc`, with the lower bound `loc = floc` fixed (`0.0` when `floc` is omitted). Each follows scipy's parameterization with `floc` given (`scipy.stats.lognorm`, `scipy.stats.gamma`, `scipy.stats.weibull_min`):
 
-- **`lognormal`** writes `loc_<t>` (`floc`), `scale_<t>` (`exp(μ)`) and `s_<t>` (the standard deviation of `ln(y − floc)`). Because `ln(y − floc)` is normal, the weighted maximum-likelihood fit is the Welford recursion above on `ln(y − floc)`: exact in one pass, with no start buffer (`32` bytes per target). Quantiles are `floc + exp(μ + s Φ⁻¹(p))`, and lower expected shortfall is `floc + exp(μ + ½ s²) Φ(Φ⁻¹(α) − s) / α`, read through the normal Mills ratio in the deep left tail so it does not underflow.
+- **`lognormal`** writes `loc_<t>` (`floc`), `scale_<t>` (`exp(μ)`) and `s_<t>` (the standard deviation of `ln(y − floc)`). Because `ln(y − floc)` is normal, the weighted maximum-likelihood fit uses normal's Welford recursion on `ln(y − floc)`: exact in one pass, with no start buffer (`32` bytes per target). Quantiles are `floc + exp(μ + s Φ⁻¹(p))`, and lower expected shortfall is `floc + exp(μ + ½ s²) Φ(Φ⁻¹(α) − s) / α`, read through the normal Mills ratio in the deep left tail so it does not underflow.
 - **`gamma`** writes `loc_<t>` (`floc`), `scale_<t>` (`mean(y − floc) / a`) and `a_<t>` (the shape). It keeps two Welford states, on `x = y − floc` and on `ln x` (`64` bytes per target, no start buffer), and solves the one-dimensional likelihood equation `ln a − ψ(a) = ln(mean x) − mean(ln x)` by safeguarded Newton in `1/a`. Quantiles invert the regularized incomplete gamma function, and lower expected shortfall is `floc + a · scale · P(a + 1, z_α) / α` at the standardized quantile `z_α`.
-- **`weibull`** writes `loc_<t>` (`floc`), `scale_<t>` and `c_<t>` (the shape). It has no one-pass maximum-likelihood fit, so it steps `θ = (ln scale, ln c)` as Student's t steps its coordinates: a buffered start, then one proximal Newton step a row. Its expected information is closed (`c²`, `−c(1 − γ_E)` and `π²/6 + (1 − γ_E)²`), and it has the same `not_converged` check (`160` bytes per target, plus the start buffer until the start). Quantiles and `pit` are closed (`floc + scale (−ln(1 − p))^(1/c)` and `1 − exp(−((y − floc)/scale)^c)`), and lower expected shortfall reads the regularized incomplete gamma function.
+- **`weibull`** writes `loc_<t>` (`floc`), `scale_<t>` and `c_<t>` (the shape). It has no one-pass maximum-likelihood fit, so it steps `θ = (ln scale, ln c)` as Student's t steps its coordinates: a buffered start, then one proximal Newton step per row. Its expected information is closed (`c²`, `−c(1 − γ_E)` and `π²/6 + (1 − γ_E)²`), and it has the same `not_converged` check (`160` bytes per target, plus the start buffer until the start). Quantiles and `pit` are closed (`floc + scale (−ln(1 − p))^(1/c)` and `1 − exp(−((y − floc)/scale)^c)`), and lower expected shortfall reads the regularized incomplete gamma function.
 
-**Rows outside the support.** A learning call (`fit_predict`, `update`) refuses a row of positive weight whose target is `y <= floc` (`y < floc` under `resolution`) before any stream steps, so the bank is left as it was. The error names the row and both remedies: set `floc` below the data, or give the row weight `0` to score it without learning it. Rows of weight `0` and `ModelBank.predict` are never refused; out of the support they score `pit = 0.0` and a null `log_score` with `withheld_reason_<t>` set to `infinite`.
+**Rows outside the support.** A learning call (`fit_predict`, `update`) refuses a row of positive weight whose target is `y <= floc` (`y < floc` under `resolution`) before any stream steps, so the bank is left as it was. The error names the row and both remedies: set `floc` below the data, or give the row weight `0` to predict it without learning it. Rows of weight `0` and `ModelBank.predict` are never refused. Out of support they emit `pit = 0.0` and a null `log_score` with `withheld_reason_<t>` set to `infinite`.
 
 #### Tied values and lattice `resolution`
 
 Without `resolution`, every family fits a continuous density to the target values. When at least half the buffered rows share one value, as on coarse tick grids or zero-inflated series, the median absolute deviation is zero, and the start falls back to the scaled mean absolute deviation once Kish's effective count passes four. On a point mass large enough that a continuous density's likelihood grows without bound as the scale approaches zero (such as Student's t with more than half the weight at one point), the fit stays withheld as `not_converged` rather than collapsing.
 
-When the values lie on a grid of step `h`, give `resolution=h` (finite and positive). Each row then stands for the bin `[y − h/2, y + h/2]`, and every family maximizes the weighted interval likelihood
+When the values lie on a grid of step `h`, give `resolution=h` (finite and positive). Each row then stands for the bin `[y − h/2, y + h/2]`, and every family maximizes the weighted interval likelihood:
 
 $$
 \sum_i \omega_i \ln\bigl(F(y_i + h/2) - F(y_i - h/2)\bigr)
 $$
 
-with the lower edge clamped at `floc` on the positive families, so `y = floc` is legal and carries the boundary bin's probability `F(floc + h/2)`. In the upper half the difference is taken of the survival function, so it does not cancel. Under `resolution`:
+The lower edge clamps at `floc` on the positive families, so `y = floc` is legal and carries the boundary bin's probability `F(floc + h/2)`. In the upper half the difference is taken of the survival function so it does not cancel. Under `resolution`:
 
-- `pit_<t>` is the mid-PIT `½(F(y − h/2) + F(y + h/2))`;
-- `log_score_<t>` is the bin's log probability `ln(F(y + h/2) − F(y − h/2))`, which is not comparable with a continuous fit's log density: compare `log_score` only between fits with the same `resolution`;
-- `quantiles` and `es_levels` stay on the continuous scale of the fitted law;
-- the interval likelihood has no one-pass solution, so `normal`, `lognormal` and `gamma` use the buffered start and proximal steps that `weibull` uses.
+- `pit_<t>` is the mid-PIT `½(F(y − h/2) + F(y + h/2))`.
+- `log_score_<t>` is the bin's log probability `ln(F(y + h/2) − F(y − h/2))`, which is not comparable with a continuous fit's log density (compare `log_score` only between fits with the same `resolution`).
+- `quantiles` and `es_levels` stay on the continuous scale of the fitted law.
+- The interval likelihood has no one-pass solution, so `normal`, `lognormal`, and `gamma` use the buffered start and proximal steps that `weibull` uses.
 
-The expected information of a coarse grid is a sum over its bins, so a family without a closed form for it pays for that sum on every row. Student's t on a grid of step `2.0` cost about 1.7 ms a row on x86-64, over a hundred times its continuous fit. Where `h` is below `0.15` of the scale, the continuous information is used, since the grid then changes it by under half a percent.
+The expected information of a coarse grid sums over its bins, so a family without a closed form evaluates that sum on every row. Student's t on a grid of step `2.0` took about `1.7 ms` per row on x86-64, over a hundred times its continuous fit. Where `h` is below `0.15` of the scale, the continuous information is used because the grid changes it by under half a percent.
 
 #### Example
 
@@ -553,38 +564,6 @@ Related moment and volatility models:
 
 **Tail misspecification check.** Under `family="normal"`, expected shortfall moves solely with `loc` and `scale`. Heavy-tailed series produce shortfalls beyond the normal formula, which appears diagnostically as excess `pit` values clustered near `0` and `1`.
 
-#### The generalized error distribution
-
-Density details for `family="ged"` (`scipy.stats.gennorm`), with `z = (y − loc)/scale`, mean `loc`, scipy `scale` `s`, and shape `nu_<t>` (`ν = 2` normal, `ν = 1` Laplace). Standard deviation equals `scale · √(Γ(3/ν)/Γ(1/ν))`:
-
-$$
-f(y) = \frac{\nu}{2 \cdot \text{scale} \cdot \Gamma(1 / \nu)} \exp\!\bigl(-\lvert z \rvert^\nu\bigr)
-$$
-
-Fisher scoring updates shape row by row, reporting only once rows learned since the last anchor carry at least half the total weight. After a regime shift under decay, output stays `not_converged` until older rows decay past that pull, mirroring Student's t. When `ν` cannot be distinguished from `2`, `loc` and `scale` report while `nu_<t>` withholds as `shape_unidentified`.
-
-#### Johnson's SU
-
-Density and solver details for `family="johnsonsu"` (`scipy.stats.johnsonsu`), transforming a standard normal `u` through `sinh` with `z = (y − loc)/scale`:
-
-$$
-u = \gamma + \delta \operatorname{asinh}(z) \sim \mathcal{N}(0, 1), \qquad f(y) = \frac{\delta}{\text{scale} \cdot \sqrt{2\pi}\sqrt{1 + z^2}} \exp\!\left(-\frac{u^2}{2}\right)
-$$
-
-`loc` and `scale` match scipy, `gamma_<t>` is skew `γ` (`0` symmetric, `> 0` longer left tail), and `delta_<t>` is tail parameter `δ ∈ [0.25, 100]` (approaching normal as `δ → ∞`). Skew and tail decouple cleanly, with closed-form quantiles `q_p = loc + scale sinh((Φ⁻¹(p) − γ)/δ)` and shortfalls.
-
-Online Fisher scoring uses quadrature for expected information over `u`, initializing from `δ = 2`, `γ = 0`, and normal moments once `scale` reaches standard error `≤ 1/4`. Reporting requires half the weight since the last large move with gradient within sampling noise. Shape identification uses the one-sided Jarque-Bera test `n (S²/6 + max(K, 0)²/24)` (Jarque and Bera 1980) over weighted skewness `S`, excess kurtosis `K`, and Kish size `n`, requiring it to exceed `5.1384`. On normal data, the flat ridge toward `δ → ∞` causes slow drift marked `not_converged`, indicating `family="normal"` should be used.
-
-#### The normal inverse Gaussian
-
-Density and numerical integration details for `family="nig"` (`scipy.stats.norminvgauss`), a normal mean-variance mixture with inverse Gaussian mixing whose exponential tails sit between normal and Student's t. With `x = (y − loc)/scale`, `q = √(1 + x²)`, and `ζ = √(a² − b²)`:
-
-$$
-f(y) = \frac{a K_1(a q)}{\pi \cdot \text{scale} \cdot q} \exp(\zeta + b x)
-$$
-
-`loc` and `scale` follow scipy, `a_<t>` governs tail weight (approaching normal as `a → ∞`), and `b_<t>` governs skew (`|b| < a`). Because CDF, quantiles, and shortfalls lack closed forms, `dist_fit` integrates the density via Gauss-Legendre quadrature in `asinh x` (where the integrand decays doubly exponentially) and solves quantiles by Newton's method on log-tail probability. When median-anchored integration would lose accuracy near `10⁻⁹` tails (`10⁻¹⁶` rounding), it switches to direct log-tail integration in a log-linearized variable, preserving accuracy down to `10⁻³⁰⁰` within `10⁻¹⁵` of 30-digit reference values. Any level failing solver tolerance emits null with `withheld_reason_<t>` set to `level_not_converged`. Online stepping and gating mirror Johnson's SU, reparameterized in the mean, log standard deviation, `asinh(b/ζ)`, and `ln ζ` to eliminate ridge drift between skew and location near normality.
-
 ### `tdigest` — where do this column's quantiles stand?
 
 *API:* [`rheon.spec.tdigest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest) — *Rust:* [`tdigest_model.rs`](../../crates/rheon-core/src/tdigest_model.rs) — *Outputs:* [fields](../OUTPUTS.md#tdigest)
@@ -616,7 +595,7 @@ W_t &\leftarrow W_t + w, \qquad S_t \leftarrow S_t + w^2
 \end{aligned}
 $$
 
-Centroids stay ordered by mean, spanning at most `1` unit in `k`-space, with an `8δ`-row incoming buffer. Before the first merge, queries read exact buffered rows. Afterward, reads merge a temporary copy (leaving state independent of read frequency) and interpolate between centroid centers from the observed minimum to maximum. Levels closer to `0` or `1` than `sin²(π/δ)/2` (`4.9e-4` at `δ = 100`) fall inside the outer half of an end centroid where interpolation collapses to a line toward the sample extreme. The constructor refuses such levels upfront and reports the required compression (`π / asin(√(2p))`, e.g., `223` for `0.0001`). Merge bounds `k⁻¹(k(q) + 1)` use series-evaluated `sin`/`cos` of `2π/δ` via sine addition for bit-identical centroids across platforms.
+Centroids stay ordered by mean, spanning at most `1` unit in `k`-space, with an `8δ`-row incoming buffer. Before the first merge, queries read exact buffered rows. Afterward, reads merge a temporary copy (leaving state independent of read frequency) and interpolate between centroid centers from the observed minimum to maximum. Levels closer to `0` or `1` than `sin²(π/δ)/2` (`4.9e-4` at `δ = 100`) fall inside the outer half of an end centroid where interpolation collapses to a line toward the sample extreme. The constructor refuses such levels upfront and reports the required compression (`π / asin(√(2p))`, e.g., `223` for `0.0001`). Merge bounds `k⁻¹(k(q) + 1)` use series-evaluated `sin`/`cos` of `2π/δ` via sine addition so centroids stay the same to the bit across platforms.
 
 **Tail means from centroids.** Levels `< 0.5` report lower-tail expected shortfall `E[X | X ≤ q]`, while levels `≥ 0.5` (including the median) report upper-tail shortfall `E[X | X ≥ q]`. Accumulate tail mass `m = p W_t` from the lower end (or `m = (1 − p) W_t` from the upper end). Interior centroids enter at full mean, while the boundary centroid enters only for its remaining mass, clamped at `q_p,t` so `E[X | X ≤ q] ≤ q` (`max` for upper tails):
 
@@ -673,7 +652,7 @@ W_t &\leftarrow W_t + w, \qquad S_t \leftarrow S_t + w^2
 \end{aligned}
 $$
 
-Levels `< 0.5` integrate the lower tail (`m = p W_t` from the smallest value), while levels `≥ 0.5` (including the median) integrate the upper tail (`m = (1 − p) W_t` from the largest). Truncating the boundary bucket to the exact remaining mass guarantees every quantile stays within relative error `α` of NumPy's `inverted_cdf`, and every tail mean stays within `α` times the tail's mean magnitude. Series-evaluated logarithms and powers keep bucket indices bit-identical across platforms.
+Levels `< 0.5` integrate the lower tail (`m = p W_t` from the smallest value), while levels `≥ 0.5` (including the median) integrate the upper tail (`m = (1 − p) W_t` from the largest). Truncating the boundary bucket to the exact remaining mass guarantees every quantile stays within relative error `α` of NumPy's `inverted_cdf`, and every tail mean stays within `α` times the tail's mean magnitude. Series-evaluated logarithms and powers keep bucket indices the same to the bit across platforms.
 
 **Exact hard windows.** A ring buffer stores each active row's weight and per-target bucket index. Exiting rows subtract their exact weight and drop emptied buckets. Whenever an exiting weight exceeds `2^20` times the remaining sum, bucket sums rebuild from the ring to prevent cancellation loss. Row windows too short to ever identify a requested level are refused upfront (`N ≥ 19` for `0.05`). Under clock windows, aged-out rows evict before the incoming row is read (`closed` governs rows at exact age `window_size`), and `weight_sum` reports only the active window's weight.
 
