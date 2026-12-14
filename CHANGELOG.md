@@ -2104,6 +2104,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **A `ReadinessWarning` at the first learning call when a spec's own
+  settings keep the noise gate shut on every row.** Under the default
+  `error_inflation_form="bound"` on `ewridge`, `ar` and `vector_ar` without a
+  clock column, a row is predicted only once Kish's size `n` passes
+  `p + 1 + p / (max_error_inflation² − 1)` for `p` coefficients (`2p + 1` at
+  the default `√2`). Rows at distinct whole ages under a decay `λ` a row
+  never reach `n = (1 + λ) / (1 − λ)` (about 2.89 half-lives), and a hard
+  window of `W` rows holds at most `W`, so a spec whose ceiling is at or below
+  the need can open the gate on no data: ten features at `half_life=5` (a
+  ceiling of 14.5 against a need of 23) withheld every row, said only by the
+  notice that comes once the decay has nearly filled. The
+  warning names the ceiling, the need, the effective degrees of freedom a
+  ridge or near-copied features would have to bring the fit below, and each
+  remedy with its figure: the `half_life` (or `lam`) and `window_size` that
+  reach the need, the most coefficients that fit, a larger `ridge`, the
+  `max_error_inflation` that the ceiling meets, and `error_inflation_form=
+  "in_sample"` where that would open. Said only where the ceiling is certain
+  before any row: not with a clock column (rows sharing a clock value have
+  no bound), a weight column without a window (weights can undo the decay),
+  `hawkes`, a dynamic prior, `session_shrink` or `evidence`. Outputs are
+  unchanged; it is a warning only. The wide benchmark's spec (1,000
+  features, `half_life=1000`) needs 2,003 against a ceiling of 2,885 at one
+  row a clock unit, and is not told.
+
 - **`select="aicc"` on `ar` and `vector_ar`** (review 2026-12-11, TS-02; Fable
   F4). Adds finite-sample corrected AIC for online lag-order selection under
   Kish's effective sample size `n`, recommended alongside `"bic"` whenever a

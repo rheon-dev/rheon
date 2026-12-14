@@ -237,6 +237,14 @@ class ReadinessWarning(RheonWarning, UserWarning):
       above ``max_error_inflation`` at the current arrival rate. Suggests a
       longer ``half_life`` or looser threshold (``kalman`` never issues this
       because its gate evaluates per-row leverage).
+    - **A ``max_error_inflation`` gate the settings keep shut.** Emitted once,
+      at the first learning call, before any row is read: on ``ewridge``,
+      ``ar`` or ``vector_ar`` with no clock column, the decay (or a hard
+      window) caps the rows' effective number (Kish's size) at or below what
+      the model's coefficients need, so no row can ever be predicted. Names the
+      ceiling, the need, and the ``half_life``, ``window_size``, coefficient
+      count, ``ridge``, ``max_error_inflation`` or ``error_inflation_form``
+      that would open it.
     - **Unmet ``min_weight`` gate.** The gate has withheld every row for a
       further half-life and the projected steady-state weight
       (``weight_sum_settled`` in :meth:`~rheon.polars.ModelBank.summary`)
