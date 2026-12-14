@@ -29,181 +29,144 @@ def ar(
     spacing: float | Duration | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """An autoregression for each target, fitted by exponentially weighted
-    least squares on the target's own last values.
+    """Exponentially weighted autoregression on each target's own past values.
 
-    Use it to predict a series one row ahead from its own recent past, such
-    as the next value of a load or a sensor reading. The model keeps each
-    target's last values itself, so the input needs no lag columns. With no
-    decay its coefficients are statsmodels' ``AutoReg``'s on the same rows:
-    an AR(p), or any list of lags.
+    Use it to predict each series one step ahead from its recent lags and
+    optional exogenous features without building lag columns in your query.
+    Use :func:`vector_ar` when multiple series lead one another, :func:`sarima`
+    when moving-average terms or differencing are needed, or :func:`holt` for
+    a feature-free level-and-trend baseline.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. ``half_life`` (or ``lam``) is on
-    the clock, in clock units or a duration on a temporal clock;
-    ``fit_intercept`` fits the constant ``c``, statsmodels' ``trend="c"``,
-    and ``False`` fits none, its ``trend="n"``. A row's ``weight`` scales
-    its evidence. Without ``spacing``, a row of weight 0, or whose target is
-    null, is not a lag: the target's series is its learned values, so the
-    next row's lags are the ones before it, as if it were not there, which
-    is statsmodels' ``missing="drop"``. It is still predicted. ``embargo`` is refused: under
-    a delay the rows it predicts would read older lags than the rows it
-    learns from.
+    Shared stream parameters such as ``clock``, ``half_life``, ``lam``,
+    ``gap_cap``, ``min_weight``, ``group``, and residual diagnostics live in
+    :mod:`rheon.spec`. ``half_life`` or ``lam`` controls decay in clock units,
+    and ``fit_intercept`` controls the constant ``c`` (matching statsmodels'
+    ``trend="c"`` vs. ``trend="n"``). Without ``spacing``, zero-weight rows and
+    null targets are predicted without entering the lag buffer; ``embargo`` is
+    refused.
 
-    This model's own parameters:
-
+    ``targets``
+        One or more numeric target columns, each fitted with its own lag buffer
+        and regression state.
     ``lags``
-        The order ``p``, for the lags ``1, ..., p``, or a list of lags, each
-        at least 1 and strictly increasing, such as ``[1, 2, 24]``. Required.
-        Without ``spacing`` a lag counts learned rows of the target, and
-        the clock does not enter it: the lags are positions in the series
-        and only the decay is on the clock, the rule for a calendar of business days,
-        where a weekend is no gap. A session change
-        or a gap past ``gap_cap`` empties the lags, since the rows on either
-        side are no longer adjacent; the fit is kept, and the target's next
-        ``max(lags)`` values refill them before it learns again.
-    ``spacing``
-        The clock units of one slot (a duration on a temporal clock, such
-        as ``"1h"``). With it a lag is that many slots of the clock, as
-        :func:`sarima`'s are: a row takes the slot ``round(pos + Δclock /
-        spacing)`` after the last, its place ``pos`` carried so a jittered
-        clock does not drift; a skipped slot, and the slot of a row whose
-        target is null, is a hole; and a row any of whose lags is a hole is
-        neither learned nor predicted (``below_warm_rows``). So after one
-        null hour, ``lags=[1, 2, 24]`` reads lag 24 from 24 hours back or
-        not at all, and a season stays aligned; without ``spacing`` the 24
-        rows after it read lag 24 from 25 hours back, and are learned so.
-        Default none: lags count learned rows.
+        Autoregressive order ``p`` for lags ``1`` through ``p``, or a strictly
+        increasing list of positive lags such as ``[1, 2, 24]``. Required.
+        Without ``spacing``, lags count learned rows, not clock units; session
+        changes or gaps past ``gap_cap`` empty the lag buffer while keeping the
+        fitted moments.
     ``features``
-        Exogenous inputs, the same for every target: their coefficients
-        follow the lags'. Each target is its own series, with its own lags
-        and fit. Default none, a pure autoregression.
+        Optional exogenous feature columns shared across targets, placed after
+        the lags in ``coef``. Default ``None`` (pure autoregression).
     ``ridge``
-        A ridge penalty on the lag and feature coefficients, on the scale of
-        the weighted mean of ``z zᵀ``; never on the constant. Default 0,
-        least squares.
-    ``max_state_bytes``
-        The bytes a group's state may hold: per target ``8 max(lags)`` for
-        its lags and at most ``8 (4k² + 17k + 64)`` for its fit, ``k`` the
-        coefficients a target has. The state's size is fixed by these
-        settings, never by the stream's length, so a spec past it is
-        refused when it is built. Default 256 KB, ``262144``; at most the
-        bank's ``max_total_bytes``.
+        Non-negative finite ridge penalty on lag and feature slopes on the
+        weighted-mean scale of ``z zᵀ``, never applied to the intercept.
+        Default ``None`` (``0.0``, ordinary least squares). Must be ``0`` when
+        ``select`` is set.
     ``select``
-        Choose each target's order after every learned row: ``"aic"``,
-        ``"aicc"``, ``"bic"`` or ``"hqic"`` picks the ``q`` in ``0, ..., p``
-        whose lags ``1, ..., q`` (with the features) minimize the criterion,
-        and the prediction and ``coef`` are that order's, its lags past ``q``
-        reported as 0. Every order is fitted on the same rows, those after the
-        first ``p`` values, as statsmodels' ``ar_select_order`` fits them. The
-        count in the criterion is Kish's effective number of rows, ``(Σw)² /
-        Σw²`` over the target's learned rows at their decayed weights: the row
-        count with no decay and unit weights. ``"aicc"`` applies the
-        Hurvich–Tsai finite-sample correction ``n ln(RSS) + 2 K n / (n - K - 1)``,
-        where ``K`` counts the mean parameters (lags, features, and intercept if
-        fitted) plus one for the innovation variance, and excludes any candidate
-        with ``n - K - 1 <= 0``. Prefer ``"aicc"`` (or ``"bic"`` when the true
-        order is expected to be low) whenever a finite ``half_life`` is set:
-        under decay Kish's effective count stays bounded rather than growing
-        with the stream, so uncorrected ``"aic"`` under-penalizes higher orders
-        and overfits. ``"hqic"`` is withheld while that count is 1 or less,
-        where ``ln(ln(n))`` has no value, as :func:`vector_ar`'s is. Under
-        ``"aic"``, ``"bic"`` and ``"hqic"``, an order with no residual degree
-        of freedom, that count less its coefficients under 1, is no candidate:
-        it passes through every row on any data, and its criterion, the
-        logarithm of a residual that is rounding, says nothing of the series
-        (statsmodels scores it, and at as many rows as order ``p`` has
-        coefficients chooses it on white noise). Needs ``lags`` as an order
-        and ``ridge`` 0. Default none, every lag.
+        Online lag-order selector evaluated after each learned row: ``"aic"``,
+        ``"aicc"``, ``"bic"``, or ``"hqic"`` picks ``q`` in ``0..p`` minimizing
+        the criterion using Kish's effective count ``n = (sum w)² / sum w²``.
+        ``"aicc"`` applies the Hurvich-Tsai correction
+        ``n ln(RSS) + 2 K n / (n - K - 1)`` (with ``K`` counting mean
+        parameters plus ``1`` for innovation variance) and skips orders where
+        ``n - K - 1 <= 0``. Prefer ``"aicc"`` or ``"bic"`` under finite
+        ``half_life`` because bounded effective counts cause uncorrected
+        ``"aic"`` to overfit. Requires integer ``lags`` and ``ridge=0``;
+        default ``None`` (use all lags).
     ``window_size``
-        Clock units of history each target's fit is read from, a hard
-        cutoff: a row older than this is in no fit, as :func:`ewridge`'s
-        ``window_size`` (a number of the clock's units, or a duration on a
-        temporal clock). Under decay the rows inside are still weighted by
-        it. The lags a row reads may be older than the window: a row's lags
-        are part of the row. As rows leave, a fit can lose the spread it
-        needs, so under a window each target's definiteness is checked on
-        every row, and its predictions are withheld while it does not hold.
-        Default none.
-    ``closed``, ``snapshot_every``, ``max_rows_between_snapshots``
-        The window's edge and the cadence of the snapshots it is cut from,
-        as :func:`ewridge`'s.
+        Hard window cutoff in clock units (rows without a clock, or a duration
+        on a temporal clock), as in :func:`ewridge`. Rows older than
+        ``window_size`` carry zero weight, though a row inside the window may
+        still read lags from earlier values. Default ``None``.
+    ``closed``
+        Hard window boundary rule: ``"right"`` (default) excludes rows at exact
+        age ``window_size``, while ``"both"`` includes them.
+    ``snapshot_every``
+        Snapshot spacing in clock units for hard-window subtraction, as in
+        :func:`ewridge`. Default ``None``.
+    ``max_rows_between_snapshots``
+        Maximum rows between hard-window snapshots, as in :func:`ewridge`.
+        Default ``None``.
     ``window_budget``
-        The MiB a group's snapshots may take, every target's together, each
-        target's fit a share of it; past it they thin or refuse the run, as
-        :func:`ewridge`'s. Default ``{"refuse": 256}``.
+        Per-group snapshot memory limit in MiB across all targets, thinning or
+        refusing past the cap as in :func:`ewridge`. Default
+        ``{"refuse": 256}``.
+    ``spacing``
+        Slot spacing in clock units (a duration such as ``"1h"`` on a temporal
+        clock) for calendar-aligned lags as in :func:`sarima`. Missing slots
+        and null targets leave holes, and any row whose lag hits a hole is
+        withheld with ``below_warm_rows`` instead of shifting lags backward.
+        Default ``None`` (lags count learned rows).
+    ``max_state_bytes``
+        Fixed per-group state byte cap, checked when the spec is built. Default
+        ``262144`` (256 KiB), at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#ar
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ar>`_
-    gives each field's type and when it is null:
+    One output column named after the spec holds a record of these fields on
+    every row. See `docs/OUTPUTS.md#ar
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ar>`_ for
+    types and full null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction from the target's last values and the
-        row's features, read before the row is learned, and ``y - pred``
-        where the target is not null. Null until the target has
-        ``max(lags)`` values and its fit is defined (below), while its
-        estimation variance exceeds the noise's (``max_error_inflation``,
-        below), and below ``min_weight``. ``withheld_reason`` names why:
-        ``below_warm_rows`` while a ring refills, ``not_identified`` while
-        its fit is not defined, ``above_max_error_inflation`` at the noise
-        gate.
+        Per target: pre-row prediction from the target's lags and row features,
+        and ``y - pred`` when the target is present. Null while the lag buffer
+        refills, while the fit is not identified, past ``max_error_inflation``,
+        or below ``min_weight``.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay: every row's, the first ``max(lags)`` included.
+        Accumulated weight across all rows before this row and before its
+        decay, including the opening ``max(lags)`` rows.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`).
+        Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
+        ``below_warm_rows`` while lags refill, ``not_identified`` while the
+        Gram is singular, or ``above_max_error_inflation`` at the noise gate.
     ``coef``
-        Per target after the row: ``intercept`` (with ``fit_intercept``),
-        ``lag1``, ``lag2``, ... for each lag in order, then the features.
-        Null until the target has a fit. :func:`coef_index` names them.
+        Post-row coefficients per target: ``intercept`` (when fitted),
+        ``lag1``, ``lag2``, and so on in order, then exogenous features. Lags
+        above the chosen ``select`` order report ``0``. Named by
+        :func:`coef_index`; null until the target has a fit.
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Optional diagnostic switches add their fields as documented in
+    :mod:`rheon.spec`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for ``lags`` empty, holding a 0, not strictly increasing, an
-    order past ``2**20`` or a listed lag past it where no
-    ``max_state_bytes`` is written, a ``ridge`` below 0 or not finite, ``select`` beside lags that
-    are not ``1`` to an order or beside a ridge, and a state past
-    ``max_state_bytes``, or a ``max_state_bytes`` of 0.
+    ``TypeError``
+        For invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For empty, zero, or non-increasing ``lags``, lags past ``2**20`` when
+        ``max_state_bytes`` is omitted, negative or non-finite ``ridge``,
+        ``select`` with list ``lags`` or positive ``ridge``, ``embargo``, or
+        fixed state exceeding ``max_state_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    For target ``y`` with lags ``ℓ_1 < ... < ℓ_q``, the design of row ``t``
-    is ``z_t = (y_{t-ℓ_1}, ..., y_{t-ℓ_q}, x_t)``, its lags read from the
-    target's last learned values. Per row, ``λ = 0.5 ** (Δclock /
-    half_life)``, weight ``w``, ``W`` the weight of every row and ``W_y``
-    the target's own:
+    For target ``y`` with lags ``l_1 < ... < l_q``, row ``t`` forms design
+    vector ``z_t = (y_{t-l_1}, ..., y_{t-l_q}, x_t)`` from the target's most
+    recent learned values. Let ``lam = 0.5 ** (d_clock / half_life)``, ``w`` be
+    the row weight, ``W`` the shared weight, and ``W_y`` the target's own
+    learned weight:
 
     .. code-block:: text
 
-        pred_t = c + β · z_t                   from the fit before the row
-        W'     = λ W + w                       weight_sum reads W
-        W_y'   = λ W_y + w                     a learned row of the target only
-        S'     = (λ W_y S + w z zᵀ) / W_y'     the weighted mean of z zᵀ, centered
-        r'     = (λ W_y r + w z y) / W_y'      the weighted mean of z y, centered
-        β      = (S + ridge I)⁻¹ r             solved after every learned row
-        c      = ȳ - β · z̄                     the weighted means
+        pred_t = c + b · z_t                   from the fit before the row
+        W'     = lam * W + w                   weight_sum reads W
+        W_y'   = lam * W_y + w                 learned row of target only
+        S'     = (lam * W_y * S + w * z zᵀ) / W_y'   centered weighted mean
+        r'     = (lam * W_y * r + w * z y) / W_y'    centered weighted mean
+        b      = (S + ridge * I)⁻¹ r           solved after each learned row
+        c      = y_bar - b · z_bar             weighted means
 
-    A learned row of a target is one with a weight above 0 and the target
-    present. It is appended to the target's last values; it enters ``S``
-    and ``r`` only once ``max(lags)`` values precede it, since before that
-    its lags do not exist (statsmodels' ``hold_back``). Every other row only
-    ages the fit by ``λ``. The moments are kept centered, so a series far
-    from zero loses nothing to its level.
+    A row learns into a target when ``w > 0`` and the target is non-null. It
+    enters ``S`` and ``r`` once ``max(lags)`` prior learned values fill the
+    buffer; earlier rows and null targets only decay existing sums by ``lam``.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code simulates ``y = 2 + 0.6 y₋₁ - 0.3 y₋₂ + e`` and prints the
-    fit after 20,000 rows:
+    Simulate ``y = 2 + 0.6 y_{-1} - 0.3 y_{-2} + e`` and recover the lag
+    coefficients after 20,000 rows:
 
     .. code-block:: python
 
@@ -229,50 +192,45 @@ def ar(
 
     .. rubric:: See also
 
-    - :func:`ewridge`, the same least squares on lag columns made in the
-      query, for lags across columns or on the clock.
-    - :func:`holt`, for a level and trend rather than a regression on lags.
-    - :func:`garch`, for the variance of a series rather than its value.
+    - :func:`vector_ar`, for coupled lags across multiple targets and Granger
+      tests.
+    - :func:`sarima`, for differencing and moving-average error terms.
+    - :func:`ewridge`, for least squares on custom lag columns made in a query.
+    - :func:`holt`, for level-and-trend smoothing without autoregressive lags.
+    - :func:`garch`, for conditional variance rather than conditional mean.
 
     .. rubric:: Notes
 
-    **Exact against the library.** With no decay and ``ridge=0`` the
-    coefficients are least squares on the rows after the first
-    ``max(lags)``, as ``AutoReg(y, lags, trend="c", exog=x).fit()`` computes
-    them, to rounding: within ``1e-9`` relative on a well-conditioned
-    design over 20,000 rows. Under decay they are weighted least squares
-    with each row weighted ``w · λ^age``, its age on the clock.
+    **Reference parity.** With decay off and ``ridge=0``, coefficients match
+    statsmodels' ``AutoReg(y, lags, trend="c", exog=x).fit()`` within ``1e-9``
+    relative on well-conditioned streams over 20,000 rows. Under finite decay,
+    coefficients match weighted least squares with weights ``w * lam**age``.
 
-    **Early rows.** Until a target's lags and features have spread in every
-    direction, least squares has no unique answer. So a target's fit is read
-    only once the system it solves, its Gram plus the ridge, is positive
-    definite: a Cholesky factor with every pivot above ``1e-10`` of its
-    diagonal, checked on every learned row (under decay a definite Gram can
-    become singular again when new rows are collinear). Unique is not
-    estimated: at as many learned rows as coefficients the fit passes
-    through every row, and the first prediction of the example's series
-    then had an error of 242 against a noise of 1. So the prediction is
-    also held by :func:`ewridge`'s noise gate, the fit's own ``sqrt(1 +
-    edf / (n_kish - edf - 1))`` against ``max_error_inflation``, by default
-    ``sqrt(2)`` (the estimation variance no larger than the noise; under ``select``,
-    ``edf`` is the chosen order's coefficients). Both guards are
-    conditions, not counts of rows. ``min_weight`` defaults to 0, with
-    these gates in its place.
+    **Identification and warm-up gates.** A target emits predictions once
+    ``S + ridge * I`` is positive definite (every Cholesky pivot above
+    ``1e-10`` of its diagonal, checked on every learned row and every window
+    trim) and the noise gate ``sqrt(1 + edf / (n_kish - edf - 1)) <=
+    max_error_inflation`` passes (default ``sqrt(2)``, using the selected
+    order's ``edf`` under ``select``). Because both conditions guard early
+    rows, ``min_weight`` defaults to ``0``. Under ``select``, orders with
+    residual degrees of freedom below ``1`` are excluded so exact interpolations
+    never win, and ``"hqic"`` waits until ``n > 1``.
 
-    **A trend or a season.** There is no ``trend`` or ``seasonal``
-    parameter: a model sees the clock with every gap past ``gap_cap``
-    shortened, so a time or a phase read from it would drift after each
-    long gap. Make them as columns in the query from the clock column, such
-    as ``pl.col("t")`` for a trend and the sine and cosine of
-    ``2 * math.pi * pl.col("t") / 24`` for a daily cycle on an hourly clock,
-    and pass them in ``features``.
+    **Coefficient standard errors.** ``emit_se_coef=True`` computes per-term
+    standard errors from the fit's inverse Gram factor times the deflated noise
+    standard deviation ``sqrt(S)`` under the default
+    ``error_inflation_form="bound"`` (removing warm-up leverage inflation while
+    keeping ``sigma``, ``zscore``, drift, and conformal intervals on predictive
+    scale ``eps * sqrt(S)``). Under ``select``, standard errors read the
+    leading block of the chosen order and emit null for lags above it.
 
-    **Standard errors.** ``emit_se_coef`` reports each coefficient's
-    standard error as :func:`ewridge` does, from the same fit: the
-    coefficients' variance over the noise, from the fit's own factor, times
-    the residual variance the bank keeps; under ``select``, the chosen
-    order's, read from the leading block of the factor the choice reads,
-    null past the order.
+    **Trends, seasonality, and state sizing.** ``ar`` omits built-in trend or
+    seasonal flags because ``gap_cap`` shortens long gaps inside the model and
+    would drift an internal phase counter. Compute trend or Fourier terms from
+    the raw clock column with Polars' ``with_columns`` before the bank and pass
+    them in ``features``. Per-target state takes ``8 * max(lags)`` bytes for
+    the lag buffer plus at most ``8 * (4 * k**2 + 17 * k + 64)`` bytes for the
+    fit with ``k`` coefficients.
     """
     model: dict[str, Any] = {
         "type": "ar",
@@ -311,151 +269,130 @@ def spectral(
     window_budget: dict[Literal["thin", "refuse"], float] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """The power of each target at chosen periods, from an exponentially
-    weighted Fourier transform, read as scipy's periodogram.
+    """Exponentially weighted Fourier and Lomb-Scargle spectral power at chosen periods.
 
-    Use it to watch how strong a cycle is as a stream runs: a daily rhythm in
-    a load, a weekly one in sales, a vibration's line in a sensor. Each row
-    reports, per target and period, the power before the row, under the
-    spec's ``half_life``. With no decay on an even clock it is scipy's
-    ``periodogram`` of the rows so far at those frequencies.
+    Use it to track the strength of known cycles online, such as daily load
+    rhythms or sensor harmonics, on regular or irregular clocks. Use :func:`ar`
+    to predict a series from its own lags, or :func:`ew_cov` for overall
+    variance without decomposing into cycle periods.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``weight`` and ``group``, are in
-    :mod:`rheon.spec`. A row's ``weight`` scales its amplitude in the
-    transform. A row of weight 0, or whose target is null, adds nothing; it
-    is still read. A session change or a gap past ``gap_cap`` empties the
-    transform, since the phase across it is not known.
+    Shared stream parameters such as ``clock``, ``half_life``, ``lam``,
+    ``gap_cap``, ``weight``, and ``group`` live in :mod:`rheon.spec`. A row's
+    ``weight`` scales its transform amplitude, zero-weight rows and null
+    targets add nothing while still reading power, and session changes or gaps
+    past ``gap_cap`` clear the transform because phase continuity breaks.
+    ``features`` is refused.
 
-    This model's own parameters:
-
+    ``targets``
+        One or more numeric target columns, each transformed independently.
     ``periods``
-        The periods to transform at, each in clock units, or a duration on
-        a temporal clock, at least twice ``spacing`` (the Nyquist limit),
-        or under ``method="lomb_scargle"`` any finite period. Their inverses are
-        the frequencies. Required; at most 4,096.
+        Up to 4,096 finite positive periods to evaluate, in clock units (or
+        durations on a temporal clock). Under ``method="dft"``, every period
+        must be at least ``2 * spacing`` (the Nyquist limit);
+        ``method="lomb_scargle"`` accepts any finite positive period. Required.
     ``spacing``
-        The clock units between rows, scipy's ``1/fs``: the density's scale
-        and the place of the Nyquist frequency. Default 1, a row a clock
-        unit, which is the stream's own clock without a clock column.
+        Expected clock units between consecutive rows, matching scipy's
+        ``1 / fs`` to set the Nyquist limit and ``"density"`` scale. Default
+        ``None`` (``1.0``, one clock unit per row).
     ``method``
-        ``"dft"`` (the default), the exponentially weighted discrete Fourier
-        transform, or ``"lomb_scargle"``, the generalized Lomb-Scargle power,
-        which needs no even clock: per period, the share of the target's
-        weighted variance that a sinusoid of that period explains, between 0
-        and 1, from the weighted least squares fit of ``a cos + b sin`` (and a
-        constant with ``detrend``). It is scipy's
-        ``lombscargle(normalize=True, floating_mean=detrend)`` with the
-        amplitudes as ``weights``. Where the rows' phases have not yet spread
-        over enough of a cycle to tell a cosine from a sine, or the target has
-        not varied, the power is null.
+        Spectral estimator: ``"dft"`` (default) for the exponentially weighted
+        discrete Fourier transform, or ``"lomb_scargle"`` for generalized
+        Lomb-Scargle power in ``[0, 1]`` on irregular clocks (the weighted
+        variance share explained by ``a cos + b sin``, matching scipy's
+        ``lombscargle(normalize=True, floating_mean=detrend)``).
     ``scaling``
-        Under ``method="dft"``: ``"density"`` (the default when ``None``, and
-        scipy's), ``|X|² spacing / Σa²``, or ``"spectrum"``,
-        ``|X|² / (Σa)²``, each doubled but at the zero frequency and the
-        Nyquist. Refused when set under ``method="lomb_scargle"``, whose
-        output is already normalized to ``[0, 1]``.
+        Normalization for ``method="dft"``: ``"density"`` (default when
+        ``None``, ``c * |X|² * spacing / sum(a²)``) or ``"spectrum"``
+        (``c * |X|² / (sum a)²``), with ``c = 1`` at zero and Nyquist
+        frequencies and ``2`` elsewhere. Refused when ``method="lomb_scargle"``.
     ``detrend``
-        Remove the weighted mean before the transform, as scipy's
-        ``detrend="constant"`` removes the mean. Default True.
-    ``max_state_bytes``
-        The bytes a group's state may hold: ``8 (4F + 3)`` a target for
-        ``F`` periods, ``8 (6F + 4)`` under ``method="lomb_scargle"``, and
-        ``8 (6F + 5)`` with ``detrend``, its anchor. Default 256 KB; at most
-        the bank's ``max_total_bytes``.
+        Whether to subtract the weighted mean before evaluating power, matching
+        scipy's ``detrend="constant"`` and ``floating_mean=True``. Default
+        ``True``.
     ``window_size``
-        Clock units of history the transform holds, a hard cutoff: the
-        sliding-window transform of the rows less than this old, a number of
-        the clock's units or a duration on a temporal clock. With no decay
-        it is scipy's ``periodogram`` of the window's rows; under decay the
-        rows inside are still weighted by it. A session change or a capped
-        gap empties the window too. Default none.
-    ``closed``, ``snapshot_every``, ``max_rows_between_snapshots``
-        The window's edge and the cadence of the snapshots it is cut from,
-        as :func:`ewridge`'s: here the cadence closes a block, and a block
-        leaves whole once its first row is past the window, so the window
-        never keeps an older row. Each block holds ``8 (4 + n (4F + 3))``
-        bytes for ``n`` targets (``8 (4 + n (6F + 4))`` under
-        ``method="lomb_scargle"``).
+        Hard window cutoff in clock units (rows without a clock, or a duration
+        on a temporal clock) for sliding-window power over recent rows. Session
+        changes and capped gaps clear the window. Default ``None``.
+    ``closed``
+        Hard window boundary rule: ``"right"`` (default) excludes rows at exact
+        age ``window_size``, while ``"both"`` includes them.
+    ``snapshot_every``
+        Block-closing cadence in clock units under ``window_size``, as in
+        :func:`ewridge`. Default ``None``.
+    ``max_rows_between_snapshots``
+        Maximum rows per closed block under ``window_size``, as in
+        :func:`ewridge`. Default ``None``.
     ``window_budget``
-        The MiB a group's blocks may take; past it they thin, neighbors
-        merged and the cadence doubled, or refuse the run, as
-        :func:`ewridge`'s. Default ``{"refuse": 256}``.
+        Per-group memory limit in MiB for hard-window blocks, thinning adjacent
+        blocks or refusing past the cap as in :func:`ewridge`. Default
+        ``{"refuse": 256}``.
+    ``max_state_bytes``
+        Maximum packed state bytes per group, checked when the spec is built.
+        Default ``262144`` (256 KiB), at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields
-    in each row. `docs/OUTPUTS.md#spectral
+    One output column named after the spec holds a record of these fields on
+    every row. See `docs/OUTPUTS.md#spectral
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#spectral>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``power_p<k>_<t>``
-        Per target and period, ``k`` its place in ``periods``: the power
-        before the row. Null before the target's first row.
+        Pre-row power for target ``<t>`` at period index ``<k>`` in
+        ``periods``. Null before the target's first row, and under
+        ``method="lomb_scargle"`` while observed phases cannot yet separate
+        cosine from sine or the target has not varied.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Accumulated weight before learning the row and before the row's decay.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`).
+        Shared readiness fields (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); ``TypeError`` for
-    ``features``, which this model does not take; and ``ValueError`` naming
-    the problem for ``periods`` empty, longer than 4,096, or holding a period
-    not finite, not above 0 or below twice ``spacing`` (but under
-    ``method="lomb_scargle"``, where any finite period is taken), a ``spacing``
-    not above 0, ``method`` or ``scaling`` not one of its words, ``scaling``
-    beside ``method="lomb_scargle"``, and a state past ``max_state_bytes``.
+    ``TypeError``
+        For ``features`` (not accepted by this model) or invalid shared
+        parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For empty ``periods``, more than 4,096 periods, non-finite or
+        non-positive periods, periods below ``2 * spacing`` under
+        ``method="dft"``, non-positive ``spacing``, unknown ``method`` or
+        ``scaling``, ``scaling`` beside ``method="lomb_scargle"``, or state
+        exceeding ``max_state_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per row of clock step ``Δ``, weight ``w`` and target ``x``, with
-    ``λ = 0.5 ** (Δ / half_life)`` and, per frequency ``f``, the rotation
-    ``r = e^{2πi f Δ}``:
-
-    .. code-block:: text
-
-        X ← λ r X + w x        U ← λ r U + w
-        A ← λ A + w            B ← λ B + w x        Q ← λ² Q + w²
-        P = c |X − m U|² spacing / Q     (density; m = B / A with detrend)
-
-    ``X`` is the transform of the rows, each at amplitude ``w λ^age``,
-    referred to the current clock; ``U`` is the amplitudes' own, which
-    removes the mean. ``c`` is 2, and 1 at the zero frequency and the
-    Nyquist. Under ``method="lomb_scargle"`` the model keeps two sums more, the
-    amplitudes' transform at twice each frequency and ``Σ a x²``:
+    For each row with clock step ``d``, weight ``w``, target value ``x``,
+    decay ``lam = 0.5 ** (d / half_life)``, frequency ``f = 1 / period``, and
+    phase rotation ``r = exp(2 * pi * i * f * d)``:
 
     .. code-block:: text
 
-        V ← λ r² V + w         S ← λ S + w x²
-        CC = (A + Re V)/2      SS = (A − Re V)/2      CS = Im V / 2
-        YC = Re X              YS = Im X              YY = S
-        P = (SS YC² − 2 CS YC YS + CC YS²) / ((CC SS − CS²) YY)
+        X <- lam * r * X + w * x       U <- lam * r * U + w
+        A <- lam * A + w               B <- lam * B + w * x      Q <- lam**2 * Q + w**2
+        P = c * |X - m * U|**2 * spacing / Q      (density; m = B / A with detrend)
 
-    with each centered first under ``detrend`` (``CC −= (Re U)²/A``,
-    ``YC −= B Re U/A``, ``YY −= B²/A`` and so on). The ``sin`` and ``cos``
-    are the same bits on every platform.
-    The cost is two of them a frequency where the clock's step changes,
-    none where it does not, and ``O(F)`` arithmetic a row.
+    ``X`` is the exponentially weighted Fourier sum at amplitudes
+    ``w * lam**age`` referenced to the current clock, ``U`` is the amplitude
+    transform that removes mean ``m``, and ``c`` equals ``1`` at zero and
+    Nyquist frequencies and ``2`` elsewhere. Under ``method="lomb_scargle"``,
+    two additional sums ``V`` (at frequency ``2 * f``) and ``S`` (weighted
+    ``x**2``) yield the normalized variance share:
 
-    Under ``window_size`` the rows are kept in blocks, each block's sums
-    referred to its own origin, the clock of its first row: a row ``σ``
-    clock units past it adds ``w x e^{-2πi f σ}``. A closed block is
-    turned once to a reference origin, ``e^{-2πi f Δ}`` for the clock
-    ``Δ`` between them, and added to a running total of the window; it is
-    taken out the same way once its first row leaves. The reference moves
-    once it is two windows old, and the total is written afresh there, so
-    no sum is turned row after row: over ten million rows, with the clock
-    starting near 0 or near ``2^40``, the power is within ``1e-12`` of the
-    direct sum over the window's rows. A row costs a ``sin`` and a ``cos``
-    a frequency.
+    .. code-block:: text
 
-    .. rubric:: Example
+        V <- lam * r**2 * V + w        S <- lam * S + w * x**2
+        CC = (A + Re V) / 2            SS = (A - Re V) / 2       CS = Im V / 2
+        YC = Re X                      YS = Im X                 YY = S
+        P  = (SS * YC**2 - 2 * CS * YC * YS + CC * YS**2) / ((CC * SS - CS**2) * YY)
 
-    This code finds a daily cycle in an hourly series:
+    Under ``detrend=True``, each Lomb-Scargle sum is centered by ``U`` and
+    ``B / A`` before evaluating ``P``.
+
+    .. rubric:: Examples
+
+    Detect a 24-hour cycle buried in unit-variance noise:
 
     .. code-block:: python
 
@@ -477,8 +414,30 @@ def spectral(
 
     .. rubric:: See also
 
-    - :func:`ar`, to forecast a series from its own past.
-    - :func:`ew_cov`, for a series' variance rather than its cycles.
+    - :func:`ar`, to predict a series from its own autoregressive lags.
+    - :func:`ew_cov`, for running variance without cycle decomposition.
+
+    .. rubric:: Notes
+
+    **Reference parity and platform precision.** Without decay on an evenly
+    spaced clock, ``method="dft"`` matches scipy's ``periodogram`` to ``1e-9``
+    and ``method="lomb_scargle"`` matches scipy's ``lombscargle`` to ``1e-9``.
+    All ``sin`` and ``cos`` evaluations use a portable implementation so phase
+    rotations match to the bit across platforms; rotations are cached whenever
+    the clock step stays constant. Under ``method="lomb_scargle"``, sums anchor
+    automatically around large nonzero means so series centered at ``1e8``
+    retain accuracy.
+
+    **Hard-window blocks and state sizing.** Under ``window_size``, rows group
+    into blocks referred to each block's opening clock, rotated once onto a
+    reference origin that refreshes every two windows so power stays within
+    ``1e-12`` of the direct sum over ten million rows even on clocks near
+    ``2**40``. A whole block drops as soon as its first row ages past
+    ``window_size``. Per-target state takes ``8 * (4 * F + 3)`` bytes for ``F``
+    periods under ``"dft"``, ``8 * (6 * F + 4)`` under ``"lomb_scargle"``, and
+    ``8 * (6 * F + 5)`` with ``detrend=True``; each hard-window block for ``n``
+    targets takes ``8 * (4 + n * (4 * F + 3))`` bytes (``6 * F + 4`` for
+    Lomb-Scargle).
     """
     model: dict[str, Any] = {
         "type": "spectral",

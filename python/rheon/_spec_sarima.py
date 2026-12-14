@@ -27,194 +27,136 @@ def sarima(
     params: list[list[float]] | list[float] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """A seasonal ARIMA model with exogenous features, SARIMAX, for each
-    target, its parameters estimated online, or given and filtered at.
+    """Online seasonal ARIMA model with optional exogenous features.
 
-    Use it to predict a series one slot ahead from its own past, its past
-    errors and its season, such as an hourly load with a daily cycle: the
-    model differences the series itself, keeps the lags it reads and
-    estimates the coefficients as the stream runs. Its parameters are
-    statsmodels' ``SARIMAX(order, seasonal_order, trend="n")``'s.
+    Use it to predict a series one slot ahead when non-seasonal or seasonal
+    differencing and moving-average error terms matter, or to filter online
+    from fixed parameters fitted offline. Use :func:`ar` for decaying pure
+    autoregression without moving-average terms, or :func:`holt` for level,
+    trend, and seasonal smoothing.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``gap_cap``, ``min_weight`` and ``group``, are in :mod:`rheon.spec`.
-    The model does not decay: ``half_life`` and ``lam`` are refused, and
-    every learned row counts alike, a row's ``weight`` its share of the
-    estimate. A row whose target is null is a slot not observed: it keeps
-    its place in the series and its features, so the seasonal lags after it
-    stay aligned, and is predicted through, as ``SARIMAX`` predicts through
-    a ``NaN``. A row of weight 0 counts in no clock: on a row clock it
-    is no slot at all, so mark a missing slot with a null target, or use a
-    clock column with ``spacing``, where the next row's step keeps its
-    slot. ``fit_intercept`` has nothing to act on, ``SARIMAX``'s
-    ``trend="n"``: a constant is a feature of ones at ``d = D = 0`` only;
-    under differencing a constant differences to 0 (as a seasonal dummy of
-    the season does under ``D >= 1``), carries no information and has its
-    coefficient held at 0, and a drift is a feature that counts slots.
-    A series with a level reads, at ``d = D = 0`` with no constant, as an
-    autoregression near 1, a unit root: its start is withheld as
-    ``on_bound`` for as long as it reads so. Difference such a series
-    (``order=(p, 1, q)``), or give it a constant feature, a column of ones,
-    for its mean.
+    Shared stream parameters such as ``clock``, ``gap_cap``, ``min_weight``,
+    ``weight``, and ``group`` live in :mod:`rheon.spec`. Every learned row
+    counts equally without decay, so ``half_life`` and ``lam`` are refused.
+    ``fit_intercept`` has no effect (matching statsmodels'
+    ``SARIMAX(..., trend="n")``): add a column of ones in ``features`` for a
+    mean when ``d = D = 0``, or difference a series with a level so it does not
+    read as a unit root (``on_bound``). Null targets hold their slot so
+    seasonal lags stay aligned; zero-weight rows advance no clock on a row
+    clock.
 
-    This model's own parameters:
-
+    ``targets``
+        One or more numeric target columns, each fitted independently.
     ``order``
-        ``(p, d, q)``: the autoregressive order, the differences taken and
-        the moving-average order. Required. Each a count of slots.
+        Non-seasonal ``(p, d, q)`` orders for autoregression, differencing, and
+        moving average, counted in slots. Required.
     ``seasonal_order``
-        ``(P, D, Q, s)``: the seasonal orders and the season ``s``, in slots,
-        at least 2 where ``P``, ``D`` or ``Q`` is above 0. Default none,
-        ``(0, 0, 0, 0)``.
+        Optional seasonal ``(P, D, Q, s)`` orders and period ``s`` in slots
+        (with ``s >= 2`` whenever ``P``, ``D``, or ``Q`` is positive). Default
+        ``None`` (``(0, 0, 0, 0)``).
     ``features``
-        Exogenous features, the same for every target, entering as
-        ``SARIMAX``'s ``exog``: differenced with the series, their
-        coefficients estimated with the polynomials'. Default none.
-    ``enforce_stationarity``, ``enforce_invertibility``
-        Hold the autoregressive factors stationary and the moving-average
-        ones invertible, through ``SARIMAX``'s transforms. Default on.
+        Optional exogenous feature columns shared across targets, differenced
+        alongside each target as statsmodels' ``exog``. Default ``None``.
+    ``enforce_stationarity``
+        Keep autoregressive polynomials inside the stationary region via
+        statsmodels' ``SARIMAX`` transform. Default ``True``.
+    ``enforce_invertibility``
+        Keep moving-average polynomials inside the invertible region via
+        statsmodels' ``SARIMAX`` transform. Default ``True``.
     ``max_se``
-        The largest standard error the start's fit is accepted with: each
-        ARMA coefficient's as it is (they are unit-free), and each feature's
-        coefficient's times the feature's standard deviation over the
-        innovations' (its root mean square where it has no spread, a
-        constant), so the gate does not depend on the target's units.
-        ``sigma2`` is not held: no prediction reads it. The features' standardized
-        standard errors are held as well as the ARMA coefficients': two
-        identical or near-collinear features leave the polynomials
-        identified, so they pass the ARMA check, but the split of their
-        effect between them is not, and a start read from it is an
-        arbitrary point on a flat ridge. Measured with two features
-        correlated 0.99995, the polynomial's standard error was 0.044 while
-        each feature's standardized one was 3.7, and still 2.1 at 1,233
-        rows, so the start was withheld; a pair correlated 0.5 was accepted
-        at 366 rows. Drop or combine such features. Finite and above 0.
-        Default 0.1: measured over five specs and eight seeds each at 10,000 rows,
-        every start at 0.1 ended within 0.4 of ``SARIMAX.fit``'s standard
-        errors of its parameters, where a bound of 0.15 or 0.2 left a spec
-        whose seasonal factors nearly cancel 4.5 to 8 off (measured while
-        the gate also held ``sigma2``'s standard error). Smaller waits
-        longer for a better start. A factor pair (``phi_p`` with
-        ``theta_q``, ``Phi_P`` with ``Theta_Q``) must also pass a
-        likelihood-ratio test against the fit with the pair removed, at
-        χ²₂'s point for the try's share of a level of 0.001 spent over the
-        start's tries, ``0.001 / (j (j + 1))`` at try ``j`` (15.2 at the
-        first try, 23.2 at the tenth): a pair that cancels, such as white noise under
-        ``order=(1, 0, 1)``, otherwise passes the standard errors wherever
-        its fit lands near the unit circle.
+        Maximum coefficient standard error required to accept the initial
+        startup fit, finite and above ``0``. Default ``0.1``; smaller values
+        wait longer for tighter startup estimates. Checks raw standard errors
+        for ARMA terms and scale-free standardized standard errors for
+        exogenous features (``sigma2`` is unchecked).
     ``spacing``
-        Clock units a slot, a number of the clock column's units or a
-        duration on a temporal clock: a step of the clock of ``n`` times
-        this advances the series ``n`` slots, the ones between not
-        observed. Steps are placed on the clock's grid, the remainder of each
-        carried, so a clock jittered by up to half a slot counts one slot a
-        row. Default 1, one slot a clock unit; required on a temporal clock,
-        whose unit is a second (``spacing="1h"`` for hourly rows).
+        Duration of one slot in clock units (a number of clock units, or a
+        duration such as ``"1h"`` on a temporal clock). Steps of ``n`` slots
+        advance the series ``n`` slots with intermediate slots unobserved,
+        carrying sub-slot remainders so jitter up to half a slot stays aligned.
+        Default ``None`` (``1.0`` on numeric clocks; required on temporal
+        clocks).
     ``params``
-        Given parameters: statsmodels' fitted vector for each target, in
-        ``SARIMAX(...).param_names``' order (the features' coefficients,
-        ``ar``, ``ma``, ``ar.S``, ``ma.S``, then ``sigma2``), one list a
-        target, or one list for a single target. The model then filters at
-        them by the exact Kalman filter from the stationary start, with no
-        start, gate or buffer: a model fitted offline, run online. Default
-        none: the parameters are estimated.
+        Optional fixed parameter vector per target in statsmodels'
+        ``SARIMAX(...).param_names`` order (features, ``ar``, ``ma``, ``ar.S``,
+        ``ma.S``, then ``sigma2``), or one list for a single target. Runs the
+        exact stationary Kalman filter with no warm-up buffer or gate. Default
+        ``None`` (estimate online).
     ``max_state_bytes``
-        The bytes a group's state may hold. Before its start a target
-        buffers its slots, ``9 (2 + k)`` bytes each for ``k`` features (a
-        run of skipped slots taking one), at most its share of this: past
-        it the oldest slots go, a window of the newest being still a
-        conditional likelihood, and the start is tried again as half the
-        window turns over. After the start a target holds
-        ``9 (n + 2 + n² + L (6 + 2k))`` bytes, ``n = k + p + q + P + Q``
-        and ``L = max(p + sP, q + sQ, 1)``. Default 256 KB, ``262144``; at
-        most the bank's ``max_total_bytes``.
+        Maximum packed state bytes per group, covering the startup buffer
+        before acceptance and the online filter state afterward. Default
+        ``262144`` (256 KiB), at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#sarima
+    One output column named after the spec holds a record of these fields on
+    every row. See `docs/OUTPUTS.md#sarima
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#sarima>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the one-slot prediction of the series, read before the
-        row is learned, and ``y - pred`` where the target is not null. Null
-        until the target's start is accepted, below ``min_weight``, and
-        where the differencing reads a slot not observed or a feature not
-        known. ``withheld_reason`` names why: ``below_warm_rows`` while
-        buffering or with a lag not in hand, ``not_converged``,
-        ``on_bound`` (a coefficient on a stationarity or invertibility
-        bound, or a factor of one coefficient within two standard errors
-        of it, ``|par| + 2 se >= 1``, a unit root: difference the series,
-        or add a constant feature for its mean),
-        ``not_identified`` (a standard error past ``max_se`` or a factor
-        pair not supported: drop a factor or a feature), and
-        ``above_max_state_bytes`` (the buffer at its share of the cap below
-        the count a start needs).
+        Per target: pre-row one-slot prediction and ``y - pred`` when the
+        target is present. Null until the startup fit is accepted, below
+        ``min_weight``, or when differencing needs an unobserved slot or
+        feature.
     ``weight_sum``
-        The weight of every row before this one, with no decay.
+        Undecayed accumulated weight across all rows before this row.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`).
+        Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` may
+        also read ``below_warm_rows`` while buffering or missing lags,
+        ``not_converged``, ``on_bound`` (unit root or boundary coefficient),
+        ``not_identified`` (standard error past ``max_se`` or canceling ARMA
+        pair), or ``above_max_state_bytes``.
     ``coef``
-        Per target after the row, in statsmodels' order: the features'
-        coefficients, ``ar.L1``, ..., ``ma.L1``, ..., ``ar.S.L<s>``, ...,
-        ``ma.S.L<s>``, ..., then ``sigma2``. Null until the target's start
-        is accepted. :func:`coef_index` names them.
+        Post-row parameters per target in statsmodels' order: features,
+        ``ar.L1``..., ``ma.L1``..., ``ar.S.L<s>``..., ``ma.S.L<s>``..., then
+        ``sigma2``. Named by :func:`coef_index`; null until startup succeeds.
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Optional diagnostic switches add their fields as documented in
+    :mod:`rheon.spec`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for an order past the lag ceiling, a seasonal order with ``s``
-    under 2, a ``spacing`` not finite and above 0, an ``max_se`` not
-    finite and above 0, and a state past ``max_state_bytes``.
+    ``TypeError``
+        For invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For ``half_life`` or ``lam``, orders past the lag ceiling, seasonal
+        period ``s < 2`` with positive seasonal orders, non-positive or
+        non-finite ``spacing`` or ``max_se``, missing ``spacing`` on a temporal
+        clock, or state exceeding ``max_state_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    With ``B`` the lag of one slot, the differenced series is ``w_t = (1 -
-    B)^d (1 - B^s)^D y_t``, and the model is
-
-    .. code-block:: text
-
-        phi(B) Phi(B^s) (w_t - xw_t' beta) = theta(B) Theta(B^s) e_t,   e_t ~ (0, sigma2)
-
-    with ``xw`` the features differenced alike. Each target's slots past the
-    differencing's fill are buffered until Kish's count of them,
-    ``(Σw)² / Σw²``, passes the parameters (``sigma2`` among them) plus
-    ``d + sD``. Then the buffer's conditional likelihood, ``sigma2``
-    concentrated, ``l = -W/2 ln(S/W)`` with ``S = Σ w e²`` and ``W = Σ w``,
-    is maximized in ``SARIMAX``'s unconstrained coordinates ``x``. The fit
-    is accepted only off every stationarity and invertibility bound,
-    converged, with every coefficient's standard error at most ``max_se``,
-    every factor pair supported, and each factor of one coefficient's
-    interval ``par ± 2 se`` inside the region, since near the unit circle
-    the curvature understates the uncertainty; otherwise the target keeps buffering
-    and tries again once Kish's count has grown by half. Then the buffer is
-    replayed at the fit and dropped, and each learned row of weight ``w``
-    steps by recursive prediction error, with ``psi = -de/dpar`` and ``J =
-    dpar/dx``:
+    Let ``B`` be the one-slot backshift operator,
+    ``w_t = (1 - B)^d (1 - B^s)^D y_t`` the differenced target, and ``xw_t``
+    the differenced exogenous features:
 
     .. code-block:: text
 
-        pred_t  = xw_t' beta - Σ A_i z_{t-i} + Σ C_j e_{t-j},   z = w - xw' beta
+        phi(B) Phi(B^s) (w_t - xw_t' b) = theta(B) Theta(B^s) e_t,   e_t ~ (0, sigma2)
+
+    Once the startup fit in unconstrained coordinates ``x`` is accepted, each
+    learned row of weight ``w`` steps by recursive prediction error with
+    ``psi = -de/dpar`` and Jacobian ``J = dpar/dx``:
+
+    .. code-block:: text
+
+        pred_t  = xw_t' b - sum_i A_i z_{t-i} + sum_j C_j e_{t-j},   z = w - xw' b
         V'      = V + w,   a = w / V'
-        R'      = R + a (J'psi psi'J - R)
-        x'      = x + a R'^-1 J'psi e_t
-        sigma2' = sigma2 + a (e_t² - sigma2)
+        R'      = R + a * (J' psi psi' J - R)
+        x'      = x + a * R'^-1 J' psi e_t
+        sigma2' = sigma2 + a * (e_t**2 - sigma2)
 
-    where ``A`` and ``C`` are the coefficients of ``phi(B) Phi(B^s)`` and
-    ``theta(B) Theta(B^s)`` past their first. ``pred`` adds the differencing
-    back: ``y_t``'s prediction is ``ŵ_t`` plus the part of ``w_t`` that the
-    past values give.
+    Here ``A`` and ``C`` are the non-leading coefficients of
+    ``phi(B) Phi(B^s)`` and ``theta(B) Theta(B^s)``, and ``pred`` inverts
+    differencing back to the original level of ``y_t``.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code simulates an AR(1) with a seasonal moving average at a
-    season of 4 and prints the fit after 3,000 rows:
+    Simulate an AR(1) with a seasonal moving average of period 4 and inspect
+    the estimated coefficients after 3,000 rows:
 
     .. code-block:: python
 
@@ -241,29 +183,42 @@ def sarima(
 
     .. rubric:: See also
 
-    - :func:`ar`, least squares on lags under decay, with no moving average.
-    - :func:`garch`, for the variance of a series rather than its value.
+    - :func:`ar`, for decaying autoregression without moving-average terms.
+    - :func:`holt`, for level, trend, and seasonal exponential smoothing.
+    - :func:`garch`, for conditional variance rather than conditional mean.
 
     .. rubric:: Notes
 
-    **Against the library.** The start maximizes the conditional sum of
-    squares in ``SARIMAX``'s parameters; the steps after it are one pass,
-    so the parameters are not the batch fit's, but they track it: over
-    fifty seeds the estimate is held within the standard errors the gate
-    accepts of ``SARIMAX.fit``'s on the same rows. The prediction is the
-    conditional recursion's, not the exact Kalman filter's, so its state is
-    linear in the season; with ``params`` it is the exact filter's.
+    **Startup identification gate.** Each target buffers differenced slots
+    until Kish's effective count ``(sum w)² / sum w²`` exceeds the parameter
+    count plus ``d + s * D``, then maximizes the concentrated conditional
+    log-likelihood ``-(W / 2) ln(S / W)``. Acceptance requires convergence
+    strictly off stationarity and invertibility bounds (including
+    ``|par| + 2 se < 1`` for one-coefficient factors), every coefficient
+    standard error at most ``max_se``, and a chi-squared(2) likelihood-ratio
+    test at spent level ``0.001 / (j * (j + 1))`` on try ``j`` confirming that
+    each AR/MA pair does not cancel (such as ``(1, 0, 1)`` on white noise).
+    Standardized feature checks reject collinear exogenous columns (at
+    correlation ``0.99995``, polynomial SE hit ``0.044`` while feature SE
+    remained ``3.7``). Rejected startups retry whenever Kish's count grows by
+    50%; once accepted, the buffer replays into the online filter and is freed.
 
-    **A break.** A session change or a gap past ``gap_cap`` says the rows
-    on either side are not adjacent: the differencing and the recursion's
-    lags start again, and the fitted parameters are kept, since they
-    describe the process.
+    **Reference parity and outliers.** Across five specs and eight seeds at
+    10,000 rows, default ``max_se=0.1`` kept final parameters within ``0.4``
+    statsmodels ``SARIMAX.fit`` standard errors (versus ``4.5`` to ``8`` off at
+    ``0.15``–``0.2`` on near-canceling seasons). Online predictions use the
+    conditional recursion so state stays linear in ``s``; passing ``params``
+    runs the exact Kalman filter instead. Because ``sarima`` has no decay or
+    bounded loss, clean gross outliers before the bank: a single ``100``-sigma
+    spike on an ARMA(1, 1) can flip the autoregressive sign for thousands of
+    rows.
 
-    **Wrong values.** The estimate keeps every value it has learned: it has
-    no decay, no window and no bounded loss. One wrong value after the
-    start stays in it; on an ARMA(1,1) one value of 100 innovation
-    deviations turned ``phi``'s sign for thousands of rows. Clean such
-    values before they reach the model.
+    **Clock breaks and state sizing.** Session changes or gaps past ``gap_cap``
+    reset the differencing and lag buffers while keeping fitted parameters.
+    Before startup, each buffered slot takes ``9 * (2 + k)`` bytes for ``k``
+    features (oldest slots roll off at the cap); after startup, each target
+    holds ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
+    ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``.
     """
     model: dict[str, Any] = {
         "type": "sarima",

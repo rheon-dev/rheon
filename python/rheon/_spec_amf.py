@@ -54,147 +54,130 @@ def amf_classifier(
     seed: int = 0,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online aggregated Mondrian forest classifier.
+    """Online aggregated Mondrian forest classifier with Context Tree Weighting.
 
-    A forest of Mondrian trees grown online, each one's prediction an exact
-    average over every pruning of the tree (Mourtada, Gaïffas and Scornet,
-    2021). A Mondrian tree needs no split test and no grace period: each row
-    that lands outside a node's box of the features seen so far may cut it,
-    at a random time and place, so the trees grow with the data, and the
-    weights over the prunings decide how deep the prediction reads. The
-    class probabilities are smoothed counts, so they are calibrated from the
-    first rows, and the forest learns nonlinear boundaries and interactions.
+    Use it for nonlinear classification with calibrated class probabilities
+    from the opening rows and no grace period or split test to tune. Use
+    :func:`hoeffding_tree_classifier` for a single compact tree under a tight
+    memory budget, or :func:`ew_class` for Gaussian classes or exponential
+    decay.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``,
-    ``weight`` and ``min_weight``, are in :mod:`rheon.spec`. A ``label``
-    column takes the place of ``targets``. Neither ``half_life``, ``lam``
-    nor ``min_settled_frac`` applies: the trees and their weights
-    accumulate every row alike, without exponential decay. A row of weight
-    ``w`` adds ``w`` to the class counts of every node on its path and
-    ``w`` times its log-loss to their weights. A row of weight 0 is scored
-    without changing a tree, and a row with a null label is scored without
-    learning. No residual diagnostic or ``emit_feature_health`` applies.
-    The cuts' rate is the features' raw extent, so a feature on a scale
-    many times the others' takes most of the cuts: give features of
-    comparable spread.
+    Shared stream parameters such as ``clock``, ``group``, ``weight``, and
+    ``min_weight`` live in :mod:`rheon.spec`. ``label`` takes the place of
+    ``targets``; ``half_life``, ``lam``, ``min_settled_frac``, residual
+    diagnostics, and ``emit_feature_health`` are refused because Mondrian trees
+    accumulate all rows without exponential decay. Zero-weight rows and null
+    labels emit predictions without modifying any tree. Put features on
+    comparable scales because cut rates depend on raw feature range extensions.
 
-    This model's own parameters, river's ``forest.AMFClassifier``'s names:
-
+    ``features``
+        One or more numeric feature columns routed down every tree.
     ``label``
-        The column that holds each row's class, read as a key: any dtype
-        with a string form, so ``["0", "1"]`` for an integer column and
-        ``["true", "false"]`` for a boolean one.
+        Column holding each row's class, read as text (for example
+        ``["0", "1"]`` for integers or ``["true", "false"]`` for booleans).
     ``classes``
-        Every value the label can hold, in the order the ``p_<class>``
-        fields are written. Required, at least two, each named once and
-        none ``""``. A value outside ``classes`` is refused, naming the row.
+        At least two unique, non-empty class names in the order ``p_<class>``
+        fields are written. Any non-null value outside ``classes`` is refused,
+        naming the row.
     ``n_estimators``
-        The number of trees, at least 1. Default ``10``.
+        Number of Mondrian trees in the forest, integer at least ``1``. Default
+        ``10``.
     ``step``
-        The step ``eta`` of the exponential weights over the prunings,
-        finite and above 0: larger trusts deep nodes sooner. Default
-        ``1.0``, the paper's for the log-loss.
+        Positive finite learning rate ``eta`` for Context Tree Weighting
+        log-weights over prunings; larger values trust deeper nodes sooner.
+        Default ``1.0`` (Bayesian log-loss weighting).
     ``use_aggregation``
-        Average over the prunings (default ``True``). ``False`` predicts
-        from the leaf each tree routes the row to.
+        When ``True`` (default), predicts the exact posterior average over all
+        prunings of each tree; when ``False``, predicts from the reached leaf
+        alone.
     ``dirichlet``
-        The prior count ``alpha`` added to each class at every node,
-        finite and above 0. Default ``0.5``, Jeffreys' prior.
+        Positive finite Dirichlet prior count ``alpha`` added to each class at
+        every node. Default ``0.5`` (Jeffreys' prior).
     ``split_pure``
-        Let a node that has seen one class only be cut (default
-        ``False``, river's).
+        Whether a node that has seen only one class may be cut. Default
+        ``False`` (matches river's ``AMFClassifier``).
     ``max_nodes``
-        The most nodes a tree keeps, at least 1; ``None`` (default) leaves
-        the count to ``max_state_bytes``.
+        Optional maximum nodes per tree, integer at least ``1``. Default
+        ``None`` (set by ``max_state_bytes``).
     ``seed``
-        The seed of the cuts' draws (default ``0``). The draws are a
-        counter-based stream keyed by the seed, the spec's name and the
-        group, so the same rows give the same forest in any chunking, on
-        any platform, and two groups draw apart.
+        Non-negative integer seed for the counter-based Philox cut draw stream,
+        keyed by seed, spec name, and group. Default ``0``.
     ``max_state_bytes``
-        The most bytes one group's forest may hold. Default ``67108864``
-        (64 MiB), where every other model's is 256 KiB: a forest's accuracy
-        on a long stream is set by how deep its trees may grow (see the
-        notes). At least one root node a tree, and at most the bank's
-        ``max_total_bytes`` (1 GiB unless set; ``inf`` lifts it). A node takes
-        ``56 + 16 k + 8 C`` bytes for ``k`` features and ``C`` classes, and
-        the cap, shared equally by the trees, sets each tree's node budget.
-        The cap is a bound, not an allocation: a forest holds only the
-        nodes its rows have cut, so in a grouped bank each group holds what
-        its own rows grew, up to the cap, and ``G`` groups that all reach it
-        hold ``G`` times it. Loading a saved forest under a smaller cap than
-        its held bytes is refused: pass ``max_state_bytes`` at least as
-        large as the saved forest.
+        Maximum packed state bytes per group, at least one root node per tree
+        and at most the bank's ``max_total_bytes`` (1 GiB by default;
+        ``float("inf")`` lifts it). Default ``67108864`` (64 MiB), larger than
+        other models' 256 KiB because forest accuracy on long streams depends
+        on tree depth. The cap is an upper bound, not an upfront allocation;
+        loading a saved forest requires ``max_state_bytes`` at least as large
+        as the saved bytes.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, all read before the row is learned.
-    `docs/OUTPUTS.md#amf_classifier
+    One output column named after the spec holds a record of these fields on
+    every row, all read before learning. See `docs/OUTPUTS.md#amf_classifier
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#amf_classifier>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``class``
-        The class with the largest predicted probability (earliest in
-        ``classes`` on a tie), an ``Enum`` of ``classes`` in their order.
-        Null before ``min_weight`` and before any labeled row is learned.
+        Predicted class with the largest probability (earliest in ``classes``
+        on a tie), an ``Enum`` of ``classes``. Null before ``min_weight`` or
+        before any labeled row is learned.
     ``p_<class>``
-        One per class in ``classes`` order: the forest's probability, the
-        mean of its trees', summing to 1.
+        Predicted probability for each class in ``classes`` order (mean across
+        trees), summing to ``1``.
     ``weight_sum``
-        Total weight accepted by the model before the row.
+        Total weight accepted by the model before this row.
     ``settled_frac``
-        Always null (no exponential decay).
+        Always null because no exponential decay applies.
     ``withheld_reason``
-        Why the row's prediction was withheld, or null.
+        Reason predictions were withheld, or null when emitted.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets`` (pass ``label`` instead), and ``ValueError`` for fewer than
-    two ``classes``, duplicate or empty class names, ``half_life``, ``lam``
-    or ``min_settled_frac``, out-of-range hyperparameters, ``label`` listed
-    in ``features``, or ``max_state_bytes`` below one root node a tree; a
-    cap above the bank's ``max_total_bytes`` is refused when the bank is
-    built.
+    ``TypeError``
+        For ``targets`` (pass ``label`` instead) or invalid shared parameter
+        types (:mod:`rheon.spec`).
+    ``ValueError``
+        For fewer than two ``classes``, duplicate or empty class names,
+        ``half_life``, ``lam``, or ``min_settled_frac``, ``label`` listed in
+        ``features``, out-of-range hyperparameters, or ``max_state_bytes``
+        below one root node per tree (or above ``max_total_bytes`` when
+        building the bank).
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Each node ``v`` keeps the box ``[l_v, u_v]`` of the features its rows
-    had, a split time ``tau_v``, class counts ``n_v``, and two log-weights.
-    A row ``x`` of weight ``w`` and class ``c`` walks each tree from the
-    root:
+    Each node ``v`` stores feature box ``[l_v, u_v]``, split time ``tau_v``,
+    class counts ``n_v``, and two Context Tree Weighting log-weights. For row
+    ``x`` of weight ``w`` and class ``c`` walking down each tree:
 
     .. code-block:: text
 
         eta(x) = sum_j max(0, x_j - u_vj) + max(0, l_vj - x_j)
         E ~ Exp(eta(x))
-        if tau_v + E < tau_child(v):        (always at a leaf)
-            cut feature j with probability (its extension) / eta(x),
-            at a threshold uniform in the gap between the box and x_j;
-            the old node becomes one child, a new leaf the other
-        p_v(c) = (n_v(c) + alpha) / (sum n_v + alpha C)     before the row
-        log_weight(v)  <- log_weight(v) - step * w * (-ln p_v(c))
-        n_v(c) <- n_v(c) + w;  extend the box to x
+        if tau_v + E < tau_child(v) and budget allows:
+            cut feature j with probability (extension_j / eta(x))
+            uniformly in the gap between [l_vj, u_vj] and x_j
+        p_v(c) = (n_v(c) + alpha) / (sum n_v + alpha * C)      before learning
+        log_weight(v) <- log_weight(v) + step * w * ln p_v(c)
+        n_v(c)        <- n_v(c) + w;   extend [l_v, u_v] to x
 
-    and then back up the path (Context Tree Weighting)
+    Back up the path from leaf to root:
 
     .. code-block:: text
 
         log_weight_tree(leaf) = log_weight(leaf)
-        log_weight_tree(v)    = ln(0.5 exp(log_weight(v))
-                                   + 0.5 exp(log_weight_tree(left) + log_weight_tree(right)))
+        log_weight_tree(v)    = ln(0.5 * exp(log_weight(v))
+                                   + 0.5 * exp(log_weight_tree(left) + log_weight_tree(right)))
 
-    The tree's prediction mixes the nodes on the row's path down from the
-    root, stopping at ``v`` with probability ``0.5 exp(log_weight(v) -
-    log_weight_tree(v))`` (1 at the leaf): the exact posterior average over
-    every pruning. The forest's is the mean of its trees'. Packed state size
-    per group is ``64 + n_estimators (16 + N (56 + 16 k + 8 C))`` bytes for
-    ``N`` nodes a tree.
+    Each tree averages predictions along ``x``'s path, stopping at node ``v``
+    with probability ``0.5 * exp(log_weight(v) - log_weight_tree(v))`` (``1``
+    at the leaf), and the forest averages its trees.
 
-    .. rubric:: Example
+    .. rubric:: Examples
+
+    Learn a quadrant XOR boundary and print tail accuracy:
 
     .. code-block:: python
 
@@ -220,47 +203,39 @@ def amf_classifier(
     .. rubric:: See also
 
     - :func:`amf_regressor`, the regression forest counterpart.
-    - :func:`hoeffding_tree_classifier`, one tree whose splits a Hoeffding
-      bound decides.
+    - :func:`hoeffding_tree_classifier`, a single incremental classification
+      tree with a Hoeffding split test.
+    - :func:`ew_class`, exponentially weighted Gaussian classification.
     - `Choose a forest's memory cap
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-forests-memory-cap.md>`_,
-      ``max_state_bytes`` and ``n_estimators`` for a stream's length and
-      width.
+      sizing ``max_state_bytes`` and ``n_estimators``.
 
     .. rubric:: Notes
 
-    **What the cap does.** Each cut adds two nodes to a tree, so a tree of
-    budget ``N`` nodes makes ``(N - 1) / 2`` cuts, about one for each impure
-    row that lands outside a leaf's box (a pure node is not cut unless
-    ``split_pure=True``). When a tree first reaches its budget, the bank
-    emits a one-time warning; the tree stops cutting and goes on learning
-    in the nodes it has, its class counts and weights over the prunings
-    still updated by every row, so its predictions stay sound but stop
-    growing finer. At the default 64 MiB with 10 trees and 2 classes, a
-    tree holds 64,527 nodes at 2 features (32,263 cuts), 28,926 at 10
-    features, and 7,695 at 50; with 10 classes at 10 features, 22,671.
+    **Node budget and post-saturation box stretching.** Each node takes
+    ``56 + 16 * k + 8 * C`` bytes for ``k`` features and ``C`` classes, giving
+    total packed state ``64 + n_estimators * (16 + N * (56 + 16 * k + 8 * C))``
+    bytes for ``N`` nodes per tree. Each cut adds two nodes, so a tree of
+    budget ``N`` makes ``(N - 1) / 2`` cuts (at 64 MiB with 10 trees and 2
+    classes: 64,527 nodes per tree at 2 features, 28,926 at 10, and 7,695 at
+    50; 22,671 at 10 classes and 10 features). When a tree first hits its node
+    budget, the bank emits a one-time :class:`~rheon.ReadinessWarning` and
+    stops cutting; incoming rows still adjust class counts, pruning weights,
+    and continue stretching existing leaf boxes ``[l_v, u_v]`` to enclose new
+    points. Because saturated leaf boxes keep stretching, raising
+    ``max_state_bytes`` later on a saturated forest allows new splits only in
+    newly reached regions outside those stretched boxes—start with a larger cap
+    when deeper trees are needed.
 
-    **How accuracy depends on the cap.** Measured against river 0.26.1's
-    ``AMFClassifier``, whose trees grow without bound, at its defaults
-    (``dirichlet=0.5``, ``step=1``, 10 trees), on a ball in three of ten
-    uniform features with 5% of labels flipped, scored on the last quarter
-    of the rows over three seeds: the tail log-loss was 18% above river's
-    at 256 KiB after 20,000 rows and 29% above after 200,000, then 13.5%
-    at 4 MiB, 4.7% at 32 MiB and 2.3% at 64 MiB after 200,000 rows,
-    within the seeds' spread. A short stream hides the penalty, because
-    the trees have not yet grown past the cap: on two features, where
-    river's trees stay small, every cap from 4 MiB up matched river. On
-    the same 20,000 rows at equal bytes, 5 trees beat 10 at 4 MiB (log-loss
-    0.545 against 0.553), each tree growing deeper, and 10 beat 5 at 32
-    MiB (0.521 against 0.538), where the trees have room.
-
-    **Memory and time.** A node here is ``56 + 16 k + 8 C`` bytes, 104 at
-    2 features and 2 classes; river's took 760 to 1,180 bytes in a Python
-    process (the growth of its resident memory over its node count), so a
-    forest as deep as river's takes a fifth to a ninth of its memory. A
-    deeper tree costs more a row: at 200,000 rows of 10 features the
-    forest took 4.4 us a row at 256 KiB and 22 us at 64 MiB, against
-    river's 530 us (Apple M4 Pro, one core, under a shared load).
+    **Accuracy, memory, and throughput against river.** On a 3-of-10-feature
+    ball with 5% flipped classes over three seeds (evaluated on the final
+    quarter), tail log-loss relative to unbounded river 0.26.1
+    ``AMFClassifier`` was +29% at 256 KiB, +13.5% at 4 MiB, +4.7% at 32 MiB,
+    and +2.3% at 64 MiB after 200,000 rows (within seed spread). At equal tight
+    memory (4 MiB, 20,000 rows), 5 trees beat 10 (log-loss 0.545 vs. 0.553) by
+    growing deeper; at 32 MiB, 10 beat 5 (0.521 vs. 0.538). Nodes use 104 to
+    232 bytes versus river's 760 to 1,180 bytes in Python, running at 4.4 us
+    per row (256 KiB) to 22 us (64 MiB) versus river's 530 us on Apple M4 Pro.
     """
     if "targets" in common:
         msg = (
@@ -297,144 +272,119 @@ def amf_regressor(
     seed: int = 0,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online aggregated Mondrian forest for regression.
+    """Online aggregated Mondrian forest for regression with Context Tree Weighting.
 
-    A forest of Mondrian trees grown online for each target, each tree's
-    prediction an exact average over every pruning of it (Mourtada, Gaïffas
-    and Scornet, 2021): a nonlinear regression with interactions and no
-    split test, whose depth the data decide through the weights over the
-    prunings. It supports multiple targets and formula targets, and the
-    residual diagnostics (``emit_sigma``, ``conformal``, ``emit_metrics``,
-    ``emit_drift``, ``resid_quantiles``).
+    Use it for smooth or interacting nonlinear regression without tuning a
+    grace period or split threshold, with optional residual diagnostics and
+    multiple targets. Use :func:`hoeffding_tree_regressor` for linear leaves or
+    per-leaf prediction intervals under a smaller memory budget, or
+    :func:`krls` for kernel ridge regression.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``,
-    ``weight``, ``min_weight`` and residual diagnostics, are in
-    :mod:`rheon.spec`. Neither ``half_life``, ``lam`` nor
-    ``min_settled_frac`` applies: the trees and their weights accumulate
-    every row alike, without exponential decay. A row of weight 0 is scored
-    without changing a tree, and a null target skips learning on that
-    target's forest alone. Linear-only readings (``max_error_inflation``,
-    ``emit_error_inflation``, ``emit_influence``, ``emit_se_coef``,
-    ``emit_robust_se``, ``emit_support_coef``) are refused. The cuts' rate
-    is the features' raw extent, so give features of comparable spread.
+    Shared stream parameters such as ``clock``, ``group``, ``weight``,
+    ``min_weight``, and residual diagnostics live in :mod:`rheon.spec`.
+    ``half_life``, ``lam``, ``min_settled_frac``, and linear-only switches
+    (``max_error_inflation``, ``emit_error_inflation``, ``emit_influence``,
+    ``emit_se_coef``, ``emit_robust_se``, ``emit_support_coef``) are refused
+    because trees accumulate all rows without exponential decay. Zero-weight
+    rows predict without learning, and null targets skip learning only for that
+    target's forest. Put features on comparable scales because cut rates depend
+    on raw feature range extensions.
 
-    This model's own parameters, river's ``forest.AMFRegressor``'s names
-    where it has them:
-
+    ``targets``
+        One or more numeric target columns, each fitted with its own forest.
+    ``features``
+        One or more numeric feature columns routed down every tree.
     ``n_estimators``
-        The number of trees for each target, at least 1. Default ``10``.
+        Number of Mondrian trees per target, integer at least ``1``. Default
+        ``10``.
     ``step``
-        The step ``eta`` of the exponential weights over the prunings,
-        finite and above 0, in the units ``step_scale`` names. Default
+        Positive finite learning rate ``eta`` for Context Tree Weighting
+        log-weights over prunings, measured in ``step_scale`` units. Default
         ``1.0``.
     ``step_scale``
-        What a node's squared loss is divided by before ``step`` weighs it:
-
-        - ``"residual"`` (default): the forest's own mean squared
-          out-of-sample error for the target over the rows before, each
-          row's error that of the prediction made before the row was
-          learned. The weights are then a Gaussian likelihood's at the
-          noise the forest measures, and free of the target's units.
-        - ``"target"``: the target's own weighted variance over the rows
-          before. Also free of the target's units; at a target of unit
-          variance it is river's form.
-        - ``"absolute"``: nothing, river's and the paper's form. The loss is
-          then in the target's units squared, so one ``step`` weighs
-          evidence 100 times as heavily once the target is in units 10
-          times smaller: with ``step=1`` on a smooth target of standard
-          deviation 0.33, the aggregated forest's error was 2.7 times the
-          unaggregated one's, and 5 times at a tenth of the scale.
-
-        Until the scale is above 0, no node's weight moves. On a grid of
-        three signals and five noise levels at two caps and two lengths (60
-        cells), ``"residual"`` had the lower error than ``"target"`` in 47,
-        up to 23% lower and at most 3.2% higher; on a smooth target with
-        little noise its error was 0.164 against ``"target"``'s 0.200 and
-        river's 0.204 (``"absolute"`` at unit variance). The residual
-        scale keeps 16 bytes a target, and reuses the row's own prediction.
+        Variance denominator dividing each node's squared loss before weighting
+        by ``step``: ``"residual"`` (default, the forest's running pre-row mean
+        squared error, matching a Gaussian likelihood free of target units),
+        ``"target"`` (the target's running weighted variance), or
+        ``"absolute"`` (``1.0``, matching river's ``AMFRegressor`` on raw
+        squared target units). Node weights do not move until the scale is
+        positive.
     ``use_aggregation``
-        Average over the prunings (default ``True``). ``False`` predicts
-        from the leaf each tree routes the row to.
+        When ``True`` (default), predicts the exact posterior average over all
+        prunings of each tree; when ``False``, predicts from the reached leaf
+        alone.
     ``max_nodes``
-        The most nodes a tree keeps, at least 1; ``None`` (default) leaves
-        the count to ``max_state_bytes``.
+        Optional maximum nodes per tree, integer at least ``1``. Default
+        ``None`` (set by ``max_state_bytes``).
     ``seed``
-        The seed of the cuts' draws (default ``0``). The draws are a
-        counter-based stream keyed by the seed, the spec's name and the
-        group, so the same rows give the same forest in any chunking, on
-        any platform, and two groups draw apart.
+        Non-negative integer seed for the counter-based Philox cut draw stream,
+        keyed by seed, spec name, and group. Default ``0``.
     ``max_state_bytes``
-        The most bytes one group's forest may hold, shared equally across
-        targets. Default ``67108864`` (64 MiB), where every other model's is
-        256 KiB: a forest's accuracy on a long stream is set by how deep its
-        trees may grow (see the notes). At least one root node a tree, and
-        at most the bank's ``max_total_bytes`` (1 GiB unless set; ``inf``
-        lifts it). A node takes ``64 + 16 k`` bytes for ``k`` features,
-        and the cap, shared equally by the trees, sets each tree's node
-        budget. The cap is a bound, not an allocation: a forest holds only
-        the nodes its rows have cut, so in a grouped bank each group holds
-        what its own rows grew, up to the cap, and ``G`` groups that all
-        reach it hold ``G`` times it. Loading a saved forest under a smaller
-        cap than its held bytes is refused: pass ``max_state_bytes`` at
-        least as large as the saved forest.
+        Maximum packed state bytes per group, shared equally across targets and
+        trees, at least one root node per tree and at most the bank's
+        ``max_total_bytes`` (1 GiB by default; ``float("inf")`` lifts it).
+        Default ``67108864`` (64 MiB), larger than other models' 256 KiB
+        because forest accuracy on long streams depends on tree depth. The cap
+        is an upper bound, not an upfront allocation; loading a saved forest
+        requires ``max_state_bytes`` at least as large as the saved bytes.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
-    `docs/OUTPUTS.md#amf_regressor
+    One output column named after the spec holds a record of these fields on
+    every row, read before learning. See `docs/OUTPUTS.md#amf_regressor
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#amf_regressor>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
-    ``pred_<t>``
-        The forest's prediction before learning the row: the mean of its
-        trees' averages over their prunings. Null before the target's
-        weight reaches ``min_weight`` or before its first non-null
-        observation.
-    ``resid_<t>``
-        Target minus ``pred_<t>``.
+    ``pred_<t>``, ``resid_<t>``
+        Per target: pre-row mean across trees of each tree's pruning average,
+        and ``y - pred_<t>`` when the target is present. Null before
+        ``min_weight`` or before the target's first non-null observation.
     ``weight_sum``
-        Total weight accepted by the model before the row.
+        Total weight accepted by the model before this row.
     ``settled_frac``
-        Always null (no exponential decay).
+        Always null because no exponential decay applies.
     ``withheld_reason``
-        Why the row's prediction was withheld, or null.
+        Reason predictions were withheld, or null when emitted.
+
+    Optional residual diagnostics add their fields as documented in
+    :mod:`rheon.spec`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError`` for
-    ``half_life``, ``lam`` or ``min_settled_frac``, out-of-range
-    hyperparameters, linear-only diagnostics, or ``max_state_bytes`` below
-    one root node a tree; a cap above the bank's ``max_total_bytes`` is
-    refused when the bank is built.
+    ``TypeError``
+        For invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For ``half_life``, ``lam``, or ``min_settled_frac``, linear-only
+        diagnostics, out-of-range hyperparameters, or ``max_state_bytes`` below
+        one root node per tree (or above ``max_total_bytes`` when building the
+        bank).
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Each target's trees grow as :func:`amf_classifier`'s do (a cut where a
-    row extends a node's box, at a time ``Exp(eta(x))`` after the node's).
-    Each node keeps the weighted mean ``mu_v`` of its rows' target. A row
-    ``(x, y)`` of weight ``w``, with ``s^2`` the scale ``step_scale`` names,
-    read before the row:
+    Each target's trees grow as in :func:`amf_classifier` (cutting a node box
+    when ``tau_v + Exp(eta(x)) < tau_child(v)`` and budget allows). Each node
+    keeps the weighted mean ``mu_v`` of its rows' target. For row ``(x, y)`` of
+    weight ``w`` and pre-row scale ``s^2`` selected by ``step_scale``:
 
     .. code-block:: text
 
-        log_weight(v) <- log_weight(v) - step * w * 0.5 (mu_v - y)^2 / s^2
-        mu_v <- mu_v + (w / (W_v + w)) (y - mu_v);  W_v <- W_v + w
-        log_weight_tree as in amf_classifier (Context Tree Weighting)
+        log_weight(v) <- log_weight(v) - step * w * 0.5 * (mu_v - y)^2 / s^2
+        mu_v          <- mu_v + (w / (W_v + w)) * (y - mu_v);   W_v <- W_v + w
+        extend [l_v, u_v] to x;   log_weight_tree via Context Tree Weighting
 
-        "residual": s^2 = sum w_r (y_r - pred_r)^2 / sum w_r   over rows predicted before
-        "target":   s^2 = sum w_r (y_r - ybar)^2 / sum w_r     over rows learned before
+        "residual": s^2 = sum w_r (y_r - pred_r)^2 / sum w_r   (pre-row errors)
+        "target":   s^2 = sum w_r (y_r - y_bar)^2 / sum w_r    (prior targets)
         "absolute": s^2 = 1
 
-    A tree's prediction mixes the means on the row's path, stopping at
-    ``v`` with probability ``0.5 exp(log_weight(v) - log_weight_tree(v))``;
-    the forest's is the mean of its trees'. Packed state size per group is
-    ``64 + T (48 + n_estimators (16 + N (64 + 16 k)))`` bytes for ``T``
-    targets and ``N`` nodes a tree.
+    Each tree mixes node means along ``x``'s path, stopping at ``v`` with
+    probability ``0.5 * exp(log_weight(v) - log_weight_tree(v))`` (``1`` at the
+    leaf), and the forest averages its trees.
 
-    .. rubric:: Example
+    .. rubric:: Examples
+
+    Fit a quadrant interaction and print tail MAE over the last 1,000 rows:
 
     .. code-block:: python
 
@@ -458,49 +408,50 @@ def amf_regressor(
     .. rubric:: See also
 
     - :func:`amf_classifier`, the classification forest counterpart.
-    - :func:`hoeffding_tree_regressor`, one tree whose splits a Hoeffding
-      bound decides, with linear leaves.
+    - :func:`hoeffding_tree_regressor`, a single incremental regression tree
+      with linear leaves and leaf intervals.
+    - :func:`krls`, online kernel ridge regression.
     - `Choose a forest's memory cap
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-forests-memory-cap.md>`_,
-      ``max_state_bytes`` and ``n_estimators`` for a stream's length and
-      width.
+      sizing ``max_state_bytes`` and ``n_estimators``.
 
     .. rubric:: Notes
 
-    **What the cap does.** Each distinct row outside a leaf's box adds two
-    nodes to a tree, so a tree of budget ``N`` nodes deepens for about
-    ``N / 2`` such rows. When a tree first reaches its budget, the bank
-    emits a one-time warning; the tree stops cutting and goes on learning
-    in the nodes it has, its means and weights over the prunings still
-    updated by every row, so its predictions stay sound but stop growing
-    finer. At the default 64 MiB with 10 trees and 1 target, a tree holds
-    69,904 nodes at 2 features (about 35,000 rows of deepening), 29,959 at
-    10 features, and 7,767 at 50; 4 targets at 10 features hold 7,489 a
-    tree, and 100 trees 2,995.
+    **Target-scale invariance.** Under ``step_scale="absolute"`` with
+    ``step=1``, rescaling a target by 0.1 multiplies squared loss weights by
+    100 (raising error 2.7x on a smooth target of sd 0.33 and 5x at a tenth of
+    that scale). Across 60 test cells (three target functions, five noise
+    levels, two caps, two lengths), default ``"residual"`` beat ``"target"`` in
+    47 cells while adding only 16 bytes per target. Error fell by up to 23% and
+    rose by at most 3.2% (0.164 vs. 0.200 and river's 0.204 on a low-noise
+    smooth target).
 
-    **How accuracy depends on the cap.** Measured against river 0.26.1's
-    ``AMFRegressor``, whose trees grow without bound, with 10 trees, on a
-    smooth unit-variance target of five of ten uniform features plus noise
-    of standard deviation 0.1, scored on the last quarter of the rows over
-    three seeds: after 20,000 rows the tail RMSE was 60% above river's at
-    256 KiB, 21% at 4 MiB, 8% at 16 MiB, 2% at 32 MiB and 3% below it at
-    64 MiB. After 200,000 rows it went on falling with the cap, from 0.734
-    at 256 KiB to 0.414 at 64 MiB; river's forest needed over 5 GB there.
-    A short stream hides the penalty, because the trees have not yet grown
-    past the cap: on two features every cap from 4 MiB up was within 3.5%
-    of river at 20,000 rows, and 256 KiB was 22% above. At equal bytes, 5
-    trees beat 10 under a tight cap, each tree growing deeper (at 4 MiB,
-    RMSE 0.545 against 0.556 after 20,000 rows of 10 features), and 10
-    beat 5 where the trees have room (0.470 against 0.492 at 32 MiB).
+    **Node budget and post-saturation box stretching.** Each node takes
+    ``64 + 16 * k`` bytes for ``k`` features, giving packed state
+    ``64 + T * (48 + n_estimators * (16 + N * (64 + 16 * k)))`` bytes for
+    ``T`` targets and ``N`` nodes per tree. Each cut adds two nodes, so a tree
+    deepens for roughly ``N / 2`` distinct rows. At 64 MiB with 10 trees and 1
+    target, that is 69,904 nodes per tree at 2 features, 29,959 at 10, and
+    7,767 at 50 (7,489 with 4 targets at 10 features, or 2,995 with 100 trees).
+    When a tree first hits its node budget, the bank emits a one-time
+    :class:`~rheon.ReadinessWarning` and stops cutting; incoming rows still
+    adjust node means, pruning weights, and continue stretching existing leaf
+    boxes ``[l_v, u_v]`` to enclose new points. Because saturated leaf boxes
+    keep stretching, raising ``max_state_bytes`` later on a saturated forest
+    allows new splits only in newly reached regions outside those stretched
+    boxes—start with a larger cap when deeper trees are needed.
 
-    **Memory and time.** A node here is ``64 + 16 k`` bytes, 96 at 2
-    features and 224 at 10; river's took 870 to 1,190 bytes in a Python
-    process (the growth of its resident memory over its node count), so a
-    forest as deep as river's takes a fifth to a ninth of its memory. A
-    deeper tree costs more a row: at 200,000 rows of 10 features the
-    forest took 2.9 us a row at 256 KiB and 18 us at 64 MiB, against
-    river's 390 us at 20,000 rows (Apple M4 Pro, one core, under a shared
-    load).
+    **Accuracy, memory, and throughput against river.** On a smooth
+    unit-variance target of 5 of 10 uniform features plus 0.1 Gaussian noise
+    over three seeds (evaluated on the final quarter), tail RMSE relative to
+    unbounded river 0.26.1 ``AMFRegressor`` at 20,000 rows was +60% at 256 KiB,
+    +21% at 4 MiB, +8% at 16 MiB, +2% at 32 MiB, and -3% at 64 MiB. After
+    200,000 rows, RMSE fell from 0.734 at 256 KiB to 0.414 at 64 MiB (where
+    river required over 5 GB). At equal tight memory (4 MiB, 20,000 rows), 5
+    trees beat 10 (0.545 vs. 0.556); at 32 MiB, 10 beat 5 (0.470 vs. 0.492).
+    Nodes use 96 to 224 bytes versus river's 870 to 1,190 bytes in Python,
+    running at 2.9 us per row (256 KiB) to 18 us (64 MiB) versus river's
+    390 us on Apple M4 Pro.
     """
     model: dict[str, Any] = {
         "type": "amf_regressor",

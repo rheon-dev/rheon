@@ -88,280 +88,169 @@ def hoeffding_tree_classifier(
     split_test: Literal["class_means", "hoeffding"] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online Hoeffding tree classifier.
+    """Incremental Hoeffding decision tree classifier with bounded per-group memory.
 
-    Fits an incremental Very Fast Decision Tree (VFDT) for streaming
-    classification with nonlinear decision boundaries and feature interactions
-    when linear discriminant boundaries (:func:`ew_class`) are too restrictive.
-    Each active leaf tracks per-feature, per-class running Gaussian statistics (mean, variance,
-    minimum, maximum) and splits once the Hoeffding bound guarantees that
-    the best split beats the runner-up (or a tie falls below ``tau``).
+    Use it for streaming classification with nonlinear decision boundaries or
+    feature interactions inside a compact per-group memory cap. Use
+    :func:`ew_class` for Gaussian classes or exponential decay, or
+    :func:`amf_classifier` for an ensemble of Mondrian trees that needs no
+    grace period or split test.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``,
-    ``weight`` and ``min_weight``, are in :mod:`rheon.spec`. A ``label``
-    column takes the place of ``targets``. Neither ``half_life``, ``lam``
-    nor ``min_settled_frac`` applies: Hoeffding-bound splits accumulate leaf
-    statistics without exponential decay or hard windows. A row of weight
-    ``w`` adds ``w`` to its leaf's class counts; what it adds toward
-    ``grace_period``, ``nb_threshold`` and a split's evidence is set by
-    ``merit_preprune`` (below). A row of weight 0 is scored without changing
-    the tree or any counter, and a row with a null label is scored without
-    learning. No
-    residual diagnostic or ``emit_feature_health`` applies.
+    Shared stream parameters such as ``clock``, ``group``, ``weight``, and
+    ``min_weight`` live in :mod:`rheon.spec`. ``label`` takes the place of
+    ``targets``; ``half_life``, ``lam``, ``min_settled_frac``, residual
+    diagnostics, and ``emit_feature_health`` are refused because Hoeffding
+    leaves accumulate statistics without exponential decay or hard windows.
+    Zero-weight rows and null labels emit predictions without modifying the
+    tree.
 
-    This model's own parameters:
-
+    ``features``
+        One or more numeric feature columns routed down the tree on every row.
     ``label``
-        The column that holds each row's class, read as a key: any dtype
-        with a string form, so ``["0", "1"]`` for an integer column and
-        ``["true", "false"]`` for a boolean one.
+        Column holding each row's class, read as text (for example ``["0", "1"]``
+        for integers or ``["true", "false"]`` for booleans).
     ``classes``
-        Every value the label can hold, in the order the ``p_<class>``
-        fields are written. Required, at least two, each named once and
-        none ``""``. A value outside ``classes`` is refused, naming the row.
+        At least two unique, non-empty class names in the order ``p_<class>``
+        fields are written. Any non-null value outside ``classes`` is refused,
+        naming the row.
     ``grace_period``
-        Minimum effective size a leaf must accumulate between split attempts:
-        incremental Kish's ``(W - W_at)² / (Σw² - Σw_at²)`` of the rows
-        observed since the last attempt under ``merit_preprune`` (so rescaling
-        every weight by a constant leaves splits invariant to floating-point
-        rounding, and growing weights keep triggering attempts), or raw weight
-        without it. Default ``200.0``, finite and above 0.
+        Minimum effective size a leaf must accumulate between split attempts,
+        finite and above ``0``. Default ``200.0``. Uses incremental Kish size
+        ``(W - W_at)² / (sum w² - sum w_at²)`` since the last attempt under
+        ``merit_preprune=True``, or raw leaf weight when ``False``.
     ``delta``
-        Hoeffding bound confidence level in ``(0, 1)``: smaller values
-        demand stronger evidence before splitting. Default ``1e-7``.
+        Split confidence level in ``(0, 1)``; smaller values require stronger
+        evidence before splitting. Default ``1e-7``.
     ``tau``
-        Tie-breaking threshold, finite and at least 0: split when the
-        Hoeffding bound falls below ``tau`` even if the top two features
-        remain close. A tie with not splitting is no reason to split (under
-        ``merit_preprune``). Default ``0.05``.
+        Non-negative finite tie-breaking threshold: split when the Hoeffding
+        bound falls below ``tau`` and the best feature passes the null check.
+        Default ``0.05``.
     ``split_criterion``
-        Merit function used to score candidate splits:
-
-        - ``"info_gain"`` (default): Shannon information gain, range
-          ``log2(C)``.
-        - ``"gini"``: Gini impurity reduction, the parent's impurity less
-          the children's weighted impurity (0 for not splitting), range
-          ``1 - 1 / C`` under ``merit_preprune`` (``1.0`` without it).
-        - ``"hellinger"``: Hellinger distance (binary classification only,
-          refused when ``len(classes) != 2``), range ``sqrt(2)``, a perfect
-          split's.
+        Split merit function: ``"info_gain"`` (default, range ``log2(C)``),
+        ``"gini"`` (range ``1 - 1 / C`` under ``merit_preprune=True``, ``1.0``
+        when ``False``), or ``"hellinger"`` (binary classification only, range
+        ``sqrt(2)`` under ``merit_preprune=True``).
     ``leaf_prediction``
-        How each active leaf produces class probabilities:
-
-        - ``"adaptive"`` (default): Naive Bayes Adaptive. Under
-          ``merit_preprune`` each leaf predicts its majority shares ``s``
-          and Naive Bayes ``b`` mixed, ``s + a (b − s)``, with
-          ``a = clamp(A / B, 0, 1)``, ``A = Σ w ⟨b − s, e_y − s⟩`` and
-          ``B = Σ w |b − s|²`` over the rows it predicted, each read
-          before the row is learned (``e_y`` the row's class as a one-hot
-          vector; ``a = 0`` while ``B = 0``). That ``a`` is the lean that
-          minimises the leaf's prequential Brier score
-          ``Σ w Σ_c (p_c − [c = y])²``: a leaf with no evidence predicts
-          its shares, the lean grows with the evidence, and the class is
-          the argmax of the mixture. The Brier score rewards calibrated
-          probabilities, not only the right class: an overconfident Naive
-          Bayes that is right as often as the majority class takes only
-          the share of the leaf its calibration earns. Without
-          ``merit_preprune``, river's rule: the cumulative correct weight
-          of each, ties to Naive Bayes.
-        - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's observed
-          effective size (Kish's ``W² / Σw²`` under ``merit_preprune``, raw
-          leaf weight without it) reaches ``nb_threshold``, majority class
-          before then.
-        - ``"majority"``: leaf class proportions.
-
-        Inactive (cap-deactivated) leaves always predict from their class
-        counts.
+        How active leaves emit probabilities: ``"adaptive"`` (default, Brier-
+        optimal mixture of majority class shares and Gaussian Naive Bayes under
+        ``merit_preprune=True``, or river's accuracy selector when ``False``),
+        ``"naive_bayes"`` (Gaussian Naive Bayes once leaf effective size
+        reaches ``nb_threshold``), or ``"majority"`` (class proportions).
+        Cap-deactivated leaves always emit class proportions.
     ``nb_threshold``
-        Minimum leaf effective size before ``leaf_prediction="naive_bayes"``
-        switches from majority class to Gaussian Naive Bayes: Kish's
-        ``W² / Σw²`` of the leaf's observed rows under ``merit_preprune``,
-        raw leaf weight without it. Default ``0.0``, finite and at least 0.
+        Non-negative minimum leaf effective size before
+        ``leaf_prediction="naive_bayes"`` switches from majority shares to
+        Gaussian Naive Bayes (cumulative Kish ``W² / sum w²`` under
+        ``merit_preprune=True``, raw weight when ``False``). Default ``0.0``.
     ``n_splits``
-        Number of evenly spaced candidate thresholds evaluated per feature
-        at a leaf. Under ``merit_preprune`` they span the pooled
-        ``mean ± 3 sd`` clipped to the feature's observed ``[min, max]``
-        (keeping usable cuts after an outlier); without ``merit_preprune``
-        they span the observed ``[min, max]`` directly. Default ``10``,
-        at least 1.
+        Number of evenly spaced thresholds evaluated per feature at a leaf,
+        integer at least ``1``. Default ``10``. Spans pooled ``mean ± 3 sd``
+        clipped to observed ``[min, max]`` under ``merit_preprune=True``, or
+        raw ``[min, max]`` when ``False``.
     ``min_branch_fraction``
-        Minimum weight share required on each side of a candidate split, in
-        ``[0, 0.5)``. Default ``0.01``.
+        Minimum weight share required on each side of a split, in ``[0, 0.5)``.
+        Default ``0.01``.
     ``max_share_to_split``
-        Maximum majority-class share at which a leaf attempts a split, in
-        ``(0, 1]``: past it the attempt is skipped and the leaf tries again
-        after its next grace period, as river's does in effect. Default
+        Maximum majority-class share in ``(0, 1]`` at which a leaf attempts a
+        split; purer leaves wait until their next grace period. Default
         ``0.99``.
     ``merit_preprune``
-        When ``True`` (default), the no-split null candidate at merit
-        ``0.0`` competes on every split attempt: a split fires only when the
-        best feature beats the null candidate (by ``split_test``) and either
-        beats the runner-up (``best - second > eps`` or ``eps < tau``) or the
-        runner-up itself fails to beat the null, so ties on uninformative
-        features do not split once ``eps < tau`` while a single informative
-        feature alongside noise features splits without waiting for ``tau``.
-        Incoming feature values entering class observers are causally clipped
-        to the finite-sample Student-t prediction span matching pooled
-        ``mean ± 4 sd`` (converging to ``±4 sd`` as effective sample size
-        grows, once at least two classes have usable spread) so an isolated
-        gross outlier or heavy-tailed draw cannot inflate one class's variance
-        into a phantom split. A
-        leaf whose test finds nothing tries again after its next grace
-        period; no leaf is deactivated for good. The bound's ``n`` and
-        ``nb_threshold`` read Kish's effective sample size ``W² / Σw²`` of
-        the rows the leaf's observers saw, while ``grace_period`` reads the
-        incremental Kish size since the last attempt; Gini's range is
-        ``1 - 1 / C`` and Hellinger's range is ``sqrt(2)``. Candidate
-        thresholds span pooled ``mean ± 3 sd`` clipped to observed
-        ``[min, max]``. Hoeffding's bound for a weighted mean of bounded terms
-        holds at exactly that ``n``, so multiplying every weight by a
-        constant moves no split or prediction, and at unit weights ``n`` is
-        the row count. Each class's Gaussian variance is the
-        reliability-weights form ``S / (W − Σw² / W)``, numpy's
-        ``cov(aweights=...)``. Naive Bayes then scores a feature only where
-        every class with weight has a variance on it, so every class's sum
-        is over the same terms (a class of one row otherwise scored at its
-        prior alone, and won on enough features). A feature on which a leaf
-        has seen both an exact zero and a nonzero value is scored as a
-        hurdle: the chance it is nonzero, at Laplace's rate ``(n₊ + 1) / (n
-        + 2)`` (scikit-learn's ``BernoulliNB(alpha=1)``), times, for a
-        nonzero value, the Gaussian of the class's nonzero values, with 5
-        rows of the leaf's pooled nonzero variance added to its own (weights
-        counted in rows of the class's mean weight). The plain Gaussian reads
-        a sparse feature's spread as its zeros', so a nonzero value is scored
-        by a variance of the order of its firing rate and a rare class can
-        win by tens of nats on noise. Where every nonzero value is one
-        constant, as a 0/1 indicator's, the rate alone is the factor. These
-        statistics take ``24 C + 4`` bytes for each feature a leaf sees mix
-        the two kinds of value, allocated when it first does; a stream with
-        no exact zero never allocates them. ``False`` is river's rule,
-        for parity with river's ``HoeffdingTreeClassifier``: weights as
-        counts (the bound's ``n`` the leaf's whole weight, variances ``S /
-        (W − 1)``), no null candidate, min-max thresholds, Gini and Hellinger
-        range 1, and naive Bayes leaving a class's density out of its own
-        sum where it is not finite.
+        When ``True`` (default), enables null-split prepruning (using
+        ``split_test`` and the null-beating runner-up rule), causal ``±4 sd``
+        Student-t observer clipping once two classes have spread, importance-
+        weight Kish effective counts, hurdle scoring for zero-inflated
+        features, and Brier-optimal adaptive leaf mixing. Set ``False`` for
+        exact parity with river's ``HoeffdingTreeClassifier`` rules.
     ``max_depth``
-        Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
-        (default) leaves depth unbounded up to the memory cap.
+        Optional maximum tree depth (integer ``>= 0``; ``0`` never splits).
+        Default ``None`` (bounded only by ``max_state_bytes``).
     ``nb_prior``
-        Bernoulli prior on a mixed (zero-inflated) feature's nonzero firing
-        rate in the hurdle naive Bayes leaf (active under
-        ``merit_preprune=True`` with ``leaf_prediction`` in ``"adaptive"``
-        or ``"naive_bayes"``):
-
-        - ``"laplace"`` (default): Laplace smoothing ``(n₊ + d) / (n + 2d)``
-          (``(n₊ + 1) / (n + 2)`` at unit weights, matching
-          ``BernoulliNB(alpha=1)``).
-        - ``"two_part"``: spike-and-slab prior mixing the leaf's pooled
-          nonzero rate ``q̂ = (N₊ + d_leaf) / (W + 2 d_leaf)`` (``H₀``)
-          against a class-specific ``Beta(1, 1)`` rate (``H₁``) by their
-          exact marginal likelihood ratio weighted by ``nb_prior_odds``,
-          using effective class counts ``k₊ = n₊ / d`` and
-          ``k₀ = (n − n₊) / d`` in rows of the class's mean weight
-          ``d = Σw² / n``. Keeps predictions near-invariant to sparse
-          uninformative columns on unbalanced streams without adding per-leaf
-          state; dense streams with no exact zero are bit-identical to plain
-          Gaussian Naive Bayes.
-
-        Refused when ``merit_preprune=False`` or
-        ``leaf_prediction="majority"``.
+        Bernoulli prior on a mixed zero-inflated feature's nonzero rate in
+        hurdle Naive Bayes leaves: ``"laplace"`` (default, matching
+        ``BernoulliNB(alpha=1)`` at unit weights) or ``"two_part"`` (spike-and-
+        slab prior shrinking sparse uninformative features toward the leaf's
+        pooled nonzero rate without adding leaf state). Refused when
+        ``merit_preprune=False`` or ``leaf_prediction="majority"``.
     ``nb_prior_odds``
-        Prior odds ``P(H₀) / P(H₁)`` of the pooled-rate spike against the
-        class-specific ``Beta(1, 1)`` slab when ``nb_prior="two_part"``.
-        Default ``None`` (``1.0``); finite and above 0. Larger values shrink
-        class rates more strongly toward the leaf pool; smaller values move
-        toward Laplace. Refused when ``nb_prior="laplace"``.
+        Positive finite prior odds ``P(H_0) / P(H_1)`` of the pooled-rate spike
+        against the class-specific ``Beta(1, 1)`` slab when
+        ``nb_prior="two_part"``. Default ``None`` (``1.0``). Refused when
+        ``nb_prior="laplace"``.
     ``split_test``
-        Null-split test used when ``merit_preprune=True`` to confirm that the
-        best feature beats not splitting:
-
-        - ``"class_means"`` (default): one-way ANOVA F-test across observed
-          class means from the feature's Gaussian observers using per-class
-          Kish effective counts ``n_c = W_c² / Σw_c²`` (``F(m - 1, Σ(n_c - 1))``
-          tested at Bonferroni-adjusted level ``delta / k`` across ``k``
-          features), with Hoeffding's bound ``best > eps`` as a fallback for
-          splits whose signal is in class spreads rather than means. Finds
-          weak location splits an order of magnitude sooner than Hoeffding
-          alone while holding the false-split level on heavy-tailed noise.
-        - ``"hoeffding"``: Hoeffding's bound ``best > eps`` alone, which
-          waits much longer on weak location splits in exchange for a pure
-          distribution-free bounded-merit bound.
-
-        Refused when ``merit_preprune=False``.
+        Null-split test confirming that the best feature beats not splitting
+        under ``merit_preprune=True``: ``"class_means"`` (default when
+        ``None``, one-way ANOVA F-test across class means at Bonferroni level
+        ``delta / k`` with Hoeffding fallback for spread-only splits) or
+        ``"hoeffding"`` (Hoeffding bound ``best > eps`` alone). Refused when
+        ``merit_preprune=False``.
     ``max_state_bytes``
-        Per-group packed state cap in bytes. Default ``262144`` (256 KB),
-        at most the bank's ``max_total_bytes``, refused below the bytes needed
-        for one active root leaf. When splitting would exceed the cap, the tree
-        stops growing and deactivates the lowest-promise leaves (dropping
-        their Gaussian observers while continuing to update their class
-        counts and predict from them), re-ranking leaves while capped every
-        ``ceil(grace_period) * max(1, active_leaves)`` learned rows, and when
-        a leaf's first row mixing zeros and nonzeros on a feature grows it
-        past the cap.
+        Per-group packed state cap in bytes, at least one active root leaf and
+        at most the bank's ``max_total_bytes``. Default ``262144`` (256 KiB).
+        Past the cap, splits pause and lowest-promise leaves drop their
+        observers while still counting classes.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, all read before the row is learned.
+    One output column named after the spec holds a record of these fields on
+    every row, all read before learning. See
     `docs/OUTPUTS.md#hoeffding_tree_classifier
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#hoeffding_tree_classifier>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``class``
-        The class with the largest predicted probability (earliest in
-        ``classes`` on a tie), an ``Enum`` of ``classes`` in their order.
-        Null before ``min_weight`` and before any labeled row is learned.
+        Predicted class with the largest probability (earliest in ``classes``
+        on a tie), an ``Enum`` of ``classes``. Null below ``min_weight`` or
+        before any labeled row is learned.
     ``p_<class>``
-        One per class in ``classes`` order: its predicted probability,
-        summing to 1.
+        Predicted probability for each class in ``classes`` order, summing to
+        ``1``.
     ``weight_sum``
-        Total weight accepted by the model before the row.
+        Total weight accepted by the model before this row.
     ``settled_frac``
-        Always null (no exponential decay).
+        Always null because no exponential decay applies.
     ``withheld_reason``
-        Why the row's prediction was withheld (``"below_min_weight"`` until
-        labeled weight reaches ``min_weight``), or null.
+        Reason predictions were withheld (such as ``below_min_weight``), or
+        null when emitted.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets`` (pass ``label`` instead), and ``ValueError`` for fewer than
-    two ``classes``, duplicate or empty class names, ``split_criterion=
-    "hellinger"`` with more than two classes, ``half_life``, ``lam`` or
-    ``min_settled_frac``, out-of-range hyperparameters, ``label`` listed in
-    ``features``, or ``max_state_bytes`` below one active root leaf or above
-    the bank's ``max_total_bytes``.
+    ``TypeError``
+        For ``targets`` (pass ``label`` instead) or invalid shared parameter
+        types (:mod:`rheon.spec`).
+    ``ValueError``
+        For fewer than two ``classes``, duplicate or empty class names,
+        ``split_criterion="hellinger"`` with more than two classes,
+        ``half_life``, ``lam``, or ``min_settled_frac``, ``label`` listed in
+        ``features``, incompatible ``nb_prior`` / ``nb_prior_odds`` /
+        ``split_test`` combinations, out-of-range hyperparameters, or
+        ``max_state_bytes`` below one active root leaf or above
+        ``max_total_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Each row is routed from the root through internal threshold tests
-    ``x[f] <= threshold`` to a leaf ``L`` and scored out-of-sample before
-    updating. If the row has positive weight ``w`` and a non-null label
+    Each row routes from the root via ``x[f] <= threshold`` to leaf ``L`` and
+    emits pre-row predictions. For positive weight ``w`` and non-null class
     ``c``:
 
     .. code-block:: text
 
         count[L, c] <- count[L, c] + w
         if L is active:
-            update per-(feature, class) Gaussian observer (n, mean, M2, min, max)
-            and, on a feature L has seen mix 0 and nonzero, the class's
-            nonzero-value statistics (n, mean, M2)
-            if n_obs(L) - last_attempt(L) >= grace_period:
-                evaluate n_splits thresholds per feature via Gaussian CDF split
-                eps = sqrt(R^2 * ln(1 / delta) / (2 * n_obs))   n_obs = W^2 / sum w^2 observed
-                split if beats_null and ((best - second_best > eps) or (eps < tau))
+            fold (x, w) into per-(feature, class) Gaussian observer (causally clipped to +-4 sd)
+            fold nonzero hurdle stats on features seen mixing 0 and nonzero values
+            if inc_kish(L) >= grace_period:
+                evaluate n_splits thresholds per feature via Gaussian CDF cuts
+                eps = sqrt(R^2 * ln(1 / delta) / (2 * n_obs))       n_obs = W^2 / sum w^2
+                split if beats_null(best) and (
+                    not beats_null(second) or best - second > eps or eps < tau
+                )
                 enforce max_state_bytes by ranking leaves on promise = n_L - max_c count[L, c]
 
-    Packed state size per group is
-    ``40 + 8 * C + 20 * B + (27 + 8 * C) * L + (40 * k + 8) * C * L_active
-    + (24 * C + 4) * M`` bytes for ``k`` features, ``C`` classes, ``B``
-    branches, ``L`` leaves, ``L_active`` active leaves and ``M`` features
-    mixing zeros and nonzeros, counted over the active leaves (at most ``k``
-    a leaf, 0 on a stream with no exact zero).
+    .. rubric:: Examples
 
-    .. rubric:: Example
+    Separate a 2-D quadrant checkerboard boundary and print tail accuracy:
 
     .. code-block:: python
 
@@ -388,8 +277,56 @@ def hoeffding_tree_classifier(
     .. rubric:: See also
 
     - :func:`hoeffding_tree_regressor`, the regression tree counterpart.
-    - :func:`ew_class`, for exponentially weighted Gaussian classification
-      with drift decay and hard windows.
+    - :func:`amf_classifier`, for an aggregated Mondrian classification forest.
+    - :func:`ew_class`, for exponentially weighted Gaussian classification with
+      decay and hard windows.
+
+    .. rubric:: Notes
+
+    **Importance weights, null prepruning, and observer clipping.** Under
+    ``merit_preprune=True``, Hoeffding bounds and ``nb_threshold`` use Kish's
+    cumulative count ``W² / sum w²``, while split attempts use the incremental
+    Kish count ``(W - W_at)² / (sum w² - sum w_at²)``. Class variances use the
+    reliability-weight form ``S / (W - sum w² / W)`` so uniform weight
+    rescaling moves no split or prediction. Once at least two classes have
+    usable spread on a feature, incoming values entering class observers are
+    causally clipped to the pre-row pooled mean plus or minus its predictive
+    Student-t span (converging to ``±4 sd``). That prevents isolated
+    heavy-tailed spikes from creating phantom splits. Under
+    ``split_test="class_means"``, ``beats_null`` tests one-way ANOVA
+    ``F(m - 1, sum(n_c - 1))`` at Bonferroni level ``delta / k`` using
+    per-class Kish counts ``n_c = W_c² / sum w_c²``, falling back to
+    ``best > eps`` for variance-only splits. A single informative feature
+    alongside noise splits immediately once the runner-up fails ``beats_null``.
+    Failed split attempts retry after the next grace period without permanently
+    deactivating the leaf.
+
+    **Adaptive leaf mixing and zero-inflated hurdle features.** Under
+    ``merit_preprune=True`` and ``leaf_prediction="adaptive"``, each leaf
+    predicts ``s + a * (b - s)`` mixing majority shares ``s`` and Naive Bayes
+    ``b`` by ``a = clamp(A / B, 0, 1)``, where ``A = sum w <b - s, e_y - s>``
+    and ``B = sum w |b - s|²`` minimize the leaf's pre-row Brier score. Naive
+    Bayes evaluates only features with positive variance in every seen class.
+    When a leaf sees both exact zeros and nonzeros on a feature, it models that
+    feature as a hurdle: a Bernoulli nonzero rate times a regularized nonzero
+    Gaussian (with 5 rows of pooled nonzero variance), or the rate alone for
+    constant nonzeros like 0/1 indicators. That stops sparse features from
+    overwhelming dense ones. ``nb_prior="two_part"`` mixes the pooled nonzero
+    rate ``q_hat = (N_+ + d_leaf) / (W + 2 d_leaf)`` against a class-specific
+    ``Beta(1, 1)`` slab by marginal likelihood ratio weighted by
+    ``nb_prior_odds``, using effective counts ``k_+ = n_+ / d`` and
+    ``k_0 = (n - n_+) / d`` where ``d = sum w² / n``.
+
+    **Memory cap and leaf reactivation.** Packed state per group is
+    ``40 + 8 * C + 20 * B + (27 + 8 * C) * L + (40 * k + 8) * C * L_active +
+    (24 * C + 4) * M`` bytes for ``k`` features, ``C`` classes, ``B`` branches,
+    ``L`` leaves, ``L_active`` active leaves, and ``M`` active mixed-zero
+    feature observers (``0`` on streams with no exact zero). While capped,
+    leaves re-rank by error weight every
+    ``ceil(grace_period) * max(1, active_leaves)`` learned rows (and whenever a
+    new hurdle observer pushes state past the cap), reactivating leaves whose
+    promise rises back into budget. All split transcendentals use portable
+    ``libm`` so trees match across platforms.
     """
     if "targets" in common:
         msg = (
@@ -447,290 +384,206 @@ def hoeffding_tree_regressor(
     leaf_conformal_window_rows: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online Hoeffding tree for regression.
+    """Incremental Hoeffding regression tree with adaptive linear leaves and intervals.
 
-    Fits one FIMT-DD regression tree per target with bounded quantization
-    observers, for streaming nonlinear regression with interaction effects and
-    piecewise-constant predictions (or piecewise-linear ones, with a linear
-    model in each leaf), supporting multiple targets and formula
-    targets alongside residual diagnostics (``emit_sigma``, ``conformal``,
-    ``emit_metrics``, ``emit_drift``, ``resid_quantiles``). Each target
-    maintains its own tree; active leaves summarize each numeric feature in
-    a bounded quantization observer and split using variance reduction and
-    the Hoeffding bound on the runner-up-to-best ratio.
+    Use it for streaming nonlinear regression with sharp threshold splits,
+    feature interactions, optional leaf-level linear models, and optional
+    per-leaf prediction intervals inside a fixed memory cap. Use :func:`ewridge`
+    for linear relationships, :func:`krls` for smooth kernel surfaces, or
+    :func:`amf_regressor` for an ensemble of Mondrian trees without split tests.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``,
-    ``weight``, ``min_weight`` and residual diagnostics, are in
-    :mod:`rheon.spec`. Neither ``half_life``, ``lam`` nor
-    ``min_settled_frac`` applies: Hoeffding-bound splits accumulate leaf
-    statistics without exponential decay or hard windows. A row of weight
-    ``w`` adds ``w`` to its leaf's weight; what it adds toward
-    ``grace_period`` and a split's evidence is set by ``merit_preprune``
-    (below). A row of weight 0 is scored without updating any
-    tree or counter, and a null target skips learning on that target alone.
-    Linear-only readings (``max_error_inflation``, ``emit_error_inflation``,
-    ``emit_influence``, ``emit_se_coef``, ``emit_robust_se``,
-    ``emit_support_coef``) are refused.
+    Shared stream parameters such as ``clock``, ``group``, ``weight``,
+    ``min_weight``, and residual diagnostics live in :mod:`rheon.spec`.
+    ``half_life``, ``lam``, ``min_settled_frac``, and linear-only switches
+    (``max_error_inflation``, ``emit_error_inflation``, ``emit_influence``,
+    ``emit_se_coef``, ``emit_robust_se``, ``emit_support_coef``) are refused.
+    Zero-weight rows predict without learning, and null targets skip learning
+    only for that target's tree.
 
-    This model's own parameters:
-
+    ``targets``
+        One or more numeric target columns, each fitted with its own tree.
+    ``features``
+        One or more numeric feature columns routed down each tree on every row.
     ``grace_period``
-        Minimum effective size accumulated in a leaf between split attempts:
-        incremental Kish's ``(W - W_at)² / (Σw² - Σw_at²)`` of the rows
-        observed since the last attempt under ``merit_preprune`` (so rescaling
-        every weight by a constant leaves splits invariant to floating-point
-        rounding, and growing weights keep triggering attempts), or raw weight
-        without it. Default ``200.0``, finite and above 0.
+        Minimum effective size accumulated in a leaf between split attempts,
+        finite and above ``0``. Default ``200.0``. Uses incremental Kish size
+        ``(W - W_at)² / (sum w² - sum w_at²)`` since the last attempt under
+        ``merit_preprune=True``, or raw leaf weight when ``False``.
     ``delta``
-        Hoeffding bound confidence level in ``(0, 1)``. Default ``1e-7``.
+        Split confidence level in ``(0, 1)``; smaller values require stronger
+        evidence before splitting. Default ``1e-7``.
     ``tau``
-        Tie-breaking threshold, finite and at least 0: split when the
-        Hoeffding bound falls below ``tau``. Default ``0.05``.
+        Non-negative finite tie-breaking threshold: split when the Hoeffding
+        bound falls below ``tau`` and the best cut passes prepruning. Default
+        ``0.05``.
     ``radius``
-        Quantization bucket width for each feature's observer, finite and
-        above 0, in the feature's own units, or ``None`` (default, identical to
-        ``"auto"``) to size
-        each feature automatically to the nearest power of two to
-        ``(8 / max_slots) * (q84 - q16) / 2`` (``0.25 * sd`` for a Gaussian at
-        ``max_slots=32``, with ~16% breakdown against early outliers). While a
-        leaf collects rows before its first split attempt, each feature stays
-        on a nested provisional grid that merges without buffering raw rows
-        and freezes at that attempt; below the root, each child starts from
-        the same quantile scale of its share of the parent's buckets on the
-        split feature and the parent's buckets on every other feature. A
-        feature that has not varied keeps no radius and is not scored until it
-        varies. Multiplying any feature by a power of two leaves the tree and
-        its predictions bit-identical. Pass an explicit positive float (such
-        as ``0.25``) to fix an absolute bucket width across all features and
-        leaves.
+        Quantization bucket width per feature observer, finite and above ``0``,
+        or ``None`` (default, identical to ``"auto"``) to adapt each feature's
+        bucket width to the nearest power of two to
+        ``(8 / max_slots) * (q84 - q16) / 2`` (``0.25 * sd`` on a Gaussian at
+        ``max_slots=32``). When exact distinct values fit within ``max_slots``
+        at the first split attempt, the frozen width caps at
+        ``pow2_floor(min_gap)`` so distinct ordinal levels stay separate while
+        preserving power-of-two scale equivariance.
     ``max_slots``
-        Maximum number of quantization buckets retained per feature per
-        active leaf (at least 2). Once full, new observations merge into
-        the nearest existing bucket. Default ``32``.
+        Maximum quantization buckets kept per feature per active leaf, integer
+        at least ``2``. Default ``32``. Overflow observations merge into the
+        nearest existing bucket.
     ``min_child_weight``
-        Minimum effective size required on each side of a candidate split
-        (finite and at least 1): Kish's ``W² / Σw²`` under
-        ``merit_preprune``, the side's weight without it. Default ``5.0``.
+        Minimum effective size required on each side of a split, finite and at
+        least ``1`` (Kish ``W² / sum w²`` under ``merit_preprune=True``, raw
+        weight when ``False``). Default ``5.0``.
     ``merit_preprune``
-        When ``True`` (default), a split must beat not splitting: the best
-        cut's two sides' means must differ by the two-sample ``t`` at their
-        pooled spread, ``t² = (n_l n_r / n)(ȳ_l − ȳ_r)² / ((S_l n_l / W_l +
-        S_r n_r / W_r) / (n − 2))``, at level ``delta`` over the cuts scored
-        (Bonferroni), each side counted by Kish's effective sample size
-        ``n = W² / Σw²`` and ``n = n_l + n_r``. The variance-reduction ratio
-        then chooses between features, its variances ``S / (W − Σw² / W)``
-        (numpy's ``cov(aweights=...)``) and its bound's ``n`` and
-        ``grace_period`` Kish's too: a weight is an importance, so
-        multiplying every weight by a constant moves no split, and at unit
-        weights each ``n`` is the row count.
-        ``False`` reads weights as river's counts (``n = W``, ``S / (W −
-        1)``). Without the test, the ratio alone split pure noise at its
-        first attempt. The test
-        cannot start an interaction no single cut shows (``y = sign(x0) *
-        x1``: at the root neither feature's cut moves the mean), which the
-        ratio alone, ``False``, learns from the noise's first split.
+        When ``True`` (default), proposed splits must pass a Bonferroni-
+        adjusted two-sample t-test at level ``delta`` across tested cuts so
+        pure noise does not split, and counts use importance-weight Kish
+        effective sizes. Set ``False`` for FIMT-DD / river parity, where
+        weights act as counts and tie-breaks can split pure parity interactions
+        such as ``y = sign(x0) * x1`` at the root.
     ``max_depth``
-        Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
-        (default) leaves depth unbounded up to the memory cap.
-    ``max_state_bytes``
-        Per-group packed state cap in bytes, shared equally across targets
-        when multiple targets are named. Default ``262144`` (256 KB),
-        at most the bank's ``max_total_bytes``, refused below the bytes
-        required for one active root leaf per target. A leaf's observers take
-        up to ``k (11 + 48 max_slots)`` bytes for ``k`` features under the
-        adaptive default ``radius=None`` (``k (2 + 48 max_slots)`` when
-        ``radius`` is set explicitly); where the cap a target leaves holds
-        fewer than four leaves' observers at once, a
-        :class:`~rheon.ReadinessWarning` names how many it holds and the
-        ``max_state_bytes`` or ``max_slots`` that holds four.
-        At the cap, the tree stops growing and deactivates the
-        lowest-promise leaves (ranked by leaf sum of squared deviations
-        ``S``), continuing to update leaf means and re-ranking while capped
-        every ``ceil(grace_period) * max(1, active_leaves)`` learned rows.
-        A leaf model and a leaf sketch are counted in the cap: each leaf
-        carries ``80 + 24 k`` bytes for the standardized perceptron, ``64 +
-        8 k`` unstandardized, ``72 + 32 k + 4 k (k + 1)`` for ridge, and up to
-        ``64 + 20 leaf_max_bins`` for its sketch. Under
-        ``leaf_interval_kind="conformal"``, each target tree instead reserves
-        ``48 + 16 leaf_conformal_window_rows`` bytes for its normalized score
-        window (zero bytes per leaf).
+        Optional maximum tree depth (integer ``>= 0``; ``0`` never splits).
+        Default ``None`` (bounded only by ``max_state_bytes``).
     ``leaf_prediction``
-        What a leaf predicts, river's names: ``"mean"``, the weighted mean
-        of the leaf's targets; ``"model"``, its linear model (the mean until
-        the model has learned a row); ``"adaptive"`` (default, river's),
-        whichever of the two has the lower faded squared error on the
-        leaf's rows, each scored before it learns the row. A spec written as
-        a dict, JSON or TOML without the key means ``"mean"``, the first
-        release's leaves, so a bank saved by 2.1.0 loads with the specs it
-        was saved with and continues to the bit.
+        Leaf prediction rule: ``"adaptive"`` (default, picks the lower faded
+        pre-row squared error between mean and linear model), ``"model"``
+        (linear leaf model, falling back to mean until learned), or ``"mean"``
+        (weighted target mean). Spec dicts, JSON, or TOML omitting this key
+        default to ``"mean"`` to match earlier saved states.
     ``leaf_model``
-        The leaves' linear model under ``"model"`` or ``"adaptive"``:
-        ``"perceptron"`` (default), a step of stochastic gradient descent a
-        row, ``O(k)``; or ``"ridge"``, the exact weighted ridge fit of the
-        leaf's rows, ``O(k²)`` a row. A new leaf starts from its parent's
-        model: the perceptron's weights, or the ridge fit as the prior its
-        own penalty shrinks toward.
+        Linear model inside each leaf under ``"model"`` or ``"adaptive"``:
+        ``"perceptron"`` (default, ``O(k)`` proximal SGD step) or ``"ridge"``
+        (``O(k²)`` exact weighted ridge shrinking toward the parent leaf's fit).
     ``leaf_learning_rate``
-        The perceptron's step size, finite and above 0. Default ``0.01``.
+        Positive finite step size for the leaf perceptron. Default ``0.01``.
     ``leaf_l2``
-        The perceptron's L2 penalty, finite and at least 0. Default ``0``.
+        Non-negative finite L2 penalty for the leaf perceptron. Default ``0.0``.
     ``leaf_ridge``
-        The ridge leaf's penalty, finite and above 0. Default ``1``.
+        Positive finite ridge penalty for ``leaf_model="ridge"``. Default
+        ``1.0``.
     ``leaf_standardize``
-        When ``True`` (default), the leaf model is fitted on the features
-        (and, for the perceptron, the target) standardized by their running
-        weighted means and spreads in that leaf, so its predictions do not
-        move when a feature or the target is shifted or rescaled, and
-        ``leaf_learning_rate`` means the same at any scale. ``False`` fits the raw values: the
-        perceptron is then river's ``LinearRegression`` with an ``SGD``
-        optimizer, and ridge is the batch ridge fit with an unpenalized
-        intercept.
+        When ``True`` (default), standardizes features (and target for
+        ``"perceptron"``) by each leaf's running weighted moments for shift
+        and scale invariance. Set ``False`` to fit raw values (matching river's
+        ``LinearRegression`` SGD step or raw ridge with unpenalized intercept).
     ``leaf_selector_decay``
-        ``"adaptive"``'s fading factor ``rho`` in ``(0, 1]`` for the squared
-        error of the mean and of the model. Default ``0.95``, river's.
+        Fading factor ``rho`` in ``(0, 1]`` for ``leaf_prediction="adaptive"``
+        pre-row squared errors. Default ``0.95``.
     ``leaf_interval``
-        A coverage in ``(0, 1)``, or an ascending list of them, emitted as
-        ``leaf_lo_<t>`` and ``leaf_hi_<t>`` (``leaf_lo_c<lvl>_<t>`` and
-        ``leaf_hi_c<lvl>_<t>`` for a list). Under the default
-        ``leaf_interval_kind="quantile"``, each leaf keeps a DDSketch of at
-        most ``leaf_max_bins`` buckets of its out-of-sample residuals and
-        reads ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` where
-        ``alpha = 1 - coverage``; a leaf's sketch starts empty at its split
-        and describes the leaf's residual distribution without a coverage
-        guarantee. Bounds are null until the leaf has a residual or whenever a
-        requested quantile falls inside a collapsed bucket. Under
-        ``leaf_interval_kind="conformal"``, each target
-        calibrates locally scaled normalized conformal scores
-        ``|y - pred| / s(leaf)`` over a sliding window of
-        ``leaf_conformal_window_rows`` positive-weight rows, where ``s(leaf)``
-        is the leaf's reliability-weighted residual standard deviation
-        ``sqrt(S / (W - Σw² / W))``, and emits
-        ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]`` with the
-        finite-sample conformal quantile ``q_hat``: exact at equal weights
-        while the scores are exchangeable, and at unequal weights the
-        weighted quantile with the next row at the window's mean weight,
-        exact only for a row of that weight. Bounds are null whenever
-        ``s(leaf)`` is undefined or zero, or before the window holds enough
-        scores to identify the requested coverage. Default ``None``.
+        Optional coverage level in ``(0, 1)``, or ascending list of levels,
+        emitting per-leaf ``leaf_lo_<t>`` and ``leaf_hi_<t>`` (or
+        ``leaf_lo_c<lvl>_<t>`` and ``leaf_hi_c<lvl>_<t>``). Default ``None``.
     ``leaf_relative_accuracy``
-        The sketch's relative accuracy, at least ``1e-6`` and below 1, or
-        ``None`` (default) for ``0.02``. Only with ``leaf_interval`` under
-        ``leaf_interval_kind="quantile"``.
-    ``leaf_max_bins``
-        The most buckets a leaf's sketch keeps, at least 4. Past it, extreme
-        buckets outside the requested ``leaf_interval`` coverage band (beyond
-        ``(1 + max(leaf_interval)) / 2`` in either tail and inside the gap
-        between ``(1 - min(leaf_interval)) / 2`` and
-        ``(1 + min(leaf_interval)) / 2``) merge first so requested levels stay
-        resolved; a level whose quantile still lands in a collapsed bucket is
-        reported as null. Default ``128``. Only with ``leaf_interval`` under
-        ``leaf_interval_kind="quantile"``.
-    ``leaf_interval_kind``
-        How ``leaf_interval`` constructs its bounds: ``"quantile"`` (default,
-        per-leaf residual sketch) or ``"conformal"`` (locally scaled
-        normalized conformal intervals). Only with ``leaf_interval``.
-    ``leaf_conformal_window_rows``
-        Number of recent positive-weight scored rows retained by each
-        target's normalized conformal window under
-        ``leaf_interval_kind="conformal"``. Default ``None`` (``1000`` rows);
-        must be large enough to identify every requested coverage
-        (``coverage * (window + 1) <= window``). Only with
+        Relative accuracy in ``[1e-6, 1)`` for per-leaf DDSketch residual
+        sketches under ``leaf_interval_kind="quantile"``, or ``None`` (default)
+        resolving to ``0.02``. Refused without ``leaf_interval`` or under
         ``leaf_interval_kind="conformal"``.
+    ``leaf_max_bins``
+        Maximum DDSketch buckets per leaf under
+        ``leaf_interval_kind="quantile"``, integer at least ``4``. Default
+        ``128``. Past the cap, buckets outside the requested ``leaf_interval``
+        quantile band collapse first by Bernoulli KL margin so requested levels
+        stay finite and resolved; levels landing in a collapsed bucket emit
+        null. Refused without ``leaf_interval`` or under ``"conformal"``.
+    ``leaf_interval_kind``
+        Interval method when ``leaf_interval`` is set: ``"quantile"`` (default,
+        per-leaf DDSketch of out-of-sample residuals) or ``"conformal"``
+        (locally scaled normalized conformal scores ``|y - pred| / s(leaf)``
+        over a per-target window). Refused without ``leaf_interval``.
+    ``leaf_conformal_window_rows``
+        Positive-weight rows kept in each target's normalized conformal window
+        under ``leaf_interval_kind="conformal"``. Default ``None`` (``1000``);
+        must satisfy ``coverage * (window + 1) <= window`` for every requested
+        level. Refused without ``leaf_interval_kind="conformal"``.
+    ``max_state_bytes``
+        Per-group packed state cap in bytes, shared equally across targets, at
+        least one active root leaf per target and at most ``max_total_bytes``.
+        Default ``262144`` (256 KiB). Emits a :class:`~rheon.ReadinessWarning`
+        at build time if a target's share holds fewer than four active leaves'
+        observers.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
+    One output column named after the spec holds a record of these fields on
+    every row, read before learning. See
     `docs/OUTPUTS.md#hoeffding_tree_regressor
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#hoeffding_tree_regressor>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
-    ``pred_<t>``
-        The prediction of the leaf the row routes to before learning: its
-        mean, its linear model's, or the one ``"adaptive"`` picks.
-        Null before the target's weight reaches ``min_weight`` or before
-        its first non-null observation.
-    ``resid_<t>``
-        Target minus ``pred_<t>``.
+    ``pred_<t>``, ``resid_<t>``
+        Per target: pre-row prediction of the reached leaf and ``y - pred_<t>``
+        when the target is present. Null before ``min_weight`` or before the
+        target's first non-null observation.
     ``leaf_lo_<t>``, ``leaf_hi_<t>``
-        With ``leaf_interval``, the bounds of the leaf's interval about
-        ``pred_<t>``; ``leaf_lo_c<lvl>_<t>`` and ``leaf_hi_c<lvl>_<t>``,
-        one pair per level, when ``leaf_interval`` is a list. Null where
-        ``pred_<t>`` is, while the leaf's sketch is empty under
-        ``"quantile"``, or while the leaf scale is undefined or the window is
-        too short to identify the level under ``"conformal"``.
+        Present when ``leaf_interval`` is set (``leaf_lo_c<lvl>_<t>`` and
+        ``leaf_hi_c<lvl>_<t>`` for a list of levels): per-leaf interval bounds
+        around ``pred_<t>``. Null when ``pred_<t>`` is null, while a leaf
+        sketch is empty or collapsed at the requested quantile, or when
+        ``s(leaf)`` is undefined or the conformal window is too short.
     ``weight_sum``
-        Total weight accepted by the model before the row.
+        Total weight accepted by the model before this row.
     ``settled_frac``
-        Always null (no exponential decay).
+        Always null because no exponential decay applies.
     ``withheld_reason``
-        Why the row's prediction was withheld, or null.
+        Reason predictions were withheld, or null when emitted.
+
+    Optional residual diagnostics add their fields as documented in
+    :mod:`rheon.spec`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError`` for
-    ``half_life``, ``lam`` or ``min_settled_frac``, out-of-range
-    hyperparameters (including ``max_slots < 2`` or ``radius <= 0``),
-    linear-only diagnostics, or ``max_state_bytes`` below one active root
-    leaf per target or above the bank's ``max_total_bytes``.
+    ``TypeError``
+        For invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For ``half_life``, ``lam``, or ``min_settled_frac``, linear-only
+        diagnostics, out-of-range hyperparameters (such as ``max_slots < 2``,
+        ``radius <= 0``, invalid ``leaf_interval`` or
+        ``leaf_conformal_window_rows``), interval-only options without
+        ``leaf_interval``, or ``max_state_bytes`` below one active root leaf
+        per target or above ``max_total_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Each target ``j`` owns an independent tree. Before updating, ``pred_j``
-    reads the mean ``mu_L`` of the leaf ``L`` reached by ``x``. For a
-    non-null ``y_j`` with positive weight ``w``:
+    Each target owns an independent tree. After routing row ``x`` to leaf ``L``
+    and emitting its pre-row prediction, a non-null ``y`` of positive weight
+    ``w`` steps ``L``'s Welford sums ``(W_L, mu_L, S_L, W2_L)`` and active
+    quantization observers:
 
     .. code-block:: text
 
-        update leaf Welford stats (W_L, mu_L, S_L, W2_L) with (y_j, w)
         if L is active:
-            update each feature's quantization observer (bucket = floor(x / radius_f))
-            if n_obs(L) - last_attempt(L) >= grace_period:
-                VR = var(S_obs) - (W_left/W_obs) var(left) - (W_right/W_obs) var(right)
-                eps = sqrt(ln(1 / delta) / (2 * n_obs))   n_obs = W^2 / sum w^2 observed
+            insert x_f into bucket floor(x_f / radius_f) for each feature f
+            if inc_kish(L) >= grace_period:
+                VR  = var(S_obs) - (W_l / W_obs) * var(l) - (W_r / W_obs) * var(r)
+                eps = sqrt(ln(1 / delta) / (2 * n_obs))            n_obs = W^2 / sum w^2
                 split if best_VR > 0 and (second_VR / best_VR < 1 - eps or eps < tau)
-                      and (not merit_preprune or the best cut's t-test passes)
+                      and (not merit_preprune or Bonferroni t-test passes)
                 enforce per-target cap by ranking leaves on promise = S_L
 
-    The leaf ``L``'s prediction and its leaf model, under ``"model"`` and
-    ``"adaptive"`` (``z`` the row's features, standardized by the leaf's
-    running means and spreads under ``leaf_standardize``, and ``y`` the
-    target likewise; ``eta = leaf_learning_rate``, ``l2 = leaf_l2``,
+    Under ``leaf_prediction="model"`` or ``"adaptive"`` (with standardized
+    features ``z`` and target ``y`` when ``leaf_standardize=True``,
+    ``eta = leaf_learning_rate``, ``l2 = leaf_l2``, and
     ``rho = leaf_selector_decay``):
 
     .. code-block:: text
 
-        perceptron:  y_hat = b + w'z
-                     a = 2 eta w_row / (1 + 2 eta w_row (1 + |z|^2))
-                     b <- b + a (y - y_hat)
-                     w <- (w + a (y - y_hat) z) / (1 + 2 eta l2)
-                     (leaf_standardize=False, river's SGD step on the raw values:
-                      b <- b + 2 eta w_row (y - y_hat),
-                      w <- w + eta (2 w_row (y - y_hat) x - l2 w))
-        ridge:       (C_xx + (leaf_ridge / W_L) I) beta = C_xy + (leaf_ridge / W_L) beta_parent
-                     y_hat = mean_y + beta'(x - mean_x)
-                     (C_xx, C_xy the leaf's weighted mean-form covariances, W_L
-                      its weight, beta_parent the parent's fit at the split, 0
-                      at the root; under leaf_standardize the same system with
-                      each feature scaled to unit spread, so the penalty is on
-                      the standardized slopes)
-        adaptive:    e_mean  <- rho e_mean  + w_row (y - mu_L)^2
-                     e_model <- rho e_model + w_row (y - y_hat)^2
-                     predict y_hat when e_model <= e_mean, else mu_L
+        perceptron:  y_hat = b + w' z
+                     a     = 2 * eta * w_row / (1 + 2 * eta * w_row * (1 + ||z||^2))
+                     b    <- b + a * (y - y_hat)
+                     w    <- (w + a * (y - y_hat) * z) / (1 + 2 * eta * l2)
+        ridge:       (C_xx + (leaf_ridge / W_L) * I) beta = C_xy + (leaf_ridge / W_L) * beta_parent
+                     y_hat = mean_y + beta' (x - mean_x)
+        adaptive:    e_mean  <- rho * e_mean  + w_row * (y - mu_L)^2
+                     e_model <- rho * e_model + w_row * (y - y_hat)^2
+                     predict y_hat if e_model <= e_mean else mu_L
 
-    Both errors are of the predictions before the row; a child inherits its
-    parent's model and errors at a split. The perceptron's step is the
-    implicit (proximal) one, so no learning rate makes it diverge.
+    Children inherit their parent's leaf model (as a prior for ``"ridge"``) and
+    selector errors on split.
 
-    Packed state size per target tree is
-    ``40 + 20 * B + 43 * L + k * (11 + 48 * max_slots) * L_active`` bytes
-    worst-case under the adaptive default ``radius=None`` (``2 + 48 *
-    max_slots`` per feature with an explicit ``radius``) for ``k`` features,
-    ``B`` branches, ``L`` leaves and ``L_active`` active leaves.
+    .. rubric:: Examples
 
-    .. rubric:: Example
+    Fit a quadrant interaction and print tail MAE over the last 1,000 rows:
 
     .. code-block:: python
 
@@ -742,9 +595,7 @@ def hoeffding_tree_regressor(
         y = np.where(x0 > 0, 2.0 * x1, -2.0 * x1) + 0.1 * rng.standard_normal(4_000)
         frame = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
 
-        # An interaction no single cut shows: no split beats none at the
-        # root, so the test against none (the default) never starts the
-        # tree; the ratio alone, FIMT-DD's rule, finds it.
+        # Pure sign interaction has zero root main effect, so turn off merit_preprune.
         reg = rp.spec.hoeffding_tree_regressor(
             "reg", targets=["y"], features=["x0", "x1"],
             grace_period=50.0, delta=1e-4, merit_preprune=False,
@@ -759,10 +610,60 @@ def hoeffding_tree_regressor(
 
     .. rubric:: See also
 
-    - :func:`hoeffding_tree_classifier`, the classification tree
-      counterpart.
-    - :func:`isotonic`, for 1-D monotone nonparametric regression with
-      decay or sliding windows.
+    - :func:`hoeffding_tree_classifier`, the classification tree counterpart.
+    - :func:`amf_regressor`, for an aggregated Mondrian regression forest.
+    - :func:`krls`, for smooth nonlinear kernel regression.
+    - :func:`isotonic`, for 1-D monotone nonparametric regression with decay or
+      hard windows.
+
+    .. rubric:: Notes
+
+    **Adaptive quantization observers and exact ordinal freeze.** Under
+    ``radius=None``, each root feature observer keeps exact distinct values up
+    to ``max_slots`` before coarsening on nested power-of-two grids, freezing
+    at the first split attempt to ``(8 / max_slots) * (q84 - q16) / 2`` (capped
+    at ``pow2_floor(min_gap)`` whenever exact distinct values fit within
+    ``max_slots`` so ordinal levels never merge). Child leaves inherit the
+    quantile scale of their share of the parent's buckets on the split feature
+    and the parent's buckets on all other features; constant features stay
+    unscored until they vary. Multiplying any feature by a power of two leaves
+    the grown tree and predictions identical to the bit.
+
+    **Importance-weight splits and leaf models.** Under ``merit_preprune=True``,
+    variances use the reliability-weight form ``S / (W - sum w² / W)`` and the
+    Bonferroni t-test uses ``t² = (n_l n_r / n) (y_bar_l - y_bar_r)² /
+    ((S_l n_l / W_l + S_r n_r / W_r) / (n - 2))`` with ``n = n_l + n_r`` in
+    Kish counts. The standardized perceptron uses an implicit proximal step
+    that never diverges for any learning rate; ``leaf_standardize=False`` uses
+    river's explicit raw SGD step
+    ``b <- b + 2 eta w_row (y - y_hat)``,
+    ``w <- w + eta (2 w_row (y - y_hat) x - l2 w)``.
+
+    **Band-bounded leaf sketches and normalized conformal intervals.** Under
+    ``leaf_interval_kind="quantile"``, each leaf starts an empty DDSketch on
+    split and reads ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` where
+    ``alpha = 1 - coverage``. Past ``leaf_max_bins``, extreme outer-tail
+    buckets beyond ``(1 + max(leaf_interval)) / 2`` and unqueried center
+    buckets inside ``((1 - min(leaf_interval)) / 2, (1 + min(leaf_interval)) /
+    2)`` merge first by largest Bernoulli KL-divergence (Sanov) margin so
+    requested bands stay resolved over long or heavy-tailed streams. Under
+    ``leaf_interval_kind="conformal"``, each target keeps one sliding window of
+    normalized scores ``|y - pred| / s(leaf)`` with
+    ``s(leaf) = sqrt(S / (W - sum w² / W))`` and emits
+    ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]``; coverage is exact
+    under exchangeability at equal weights, and uses weighted conformal
+    quantiles (at the window's mean weight) under unequal weights.
+
+    **State sizing and leaf deactivation.** Per-target tree state takes
+    ``40 + 20 * B + 43 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
+    (``obs_hdr = 11`` under ``radius=None``, ``2`` under explicit ``radius``),
+    plus per-leaf model bytes (``80 + 24 * k`` standardized perceptron,
+    ``64 + 8 * k`` raw perceptron, ``72 + 32 * k + 4 * k * (k + 1)`` ridge)
+    and either up to ``64 + 20 * leaf_max_bins`` bytes per leaf sketch or
+    ``48 + 16 * leaf_conformal_window_rows`` bytes per target conformal window.
+    At the cap, trees pause splitting and rank leaves by ``S_L`` every
+    ``ceil(grace_period) * max(1, active_leaves)`` learned rows, dropping
+    lowest-promise observers while continuing to step leaf means.
     """
     radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {

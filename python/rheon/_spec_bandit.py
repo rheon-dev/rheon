@@ -31,42 +31,33 @@ def bandit(
 ) -> dict[str, Any]:
     """Disjoint linear contextual bandit over a logged arm and reward stream.
 
-    Use it to recommend an arm from context features and evaluate linear
-    bandit policies online over logged bandit feedback: LinUCB
-    (``policy="linucb"``), linear Thompson sampling (``policy="lints"``), or
-    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm keeps an
-    exponentially weighted ridge regression with an undecayed prior in pooled
-    standardized context coordinates (centered on the pooled running mean
-    reward when ``fit_intercept=True``) and ``sigma_hat``-scaled exploration
-    widths, making arm choices equivariant to reward scale, reward level, and
-    per-feature scaling or shifting. Every row's recommendation is read
-    strictly before the row is learned.
+    Use it to recommend an arm from context features and evaluate LinUCB,
+    linear Thompson sampling, or epsilon-greedy online over logged feedback.
+    Use :func:`rls` for exponentially weighted regression without arm
+    selection, or :func:`ew_class` for supervised classification over labeled
+    classes.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``lam``, ``gap_cap``, ``min_weight``, ``embargo`` and
-    ``group``, are in :mod:`rheon.spec`. ``reward`` and ``arm`` take the
-    place of ``targets``. No diagnostic that reads regression residuals
-    applies, and each such switch is refused by name. This model's own:
+    Shared stream parameters such as ``clock``, ``half_life``, ``lam``,
+    ``gap_cap``, ``min_weight``, ``embargo``, and ``group`` live in
+    :mod:`rheon.spec`. ``reward`` and ``arm`` take the place of ``targets``,
+    and residual-based diagnostic switches are refused. Zero-weight rows and
+    rows with null ``arm`` or ``reward`` emit recommendations without modifying
+    any arm's fit.
 
     ``features``
-        Context feature columns read on every row.
+        One or more numeric context feature columns read on every row.
     ``arm``
-        The column that holds each row's logged arm, read as text (any dtype
-        with a string form). On a row whose ``arm`` or ``reward`` is null,
-        the model recommends an arm and scores every arm without updating any
-        arm's fit.
+        Column holding each row's logged arm, read as text.
     ``arms``
-        Every arm name the bandit chooses among, in the order the
-        ``score_<arm>`` fields and per-arm coefficients are written.
-        Required, at least two, each unique and non-empty. A non-null logged
-        arm not listed in ``arms`` is refused, naming the row.
+        At least two unique, non-empty arm names in the order ``score_<arm>``
+        fields and per-arm coefficients are written. Any non-null logged arm
+        outside ``arms`` is refused, naming the row.
     ``reward``
-        The numeric column that holds each row's logged reward for the logged
-        ``arm``.
+        Numeric column holding each row's logged reward for the logged ``arm``.
     ``policy``
-        The arm-selection rule:
+        Arm-selection rule:
 
         .. list-table::
            :header-rows: 1
@@ -76,160 +67,120 @@ def bandit(
              - selection rule
            * - ``"linucb"`` (default)
              - upper confidence bound
-               ``m_r + u' theta_a + alpha * sigma_hat * sqrt(u' A_a^-1 u)``;
+               ``m_r + u' theta_a + alpha * sigma_hat * sqrt(u' A_a^-1 u)``,
                deterministic given the state
            * - ``"lints"``
-             - linear Thompson sampling drawing ``theta_tilde_a ~ N(theta_a,
-               (alpha * sigma_hat)^2 A_a^-1)`` from the counter-based Philox
-               draw stream and choosing ``argmax_a (m_r + u' theta_tilde_a)``
+             - linear Thompson sampling drawing
+               ``theta_tilde_a ~ N(theta_a, (alpha * sigma_hat)^2 A_a^-1)``
+               from Philox and picking ``argmax_a (m_r + u' theta_tilde_a)``
            * - ``"epsilon_greedy"``
-             - chooses a uniformly random arm with probability ``epsilon``
-               and the greedy arm ``argmax_a (m_r + u' theta_a)`` with
-               probability ``1 - epsilon``; emits the exact selection
-               probability in ``p_arm``
+             - uniformly random arm with probability ``epsilon`` and greedy arm
+               ``argmax_a (m_r + u' theta_a)`` with probability
+               ``1 - epsilon``; writes the exact propensity in ``p_arm``
     ``alpha``
-        Exploration scale in units of posterior standard deviations (a
-        non-negative finite number, or ``"auto"`` for ``"linucb"``).
-        Defaults to ``"auto"`` for ``"linucb"``, which computes the
-        simultaneous Student-t upper quantile
-        ``t_{nu}(1 - (1 - confidence) / (2 * K))`` over ``K = len(arms)`` arms
-        with pooled residual degrees of freedom ``nu = max(1, W - sum_a df_a)``.
-        Defaults to ``1.0`` for ``"lints"`` (exact posterior sampling;
-        ``"auto"`` is refused under ``"lints"``). ``0.0`` recovers pure greedy
-        scoring. Refused under ``policy="epsilon_greedy"``.
+        Non-negative finite exploration multiplier in posterior standard
+        deviations, or ``"auto"`` for ``policy="linucb"``. Defaults to
+        ``"auto"`` for ``"linucb"`` (simultaneous Student-t upper quantile
+        ``t_{nu}(1 - (1 - confidence) / (2 * K))`` across ``K = len(arms)``
+        arms with ``nu = max(1, W - sum_a df_a)``) and ``1.0`` for ``"lints"``
+        (exact posterior sampling). ``0.0`` gives pure greedy scoring;
+        ``"auto"`` is refused under ``"lints"``, and ``alpha`` is refused under
+        ``"epsilon_greedy"``.
     ``confidence``
-        Simultaneous confidence level in ``(0, 1)`` for ``policy="linucb"``
-        when ``alpha`` is unset or ``"auto"``; default ``0.95``. Controls the
-        two-sided Bonferroni Student-t exploration multiplier across the
-        ``len(arms)`` arms. Refused outside ``(0, 1)``, beside an explicit
-        numeric ``alpha``, or under ``policy="lints"`` or
-        ``policy="epsilon_greedy"``.
+        Simultaneous two-sided confidence level in ``(0, 1)`` for
+        ``policy="linucb"`` when ``alpha`` is omitted or ``"auto"``. Default
+        ``None`` (``0.95``). Refused beside an explicit numeric ``alpha`` or
+        under other policies.
     ``epsilon``
         Uniform exploration probability in ``[0, 1]`` for
-        ``policy="epsilon_greedy"``. Default ``0.1``. Refused under
-        ``policy="linucb"`` and ``policy="lints"``.
+        ``policy="epsilon_greedy"``. Default ``None`` (``0.1``); refused under
+        ``"linucb"`` and ``"lints"``.
     ``ridge``
-        Per-arm ridge prior precision in pseudo-rows of information
-        (``ridge > 0``), applied in standardized context coordinates
-        (``A_a = ridge * I + D_a``) and never decayed. Default ``1.0``.
+        Positive finite per-arm prior precision in pseudo-rows of information,
+        applied as ``ridge * I`` in pooled standardized context coordinates and
+        never decayed. Default ``1.0``.
     ``seed``
-        Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream used by ``"lints"`` and ``"epsilon_greedy"``. Default ``None``, which is 0, so a run
-        draws the same stream every time.
+        Non-negative integer seed for the counter-based Philox draw stream used
+        by ``"lints"`` and ``"epsilon_greedy"``. Default ``None`` (``0``).
     ``max_state_bytes``
-        The most bytes a group may hold, at most the bank's
-        ``max_total_bytes``: per arm the data's centered information matrix,
-        right-hand side and decay, the pooled context, reward and noise
-        moments, and each arm's Cholesky factor, all fixed by the number of
-        arms and features. Default 256 KiB (``262_144``). Checked when the
-        spec is built.
+        Fixed per-group state byte cap, checked when the spec is built. Default
+        ``262144`` (256 KiB), at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, all but ``coef`` read before the row is learned.
+    One output column named after the spec holds a record of these fields on
+    every row, all except ``coef`` read before learning. See
     `docs/OUTPUTS.md#bandit
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#bandit>`_
-    gives each field's type and when it is null:
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#bandit>`_ for
+    types and full null rules:
 
     ``arm``
-        The recommended arm, an ``Enum`` of ``arms`` in their order.
+        Recommended arm as an ``Enum`` of ``arms`` in their declared order.
     ``score``
-        The score of the recommended arm.
+        Score of the recommended arm.
     ``score_<arm>``
-        One per arm in ``arms`` order: the arm's UCB score (``"linucb"``),
-        Thompson sample (``"lints"``), or greedy mean reward
-        (``"epsilon_greedy"``).
+        Per-arm UCB score (``"linucb"``), Thompson draw (``"lints"``), or
+        greedy mean reward (``"epsilon_greedy"``) in ``arms`` order.
     ``p_arm``
-        Present only under ``policy="epsilon_greedy"``: the probability this
-        row's own draw gave the recommended arm (``1 - epsilon + epsilon / K``
-        for the greedy arm, ``epsilon / K`` for a non-greedy exploratory arm).
-        Every row of positive weight draws afresh, so it is each row's
-        propensity.
+        Present only under ``policy="epsilon_greedy"``: exact selection
+        propensity (``1 - epsilon + epsilon / K`` for the greedy arm,
+        ``epsilon / K`` for an exploratory arm).
     ``weight_sum``
-        The accumulated weight of every row of positive weight, before the
-        row and before its decay. ``min_weight`` is checked instead against
-        the weight of the rows that taught an arm (a logged arm and reward),
-        since a row with no reward teaches nothing.
-    ``settled_frac``
-        How far the model had come toward its steady state under decay before
-        the row, null where nothing decays.
-    ``withheld_reason``
-        Why the row's fields were withheld, null where they were not.
+        Accumulated weight across all positive-weight rows before this row and
+        before its decay. ``min_weight`` checks only decayed weight from rows
+        with both logged ``arm`` and ``reward``.
+    ``settled_frac``, ``withheld_reason``
+        Shared readiness fields (:mod:`rheon.spec`).
     ``coef``
-        Per-arm linear coefficients in raw feature coordinates after the row
-        is learned, flattened in ``arms`` order, each holding
-        ``[intercept] + features`` (or ``features`` when
-        ``fit_intercept=False``). Features with no observed spread yet carry
-        slope ``0.0``. :func:`coef_index` maps each position to
-        ``(arm, term)``.
+        Post-row per-arm linear coefficients in raw feature coordinates
+        flattened in ``arms`` order (``[intercept] + features`` when
+        ``fit_intercept=True``, else ``features``). Features with no spread yet
+        carry slope ``0.0``. Mapped by :func:`coef_index`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for ``targets``,
-    since this model takes ``reward`` and ``arm``, and ``ValueError`` naming
-    the problem for:
+    ``TypeError``
+        For ``targets`` (pass ``reward`` and ``arm`` instead) or invalid shared
+        parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For fewer than two ``arms`` or duplicate/empty arm names, unknown
+        ``policy``, policy-mismatched ``alpha`` / ``confidence`` / ``epsilon``,
+        out-of-range numeric settings, ``reward`` or ``arm`` overlapping
+        ``features`` or each other, list-valued ``min_weight``,
+        ``emit_target_weight=True``, residual diagnostic switches, or fixed
+        state exceeding ``max_state_bytes``.
 
-    - fewer than two ``arms``, a duplicate arm, or an empty arm name;
-    - a ``policy`` other than ``"linucb"``, ``"lints"`` or ``"epsilon_greedy"``;
-    - ``alpha`` given with ``policy="epsilon_greedy"``, ``alpha="auto"`` given
-      with ``policy="lints"``, ``confidence`` given with a policy other than
-      ``"linucb"`` or beside a numeric ``alpha``, or ``epsilon`` given with
-      ``policy="linucb"`` or ``"lints"``;
-    - ``alpha < 0``, a non-finite or unrecognized ``alpha``, ``confidence``
-      outside ``(0, 1)``, ``epsilon`` outside ``[0, 1]``, or ``ridge <= 0``;
-    - ``reward`` or ``arm`` also listed in ``features``, or equal to each
-      other;
-    - a list-valued ``min_weight``, ``emit_target_weight=True``, or a
-      residual-based switch such as ``emit_sigma``;
-    - a configuration whose fixed state exceeds ``max_state_bytes``.
-
-    .. rubric:: The update
+    .. rubric:: Update equation
 
     The model tracks pooled exponentially decayed context moments ``(m, v)``
     (or raw second moments ``raw`` when ``fit_intercept=False``), pooled mean
     reward ``m_r`` (``0`` when ``fit_intercept=False``), and each arm's
-    decayed reward sum of squares ``S_yy,a``, read strictly before each row.
-    Active coordinates are those with positive spread (``v_j > 0``, or
-    ``raw_j > 0`` without an intercept); constant features take no prior and
-    no slope until they vary. With standardized context
-    ``u = [1, (x_j - m_j) / sqrt(v_j)]`` over active coordinates (or
-    ``[x_j / sqrt(raw_j)]`` without an intercept), undecayed prior
-    ``ridge * I`` in standardized coordinates (equivalently
-    ``A_0 = ridge * [[1, m'], [m, m m' + diag(v)]]`` in raw coordinates),
-    decay ``λ`` from ``half_life`` or ``lam``, and per-arm decayed data
+    decayed centered reward sum of squares ``S_yy,a``, read strictly before
+    each row. Over active coordinates with positive spread, let
+    ``u = [1, (x_j - m_j) / sqrt(v_j)]`` (or ``[x_j / sqrt(raw_j)]`` without an
+    intercept), with undecayed prior ``ridge * I`` and per-arm decayed data
     moments ``(D_a, d_a)`` centered on ``m_r``:
 
     .. code-block:: text
 
-        A_a = ridge I + D_a,           theta_a = A_a^-1 d_a
-        RSS_a = max(0, S_yy,a - d_a' A_a^-1 d_a - ridge ||theta_a||^2)
-        df_a = dim(u) - ridge * tr(A_a^-1)
+        A_a       = ridge * I + D_a,            theta_a = A_a^-1 d_a
+        RSS_a     = max(0, S_yy,a - d_a' A_a^-1 d_a - ridge * ||theta_a||^2)
+        df_a      = dim(u) - ridge * tr(A_a^-1)
         sigma_hat = sqrt((sum_a RSS_a) / (W - sum_a df_a))
-        width_a = sigma_hat * sqrt(u' A_a^-1 u)
+        width_a   = sigma_hat * sqrt(u' A_a^-1 u)
         LinUCB:          score_a = m_r + u' theta_a + alpha * width_a
         LinTS:           score_a = m_r + u' theta_tilde_a,
                          theta_tilde_a ~ N(theta_a, (alpha * sigma_hat)^2 A_a^-1)
         epsilon_greedy:  score_a = m_r + u' theta_a
 
-    Before ``W - sum_a df_a > 0`` and ``sigma_hat > 0`` (or while no feature
-    has spread when ``fit_intercept=False``), exploratory policies
-    (``"linucb"`` with ``alpha > 0`` and ``"lints"``) pull arms in turn,
-    picking the arm with the least decayed learned weight first. After scoring
-    a row of positive weight ``w > 0`` with logged ``(arm, reward) = (a*, r)``,
-    the model folds ``(x, r)`` into the pooled moments and into arm ``a*``'s
-    decayed sums and ``S_yy,a*``, and decays unpulled arms. Because
-    ``sigma_hat`` reads each arm's ridge residual sum of squares directly
-    rather than pre-update recursive residuals, a strong context signal common
-    to all arms does not inflate ``sigma_hat``.
+    After predicting a positive-weight row ``w > 0`` with logged ``(a*, r)``,
+    ``(x, r)`` folds into the pooled moments and into arm ``a*``'s decayed sums
+    and ``S_yy,a*``, while unpulled arms decay by ``lam``.
 
-    An arm no longer logged loses its data at the decay's pace and returns, in
-    the limit, to an average arm: posterior mean ``m_r`` (``0`` without an
-    intercept) and full prior width ``sigma_hat * ||u|| / sqrt(ridge)``, so
-    discounted LinUCB and LinTS revisit abandoned arms instead of locking
-    them out.
+    .. rubric:: Examples
 
-    .. rubric:: Example
+    Recommend arms from context ``x0`` where arm ``"a"`` pays ``x0`` and arm
+    ``"b"`` pays ``-x0``:
 
     .. code-block:: python
 
@@ -262,29 +213,36 @@ def bandit(
 
     .. rubric:: See also
 
-    - :func:`rls`, exponentially weighted recursive least squares for a
-      numeric target without arm selection.
-    - :func:`ew_class`, streaming Gaussian classification over labeled
-      classes.
+    - :func:`rls`, exponentially weighted recursive least squares without arm
+      selection.
+    - :func:`ew_class`, streaming Gaussian classification over labeled classes.
 
     .. rubric:: Notes
 
-    **Deterministic draws.** Stochastic policies (``"lints"`` and
-    ``"epsilon_greedy"``) draw from a counter-based Philox4x64-10 stream keyed by
-    ``(seed, group)`` and the spec name. A decision's draws sit at the count of
-    rows of positive weight stepped before it, plus, for a row only scored, the
-    rows of positive weight scored ahead of it that the model has not learned
-    yet (a :meth:`~rheon.polars.ModelBank.predict` call's earlier rows, the rows
-    an ``embargo`` holds). So every decision draws afresh, a zero-weight row
-    draws with the next row of weight, as if it were absent, a one-row
-    ``predict`` equals the next step to the last bit, and outputs are
-    invariant to chunking, saving and restoring.
+    **Scale equivariance and exact per-arm ridge RSS.** Because the undecayed
+    prior ``ridge * I`` lives in pooled standardized coordinates, the intercept
+    prior centers on ``m_r``, and exploration widths multiply by ``sigma_hat``,
+    recommendations are invariant to positive reward scaling, constant reward
+    shifts (when ``fit_intercept=True``), and per-feature affine transforms.
+    Computing ``sigma_hat`` directly from each arm's ridge RSS ``S_yy,a``
+    rather than pre-row recursive residuals keeps a shared context effect from
+    inflating ``sigma_hat``. Before ``W - sum_a df_a > 0`` and ``sigma_hat >
+    0`` (or while no feature has spread under ``fit_intercept=False``),
+    exploratory policies pull arms in turn starting with the least decayed
+    learned weight. Under finite decay, unpulled arms lose data at the decay
+    rate and revert toward an average arm (mean ``m_r`` and prior width
+    ``sigma_hat * ||u|| / sqrt(ridge)``) instead of staying locked out.
 
-    **Platforms.** The draws and every read use IEEE arithmetic, ``sqrt``, and
-    portable ``libm`` special functions (for ``alpha="auto"``), so with no
-    decay a bandit gives the same bits on every platform; under decay the
-    factor ``λ`` comes from the platform's math library, and the outputs agree
-    across platforms to its last bits.
+    **Deterministic draws and platforms.** Stochastic policies (``"lints"`` and
+    ``"epsilon_greedy"``) read from a counter-based Philox4x64-10 draw stream
+    keyed by ``(seed, group)`` and spec name, indexed by prior positive-weight
+    learned rows plus preceding unlearned evaluation rows (in
+    :meth:`~rheon.polars.ModelBank.predict` or under ``embargo``). Every
+    decision draws afresh, zero-weight rows share the next row's draw, and
+    one-row ``predict`` matches the next learning step to the bit. Without
+    decay, portable IEEE arithmetic and ``libm`` special functions make outputs
+    identical to the bit across platforms; under decay, platform ``lam`` math
+    agrees to its last bits.
     """
     if "targets" in common:
         msg = (
