@@ -121,12 +121,12 @@ for spec in specs:
 
 ```text
 spec         z  |z| > 1.96  log loss
-timid    -12.4        100%     0.501
+timid    -14.3        100%     0.505
 steady    +1.0          2%     0.494
-jumpy    +11.2        100%     0.529
+jumpy    +12.4        100%     0.534
 ```
 
-`timid` (`alpha=0.01`) reads `z = −12.4` because its coefficients stay too small, leaving probabilities clustered near `0.5`. `jumpy` (`alpha=5.0`) reads `z = +11.2` because large steps push probabilities toward `0` and `1`. Both flag 100% of rows and suffer worse log loss than `steady` (`z = +1.0`, 2% flagged, log loss `0.494`).
+`timid` (`alpha=0.01`) reads `z = −14.3` because its coefficients stay too small, leaving probabilities clustered near `0.5`. `jumpy` (`alpha=5.0`) reads `z = +12.4` because large steps push probabilities toward `0` and `1`. Both flag 100% of rows and suffer worse log loss than `steady` (`z = +1.0`, 2% flagged, log loss `0.494`).
 
 ## Fix a fit that is the wrong size
 

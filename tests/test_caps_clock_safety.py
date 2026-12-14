@@ -268,7 +268,7 @@ def test_pin_spellings_limits_learned_and_radius_auto() -> None:
 
     with pytest.raises(ValueError, match="not in features"):
         rp.spec.half_space_trees("h", features=["x0"], limits={"bogus": "learned"})
-    with pytest.raises(ValueError, match=r'mapping.*"learned"'):
+    with pytest.raises(ValueError, match=r'limits must be "learned"'):
         rp.spec.half_space_trees("h", features=["x0"], limits="bogus")  # type: ignore[arg-type]
 
     t_none = rp.spec.hoeffding_tree_regressor(

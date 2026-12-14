@@ -108,7 +108,7 @@ fn de_htr_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, 
                 Ok(None)
             } else {
                 Err(E::custom(format!(
-                    "expected a number or \"auto\", got {v:?}"
+                    "must be a number or \"auto\", but it is {v:?}. Use one of those."
                 )))
             }
         }

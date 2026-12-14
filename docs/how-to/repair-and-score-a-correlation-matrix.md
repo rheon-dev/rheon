@@ -106,12 +106,12 @@ for name in settings:
 
 ```text
        none: mean s 0.00, mean qlike 2.9644
-ledoit_wolf: mean s 0.16, mean qlike 1.5630
-        oas: mean s 0.16, mean qlike 1.5607
+ledoit_wolf: mean s 0.14, mean qlike 1.6416
+        oas: mean s 0.14, mean qlike 1.6295
   fixed_0_2: mean s 0.20, mean qlike 1.2841
 ```
 
-At a 30-row half-life (~87 effective rows across 190 pairs), unshrunk correlations suffer a QLIKE loss of 2.96 per row. Both `"ledoit_wolf"` and `"oas"` automatically pick `s ≈ 0.16` and nearly halve that loss without hand-tuning, adapting automatically as the effective row count shifts. Fixed `s = 0.2` scores lower here only because the true structure is known in advance.
+At a 30-row half-life (~87 effective rows across 190 pairs), unshrunk correlations suffer a QLIKE loss of 2.96 per row. Both `"ledoit_wolf"` and `"oas"` automatically pick `s ≈ 0.14` and cut that loss nearly in half without hand-tuning, adapting automatically as the effective row count shifts. Fixed `s = 0.2` scores lower here only because the true structure is known in advance.
 
 ## Score a predicted correlation matrix
 

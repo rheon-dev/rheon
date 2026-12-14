@@ -271,15 +271,15 @@ Each cell reports correlation bias ± standard error / RMSE across 190 closed bl
 | condition | `plain` | `kernel` | `preavg` | `preavg`, `psd=False` |
 |---|---|---|---|---|
 | clean | −0.001 ± 0.001 / 0.016 | −0.004 ± 0.003 / 0.042 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
-| noise | −0.177 ± 0.006 / 0.197 | −0.010 ± 0.003 / 0.046 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
-| noise, half observed, previous tick | −0.420 ± 0.014 / 0.465 | −0.091 ± 0.004 / 0.108 | −0.017 ± 0.008 / 0.114 | −0.021 ± 0.005 / 0.078 |
-| noise, half observed, refresh time | −0.219 ± 0.008 / 0.246 | −0.017 ± 0.005 / 0.075 | −0.020 ± 0.011 / 0.150 | −0.010 ± 0.008 / 0.106 |
+| noise | −0.177 ± 0.006 / 0.197 | −0.011 ± 0.003 / 0.045 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
+| noise, half observed, previous tick | −0.420 ± 0.014 / 0.465 | −0.095 ± 0.004 / 0.111 | −0.017 ± 0.008 / 0.114 | −0.021 ± 0.005 / 0.078 |
+| noise, half observed, refresh time | −0.219 ± 0.008 / 0.246 | −0.017 ± 0.005 / 0.074 | −0.020 ± 0.011 / 0.150 | −0.010 ± 0.008 / 0.106 |
 
 **On clean synchronous returns, `plain` is decisively most accurate.** Its RMSE is 0.016 versus 0.042 for `kernel` and 0.074 at best for `preavg`, because the robust estimators sacrifice efficiency that clean data does not require.
 
-**Microstructure noise slashes `plain` correlation by a third while leaving `kernel` and `preavg` nearly untouched.** Independent price noise inflates individual variances without affecting covariance, biasing `plain` by −0.177. `kernel` RMSE moves only from 0.042 to 0.046. `preavg` shifts by roughly 0.003 per block, canceling to three decimals across 190 blocks.
+**Microstructure noise slashes `plain` correlation by a third while leaving `kernel` and `preavg` nearly untouched.** Independent price noise inflates individual variances without affecting covariance, biasing `plain` by −0.177. `kernel` RMSE moves only from 0.042 to 0.045. `preavg` shifts by roughly 0.003 per block, canceling to three decimals across 190 blocks.
 
-**Asynchronous sampling is the hardest setting.** Carrying stale prices forward injects zero returns that bias `plain` by −0.420. Summing lagged cross-products keeps `kernel` bias to −0.091, while `preavg`'s multi-row smoothing window spans missed ticks cleanly (bias −0.017 and −0.021). Aligning rows with refresh time reduces `kernel` bias to −0.017 across 602 rows per block, while inflating `preavg` RMSE to 0.150 and 0.106 because fewer aligned rows remain to average.
+**Asynchronous sampling is the hardest setting.** Carrying stale prices forward injects zero returns that bias `plain` by −0.420. Summing lagged cross-products keeps `kernel` bias to −0.095, while `preavg`'s multi-row smoothing window spans missed ticks cleanly (bias −0.017 and −0.021). Aligning rows with refresh time reduces `kernel` bias to −0.017 across 602 rows per block, while inflating `preavg` RMSE to 0.150 and 0.106 because fewer aligned rows remain to average.
 
 **`psd=False` lowers `preavg` RMSE across all four conditions** (0.074 versus 0.113 on clean data). `psd=True` remains the default because eigenvalue clipping guarantees a positive semi-definite covariance matrix, whereas the balanced `psd=False` estimator can produce slightly negative eigenvalues. When reading individual correlations rather than inverting a full covariance matrix, the balanced form is more accurate on these streams.
 

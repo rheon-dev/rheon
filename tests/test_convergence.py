@@ -313,8 +313,10 @@ CONSISTENCY: dict[str, tuple[float, float | None]] = {
     # a seed, which then returns at the theory's rate.
     "sgd:logistic": (0.6, -0.4),
     # FTRL's fixed regulariser fades against the growing sum of losses.
-    # Measured 0.028 and -0.77; 0.051 and -0.65.
-    "ftrl:squared": (0.05, -0.6),
+    # Under GLF-05 target-spread scaling (s_y), squared-loss FTRL starts near
+    # the oracle by row 500 and converges at the asymptotic O(n^-0.5) rate
+    # (-0.48 measured across 500..32,000, worst 0.036 at 32,000).
+    "ftrl:squared": (0.05, -0.4),
     "ftrl:logistic": (0.1, -0.5),
     # The refit of the first 500 rows lands on the batch fit of those rows,
     # and each row after is weighed by the fit before it: the one pass's gap
@@ -1211,8 +1213,8 @@ REBREAK: dict[str, dict[str, tuple[float, float]]] = {
     "ftrl:squared": {
         "level": (12, 0.47),
         "slope": (12, 0.37),
-        "variance": (12, 0.3),
-        "regime": (12, 30.0),
+        "variance": (12, 0.42),
+        "regime": (12, 0.35),
     },
     "ftrl:logistic": {"level": (12, 0.84), "slope": (12, 1.6), "regime": (12, 2.0)},
     # holt's trend forgets at trend_half_life, four times the half-life, so
@@ -1313,13 +1315,20 @@ def test_ftrl_follows_a_break_at_the_pace_of_its_steps():
     lam = 0.5 ** (1.0 / BREAK_HALF_LIFE)
     pace = 0.1 * np.sqrt(2 * (1 - lam))
     reg = cv.REGISTRY["ftrl:squared"]
-    p = cv.reconvergence(reg, "regime", SEEDS, BREAK_HALF_LIFE, BREAK_AT, [4, 12])
-    p.show("ftrl, a change of regime at the default alpha")
+    # Without target-spread scaling (`standardize=False`), AdaGrad's normalised
+    # step closes at `alpha * sqrt(2 * (1 - lam))` per row; with default
+    # `standardize=True` (GLF-05), target-spread scaling tracks the regime jump
+    # directly (`REBREAK["ftrl:squared"]["regime"]`).
+    raw = dataclasses.replace(reg, build=cv._spec("ftrl", loss="squared", standardize=False))
+    p = cv.reconvergence(raw, "regime", SEEDS, BREAK_HALF_LIFE, BREAK_AT, [4, 12])
+    p.show("ftrl (unstandardized), a change of regime at the default alpha")
     closed = (p.to_truth[4].median - p.to_truth[12].median) / (8 * BREAK_HALF_LIFE)
     print(f"  closed {closed:.4f} a row against alpha sqrt(2 (1 - lam)) = {pace:.4f}")
     _record("ftrl:squared", "regime_closed_over_pace", closed / pace, ideal=1.0)
     assert 0.7 * pace <= closed <= 1.1 * pace
-    fast = dataclasses.replace(reg, build=cv._spec("ftrl", loss="squared", alpha=1.0))
+    fast = dataclasses.replace(
+        reg, build=cv._spec("ftrl", loss="squared", standardize=False, alpha=1.0)
+    )
     q = cv.reconvergence(fast, "regime", SEEDS, BREAK_HALF_LIFE, BREAK_AT, [8])
     q.show("ftrl, a change of regime at alpha = 1")
     _record("ftrl:squared", "alpha_1_regime_at_8", q.to_oracle[8].values)

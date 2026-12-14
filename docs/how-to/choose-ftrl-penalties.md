@@ -55,10 +55,10 @@ for hl in (100.0, 1_000.0):
 ```
 
 ```text
-half_life  100, default: intercept 4.944, slope 5.027, 5 / (1 + 0.0000) = 5.000 (planted 5)
-half_life  100,   l2_10: intercept 4.945, slope 4.687, 5 / (1 + 0.0691) = 4.677 (planted 5)
-half_life 1000, default: intercept 4.997, slope 5.007, 5 / (1 + 0.0000) = 5.000 (planted 5)
-half_life 1000,   l2_10: intercept 5.001, slope 4.971, 5 / (1 + 0.0069) = 4.966 (planted 5)
+half_life  100, default: intercept 4.997, slope 5.037, 5 / (1 + 0.0000) = 5.000 (planted 5)
+half_life  100,   l2_10: intercept 5.113, slope 4.778, 5 / (1 + 0.0691) = 4.677 (planted 5)
+half_life 1000, default: intercept 5.001, slope 4.995, 5 / (1 + 0.0000) = 5.000 (planted 5)
+half_life 1000,   l2_10: intercept 5.023, slope 4.975, 5 / (1 + 0.0069) = 4.966 (planted 5)
 ```
 
 At `half_life=100`, `l2=10` pulls the slope 6% below `5` while leaving the intercept unchanged. Leaving `l2` at its `0` default or lengthening the half-life tenfold brings the slope within 1% of truth.

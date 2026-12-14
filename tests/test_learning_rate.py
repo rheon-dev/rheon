@@ -168,8 +168,9 @@ SCHEDULES: dict[str, tuple[dict, str, float, tuple[float, float]]] = {
     ),
     # 7.40e-2, 3.21e-2, 1.12e-2: 2.3x, 2.9x
     "sgd adagrad": (_sgd(learning_rate=0.5, schedule="adagrad"), "squared", 0.5, (1.25, 1.5)),
-    # 5.37e-1, 1.97e-2, 6.39e-3: 27x, 3.1x
-    "ftrl squared": (_ftrl(loss="squared"), "squared", 0.5, (8.0, 1.5)),
+    # 7.51e-2, 3.21e-2, 1.16e-2: 2.3x, 2.8x (under GLF-05 s_y scaling, matching
+    # sgd adagrad's O(n^-0.5) excess-loss curve from row 1,000 onward).
+    "ftrl squared": (_ftrl(loss="squared"), "squared", 0.5, (1.25, 1.5)),
     # 1.83e-2, 2.58e-3, 1.03e-3: 7.1x, 2.5x
     "ftrl logistic": (_ftrl(), "logistic", 0.5, (3.5, 1.25)),
     # 5.04e-3, 1.88e-3, 9.42e-4: 2.7x, 2.0x

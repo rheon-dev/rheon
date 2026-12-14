@@ -424,7 +424,7 @@ print(f"classed right, out-of-sample: {(scored['class'] == scored['kind']).mean(
 ```
 
 ```text
-classed right, out-of-sample: 0.996
+classed right, out-of-sample: 0.991
 ```
 
 #### Notes

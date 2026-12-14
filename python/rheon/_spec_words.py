@@ -120,8 +120,6 @@ def words_refusal(who: str, key: str, got: str, words: Sequence[str], hint: Any 
     first: ``an int or "auto"``."""
     others = [a for a in typing.get_args(hint) if a in (int, float)]
     kinds = [{int: "an int", float: "a number"}[a] for a in others]
-    if any(typing.get_origin(a) in (dict, Mapping) for a in typing.get_args(hint)):
-        kinds.append("a mapping")
     taken = _listed(kinds + [quoted(w) for w in words])
     # A word renamed before 1.0 is told its new name, as the Rust side
     # tells it (`rheon_polars::RENAMED_VALUES`).

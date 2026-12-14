@@ -225,18 +225,17 @@ Importance-invariant steps cut error by 5% at `0.01` and by roughly 10% at `0.1`
 
 ## Choose `ftrl`'s `alpha`
 
-`alpha` sets `ftrl`'s learning-rate scale in coefficient units — target units (log-odds for logistic loss) per unit of standardized feature (or raw feature when `standardize=False`), defaulting to `0.1`.
+`alpha` sets `ftrl`'s learning-rate scale (default `0.1`). For logistic loss, `alpha` is in log-odds units per standardized feature (or raw feature when `standardize=False`). For squared loss, `ftrl` scales each coordinate's adaptive denominator by the target's running spread `s_y`, making `alpha` dimensionless so rescaling `y` leaves learning speed unchanged.
 
-**Under a finite half-life, `ftrl` closes on a break at the speed of `alpha` rather than `half_life`.** Each coordinate scales its gradient by the root of recent squared gradients, whose squared sum decays by `f²` each row so the root decays by `f` alongside `z`. Once large post-break gradients accumulate, the coefficient moves by roughly `alpha·√(2·(1 − f))` per row regardless of residual size. Here `f` is the per-row decay factor (`0.5 ** (1 / half_life)` when rows are one clock unit apart). Right after the break, before those squared gradients grow, steps move by at most `alpha` in one row. See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
+**Under a finite half-life, `ftrl` closes on a break faster under squared loss as `s_y` expands to match the jump.** Each coordinate scales its gradient by the root of decayed squared gradients (which decay by `f²` each row so the root decays by `f` alongside `z`). Without target-spread scaling, a raw jump of `D` would move by roughly `alpha·√(2·(1 − f))` per row, where `f = 0.5 ** (1 / half_life)` at unit row spacing. With squared-loss `s_y` scaling, the step expands alongside the target's spread during the jump, closing in roughly `D / (s_y · alpha · √(2 · (1 − f)))` rows. See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
 
-1. **Estimate the largest jump `D` you need to track**, in coefficient units.
-2. **Decide how many rows you can afford to wait for convergence.**
-3. **Start from `D / (alpha · √(2 · (1 − f)))` for `alpha`.** At `half_life=200` and unit row spacing, `√(2 · (1 − f))` is `0.083`, putting the default `alpha` at roughly `2,400` rows for a jump of `20`.
-4. **Verify on a planted break and increase `alpha` if recovery is slow.** The formula is a guide rather than a strict bound. Across intercept jumps of `2` and `20`, half-lives of `200` and `1,000`, and `alpha` from `0.1` to `1`, covering 90% of a break took `0.37` to `0.96` times that estimate.
+1. **Start at the default `alpha=0.1`.** Under squared loss, `s_y` scaling adapts step sizes automatically to the target's scale.
+2. **Decide how many rows you can afford to wait after a break.** Larger `alpha` closes on breaks faster at the cost of higher steady-state coefficient jitter.
+3. **Compare a few `alpha` values (`0.1`, `0.3`, `1.0`) on a planted break** and measure both recovery rows and stationary spread.
 
 Higher `alpha` tracks breaks sooner while adding steady-state jitter.
 
-Plant a level jump of `20` and compare actual rows to cover 90% of the jump against `D / (alpha·√(2·(1 − f)))` and pre-jump steady-state spread (over 2,000 stationary rows):
+Plant a level jump of `20` and compare actual rows to cover 90% of the jump against the unscaled pace `D / (alpha·√(2·(1 − f)))` and pre-jump steady-state spread (over 2,000 stationary rows):
 
 ```python
 # Simulate y = level + x + noise where the level jumps from 0 to 20 at row 4,000.
@@ -252,7 +251,7 @@ specs = [rp.spec.ftrl(f"alpha_{a:g}", targets=["y"], features=["x"], loss="squar
                       half_life=200.0, alpha=a, coef_every=0) for a in alphas]
 out = pl.scan_parquet("level.parquet").rheon.fit_predict(specs).collect()
 
-# Measure rows to cover 90% of the jump vs. the pace formula, plus pre-jump intercept spread.
+# Measure rows to cover 90% of the jump vs. the unscaled pace formula, plus pre-jump intercept spread.
 root = math.sqrt(2 * (1 - 0.5 ** (1 / 200)))           # sqrt(2 * (1 - f)), where f is one-row decay
 for a in alphas:
     intercept = out[f"alpha_{a:g}"].struct.field("coef").list.get(0).to_numpy()
@@ -262,12 +261,12 @@ for a in alphas:
 ```
 
 ```text
-alpha 0.1: 2276 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 2404), steady-state spread 0.037
-alpha 0.3:  760 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 801), steady-state spread 0.062
-alpha 1  :  166 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 240), steady-state spread 0.121
+alpha 0.1:  146 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 2404), steady-state spread 0.042
+alpha 0.3:   54 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 801), steady-state spread 0.066
+alpha 1  :   16 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 240), steady-state spread 0.124
 ```
 
-At `alpha=0.1`, covering 90% of the jump takes `2,276` rows against the `2,404`-row estimate, and steady-state spread scales smoothly with `alpha`. For tuning `ftrl`'s regularization terms alongside `alpha`, see [Choose `ftrl`'s penalties](choose-ftrl-penalties.md).
+At `alpha=0.1`, target-spread scaling closes 90% of the jump in `146` rows (more than `15×` faster than the `2,404`-row unscaled pace), while keeping steady-state spread at `0.042`. Increasing `alpha` to `0.3` or `1.0` shortens recovery to `54` or `16` rows while increasing stationary spread to `0.066` or `0.124`. For tuning `ftrl`'s regularization terms alongside `alpha`, see [Choose `ftrl`'s penalties](choose-ftrl-penalties.md).
 
 ## Choose `pa`'s `mode`
 

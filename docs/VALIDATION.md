@@ -42,7 +42,7 @@ Every prediction is out-of-sample: each row is predicted before the model learns
 
 ## 1. Solve schedule (`solve_every` default = by weight, half_life/50 in steady state)
 
-Solving every `half_life/d` clock units, half_life = 500.0, on `y0`. The 7 schedules run as 7 specs in one pass over the rows (0.04s).
+Solving every `half_life/d` clock units, half_life = 500.0, on `y0`. The 7 schedules run as 7 specs in one pass over the rows (0.05s).
 
 | divisor | n | r2 | ic | hit_rate | mse |
 |---|---|---|---|---|---|
@@ -84,14 +84,14 @@ Lasso path [0.01, 0.001, 0.0001, 0.0]. `l1_ratio` = 1 is pure lasso; below 1 the
 
 ## 4. Kalman `share_p` approximation
 
-Two targets (`y0` and `y1`) with very different noise levels. One spec holds both, so both wait the longer embargo. `P` is held in units of the noise, so with both targets on every row the shared `P` is each target's own and the two specs score the same: sharing saves work and changes no prediction. Both specs run in 0.02s total.
+Two targets (`y0` and `y1`) with very different noise levels. One spec holds both, so both wait the longer embargo. `P` is held in units of the noise, so with both targets on every row the shared `P` is each target's own and the two specs score the same: sharing saves work and changes no prediction. Both specs run in 0.03s total.
 
 | spec | slot | target | n | r2 | ic | mse |
 |---|---|---|---|---|---|---|
-| per_target_p | pred_y0 | y0 | 14279 | -0.0191741 | -0.00736888 | 1.17372e-06 |
-| per_target_p | pred_y1 | y1 | 14279 | -0.111299 | -0.0398105 | 5.51096e-06 |
-| shared_p | pred_y0 | y0 | 14279 | -0.0191741 | -0.00736888 | 1.17372e-06 |
-| shared_p | pred_y1 | y1 | 14279 | -0.111299 | -0.0398105 | 5.51096e-06 |
+| per_target_p | pred_y0 | y0 | 14279 | -0.0191725 | -0.00737126 | 1.17372e-06 |
+| per_target_p | pred_y1 | y1 | 14279 | -0.111299 | -0.0398119 | 5.51096e-06 |
+| shared_p | pred_y0 | y0 | 14279 | -0.0191725 | -0.00737126 | 1.17372e-06 |
+| shared_p | pred_y1 | y1 | 14279 | -0.111299 | -0.0398119 | 5.51096e-06 |
 
 **Result:** the two specs score the same in every digit shown, so the default, `share_p=False`, costs no accuracy, only the work of a second `P`.
 
@@ -104,14 +104,14 @@ Each target under its own embargo, every model at the same memory ([How the runs
 | ewridge | pred_y0 | y0 | 14283 | -0.0147959 | -0.00132871 | 0.499083 | 1.16848e-06 |
 | ewridge_every_row | pred_y0 | y0 | 14283 | -0.0646675 | -0.120803 | 0.496614 | 1.2259e-06 |
 | rls | pred_y0 | y0 | 14283 | -0.0644381 | -0.120948 | 0.496543 | 1.22564e-06 |
-| kalman | pred_y0 | y0 | 14283 | -0.0646777 | -0.120796 | 0.496755 | 1.22591e-06 |
+| kalman | pred_y0 | y0 | 14283 | -0.0646765 | -0.120801 | 0.496826 | 1.22591e-06 |
 | lasso | pred_y0__p0 | y0 | 14283 | -0.0147995 | -0.00132934 | 0.499083 | 1.16848e-06 |
 | lasso | pred_y0__p0.0001 | y0 | 14283 | -0.00368412 | -0.0144557 | 0.504374 | 1.15568e-06 |
 | lasso | pred_y0__p0.001 | y0 | 14283 | -0.00088852 | -0.0124867 | 0.500071 | 1.15246e-06 |
 | ewridge | pred_y1 | y1 | 14279 | -0.052132 | -0.00735021 | 0.495413 | 5.21755e-06 |
 | ewridge_every_row | pred_y1 | y1 | 14279 | -0.111272 | -0.0398077 | 0.493452 | 5.51082e-06 |
 | rls | pred_y1 | y1 | 14279 | -0.110781 | -0.0400024 | 0.493452 | 5.50839e-06 |
-| kalman | pred_y1 | y1 | 14279 | -0.111299 | -0.0398105 | 0.493452 | 5.51096e-06 |
+| kalman | pred_y1 | y1 | 14279 | -0.111299 | -0.0398119 | 0.493452 | 5.51096e-06 |
 | lasso | pred_y1__p0 | y1 | 14279 | -0.0521462 | -0.00735635 | 0.495413 | 5.21762e-06 |
 | lasso | pred_y1__p0.0001 | y1 | 14279 | -0.0411806 | -0.0268843 | 0.499335 | 5.16324e-06 |
 | lasso | pred_y1__p0.001 | y1 | 14279 | -0.00456231 | -0.0246413 | 0.494292 | 4.98165e-06 |
@@ -128,16 +128,16 @@ The models of section 5 on the raw features and on each feature in units of its 
 | ewridge | y0 | raw | 14283 | -0.0147959 | -0.00132871 | 1.16848e-06 |
 | ewridge_every_row | y0 | z-scores | 14282 | -0.0503423 | -0.125776 | 1.20949e-06 |
 | ewridge_every_row | y0 | raw | 14283 | -0.0646675 | -0.120803 | 1.2259e-06 |
-| kalman | y0 | z-scores | 14282 | -0.0504344 | -0.12539 | 1.2096e-06 |
-| kalman | y0 | raw | 14283 | -0.0646777 | -0.120796 | 1.22591e-06 |
+| kalman | y0 | z-scores | 14282 | -0.0504322 | -0.125399 | 1.20959e-06 |
+| kalman | y0 | raw | 14283 | -0.0646765 | -0.120801 | 1.22591e-06 |
 | rls | y0 | z-scores | 14282 | -0.0503489 | -0.125772 | 1.2095e-06 |
 | rls | y0 | raw | 14283 | -0.0644381 | -0.120948 | 1.22564e-06 |
 | ewridge | y1 | z-scores | 14278 | -0.0390449 | -0.00407214 | 5.15298e-06 |
 | ewridge | y1 | raw | 14279 | -0.052132 | -0.00735021 | 5.21755e-06 |
 | ewridge_every_row | y1 | z-scores | 14278 | -0.0530974 | -0.00725888 | 5.22268e-06 |
 | ewridge_every_row | y1 | raw | 14279 | -0.111272 | -0.0398077 | 5.51082e-06 |
-| kalman | y1 | z-scores | 14278 | -0.0536403 | -0.00722758 | 5.22537e-06 |
-| kalman | y1 | raw | 14279 | -0.111299 | -0.0398105 | 5.51096e-06 |
+| kalman | y1 | z-scores | 14278 | -0.0536358 | -0.00722947 | 5.22535e-06 |
+| kalman | y1 | raw | 14279 | -0.111299 | -0.0398119 | 5.51096e-06 |
 | rls | y1 | z-scores | 14278 | -0.0531129 | -0.00726301 | 5.22275e-06 |
 | rls | y1 | raw | 14279 | -0.110781 | -0.0400024 | 5.50839e-06 |
 

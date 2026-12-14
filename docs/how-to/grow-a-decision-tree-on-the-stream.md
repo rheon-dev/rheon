@@ -64,11 +64,11 @@ for name in ("linear", "tree", "tree_soon"):
 
 ```text
 linear: rows 0-1,999 0.574, 2,000-4,999 0.602, 5,000 on 0.610
-tree: rows 0-1,999 0.556, 2,000-4,999 0.743, 5,000 on 0.891
-tree_soon: rows 0-1,999 0.634, 2,000-4,999 0.889, 5,000 on 0.896
+tree: rows 0-1,999 0.634, 2,000-4,999 0.888, 5,000 on 0.896
+tree_soon: rows 0-1,999 0.689, 2,000-4,999 0.894, 5,000 on 0.895
 ```
 
-Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` plateaus near `0.61`, whereas `delta=1e-3` reaches `0.889` by rows 2,000–4,999 while the default `delta` catches up past row 5,000.
+Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` plateaus near `0.61`, whereas `delta=1e-3` reaches `0.689` in the first 2,000 rows and `0.894` by rows 2,000–4,999 while the default `delta` reaches `0.888` over rows 2,000–4,999 and `0.896` past row 5,000.
 
 ## Predict a number with a tree
 
@@ -110,12 +110,12 @@ for s in ("linear", "tree_raw", "tree_scaled", "tree_fixed"):
 
 ```text
 linear: 0.597
-tree_raw: 0.146
-tree_scaled: 0.117
+tree_raw: 0.110
+tree_scaled: 0.137
 tree_fixed: 0.450
 ```
 
-With fixed `radius=0.25`, `tree_fixed` cannot isolate the `0.005` threshold and stays at `0.450`, its leaves' linear models standing in for the split it cannot make. The adaptive default (`tree_raw`) isolates both thresholds directly on the unscaled columns, cutting RMSE to `0.146` (close to `tree_scaled` at `0.117`).
+With fixed `radius=0.25`, `tree_fixed` cannot isolate the `0.005` threshold and stays at `0.450`, its leaves' linear models standing in for the split it cannot make. The adaptive default (`tree_raw`) isolates both thresholds directly on the unscaled columns, cutting RMSE to `0.110` (comparable to `tree_scaled` at `0.137`).
 
 ## Key parameters
 

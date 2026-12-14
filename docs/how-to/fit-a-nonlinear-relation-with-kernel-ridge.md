@@ -64,12 +64,12 @@ for s in ("linear", "kernel", "few_atoms", "gamma_50"):
 
 ```text
 linear: error 0.861, atoms -
-kernel: error 0.027, atoms 43
-few_atoms: error 0.091, atoms 20
+kernel: error 0.049, atoms 33
+few_atoms: error 0.064, atoms 20
 gamma_50: error 0.672, atoms 100
 ```
 
-Default `krls` tracks the surface to ~0.03 (`0.027`) using only 43 of its 100 atoms, whereas linear ridge misses by ~0.86 (`0.861`). Capping `max_atoms=20` starves the dictionary (`0.091`), while `gamma=50` fills all 100 atoms early and fails to generalize (`0.672`).
+Default `krls` tracks the surface to ~0.05 (`0.049`) using only 33 of its 100 atoms, whereas linear ridge misses by ~0.86 (`0.861`). Capping `max_atoms=20` increases error to `0.064`, while `gamma=50` fills all 100 atoms early and fails to generalize (`0.672`).
 
 ## Keep the fit current when the relation moves
 
@@ -103,12 +103,12 @@ for s in ("every_row", "half_life", "window"):
 ```
 
 ```text
-every_row: rows 4,000 to 4,999 0.037, rows from 7,000 0.787
-half_life: rows 4,000 to 4,999 0.109, rows from 7,000 0.108
-window: rows 4,000 to 4,999 0.218, rows from 7,000 0.207
+every_row: rows 4,000 to 4,999 0.062, rows from 7,000 0.785
+half_life: rows 4,000 to 4,999 0.156, rows from 7,000 0.156
+window: rows 4,000 to 4,999 0.286, rows from 7,000 0.276
 ```
 
-The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.787`). Both `half_life=500` (`0.108`) and `window_rows=240` (`0.207`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
+The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.785`). Both `half_life=500` (`0.156`) and `window_rows=240` (`0.276`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
 
 ## Key parameters
 

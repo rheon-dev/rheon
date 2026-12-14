@@ -580,14 +580,14 @@ n = 50
 
 [case."learning_rate.schedules.ftrl_squared_at_10000"]
 ideal = 0.0
-worst = 0.00515728
-p95 = 0.00420699
+worst = 0.0320643
+p95 = 0.0293376
 n = 50
 
 [case."learning_rate.schedules.ftrl_squared_at_100000"]
 ideal = 0.0
-worst = 0.00225165
-p95 = 0.00156897
+worst = 0.0116485
+p95 = 0.0103783
 n = 50
 
 [case."learning_rate.schedules.sgd_adagrad_at_1000"]
@@ -2101,20 +2101,20 @@ floor = 4.4e-13
 
 [case."convergence.ftrl_logistic.break_level_at_12"]
 ideal = 0.0
-worst = 0.187791
+worst = 0.202981
 p95 = 0.124495
 n = 50
 
 [case."convergence.ftrl_logistic.break_regime_at_12"]
 ideal = 0.0
-worst = 0.524432
-p95 = 0.502316
+worst = 0.573438
+p95 = 0.534549
 n = 50
 
 [case."convergence.ftrl_logistic.break_slope_at_12"]
 ideal = 0.0
-worst = 0.31716
-p95 = 0.221203
+worst = 0.369723
+p95 = 0.259949
 n = 50
 
 [case."convergence.ftrl_logistic.consistency_at_2000"]
@@ -2144,7 +2144,7 @@ n = 50
 [case."convergence.ftrl_logistic.start_200_at_3200"]
 ideal = 0.0
 worst = 0.176093
-p95 = 0.106408
+p95 = 0.120402
 n = 50
 
 [case."convergence.ftrl_logistic.start_inf_truth_at_2000"]
@@ -2173,14 +2173,14 @@ n = 50
 
 [case."convergence.ftrl_logistic.weak_prior_regime_at_12"]
 ideal = 0.0
-worst = 0.524445
-p95 = 0.502333
+worst = 0.573445
+p95 = 0.534557
 n = 50
 
 [case."convergence.ftrl_logistic.weak_prior_slope_at_12"]
 ideal = 0.0
-worst = 0.317151
-p95 = 0.221217
+worst = 0.369711
+p95 = 0.259938
 n = 50
 
 [case."convergence.ftrl_squared.alpha_1_regime_at_8"]
@@ -2192,7 +2192,7 @@ n = 50
 [case."convergence.ftrl_squared.break_level_at_12"]
 ideal = 0.0
 worst = 0.152202
-p95 = 0.0994838
+p95 = 0.143594
 n = 50
 
 [case."convergence.ftrl_squared.break_regime_at_12"]
@@ -2204,13 +2204,13 @@ n = 50
 [case."convergence.ftrl_squared.break_slope_at_12"]
 ideal = 0.0
 worst = 0.1963
-p95 = 0.135581
+p95 = 0.155571
 n = 50
 
 [case."convergence.ftrl_squared.break_variance_at_12"]
 ideal = 0.0
-worst = 0.133163
-p95 = 0.109916
+worst = 0.353645
+p95 = 0.296534
 n = 50
 
 [case."convergence.ftrl_squared.consistency_at_2000"]
@@ -2221,8 +2221,8 @@ n = 50
 
 [case."convergence.ftrl_squared.consistency_at_32000"]
 ideal = 0.0
-worst = 0.0289801
-p95 = 0.027185
+worst = 0.036385
+p95 = 0.0347303
 n = 50
 
 [case."convergence.ftrl_squared.consistency_at_500"]
@@ -2233,8 +2233,8 @@ n = 50
 
 [case."convergence.ftrl_squared.consistency_at_8000"]
 ideal = 0.0
-worst = 0.0432768
-p95 = 0.0347973
+worst = 0.0633162
+p95 = 0.0508788
 n = 50
 
 [case."convergence.ftrl_squared.large_level_at_8000"]
@@ -2245,8 +2245,8 @@ n = 50
 
 [case."convergence.ftrl_squared.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.0419458
-p95 = 0.0366298
+worst = 0.054385
+p95 = 0.0536075
 n = 50
 
 [case."convergence.ftrl_squared.regime_closed_over_pace"]
@@ -2257,8 +2257,8 @@ n = 1
 
 [case."convergence.ftrl_squared.start_200_at_3200"]
 ideal = 0.0
-worst = 0.119165
-p95 = 0.103598
+worst = 0.197877
+p95 = 0.152714
 n = 50
 
 [case."convergence.ftrl_squared.start_inf_truth_at_2000"]
@@ -2275,8 +2275,8 @@ n = 50
 
 [case."convergence.ftrl_squared.start_inf_truth_at_500"]
 ideal = 0.0
-worst = 7.31194
-p95 = 7.30066
+worst = 16.9258
+p95 = 16.5904
 n = 50
 
 [case."convergence.ftrl_squared.start_inf_truth_at_8000"]
@@ -2631,7 +2631,7 @@ n = 50
 [case."convergence.kalman.k1_level_at_12000"]
 ideal = 0.0
 worst = 2.18279e-11
-p95 = 1.63709e-11
+p95 = 2.00089e-11
 n = 50
 
 [case."convergence.kalman.k1_level_at_2000"]
@@ -2648,8 +2648,8 @@ n = 50
 
 [case."convergence.kalman.k1_level_at_8000"]
 ideal = 0.0
-worst = 1.81899e-11
-p95 = 1.63709e-11
+worst = 2.18279e-11
+p95 = 1.81899e-11
 n = 50
 
 [case."convergence.kalman.k1_prediction_units"]
@@ -6550,7 +6550,7 @@ p95 = 0.0355871
 ideal = 0.0
 n = 50
 worst = 1.79348
-p95 = 1.48672
+p95 = 1.57051
 
 [case."second_opinion_garch.arch_grids.gjr_gap_se"]
 ideal = 0.0
@@ -13183,3 +13183,259 @@ to = 0.571429
 date = 2026-12-13
 reason = "Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
 changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.break_level_at_12.worst"
+from = 0.187791
+to = 0.202981
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.break_regime_at_12.worst"
+from = 0.524432
+to = 0.573438
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.break_regime_at_12.p95"
+from = 0.502316
+to = 0.534549
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.break_slope_at_12.worst"
+from = 0.31716
+to = 0.369723
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.break_slope_at_12.p95"
+from = 0.221203
+to = 0.259949
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.start_200_at_3200.p95"
+from = 0.106408
+to = 0.120402
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.weak_prior_regime_at_12.worst"
+from = 0.524445
+to = 0.573445
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.weak_prior_regime_at_12.p95"
+from = 0.502333
+to = 0.534557
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.weak_prior_slope_at_12.worst"
+from = 0.317151
+to = 0.369711
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_logistic.weak_prior_slope_at_12.p95"
+from = 0.221217
+to = 0.259938
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-01, GLF-04): decayed logistic `ftrl` now uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment accumulator (fixing 0.38x rare-event under-prediction to 1.01-1.04x calibration) and clamps linear predictors at +/-30, and `ftrl` defaults `max_step=1.0` matching `glm`. Under finite decay, the predictable Fisher scaling and per-row step cap slightly slow early break/regime tracking at row 12 and 3200 (`break_level/regime/slope_at_12`, `weak_prior_regime/slope_at_12`, `start_200_at_3200.p95`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.break_level_at_12.p95"
+from = 0.0994838
+to = 0.143594
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.break_slope_at_12.p95"
+from = 0.135581
+to = 0.155571
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.break_variance_at_12.worst"
+from = 0.133163
+to = 0.353645
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.break_variance_at_12.p95"
+from = 0.109916
+to = 0.296534
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.consistency_at_32000.worst"
+from = 0.0289801
+to = 0.036385
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.consistency_at_32000.p95"
+from = 0.027185
+to = 0.0347303
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.consistency_at_8000.worst"
+from = 0.0432768
+to = 0.0633162
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.consistency_at_8000.p95"
+from = 0.0347973
+to = 0.0508788
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.level_zero_at_8000.worst"
+from = 0.0419458
+to = 0.054385
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.level_zero_at_8000.p95"
+from = 0.0366298
+to = 0.0536075
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.start_200_at_3200.worst"
+from = 0.119165
+to = 0.197877
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.start_200_at_3200.p95"
+from = 0.103598
+to = 0.152714
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.start_inf_truth_at_500.worst"
+from = 7.31194
+to = 16.9258
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.ftrl_squared.start_inf_truth_at_500.p95"
+from = 7.30066
+to = 16.5904
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "learning_rate.schedules.ftrl_squared_at_10000.worst"
+from = 0.00515728
+to = 0.0320643
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "learning_rate.schedules.ftrl_squared_at_10000.p95"
+from = 0.00420699
+to = 0.0293376
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "learning_rate.schedules.ftrl_squared_at_100000.worst"
+from = 0.00225165
+to = 0.0116485
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "learning_rate.schedules.ftrl_squared_at_100000.p95"
+from = 0.00156897
+to = 0.0103783
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (GLF-05, GLF-04): squared-loss `ftrl` now scales `alpha` by the EW target spread `s_y` for target-scale equivariance and caps per-row coordinate steps at `max_step=1.0`. This cuts `break_regime_at_12` by 136x (25.53 -> 0.187), `ftrl_squared_at_1000` by 58x (4.34 -> 0.075), `start_inf_truth_at_32000` by 24x (1.48 -> 0.061), and `abalone` passes 1-4 by 3.6x-10.6x; on unit-plus-noise streams where `s_y > 1`, `alpha_eff = alpha * s_y` widens steady-state AdaGrad jitter (matching `sgd_adagrad`'s O(n^-1/2) excess-loss curve 0.075 -> 0.032 -> 0.0116) and initial 500-row overshoot (`start_inf_truth_at_500`). Measured on darwin-arm64."
+changelog = "Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it"
+
+[[raised]]
+key = "convergence.kalman.k1_level_at_12000.p95"
+from = 1.63709e-11
+to = 2.00089e-11
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (KAL-01): `kalman` caps discounted covariance along eigen-directions via `faer` EVD/SVD (restoring correlated-step recovery from 0.024-0.219 to 0.513-0.515 and tightening `wild_500_at_8000` from 3.06e-6 to 2.68e-6). On the `1e6`-level `k1_level` grid with no floor, the eigen-cap arithmetic shifts last-bit rounding by 1-2 ulps (1.637e-11 -> 1.819e-11/2.001e-11 and 1.819e-11 -> 2.183e-11). Measured on darwin-arm64."
+changelog = "Three numbers of the oracle ledger's `convergence.kalman` grid move past it"
+
+[[raised]]
+key = "convergence.kalman.k1_level_at_8000.worst"
+from = 1.81899e-11
+to = 2.18279e-11
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (KAL-01): `kalman` caps discounted covariance along eigen-directions via `faer` EVD/SVD (restoring correlated-step recovery from 0.024-0.219 to 0.513-0.515 and tightening `wild_500_at_8000` from 3.06e-6 to 2.68e-6). On the `1e6`-level `k1_level` grid with no floor, the eigen-cap arithmetic shifts last-bit rounding by 1-2 ulps (1.637e-11 -> 1.819e-11/2.001e-11 and 1.819e-11 -> 2.183e-11). Measured on darwin-arm64."
+changelog = "Three numbers of the oracle ledger's `convergence.kalman` grid move past it"
+
+[[raised]]
+key = "convergence.kalman.k1_level_at_8000.p95"
+from = 1.63709e-11
+to = 1.81899e-11
+date = 2026-12-14
+reason = "Review 2026-12-11 UPDATE-2 (KAL-01): `kalman` caps discounted covariance along eigen-directions via `faer` EVD/SVD (restoring correlated-step recovery from 0.024-0.219 to 0.513-0.515 and tightening `wild_500_at_8000` from 3.06e-6 to 2.68e-6). On the `1e6`-level `k1_level` grid with no floor, the eigen-cap arithmetic shifts last-bit rounding by 1-2 ulps (1.637e-11 -> 1.819e-11/2.001e-11 and 1.819e-11 -> 2.183e-11). Measured on darwin-arm64."
+changelog = "Three numbers of the oracle ledger's `convergence.kalman` grid move past it"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.gjr_excess_over_t.p95"
+from = 1.48672
+to = 1.57051
+date = 2026-12-14
+reason = "Review 2026-12-11 (VOL-02): under `dist=\"normal\"`, `garch` scales its start likelihood-ratio and localization gates by the standardized-residual kurtosis and Kent-Satterthwaite QML factors (cutting heavy-tailed i.i.d. false starts from 9.8-28.8% to 0.0-0.1%). On the 50-seed `gjr` excess-over-t grid, the kurtosis-adjusted QML wait raises `gjr_excess_over_t.p95` from 1.48672 to 1.57051 (matching Linux CI's 1.57051 measurement) while `worst` stays within the ledger's 1.79348."
+changelog = "One number of the oracle ledger's `second_opinion_garch.arch_grids` grid moves past it"

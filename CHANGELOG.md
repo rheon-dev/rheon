@@ -84,6 +84,13 @@ functions or window operators, outside the `Moves:` grammar.
   - **`sgd` pre-weight gradient clip:** Clips the unweighted gradient before
     multiplying by row weight `w` so uniform weight rescaling does not distort
     clipping.
+  - Twenty-eight numbers of the oracle ledger's `ftrl` grids move past it (10
+    `convergence.ftrl_logistic` entries under decayed predictable Fisher
+    information `p(1 - p)` and `max_step=1.0`, and 18 `convergence.ftrl_squared`
+    and `learning_rate.schedules` entries where `s_y` target-spread scaling
+    raises `alpha_eff = alpha * s_y` on unit-plus-noise streams while cutting
+    `break_regime_at_12` by 136x, `ftrl_squared_at_1000` by 58x,
+    `start_inf_truth_at_32000` by 24x, and `abalone` passes 1–4 by 3.6x–10.6x).
   - *State*: schema 74 (`v61..v73` saved states load and continue to the bit).
   - Moves: `ftrl.*`, `glm.*`, `sgd.*`.
 
@@ -886,7 +893,10 @@ functions or window operators, outside the `Moves:` grammar.
   GARCH(0.05, 0.08, 0.90) power stays 100.0% (150/150, mean start row
   unchanged at default and `warm_rows=1024`). Also records the choice of
   Engle's (2002) correlation targeting over Aielli's (2013) cDCC (planned as
-  an opt-in later) in `dcc/rows.rs` and the `dcc` model guide.
+  an opt-in later) in `dcc/rows.rs` and the `dcc` model guide. One number of
+  the oracle ledger's `second_opinion_garch.arch_grids` grid moves past it
+  (`gjr_excess_over_t.p95` 1.48672 to 1.57051 under kurtosis-adjusted Gaussian
+  QML start gates).
   Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_*_*`,
   `garch.withheld_reason`, `garch.coef`, `dcc.corr_*`, `dcc.loglik`,
   `dcc.var_*`, `dcc.withheld_reason`, `dcc.coef` (later starts on
@@ -2603,6 +2613,9 @@ functions or window operators, outside the `Moves:` grammar.
     (dropping `rho = 0.999` false flags from `94%` to `0%`) and adds an `O(1)`
     history-scale path when `omr2_k <= 1e-5` (cutting 20k-row runtime from
     `352` to `0.25 us/row`).
+  - Three numbers of the oracle ledger's `convergence.kalman` grid move past it
+    by 1–2 ulps at `1e-11` (`k1_level_at_8000` and `k1_level_at_12000.p95`
+    under eigen-direction `p0` capping, while `wild_500_at_8000` tightens).
   - *State*: schema 74 (`v61..v73` saved states continue to the bit).
   - Moves: `kalman.*`, `corrchange.*`.
 
@@ -2621,9 +2634,7 @@ functions or window operators, outside the `Moves:` grammar.
     threshold from `(delta, cap)` when overridden while fixing the doc formula.
   - *State*: schema 74 (`v61..v73` saved states continue to the bit).
   - Moves: `hoeffding_tree_regressor.*`, `hoeffding_tree_classifier.*`,
-    `hoeffding_adaptive_tree_regressor.*`,
-    `hoeffding_adaptive_tree_classifier.*`, `arf_regressor.*`,
-    `arf_classifier.*`, `sgt_regressor.*`, `half_space_trees.*`, `*.drift_*`.
+    `half_space_trees.*`, `*.drift_*`.
 
 - **Memory-cap enforcement, host physical-memory allocation guards, clock
   shadow/atomic temp locking, and Mondrian/schema refusal clarity** (review

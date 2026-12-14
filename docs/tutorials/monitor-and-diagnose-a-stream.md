@@ -133,14 +133,14 @@ for term, truth in [("x0", 0.8), ("x1", 1.2), ("x2", 0.0)]:
 
 ```text
 feature             plain              hc0              hc2              hac
-x0          0.032 (14.1%)    0.031 (10.0%)    0.031 (10.0%)     0.046 (1.9%)
+x0          0.032 (14.4%)    0.031 (10.0%)    0.031 (10.0%)     0.046 (1.9%)
 x1           0.034 (8.9%)     0.043 (0.0%)     0.043 (0.0%)     0.045 (0.0%)
-x2          0.034 (19.2%)    0.042 (12.5%)    0.041 (12.6%)     0.046 (9.3%)
+x2          0.034 (19.5%)    0.042 (12.5%)    0.041 (12.6%)     0.046 (9.3%)
 ```
 
 Plain `se_coef` assumes independent, constant-variance residuals and understates uncertainty on every feature:
 
-- On persistent `x0`, autocorrelation leaves plain `se_coef` at `0.032` (`14.1%` of rows past `|t| > 1.96`), whereas Newey-West `se_coef_hac` widens to `0.046` and lowers that share to `1.9%`.
+- On persistent `x0`, autocorrelation leaves plain `se_coef` at `0.032` (`14.4%` of rows past `|t| > 1.96`), whereas Newey-West `se_coef_hac` widens to `0.046` and lowers that share to `1.9%`.
 - On heteroskedastic `x1` and null feature `x2`, `se_coef_hc0` and `se_coef_hc2` lift the standard error from `0.034` to `0.041–0.043`, reducing excess `|t|` rejections on both features while `se_coef_hac` adjusts for both effects together.
 
 ## 4. Check online calibration and adaptive conformal intervals

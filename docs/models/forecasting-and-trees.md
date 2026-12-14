@@ -566,9 +566,9 @@ for mode in ("mean", "adaptive"):
 
 ```text
 mean     left  MAE 0.134, 90% interval width 0.48, holds 0.89
-mean     right MAE 0.508, 90% interval width 2.09, holds 0.90
+mean     right MAE 0.506, 90% interval width 2.06, holds 0.90
 adaptive left  MAE 0.042, 90% interval width 0.17, holds 0.90
-adaptive right MAE 0.412, 90% interval width 1.71, holds 0.89
+adaptive right MAE 0.415, 90% interval width 1.70, holds 0.88
 ```
 
 The adaptive leaves fit each line, so the left side's error falls to its noise; each leaf's interval is as wide as its own residuals, ten times wider on the noisy side.
@@ -633,7 +633,7 @@ for name in ("forest", "tree"):
 
 ```text
 forest tail MAE: 0.087
-tree   tail MAE: 0.175
+tree   tail MAE: 0.159
 ```
 
 #### Notes

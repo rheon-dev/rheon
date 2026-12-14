@@ -69,8 +69,8 @@ for s in specs:
 
 ```text
 the log: 0.100; the best arm every row: 0.993
-linucb: 10029 rows matched, replayed reward 1.002
-lints: 10057 rows matched, replayed reward 0.999
+linucb: 10031 rows matched, replayed reward 1.002
+lints: 10059 rows matched, replayed reward 0.999
 greedy: 10002 rows matched, replayed reward 0.917
 ```
 

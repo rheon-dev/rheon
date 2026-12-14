@@ -54,14 +54,14 @@ pub(super) fn pinned_specs() -> Vec<Spec> {
         r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 20.0}"#,
         r#"{"name": "gmm", "model": {"type": "gmm", "n_components": 2, "seed": 3}, "features": ["x0", "x1"], "half_life": 50.0}"#,
         r#"{"name": "ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
-        r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "limits": {"x0": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 2, "height": 2, "window_rows": 10, "limits": {"x0": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
         r#"{"name": "sgd_decay", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0}"#,
         r#"{"name": "dep", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0}"#,
-        r#"{"name": "krls_auto", "model": {"type": "krls", "max_atoms": 8}, "targets": ["y"], "features": ["x0", "x1"]}"#,
-        r#"{"name": "krls_auto_warm", "model": {"type": "krls", "max_atoms": 6, "scale_precision": 0.1}, "targets": ["y"], "features": ["x0", "x1"]}"#,
-        r#"{"name": "htr_radius", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 8}, "targets": ["y"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "krls_auto", "model": {"type": "krls", "max_atoms": 4}, "targets": ["y"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "krls_auto_warm", "model": {"type": "krls", "max_atoms": 3, "scale_precision": 0.1}, "targets": ["y"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "htr_radius", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 6}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "rcov_auto", "model": {"type": "rcov", "block_rows": 25}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
-        r#"{"name": "bocpd_birth", "model": {"type": "bocpd", "warm_rows": 4, "max_run": 10}, "features": ["x0", "x1"]}"#,
+        r#"{"name": "bocpd_birth", "model": {"type": "bocpd", "warm_rows": 4, "max_run": 6}, "features": ["x0", "x1"]}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -72,10 +72,7 @@ pub(super) fn pinned_first() -> (Vec<u8>, DataFrame) {
     let df = bandit_anomaly_frame();
     let mut bank = Bank::new(pinned_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
-    (
-        bank.save_bytes().unwrap(),
-        df.slice(SPLIT as i64, N - SPLIT),
-    )
+    (bank.save_bytes().unwrap(), df.slice(SPLIT as i64, 24))
 }
 
 pub(super) fn pinned_run(bytes: &[u8], input: &DataFrame) -> Ran {

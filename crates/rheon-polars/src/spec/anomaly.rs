@@ -78,9 +78,7 @@ fn de_hst_limits<'de, D: serde::Deserializer<'de>>(
             if v == "learned" {
                 Ok(None)
             } else {
-                Err(E::custom(format!(
-                    "expected a mapping of feature bounds or \"learned\", got {v:?}"
-                )))
+                Err(E::custom(super::words_body(&["learned"], v)))
             }
         }
         fn visit_map<A: serde::de::MapAccess<'de>>(

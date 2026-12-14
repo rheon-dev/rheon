@@ -321,7 +321,7 @@ def krls(
 
     .. code-block:: text
 
-        0.0001
+        0.0004
 
     .. rubric:: See also
 
