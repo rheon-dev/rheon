@@ -1980,6 +1980,270 @@ impl Sandwich {
     /// the features' level over their spread: a calibration of predictions
     /// at `1e8` with a spread of 1 did not factorize, and read `None` where
     /// the test is 37.5.
+    /// Zero-allocation stack-resident windowed [`Self::wald`] for orders
+    /// `p <= 8, q <= 8`: factorizes `B` in place, solves `U = B⁻¹ E_pick`,
+    /// forms symmetrized `V_{pick,pick} = (over * scale) * 0.5 * (U' M U +
+    /// (M U)' U)` for Bartlett's and the window's meats, and evaluates
+    /// `d' V⁻¹ d = ||L_V⁻¹ d||²` without thread-local scratch or `faer`
+    /// overhead.
+    fn wald_windowed_small(
+        &self,
+        idx: &[usize],
+        pick: &[usize],
+        d: &[f64],
+        every: bool,
+        scale: f64,
+    ) -> Option<f64> {
+        let p = idx.len() + usize::from(self.intercept);
+        let q = pick.len();
+        let over = match self.more().and_then(|m| m.density.as_ref()) {
+            Some(qd) => {
+                let f = qd.density()?;
+                1.0 / (f * f)
+            }
+            None => 1.0,
+        };
+        let fac = over * scale;
+        let mut short = [0.0f64; 8];
+        let d = if every {
+            let shifted = d[0]
+                + idx
+                    .iter()
+                    .zip(&d[1..])
+                    .map(|(&i, &di)| self.origin.get(i).copied().unwrap_or(0.0) * di)
+                    .sum::<f64>();
+            short[0] = shifted;
+            short[1..q].copy_from_slice(&d[1..]);
+            &short[..q]
+        } else {
+            d
+        };
+        let dim = self.dim();
+        let off = usize::from(self.intercept);
+        let pp = p * p;
+        let identity = idx.len() == self.k && idx.iter().enumerate().all(|(a, &i)| a == i);
+        let mut pos = [0usize; 8];
+        let mut bread_buf = [0.0f64; 64];
+        let bread: &[f64] = if identity {
+            &self.bread[..pp]
+        } else {
+            if off == 1 {
+                pos[0] = 0;
+            }
+            for (a, &i) in idx.iter().enumerate() {
+                pos[a + off] = i + off;
+            }
+            for i in 0..p {
+                let pi = pos[i] * dim;
+                for j in 0..p {
+                    bread_buf[i * p + j] = self.bread[pi + pos[j]];
+                }
+            }
+            &bread_buf[..pp]
+        };
+        let mut l = [0.0f64; 64];
+        let mut inv_diag = [0.0f64; 8];
+        for j in 0..p {
+            let row_j = j * p;
+            let mut diag = bread[row_j + j];
+            for k in 0..j {
+                let ljk = l[row_j + k];
+                diag -= ljk * ljk;
+            }
+            if !(diag > 0.0 && diag.is_finite()) {
+                return None;
+            }
+            let ld = diag.sqrt();
+            let inv = 1.0 / ld;
+            l[row_j + j] = ld;
+            inv_diag[j] = inv;
+            for i in j + 1..p {
+                let row_i = i * p;
+                let mut s = bread[row_i + j];
+                for k in 0..j {
+                    s -= l[row_i + k] * l[row_j + k];
+                }
+                l[row_i + j] = s * inv;
+            }
+        }
+        // Solve `U = B⁻¹ E_pick` (`p × q`, column-major) via `L Y = E_pick`
+        // and `L' U = Y`.
+        let mut u = [0.0f64; 64];
+        let shift_zero = self.intercept && !every;
+        for (a, &pi) in pick.iter().enumerate() {
+            let col = &mut u[a * p..(a + 1) * p];
+            if shift_zero && pi == 0 {
+                col[0] = inv_diag[0];
+                for i in 1..p {
+                    let mut s = -self.origin.get(idx[i - 1]).copied().unwrap_or(0.0);
+                    let row_i = i * p;
+                    for k in 0..i {
+                        s -= l[row_i + k] * col[k];
+                    }
+                    col[i] = s * inv_diag[i];
+                }
+            } else {
+                for v in col.iter_mut().take(pi) {
+                    *v = 0.0;
+                }
+                col[pi] = inv_diag[pi];
+                for i in pi + 1..p {
+                    let row_i = i * p;
+                    let mut s = 0.0;
+                    for k in pi..i {
+                        s -= l[row_i + k] * col[k];
+                    }
+                    col[i] = s * inv_diag[i];
+                }
+            }
+            for i in (0..p).rev() {
+                let mut s = col[i];
+                for k in i + 1..p {
+                    s -= l[k * p + i] * col[k];
+                }
+                col[i] = s * inv_diag[i];
+            }
+        }
+        let mut bart = [0.0f64; 64];
+        let mut win = [0.0f64; 64];
+        if identity && self.gammas.is_empty() {
+            if let Some(c) = self.clock.as_deref() {
+                let lb = c.lagged();
+                let lw = c.lagged_window().unwrap_or(lb);
+                for t in 0..pp {
+                    let m = self.meat[t];
+                    bart[t] = m + lb[t];
+                    win[t] = m + lw[t];
+                }
+            } else {
+                bart[..pp].copy_from_slice(&self.meat[..pp]);
+                win[..pp].copy_from_slice(&self.meat[..pp]);
+            }
+        } else {
+            if identity {
+                for (i, slot) in pos.iter_mut().enumerate().take(p) {
+                    *slot = i;
+                }
+                bart[..pp].copy_from_slice(&self.meat[..pp]);
+                win[..pp].copy_from_slice(&self.meat[..pp]);
+            } else {
+                for i in 0..p {
+                    let pi = pos[i] * dim;
+                    for j in 0..p {
+                        let m = self.meat[pi + pos[j]];
+                        bart[i * p + j] = m;
+                        win[i * p + j] = m;
+                    }
+                }
+            }
+            self.add_lags_both(&pos[..p], &mut bart[..pp], &mut win[..pp], p);
+        }
+        let mut empty_work = Vec::new();
+        let win_pd = crate::positive_definite(&win[..pp], p, &mut empty_work);
+        let solve_quad = |meat: &[f64]| -> Option<f64> {
+            let mut mu = [0.0f64; 64];
+            for a in 0..q {
+                let ua = &u[a * p..(a + 1) * p];
+                let mua = &mut mu[a * p..(a + 1) * p];
+                for r in 0..p {
+                    let row = &meat[r * p..(r + 1) * p];
+                    let mut acc = 0.0;
+                    for c in 0..p {
+                        acc += row[c] * ua[c];
+                    }
+                    mua[r] = acc;
+                }
+            }
+            let mut sub = [0.0f64; 64];
+            for a in 0..q {
+                let ua = &u[a * p..(a + 1) * p];
+                let mua = &mu[a * p..(a + 1) * p];
+                let mut diag = 0.0;
+                for r in 0..p {
+                    diag += ua[r] * mua[r];
+                }
+                sub[a * q + a] = diag * fac;
+                for b in 0..a {
+                    let ub = &u[b * p..(b + 1) * p];
+                    let mub = &mu[b * p..(b + 1) * p];
+                    let mut ab = 0.0;
+                    let mut ba = 0.0;
+                    for r in 0..p {
+                        ab += ua[r] * mub[r];
+                        ba += ub[r] * mua[r];
+                    }
+                    let val = 0.5 * (ab + ba) * fac;
+                    sub[a * q + b] = val;
+                    sub[b * q + a] = val;
+                }
+            }
+            if q == 1 {
+                let a00 = sub[0];
+                if !(a00 > 0.0 && a00.is_finite()) {
+                    return None;
+                }
+                let w = (d[0] * d[0]) / a00;
+                return w.is_finite().then_some(w);
+            }
+            if q == 2 {
+                let a00 = sub[0];
+                if !(a00 > 0.0 && a00.is_finite()) {
+                    return None;
+                }
+                let l00 = a00.sqrt();
+                let inv0 = 1.0 / l00;
+                let l10 = sub[2] * inv0;
+                let d1 = sub[3] - l10 * l10;
+                if !(d1 > 0.0 && d1.is_finite()) {
+                    return None;
+                }
+                let l11 = d1.sqrt();
+                let y0 = d[0] * inv0;
+                let y1 = (d[1] - l10 * y0) / l11;
+                let w = y0 * y0 + y1 * y1;
+                return w.is_finite().then_some(w);
+            }
+            let mut ls = [0.0f64; 64];
+            let mut y = [0.0f64; 8];
+            let mut w = 0.0;
+            for j in 0..q {
+                let row_j = j * q;
+                let mut diag = sub[row_j + j];
+                for k in 0..j {
+                    let ljk = ls[row_j + k];
+                    diag -= ljk * ljk;
+                }
+                if !(diag > 0.0 && diag.is_finite()) {
+                    return None;
+                }
+                let ld = diag.sqrt();
+                let inv = 1.0 / ld;
+                ls[row_j + j] = ld;
+                let mut ys = d[j];
+                for k in 0..j {
+                    ys -= ls[row_j + k] * y[k];
+                }
+                let yj = ys * inv;
+                y[j] = yj;
+                w += yj * yj;
+                for i in j + 1..q {
+                    let row_i = i * q;
+                    let mut s = sub[row_i + j];
+                    for k in 0..j {
+                        s -= ls[row_i + k] * ls[row_j + k];
+                    }
+                    ls[row_i + j] = s * inv;
+                }
+            }
+            w.is_finite().then_some(w)
+        };
+        let w_bart = solve_quad(&bart[..pp])?;
+        if win_pd && let Some(w_win) = solve_quad(&win[..pp]) {
+            return Some(w_win.min(w_bart));
+        }
+        Some(w_bart)
+    }
+
     pub fn wald(&self, idx: &[usize], hac: bool, pick: &[usize], d: &[f64]) -> Option<f64> {
         let p = idx.len() + usize::from(self.intercept);
         let q = pick.len();
@@ -1988,6 +2252,9 @@ impl Sandwich {
         }
         let every = self.intercept && q == p && pick.iter().enumerate().all(|(i, &j)| i == j);
         let scale = self.ready_scale()?;
+        if hac && self.windowed() && p <= 8 && q <= 8 {
+            return self.wald_windowed_small(idx, pick, d, every, scale);
+        }
         with_cov(p, |sc| {
             // `T⁻¹ d`, on the stack for the calibration's two coefficients
             // and the few a test of every one has.

@@ -147,6 +147,32 @@ impl LagKernel {
 /// caller reads its floor.
 pub fn positive_definite(m: &[f64], p: usize, work: &mut Vec<f64>) -> bool {
     let tol = f64::EPSILON.sqrt();
+    if p <= 8 {
+        let mut l = [0.0f64; 64];
+        for j in 0..p {
+            let row_j = j * p;
+            let own = m[row_j + j];
+            let mut d = own;
+            for k in 0..j {
+                let ljk = l[row_j + k];
+                d -= ljk * ljk;
+            }
+            if !(d > tol * own && d.is_finite()) {
+                return false;
+            }
+            let d = d.sqrt();
+            l[row_j + j] = d;
+            for i in j + 1..p {
+                let row_i = i * p;
+                let mut s = m[row_i + j];
+                for k in 0..j {
+                    s -= l[row_i + k] * l[row_j + k];
+                }
+                l[row_i + j] = s / d;
+            }
+        }
+        return true;
+    }
     work.clear();
     work.extend_from_slice(&m[..p * p]);
     for j in 0..p {
