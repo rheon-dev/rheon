@@ -236,12 +236,69 @@ impl Mapping {
     }
 }
 
+/// Sentinel for an absent `floor` or `ceiling` bound in [`Store`].
+/// Every valid DDSketch key satisfies `|k| < 2^29` (`relative_accuracy >= 1e-6`),
+/// so `i32::MIN` is never a live bucket key. Packing both bounds into two `i32`
+/// fields keeps `size_of::<Store>()` unchanged at 104 bytes.
+const NO_BOUND: i32 = i32::MIN;
+
+#[inline]
+const fn no_bound() -> i32 {
+    NO_BOUND
+}
+
+#[inline]
+const fn is_no_bound(k: &i32) -> bool {
+    *k == NO_BOUND
+}
+
+#[inline]
+const fn opt_of_bound(k: i32) -> Option<i32> {
+    if k == NO_BOUND { None } else { Some(k) }
+}
+
+mod opt_bound {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{NO_BOUND, opt_of_bound};
+
+    pub fn serialize<S: Serializer>(k: &i32, s: S) -> Result<S::Ok, S::Error> {
+        match opt_of_bound(*k) {
+            Some(v) => s.serialize_some(&v),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
+        match Option::<i32>::deserialize(d)? {
+            None => Ok(NO_BOUND),
+            Some(v) if v == NO_BOUND => Err(serde::de::Error::custom("invalid DDSketch bound key")),
+            Some(v) => Ok(v),
+        }
+    }
+}
+
+/// Bernoulli Kullback-Leibler divergence `D_KL(q || p)` via pure-Rust `libm`:
+/// the Sanov large-deviations rate for an empirical tail/center mass `q`
+/// crossing a requested quantile probability `p`.
+#[inline]
+fn kl_bernoulli(q: f64, p: f64) -> f64 {
+    let mut d = 0.0;
+    if q > 0.0 {
+        d += q * libm::log(q / p);
+    }
+    if q < 1.0 {
+        d += (1.0 - q) * libm::log((1.0 - q) / (1.0 - p));
+    }
+    d.max(0.0)
+}
+
 /// One sign's live buckets, ascending by key: a key, a weight and, under a
 /// window, a count of rows each. A bucket whose rows have all left is
 /// removed, so the store holds only the buckets the rows occupy: sparse, as
 /// the data's distinct buckets, not the range between its smallest and
 /// largest magnitude (two values `1e-80` apart in scale are two buckets).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Store {
     keys: Vec<i32>,
     w: Vec<f64>,
@@ -255,20 +312,60 @@ pub struct Store {
     /// The collapsed bucket's key, where the store has collapsed: a key
     /// below it goes to its bucket, which is the store's lowest
     /// ([`Self::collapse_lowest`]). Not written while none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    floor: Option<i32>,
+    #[serde(
+        default = "no_bound",
+        skip_serializing_if = "is_no_bound",
+        with = "opt_bound"
+    )]
+    floor: i32,
+    /// The upper collapsed bucket's key, where the store has collapsed its
+    /// extreme tail: a key above it goes to its bucket, which is the store's
+    /// highest ([`Self::collapse_highest`]). Not written while none.
+    #[serde(
+        default = "no_bound",
+        skip_serializing_if = "is_no_bound",
+        with = "opt_bound"
+    )]
+    ceiling: i32,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            keys: Vec::new(),
+            w: Vec::new(),
+            n: Vec::new(),
+            reps: Vec::new(),
+            floor: NO_BOUND,
+            ceiling: NO_BOUND,
+        }
+    }
 }
 
 impl Store {
-    /// The key a value of key `k` is held under: its own, or the floor's
-    /// where it is below the floor.
+    /// The key a value of key `k` is held under: its own, clamped to the
+    /// floor below and the ceiling above where either has collapsed.
     fn held_key(&self, k: i32) -> i32 {
-        self.floor.map_or(k, |f| k.max(f))
+        let k = if self.floor == NO_BOUND {
+            k
+        } else {
+            k.max(self.floor)
+        };
+        if self.ceiling == NO_BOUND {
+            k
+        } else {
+            k.min(self.ceiling)
+        }
     }
 
     /// The collapsed bucket's key, where the store has collapsed.
     pub fn floor(&self) -> Option<i32> {
-        self.floor
+        opt_of_bound(self.floor)
+    }
+
+    /// The upper collapsed bucket's key, where the store has collapsed its tail.
+    pub fn ceiling(&self) -> Option<i32> {
+        opt_of_bound(self.ceiling)
     }
 
     /// Merge the lowest two buckets into the higher, which becomes the
@@ -286,14 +383,37 @@ impl Store {
         }
         self.keys.remove(0);
         self.reps.remove(0);
-        self.floor = Some(self.keys[0]);
+        self.floor = self.keys[0];
         true
     }
 
-    /// The floor goes where its bucket has: no value below it is held.
+    /// Merge the highest two buckets into the lower, which becomes the
+    /// ceiling: one bucket fewer, every weight kept. `false`, and nothing
+    /// done, with fewer than two buckets.
+    pub fn collapse_highest(&mut self) -> bool {
+        let len = self.keys.len();
+        if len < 2 {
+            return false;
+        }
+        let w = self.w.pop().unwrap();
+        self.w[len - 2] += w;
+        if !self.n.is_empty() {
+            let n = self.n.pop().unwrap();
+            self.n[len - 2] += n;
+        }
+        self.keys.pop();
+        self.reps.pop();
+        self.ceiling = self.keys[len - 2];
+        true
+    }
+
+    /// A collapsed bound goes where its bucket has: no value past it is held.
     fn settle_floor(&mut self) {
-        if self.floor.is_some() && self.keys.first().copied() != self.floor {
-            self.floor = None;
+        if self.floor != NO_BOUND && self.keys.first().copied() != Some(self.floor) {
+            self.floor = NO_BOUND;
+        }
+        if self.ceiling != NO_BOUND && self.keys.last().copied() != Some(self.ceiling) {
+            self.ceiling = NO_BOUND;
         }
     }
 
@@ -379,13 +499,17 @@ impl Store {
     /// The buckets as `(representative, weight)`, ascending by key, empty
     /// ones skipped.
     /// The buckets as `(representative, weight, collapsed)`, ascending by
-    /// key, empty ones skipped: `collapsed` for the floor's bucket.
+    /// key, empty ones skipped: `collapsed` for the floor's or ceiling's bucket.
     fn reps_and_weights(&self) -> impl DoubleEndedIterator<Item = (f64, f64, bool)> + '_ {
         debug_assert_eq!(self.reps.len(), self.keys.len());
-        // Keys ascend, so only the first bucket can be the floor's: its key
-        // is the one comparison, and each bucket is marked by its place.
-        let floor_at = match (self.floor, self.keys.first()) {
+        // Keys ascend, so only the first bucket can be the floor's and only the
+        // last can be the ceiling's: each bucket is marked by its place.
+        let floor_at = match (opt_of_bound(self.floor), self.keys.first()) {
             (Some(f), Some(&k)) if f == k => 0,
+            _ => usize::MAX,
+        };
+        let ceil_at = match (opt_of_bound(self.ceiling), self.keys.last()) {
+            (Some(c), Some(&k)) if c == k => self.keys.len() - 1,
             _ => usize::MAX,
         };
         self.reps
@@ -393,14 +517,14 @@ impl Store {
             .zip(&self.w)
             .enumerate()
             .filter(|(_, (_, w))| **w > 0.0)
-            .map(move |(i, (&r, &w))| (r, w, i == floor_at))
+            .map(move |(i, (&r, &w))| (r, w, i == floor_at || i == ceil_at))
     }
 
     /// The buckets as `(representative, weight)`, ascending by key, empty
-    /// ones skipped: [`Self::reps_and_weights`] for a store with no floor,
-    /// whose buckets none of them are collapsed, read without their keys.
+    /// ones skipped: [`Self::reps_and_weights`] for a store with no floor or
+    /// ceiling, whose buckets none of them are collapsed, read without their keys.
     fn reps_and_weights_whole(&self) -> impl DoubleEndedIterator<Item = (f64, f64)> + '_ {
-        debug_assert!(self.floor.is_none());
+        debug_assert!(self.floor == NO_BOUND && self.ceiling == NO_BOUND);
         self.reps
             .iter()
             .zip(&self.w)
@@ -446,7 +570,9 @@ impl Store {
         };
         self.w.len() == self.keys.len()
             && counts
-            && (self.floor.is_none() || self.keys.first().copied() == self.floor)
+            && (self.floor == NO_BOUND || self.keys.first().copied() == Some(self.floor))
+            && (self.ceiling == NO_BOUND || self.keys.last().copied() == Some(self.ceiling))
+            && self.keys.iter().all(|&k| k != NO_BOUND)
             && self.keys.windows(2).all(|p| p[0] < p[1])
             && self
                 .w
@@ -554,7 +680,10 @@ impl DdSketch {
 
     /// Whether either store has collapsed.
     pub fn collapsed(&self) -> bool {
-        self.pos.floor.is_some() || self.neg.floor.is_some()
+        self.pos.floor != NO_BOUND
+            || self.pos.ceiling != NO_BOUND
+            || self.neg.floor != NO_BOUND
+            || self.neg.ceiling != NO_BOUND
     }
 
     /// Collapse the store with more buckets once ([`Store::collapse_lowest`];
@@ -568,16 +697,101 @@ impl DdSketch {
         }
     }
 
+    /// Collapse one extreme bucket pair, preferring pairs strictly outside the
+    /// requested quantile bands `[p_lo_outer, p_lo_inner]` and
+    /// `[p_hi_inner, p_hi_outer]` with the largest Bernoulli KL-divergence
+    /// (Sanov large-deviations rate) to the nearest requested quantile.
+    /// Equalizing `D_KL` prevents thin extreme tails from collapsing close to
+    /// `p_lo_outer` / `p_hi_outer` while large center gaps still have orders
+    /// of magnitude more sampling headroom. Falls back to [`Self::collapse_once`]
+    /// when no candidate merge sits strictly outside the requested bands.
+    pub fn collapse_outside_band(
+        &mut self,
+        p_lo_outer: f64,
+        p_lo_inner: f64,
+        p_hi_inner: f64,
+        p_hi_outer: f64,
+    ) -> bool {
+        const BOUND_GUARD: f64 = 1.0 - 1.0e-9;
+        let neg_w: f64 = self.neg.w.iter().copied().sum();
+        let pos_w: f64 = self.pos.w.iter().copied().sum();
+        let total = neg_w + self.zero_w + pos_w;
+        if !(total > 0.0 && total.is_finite()) {
+            return self.collapse_once();
+        }
+        let inv_total = 1.0 / total;
+        let safety = |cum_lo: f64, cum_hi: f64| -> Option<f64> {
+            let a = (cum_lo * inv_total).clamp(0.0, 1.0);
+            let b = (cum_hi * inv_total).clamp(0.0, 1.0);
+            // Strictly in the lower outer tail [0, p_lo_outer).
+            if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {
+                return Some(kl_bernoulli(b, p_lo_outer));
+            }
+            // Strictly in the upper outer tail (p_hi_outer, 1].
+            let hi_room = 1.0 - p_hi_outer;
+            if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {
+                return Some(kl_bernoulli(a, p_hi_outer));
+            }
+            // Strictly in the unqueried center gap (p_lo_inner, p_hi_inner).
+            if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_hi_inner {
+                let d_lo = kl_bernoulli(a, p_lo_inner);
+                let d_hi = kl_bernoulli(b, p_hi_inner);
+                let d = d_lo.min(d_hi);
+                if d > 0.0 {
+                    return Some(d);
+                }
+            }
+            None
+        };
+        #[derive(Clone, Copy)]
+        enum End {
+            PosHigh,
+            NegHigh,
+            PosLow,
+            NegLow,
+        }
+        let mut best: Option<(f64, End)> = None;
+        let mut consider = |end: End, s: Option<f64>| {
+            if let Some(v) = s
+                && best.is_none_or(|(bv, _)| v > bv)
+            {
+                best = Some((v, end));
+            }
+        };
+        let n_pos = self.pos.len();
+        if n_pos >= 2 {
+            let m_hi = self.pos.w[n_pos - 2] + self.pos.w[n_pos - 1];
+            consider(End::PosHigh, safety(total - m_hi, total));
+            let m_lo = self.pos.w[0] + self.pos.w[1];
+            let base = neg_w + self.zero_w;
+            consider(End::PosLow, safety(base, base + m_lo));
+        }
+        let n_neg = self.neg.len();
+        if n_neg >= 2 {
+            let m_hi = self.neg.w[n_neg - 2] + self.neg.w[n_neg - 1];
+            consider(End::NegHigh, safety(0.0, m_hi));
+            let m_lo = self.neg.w[0] + self.neg.w[1];
+            consider(End::NegLow, safety(neg_w - m_lo, neg_w));
+        }
+        match best {
+            Some((_, End::PosHigh)) => self.pos.collapse_highest(),
+            Some((_, End::NegHigh)) => self.neg.collapse_highest(),
+            Some((_, End::PosLow)) => self.pos.collapse_lowest(),
+            Some((_, End::NegLow)) => self.neg.collapse_lowest(),
+            None => self.collapse_once(),
+        }
+    }
+
     /// The buckets it holds with `slot` (if any) added once every store
     /// has collapsed as far as it can: one a store that holds any or takes
     /// the slot, and one more where the slot's key is above every one its
-    /// store holds.
+    /// store holds (unless capped by a ceiling).
     pub fn least_len_with(&self, slot: Option<Slot>) -> usize {
         let least = |st: &Store, k: Option<i32>| match (st.keys.last(), k) {
             (None, None) => 0,
             (None, Some(_)) => 1,
             (Some(_), None) => 1,
-            (Some(&top), Some(k)) => 1 + usize::from(k > top),
+            (Some(&top), Some(k)) => 1 + usize::from(st.ceiling == NO_BOUND && k > top),
         };
         let (p, n) = match slot {
             Some(Slot::Pos(k)) => (Some(k), None),
@@ -587,13 +801,15 @@ impl DdSketch {
         least(&self.pos, p) + least(&self.neg, n)
     }
 
-    /// An empty sketch that collapses as this one has: its stores' floors
+    /// An empty sketch that collapses as this one has: its stores' bounds
     /// and no rows, for a window's sums taken again from its ring; the
-    /// floors that no row then reaches go ([`Self::settle_floors`]).
+    /// bounds that no row then reaches go ([`Self::settle_floors`]).
     pub fn emptied(&self) -> Self {
         let mut out = Self::default();
         out.pos.floor = self.pos.floor;
+        out.pos.ceiling = self.pos.ceiling;
         out.neg.floor = self.neg.floor;
+        out.neg.ceiling = self.neg.ceiling;
         out
     }
 
@@ -634,14 +850,16 @@ impl DdSketch {
                 w: pos_w,
                 n: Vec::new(),
                 reps: Vec::new(),
-                floor: pos_floor,
+                floor: pos_floor.unwrap_or(NO_BOUND),
+                ceiling: NO_BOUND,
             },
             neg: Store {
                 keys: neg_keys,
                 w: neg_w,
                 n: Vec::new(),
                 reps: Vec::new(),
-                floor: neg_floor,
+                floor: neg_floor.unwrap_or(NO_BOUND),
+                ceiling: NO_BOUND,
             },
             zero_w,
             zero_n: 0,

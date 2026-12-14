@@ -822,7 +822,7 @@ class TestLeafModelsAndIntervals:
             leaf_prediction="adaptive",
             leaf_model="ridge",
             leaf_ridge=0.5,
-            model_selector_decay=0.9,
+            leaf_selector_decay=0.9,
             leaf_max_bins=16,
             leaf_relative_accuracy=0.05,
             leaf_interval=0.9,
@@ -833,10 +833,10 @@ class TestLeafModelsAndIntervals:
         # The builder's default is written: a spec without the key means
         # "mean", the first release's leaves.
         model = self._spec()["model"]
-        leaf = {k: model[k] for k in model if k.startswith("leaf_") or k == "model_selector_decay"}
+        leaf = {k: model[k] for k in model if k.startswith("leaf_")}
         assert leaf == {"leaf_prediction": "adaptive"}
         model = self._spec(leaf_prediction="mean")["model"]
-        assert not {k for k in model if k.startswith("leaf_") or k == "model_selector_decay"}
+        assert not {k for k in model if k.startswith("leaf_")}
 
     def test_fields(self) -> None:
         names = rp.spec.output_fields(self._spec(leaf_interval=[0.5, 0.9]))
@@ -916,7 +916,7 @@ class TestLeafModelsAndIntervals:
             (dict(leaf_learning_rate=0.0), "leaf_learning_rate must be finite and above 0"),
             (dict(leaf_l2=-1.0), "leaf_l2 must be finite and at least 0"),
             (dict(leaf_ridge=0.0), "leaf_ridge must be finite and above 0"),
-            (dict(model_selector_decay=1.5), "model_selector_decay must be finite, above 0"),
+            (dict(leaf_selector_decay=1.5), "leaf_selector_decay must be finite, above 0"),
             (dict(leaf_interval=1.0), "each leaf_interval coverage must be above 0 and below 1"),
             (dict(leaf_interval=[0.9, 0.5]), "leaf_interval must list its coverages once each"),
             (dict(leaf_max_bins=2, leaf_interval=0.9), "leaf_max_bins must be at least 4"),

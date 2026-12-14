@@ -1820,7 +1820,7 @@ CASES: list[Case] = [
             "leaf_l2": 0.01,
             "leaf_ridge": 0.5,
             "leaf_standardize": False,
-            "model_selector_decay": 0.9,
+            "leaf_selector_decay": 0.9,
             "leaf_interval": [0.5, 0.9],
             "leaf_relative_accuracy": 0.02,
             "leaf_max_bins": 64,

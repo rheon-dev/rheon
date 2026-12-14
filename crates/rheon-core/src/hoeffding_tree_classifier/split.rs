@@ -303,17 +303,24 @@ pub(crate) fn anova_passes(obs: &[GaussianObs], w2: &[f64], delta: f64, n_featur
 
 /// Criterion merit range `R` for Hoeffding's bound.
 ///
-/// Under `merit_preprune = true`:
+/// Under `merit_preprune = true` (current rules):
 /// - `InfoGain`: `log2(max(classes, 2))`
 /// - `Gini`: `1 - 1 / max(classes, 2)` (TREE-04: maximum Gini impurity reduction)
 /// - `Hellinger`: `sqrt(2)`
 ///
+/// Under `legacy_v210 = true` (restored schema <= 73 `merit_preprune = true`
+/// trees), Gini keeps `2.1.0`'s range `1.0` while Hellinger keeps `sqrt(2)`.
 /// Under `merit_preprune = false` (river mode), Gini and Hellinger keep `1.0`.
 #[inline]
-pub(crate) fn split_range(criterion: SplitCriterion, classes: usize, river: bool) -> f64 {
+pub(crate) fn split_range(
+    criterion: SplitCriterion,
+    classes: usize,
+    river: bool,
+    legacy_v210: bool,
+) -> f64 {
     let c = classes.max(2) as f64;
     match criterion {
-        SplitCriterion::Gini if river => 1.0,
+        SplitCriterion::Gini if river || legacy_v210 => 1.0,
         SplitCriterion::Gini => 1.0 - 1.0 / c,
         SplitCriterion::InfoGain => libm::log2(c),
         // `sqrt(a² + b²)` with `a, b` in `[-1, 1]`: a perfect split is
@@ -323,16 +330,21 @@ pub(crate) fn split_range(criterion: SplitCriterion, classes: usize, river: bool
     }
 }
 
-/// Whether the best candidate feature should split (TREE-01, TREE-04, SPL-03).
+/// Whether the best candidate feature should split (TREE-01, TREE-04, SPL-03, STC-01).
 ///
-/// Under `merit_preprune = true`:
+/// Under `merit_preprune = true` and `legacy_v210 = false`:
 /// `beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok)` must hold on
 /// EVERY split attempt, even when `eps < tau` breaks a tie between the top
 /// two features; and the winner ranks only against a runner-up that itself
 /// beats the null (`second_beats_null = second > eps || (second > 0.0 && second_anova_ok)`):
 /// `should = beats_null && second.is_none_or(|s| (best_m - s) > eps || eps < tau || !second_beats_null)`.
 ///
+/// Under `merit_preprune = true` and `legacy_v210 = true` (restored schema <= 73
+/// states): restores `2.1.0`'s tie-arm rule (`(best_m - s) > eps || eps < tau`
+/// whenever `second > 0.0`, else `best_m > eps`).
+///
 /// Under `merit_preprune = false` (river mode): untouched.
+#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn should_split(
     best_m: f64,
@@ -340,11 +352,18 @@ pub(crate) fn should_split(
     eps: f64,
     tau: f64,
     merit_preprune: bool,
+    legacy_v210: bool,
     best_anova_ok: bool,
     second_anova_ok: bool,
 ) -> bool {
     if !merit_preprune {
         return second.is_none_or(|s| (best_m - s) > eps || eps < tau);
+    }
+    if legacy_v210 {
+        return match second {
+            Some(s) if s > 0.0 => (best_m - s) > eps || eps < tau,
+            _ => best_m > eps,
+        };
     }
     let beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);
     if !beats_null {

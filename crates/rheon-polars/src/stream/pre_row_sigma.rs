@@ -20,20 +20,20 @@ use super::*;
 pub(super) type Spread<'a> = (&'a [f64], &'a [f64], &'a [f64]);
 
 /// Under the bound warm-up the spread folds each residual over its row's
-/// deflator, so the row's `sigma` is the fold's root times the row's own:
-/// `sigma = eps · sqrt(S)`, NaN where `eps` is infinite -- a fit whose
-/// Kish size does not yet exceed its coefficients by one has no finite
-/// error to scale.
+/// deflator, so the row's predictive `sigma` is `eps · sqrt(S)` (for `sigma`,
+/// `zscore`, conformal intervals and drift) while the underlying noise scale
+/// is `sqrt(S)` (for `se_coef`: a coefficient's standard error has no next-row
+/// leverage factor; RDG-03). Both are `NaN` where `eps` is infinite.
 #[inline]
-pub(super) fn pre_row_sigma(
+pub(super) fn pre_row_sigma_pair(
     ring: Option<&ResidWindow>,
     decay: Decay,
     (resid_w, resid_var, eps): Spread<'_>,
     slot: usize,
-) -> f64 {
+) -> (f64, f64) {
     let w = resid_w[slot];
     if w <= 0.0 {
-        return f64::NAN;
+        return (f64::NAN, f64::NAN);
     }
     let var = match ring {
         Some(ring) => ring.inside(decay, slot, w, resid_var[slot]),
@@ -41,8 +41,20 @@ pub(super) fn pre_row_sigma(
     };
     let sd = var.map_or(f64::NAN, |var| var.max(0.0).sqrt());
     match eps.get(slot) {
-        None => sd,
-        Some(&e) if e.is_finite() => e * sd,
-        Some(_) => f64::NAN,
+        None => (sd, sd),
+        Some(&e) if e.is_finite() => (e * sd, sd),
+        Some(_) => (f64::NAN, f64::NAN),
     }
+}
+
+/// Predictive `sigma` (`eps · sqrt(S)` under the bound warm-up, `sqrt(S)`
+/// otherwise), `NaN` when the slot has no weight or `eps` is non-finite.
+#[inline]
+pub(super) fn pre_row_sigma(
+    ring: Option<&ResidWindow>,
+    decay: Decay,
+    spread: Spread<'_>,
+    slot: usize,
+) -> f64 {
+    pre_row_sigma_pair(ring, decay, spread, slot).0
 }

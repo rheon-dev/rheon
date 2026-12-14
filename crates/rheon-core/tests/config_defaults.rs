@@ -362,13 +362,16 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(ll.l2, 0.0);
     assert_eq!(ll.ridge, 1.0);
     assert!(ll.standardize);
-    assert_eq!(ll.model_selector_decay, 0.95);
+    assert_eq!(ll.leaf_selector_decay, 0.95);
     ll.validate("leaf_linear").unwrap();
     roundtrip_named(&ll, "LeafLinearCfg::default()");
 
     // LeafQuantileCfg
     let lq = LeafQuantileCfg::default();
-    assert_eq!(lq.relative_accuracy, rheon_core::DDSKETCH_RELATIVE_ACCURACY);
+    assert_eq!(
+        lq.relative_accuracy,
+        rheon_core::LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY
+    );
     assert_eq!(lq.max_bins, 128);
     lq.validate("leaf_quantiles").unwrap();
     roundtrip_named(&lq, "LeafQuantileCfg::default()");

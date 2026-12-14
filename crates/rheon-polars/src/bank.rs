@@ -5228,7 +5228,11 @@ impl Bank {
             ));
         }
         // Past the header a refusal is damage (`file_encoding::damaged`).
-        let mut file: BankFile = rmp_serde::from_slice(bytes).map_err(file_encoding::damaged)?;
+        let mut file: BankFile = if found < 74 {
+            file_encoding::from_slice_v73(bytes).map_err(file_encoding::damaged)?
+        } else {
+            rmp_serde::from_slice(bytes).map_err(file_encoding::damaged)?
+        };
         // A file written before `drift_options` took the spec's own names
         // for river's three loads under them.
         for s in file.specs.iter_mut() {

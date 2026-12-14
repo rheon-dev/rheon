@@ -34,6 +34,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`hoeffding_tree_regressor` parameter cleanup (`leaf_selector_decay`,
+  `leaf_relative_accuracy=None`), band-bounded leaf DDSketch collapse, exact
+  ordinal freeze, unified 2.1.0 classifier split pinning, and noise-scale
+  `se_coef` on `ewridge`/`ar`** (review 2026-12-11 UPDATE-2 & EXTENSION:
+  LEAF-01, STC-01, SPL-05, RDG-03, CAP-01/02/05 on `half_space_trees`;
+  pre-release parameter review).
+  - Renamed `hoeffding_tree_regressor.model_selector_decay` to
+    `leaf_selector_decay` (pre-74 saved states translate cleanly on load) and
+    changed `leaf_relative_accuracy`'s default from `0.007812341058161014` to
+    `None` (resolving to `0.02` when `"quantile"` intervals are active).
+  - Bounded per-leaf DDSketch bucket collapse outside the requested
+    `leaf_interval` quantile band (merging extreme tails and unqueried center
+    gaps by Bernoulli KL margin) so `"quantile"` intervals remain finite across
+    long and heavy-tailed streams, and capped exact provisional ordinal bucket
+    radii at `pow2_floor(min_gap)` so distinct ordinal levels within
+    `max_slots` stay separate.
+  - Pinned all four `2.1.0` split rules together (`split_test="hoeffding"`,
+    tie-arm bypass, Gini range `1.0`, and unclipped candidate grids) when
+    loading pre-74 `hoeffding_tree_classifier` states under
+    `merit_preprune=True`.
+  - Updated `ewridge` and `ar` `se_coef` under `error_inflation_form="bound"`
+    to read the deflated noise standard deviation `sqrt(S)` rather than the
+    predictive scale `eps * sqrt(S)` (removing up-to-36% warm-up inflation
+    while keeping `sigma`, `zscore`, drift, and conformal on predictive scale),
+    and applied checked byte math, fallible allocations, and over-1-GiB cap
+    refusals to `half_space_trees`.
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `hoeffding_tree_regressor.*`, `ewridge.se_coef`, `ar.se_coef`.
+
 - **`ftrl`, `glm`, and `sgd` first-principles step-size, Fisher-information,
   and readiness fixes** (review 2026-12-11 UPDATE-2: GLF-01, GLF-02, GLF-03,
   GLF-04, GLF-05, GLF-06, GATE-01).

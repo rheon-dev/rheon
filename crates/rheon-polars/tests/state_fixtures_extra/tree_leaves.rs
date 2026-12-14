@@ -12,7 +12,7 @@ fn hoeffding_tree_leaves_specs() -> Vec<Spec> {
     [
         r#"{"name": "adaptive", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16, "leaf_prediction": "adaptive", "leaf_interval": [0.5, 0.9]}, "targets": ["y"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
         r#"{"name": "model", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16, "leaf_prediction": "model", "leaf_standardize": false, "leaf_learning_rate": 0.05, "leaf_l2": 0.01, "leaf_interval": 0.8}, "targets": ["y"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
-        r#"{"name": "ridge", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16, "leaf_prediction": "adaptive", "leaf_model": "ridge", "leaf_ridge": 0.5, "model_selector_decay": 0.9, "leaf_interval": 0.9, "leaf_relative_accuracy": 0.02, "leaf_max_bins": 16}, "targets": ["y"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
+        r#"{"name": "ridge", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16, "leaf_prediction": "adaptive", "leaf_model": "ridge", "leaf_ridge": 0.5, "leaf_selector_decay": 0.9, "leaf_interval": 0.9, "leaf_relative_accuracy": 0.02, "leaf_max_bins": 16}, "targets": ["y"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -64,7 +64,7 @@ fn the_tree_leaf_fixture_freezes_its_forms() {
         "leaf_l2",
         "leaf_ridge",
         "leaf_standardize",
-        "model_selector_decay",
+        "leaf_selector_decay",
         "leaf_relative_accuracy",
         "leaf_max_bins",
     ] {

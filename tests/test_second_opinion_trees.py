@@ -93,7 +93,7 @@ class TestHoeffdingTreeRegressorLeaves:
             leaf_prediction="adaptive",
             leaf_standardize=False,
             leaf_learning_rate=0.02,
-            model_selector_decay=0.9,
+            leaf_selector_decay=0.9,
         )
         got = out["pred_y"].to_numpy()
         want = self._river(frame, "adaptive", 0.02, 0.0, 0.9)

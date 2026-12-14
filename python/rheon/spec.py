@@ -809,17 +809,17 @@ The diagnostics add, per slot:
      - ``se_coef``
      - On ``coef``'s rows and laid out like it, each coefficient's standard
        error, in ``coef``'s own units (the intercept's included). ``ewridge``:
-       ``sigma * sqrt(diag(T M T'))``, ``M = S^-1 / n_kish`` the
+       ``s * sqrt(diag(T M T'))``, ``M = S^-1 / n_kish`` the
        coefficients' covariance over the noise and ``T`` the map ``coef`` is
        read out by; it leaves out the ridge's sandwich, so it errs large.
        ``rls``: ``sigma * sqrt(s2 / s1 * diag(A^-1))``, the same in sum form.
-       ``kalman``: ``sqrt(diag(T P T'))``, its posterior, exact. ``sigma`` is
-       the row's, ``emit_sigma``'s: under the bound ``eps * sqrt(S)``, which
-       reads above the noise by the row's ``eps``, 1% at a half-life of 200
-       rows, 3% at 50 and 10% at 20 (ten features), the safe side for a
-       standard error; ``sqrt(S)`` alone under a decay reads low, since the
-       bound deflates by more than the inflation there. Null until there is
-       one. A report, not a gate.
+       ``kalman``: ``sqrt(diag(T P T'))``, its posterior, exact. Under
+       ``error_inflation_form="bound"`` (the default on ``ewridge`` and
+       ``ar``), ``s = sqrt(S)`` is the deflated residual noise scale without
+       the next-row predictive leverage factor ``eps`` that ``sigma`` and
+       ``zscore`` carry, so ``se_coef`` is not inflated during warm-up; under
+       ``"in_sample"`` (and on ``rls``) ``s`` is the row's ``sigma``. Null
+       until there is one. A report, not a gate.
        Refused for ``lasso`` (post-selection), ``huber`` and ``quantile``
        (an M-estimator's covariance is a sandwich), ``holt`` (no covariance
        of its coefficients) and the gradient models (no second moment).

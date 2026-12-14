@@ -293,6 +293,515 @@ impl Bank {
     }
 }
 
+/// Deserialize a `schema < 74` [`BankFile`], translating schema-73
+/// `specs[*].model.model_selector_decay` keys to `leaf_selector_decay`
+/// without exposing the removed name in the public spec schema or buffering
+/// floats through JSON.
+pub(super) fn from_slice_v73(bytes: &[u8]) -> Result<BankFile, rmp_serde::decode::Error> {
+    let mut de = rmp_serde::Deserializer::new(bytes);
+    BankFile::deserialize(v73_spec_rename::BankDe(&mut de))
+}
+
+mod v73_spec_rename {
+    use std::fmt;
+
+    use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+    use serde::forward_to_deserialize_any;
+
+    pub(super) struct BankDe<D>(pub(super) D);
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for BankDe<D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_any(BankMapVisitor(visitor))
+        }
+
+        fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_map(BankMapVisitor(visitor))
+        }
+
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            name: &'static str,
+            fields: &'static [&'static str],
+            visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0
+                .deserialize_struct(name, fields, BankMapVisitor(visitor))
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct enum identifier ignored_any
+        }
+    }
+
+    struct BankMapVisitor<V>(V);
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for BankMapVisitor<V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.expecting(f)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            self.0.visit_map(BankMapAccess {
+                inner: map,
+                in_specs: false,
+            })
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            self.0.visit_seq(seq)
+        }
+    }
+
+    struct BankMapAccess<A> {
+        inner: A,
+        in_specs: bool,
+    }
+
+    impl<'de, A: MapAccess<'de>> MapAccess<'de> for BankMapAccess<A> {
+        type Error = A::Error;
+
+        fn next_key_seed<K: DeserializeSeed<'de>>(
+            &mut self,
+            seed: K,
+        ) -> Result<Option<K::Value>, Self::Error> {
+            self.in_specs = false;
+            self.inner.next_key_seed(WatchKeySeed {
+                seed,
+                target: "specs",
+                matched: &mut self.in_specs,
+            })
+        }
+
+        fn next_value_seed<V: DeserializeSeed<'de>>(
+            &mut self,
+            seed: V,
+        ) -> Result<V::Value, Self::Error> {
+            if self.in_specs {
+                self.inner.next_value_seed(SpecsSeqSeed(seed))
+            } else {
+                self.inner.next_value_seed(seed)
+            }
+        }
+    }
+
+    struct SpecsSeqSeed<S>(S);
+
+    impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for SpecsSeqSeed<S> {
+        type Value = S::Value;
+
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+            self.0.deserialize(SpecsSeqDe(de))
+        }
+    }
+
+    struct SpecsSeqDe<D>(D);
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for SpecsSeqDe<D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_any(SpecsSeqVisitor(visitor))
+        }
+
+        fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_seq(SpecsSeqVisitor(visitor))
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct tuple
+            tuple_struct map struct enum identifier ignored_any
+        }
+    }
+
+    struct SpecsSeqVisitor<V>(V);
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for SpecsSeqVisitor<V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.expecting(f)
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            self.0.visit_seq(SpecsSeqAccess(seq))
+        }
+    }
+
+    struct SpecsSeqAccess<A>(A);
+
+    impl<'de, A: SeqAccess<'de>> SeqAccess<'de> for SpecsSeqAccess<A> {
+        type Error = A::Error;
+
+        fn next_element_seed<T: DeserializeSeed<'de>>(
+            &mut self,
+            seed: T,
+        ) -> Result<Option<T::Value>, Self::Error> {
+            self.0.next_element_seed(SpecMapSeed(seed))
+        }
+    }
+
+    struct SpecMapSeed<S>(S);
+
+    impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for SpecMapSeed<S> {
+        type Value = S::Value;
+
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+            self.0.deserialize(SpecMapDe(de))
+        }
+    }
+
+    struct SpecMapDe<D>(D);
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for SpecMapDe<D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_any(SpecMapVisitor(visitor))
+        }
+
+        fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_map(SpecMapVisitor(visitor))
+        }
+
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            name: &'static str,
+            fields: &'static [&'static str],
+            visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0
+                .deserialize_struct(name, fields, SpecMapVisitor(visitor))
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct enum identifier ignored_any
+        }
+    }
+
+    struct SpecMapVisitor<V>(V);
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for SpecMapVisitor<V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.expecting(f)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            self.0.visit_map(SpecMapAccess {
+                inner: map,
+                in_model: false,
+            })
+        }
+    }
+
+    struct SpecMapAccess<A> {
+        inner: A,
+        in_model: bool,
+    }
+
+    impl<'de, A: MapAccess<'de>> MapAccess<'de> for SpecMapAccess<A> {
+        type Error = A::Error;
+
+        fn next_key_seed<K: DeserializeSeed<'de>>(
+            &mut self,
+            seed: K,
+        ) -> Result<Option<K::Value>, Self::Error> {
+            self.in_model = false;
+            self.inner.next_key_seed(WatchKeySeed {
+                seed,
+                target: "model",
+                matched: &mut self.in_model,
+            })
+        }
+
+        fn next_value_seed<V: DeserializeSeed<'de>>(
+            &mut self,
+            seed: V,
+        ) -> Result<V::Value, Self::Error> {
+            if self.in_model {
+                self.inner.next_value_seed(ModelMapSeed(seed))
+            } else {
+                self.inner.next_value_seed(seed)
+            }
+        }
+    }
+
+    struct ModelMapSeed<S>(S);
+
+    impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for ModelMapSeed<S> {
+        type Value = S::Value;
+
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+            self.0.deserialize(ModelMapDe(de))
+        }
+    }
+
+    struct ModelMapDe<D>(D);
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for ModelMapDe<D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_any(ModelMapVisitor(visitor))
+        }
+
+        fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_map(ModelMapVisitor(visitor))
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct struct enum identifier ignored_any
+        }
+    }
+
+    struct ModelMapVisitor<V>(V);
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for ModelMapVisitor<V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.expecting(f)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            self.0.visit_map(ModelMapAccess(map))
+        }
+    }
+
+    struct ModelMapAccess<A>(A);
+
+    impl<'de, A: MapAccess<'de>> MapAccess<'de> for ModelMapAccess<A> {
+        type Error = A::Error;
+
+        fn next_key_seed<K: DeserializeSeed<'de>>(
+            &mut self,
+            seed: K,
+        ) -> Result<Option<K::Value>, Self::Error> {
+            self.0.next_key_seed(RenameKeySeed(seed))
+        }
+
+        fn next_value_seed<V: DeserializeSeed<'de>>(
+            &mut self,
+            seed: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0.next_value_seed(seed)
+        }
+    }
+
+    struct WatchKeySeed<'a, S> {
+        seed: S,
+        target: &'static str,
+        matched: &'a mut bool,
+    }
+
+    impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for WatchKeySeed<'_, S> {
+        type Value = S::Value;
+
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+            self.seed.deserialize(WatchKeyDe {
+                inner: de,
+                target: self.target,
+                matched: self.matched,
+            })
+        }
+    }
+
+    struct WatchKeyDe<'a, D> {
+        inner: D,
+        target: &'static str,
+        matched: &'a mut bool,
+    }
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for WatchKeyDe<'_, D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.inner.deserialize_any(WatchKeyVisitor {
+                inner: visitor,
+                target: self.target,
+                matched: self.matched,
+            })
+        }
+
+        fn deserialize_identifier<V: Visitor<'de>>(
+            self,
+            visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.inner.deserialize_identifier(WatchKeyVisitor {
+                inner: visitor,
+                target: self.target,
+                matched: self.matched,
+            })
+        }
+
+        fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.inner.deserialize_str(WatchKeyVisitor {
+                inner: visitor,
+                target: self.target,
+                matched: self.matched,
+            })
+        }
+
+        fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.inner.deserialize_string(WatchKeyVisitor {
+                inner: visitor,
+                target: self.target,
+                matched: self.matched,
+            })
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char bytes
+            byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct map struct enum ignored_any
+        }
+    }
+
+    struct WatchKeyVisitor<'a, V> {
+        inner: V,
+        target: &'static str,
+        matched: &'a mut bool,
+    }
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for WatchKeyVisitor<'_, V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.inner.expecting(f)
+        }
+
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            *self.matched = v == self.target;
+            self.inner.visit_str(v)
+        }
+
+        fn visit_borrowed_str<E: serde::de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+            *self.matched = v == self.target;
+            self.inner.visit_borrowed_str(v)
+        }
+
+        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+            *self.matched = v == self.target;
+            self.inner.visit_string(v)
+        }
+
+        fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+            *self.matched = v == self.target.as_bytes();
+            self.inner.visit_bytes(v)
+        }
+
+        fn visit_borrowed_bytes<E: serde::de::Error>(self, v: &'de [u8]) -> Result<Self::Value, E> {
+            *self.matched = v == self.target.as_bytes();
+            self.inner.visit_borrowed_bytes(v)
+        }
+    }
+
+    struct RenameKeySeed<S>(S);
+
+    impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for RenameKeySeed<S> {
+        type Value = S::Value;
+
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+            self.0.deserialize(RenameKeyDe(de))
+        }
+    }
+
+    struct RenameKeyDe<D>(D);
+
+    impl<'de, D: Deserializer<'de>> Deserializer<'de> for RenameKeyDe<D> {
+        type Error = D::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_any(RenameKeyVisitor(visitor))
+        }
+
+        fn deserialize_identifier<V: Visitor<'de>>(
+            self,
+            visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_identifier(RenameKeyVisitor(visitor))
+        }
+
+        fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_str(RenameKeyVisitor(visitor))
+        }
+
+        fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+            self.0.deserialize_string(RenameKeyVisitor(visitor))
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char bytes
+            byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct map struct enum ignored_any
+        }
+    }
+
+    struct RenameKeyVisitor<V>(V);
+
+    impl<'de, V: Visitor<'de>> Visitor<'de> for RenameKeyVisitor<V> {
+        type Value = V::Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.expecting(f)
+        }
+
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            let v = if v == "model_selector_decay" {
+                "leaf_selector_decay"
+            } else {
+                v
+            };
+            self.0.visit_str(v)
+        }
+
+        fn visit_borrowed_str<E: serde::de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+            if v == "model_selector_decay" {
+                self.0.visit_str("leaf_selector_decay")
+            } else {
+                self.0.visit_borrowed_str(v)
+            }
+        }
+
+        fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+            if v == "model_selector_decay" {
+                self.0.visit_str("leaf_selector_decay")
+            } else {
+                self.0.visit_string(v)
+            }
+        }
+
+        fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+            if v == b"model_selector_decay" {
+                self.0.visit_bytes(b"leaf_selector_decay")
+            } else {
+                self.0.visit_bytes(v)
+            }
+        }
+
+        fn visit_borrowed_bytes<E: serde::de::Error>(self, v: &'de [u8]) -> Result<Self::Value, E> {
+            if v == b"model_selector_decay" {
+                self.0.visit_bytes(b"leaf_selector_decay")
+            } else {
+                self.0.visit_borrowed_bytes(v)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Bank;
