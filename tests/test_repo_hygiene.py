@@ -102,11 +102,14 @@ MAX_DOC_BYTES = 920_000
 #: about data.
 LOCKFILES = {"uv.lock", "Cargo.lock"}
 
-#: The oracle ledger is generated the same way (``scripts/oracles.py
-#: apply`` and ``rerun`` write it), must be tracked, and grows by a block
-#: for every oracle group and case; it reached the source cap at 248,910
-#: bytes with 61 groups (2026-11-04). Its size says nothing about data.
-GENERATED = LOCKFILES | {"oracles.toml"}
+#: The oracle and budget ledgers are generated the same way (``scripts/oracles.py
+#: apply`` / ``rerun`` and ``scripts/budgets.py apply`` write them, and their
+#: ``[[raised]]`` / ``[[signoff]]`` entries accumulate as append-only history),
+#: must be tracked, and grow with every model, output field, and audited raise;
+#: ``oracles.toml`` reached the source cap at 248,910 bytes with 61 groups
+#: (2026-11-04), and ``budgets.toml`` reached 260 KB on 2026-12-14. Their size
+#: says nothing about data (both are schema-checked by their own test suites).
+GENERATED = LOCKFILES | {"oracles.toml", "budgets.toml"}
 
 #: Prose whose size is its history (review 584, X5-2): held by its content
 #: (`test_no_markdown_file_holds_data`), not its bytes.

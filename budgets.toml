@@ -1615,14 +1615,14 @@ darwin = { budget = 146.7969 }
 linux = { budget = 161.3399 }
 
 [rss.ewridge_window]
-windows = { budget = 103.8204 }
+windows = { budget = 141.629 }
 darwin = { budget = 127.3907 }
 linux = { budget = 179.6329 }
 
 [rss.bocpd_runs]
 windows = { budget = 17.043 }
 darwin = { budget = 18.25 }
-linux = { budget = 33.1055 }
+linux = { budget = 30.0782 }
 
 [memory.glm]
 "abs_resid_q0.1_hit" = { budget = 8.125 }
@@ -4422,3 +4422,11 @@ to = 60665442
 date = 2026-12-13
 reason = "Same twelve ewridge/rls embargoed banks as poll_plain_12 fed via Arrow chunks, carrying EWR-01/EWR-02 variance-relative ridge/scale-gate and bank-level cap/clock checks; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 60,665,442 in both runs (+5.53%)"
 changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "rss.ewridge_window.windows"
+from = 103.8204
+to = 141.629
+date = 2026-12-14
+reason = "Commit ec80cdfd1 (CI 2e11f3983) tightened rss.ewridge_window.windows from 128.8321 (previously 141.629 at v2.1.0, tightened in 9095610f2) down to 103.8204 MiB on a single anomalously low Windows 2ms-sampler reading below macOS (127.3907 MiB). Every subsequent Windows Python 3.12 floor-leg run on windows-latest read 132 to 152 MiB: 132.5391 at 2e0494ba3 (run 49167779456), 134.3008 at 70eb03bdf (run 49241708836), 134.6953 at 0c2795bfd (run 49274219568, +29.74%), and 151.8633 / 151.8555 at e8394cc98 (run 49303954083 attempts 1 and 2, +46.27% over 103.8204, +7.22% over v2.1.0) even though 0c2795bfd..e8394cc98 touched no ewridge, bank, stream, or windows code (only ftrl.rs, hac_kernel.rs, and sandwich.rs). Over the same span Linux rss.ewridge_window fell from 198.3633 at v2.1.0 to 185.8086 MiB at e8394cc98 and macOS fell from 127.3907 to 114.2-116.5 MiB. Restoring v2.1.0's 141.629 MiB budget sets the +30% / -7.5% passing band to [131.01, 184.12] MiB, holding both the 132-135 MiB and 151.86 MiB Windows readings without tighten-floor oscillation"
+changelog = "Restored `rss.ewridge_window.windows` to its v2.1.0 budget of 141.629 MiB"

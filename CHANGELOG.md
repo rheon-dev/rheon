@@ -4349,6 +4349,14 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **RSS memory budget reconciliation on `e8394cc98` (CI run `49303954083`).**
+  Tightened `rss.bocpd_runs.linux` from `33.1055` to `30.0782` MiB (`-9.14%`),
+  and restored `rss.ewridge_window.windows` to its v2.1.0 budget of 141.629 MiB
+  from `103.8204` MiB after an anomalously low sampler tightening in `ec80cdfd1`
+  left normal `132–152` MiB Windows runs outside the `[96.03, 134.97]` MiB band
+  (Linux and macOS peaks for the same case fell over the same span, to `185.81`
+  and `114.2–116.5` MiB respectively).
+
 - **Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`
   (CI run `49167779448`).** Tightened 23 instruction budgets across the Wave
   3–4 hot-path recoveries and `bocpd` optimizations (`bocpd` `-60.9%`, `ftrl`
