@@ -4358,6 +4358,20 @@ functions or window operators, outside the `Moves:` grammar.
   output is the same to the bit; the instruction count of the `tdigest` case
   falls 34% since 2.1.0.
 
+- **A wide `ewridge`'s warm-up costs more under the bound noise gate.**
+  The default `error_inflation_form="bound"` reads each solve's inverse
+  diagonal (about twice a Cholesky) for the edf, until Kish's effective size
+  passes twice the features, and it solves from Kish's floor rather than
+  from `min_weight`'s, so the spread is folded below `min_weight`. At 1,000
+  features, 2,000 rows run at about a third of 2.1.0's speed (3,562 against
+  10,310 rows a second, arm64, native) and 6,000 rows at 0.64; at 500
+  features 5,000 rows at 0.76. The read is now skipped on a row the
+  `min_weight` floor already withholds, where its verdict cannot show, with
+  every output, notice and saved state the same to the bit (2,051 to 3,562
+  rows a second at 1,000 features). Once the effective size passes twice
+  the features the cheap bound decides again and the cost is gone.
+  `error_inflation_form="in_sample"` gives back 2.1.0's speed.
+
 - **RSS memory budget reconciliation on `e8394cc98` (CI run `49303954083`).**
   Tightened `rss.bocpd_runs.linux` from `33.1055` to `30.0782` MiB (`-9.14%`),
   and restored `rss.ewridge_window.windows` to its v2.1.0 budget of 141.629 MiB
