@@ -50,11 +50,13 @@ pub(super) fn at_risk_chunk(
     if !at_risk(spec, stream, rows) {
         return false;
     }
-    stream.chunk_cap_at_risk(
+    stream.chunk_cap_at_risk_with(
         spec,
         cfg,
         sc.clock.as_deref(),
         sc.session.as_deref(),
+        Some(&sc.features),
+        sc.weight.as_deref(),
         base,
         rows,
     )

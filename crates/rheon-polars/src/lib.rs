@@ -96,6 +96,7 @@ pub use polars_arrow::ffi::{ArrowArray, ArrowSchema, export_array_to_c, export_f
 // one -- but may, and this is where it comes from.
 pub use polars::prelude::PlSmallStr;
 
+pub use bank::total::init_host_memory;
 pub use bank::{
     AuditTable, Bank, Coef, CoefField, FieldMeta, Gram, GroupKey, Learned, MIN_BANK_SCHEMA_VERSION,
     PAR_MIN_ROWS, VectorArRead, coef_fields, coef_fields_frame, output_fields, output_index,

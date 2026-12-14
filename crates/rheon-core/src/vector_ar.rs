@@ -281,8 +281,9 @@ impl VectorArCfg {
                  Give the order.",
             );
         } else {
+            let need = VectorAr::checked_state_bytes(self);
             no.take(
-                crate::check_lag_ceiling("lags", self.lags, self.max_state_bytes)
+                crate::check_lag_ceiling_bytes("lags", self.lags, self.max_state_bytes, need)
                     .map_err(|e| format!("vector_ar: {e}")),
             );
         }
@@ -316,39 +317,67 @@ impl VectorArCfg {
             self.check_test(i, t, &mut no);
         }
         no.stop_here()?;
+        // Check the byte budget with checked arithmetic BEFORE building
+        // `ridge_cfg()`, which allocates the `(0..d)` feature-set index list.
+        match VectorAr::checked_state_bytes(self) {
+            None => {
+                no.refuse(format!(
+                    "vector_ar: the state of {} series at {} lags with {} features overflows a \
+                     64-bit byte count. Use fewer lags or series.",
+                    self.n_targets, self.lags, self.n_features
+                ));
+            }
+            Some(bytes) if bytes > self.cap() => {
+                no.refuse(format!(
+                    "vector_ar: the state of {} series at {} lags with {} features would hold \
+                     {bytes} bytes, past {}. Use fewer lags or series, or {}.",
+                    self.n_targets,
+                    self.lags,
+                    self.n_features,
+                    crate::cap_words::cap_of(self.cap()),
+                    crate::cap_words::raise_at_least_clause(bytes)
+                ));
+            }
+            Some(_) => {}
+        }
+        no.stop_here()?;
+        let ridge_cfg = self.try_ridge_cfg()?;
         no.take(
-            self.ridge_cfg()
+            ridge_cfg
                 .validate()
                 .map_err(|e| e.replace("ewridge: ", "vector_ar: ")),
         );
-        no.stop_here()?;
-        let bytes = VectorAr::state_bytes(self);
-        if bytes > self.cap() {
-            no.refuse(format!(
-                "vector_ar: the state of {} series at {} lags with {} features would hold \
-                 {bytes} bytes, past {}. Use fewer lags or series, or raise \
-                 max_state_bytes.",
-                self.n_targets,
-                self.lags,
-                self.n_features,
-                crate::cap_words::cap_of(self.cap())
-            ));
-        }
         no.finish()
     }
 
     /// The fit: one [`EwRidge`] over `[z, y]` with the `k` targets, its
     /// solve on the regressors `z` alone (a feature set), so its Gram holds
-    /// the targets' co-moments beside the regressors'.
-    fn ridge_cfg(&self) -> EwRidgeCfg {
-        let d = self.n_regressors();
-        EwRidgeCfg {
-            n_features: d + self.n_targets,
+    /// the targets' co-moments beside the regressors'. Uses fallible
+    /// reservation so an unallocatable lag count returns `Err` instead of
+    /// aborting.
+    fn try_ridge_cfg(&self) -> Result<EwRidgeCfg, String> {
+        let d = self
+            .n_targets
+            .checked_mul(self.lags)
+            .and_then(|v| v.checked_add(self.n_features))
+            .ok_or_else(|| {
+                "vector_ar: regressor count overflows addressable memory. Use fewer lags or \
+                 series."
+                    .to_string()
+            })?;
+        let n_features = d.checked_add(self.n_targets).ok_or_else(|| {
+            "vector_ar: regressor count overflows addressable memory. Use fewer lags or series."
+                .to_string()
+        })?;
+        let mut idx = crate::cap_words::try_vec_with_capacity::<usize>("vector_ar", d)?;
+        idx.extend(0..d);
+        Ok(EwRidgeCfg {
+            n_features,
             n_targets: self.n_targets,
             fit_intercept: self.fit_intercept,
             decay: self.decay,
             ridge: vec![self.ridge],
-            feature_sets: vec![("var".into(), (0..d).collect())],
+            feature_sets: vec![("var".into(), idx)],
             standardize: false,
             ridge_scale: false,
             coef_prior: None,
@@ -370,7 +399,7 @@ impl VectorArCfg {
             constraint: None,
             prior_weight: None,
             prior_include_intercept: true,
-        }
+        })
     }
 }
 
@@ -458,10 +487,31 @@ impl PartialEq for Work {
 impl VectorAr {
     pub fn new(cfg: VectorArCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let fit = EwRidge::new(cfg.ridge_cfg())?;
+        let ring_cap = cfg.lags.checked_mul(cfg.n_targets).ok_or_else(|| {
+            "vector_ar: lag ring size overflows addressable memory. Use fewer lags or series."
+                .to_string()
+        })?;
+        let ring = crate::cap_words::try_deque_with_capacity("vector_ar", ring_cap)?;
+        let ridge_cfg = cfg.try_ridge_cfg()?;
+        // For huge dimensions (past 4096 regressors, >128 MiB per Gram), probe
+        // fallibly before EwRidge::new allocates the Gram matrix so an
+        // unallocatable size under an lifted cap returns Err instead of aborting.
+        let big_k = ridge_cfg.k_total();
+        if big_k > 4096 {
+            let elems = big_k
+                .checked_mul(big_k)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| {
+                    "vector_ar: Gram matrix size overflows addressable memory. Use fewer lags or \
+                     series."
+                        .to_string()
+                })?;
+            let _probe = crate::cap_words::try_vec_with_capacity::<f64>("vector_ar", elems)?;
+        }
+        let fit = EwRidge::new(ridge_cfg)?;
         Ok(Self {
             fit,
-            ring: VecDeque::with_capacity(cfg.lags * cfg.n_targets),
+            ring,
             defined: false,
             last: LastRead::default(),
             keep_factor: false,
@@ -481,6 +531,33 @@ impl VectorAr {
         self.keep_factor = on;
     }
 
+    /// Checked upper bound on state bytes, returning `None` on 64-bit integer
+    /// overflow so huge lag counts can never wrap past a cap.
+    pub fn checked_state_bytes(cfg: &VectorArCfg) -> Option<u64> {
+        let k = cfg.n_targets as u64;
+        let lags = cfg.lags as u64;
+        let d = (cfg.n_features as u64).checked_add(k.checked_mul(lags)?)?;
+        let big_k = d.checked_add(k)?.checked_add(1)?;
+        let ring = 8u64.checked_mul(k)?.checked_mul(lags)?;
+        let fit_main = 4u64
+            .checked_mul(big_k)?
+            .checked_mul(big_k)?
+            .checked_add(17u64.checked_mul(big_k)?)?
+            .checked_add(64)?
+            .checked_mul(8)?;
+        let fit_extra = 8u64
+            .checked_mul(k.saturating_sub(1))?
+            .checked_mul(4u64.checked_mul(big_k)?.checked_add(16)?)?;
+        let fit = fit_main.checked_add(fit_extra)?;
+        let read = 2u64
+            .checked_mul(k)?
+            .checked_mul(d.checked_add(1)?)?
+            .checked_add(cfg.causality.len() as u64)?
+            .checked_add(10)?
+            .checked_mul(8)?;
+        ring.checked_add(fit)?.checked_add(read)?.checked_add(NAMES)
+    }
+
     /// The bytes the state holds at most, by its settings: the ring, `8kp`;
     /// the fit's arrays over `K = d + k + 1` slots, at most `8 (4K² + 17K +
     /// 64)` for its Gram and its first target and `8 (4K + 16)` for each
@@ -489,16 +566,7 @@ impl VectorAr {
     /// under. `tests` holds this above the bytes a state writes, fresh and
     /// after a stream, and within four times them.
     pub fn state_bytes(cfg: &VectorArCfg) -> u64 {
-        let k = cfg.n_targets as u64;
-        let d = cfg.n_regressors() as u64;
-        let big_k = d + k + 1;
-        let ring = 8 * k * cfg.lags as u64;
-        let fit =
-            8 * (4 * big_k * big_k + 17 * big_k + 64) + 8 * k.saturating_sub(1) * (4 * big_k + 16);
-        let read = 8 * (2 * k * (d + 1) + cfg.causality.len() as u64 + 10);
-        ring.saturating_add(fit)
-            .saturating_add(read)
-            .saturating_add(NAMES)
+        Self::checked_state_bytes(cfg).unwrap_or(u64::MAX)
     }
 
     /// Whether the fit is withheld because its rows do not identify it, or
@@ -1157,11 +1225,18 @@ impl OnlineModel for VectorAr {
             ModelState::VectorAr(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("vector_ar", m.cfg.validate())?;
+                let expected_fit = match m.cfg.try_ridge_cfg() {
+                    Ok(cfg) => cfg,
+                    Err(e) => {
+                        crate::model::check_cfg("vector_ar", Err(e))?;
+                        unreachable!()
+                    }
+                };
                 let (k, w) = (m.cfg.n_targets, m.cfg.k_total());
                 let last = &m.last;
                 let shaped = m.ring.len() % k == 0
                     && m.ring.len() <= k * m.cfg.lags
-                    && *m.fit.cfg() == m.cfg.ridge_cfg()
+                    && *m.fit.cfg() == expected_fit
                     && (last.chosen.is_empty() || last.chosen.len() == k * w)
                     && (last.wald.is_empty() || last.wald.len() == m.cfg.causality.len())
                     && (last.coef_var.is_empty() || last.coef_var.len() == k * w)
@@ -1173,7 +1248,16 @@ impl OnlineModel for VectorAr {
                     ));
                 }
                 let depth = k * m.cfg.lags;
-                m.ring.reserve_exact(depth - m.ring.len());
+                if m.ring.try_reserve_exact(depth - m.ring.len()).is_err() {
+                    crate::model::check_cfg(
+                        "vector_ar",
+                        Err(format!(
+                            "vector_ar: cannot allocate {} lag entries ({} bytes). Lower lags or n_targets.",
+                            depth,
+                            Self::state_bytes(&m.cfg)
+                        )),
+                    )?;
+                }
                 let state = State::new(ModelState::EwRidge(Box::new(m.fit.clone())));
                 m.fit = EwRidge::restore_owned(state)
                     .map_err(|_| crate::model::damaged("vector_ar", "its fit is damaged"))?;

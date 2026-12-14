@@ -73,6 +73,49 @@ pub struct HoeffdingTreeClassifierSpec {
     pub split_test: Option<String>,
 }
 
+/// Deserialize `HoeffdingTreeRegressorSpec::radius`, accepting `null`, `"auto"`
+/// (identical to `None`), or a numeric bucket width.
+fn de_htr_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = Option<f64>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a number, \"auto\", or null")
+        }
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(
+            self,
+            d2: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            d2.deserialize_any(self)
+        }
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            if v == "auto" {
+                Ok(None)
+            } else {
+                Err(E::custom(format!(
+                    "expected a number or \"auto\", got {v:?}"
+                )))
+            }
+        }
+    }
+    d.deserialize_option(V)
+}
+
 /// Settings for an online Hoeffding tree regressor
 /// (`rheon_core::HoeffdingTreeRegressor`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,9 +130,14 @@ pub struct HoeffdingTreeRegressorSpec {
     /// Tie-breaking threshold in `[0, 1]` (default `0.05`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tau: Option<f64>,
-    /// Quantization observer bucket radius (`None` = adaptive per-feature
-    /// `(8 / max_slots) * sd_f`; `Some(r)` fixes an absolute bucket width).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Quantization observer bucket radius (`None` or `"auto"` = adaptive
+    /// per-feature `(8 / max_slots) * sd_f`; `Some(r)` fixes an absolute
+    /// bucket width).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_htr_radius"
+    )]
     pub radius: Option<f64>,
     /// Maximum quantization slots per feature per active leaf (default `32`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

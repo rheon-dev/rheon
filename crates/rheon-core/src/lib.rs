@@ -303,7 +303,8 @@ pub use ewcov::{
 };
 pub use ewdiag::{EwDiag, Including};
 pub use ewlagcov::{
-    COUNT_GUARD, EwLagCov, MAX_LAG, check_lag_ceiling, count_most, lag_most, lift_clause,
+    COUNT_GUARD, EwLagCov, MAX_LAG, check_lag_ceiling, check_lag_ceiling_bytes, count_most,
+    lag_most, lift_clause,
 };
 pub use ewm_moments::{
     EWM_MOMENTS_CLOCK_BLOCK_ROWS, EWM_MOMENTS_MAX_STATE_BYTES, EwmMoments, EwmMomentsCfg,

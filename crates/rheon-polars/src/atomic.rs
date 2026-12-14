@@ -127,10 +127,33 @@ fn is_tokened_temp(name: &str) -> bool {
         && seq.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Open a stale-temp candidate read-only and verify on Unix that the opened
+/// inode still matches `meta` (so a symlink swap between `symlink_metadata`
+/// and `open` cannot be followed).
+#[cfg(unix)]
+fn open_for_stale_probe(path: &Path, meta: &fs::Metadata) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    let file = fs::OpenOptions::new().read(true).open(path)?;
+    let opened = file.metadata()?;
+    if opened.dev() != meta.dev() || opened.ino() != meta.ino() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "temporary replaced before lock probe",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_for_stale_probe(path: &Path, _meta: &fs::Metadata) -> io::Result<File> {
+    fs::OpenOptions::new().read(true).open(path)
+}
+
 /// Remove the temporaries in `dest`'s directory that a killed writer left:
 /// each `.name.tmp*` sibling of `dest` and each tokened temporary
 /// `.<other>.tmp<pid>-<token>-<seq>` (including from earlier dated files in the
-/// same directory) unmodified for [`STALE_AFTER`], whoever named it.
+/// same directory) unmodified for [`STALE_AFTER`], provided no live writer
+/// holds an advisory lock on the file (`File::try_lock`).
 /// Once per destination per process, so a process saving often reads its
 /// folder once; errors are passed over, since litter left is no failure of
 /// the save.
@@ -163,7 +186,8 @@ fn clear_stale(dest: &Path) {
         if !entry_name.starts_with(&prefix) && !is_tokened_temp(&entry_name) {
             continue;
         }
-        let Ok(meta) = entry.path().symlink_metadata() else {
+        let path = entry.path();
+        let Ok(meta) = path.symlink_metadata() else {
             continue;
         };
         let old = meta
@@ -171,8 +195,35 @@ fn clear_stale(dest: &Path) {
             .ok()
             .and_then(|m| now.duration_since(m).ok())
             .is_some_and(|age| age > STALE_AFTER);
-        if old && !meta.is_dir() {
-            let _ = fs::remove_file(entry.path());
+        if !old || meta.is_dir() {
+            continue;
+        }
+        if meta.file_type().is_symlink() {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        let Ok(probe) = open_for_stale_probe(&path, &meta) else {
+            continue;
+        };
+        match probe.try_lock() {
+            Ok(()) => {
+                // On Windows, close the probe handle before unlinking so the
+                // delete completes immediately; on Unix, unlink while holding
+                // the lock so no concurrent opener can race with us.
+                #[cfg(not(unix))]
+                drop(probe);
+                let _ = fs::remove_file(&path);
+                #[cfg(unix)]
+                drop(probe);
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                // Held open and locked by a live writer: leave untouched.
+            }
+            Err(fs::TryLockError::Error(e)) if e.kind() == io::ErrorKind::Unsupported => {
+                drop(probe);
+                let _ = fs::remove_file(&path);
+            }
+            Err(_) => {}
         }
     }
 }
@@ -281,6 +332,10 @@ impl AtomicFile {
                             return Err(e);
                         }
                     };
+                    // Hold an exclusive advisory lock while this temporary is
+                    // live, so a concurrent stale-temp sweep never removes an
+                    // open writer's file even if it goes idle past STALE_AFTER.
+                    let _ = handle.try_lock();
                     return Ok((
                         file,
                         Self {
@@ -342,8 +397,9 @@ impl AtomicFile {
             ));
         }
         keep_mode(&self.dest, &handle)?;
-        // Closed before the rename, so no handle of this process is open on
-        // the file Windows renames.
+        // Released and closed before the rename, so no handle or lock of this
+        // process is open on the file Windows renames.
+        let _ = handle.unlock();
         drop(handle);
         rename_over(&self.tmp, &self.dest, durable)?;
         #[cfg(test)]
@@ -1304,6 +1360,62 @@ mod tests {
             old_dir.exists(),
             "directory matching temp pattern must stay"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// CLK-04: an open `AtomicFile` holds an advisory lock on its temp handle,
+    /// so even if its mtime is older than `STALE_AFTER`, another writer's
+    /// stale sweep does not delete it and it commits cleanly; once dropped
+    /// (unlocked), an equally old orphan temp is swept as expected.
+    #[test]
+    fn clk04_live_locked_temp_is_not_swept_while_unlocked_orphan_is() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-clk04-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+
+        let dest_live = dir.join("live.state");
+        let (mut live_file, live_guard) = AtomicFile::create(&dest_live).unwrap();
+        live_file.write_all(b"still-writing").unwrap();
+        live_file
+            .set_modified(std::time::SystemTime::now() - day * 8)
+            .unwrap();
+        let live_tmp = live_guard.tmp.clone();
+
+        // Also create an unlocked orphan temp file aged 8 days.
+        let dest_orphan = dir.join("orphan.state");
+        let orphan_tmp = {
+            let (mut f, guard) = AtomicFile::create(&dest_orphan).unwrap();
+            f.write_all(b"abandoned").unwrap();
+            let p = guard.tmp.clone();
+            // Simulate a crashed writer by recreating the same tokened path
+            // without an advisory lock (since Drop removes `guard.tmp`).
+            drop(f);
+            drop(guard);
+            let f2 = File::create(&p).unwrap();
+            f2.set_modified(std::time::SystemTime::now() - day * 8)
+                .unwrap();
+            p
+        };
+        assert!(live_tmp.exists() && orphan_tmp.exists());
+
+        // Another writer in the same directory sweeps stale temps.
+        let other = dir.join("other.state");
+        write(&other, b"other").unwrap();
+
+        assert!(
+            live_tmp.exists(),
+            "active locked temp file must not be deleted by stale sweep"
+        );
+        assert!(
+            !orphan_tmp.exists(),
+            "unlocked stale temp file must be swept"
+        );
+
+        // The live writer closes its write handle and commits cleanly.
+        drop(live_file);
+        live_guard.commit().unwrap();
+        assert_eq!(fs::read(&dest_live).unwrap(), b"still-writing");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

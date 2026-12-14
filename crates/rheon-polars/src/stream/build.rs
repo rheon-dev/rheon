@@ -88,6 +88,67 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
     rheon_core::FixedState::default().hash_one(key)
 }
 
+/// Checked state bytes for `HalfSpaceTreesCfg`, returning `None` on 64-bit
+/// overflow so a saturated count (`u64::MAX`) can never pass a cap of
+/// `u64::MAX`.
+fn checked_hst_state_bytes(cfg: &rheon_core::HalfSpaceTreesCfg) -> Option<u64> {
+    if cfg.height > rheon_core::HST_MAX_HEIGHT {
+        return None;
+    }
+    let n_nodes = (1u64 << (cfg.height + 1)) - 1;
+    let learned = if cfg.has_learned_limits() {
+        (cfg.n_features as u64).checked_mul(16)?
+    } else {
+        0
+    };
+    (cfg.n_trees as u64)
+        .checked_mul(n_nodes)?
+        .checked_mul(16)?
+        .checked_add(25)?
+        .checked_add(if cfg.window_clock.is_some() { 64 } else { 0 })?
+        .checked_add(learned)
+}
+
+/// Validate a `HalfSpaceTreesCfg` including 64-bit byte-count overflow checks
+/// without allocating the mass arrays.
+fn validate_hst_cfg(cfg: &rheon_core::HalfSpaceTreesCfg) -> Result<(), String> {
+    cfg.validate()?;
+    if checked_hst_state_bytes(cfg).is_none() {
+        return Err(format!(
+            "half_space_trees: forest of {} trees at height {} overflows a 64-bit byte count. \
+             Lower n_trees or height.",
+            cfg.n_trees, cfg.height
+        ));
+    }
+    Ok(())
+}
+
+/// Validate every model instance of `spec` without allocating large
+/// count-sized arrays for models whose constructors only validate their
+/// configuration (`half_space_trees`, `hmm` without explicit `means`/`covs`,
+/// `ar`, `vector_ar`).
+pub fn check_models(spec: &Spec) -> Result<(), String> {
+    let decays = spec.decays()?;
+    let share = spec.cap_share();
+    let wrap = |e: String| {
+        let e = crate::spec::diagnostics::finish_cap_refusal(&share, e);
+        let mut no = rheon_core::Refusals::new();
+        no.take(Err(e));
+        crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).unwrap_err()
+    };
+    for (_, decay) in decays {
+        let res: Result<(), String> = match &spec.model {
+            ModelKind::HalfSpaceTrees(_) => {
+                crate::spec::half_space_trees_cfg(spec, 0, draw_slot(spec))
+                    .and_then(|c| validate_hst_cfg(&c))
+            }
+            _ => build_one_for(spec, decay, 0).map(|_| ()),
+        };
+        res.map_err(wrap)?;
+    }
+    Ok(())
+}
+
 /// Build the model instances for a spec: one per half-life grid entry. A
 /// model's own refusal names the spec, as `Spec::validate` names it for
 /// `bocpd`'s and the other cfg builders': in a bank of several specs
@@ -187,6 +248,22 @@ pub(crate) fn probe_cap(spec: &Spec) -> u64 {
 /// (review 2026-12-05, IMP-03). An error where the spec builds no model at
 /// that cap, which the spec's check then refuses with the model's words.
 pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
+    match &spec.model {
+        ModelKind::HalfSpaceTrees(_) => return Ok(1),
+        ModelKind::Hmm {
+            k,
+            smooth_lag,
+            smooth_span,
+            ..
+        } => {
+            return Ok(Hmm::n_outputs_with(
+                *k,
+                smooth_lag.is_some() || smooth_span.is_some(),
+            ));
+        }
+        ModelKind::Ar { .. } | ModelKind::VectorAr(_) => return Ok(spec.m()),
+        _ => {}
+    }
     let mut probe = spec.clone();
     probe.max_held_rows = None;
     let most = probe_cap(spec);
@@ -210,6 +287,20 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
 /// read from one model built as [`outputs_per_instance`] builds it, at
 /// [`probe_cap`], so the probe reads the spec's settings and no cap of its own.
 pub(crate) fn model_holds_data_part(spec: &Spec) -> Result<bool, String> {
+    match &spec.model {
+        ModelKind::HalfSpaceTrees(_) | ModelKind::Ar { .. } | ModelKind::VectorAr(_) => {
+            return Ok(false);
+        }
+        ModelKind::Hmm {
+            warm_span,
+            smooth_span,
+            means,
+            ..
+        } => {
+            return Ok((warm_span.is_some() && means.is_none()) || smooth_span.is_some());
+        }
+        _ => {}
+    }
     let mut probe = spec.clone();
     probe.max_held_rows = None;
     let most = probe_cap(spec);
@@ -1253,13 +1344,13 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Bandit(_) => Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::new(
             crate::spec::bandit_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),
-        ModelKind::HalfSpaceTrees(_) => Ok(AnyModel::HalfSpaceTrees(Box::new(
-            rheon_core::HalfSpaceTrees::new(crate::spec::half_space_trees_cfg(
-                spec,
-                group_hash,
-                draw_slot(spec),
-            )?)?,
-        ))),
+        ModelKind::HalfSpaceTrees(_) => {
+            let cfg = crate::spec::half_space_trees_cfg(spec, group_hash, draw_slot(spec))?;
+            validate_hst_cfg(&cfg)?;
+            Ok(AnyModel::HalfSpaceTrees(Box::new(
+                rheon_core::HalfSpaceTrees::new(cfg)?,
+            )))
+        }
         ModelKind::RandomCutForest(_) => Ok(AnyModel::RandomCutForest(Box::new(
             rheon_core::RandomCutForest::new(crate::spec::random_cut_forest_cfg(
                 spec,

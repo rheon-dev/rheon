@@ -1429,3 +1429,26 @@ fn select_aicc_excludes_ineligible_orders_and_roundtrips_state() {
         assert_eq!(whole.orders, restored.orders, "row {t}");
     }
 }
+
+/// CAP-01 / CAP-02 / CAP-05: oversized `lags` under `u64::MAX` or default cap
+/// are checked with overflow-safe arithmetic before allocation and name the
+/// true byte need plus `max_total_bytes` past 1 GiB.
+#[test]
+fn cap01_cap05_oversized_lags_checked_before_alloc_and_names_total() {
+    let mut overflow = cfg(vec![1, usize::MAX / 2], 0, Decay::Halflife(f64::INFINITY));
+    overflow.max_state_bytes = Some(u64::MAX);
+    assert!(Ar::new(overflow).is_err());
+
+    let over_default = cfg(
+        vec![1, (1usize << 20) + 1],
+        0,
+        Decay::Halflife(f64::INFINITY),
+    );
+    let err = Ar::new(over_default).unwrap_err();
+    assert!(err.contains("max_state_bytes"), "{err}");
+
+    let mut huge_need = cfg((1..=1000).collect(), 0, Decay::Halflife(f64::INFINITY));
+    huge_need.n_targets = 300;
+    let err = Ar::new(huge_need).unwrap_err();
+    assert!(err.contains("max_total_bytes"), "{err}");
+}

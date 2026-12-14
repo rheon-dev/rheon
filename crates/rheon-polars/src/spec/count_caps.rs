@@ -249,8 +249,11 @@ impl Spec {
             if p.bytes > cap && p.bytes > p.default {
                 no.refuse(format!(
                     "spec {:?}: {} sizes {} bytes of each group's state before its first row, \
-                     past max_state_bytes of {cap}. Lower it, or raise max_state_bytes.",
-                    self.name, p.setting, p.bytes
+                     past max_state_bytes of {cap}. Lower it, or {}.",
+                    self.name,
+                    p.setting,
+                    p.bytes,
+                    rheon_core::cap_words::raise_at_least_clause(p.bytes)
                 ));
             }
         }

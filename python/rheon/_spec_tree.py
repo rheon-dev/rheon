@@ -420,7 +420,7 @@ def hoeffding_tree_regressor(
     grace_period: float = 200.0,
     delta: float = 1e-7,
     tau: float = 0.05,
-    radius: float | None = None,
+    radius: float | Literal["auto"] | None = None,
     max_slots: int = 32,
     min_child_weight: float = 5.0,
     merit_preprune: bool = True,
@@ -481,7 +481,8 @@ def hoeffding_tree_regressor(
         Hoeffding bound falls below ``tau``. Default ``0.05``.
     ``radius``
         Quantization bucket width for each feature's observer, finite and
-        above 0, in the feature's own units, or ``None`` (default) to size
+        above 0, in the feature's own units, or ``None`` (default, identical to
+        ``"auto"``) to size
         each feature automatically to ``(8 / max_slots) * sd`` (``0.25 * sd``
         at ``max_slots=32``). While a leaf collects rows before its first
         split attempt, each feature stays on a nested provisional grid that
@@ -745,12 +746,13 @@ def hoeffding_tree_regressor(
     - :func:`isotonic`, for 1-D monotone nonparametric regression with
       decay or sliding windows.
     """
+    radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {
         "type": "hoeffding_tree_regressor",
         "grace_period": None if grace_period == 200.0 else grace_period,
         "delta": None if delta == 1e-7 else delta,
         "tau": None if tau == 0.05 else tau,
-        "radius": radius,
+        "radius": radius_val,
         "max_slots": None if max_slots == 32 else max_slots,
         "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
         "merit_preprune": None if merit_preprune else False,
@@ -777,7 +779,7 @@ def hoeffding_tree_regressor(
     # How many leaves can hold their observers at once: the cap a target
     # leaves over one leaf's observers, `k (obs_hdr + 48 max_slots)` bytes.
     n_targets = max(1, len(targets) if isinstance(targets, list) else 1)
-    obs_hdr = 11 if radius is None else 2
+    obs_hdr = 11 if radius_val is None else 2
     per_leaf = len(features) * (obs_hdr + 48 * max_slots)
     leaves = cap // n_targets // max(1, per_leaf)
     if leaves < _FEW_ACTIVE_LEAVES:

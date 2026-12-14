@@ -272,19 +272,29 @@ impl HmmCfg {
         // The chain's bytes, which `n_components` sizes and the count
         // ceiling alone did not hold (review 584, X3-3): the transition
         // matrix, its counts and a third `K²`, and each state's moments.
-        let chain = Hmm::chain_bytes(self.k, self.n_features);
         let cap = self
             .max_state_bytes()
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
-        if chain > cap {
-            no.refuse(format!(
-                "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
-                 transition matrices and its states' moments, past {cap_w0}. \
-                 Lower n_components, or raise max_state_bytes.",
-                self.k,
-                self.n_features,
-                cap_w0 = crate::cap_words::cap_of(cap)
-            ));
+        match Hmm::checked_chain_bytes(self.k, self.n_features) {
+            None => {
+                no.refuse(format!(
+                    "hmm: n_components = {} over {} features overflows a 64-bit byte count in its \
+                     transition matrices and its states' moments. Lower n_components.",
+                    self.k, self.n_features
+                ));
+            }
+            Some(chain) if chain > cap => {
+                no.refuse(format!(
+                    "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
+                     transition matrices and its states' moments, past {cap_w0}. \
+                     Lower n_components, or {}.",
+                    self.k,
+                    self.n_features,
+                    crate::cap_words::raise_at_least_clause(chain),
+                    cap_w0 = crate::cap_words::cap_of(cap)
+                ));
+            }
+            Some(_) => {}
         }
         if !(self.precision_prior.is_finite() && self.precision_prior > 0.0) {
             no.refuse(format!(
@@ -780,15 +790,22 @@ impl Hmm {
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
+    /// Checked bytes `k` states over `d` features hold whatever the rows,
+    /// returning `None` on 64-bit integer overflow.
+    pub fn checked_chain_bytes(k: usize, d: usize) -> Option<u64> {
+        let (k, d) = (k as u64, d as u64);
+        let tri = d.checked_mul(d.checked_add(1)?)? / 2;
+        let moments = tri.checked_add(d.checked_mul(2)?)?;
+        k.checked_mul(k)?
+            .checked_mul(24)?
+            .checked_add(k.checked_mul(8)?.checked_mul(moments)?)
+    }
+
     /// The bytes `k` states over `d` features hold whatever the rows:
     /// `24 K² + 8 K (d (d + 1)/2 + 2 d)`, three `K²` matrices and each
     /// state's mean, variances and covariance (review 584, X3-3).
     pub fn chain_bytes(k: usize, d: usize) -> u64 {
-        let (k, d) = (k as u64, d as u64);
-        let moments = d.saturating_mul(d + 1) / 2 + 2 * d;
-        k.saturating_mul(k)
-            .saturating_mul(24)
-            .saturating_add(k.saturating_mul(8).saturating_mul(moments))
+        Self::checked_chain_bytes(k, d).unwrap_or(u64::MAX)
     }
 
     /// Bytes held by one group's fixed-lag smoother for `k` states and lag
@@ -936,9 +953,36 @@ impl Hmm {
         // 128; review 2026-09-26, C3).
         let diagonal = matches!(cfg.covariance, HmmCovariance::Diagonal);
         let spherical = matches!(cfg.covariance, HmmCovariance::Spherical);
-        let mut states = Vec::new();
-        let mut diag_states = Vec::new();
-        let mut spherical_states = Vec::new();
+        // Reserve the transition matrix (`k * k`), state probabilities (`k`)
+        // and per-state container fallibly BEFORE looping over `k` states, so
+        // an unallocatable `k` fails immediately with Err instead of burning
+        // gigabytes and aborting with OOM.
+        let kk = k.checked_mul(k).ok_or_else(|| {
+            "hmm: transition matrix size overflows addressable memory. Lower n_components."
+                .to_string()
+        })?;
+        let a = crate::cap_words::try_vec_zeroed("hmm", kk, 0.0)?;
+        let p = crate::cap_words::try_vec_zeroed("hmm", k, 1.0 / k as f64)?;
+        let data_w = if conjugate {
+            crate::cap_words::try_vec_zeroed("hmm", k, 0.0)?
+        } else {
+            Vec::new()
+        };
+        let mut states = if !spherical && !diagonal {
+            crate::cap_words::try_vec_with_capacity("hmm", k)?
+        } else {
+            Vec::new()
+        };
+        let mut diag_states = if diagonal {
+            crate::cap_words::try_vec_with_capacity("hmm", k)?
+        } else {
+            Vec::new()
+        };
+        let mut spherical_states = if spherical {
+            crate::cap_words::try_vec_with_capacity("hmm", k)?
+        } else {
+            Vec::new()
+        };
         for i in 0..k {
             let given = cfg.means.as_ref().zip(cfg.covs.as_ref());
             let mean = given.map(|(m, _)| &m[i * d..(i + 1) * d]);
@@ -994,7 +1038,6 @@ impl Hmm {
             (Some(lag), None) => Some(HmmSmoother::new(lag, cfg.tvtp.is_some())),
             (None, None) => None,
         };
-        let data_w = if conjugate { vec![0.0; k] } else { Vec::new() };
         let ex = HmmExtras {
             spherical_states,
             smoother,
@@ -1002,8 +1045,8 @@ impl Hmm {
         };
         let extras = (!ex.is_empty()).then(|| Box::new(ex));
         let mut m = Self {
-            p: vec![1.0 / k as f64; k],
-            a: vec![0.0; k * k],
+            p,
+            a,
             n_eff: 0.0,
             buffer: Vec::new(),
             seeded,
@@ -5337,5 +5380,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// CAP-01 / CAP-02 / CAP-05 (c): over-1-GiB HMM refusal names both
+    /// `max_state_bytes` and `max_total_bytes`, and unallocatable `k` under a
+    /// huge cap fails cleanly via fallible allocation instead of aborting.
+    #[test]
+    fn cap01_cap05_hmm_over_1gib_names_total_and_fallible_alloc() {
+        let mut big = cfg(1, 12_000);
+        big.extras = Some(Box::new(HmmCfgExtras {
+            max_state_bytes: Some(1 << 20),
+            ..Default::default()
+        }));
+        let err = Hmm::new(big).unwrap_err();
+        assert!(
+            err.contains("max_state_bytes") && err.contains("max_total_bytes"),
+            "{err}"
+        );
+
+        let mut unalloc = cfg(1, 200_000_000);
+        unalloc.warm_rows = 200_000_000;
+        unalloc.extras = Some(Box::new(HmmCfgExtras {
+            max_state_bytes: Some(u64::MAX),
+            ..Default::default()
+        }));
+        let err = Hmm::new(unalloc).unwrap_err();
+        assert!(
+            err.contains("cannot allocate") || err.contains("max_state_bytes"),
+            "{err}"
+        );
     }
 }

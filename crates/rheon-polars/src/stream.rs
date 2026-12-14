@@ -102,7 +102,7 @@ mod any_model;
 pub use any_model::AnyModel;
 
 mod build;
-pub use build::{build_models, build_models_for, draw_group_hash};
+pub use build::{build_models, build_models_for, check_models, draw_group_hash};
 use build::{constraint, huber_scale_of, resid_window};
 pub(crate) use build::{
     default_bin_warm, first_model_builds, init_rule, model_holds_data_part, outputs_per_instance,
@@ -1855,8 +1855,9 @@ impl Stream {
             return Err(
                 "it is damaged, since its residual diagnostics (the calibration, breaks, robust \
                  standard errors, specification tests, tails, influence and feature health this \
-                 spec switches on) are shaped for other features, lags or levels. Load an \
-                 undamaged copy of the state file, or rebuild it from its input."
+                 spec switches on) are shaped for other features, lags or levels, or it was \
+                 written by an earlier build of the same schema whose diagnostic layout changed. \
+                 Load an undamaged copy of the state file, or rebuild it from its input."
                     .into(),
             );
         }

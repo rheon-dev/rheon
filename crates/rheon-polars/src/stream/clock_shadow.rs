@@ -15,20 +15,18 @@
 //!
 //! - **O(1) fast-path skip:** callers run the eviction-free O(1) check first
 //!   and only build a [`ClockShadow`] when that check trips.
-//! - **Zero-weight and skipped rows counted:** counting every chunk row can
-//!   only over-estimate occupancy.
-//! - **Gap-cap soundness:** when a ring clears on a capped gap
-//!   (`bound.clears_on_gap`), no two coexisting entries can span a capped step,
-//!   so raw timestamps equal capped stamps between any two coexisting rows.
-//!   When a ring does *not* clear on a capped gap, raw timestamps remain a
-//!   sound upper bound whenever `span <= gap_cap` (strictly `< gap_cap` when
-//!   `bound.inclusive`), because `min(x, C) + min(y, C) >= min(x + y, C)`
-//!   implies any raw separation past `span` also has capped separation past
-//!   `span` regardless of skipped or zero-weight rows in between; otherwise we
-//!   conservatively return the full chunk length.
+//! - **Exact capped-clock recurrence:** `for_chunk` advances a clone of the
+//!   stream's own [`rheon_core::ClockState`] through `advance_stamped` over the
+//!   chunk's rows, so the stamps scanned are bit-for-bit identical to the
+//!   stamps the stream hands its rings — including `gap_cap` rounding when
+//!   `span == gap_cap` (`CLK-02`) and spans wider than `gap_cap` (`CLK-03`),
+//!   as well as zero-weight and rejected rows.
+//! - **Capped-gap clears:** when `bound.clears_on_gap` is true, any capped step
+//!   splits the two-pointer window at that row.
 //! - **Conservative fallbacks:** any non-finite or out-of-range clock value,
-//!   step-back (within the chunk or against `last_clock`), `label_clock`, or
-//!   formula target returns `None`, falling back to the full copy pre-pass.
+//!   step-back (within the chunk or against `last_clock`), session close,
+//!   `label_clock`, or formula target returns `None`, falling back to the full
+//!   copy pre-pass.
 
 use std::cmp::Ordering;
 
@@ -36,40 +34,61 @@ use rheon_core::{ClockCfg, ClockSpanBound, ClockValue, ConformalPRing, Stamp};
 
 use super::{ClockCol, RowPlan, Spec, Stream};
 
-/// Underlying monotone sequence of clock positions scanned by [`ClockShadow`].
-enum ClockSlice<'a> {
-    RowCount,
-    F64(&'a [f64]),
-    Ns(&'a [i64]),
-    I64(&'a [i64]),
-    Stamps(&'a [Stamp]),
+/// Underlying monotone sequence of exact stream stamps scanned by [`ClockShadow`].
+enum StampSource<'a> {
+    Borrowed(&'a [Stamp]),
+    Owned(Vec<Stamp>),
 }
 
-type CacheKey = (u64, Option<i128>, bool, bool);
+impl StampSource<'_> {
+    #[inline]
+    fn as_slice(&self) -> &[Stamp] {
+        match self {
+            Self::Borrowed(s) => s,
+            Self::Owned(v) => v.as_slice(),
+        }
+    }
+}
 
-/// Validated monotone clock slice for one group's chunk, with a tiny stack
-/// cache so multiple rings sharing one span scan the clock column once.
+type CacheKey = (u64, Option<i128>, bool, bool, bool);
+
+/// Validated monotone exact-stamp sequence for one group's chunk, with a tiny
+/// stack cache so multiple rings sharing one span scan the stamps once.
 pub(crate) struct ClockShadow<'a> {
-    clock: ClockSlice<'a>,
+    stamps: StampSource<'a>,
+    /// Indices into `stamps` at which `advance_stamped` reported a capped step.
+    capped_breaks: Vec<usize>,
+    /// Exact elapsed (uncapped) stamps when the spec has a plain `embargo`.
+    elapsed: Option<Vec<Stamp>>,
     rows: usize,
-    gap_cap: f64,
-    gap_cap_ns: Option<i128>,
-    has_session_change: bool,
     cache: [Option<(CacheKey, u64)>; 4],
     cache_len: usize,
 }
 
+fn clock_len(c: &ClockCol) -> usize {
+    match c {
+        ClockCol::F64(v) => v.len(),
+        ClockCol::Ns(v) => v.len(),
+        ClockCol::I64(v) => v.len(),
+    }
+}
+
 impl<'a> ClockShadow<'a> {
-    /// Validate one group's chunk slice `base..base + rows` and prepare a
-    /// sound shadow bound. Returns `None` on any condition where a raw-clock
-    /// two-pointer bound cannot be proven sound (`label_clock`, formula
-    /// targets, non-finite/out-of-range timestamps, or step-backs).
+    /// Validate one group's chunk slice `base..base + rows` and compute the
+    /// exact capped-clock (and, under `embargo`, elapsed-clock) stamps with the
+    /// stream's own [`rheon_core::ClockState::advance_stamped`] recurrence.
+    /// Returns `None` on any condition where the pre-filter must fall back to
+    /// the full copy pre-pass (`label_clock`, formula targets, non-finite or
+    /// out-of-range timestamps, step-backs, or session closes).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn for_chunk(
         spec: &Spec,
         cfg: &ClockCfg,
         stream: &Stream,
         clock: Option<&'a ClockCol>,
         session: Option<&'a [u64]>,
+        features: Option<&crate::rows::FeatureCols>,
+        weight: Option<&'a [f64]>,
         base: usize,
         rows: usize,
     ) -> Option<Self> {
@@ -78,108 +97,129 @@ impl<'a> ClockShadow<'a> {
         }
         if rows == 0 {
             return Some(Self {
-                clock: ClockSlice::RowCount,
+                stamps: StampSource::Owned(Vec::new()),
+                capped_breaks: Vec::new(),
+                elapsed: Some(Vec::new()),
                 rows: 0,
-                gap_cap: cfg.gap_cap,
-                gap_cap_ns: stream.shared.exact_caps.gap_cap_ns.map(i128::from),
-                has_session_change: false,
                 cache: [None; 4],
                 cache_len: 0,
             });
         }
-        let clock_slice = match clock {
-            Some(ClockCol::F64(v)) => {
-                let slice = v.get(base..base + rows)?;
-                let mut prev = match stream.persisted.clock.last_clock() {
-                    Some(ClockValue::F64(p)) => {
-                        if !rheon_core::usable_clock(p) {
-                            return None;
-                        }
-                        Some(p)
-                    }
-                    Some(_) => return None,
-                    None => None,
-                };
-                for &t in slice {
-                    if !rheon_core::usable_clock(t) {
-                        return None;
-                    }
-                    if let Some(p) = prev
-                        && t < p
-                    {
-                        return None;
-                    }
-                    prev = Some(t);
-                }
-                ClockSlice::F64(slice)
-            }
-            Some(ClockCol::Ns(v)) => {
-                let slice = v.get(base..base + rows)?;
-                let mut prev = match stream.persisted.clock.last_clock() {
-                    Some(ClockValue::Ns(p)) => Some(p),
-                    Some(_) => return None,
-                    None => None,
-                };
-                for &t in slice {
-                    if let Some(p) = prev
-                        && t < p
-                    {
-                        return None;
-                    }
-                    prev = Some(t);
-                }
-                ClockSlice::Ns(slice)
-            }
-            Some(ClockCol::I64(v)) => {
-                let slice = v.get(base..base + rows)?;
-                let mut prev = match stream.persisted.clock.last_clock() {
-                    Some(ClockValue::I64(p)) => Some(p),
-                    Some(_) => return None,
-                    None => None,
-                };
-                for &t in slice {
-                    if let Some(p) = prev
-                        && t < p
-                    {
-                        return None;
-                    }
-                    prev = Some(t);
-                }
-                ClockSlice::I64(slice)
-            }
-            None => {
-                if stream.persisted.clock.last_clock().is_some() {
+        let end = base.checked_add(rows)?;
+        if let Some(c) = clock
+            && end > clock_len(c)
+        {
+            return None;
+        }
+        if let Some(s) = session
+            && end > s.len()
+        {
+            return None;
+        }
+        if let Some(w) = weight
+            && end > w.len()
+        {
+            return None;
+        }
+        if let Some(f) = features
+            && end > f.n()
+        {
+            return None;
+        }
+        // Check clock kind compatibility with the saved stream clock.
+        match (clock, stream.persisted.clock.last_clock()) {
+            (Some(ClockCol::F64(_)), Some(ClockValue::F64(p))) => {
+                if !rheon_core::usable_clock(p) {
                     return None;
                 }
-                ClockSlice::RowCount
             }
+            (Some(ClockCol::F64(_)), Some(_))
+            | (Some(ClockCol::Ns(_)), Some(ClockValue::F64(_) | ClockValue::I64(_)))
+            | (Some(ClockCol::I64(_)), Some(ClockValue::F64(_) | ClockValue::Ns(_)))
+            | (None, Some(_)) => return None,
+            _ => {}
+        }
+
+        let need_elapsed = embargo_span(spec).is_some();
+        let reads_every_row = spec.model.reads_every_row();
+        let closes_on_session = spec.closes_on_session();
+        let mut clock_state = stream.persisted.clock.clone();
+        let mut stamps = Vec::with_capacity(rows);
+        let mut capped_breaks = Vec::new();
+        let mut elapsed = if need_elapsed {
+            Vec::with_capacity(rows)
+        } else {
+            Vec::new()
         };
-        let has_session_change = match session {
-            Some(s) => {
-                let slice = s.get(base..base + rows)?;
-                let mut prev = stream
-                    .persisted
-                    .clock
-                    .prev_session()
-                    .or_else(|| slice.first().copied());
-                let mut changed = false;
-                for &v in slice {
-                    if prev != Some(v) {
-                        changed = true;
-                        break;
-                    }
-                    prev = Some(v);
+        let mut prev_stamp: Option<Stamp> = None;
+        let mut prev_elapsed: Option<Stamp> = None;
+
+        for ri in 0..rows {
+            let i = base + ri;
+            let w = weight.map(|w| w[i]);
+            // A zero-weight row counts in no clock and enters no ring or
+            // embargo buffer (hard rule 9).
+            if w == Some(0.0) {
+                continue;
+            }
+            let accept = reads_every_row
+                || (features.is_none_or(|f| f.usable_at(i))
+                    && w.is_none_or(rheon_core::usable_weight));
+            let c = clock.map(|c| c.at(i));
+            if let Some(ClockValue::F64(t)) = c
+                && !rheon_core::usable_clock(t)
+            {
+                return None;
+            }
+            let sess = session.map(|s| s[i]);
+            let adv = clock_state.advance_stamped(cfg, &stream.shared.exact_caps, c, sess, accept);
+            if adv.backwards.is_some() || adv.skipped_step_back || adv.reset {
+                return None;
+            }
+            if closes_on_session && adv.session_changed {
+                return None;
+            }
+            if accept {
+                let st = adv.stamp?;
+                if !st.is_finite() {
+                    return None;
                 }
-                changed
+                if let Some(p) = prev_stamp
+                    && !matches!(
+                        st.since(p).partial_cmp(&0.0),
+                        Some(Ordering::Equal | Ordering::Greater)
+                    )
+                {
+                    return None;
+                }
+                if adv.capped {
+                    capped_breaks.push(stamps.len());
+                }
+                stamps.push(st);
+                prev_stamp = Some(st);
+                if need_elapsed {
+                    let est = adv.elapsed_stamp?;
+                    if !est.is_finite() {
+                        return None;
+                    }
+                    if let Some(p) = prev_elapsed
+                        && !matches!(
+                            est.since(p).partial_cmp(&0.0),
+                            Some(Ordering::Equal | Ordering::Greater)
+                        )
+                    {
+                        return None;
+                    }
+                    elapsed.push(est);
+                    prev_elapsed = Some(est);
+                }
             }
-            None => false,
-        };
+        }
         Some(Self {
-            clock: clock_slice,
+            stamps: StampSource::Owned(stamps),
+            capped_breaks,
+            elapsed: need_elapsed.then_some(elapsed),
             rows,
-            gap_cap: cfg.gap_cap,
-            gap_cap_ns: stream.shared.exact_caps.gap_cap_ns.map(i128::from),
-            has_session_change,
             cache: [None; 4],
             cache_len: 0,
         })
@@ -205,11 +245,10 @@ impl<'a> ClockShadow<'a> {
             prev = Some(st);
         }
         Some(Self {
-            clock: ClockSlice::Stamps(stamps),
+            stamps: StampSource::Borrowed(stamps),
+            capped_breaks: Vec::new(),
+            elapsed: None,
             rows: stamps.len(),
-            gap_cap: f64::INFINITY,
-            gap_cap_ns: None,
-            has_session_change: false,
             cache: [None; 4],
             cache_len: 0,
         })
@@ -224,51 +263,35 @@ impl<'a> ClockShadow<'a> {
     /// Sound upper bound on how many chunk rows can simultaneously sit inside
     /// a capped-clock ring described by `bound`.
     pub(crate) fn max_in_span(&mut self, bound: ClockSpanBound) -> u64 {
-        if self.rows == 0 {
+        let n = self.stamps.as_slice().len();
+        if n == 0 {
             return 0;
         }
         if !(bound.span.is_finite() && bound.span > 0.0) {
-            return self.rows as u64;
+            return n as u64;
         }
-        if !matches!(self.clock, ClockSlice::Stamps(_))
-            && !bound.clears_on_gap
-            && (self.has_session_change || !self.span_within_gap_cap(bound))
-        {
-            return self.rows as u64;
-        }
-        self.cached_max_window(bound.span, bound.span_ns, bound.inclusive, false)
+        self.cached_max_window(
+            bound.span,
+            bound.span_ns,
+            bound.inclusive,
+            bound.clears_on_gap,
+            false,
+        )
     }
 
     /// Sound upper bound on how many chunk rows can simultaneously wait in the
     /// `embargo` buffer (elapsed clock, never capped by `gap_cap`).
     pub(crate) fn max_in_elapsed_span(&mut self, span: f64, span_ns: Option<i128>) -> u64 {
-        if self.rows == 0 {
+        let Some(ref el) = self.elapsed else {
+            return self.rows as u64;
+        };
+        if el.is_empty() {
             return 0;
         }
-        if self.has_session_change || !(span.is_finite() && span > 0.0) {
-            return self.rows as u64;
+        if !(span.is_finite() && span > 0.0) {
+            return el.len() as u64;
         }
-        self.cached_max_window(span, span_ns, false, true)
-    }
-
-    fn span_within_gap_cap(&self, bound: ClockSpanBound) -> bool {
-        match (&self.clock, bound.span_ns, self.gap_cap_ns) {
-            (ClockSlice::Stamps(_), _, _) => true,
-            (ClockSlice::Ns(_), Some(s_ns), Some(g_ns)) => {
-                if bound.inclusive {
-                    s_ns < g_ns
-                } else {
-                    s_ns <= g_ns
-                }
-            }
-            _ => {
-                if bound.inclusive {
-                    bound.span < self.gap_cap
-                } else {
-                    bound.span <= self.gap_cap
-                }
-            }
-        }
+        self.cached_max_window(span, span_ns, false, false, true)
     }
 
     fn cached_max_window(
@@ -276,124 +299,65 @@ impl<'a> ClockShadow<'a> {
         span: f64,
         span_ns: Option<i128>,
         inclusive: bool,
+        clears_on_gap: bool,
         elapsed: bool,
     ) -> u64 {
-        let key: CacheKey = (span.to_bits(), span_ns, inclusive, elapsed);
+        let key: CacheKey = (span.to_bits(), span_ns, inclusive, clears_on_gap, elapsed);
         for entry in self.cache[..self.cache_len].iter().flatten() {
             if entry.0 == key {
                 return entry.1;
             }
         }
-        let max_count = self.scan_max_window(span, span_ns, inclusive);
+        let max_count = if elapsed {
+            let s = self.elapsed.as_deref().unwrap_or(&[]);
+            scan_stamps(s, &[], false, span, span_ns, inclusive)
+        } else {
+            scan_stamps(
+                self.stamps.as_slice(),
+                &self.capped_breaks,
+                clears_on_gap,
+                span,
+                span_ns,
+                inclusive,
+            )
+        };
         if self.cache_len < self.cache.len() {
             self.cache[self.cache_len] = Some((key, max_count));
             self.cache_len += 1;
         }
         max_count
     }
+}
 
-    fn scan_max_window(&self, span: f64, span_ns: Option<i128>, inclusive: bool) -> u64 {
-        match self.clock {
-            ClockSlice::RowCount => {
-                if span >= self.rows as f64 {
-                    return self.rows as u64;
-                }
-                let cap = if inclusive {
-                    (span.floor() as u64).saturating_add(1)
-                } else {
-                    (span.ceil() as u64).max(1)
-                };
-                cap.min(self.rows as u64)
+fn scan_stamps(
+    s: &[Stamp],
+    capped_breaks: &[usize],
+    clears_on_gap: bool,
+    span: f64,
+    span_ns: Option<i128>,
+    inclusive: bool,
+) -> u64 {
+    if s.is_empty() {
+        return 0;
+    }
+    let mut left = 0usize;
+    let mut best = 1usize;
+    let mut brk = 0usize;
+    for (right, &sr) in s.iter().enumerate() {
+        if clears_on_gap {
+            while brk < capped_breaks.len() && capped_breaks[brk] < right {
+                brk += 1;
             }
-            ClockSlice::F64(s) => {
-                let mut left = 0usize;
-                let mut best = 1usize;
-                if inclusive {
-                    for (right, &t) in s.iter().enumerate() {
-                        while left < right && t - s[left] > span {
-                            left += 1;
-                        }
-                        best = best.max(right - left + 1);
-                    }
-                } else {
-                    for (right, &t) in s.iter().enumerate() {
-                        while left < right && t - s[left] >= span {
-                            left += 1;
-                        }
-                        best = best.max(right - left + 1);
-                    }
-                }
-                best as u64
-            }
-            ClockSlice::Ns(s) => {
-                let mut left = 0usize;
-                let mut best = 1usize;
-                if let Some(w) = span_ns {
-                    if inclusive {
-                        for (right, &t) in s.iter().enumerate() {
-                            let tr = i128::from(t);
-                            while left < right && tr - i128::from(s[left]) > w {
-                                left += 1;
-                            }
-                            best = best.max(right - left + 1);
-                        }
-                    } else {
-                        for (right, &t) in s.iter().enumerate() {
-                            let tr = i128::from(t);
-                            while left < right && tr - i128::from(s[left]) >= w {
-                                left += 1;
-                            }
-                            best = best.max(right - left + 1);
-                        }
-                    }
-                } else {
-                    for (right, &t) in s.iter().enumerate() {
-                        let sr = Stamp::Ns(i128::from(t));
-                        while left < right
-                            && left_expired(
-                                sr.cmp_span(Stamp::Ns(i128::from(s[left])), span),
-                                inclusive,
-                            )
-                        {
-                            left += 1;
-                        }
-                        best = best.max(right - left + 1);
-                    }
-                }
-                best as u64
-            }
-            ClockSlice::I64(s) => {
-                let mut left = 0usize;
-                let mut best = 1usize;
-                for (right, &t) in s.iter().enumerate() {
-                    let sr = Stamp::Int(i128::from(t), 0.0);
-                    while left < right
-                        && left_expired(
-                            sr.cmp_span(Stamp::Int(i128::from(s[left]), 0.0), span),
-                            inclusive,
-                        )
-                    {
-                        left += 1;
-                    }
-                    best = best.max(right - left + 1);
-                }
-                best as u64
-            }
-            ClockSlice::Stamps(s) => {
-                let mut left = 0usize;
-                let mut best = 1usize;
-                for (right, &sr) in s.iter().enumerate() {
-                    while left < right
-                        && left_expired(sr.cmp_span_ns(s[left], span, span_ns), inclusive)
-                    {
-                        left += 1;
-                    }
-                    best = best.max(right - left + 1);
-                }
-                best as u64
+            if brk < capped_breaks.len() && capped_breaks[brk] == right {
+                left = right;
             }
         }
+        while left < right && left_expired(sr.cmp_span_ns(s[left], span, span_ns), inclusive) {
+            left += 1;
+        }
+        best = best.max(right - left + 1);
     }
+    best as u64
 }
 
 #[inline]
@@ -436,14 +400,35 @@ impl Stream {
         base: usize,
         rows: usize,
     ) -> bool {
+        self.chunk_cap_at_risk_with(spec, cfg, clock, session, None, None, base, rows)
+    }
+
+    /// [`Self::chunk_cap_at_risk`] with the chunk's feature and weight columns
+    /// so zero-weight and rejected rows advance the shadow clock identically to
+    /// [`Stream::schedule`].
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn chunk_cap_at_risk_with(
+        &self,
+        spec: &Spec,
+        cfg: &ClockCfg,
+        clock: Option<&ClockCol>,
+        session: Option<&[u64]>,
+        features: Option<&crate::rows::FeatureCols>,
+        weight: Option<&[f64]>,
+        base: usize,
+        rows: usize,
+    ) -> bool {
         let state_risk = self.could_pass_state_cap(rows);
         let held_risk = self.held_rows_could_pass(spec, rows);
         let counter_risk = self.counter_could_pass_chunk(spec, rows);
         if !state_risk && !held_risk && !counter_risk {
             return false;
         }
-        let Some(mut shadow) = ClockShadow::for_chunk(spec, cfg, self, clock, session, base, rows)
-        else {
+        let Some(mut shadow) = ClockShadow::for_chunk(
+            spec, cfg, self, clock, session, features, weight, base, rows,
+        ) else {
             return true;
         };
         (state_risk && self.could_pass_state_cap_with(&mut shadow))

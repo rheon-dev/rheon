@@ -15,22 +15,38 @@
 /// the caller's cap is bounded only by their own number.
 pub const GW_CAP_BYTES: usize = 256 * 1024;
 
-/// Estimated state footprint in bytes for one group at `(q, lags, instrument_lags, horizon)`.
-pub fn gw_state_bytes(q: usize, lags: usize, instrument_lags: usize, horizon: usize) -> usize {
+/// Checked estimated state footprint in bytes for one group and target at
+/// `(q, lags, instrument_lags, horizon)`, returning `None` on overflow.
+pub fn gw_checked_state_bytes(
+    q: usize,
+    lags: usize,
+    instrument_lags: usize,
+    horizon: usize,
+) -> Option<u64> {
+    let q = q as u64;
+    let lags = lags as u64;
     let ring = if instrument_lags > 0 {
-        instrument_lags.saturating_add(horizon.saturating_sub(1))
+        (instrument_lags as u64).checked_add((horizon as u64).saturating_sub(1))?
     } else {
         0
     };
-    let qq = q.saturating_mul(q);
+    let qq = q.checked_mul(q)?;
     let words = lags
-        .saturating_add(1)
-        .saturating_mul(qq)
-        .saturating_add(q.saturating_mul(lags))
-        .saturating_add(q)
-        .saturating_add(ring)
-        .saturating_add(3);
-    8usize.saturating_mul(words)
+        .checked_add(1)?
+        .checked_mul(qq)?
+        .checked_add(q.checked_mul(lags)?)?
+        .checked_add(q)?
+        .checked_add(ring)?
+        .checked_add(3)?;
+    8u64.checked_mul(words)
+}
+
+/// Estimated state footprint in bytes for one group and target at
+/// `(q, lags, instrument_lags, horizon)`.
+pub fn gw_state_bytes(q: usize, lags: usize, instrument_lags: usize, horizon: usize) -> usize {
+    gw_checked_state_bytes(q, lags, instrument_lags, horizon)
+        .and_then(|b| usize::try_from(b).ok())
+        .unwrap_or(usize::MAX)
 }
 
 /// Evaluate `b' mat⁻¹ b` via lower Cholesky factorization using caller-supplied
@@ -113,23 +129,43 @@ pub struct GwWork {
 impl GwWork {
     /// Allocate scratch buffers for dimension `q`, truncation order `lags`, and decay `lam`.
     pub fn new(q: usize, lags: usize, lam: f64) -> Self {
-        let qq = q * q;
+        Self::try_new(q, lags, lam).expect("valid Giacomini-White workspace dimensions")
+    }
+
+    /// Fallibly allocate scratch buffers for dimension `q`, truncation order
+    /// `lags`, and decay `lam`.
+    pub fn try_new(q: usize, lags: usize, lam: f64) -> Result<Self, String> {
+        let qq = q.checked_mul(q).ok_or_else(|| {
+            "giacomini_white: instrument matrix size overflows addressable memory. Use fewer \
+             instruments or instrument_lags."
+                .to_string()
+        })?;
+        let n_lags = lags.checked_add(1).ok_or_else(|| {
+            "giacomini_white: lags overflows addressable memory. Lower lags.".to_string()
+        })?;
         let denom = lags as f64 + 1.0;
-        let mut bartlett = Vec::with_capacity(lags + 1);
-        let mut lam_pows = Vec::with_capacity(lags + 1);
+        let mut bartlett =
+            crate::cap_words::try_vec_with_capacity::<f64>("giacomini_white", n_lags)?;
+        let mut lam_pows =
+            crate::cap_words::try_vec_with_capacity::<f64>("giacomini_white", n_lags)?;
+        let z = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
+        let zbar = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
+        let om = crate::cap_words::try_vec_zeroed("giacomini_white", qq, 0.0)?;
+        let chol = crate::cap_words::try_vec_zeroed("giacomini_white", qq, 0.0)?;
+        let y = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
         for lag in 0..=lags {
             bartlett.push(1.0 - lag as f64 / denom);
             lam_pows.push(lam.powi(lag as i32));
         }
-        Self {
-            z: vec![0.0; q],
-            zbar: vec![0.0; q],
-            om: vec![0.0; qq],
-            chol: vec![0.0; qq],
-            y: vec![0.0; q],
+        Ok(Self {
+            z,
+            zbar,
+            om,
+            chol,
+            y,
             bartlett,
             lam_pows,
-        }
+        })
     }
 }
 
@@ -167,7 +203,59 @@ impl GwState {
         lam: f64,
     ) -> Result<Self, String> {
         validate_gw_params(q, lags, instrument_lags, horizon, lam, None)?;
-        Ok(Self::new_unchecked(q, lags, instrument_lags, horizon, lam))
+        Self::try_new_unchecked(q, lags, instrument_lags, horizon, lam)
+    }
+
+    fn try_new_unchecked(
+        q: usize,
+        lags: usize,
+        instrument_lags: usize,
+        horizon: usize,
+        lam: f64,
+    ) -> Result<Self, String> {
+        let ring_cap = if instrument_lags > 0 {
+            instrument_lags
+                .checked_add(horizon.saturating_sub(1))
+                .ok_or_else(|| {
+                    "giacomini_white: differential ring size overflows addressable memory. Lower \
+                     instrument_lags or horizon."
+                        .to_string()
+                })?
+        } else {
+            0
+        };
+        let gam_len = lags
+            .checked_add(1)
+            .and_then(|n| n.checked_mul(q))
+            .and_then(|n| n.checked_mul(q))
+            .ok_or_else(|| {
+                "giacomini_white: HAC cross-moment size overflows addressable memory. Lower lags \
+                 or the number of instruments."
+                    .to_string()
+            })?;
+        let zring_len = lags.checked_mul(q).ok_or_else(|| {
+            "giacomini_white: lag ring size overflows addressable memory. Lower lags or the \
+             number of instruments."
+                .to_string()
+        })?;
+        Ok(Self {
+            q,
+            lags,
+            instrument_lags,
+            lam,
+            count: 0,
+            w: 0.0,
+            q_sum: 0.0,
+            q4_sum: 0.0,
+            zs: crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?,
+            gam: crate::cap_words::try_vec_zeroed("giacomini_white", gam_len, 0.0)?,
+            ring_d: crate::cap_words::try_vec_zeroed("giacomini_white", ring_cap, 0.0)?,
+            ring_d_head: 0,
+            ring_d_len: 0,
+            zring: crate::cap_words::try_vec_zeroed("giacomini_white", zring_len, 0.0)?,
+            zring_head: 0,
+            zring_len: 0,
+        })
     }
 
     fn new_unchecked(
@@ -177,29 +265,8 @@ impl GwState {
         horizon: usize,
         lam: f64,
     ) -> Self {
-        let ring_cap = if instrument_lags > 0 {
-            instrument_lags + horizon - 1
-        } else {
-            0
-        };
-        Self {
-            q,
-            lags,
-            instrument_lags,
-            lam,
-            count: 0,
-            w: 0.0,
-            q_sum: 0.0,
-            q4_sum: 0.0,
-            zs: vec![0.0; q],
-            gam: vec![0.0; (lags + 1) * q * q],
-            ring_d: vec![0.0; ring_cap],
-            ring_d_head: 0,
-            ring_d_len: 0,
-            zring: vec![0.0; lags * q],
-            zring_head: 0,
-            zring_len: 0,
-        }
+        Self::try_new_unchecked(q, lags, instrument_lags, horizon, lam)
+            .expect("valid Giacomini-White state dimensions")
     }
 
     /// Number of complete `z_t` observations folded (after the differential lag ring fills).
@@ -374,12 +441,18 @@ fn validate_gw_params(
             "giacomini_white: decay factor must be finite and in (0, 1], but it is {lam}. Set half_life to a positive finite number or None."
         ));
     }
-    let state_bytes = gw_state_bytes(q, lags, instrument_lags, horizon) as u64;
+    let Some(state_bytes) = gw_checked_state_bytes(q, lags, instrument_lags, horizon) else {
+        return Err(format!(
+            "giacomini_white: state per group and target at q={q} instruments and lags={lags} \
+             overflows a 64-bit byte count. Lower lags, instrument_lags, or the number of \
+             instruments."
+        ));
+    };
     let most = cap.unwrap_or(GW_CAP_BYTES as u64);
     if state_bytes > most {
         return Err(format!(
-            "giacomini_white: state per group at q={q} instruments and lags={lags} would hold \
-             {state_bytes} bytes, past max_state_bytes of {most}. Lower lags, \
+            "giacomini_white: state per group and target at q={q} instruments and lags={lags} \
+             would hold {state_bytes} bytes, past max_state_bytes of {most}. Lower lags, \
              instrument_lags, or the number of instruments, or {} max_state_bytes to at least \
              {state_bytes}.",
             if cap.is_none() { "set" } else { "raise" }
@@ -425,9 +498,18 @@ impl GwRunner {
         cap: Option<u64>,
     ) -> Result<Self, String> {
         let q = 1usize
-            .saturating_add(instrument_lags)
-            .saturating_add(n_exog);
+            .checked_add(instrument_lags)
+            .and_then(|v| v.checked_add(n_exog))
+            .ok_or_else(|| {
+                "giacomini_white: instrument dimension overflows addressable memory. Lower \
+                 instrument_lags or the number of instruments."
+                    .to_string()
+            })?;
         validate_gw_params(q, lags, instrument_lags, horizon, lam, cap)?;
+        let work = GwWork::try_new(q, lags, lam)?;
+        // Also verify one group's state fits in available memory before
+        // returning a runner that will allocate it on the first row.
+        let _probe = GwState::try_new_unchecked(q, lags, instrument_lags, horizon, lam)?;
         Ok(Self {
             q,
             lags,
@@ -436,7 +518,7 @@ impl GwRunner {
             lam,
             states: Vec::new(),
             first_seen_order: Vec::new(),
-            work: GwWork::new(q, lags, lam),
+            work,
         })
     }
 
@@ -749,5 +831,20 @@ mod tests {
         assert!(GwRunner::new(0, 0, 0, 0, 1.0).is_err());
         assert!(GwRunner::new(0, 0, 0, 1, 0.0).is_err());
         assert!(GwRunner::new(0, 0, 0, 1, 1.5).is_err());
+
+        // CAP-01 / CAP-02 / LIM-06: huge unallocatable lag count under u64::MAX
+        // returns Err cleanly instead of aborting, and the refusal names
+        // per-group-and-target scope.
+        let huge = GwRunner::with_cap(0, 1usize << 40, 0, 1, 1.0, Some(u64::MAX))
+            .err()
+            .unwrap();
+        assert!(
+            huge.contains("cannot allocate") || huge.contains("byte range"),
+            "{huge}"
+        );
+        assert!(
+            e.contains("group and target"),
+            "expected per group and target wording: {e}"
+        );
     }
 }

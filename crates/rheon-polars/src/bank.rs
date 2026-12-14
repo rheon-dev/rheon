@@ -1548,7 +1548,7 @@ mod inline;
 #[cfg(test)]
 mod refit_reserved_tests;
 pub(crate) mod refusals;
-mod total;
+pub(crate) mod total;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, vech};
 use closed_rows::{
@@ -2453,6 +2453,16 @@ impl Bank {
         }
     }
 
+    /// [`Self::new`] under `max_total_bytes`, checking every spec's caps
+    /// against the total before constructing or allocating any model.
+    pub fn new_with_total(specs: Vec<Spec>, max_total_bytes: Option<f64>) -> Result<Self, String> {
+        total::check_total_cap(max_total_bytes)?;
+        total::check_specs_caps_within(&specs, max_total_bytes)?;
+        let mut bank = Self::new(specs)?;
+        bank.set_max_total_bytes(max_total_bytes)?;
+        Ok(bank)
+    }
+
     /// [`Self::new`] for specs a saved state is loaded with, which a load
     /// checks against the file's: without the refusals a loaded state is
     /// spared (`new_bank::refusals`), so that a run resuming a state saved
@@ -2468,6 +2478,7 @@ impl Bank {
 
     /// [`Self::new`] without the refusals a loaded state is spared.
     fn built(mut specs: Vec<Spec>) -> Result<Self, String> {
+        total::init_host_memory();
         if specs.is_empty() {
             return Err(
                 "specs: the list of specs is empty, and a bank needs at least one. \
@@ -5091,6 +5102,28 @@ impl Bank {
     /// differ from the file's -- the state would not be the state of the bank
     /// the caller has in mind.
     pub fn load_bytes(bytes: &[u8], expected_specs: Option<&[Spec]>) -> Result<Self, String> {
+        Self::load_bytes_inner(bytes, expected_specs, None)
+    }
+
+    /// [`Self::load_bytes`] under `max_total_bytes`, holding every spec's
+    /// caps to the total right after decoding the specs and before building
+    /// any model or allocating count-sized state.
+    pub fn load_bytes_with_total(
+        bytes: &[u8],
+        expected_specs: Option<&[Spec]>,
+        max_total_bytes: Option<f64>,
+    ) -> Result<Self, String> {
+        Self::load_bytes_inner(bytes, expected_specs, Some(max_total_bytes))
+    }
+
+    fn load_bytes_inner(
+        bytes: &[u8],
+        expected_specs: Option<&[Spec]>,
+        total_cap: Option<Option<f64>>,
+    ) -> Result<Self, String> {
+        if let Some(cap) = total_cap {
+            total::check_total_cap(cap)?;
+        }
         // The checksum first, then the envelope's head, before a byte is
         // decoded: damage that decodes would load in silence, or panic or
         // abort further in.
@@ -5361,6 +5394,12 @@ impl Bank {
                 )
             })
             .collect();
+        // Hold every spec's caps to `max_total_bytes` BEFORE `Bank::built`
+        // validates/constructs models or measures fresh groups, so a state file
+        // with an oversized cap never reaches any large allocation.
+        if let Some(cap) = total_cap {
+            total::check_specs_caps_within(&specs, cap)?;
+        }
         let mut bank = Bank::built(specs)?;
         bank.notices.extend(kept_unused_budget);
         bank.notices.extend(
@@ -5571,6 +5610,9 @@ impl Bank {
                     .fold(0, u64::saturating_add)
             })
         };
+        if let Some(cap) = total_cap {
+            bank.set_max_total_bytes(cap)?;
+        }
         Ok(bank)
     }
 }

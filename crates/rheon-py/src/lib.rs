@@ -535,13 +535,11 @@ impl PyModelBank {
     ) -> PyResult<Self> {
         let threads = threads_arg(threads)?;
         let specs = parse_specs(specs_json)?;
-        let mut inner = Bank::new(specs).map_err(PyValueError::new_err)?;
+        let mut inner =
+            Bank::new_with_total(specs, max_total_bytes).map_err(PyValueError::new_err)?;
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        inner
-            .set_max_total_bytes(max_total_bytes)
-            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 
@@ -709,14 +707,11 @@ impl PyModelBank {
         let threads = threads_arg(threads)?;
         let specs = specs_json.map(parse_specs).transpose()?;
         let mut inner = py
-            .detach(|| Bank::load_bytes(bytes, specs.as_deref()))
+            .detach(|| Bank::load_bytes_with_total(bytes, specs.as_deref(), max_total_bytes))
             .map_err(PyValueError::new_err)?;
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        inner
-            .set_max_total_bytes(max_total_bytes)
-            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 
@@ -2592,6 +2587,7 @@ fn withheld_reasons() -> Vec<&'static str> {
 
 #[pymodule]
 fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    rheon_polars::init_host_memory();
     // The `ddsketch` builder's default, from its one definition.
     m.add(
         "DDSKETCH_RELATIVE_ACCURACY",

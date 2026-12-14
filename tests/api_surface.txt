@@ -4501,6 +4501,8 @@
   sgd.schedule: adagrad, constant, inv_scaling, optimal
   bandit.policy: epsilon_greedy, lints, linucb
   bandit.alpha: auto
+  half_space_trees.limits: learned
+  hoeffding_tree_regressor.radius: auto
   rp.ops.ewm_mean.closed: both, left, none, right
   rp.ops.ewm_mean.partial: drop, keep, null
   rp.ops.ewm_quantile.closed: both, left, none, right

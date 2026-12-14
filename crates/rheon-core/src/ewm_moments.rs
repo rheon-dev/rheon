@@ -648,25 +648,41 @@ impl EwmMomentsCfg {
         no.stop_here()?;
         let d = self.derive();
         let (n, working) = self.fixed_numbers(&d);
-        let (bytes, cap) = (8 * (n + working), self.cap());
-        if bytes > cap {
-            let top = d
-                .groups
-                .iter()
-                .flat_map(|g| g.keep.iter().map(|a| order(a)))
-                .max()
-                .unwrap_or(1);
-            no.refuse(format!(
-                "ewm_moments: the state takes {bytes} bytes, over {cap_w0}: \
-                 its moments to order {top} in {} summaries, {} lag buffers and {} window \
-                 rows are {} doubles. Ask for fewer terms, lower orders, shallower lags or a \
-                 shorter window, or raise max_state_bytes.",
-                d.groups.len(),
-                d.lagged.len(),
-                self.window_rows.unwrap_or(0),
-                n + working,
-                cap_w0 = crate::cap_words::cap_paren(cap)
-            ));
+        let cap = self.cap();
+        let total = n.checked_add(working);
+        let bytes = total.and_then(|t| t.checked_mul(8));
+        match bytes {
+            None => {
+                no.refuse(format!(
+                    "ewm_moments: the state size overflows a 64-bit byte count ({} summaries, {} \
+                     lag buffers and {} window rows). Ask for fewer terms, lower orders, \
+                     shallower lags or a shorter window.",
+                    d.groups.len(),
+                    d.lagged.len(),
+                    self.window_rows.unwrap_or(0),
+                ));
+            }
+            Some(bytes) if bytes > cap => {
+                let top = d
+                    .groups
+                    .iter()
+                    .flat_map(|g| g.keep.iter().map(|a| order(a)))
+                    .max()
+                    .unwrap_or(1);
+                no.refuse(format!(
+                    "ewm_moments: the state takes {bytes} bytes, over {cap_w0}: \
+                     its moments to order {top} in {} summaries, {} lag buffers and {} window \
+                     rows are {} doubles. Ask for fewer terms, lower orders, shallower lags or a \
+                     shorter window, or {}.",
+                    d.groups.len(),
+                    d.lagged.len(),
+                    self.window_rows.unwrap_or(0),
+                    total.unwrap(),
+                    crate::cap_words::raise_at_least_clause(bytes),
+                    cap_w0 = crate::cap_words::cap_paren(cap)
+                ));
+            }
+            Some(_) => {}
         }
         no.finish()
     }

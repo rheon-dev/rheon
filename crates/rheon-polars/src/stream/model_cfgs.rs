@@ -1307,12 +1307,17 @@ pub fn corrchange_cfg(spec: &Spec) -> Result<CorrChangeCfg, String> {
             "",
         );
     }
-    // The rows a span of rows holds are bounded by its count; only a span
-    // of the clock holds what the data sizes.
+    // Under `window_rows`, the row window has a 64 MiB default budget
+    // (`ROW_FORM_BYTES`); a written `max_state_bytes` above 64 MiB raises it
+    // (as `corrchange`'s validation message instructs), while a cap at or
+    // below 64 MiB only applies under `window_size` (or diagnostics).
+    const CORRCHANGE_ROW_FORM_BYTES: u64 = 64 << 20;
     let eff_cap = spec.model_state_cap();
+    let given_cap = max_state_bytes.or(spec.max_state_bytes);
     if (max_state_bytes.is_some()
         || (spec.max_state_bytes.is_some() && !spec.has_diagnostic_state_cap()))
         && window_size.is_none()
+        && given_cap.is_some_and(|c| c <= CORRCHANGE_ROW_FORM_BYTES)
     {
         no.refuse(
             "corrchange: max_state_bytes applies only under window_size, where the rows a span \

@@ -143,6 +143,113 @@ pub fn raise_or_more(need: u64) -> String {
     raise(Lead::OrMore, need)
 }
 
+static HOST_MEMORY_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Record the host's physical memory size in bytes (`0` = unknown / rely on
+/// the allocator alone). Single fallible reservations larger than this bound
+/// are refused before calling `try_reserve_exact`, preventing overcommitting
+/// allocators (such as jemalloc on macOS) from reserving terabytes of virtual
+/// space and triggering an OS OOM-kill when writing into the buffer.
+pub fn set_host_memory_bytes(bytes: u64) {
+    HOST_MEMORY_BYTES.store(bytes, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn host_memory_bytes() -> u64 {
+    let given = HOST_MEMORY_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+    if given > 0 {
+        return given;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        static LINUX_MEM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        *LINUX_MEM.get_or_init(|| {
+            std::fs::read_to_string("/proc/meminfo")
+                .ok()
+                .and_then(|text| {
+                    text.lines().find_map(|line| {
+                        let rest = line.strip_prefix("MemTotal:")?;
+                        let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+                        kb.checked_mul(1024)
+                    })
+                })
+                .unwrap_or(0)
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        static MACOS_MEM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        *MACOS_MEM.get_or_init(|| {
+            std::process::Command::new("/usr/sbin/sysctl")
+                .args(["-n", "hw.memsize"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        0
+    }
+}
+
+/// Only query the host physical memory ceiling when a single reservation
+/// exceeds 1 GiB, keeping every ordinary allocation free of extra checks.
+const HOST_MEM_CHECK_THRESHOLD: u128 = 1 << 30;
+
+fn check_alloc_bound(who: &str, bytes: u128, cap: usize) -> Result<(), String> {
+    if bytes > HOST_MEM_CHECK_THRESHOLD {
+        let limit = host_memory_bytes();
+        if limit > 0 && bytes > limit as u128 {
+            return Err(alloc_refusal(who, bytes, cap));
+        }
+    }
+    Ok(())
+}
+
+fn alloc_refusal(who: &str, bytes: u128, cap: usize) -> String {
+    format!(
+        "{who}: cannot allocate {bytes} bytes ({cap} elements): the machine cannot supply that \
+         much memory. Lower the counts or dimensions so the state fits in available memory."
+    )
+}
+
+/// Fallibly allocate a zero-filled `Vec<T>` of length `len`, converting any
+/// capacity overflow or out-of-memory error into a refusal naming the bytes.
+pub(crate) fn try_vec_zeroed<T: Copy>(who: &str, len: usize, zero: T) -> Result<Vec<T>, String> {
+    let mut v = try_vec_with_capacity(who, len)?;
+    v.resize(len, zero);
+    Ok(v)
+}
+
+/// Fallibly reserve exact capacity `cap` in a fresh `Vec<T>`, turning any
+/// capacity overflow or out-of-memory failure into a clean refusal instead of
+/// aborting the process.
+pub(crate) fn try_vec_with_capacity<T>(who: &str, cap: usize) -> Result<Vec<T>, String> {
+    let bytes = (cap as u128).saturating_mul(std::mem::size_of::<T>() as u128);
+    check_alloc_bound(who, bytes, cap)?;
+    let mut v = Vec::new();
+    v.try_reserve_exact(cap)
+        .map_err(|_| alloc_refusal(who, bytes, cap))?;
+    Ok(v)
+}
+
+/// Fallibly reserve exact capacity `cap` in a fresh `VecDeque<T>`, turning any
+/// capacity overflow or out-of-memory failure into a clean refusal.
+pub(crate) fn try_deque_with_capacity<T>(
+    who: &str,
+    cap: usize,
+) -> Result<std::collections::VecDeque<T>, String> {
+    let bytes = (cap as u128).saturating_mul(std::mem::size_of::<T>() as u128);
+    check_alloc_bound(who, bytes, cap)?;
+    let mut d = std::collections::VecDeque::new();
+    d.try_reserve_exact(cap)
+        .map_err(|_| alloc_refusal(who, bytes, cap))?;
+    Ok(d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

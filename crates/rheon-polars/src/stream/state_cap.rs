@@ -284,8 +284,10 @@ pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
         return format!(
             "a tree of the forest reached its node budget, with the forest at {bytes} of the \
              {cap} bytes {called} allows, and stops cutting: it goes on learning in the nodes \
-             it has, but grows no deeper. Raise {called}, or lower n_estimators, to let the \
-             trees deepen on a long stream."
+             it has, stretching their leaf boxes while growing no deeper. Raising {called} on a \
+             saturated forest allows new splits only in newly reached regions outside \
+             already-stretched boxes, so start under a larger {called} (or lower n_estimators) \
+             when the forest needs to deepen over a long stream."
         );
     }
     format!(
@@ -469,12 +471,14 @@ impl Stream {
     /// (task 624).
     pub fn held_bytes(&self) -> u64 {
         let models = self.models.iter().map(|(_, m)| m.counted_bytes());
+        // Count both clocked and row-counted conformal p-value rings so a
+        // row-counted window growing up to the group's cap is always accounted
+        // for in `total_bytes()` and enforced by `max_total_bytes`.
         let rings = self
             .persisted
             .conformal_p
             .iter()
             .flatten()
-            .filter(|r| r.is_clocked())
             .map(ConformalPRing::state_bytes);
         let clock = self.persisted.checks.iter().map(Checks::clock_bytes);
         let ks = self.persisted.checks.iter().map(Checks::ks_bytes);

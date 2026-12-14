@@ -277,32 +277,34 @@ impl AuditCfg {
 
     /// Fixed/bounded bytes of `audit`'s non-HLL state (counters, t-digest,
     /// moments, and pairs).
-    pub fn base_audit_bytes(&self) -> u64 {
+    /// Checked fixed bytes of the base audit state, returning `None` on
+    /// 64-bit integer overflow so a saturated count never passes `u64::MAX`.
+    pub fn checked_base_audit_bytes(&self) -> Option<u64> {
         let k = self.n_columns as u64;
         let per_col = (self.distinct_cap as u64)
-            .saturating_mul(16)
-            .saturating_add(AUDIT_COL_BASE_BYTES);
+            .checked_mul(16)?
+            .checked_add(AUDIT_COL_BASE_BYTES)?;
         let pairs = if self.pairs {
-            k.saturating_mul(k.saturating_sub(1)) / 2 * AUDIT_PAIR_BYTES
+            (k.checked_mul(k.saturating_sub(1))? / 2).checked_mul(AUDIT_PAIR_BYTES)?
         } else {
             0
         };
-        k.saturating_mul(per_col).saturating_add(pairs)
+        k.checked_mul(per_col)?.checked_add(pairs)
     }
 
-    /// Fixed bytes of the HLL++ register structures across all columns
-    /// (excluding live Pareto entries of a sliding window).
-    pub fn hll_fixed_bytes(&self) -> u64 {
+    pub fn base_audit_bytes(&self) -> u64 {
+        self.checked_base_audit_bytes().unwrap_or(u64::MAX)
+    }
+
+    /// Checked fixed bytes of the HLL++ register structures across all columns.
+    pub fn checked_hll_fixed_bytes(&self) -> Option<u64> {
         let Some(p) = self.distinct_precision() else {
-            return 0;
+            return Some(0);
         };
         if !(MIN_DISTINCT_PRECISION..=MAX_DISTINCT_PRECISION).contains(&p) {
-            return 0;
+            return Some(0);
         }
         let k = self.n_columns as u64;
-        // A sliding column: a head and a tail index a register, and the
-        // heap's slack beyond one and a half entries a live entry (those
-        // are counted with the entries, `HLL_*_ENTRY_BYTES`).
         let per_col = if self.distinct_window_rows().is_some() {
             (8u64 << p) + HLL_HEAP_SLACK * HLL_ROW_HEAP_ENTRY_BYTES
         } else if self.distinct_window_clock().is_some() {
@@ -310,13 +312,37 @@ impl AuditCfg {
         } else {
             1u64 << p
         };
-        k.saturating_mul(per_col)
+        k.checked_mul(per_col)
+    }
+
+    /// Fixed bytes of the HLL++ register structures across all columns
+    /// (excluding live Pareto entries of a sliding window).
+    pub fn hll_fixed_bytes(&self) -> u64 {
+        self.checked_hll_fixed_bytes().unwrap_or(u64::MAX)
+    }
+
+    /// Checked total fixed state bytes of this `audit` configuration.
+    pub fn checked_fixed_state_bytes(&self) -> Option<u64> {
+        self.checked_base_audit_bytes()?
+            .checked_add(self.checked_hll_fixed_bytes()?)
     }
 
     /// Total fixed state bytes of this `audit` configuration.
     pub fn fixed_state_bytes(&self) -> u64 {
-        self.base_audit_bytes()
-            .saturating_add(self.hll_fixed_bytes())
+        self.checked_fixed_state_bytes().unwrap_or(u64::MAX)
+    }
+
+    /// Checked [`Self::capped_fixed_bytes`], returning `None` on overflow.
+    pub fn checked_capped_fixed_bytes(&self) -> Option<u64> {
+        if self
+            .distinct
+            .as_ref()
+            .is_some_and(|d| d.max_state_bytes.is_some())
+        {
+            self.checked_fixed_state_bytes()
+        } else {
+            self.checked_hll_fixed_bytes()
+        }
     }
 
     /// The fixed bytes `max_state_bytes` is held against: the whole state's
@@ -433,7 +459,14 @@ impl AuditCfg {
             no.take(check_max_state_bytes("audit", d.max_state_bytes));
             if precision_ok && cap_ok && self.enforces_state_cap() {
                 let cap = self.cap();
-                let bytes = self.capped_fixed_bytes();
+                let Some(bytes) = self.checked_capped_fixed_bytes() else {
+                    no.refuse(format!(
+                        "audit: state size overflows a 64-bit byte count ({} columns, \
+                         distinct_cap = {}). Lower distinct_cap or audit fewer columns.",
+                        self.n_columns, self.distinct_cap
+                    ));
+                    return no.finish();
+                };
                 if bytes > cap {
                     let cap_label = if d.max_state_bytes.is_some() {
                         crate::cap_words::cap_of(cap)

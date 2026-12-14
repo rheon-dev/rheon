@@ -142,10 +142,10 @@ bank = rp.ModelBank([deep], max_total_bytes=8 << 30)
 
 | what you see | what it means | what to do |
 |---|---|---|
-| the cap warning early in a long stream | the trees stopped deepening long before the stream ended | increase `max_state_bytes` (and `max_total_bytes` with it past the total), or lower `n_estimators` under a cap you cannot increase |
+| the cap warning early in a long stream | the trees stopped deepening long before the stream ended | start under a larger `max_state_bytes` (and `max_total_bytes` with it past the total), or lower `n_estimators` under a cap you cannot increase; increasing `max_state_bytes` on a saturated forest allows new splits only in newly reached regions outside already-stretched leaf boxes |
 | no cap warning, error still falling | the trees have room and are still deepening | nothing: the forest holds only what it has cut |
 | a bank refused at build, naming `max_state_bytes` above `max_total_bytes` | one group's cap is larger than the whole bank's bound | increase `max_total_bytes` to at least the cap, pass `float("inf")`, or lower the cap |
-| a loaded forest refused, naming its bytes | a saved forest holds more than the `max_state_bytes` given at the load | pass `max_state_bytes` at least as large as the bytes named, or leave it out for the default |
+| a loaded forest refused, naming its bytes | a saved forest holds more than the `max_state_bytes` given at the load | pass `max_state_bytes` at least as large as the bytes named, or leave it out for the default; if the saved forest stood at its cap for long, rebuild under a larger cap instead of relying on a post-saturation increase to deepen old leaves |
 | a warning that the bank's groups passed half of `max_total_bytes` | many groups' forests have grown deep | lower `max_state_bytes`, close the groups whose stream has ended, or increase `max_total_bytes` |
 
 ## Next steps

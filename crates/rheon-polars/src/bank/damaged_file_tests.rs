@@ -577,6 +577,12 @@ fn a_diagnostic_shaped_for_another_lag_or_horizon_is_refused() {
         let b = reencoded(&bytes, |f| edit(&mut f.specs[0]));
         let err = Bank::load_bytes(&b, None).err().expect(what);
         assert!(err.contains(want), "{what}: {err}");
+        if what == "horizon" {
+            assert!(
+                err.contains("earlier build of the same schema"),
+                "expected LRV-02 layout-change note: {err}"
+            );
+        }
         assert!(Bank::load_bytes(&bytes, None).is_ok());
     }
 }
