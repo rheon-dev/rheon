@@ -1348,6 +1348,11 @@ struct SolveScratch {
     s: Vec<f64>,
     inv_s: Vec<f64>,
     keep: Vec<usize>,
+    /// Precomputed full `keep` across feature sets for one target `j` so
+    /// [`Robust::solve_target`] runs [`Robust::band_scales_into`] once per
+    /// target instead of once per feature set.
+    base_keep: Vec<usize>,
+    reuse_scales: bool,
     a: Vec<f64>,
     to: Vec<usize>,
     chol: CholWork,
@@ -1825,31 +1830,21 @@ impl Robust {
         pred
     }
 
-    /// Whether any target is withheld by `min_weight`: under `min_weight_kish`
-    /// every target is checked against its Kish size; otherwise `w_raw` is
-    /// compared against `cfg.min_weight`.
-    fn any_withheld(&self) -> bool {
-        if self.min_weight_kish {
-            if self.cfg.min_weight <= 0.0 {
-                return false;
-            }
-            return (0..self.cfg.n_targets).any(|j| self.target_kish_obs(j) < self.cfg.min_weight);
-        }
-        self.withheld()
-    }
-
     /// Mask any target whose Kish effective sample size has not reached the
-    /// default `min_weight` floor.
-    fn mask_kish_withheld(&self, pred: &mut [f64]) {
+    /// default `min_weight` floor, returning whether any target was withheld.
+    fn mask_kish_withheld(&self, pred: &mut [f64]) -> bool {
         if !self.min_weight_kish || self.cfg.min_weight <= 0.0 {
-            return;
+            return false;
         }
         let nc = self.cfg.n_sets();
+        let mut any = false;
         for j in 0..self.cfg.n_targets {
             if self.target_kish_obs(j) < self.cfg.min_weight {
                 pred[j * nc..(j + 1) * nc].fill(f64::NAN);
+                any = true;
             }
         }
+        any
     }
 
     /// [`Self::slot_predictions`], written over `pred`.
@@ -1906,16 +1901,41 @@ impl Robust {
 
     /// [`Self::predict_at`]'s `pred` and `n_eff` for a row whose features
     /// are usable, written over `out`; the step sets `extra` itself.
-    fn predict_at_into(&self, x: &[f64], floor: u32, out: &mut Step) {
-        if self.withheld() {
+    /// Returns whether any target was withheld by `min_weight`.
+    fn predict_at_into(&self, x: &[f64], floor: u32, out: &mut Step) -> bool {
+        let any_withheld = if self.min_weight_kish {
+            if self.cfg.min_weight <= 0.0 {
+                self.slot_predictions_into(x, floor, &mut out.pred);
+                false
+            } else if self.cfg.n_targets == 1 {
+                if self.target_kish_obs(0) < self.cfg.min_weight {
+                    out.pred.clear();
+                    out.pred.resize(self.cfg.n_sets(), f64::NAN);
+                    true
+                } else {
+                    self.slot_predictions_into(x, floor, &mut out.pred);
+                    false
+                }
+            } else if self.withheld() {
+                out.pred.clear();
+                out.pred
+                    .resize(self.cfg.n_targets * self.cfg.n_sets(), f64::NAN);
+                true
+            } else {
+                self.slot_predictions_into(x, floor, &mut out.pred);
+                self.mask_kish_withheld(&mut out.pred)
+            }
+        } else if self.withheld() {
             out.pred.clear();
             out.pred
                 .resize(self.cfg.n_targets * self.cfg.n_sets(), f64::NAN);
+            true
         } else {
             self.slot_predictions_into(x, floor, &mut out.pred);
-            self.mask_kish_withheld(&mut out.pred);
-        }
+            false
+        };
         out.n_eff = self.w_raw;
+        any_withheld
     }
 
     pub fn sigma2(&self) -> &[f64] {
@@ -2709,6 +2729,11 @@ impl Robust {
         let k = self.cfg.k_total();
         let nc = self.cfg.n_sets();
         self.support.shape(self.cfg.n_targets * nc, k);
+        let reuse_scales = nc > 1 && !self.cfg.ridge_scale;
+        if reuse_scales {
+            self.band_scales_into(j, &mut sc.s, &mut sc.base_keep);
+        }
+        sc.reuse_scales = reuse_scales;
         for c in 0..nc {
             let slot = j * nc + c;
             let fit_before = prev.is_some_and(|b| !b[slot].iter().any(|v| v.is_nan()));
@@ -2748,6 +2773,7 @@ impl Robust {
                 }
             }
         }
+        sc.reuse_scales = false;
     }
 
     /// Slot `slot`'s data shares, to be taken when something reads them
@@ -2962,9 +2988,19 @@ impl Robust {
     /// which reads nothing else, and keeps the factor, never the system.
     fn band_system_into(&self, j: usize, c: usize, sc: &mut SolveScratch) {
         let cov = &self.cov[j];
-        self.band_scales_into(j, &mut sc.s, &mut sc.keep);
-        if let Some(set) = self.cfg.set_of(c) {
-            sc.keep.retain(|i| set.contains(i));
+        if sc.reuse_scales {
+            sc.keep.clear();
+            if let Some(set) = self.cfg.set_of(c) {
+                sc.keep
+                    .extend(sc.base_keep.iter().copied().filter(|i| set.contains(i)));
+            } else {
+                sc.keep.extend_from_slice(&sc.base_keep);
+            }
+        } else {
+            self.band_scales_into(j, &mut sc.s, &mut sc.keep);
+            if let Some(set) = self.cfg.set_of(c) {
+                sc.keep.retain(|i| set.contains(i));
+            }
         }
         // Read straight from the Gram, where the centred block was copied
         // out first, one allocation and `k²` copies a system (task 170).
@@ -3115,12 +3151,12 @@ impl Robust {
                 if !dirty
                     && over_slice.len() == kf
                     && over_slice.iter().enumerate().all(|(i, &v)| {
-                        v > 0.0
-                            && v.is_finite()
-                            && crate::variance_is_usable(
-                                cov.cov(i + 1, i + 1),
-                                cov.raw(i + 1, i + 1),
-                            )
+                        if !(v > 0.0 && v.is_finite()) {
+                            return false;
+                        }
+                        let var = cov.cov(i + 1, i + 1);
+                        let m = cov.mean(i + 1);
+                        crate::variance_is_usable(var, var + m * m)
                     })
                 {
                     s.extend_from_slice(over_slice);
@@ -3768,13 +3804,13 @@ impl OnlineModel for Robust {
         let floor = self.cfg.floor_at(weighing);
 
         // ---- predict (state before the update) ----
-        self.predict_at_into(x, floor, out);
+        let any_withheld = self.predict_at_into(x, floor, out);
         // The fit learns from the prediction it makes, whether or not
         // `min_weight` withholds it from the output; only a state written
         // before schema 64 learns from the output's
         // (`RobustCfg::min_weight_holds_learning`). Built only on a
         // withheld row, so a row past the gate allocates nothing more.
-        let own = (!self.cfg.min_weight_holds_learning && self.any_withheld())
+        let own = (!self.cfg.min_weight_holds_learning && any_withheld)
             .then(|| self.slot_predictions(x, floor));
         let pred = own.as_deref().unwrap_or(&out.pred);
         // Each target's scale as this row's cut reads it, after its decay

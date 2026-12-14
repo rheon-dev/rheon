@@ -1175,22 +1175,25 @@ impl HoeffdingTreeClassifier {
             if !leaf.mixed.is_empty() {
                 return v + Self::nb_hurdle_sum(cfg, leaf, obs, nc, x, c, scored, false);
             }
-            for (f, &xf) in x.iter().enumerate().take(k) {
-                if !cfg.merit_preprune {
+            if cfg.merit_preprune {
+                let d_c = obs[c].var_denom(leaf.w2[c]);
+                for (f, &xf) in x.iter().enumerate().take(k) {
+                    let takes = match scored {
+                        Some(mask) => (mask >> f) & 1 == 1,
+                        None => Self::nb_scores_feature(leaf, obs, nc, f),
+                    };
+                    if takes {
+                        v += obs[f * nc + c].log_pdf_at_denom(xf, d_c);
+                    }
+                }
+            } else {
+                for (f, &xf) in x.iter().enumerate().take(k) {
                     // river's rule, kept for parity with it: a density that
                     // is not finite is left out of this class's sum alone.
                     let lp = obs[f * nc + c].log_pdf(xf);
                     if lp.is_finite() {
                         v += lp;
                     }
-                    continue;
-                }
-                let takes = match scored {
-                    Some(mask) => (mask >> f) & 1 == 1,
-                    None => Self::nb_scores_feature(leaf, obs, nc, f),
-                };
-                if takes {
-                    v += obs[f * nc + c].log_pdf_w2(xf, leaf.w2[c]);
                 }
             }
         }
@@ -1454,6 +1457,42 @@ impl HoeffdingTreeClassifier {
         if !cfg.merit_preprune || k > 64 {
             return None;
         }
+        if nc <= 16 && obs.len() >= nc {
+            let mut denoms = [0.0_f64; 16];
+            let mut all_seen_pos = true;
+            for cc in 0..nc {
+                if leaf.counts[cc] > 0.0 {
+                    let d = obs[cc].var_denom(leaf.w2[cc]);
+                    if d <= 0.0 {
+                        all_seen_pos = false;
+                        break;
+                    }
+                    denoms[cc] = d;
+                }
+            }
+            if !all_seen_pos {
+                return Some(0);
+            }
+            let mut mask = 0u64;
+            for f in 0..k {
+                let row = &obs[f * nc..(f + 1) * nc];
+                let ok = (0..nc).all(|cc| {
+                    let d = denoms[cc];
+                    d == 0.0 || {
+                        let s = row[cc].s;
+                        if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {
+                            true
+                        } else {
+                            row[cc].var_at_denom(d) > 0.0
+                        }
+                    }
+                });
+                if ok {
+                    mask |= 1u64 << f;
+                }
+            }
+            return Some(mask);
+        }
         Some((0..k).fold(0u64, |mask, f| {
             mask | (u64::from(Self::nb_scores_feature(leaf, obs, nc, f)) << f)
         }))
@@ -1658,7 +1697,11 @@ impl HoeffdingTreeClassifier {
             for c in 0..nc {
                 let v = out.pred[1 + c];
                 if v.is_finite() {
-                    norm += libm::exp(v - mx);
+                    let e = libm::exp(v - mx);
+                    out.pred[1 + c] = e;
+                    norm += e;
+                } else {
+                    out.pred[1 + c] = 0.0;
                 }
             }
             if !(norm.is_finite() && norm > 0.0) {
@@ -1667,12 +1710,7 @@ impl HoeffdingTreeClassifier {
             }
             out.pred[0] = best as f64;
             for c in 0..nc {
-                let v = out.pred[1 + c];
-                out.pred[1 + c] = if v.is_finite() {
-                    libm::exp(v - mx) / norm
-                } else {
-                    0.0
-                };
+                out.pred[1 + c] /= norm;
             }
             Some(best)
         }
@@ -2353,11 +2391,13 @@ impl OnlineModel for HoeffdingTreeClassifier {
             } else {
                 0.0
             };
-            let clip_span =
+            let clip_plan =
                 if self.cfg.merit_preprune && !self.legacy_v210_split_rules && w2_tot > 0.0 {
                     let w_tot: f64 = obs[..nc].iter().map(|o| o.n).sum();
                     let n_eff = crate::hoeffding_tree_regressor::qo::kish_n(w_tot, w2_tot);
-                    split::clip_span_sd(n_eff)
+                    split::clip_span_sd(n_eff).and_then(|span_sd| {
+                        split::PooledClipPlan::prepare(&obs[..nc], w2_tot, span_sd)
+                    })
                 } else {
                     None
                 };
@@ -2377,21 +2417,21 @@ impl OnlineModel for HoeffdingTreeClassifier {
                         j += 1;
                         grew = true;
                     }
-                    let xf_obs = if let Some(span_sd) = clip_span {
-                        split::clip_to_pooled_span(&obs[f * nc..(f + 1) * nc], w2_tot, span_sd, xf)
+                    let xf_obs = if let Some(ref plan) = clip_plan {
+                        plan.clip(&obs[f * nc..(f + 1) * nc], xf)
                     } else {
                         xf
                     };
                     obs[f * nc + c].update(xf_obs, weight);
                 }
+            } else if let Some(ref plan) = clip_plan {
+                for (f, &xf) in x.iter().enumerate().take(k) {
+                    let xf_obs = plan.clip(&obs[f * nc..(f + 1) * nc], xf);
+                    obs[f * nc + c].update(xf_obs, weight);
+                }
             } else {
                 for (f, &xf) in x.iter().enumerate().take(k) {
-                    let xf_obs = if let Some(span_sd) = clip_span {
-                        split::clip_to_pooled_span(&obs[f * nc..(f + 1) * nc], w2_tot, span_sd, xf)
-                    } else {
-                        xf
-                    };
-                    obs[f * nc + c].update(xf_obs, weight);
+                    obs[f * nc + c].update(xf, weight);
                 }
             }
             let nw2 = w2[c] + w2_row;

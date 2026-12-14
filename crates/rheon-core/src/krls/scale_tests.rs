@@ -631,6 +631,7 @@ fn scale_precision_and_drift_factor_validation_and_damaged_state_refusals() {
         w_unit: 1.0,
         h_drift: 64.0,
         drift_warned: false,
+        decay_cache: DriftStepCache::default(),
     }));
     assert!(Krls::restore(&all_zero.state()).is_err());
 
@@ -643,6 +644,7 @@ fn scale_precision_and_drift_factor_validation_and_damaged_state_refusals() {
         w_unit: 1.0,
         h_drift: 64.0,
         drift_warned: false,
+        decay_cache: DriftStepCache::default(),
     }));
     assert!(Krls::restore(&neg_inv.state()).is_err());
 
@@ -656,6 +658,7 @@ fn scale_precision_and_drift_factor_validation_and_damaged_state_refusals() {
         w_unit: 1.0,
         h_drift: 64.0,
         drift_warned: false,
+        decay_cache: DriftStepCache::default(),
     }));
     assert!(Krls::restore(&one_const.state()).is_ok());
 }

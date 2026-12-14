@@ -154,6 +154,209 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
     }
 }
 
+/// Cold exact clamp path for [`PooledClipPlan::clip`] when an observation is
+/// outside (or within `1e-12` of) the `±span_sd` pooled envelope, or when
+/// variance/mean is non-normal.
+#[cold]
+#[inline(never)]
+fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 {
+    let var = s / denom;
+    if !(mean.is_finite() && var.is_finite() && var > 0.0) {
+        return x;
+    }
+    let sd = var.sqrt();
+    if !(sd.is_finite() && sd > 0.0) {
+        return x;
+    }
+    let half = span_sd * sd;
+    let lo = mean - half;
+    let hi = mean + half;
+    if lo.is_finite() && hi.is_finite() && lo < hi {
+        x.clamp(lo, hi)
+    } else {
+        x
+    }
+}
+
+/// Compact per-row precomputed Chan-merge schedule for [`clip_to_pooled_span`]
+/// across all `k` features of a leaf whose per-class observer weights
+/// `obs[f*nc + c].n` are identical across features.
+///
+/// Specializes the common 2-class and 3-class active cases in registers
+/// (no stack array initialization or inner loop) and skips division and
+/// `var.sqrt()` on every in-bounds observation, remaining bit-identical to
+/// [`clip_to_pooled_span`].
+pub(crate) enum PooledClipPlan {
+    Clip2 {
+        c0: u8,
+        c1: u8,
+        r1: f64,
+        nr1: f64,
+        denom: f64,
+        span_sd: f64,
+        scale_safe: f64,
+    },
+    Clip3 {
+        c0: u8,
+        c1: u8,
+        c2: u8,
+        r1: f64,
+        nr1: f64,
+        r2: f64,
+        nr2: f64,
+        denom: f64,
+        span_sd: f64,
+        scale_safe: f64,
+    },
+    Generic {
+        w2_tot: f64,
+        span_sd: f64,
+    },
+}
+
+impl PooledClipPlan {
+    /// Build a row's clip plan from feature 0's class observers (`obs_f0`),
+    /// returning `None` when fewer than two classes have been observed or
+    /// pooled variance cannot be usable on this row.
+    #[inline]
+    pub(crate) fn prepare(obs_f0: &[GaussianObs], w2_tot: f64, span_sd: f64) -> Option<Self> {
+        if !(w2_tot > 0.0 && span_sd.is_finite() && span_sd > 0.0) {
+            return None;
+        }
+        let mut active = [0u8; 4];
+        let mut na = 0usize;
+        for (c, o) in obs_f0.iter().enumerate() {
+            if o.n > 0.0 {
+                if na < 4 {
+                    active[na] = c as u8;
+                }
+                na += 1;
+            }
+        }
+        if na < 2 {
+            return None;
+        }
+        if na == 2 && obs_f0.len() <= u8::MAX as usize {
+            let (c0, c1) = (active[0], active[1]);
+            let n0 = obs_f0[c0 as usize].n;
+            let n1 = obs_f0[c1 as usize].n;
+            let n = n0 + n1;
+            if !n.is_finite() || n <= 0.0 {
+                return None;
+            }
+            let denom = n - w2_tot / n;
+            if !denom.is_finite() || denom <= 4.0 * f64::EPSILON * n {
+                return None;
+            }
+            let r1 = n1 / n;
+            let nr1 = n0 * r1;
+            let scale_safe = ((span_sd * span_sd) * (1.0 - 1e-12)) / denom;
+            return Some(Self::Clip2 {
+                c0,
+                c1,
+                r1,
+                nr1,
+                denom,
+                span_sd,
+                scale_safe,
+            });
+        }
+        if na == 3 && obs_f0.len() <= u8::MAX as usize {
+            let (c0, c1, c2) = (active[0], active[1], active[2]);
+            let n0 = obs_f0[c0 as usize].n;
+            let n1 = obs_f0[c1 as usize].n;
+            let n2 = obs_f0[c2 as usize].n;
+            let tot1 = n0 + n1;
+            let r1 = n1 / tot1;
+            let nr1 = n0 * r1;
+            let n = tot1 + n2;
+            if !n.is_finite() || n <= 0.0 {
+                return None;
+            }
+            let denom = n - w2_tot / n;
+            if !denom.is_finite() || denom <= 4.0 * f64::EPSILON * n {
+                return None;
+            }
+            let r2 = n2 / n;
+            let nr2 = tot1 * r2;
+            let scale_safe = ((span_sd * span_sd) * (1.0 - 1e-12)) / denom;
+            return Some(Self::Clip3 {
+                c0,
+                c1,
+                c2,
+                r1,
+                nr1,
+                r2,
+                nr2,
+                denom,
+                span_sd,
+                scale_safe,
+            });
+        }
+        Some(Self::Generic { w2_tot, span_sd })
+    }
+
+    /// Clip `x` against one feature's per-class observers (`obs`, length `nc`),
+    /// bit-identical to [`clip_to_pooled_span`].
+    #[inline]
+    pub(crate) fn clip(&self, obs: &[GaussianObs], x: f64) -> f64 {
+        match *self {
+            Self::Clip2 {
+                c0,
+                c1,
+                r1,
+                nr1,
+                denom,
+                span_sd,
+                scale_safe,
+            } => {
+                let o0 = &obs[c0 as usize];
+                let o1 = &obs[c1 as usize];
+                let d1 = o1.mean - o0.mean;
+                let s = o0.s + o1.s + d1 * d1 * nr1;
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                    x
+                } else {
+                    clip_from_pooled(mean, s, denom, span_sd, x)
+                }
+            }
+            Self::Clip3 {
+                c0,
+                c1,
+                c2,
+                r1,
+                nr1,
+                r2,
+                nr2,
+                denom,
+                span_sd,
+                scale_safe,
+            } => {
+                let o0 = &obs[c0 as usize];
+                let o1 = &obs[c1 as usize];
+                let o2 = &obs[c2 as usize];
+                let d1 = o1.mean - o0.mean;
+                let s1 = o0.s + o1.s + d1 * d1 * nr1;
+                let m1 = o0.mean + d1 * r1;
+                let d2 = o2.mean - m1;
+                let s = s1 + o2.s + d2 * d2 * nr2;
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                    x
+                } else {
+                    clip_from_pooled(mean, s, denom, span_sd, x)
+                }
+            }
+            Self::Generic { w2_tot, span_sd } => clip_to_pooled_span(obs, w2_tot, span_sd, x),
+        }
+    }
+}
+
 /// Candidate cut span `[cut_lo, cut_hi]` for one feature's per-class Gaussian
 /// observers given their observed `[lo, hi]` (`lo < hi`, both finite).
 ///

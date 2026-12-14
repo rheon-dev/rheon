@@ -151,6 +151,33 @@ impl GaussianObs {
         }
     }
 
+    /// Reliability-weights variance denominator `n - w2 / n` (`0.0` when
+    /// `n <= 0`, `w2 <= 0`, or `n^2 <= w2`), invariant across features of one
+    /// class in a leaf.
+    #[inline]
+    pub fn var_denom(&self, w2: f64) -> f64 {
+        if self.n > 0.0 && w2 > 0.0 {
+            let d = self.n - w2 / self.n;
+            if d > 0.0 {
+                return d;
+            }
+        }
+        0.0
+    }
+
+    /// Reliability-weights variance `s / d` from a precomputed [`Self::var_denom`],
+    /// bit-identical to [`Self::var_w2`].
+    #[inline]
+    pub fn var_at_denom(&self, d: f64) -> f64 {
+        if d > 0.0 {
+            let v = self.s / d;
+            if v.is_finite() && v > 0.0 {
+                return v;
+            }
+        }
+        0.0
+    }
+
     /// The reliability-weights variance `s / (n - w2 / n)`, with `w2` the
     /// squared weights of the observer's rows (Kish's `W2`, kept once per
     /// leaf and class: every observer of a class sees that class's rows at
@@ -159,16 +186,7 @@ impl GaussianObs {
     /// weight with `w2 = n` (weights read as counts).
     #[inline]
     pub fn var_w2(&self, w2: f64) -> f64 {
-        if self.n > 0.0 && w2 > 0.0 {
-            let d = self.n - w2 / self.n;
-            if d > 0.0 {
-                let v = self.s / d;
-                if v.is_finite() && v > 0.0 {
-                    return v;
-                }
-            }
-        }
-        0.0
+        self.var_at_denom(self.var_denom(w2))
     }
 
     /// Log Gaussian PDF at `x`, or `-inf` when variance is zero.
@@ -181,6 +199,13 @@ impl GaussianObs {
     #[inline]
     pub fn log_pdf_w2(&self, x: f64, w2: f64) -> f64 {
         self.log_pdf_at_var(x, self.var_w2(w2))
+    }
+
+    /// [`Self::log_pdf_w2`] from a precomputed [`Self::var_denom`],
+    /// bit-identical to [`Self::log_pdf_w2`].
+    #[inline]
+    pub fn log_pdf_at_denom(&self, x: f64, d: f64) -> f64 {
+        self.log_pdf_at_var(x, self.var_at_denom(d))
     }
 
     #[inline]

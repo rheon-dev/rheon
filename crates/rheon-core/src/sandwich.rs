@@ -2031,28 +2031,111 @@ impl Sandwich {
             // the matrix counterpart of flooring a scalar variance by Bartlett's,
             // preventing poles when an estimated window meat has a small noisy
             // positive eigenvalue.
+            //
+            // Solve `U = B⁻¹ E_pick` once (`q` columns) against the factorized
+            // bread, then form `V_{pick,pick} = (over * scale) * U' M U` for
+            // Bartlett's and the window's meats directly instead of two full
+            // `p × p` sandwiches (`4p` triangular solves + origin transforms).
             if hac && self.windowed() {
                 let p = self.bread_over(sc, idx, None)?;
                 let pp = p * p;
+                let over = match self.more().and_then(|m| m.density.as_ref()) {
+                    Some(qd) => {
+                        let f = qd.density()?;
+                        1.0 / (f * f)
+                    }
+                    None => 1.0,
+                };
+                let fac = over * scale;
                 sc.meats.clear();
                 self.push_floored_meats(sc, p);
                 let win_pd = crate::positive_definite(&sc.meats[pp..2 * pp], p, &mut sc.pd);
-                let n = if win_pd {
-                    2
-                } else {
-                    sc.meats.truncate(pp);
-                    1
-                };
-                self.sandwiches(sc, idx, p, n, every)?;
                 let CovScratch {
                     solves,
-                    outs,
+                    meats,
+                    col,
+                    left,
+                    v,
                     sub,
                     x,
                     ..
                 } = sc;
-                let w_bart = solve_wald(solves, &outs[..pp], sub, x)?;
-                if win_pd && let Some(w_win) = solve_wald(solves, &outs[pp..2 * pp], sub, x) {
+                // Column-major `E_pick` (`p × q`): column `a` is `e_{pick[a]}`,
+                // or `[1, -c_1, ..., -c_{p-1}]'` when `pick[a] == 0` under a
+                // non-centred intercept (so `U' M U = (T B⁻¹ M B⁻¹ T')_{pick}`).
+                col.clear();
+                col.resize(p * q, 0.0);
+                let shift_zero = self.intercept && !every;
+                for (a, &pi) in pick.iter().enumerate() {
+                    let base = a * p;
+                    if shift_zero && pi == 0 {
+                        col[base] = 1.0;
+                        for (j, &feat) in idx.iter().enumerate() {
+                            col[base + 1 + j] = -self.origin.get(feat).copied().unwrap_or(0.0);
+                        }
+                    } else {
+                        col[base + pi] = 1.0;
+                    }
+                }
+                let work = kept_work(solves, p, p);
+                solve_kept(col, p, q, work, left);
+                let solve_quad = |solves: &mut Solves,
+                                  meat: &[f64],
+                                  u: &[f64],
+                                  mu: &mut Vec<f64>,
+                                  sub: &mut Vec<f64>,
+                                  x: &mut Vec<f64>|
+                 -> Option<f64> {
+                    // `mu = M U` (`p × q`, column-major).
+                    mu.clear();
+                    mu.reserve(p * q);
+                    for a in 0..q {
+                        let ua = &u[a * p..(a + 1) * p];
+                        for r in 0..p {
+                            let row = &meat[r * p..(r + 1) * p];
+                            let mut acc = 0.0;
+                            for c in 0..p {
+                                acc += row[c] * ua[c];
+                            }
+                            mu.push(acc);
+                        }
+                    }
+                    // Symmetric `sub = fac * 0.5 * (U' (M U) + (M U)' U)`
+                    // (`q × q`, row-major): averaging both triangles cancels
+                    // first-order asymmetric rounding when the meat is
+                    // ill-conditioned, matching `sandwiches`.
+                    sub.clear();
+                    sub.resize(q * q, 0.0);
+                    for a in 0..q {
+                        let ua = &u[a * p..(a + 1) * p];
+                        let mua = &mu[a * p..(a + 1) * p];
+                        let mut diag = 0.0;
+                        for r in 0..p {
+                            diag += ua[r] * mua[r];
+                        }
+                        sub[a * q + a] = diag * fac;
+                        for b in 0..a {
+                            let ub = &u[b * p..(b + 1) * p];
+                            let mub = &mu[b * p..(b + 1) * p];
+                            let mut ab = 0.0;
+                            let mut ba = 0.0;
+                            for r in 0..p {
+                                ab += ua[r] * mub[r];
+                                ba += ub[r] * mua[r];
+                            }
+                            let val = 0.5 * (ab + ba) * fac;
+                            sub[a * q + b] = val;
+                            sub[b * q + a] = val;
+                        }
+                    }
+                    let attempts = solve_in(solves, sub, d, q, 1, x)?;
+                    let w: f64 = x.iter().zip(d).map(|(a, b)| a * b).sum();
+                    (attempts == 0 && w.is_finite()).then_some(w.max(0.0))
+                };
+                let w_bart = solve_quad(solves, &meats[..pp], left, v, sub, x)?;
+                if win_pd
+                    && let Some(w_win) = solve_quad(solves, &meats[pp..2 * pp], left, v, sub, x)
+                {
                     return Some(w_win.min(w_bart));
                 }
                 return Some(w_bart);

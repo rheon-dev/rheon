@@ -3622,6 +3622,48 @@ fn rounding_steps(steps: u64, notified: &Notified) -> f64 {
 /// of them back. Scoring is the learning path with its updates switched off
 /// rather than a second loop, so the two cannot drift apart
 /// (docs/ENHANCEMENTS.md E31).
+/// Drain any one-shot runtime notice raised by a model step (`dcc`,
+/// `half_space_trees`, `krls`), kept out of line from [`run_instance`].
+#[cold]
+#[inline(never)]
+fn drain_model_notice(spec: &Spec, model: &mut AnyModel, notified: &mut Notified) {
+    match model {
+        AnyModel::Dcc(m) => {
+            if let Some((j, nu)) = m.take_heavy_tail() {
+                notified.raise(heavy_tail::heavy_tail_notice(spec, j, nu));
+            }
+        }
+        AnyModel::HalfSpaceTrees(m) => {
+            if let Some(oob) = m.take_limits_notice() {
+                notified.raise(hst_limits::hst_limits_notice(spec, &oob));
+            }
+        }
+        AnyModel::Krls(m) => {
+            if let Some(drift) = m.take_scale_drift_notice() {
+                notified.raise(krls_drift::krls_drift_notice(spec, &drift));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Raise the one-shot `kalman` `revert_half_life` underflow notice out of line
+/// so its formatting buffer never inflates [`run_instance`]'s stack frame.
+#[cold]
+#[inline(never)]
+fn check_kalman_revert_underflow(model: &AnyModel, notified: &mut Notified) {
+    if let Some((step_d, rev_hl)) = model.kalman_revert_underflow() {
+        notified.revert_underflow.0 = true;
+        notified.raise(format!(
+            "revert_half_life={rev_hl} underflows 2^(-2*d/r) to 0 at clock step {step_d}, \
+             so reverting coefficients forget all state on every step (likely a clock-unit \
+             mismatch, such as seconds against nanoseconds). Under explicit q without obs_var \
+             this can keep the prior unsized (below_warm_rows). Raise revert_half_life to \
+             match the clock's units, or set revert_half_life=float(\"inf\") for a random walk."
+        ));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_instance(
     inst: &mut Instance<'_>,
@@ -3759,6 +3801,11 @@ fn run_instance(
     let is_audit = matches!(inst.model.get(), AnyModel::Audit(_));
     let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
+    let has_min_weight = min_weight.iter().any(|&v| v > 0.0);
+    let kish_min_weight = has_min_weight
+        && inst.spec.min_weight.is_none()
+        && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
+    let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
     // The spread folds each residual over its row's deflator
@@ -4189,8 +4236,6 @@ fn run_instance(
         // long gap. A row released from the `embargo` buffer folds what its
         // score kept instead. The drift detector folds the same residuals
         // ([`Persisted::ungated_drift`]).
-        let kish_min_weight = inst.spec.min_weight.is_none()
-            && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
         if kish_min_weight && let AnyModel::Robust(m) = inst.model.get() {
             sc.target_kish.clear();
             sc.target_kish
@@ -4302,29 +4347,10 @@ fn run_instance(
                 inst.notified.raise(state_cap_notice(inst.spec, bytes, cap));
             }
             // Per-model one-time notices (`dcc` heavy-tail margin, `half_space_trees`
-            // explicit limits exceeded in the first window): said once, by the bank.
+            // explicit limits exceeded in the first window, `krls` post-freeze
+            // scale drift): said once, by the bank.
             if has_model_notice {
-                match inst.model.get_mut() {
-                    AnyModel::Dcc(m) => {
-                        if let Some((j, nu)) = m.take_heavy_tail() {
-                            inst.notified
-                                .raise(heavy_tail::heavy_tail_notice(inst.spec, j, nu));
-                        }
-                    }
-                    AnyModel::HalfSpaceTrees(m) => {
-                        if let Some(oob) = m.take_limits_notice() {
-                            inst.notified
-                                .raise(hst_limits::hst_limits_notice(inst.spec, &oob));
-                        }
-                    }
-                    AnyModel::Krls(m) => {
-                        if let Some(drift) = m.take_scale_drift_notice() {
-                            inst.notified
-                                .raise(krls_drift::krls_drift_notice(inst.spec, &drift));
-                        }
-                    }
-                    _ => {}
-                }
+                drain_model_notice(inst.spec, inst.model.get_mut(), inst.notified);
             }
         } else {
             // A row only scored, of weight 0 or held for its label, read at
@@ -4446,129 +4472,129 @@ fn run_instance(
         // its gate withholds every row, past 95% settled ([`withheld_for`]).
         let now = *inst.decay_time;
         let judged = !inst.notified.unreachable && settled_enough(learned);
-        let half = if judged {
-            half_life_of(inst.decay)
-        } else {
-            f64::NAN
-        };
-        // Whether a target's floor has withheld every row for that long: each
-        // such target's notice is raised in the loop below, from what it
-        // projects ([`Projection`]), and the waits restart after it. No list
-        // of them is formed: a `Vec` on every row cost the bank's cheapest
-        // case 2.5% of its instructions (task 353), for a notice said once.
-        let mut unmet_floor = false;
-        // Each target's weight as the row's read gated on it, its own
-        // where the model keeps one (review 2026-09-12, S2), else the shared
-        // `n_eff`: the step's report, so a window of clock units is read at
-        // the row's stamp (review 584, M22-3 (c)).
-        let own_weights = !step.target_n_eff.is_empty();
-        if keep && !kept {
-            let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
+        let half = if judged { decay_half } else { f64::NAN };
+        if has_min_weight {
+            // Whether a target's floor has withheld every row for that long: each
+            // such target's notice is raised in the loop below, from what it
+            // projects ([`Projection`]), and the waits restart after it. No list
+            // of them is formed: a `Vec` on every row cost the bank's cheapest
+            // case 2.5% of its instructions (task 353), for a notice said once.
+            let mut unmet_floor = false;
+            // Each target's weight as the row's read gated on it, its own
+            // where the model keeps one (review 2026-09-12, S2), else the shared
+            // `n_eff`: the step's report, so a window of clock units is read at
+            // the row's stamp (review 584, M22-3 (c)).
+            let own_weights = !step.target_n_eff.is_empty();
+            if keep && !kept {
+                let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
+                    let gate_val = if kish_min_weight {
+                        sc.target_kish.get(tj).copied().unwrap_or(0.0)
+                    } else {
+                        match step.target_n_eff.get(tj) {
+                            Some(&w) => w,
+                            None => step.n_eff,
+                        }
+                    };
+                    step_n_eff_below(gate_val, min_weight, tj)
+                });
+                if below {
+                    keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
+                }
+            }
+            for (tj, group) in step.pred.chunks_mut(nc).enumerate() {
+                let weight = match step.target_n_eff.get(tj) {
+                    Some(&w) => w,
+                    None => step.n_eff,
+                };
                 let gate_val = if kish_min_weight {
                     sc.target_kish.get(tj).copied().unwrap_or(0.0)
                 } else {
-                    match step.target_n_eff.get(tj) {
-                        Some(&w) => w,
-                        None => step.n_eff,
-                    }
+                    weight
                 };
-                step_n_eff_below(gate_val, min_weight, tj)
-            });
-            if below {
-                keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
-            }
-        }
-        for (tj, group) in step.pred.chunks_mut(nc).enumerate() {
-            let weight = match step.target_n_eff.get(tj) {
-                Some(&w) => w,
-                None => step.n_eff,
-            };
-            let gate_val = if kish_min_weight {
-                sc.target_kish.get(tj).copied().unwrap_or(0.0)
-            } else {
-                weight
-            };
-            let below = step_n_eff_below(gate_val, min_weight, tj);
-            if below {
-                group.fill(f64::NAN);
-                if is_kalman {
-                    run_parts::withhold_kalman_target(&mut step.extra, m_targets, tj);
+                let below = step_n_eff_below(gate_val, min_weight, tj);
+                if below {
+                    group.fill(f64::NAN);
+                    if is_kalman {
+                        run_parts::withhold_kalman_target(&mut step.extra, m_targets, tj);
+                    }
+                    if reason == 0 {
+                        reason = REASON_MIN_PERIODS;
+                    }
+                    // Its smoothed value is not reported either, when its lag
+                    // completes.
+                    if learn && is_kalman_sm {
+                        inst.model.get_mut().hold_smoothed(tj);
+                    }
                 }
-                if reason == 0 {
-                    reason = REASON_MIN_PERIODS;
-                }
-                // Its smoothed value is not reported either, when its lag
-                // completes.
-                if learn && is_kalman_sm {
-                    inst.model.get_mut().hold_smoothed(tj);
-                }
-            }
-            // A row of weight 0 is in no clock, the waits included: it
-            // neither starts nor ends one (hard rule 9).
-            if !inst.notified.unreachable
-                && !plan.weightless()
-                && inst.notified.floor_withheld_for(tj, below, judged, now) >= half
-            {
-                let steps = rounding_steps(inst.steps, inst.notified);
-                let ceiling = settled_weight(weight, w, learned, steps);
-                let gate_ceiling = if kish_min_weight {
-                    if w > 0.0 && w.is_finite() {
-                        let ratio = ceiling / w;
-                        if matches!(inst.spec.model, ModelKind::Huber { .. }) {
-                            (2.0 * ratio - 1.0).max(0.0)
+                // A row of weight 0 is in no clock, the waits included: it
+                // neither starts nor ends one (hard rule 9).
+                if !inst.notified.unreachable
+                    && !plan.weightless()
+                    && inst.notified.floor_withheld_for(tj, below, judged, now) >= half
+                {
+                    let steps = rounding_steps(inst.steps, inst.notified);
+                    let ceiling = settled_weight(weight, w, learned, steps);
+                    let gate_ceiling = if kish_min_weight {
+                        if w > 0.0 && w.is_finite() {
+                            let ratio = ceiling / w;
+                            if matches!(inst.spec.model, ModelKind::Huber { .. }) {
+                                (2.0 * ratio - 1.0).max(0.0)
+                            } else {
+                                ratio
+                            }
                         } else {
-                            ratio
+                            0.0
                         }
                     } else {
-                        0.0
+                        ceiling
+                    };
+                    if gate_ceiling < min_weight[tj] {
+                        // The shared weight is what the target would read had
+                        // every row the model learned carried it.
+                        let shared = (!kish_min_weight && own_weights).then_some(step.n_eff);
+                        unmet_floor = true;
+                        inst.notified.raise(unmet_floor_notice(
+                            inst.spec,
+                            inst.decay,
+                            tj,
+                            min_weight[tj],
+                            Projection::read(
+                                gate_ceiling,
+                                gate_val,
+                                shared,
+                                if kish_min_weight { 1.0 } else { w },
+                                learned,
+                                steps,
+                            ),
+                        ));
                     }
-                } else {
-                    ceiling
-                };
-                if gate_ceiling < min_weight[tj] {
-                    // The shared weight is what the target would read had
-                    // every row the model learned carried it.
-                    let shared = (!kish_min_weight && own_weights).then_some(step.n_eff);
-                    unmet_floor = true;
-                    inst.notified.raise(unmet_floor_notice(
-                        inst.spec,
-                        inst.decay,
-                        tj,
-                        min_weight[tj],
-                        Projection::read(
-                            gate_ceiling,
-                            gate_val,
-                            shared,
-                            if kish_min_weight { 1.0 } else { w },
-                            learned,
-                            steps,
-                        ),
-                    ));
                 }
             }
-        }
-        // The floor has not been met: the stream has all but settled, the
-        // floor has withheld every row for a further half-life, and the
-        // weight the target reads tops out below it at the rows' spacing and
-        // weight so far -- the ceiling `1/(1 − λ^d)`
-        // (docs/WARMUP-AND-CONVERGENCE.md §5.1), which with a clock column
-        // no spec can say in advance, and which rows that come faster than
-        // so far can still pass: the notice projects, it does not promise
-        // (review round 5, F3). Said once per instance, as the noise gate's
-        // is, with the way out (docs/PLAN.md task 198, D8). A weight of 0
-        // has no rate to project: no row has given the target a value with a
-        // positive weight -- a target never present, or a stream whose every
-        // row weighs 0 -- and `(0 − w₁(1 − s))/s` read a negative ceiling, or
-        // 0, with advice to lower the floor below it (task 208's worker). So
-        // that notice says what the stream lacks, with no figure. A target
-        // that rows stopped carrying decays toward 0 and has no ceiling, and
-        // `unmet_floor_notice` tells it from one the rows carry by its weight
-        // against the shared one (task 350).
-        // Every target unmet on this row is named, each in its own notice
-        // with its own figure (WRITING §11: report every problem).
-        if unmet_floor {
-            inst.notified.unreachable = true;
-            inst.notified.restart_waits();
+            // The floor has not been met: the stream has all but settled, the
+            // floor has withheld every row for a further half-life, and the
+            // weight the target reads tops out below it at the rows' spacing and
+            // weight so far -- the ceiling `1/(1 − λ^d)`
+            // (docs/WARMUP-AND-CONVERGENCE.md §5.1), which with a clock column
+            // no spec can say in advance, and which rows that come faster than
+            // so far can still pass: the notice projects, it does not promise
+            // (review round 5, F3). Said once per instance, as the noise gate's
+            // is, with the way out (docs/PLAN.md task 198, D8). A weight of 0
+            // has no rate to project: no row has given the target a value with a
+            // positive weight -- a target never present, or a stream whose every
+            // row weighs 0 -- and `(0 − w₁(1 − s))/s` read a negative ceiling, or
+            // 0, with advice to lower the floor below it (task 208's worker). So
+            // that notice says what the stream lacks, with no figure. A target
+            // that rows stopped carrying decays toward 0 and has no ceiling, and
+            // `unmet_floor_notice` tells it from one the rows carry by its weight
+            // against the shared one (task 350).
+            // Every target unmet on this row is named, each in its own notice
+            // with its own figure (WRITING §11: report every problem).
+            if unmet_floor {
+                inst.notified.unreachable = true;
+                inst.notified.restart_waits();
+            }
+        } else if !inst.notified.floor_since.is_empty() && !plan.weightless() {
+            inst.notified.floor_since.clear();
         }
         if span_sm && !plan.weightless() {
             let out = span_smooth::SpanOut {
@@ -4659,18 +4685,8 @@ fn run_instance(
             let target = inst.spec.targets.get(tj).map_or("", String::as_str);
             inst.notified.raise(unstable_rate_notice(inst.spec, target));
         }
-        if is_kalman
-            && !inst.notified.revert_underflow.0
-            && let Some((step_d, rev_hl)) = inst.model.get().kalman_revert_underflow()
-        {
-            inst.notified.revert_underflow.0 = true;
-            inst.notified.raise(format!(
-                "revert_half_life={rev_hl} underflows 2^(-2*d/r) to 0 at clock step {step_d}, \
-                 so reverting coefficients forget all state on every step (likely a clock-unit \
-                 mismatch, such as seconds against nanoseconds). Under explicit q without obs_var \
-                 this can keep the prior unsized (below_warm_rows). Raise revert_half_life to \
-                 match the clock's units, or set revert_half_life=float(\"inf\") for a random walk."
-            ));
+        if is_kalman && !inst.notified.revert_underflow.0 {
+            check_kalman_revert_underflow(inst.model.get(), inst.notified);
         }
         // The noise gate has not been met: the stream has all but settled,
         // the gate has withheld every row for a further half-life, and the

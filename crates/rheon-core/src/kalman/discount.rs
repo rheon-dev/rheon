@@ -490,8 +490,7 @@ impl Kalman {
                     // active[0] == 0, a[0] == 1.0, c[0] == 0.0
                     for col in 0..k {
                         let mut acc = l_at(0, col);
-                        for pos in 1..r {
-                            let slot = w.active[pos];
+                        for &slot in &w.active[1..r] {
                             acc += c[slot] * l_at(slot, col);
                         }
                         w.c_cur[col] = acc;

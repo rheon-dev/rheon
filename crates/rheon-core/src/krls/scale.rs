@@ -856,6 +856,29 @@ impl ScaleWarmup {
     }
 }
 
+/// Single-slot transient cache for `(-libm::expm1(-u * LN_2 / h_drift)).clamp(0, 1)`
+/// keyed by `u.to_bits()`, never serialized and ignored in `PartialEq`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DriftStepCache {
+    last_u_bits: u64,
+    last_b: f64,
+}
+
+impl Default for DriftStepCache {
+    fn default() -> Self {
+        Self {
+            last_u_bits: u64::MAX,
+            last_b: 0.0,
+        }
+    }
+}
+
+impl PartialEq for DriftStepCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// Lifecycle of automatic per-feature kernel scaling: warming up until every
 /// active feature's effective-sample-size `RMSE(ln s)` meets `scale_precision`,
 /// then permanently frozen with slow post-freeze variance drift monitoring.
@@ -884,6 +907,9 @@ pub(super) enum ScaleState {
         /// Whether the one-time post-freeze scale drift warning has already fired.
         #[serde(default)]
         drift_warned: bool,
+        /// Transient cache of the last `(u, b)` post-freeze decay factor.
+        #[serde(skip)]
+        decay_cache: DriftStepCache,
     },
 }
 
@@ -951,6 +977,7 @@ impl ScaleState {
                             w_unit: init.w_unit,
                             h_drift: init.h_drift,
                             drift_warned: false,
+                            decay_cache: DriftStepCache::default(),
                         };
                         return true;
                     }
@@ -978,6 +1005,7 @@ impl ScaleState {
             w_unit,
             h_drift,
             drift_warned,
+            decay_cache,
         } = self
         else {
             return None;
@@ -989,13 +1017,23 @@ impl ScaleState {
         if !(u > 0.0 && u.is_finite()) {
             return None;
         }
-        let b = -libm::expm1(-u * std::f64::consts::LN_2 / *h_drift);
-        let b = b.clamp(0.0, 1.0);
+        let u_bits = u.to_bits();
+        let b = if decay_cache.last_u_bits == u_bits {
+            decay_cache.last_b
+        } else {
+            let val = (-libm::expm1(-u * std::f64::consts::LN_2 / *h_drift)).clamp(0.0, 1.0);
+            decay_cache.last_u_bits = u_bits;
+            decay_cache.last_b = val;
+            val
+        };
         let decay = 1.0 - b;
         // Cap a single row's standardized deviation so one isolated outlier
         // cannot drag `drift_mean` or spike `drift_var`, while a sustained
         // variance shift past `drift_factor` converges cleanly past threshold.
         let cap_d = (10.0 * drift_factor).sqrt();
+        // Guard `1.0 / v` behind a 4-ULP conservative threshold so in-range
+        // variances skip division while boundary checks remain bit-identical.
+        let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);
 
         let mut first_feature = None;
         let mut n_drifted = 0usize;
@@ -1017,20 +1055,22 @@ impl ScaleState {
                 drift_var[j] = v_new;
             }
             let v = drift_var[j];
-            let ratio = if v >= 1.0 {
-                v
-            } else if v > 0.0 {
-                1.0 / v
-            } else {
-                f64::INFINITY
-            };
-            if ratio > drift_factor {
-                if first_feature.is_none() {
-                    first_feature = Some(j);
-                }
-                n_drifted += 1;
-                if ratio > max_ratio {
-                    max_ratio = ratio;
+            if v > drift_factor || v <= inv_drift_guard {
+                let ratio = if v >= 1.0 {
+                    v
+                } else if v > 0.0 {
+                    1.0 / v
+                } else {
+                    f64::INFINITY
+                };
+                if ratio > drift_factor {
+                    if first_feature.is_none() {
+                        first_feature = Some(j);
+                    }
+                    n_drifted += 1;
+                    if ratio > max_ratio {
+                        max_ratio = ratio;
+                    }
                 }
             }
         }

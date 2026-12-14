@@ -20,6 +20,7 @@ pub struct HeldBreak {
 }
 
 impl HeldBreak {
+    #[inline]
     pub(super) fn is_none(&self) -> bool {
         *self == Self::default()
     }
@@ -50,6 +51,7 @@ impl Embargo {
     /// the embargo out at `now`: inclusive, so a row exactly one embargo
     /// back is learned, as the countdown's `<= 0` learned it. A place
     /// missing on either side, which no stream hands over, waits.
+    #[inline]
     pub(super) fn passed(self, now: Option<Stamp>, then: Option<Stamp>) -> bool {
         match (now, then) {
             (Some(now), Some(then)) => {
@@ -107,6 +109,7 @@ pub struct CoefCadence {
 }
 
 impl CoefCadence {
+    #[inline]
     pub(super) fn is_unset(&self) -> bool {
         *self == Self::default()
     }
@@ -118,6 +121,7 @@ impl CoefCadence {
     /// at, start the cadence over, as they start the models over; a skipped
     /// row is never one, and moves the clock only as the next accepted
     /// row's stamp shows.
+    #[inline]
     pub(super) fn step(
         &mut self,
         clock: f64,

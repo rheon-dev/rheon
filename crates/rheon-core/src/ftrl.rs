@@ -672,13 +672,7 @@ impl Ftrl {
         // would overflow (a feature at the input bound with a comparable weight
         // or, under the squared loss, a comparable error) is skipped rather
         // than learned from (docs/IMPROVEMENTS.md C2, REG-9).
-        let (z_max, n_max) = self
-            .zbuf
-            .iter()
-            .zip(&self.n[j])
-            .fold((0.0_f64, 0.0_f64), |(zm, nm), (z, n)| {
-                (zm.max(z.abs()), nm.max(*n))
-            });
+        let (z_max, n_max) = ftrl_max_abs_n(&self.zbuf, &self.n[j]);
         let owed = self.pending[j];
         let owed_sq = owed * owed;
         let use_fisher = self.cfg.loss == FtrlLoss::Logistic && self.forgets();
@@ -890,61 +884,88 @@ impl pulp::WithSimd for FtrlTeachFisherLanes<'_> {
         let vfv = simd.splat_f64s(fisher_var);
         let valpha = simd.splat_f64s(alpha);
         let capped = max_step.is_finite();
+        let unit_cap = capped && max_step == 1.0 && l2 == 0.0;
+        let unit_w = weight == 1.0;
         let vl2 = simd.splat_f64s(l2);
         let vcap = simd.splat_f64s(max_step);
         let vzero = simd.splat_f64s(0.0);
         let v_owed = simd.splat_f64s(owed);
         let v_owed_sq = simd.splat_f64s(owed_sq);
-        for i in 0..zv.len() {
-            let (n_old, zz_old, pr_old) = if apply_owed {
-                (
-                    simd.mul_f64s(nv[i], v_owed_sq),
-                    simd.mul_f64s(zzv[i], v_owed),
-                    simd.mul_f64s(pv[i], v_owed),
-                )
-            } else {
-                (nv[i], zzv[i], pv[i])
-            };
-            let zw = simd.mul_f64s(zv[i], vw);
-            let g_raw = simd.mul_f64s(verr, zw);
-            let info = simd.mul_f64s(vfv, simd.mul_f64s(zw, zw));
-            let n_new = simd.add_f64s(n_old, info);
-            let s = simd.div_f64s(
-                simd.sub_f64s(simd.sqrt_f64s(n_new), simd.sqrt_f64s(n_old)),
-                valpha,
-            );
-            let pr_new = simd.add_f64s(pr_old, s);
-            let g = if capped {
-                let g_cap = simd.mul_f64s(vcap, simd.add_f64s(pr_new, vl2));
-                let neg_cap = simd.sub_f64s(vzero, g_cap);
-                simd.min_f64s(simd.max_f64s(g_raw, neg_cap), g_cap)
-            } else {
-                g_raw
-            };
-            zzv[i] = simd.add_f64s(zz_old, simd.sub_f64s(g, simd.mul_f64s(s, cv[i])));
-            nv[i] = n_new;
-            pv[i] = pr_new;
+        macro_rules! run_lanes {
+            ($apply:expr, $unit_w:expr, $cap_mode:tt) => {{
+                for i in 0..zv.len() {
+                    let (n_old, zz_old, pr_old) = if $apply {
+                        (
+                            simd.mul_f64s(nv[i], v_owed_sq),
+                            simd.mul_f64s(zzv[i], v_owed),
+                            simd.mul_f64s(pv[i], v_owed),
+                        )
+                    } else {
+                        (nv[i], zzv[i], pv[i])
+                    };
+                    let zw = if $unit_w {
+                        zv[i]
+                    } else {
+                        simd.mul_f64s(zv[i], vw)
+                    };
+                    let g_raw = simd.mul_f64s(verr, zw);
+                    let info = simd.mul_f64s(vfv, simd.mul_f64s(zw, zw));
+                    let n_new = simd.add_f64s(n_old, info);
+                    let s = simd.div_f64s(
+                        simd.sub_f64s(simd.sqrt_f64s(n_new), simd.sqrt_f64s(n_old)),
+                        valpha,
+                    );
+                    let pr_new = simd.add_f64s(pr_old, s);
+                    let g = match $cap_mode {
+                        0 => g_raw,
+                        1 => {
+                            let neg_cap = simd.sub_f64s(vzero, pr_new);
+                            simd.min_f64s(simd.max_f64s(g_raw, neg_cap), pr_new)
+                        }
+                        _ => {
+                            let g_cap = simd.mul_f64s(vcap, simd.add_f64s(pr_new, vl2));
+                            let neg_cap = simd.sub_f64s(vzero, g_cap);
+                            simd.min_f64s(simd.max_f64s(g_raw, neg_cap), g_cap)
+                        }
+                    };
+                    zzv[i] = simd.add_f64s(zz_old, simd.sub_f64s(g, simd.mul_f64s(s, cv[i])));
+                    nv[i] = n_new;
+                    pv[i] = pr_new;
+                }
+                for i in 0..zt.len() {
+                    let (n_old, zz_old, pr_old) = if $apply {
+                        (nt[i] * owed_sq, zzt[i] * owed, pt[i] * owed)
+                    } else {
+                        (nt[i], zzt[i], pt[i])
+                    };
+                    let zw = if $unit_w { zt[i] } else { zt[i] * weight };
+                    let g_raw = err * zw;
+                    let n_new = n_old + fisher_var * (zw * zw);
+                    let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+                    let pr_new = pr_old + s;
+                    let g = match $cap_mode {
+                        0 => g_raw,
+                        1 => g_raw.clamp(-pr_new, pr_new),
+                        _ => {
+                            let g_cap = max_step * (pr_new + l2);
+                            g_raw.clamp(-g_cap, g_cap)
+                        }
+                    };
+                    zzt[i] = zz_old + (g - s * ct[i]);
+                    nt[i] = n_new;
+                    pt[i] = pr_new;
+                }
+            }};
         }
-        for i in 0..zt.len() {
-            let (n_old, zz_old, pr_old) = if apply_owed {
-                (nt[i] * owed_sq, zzt[i] * owed, pt[i] * owed)
-            } else {
-                (nt[i], zzt[i], pt[i])
-            };
-            let zw = zt[i] * weight;
-            let g_raw = err * zw;
-            let n_new = n_old + fisher_var * (zw * zw);
-            let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
-            let pr_new = pr_old + s;
-            let g = if capped {
-                let g_cap = max_step * (pr_new + l2);
-                g_raw.clamp(-g_cap, g_cap)
-            } else {
-                g_raw
-            };
-            zzt[i] = zz_old + (g - s * ct[i]);
-            nt[i] = n_new;
-            pt[i] = pr_new;
+        match (apply_owed, unit_w, capped, unit_cap) {
+            (true, true, true, true) => run_lanes!(true, true, 1),
+            (false, true, true, true) => run_lanes!(false, true, 1),
+            (true, false, true, true) => run_lanes!(true, false, 1),
+            (false, false, true, true) => run_lanes!(false, false, 1),
+            (true, _, true, false) => run_lanes!(true, false, 2),
+            (false, _, true, false) => run_lanes!(false, false, 2),
+            (true, _, false, _) => run_lanes!(true, false, 0),
+            (false, _, false, _) => run_lanes!(false, false, 0),
         }
     }
 }
@@ -1046,6 +1067,50 @@ impl pulp::WithSimd for FtrlTeachLanes<'_> {
     }
 }
 
+/// Vectorized `(max_i |z_i|, max_i n_i)` pre-scan for overflow checking in
+/// [`Ftrl::teach`], bit-identical to the scalar `fold(0.0, f64::max)` on all
+/// finite non-NaN inputs (and matching `f64::max` NaN semantics via lane
+/// reduction).
+#[inline]
+fn ftrl_max_abs_n(zbuf: &[f64], n: &[f64]) -> (f64, f64) {
+    #[cfg(target_arch = "x86_64")]
+    if zbuf.len() >= 8 && zbuf.len() == n.len() {
+        struct MaxLanes<'a> {
+            z: &'a [f64],
+            n: &'a [f64],
+        }
+        impl pulp::WithSimd for MaxLanes<'_> {
+            type Output = (f64, f64);
+            #[inline(always)]
+            fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+                let (zv, zt) = S::as_simd_f64s(self.z);
+                let (nv, nt) = S::as_simd_f64s(self.n);
+                let mut vz = simd.splat_f64s(0.0);
+                let mut vn = simd.splat_f64s(0.0);
+                for i in 0..zv.len() {
+                    vz = simd.max_f64s(vz, simd.abs_f64s(zv[i]));
+                    vn = simd.max_f64s(vn, nv[i]);
+                }
+                let mut zm = simd.reduce_max_f64s(vz);
+                let mut nm = simd.reduce_max_f64s(vn);
+                for (&zi, &ni) in zt.iter().zip(nt) {
+                    zm = zm.max(zi.abs());
+                    nm = nm.max(ni);
+                }
+                (zm, nm)
+            }
+        }
+        if let Some(simd) = crate::sgd::x86_v3() {
+            return pulp::Simd::vectorize(simd, MaxLanes { z: zbuf, n });
+        }
+    }
+    zbuf.iter()
+        .zip(n)
+        .fold((0.0_f64, 0.0_f64), |(zm, nm), (z, n)| {
+            (zm.max(z.abs()), nm.max(*n))
+        })
+}
+
 /// Vectorized FTRL-Proximal slope weight evaluation for forgetting models
 /// (`pen.forgets == true`), matching `Ftrl::weight_of` bit-for-bit.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -1073,9 +1138,30 @@ impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_> {
         let (zzv, zzt) = S::as_simd_f64s(zz);
         let (pv, pt) = S::as_simd_f64s(prox);
         let (cv, ct) = S::as_mut_simd_f64s(coef);
+        let zero = simd.splat_f64s(0.0);
+        if l1 == 0.0 && l2 == 0.0 {
+            for i in 0..zzv.len() {
+                let z = zzv[i];
+                let rate = pv[i];
+                let ok = simd.and_m64s(
+                    simd.greater_than_f64s(simd.abs_f64s(z), zero),
+                    simd.greater_than_f64s(rate, zero),
+                );
+                cv[i] = simd.select_f64s(ok, simd.div_f64s(simd.sub_f64s(zero, z), rate), zero);
+            }
+            for i in 0..zzt.len() {
+                let z = zzt[i];
+                let rate = pt[i];
+                ct[i] = if z.abs() > 0.0 && rate > 0.0 {
+                    -z / rate
+                } else {
+                    0.0
+                };
+            }
+            return;
+        }
         let vl1 = simd.splat_f64s(l1);
         let vl2 = simd.splat_f64s(l2);
-        let zero = simd.splat_f64s(0.0);
         let one = simd.splat_f64s(1.0);
         let neg_one = simd.splat_f64s(-1.0);
         for i in 0..zzv.len() {

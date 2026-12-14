@@ -1995,24 +1995,47 @@ impl Sgd {
         let unweighted_clip = self.cfg.target_spread;
         let mut shift = 0.0;
         if let Some(lr) = lr_row {
-            for ((((&bi, &zi), &si), &mi), di) in b[off..]
-                .iter()
-                .zip(&zs[off..])
-                .zip(&ss[off..])
-                .zip(&ms[off..])
-                .zip(&mut ds[off..])
-            {
-                let g = clip_slope_grad(d, zi, weight, l2 * (si * bi), clip, unweighted_clip);
-                // No test of `g` itself at a shared rate: a `g` that is not
-                // finite leaves `−lr·g` infinite or NaN whatever `lr`, and
-                // so `Δb` whatever the scale and `b + Δb` whatever `b`,
-                // which the test below refuses on the same slot.
-                let db = -(lr * g) / si;
-                if !(bi + db).is_finite() {
-                    return false;
+            macro_rules! step_shared {
+                ($grad:expr) => {
+                    for ((((&bi, &zi), &si), &mi), di) in b[off..]
+                        .iter()
+                        .zip(&zs[off..])
+                        .zip(&ss[off..])
+                        .zip(&ms[off..])
+                        .zip(&mut ds[off..])
+                    {
+                        let g = $grad(bi, zi, si);
+                        // No test of `g` itself at a shared rate: a `g` that is not
+                        // finite leaves `−lr·g` infinite or NaN whatever `lr`, and
+                        // so `Δb` whatever the scale and `b + Δb` whatever `b`,
+                        // which the test below refuses on the same slot.
+                        let db = -(lr * g) / si;
+                        if !(bi + db).is_finite() {
+                            return false;
+                        }
+                        *di = db;
+                        shift += mi * db;
+                    }
+                };
+            }
+            if unweighted_clip {
+                if l2 == 0.0 {
+                    if weight == 1.0 {
+                        step_shared!(|_bi: f64, zi: f64, _si: f64| (d * zi).clamp(-clip, clip));
+                    } else {
+                        step_shared!(|_bi: f64, zi: f64, _si: f64| {
+                            (d * zi).clamp(-clip, clip) * weight
+                        });
+                    }
+                } else {
+                    step_shared!(|bi: f64, zi: f64, si: f64| {
+                        (d * zi).clamp(-clip, clip) * weight + (l2 * (si * bi)).clamp(-clip, clip)
+                    });
                 }
-                *di = db;
-                shift += mi * db;
+            } else {
+                step_shared!(|bi: f64, zi: f64, si: f64| {
+                    (d * zi * weight + l2 * (si * bi)).clamp(-clip, clip)
+                });
             }
         } else {
             for i in off..n {
@@ -2494,17 +2517,48 @@ fn slopes_usable(
     sums: Option<&[f64]>,
 ) -> bool {
     if let Some(sums) = sums {
-        beta.iter()
-            .zip(z)
-            .zip(sums)
-            .fold(true, |ok, ((b, &zi), s)| {
-                let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
-                ok & (s + g * g).is_finite()
+        if unweighted_clip {
+            if l2 == 0.0 {
+                beta.iter()
+                    .zip(z)
+                    .zip(sums)
+                    .fold(true, |ok, ((_, &zi), s)| {
+                        let g = (d * zi).clamp(-clip, clip) * weight;
+                        ok & (s + g * g).is_finite()
+                    })
+            } else {
+                beta.iter()
+                    .zip(z)
+                    .zip(sums)
+                    .fold(true, |ok, ((b, &zi), s)| {
+                        let g = (d * zi).clamp(-clip, clip) * weight + (l2 * *b).clamp(-clip, clip);
+                        ok & (s + g * g).is_finite()
+                    })
+            }
+        } else {
+            beta.iter()
+                .zip(z)
+                .zip(sums)
+                .fold(true, |ok, ((b, &zi), s)| {
+                    let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                    ok & (s + g * g).is_finite()
+                })
+        }
+    } else if unweighted_clip {
+        if l2 == 0.0 {
+            z.iter().fold(true, |ok, &zi| {
+                let g = (d * zi).clamp(-clip, clip) * weight;
+                ok & g.is_finite()
             })
+        } else {
+            beta.iter().zip(z).fold(true, |ok, (b, &zi)| {
+                let g = (d * zi).clamp(-clip, clip) * weight + (l2 * *b).clamp(-clip, clip);
+                ok & g.is_finite()
+            })
+        }
     } else {
         beta.iter().zip(z).fold(true, |ok, (b, &zi)| {
-            let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
-            ok & g.is_finite()
+            ok & (d * zi * weight + l2 * *b).clamp(-clip, clip).is_finite()
         })
     }
 }
@@ -2524,14 +2578,36 @@ fn slopes_stepped(
     unweighted_clip: bool,
     next: &mut [f64],
 ) -> bool {
-    beta.iter()
-        .zip(z)
-        .zip(next.iter_mut())
-        .fold(true, |ok, ((b, &zi), nb)| {
-            let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
-            *nb = *b - lr * g;
-            ok & g.is_finite()
-        })
+    if unweighted_clip {
+        if l2 == 0.0 {
+            beta.iter()
+                .zip(z)
+                .zip(next.iter_mut())
+                .fold(true, |ok, ((b, &zi), nb)| {
+                    let g = (d * zi).clamp(-clip, clip) * weight;
+                    *nb = *b - lr * g;
+                    ok & g.is_finite()
+                })
+        } else {
+            beta.iter()
+                .zip(z)
+                .zip(next.iter_mut())
+                .fold(true, |ok, ((b, &zi), nb)| {
+                    let g = (d * zi).clamp(-clip, clip) * weight + (l2 * *b).clamp(-clip, clip);
+                    *nb = *b - lr * g;
+                    ok & g.is_finite()
+                })
+        }
+    } else {
+        beta.iter()
+            .zip(z)
+            .zip(next.iter_mut())
+            .fold(true, |ok, ((b, &zi), nb)| {
+                let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                *nb = *b - lr * g;
+                ok & g.is_finite()
+            })
+    }
 }
 
 /// The decay the scaler's history takes into a row of weight `w`: `lam`, or
@@ -4437,10 +4513,29 @@ impl OnlineModel for Sgd {
                 Some(_) => beta[off..].copy_from_slice(&self.dbuf[..n]),
                 None => {
                     let g2 = &mut self.g2[j];
-                    for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z) {
-                        let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
-                        *g2 += g * g;
-                        *b -= adagrad_step(lr0, *g2, ada_eps, g);
+                    if unweighted_clip {
+                        if l2 == 0.0 {
+                            for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z)
+                            {
+                                let g = (d * zi).clamp(-clip, clip) * weight;
+                                *g2 += g * g;
+                                *b -= adagrad_step(lr0, *g2, ada_eps, g);
+                            }
+                        } else {
+                            for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z)
+                            {
+                                let g = (d * zi).clamp(-clip, clip) * weight
+                                    + (l2 * *b).clamp(-clip, clip);
+                                *g2 += g * g;
+                                *b -= adagrad_step(lr0, *g2, ada_eps, g);
+                            }
+                        }
+                    } else {
+                        for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z) {
+                            let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                            *g2 += g * g;
+                            *b -= adagrad_step(lr0, *g2, ada_eps, g);
+                        }
                     }
                 }
             }

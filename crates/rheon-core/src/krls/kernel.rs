@@ -191,15 +191,54 @@ impl KernelEval<'_> {
     pub fn eval_slice(self, atoms: &[f64], m: usize, k: usize, x: &[f64], out: &mut Vec<f64>) {
         out.clear();
         out.reserve(m);
+        let rows = atoms[..m * k].chunks_exact(k);
         if let Some(s) = self.inv_sd {
-            for i in 0..m {
-                let row = &atoms[i * k..(i + 1) * k];
-                out.push(self.eval_scaled(row, x, s));
+            match self.kind {
+                KernelKind::Rbf => {
+                    let g = -self.gamma;
+                    for row in rows {
+                        let mut d2 = 0.0;
+                        for ((&ri, &xi), &si) in row.iter().zip(x).zip(s) {
+                            let d = (ri - xi) * si;
+                            d2 += d * d;
+                        }
+                        out.push(libm::exp(g * d2));
+                    }
+                }
+                KernelKind::Laplacian => {
+                    let g = -self.gamma;
+                    for row in rows {
+                        let mut d1 = 0.0;
+                        for ((&ri, &xi), &si) in row.iter().zip(x).zip(s) {
+                            d1 += ((ri - xi) * si).abs();
+                        }
+                        out.push(libm::exp(g * d1));
+                    }
+                }
+                _ => {
+                    for row in rows {
+                        out.push(self.eval_scaled(row, x, s));
+                    }
+                }
             }
         } else {
-            for i in 0..m {
-                let row = &atoms[i * k..(i + 1) * k];
-                out.push(self.eval(row, x));
+            match self.kind {
+                KernelKind::Rbf => {
+                    let g = -self.gamma;
+                    for row in rows {
+                        let mut d2 = 0.0;
+                        for (&ri, &xi) in row.iter().zip(x) {
+                            let d = ri - xi;
+                            d2 += d * d;
+                        }
+                        out.push(libm::exp(g * d2));
+                    }
+                }
+                _ => {
+                    for row in rows {
+                        out.push(self.eval(row, x));
+                    }
+                }
             }
         }
     }
