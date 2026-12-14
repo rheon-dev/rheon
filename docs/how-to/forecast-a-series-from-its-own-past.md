@@ -17,7 +17,7 @@ Before you start, make sure you have:
 
 1. **List the target series in `targets`.** Each target maintains its own lag buffer and regression fit.
 2. **Set `lags` to the maximum lag order you want to consider**, such as `10`, or pass an explicit list of lags such as `[1, 2, 24]` for an hourly series with a daily cycle.
-3. **Pass `select="aicc"` or `select="bic"` to select the lag order online on every row.** Use `"aicc"` (Hurvich–Tsai finite-sample corrected AIC) or `"bic"` whenever a finite `half_life` is set, because decay bounds the effective sample size and uncorrected `"aic"` overfits at small effective sample sizes; `"hqic"` sits between `"aic"` and `"bic"`.
+3. **Pass `select="aicc"` or `select="bic"` to select the lag order online on every row.** Prefer `"aicc"` (Hurvich–Tsai finite-sample corrected AIC) or `"bic"` whenever `half_life` is finite, because decay bounds effective sample size and uncorrected `"aic"` overfits. `"hqic"` sits between `"aic"` and `"bic"`.
 4. **Choose `half_life`.** Use `float("inf")` to weigh the entire history equally, or set a finite half-life in rows or clock units when dynamics drift over time.
 5. **Pass exogenous `features` known at prediction time** (such as a calendar indicator). Their coefficients appear after the lag coefficients in `coef`.
 6. **Run the query and read `pred_<t>`.** Predictions stay null until the target has accumulated `max(lags)` values and its fit is well-determined.
@@ -110,7 +110,7 @@ Control lag orders, online model selection, clock spacing, and regularization on
 | the chosen order hits `lags` on most rows | the series carries autocorrelation beyond your maximum lag cap | increase `lags`, or pass an explicit lag list that includes a seasonal lag |
 | `ValueError` saying `select` requires `ridge` `0` | AIC, BIC, and HQIC compare unpenalized least-squares fits | omit `ridge` (or set `ridge=0`) when using `select` |
 
-For repeating seasonal cycles with moving-average terms or damped trends, switch to `sarima` or seasonal `holt` ([Forecast a seasonal series](forecast-a-seasonal-series.md)); for multiple interacting series, switch to `vector_ar` ([Forecast several series together](forecast-several-series-together.md)).
+For repeating seasonal cycles with moving-average terms or damped trends, switch to `sarima` or seasonal `holt` ([Forecast a seasonal series](forecast-a-seasonal-series.md)). For multiple interacting series, switch to `vector_ar` ([Forecast several series together](forecast-several-series-together.md)).
 
 ## Next steps
 

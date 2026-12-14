@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Learn targets known late
 
-Predict every row at its arrival time and delay learning until its target becomes known—preventing future leakage on forward-horizon or late-arriving targets—using `embargo`, `label_clock`, or `rp.stream.embargo`.
+Predict every row at its arrival time and delay learning until its target becomes known — preventing future leakage on forward-horizon or late-arriving targets — using `embargo`, `label_clock`, or `rp.stream.embargo`.
 
 Learning a row before its target is actually observed leaks future data into every subsequent prediction and diagnostic ([A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead)). Choose the delay mechanism that matches how your targets arrive:
 
@@ -21,7 +21,7 @@ Prepare the library, a clocked stream, and your delay settings:
 
 ## Give every row the same delay
 
-**Set `embargo` on the spec when every target becomes known after the same elapsed delay,** such as a 5-minute forward return. Every model prediction and diagnostic—`sigma`, `zscore`, online metrics, break tests, conformal intervals, `weight_sum`, and `min_weight`—then sees strictly the targets that have already matured. Classifiers such as `ew_class` accept `embargo` identically ([Give `embargo` when the classes arrive late](choose-a-covariance-type.md#give-embargo-when-the-classes-arrive-late)).
+**Set `embargo` on the spec when every target becomes known after the same elapsed delay,** such as a 5-minute forward return. Every model prediction and diagnostic — `sigma`, `zscore`, online metrics, break tests, conformal intervals, `weight_sum`, and `min_weight` — then sees strictly the targets that have already matured. Classifiers such as `ew_class` accept `embargo` identically ([Give `embargo` when the classes arrive late](choose-a-covariance-type.md#give-embargo-when-the-classes-arrive-late)).
 
 1. **Pass a finite positive `embargo` in clock units,** such as `embargo="5m"`. The bank predicts each row immediately and buffers it until the clock advances by 5 minutes.
 2. **Add `emit_clocks=True` to audit timing row by row.** It writes `scored_clock` (the row's own clock) and `learned_clock` (the newest row already learned when predicting this row), both in the clock column's dtype (or per-group row index without a clock).
@@ -58,7 +58,7 @@ Key `embargo` rules across clocks, boundaries, and memory caps:
 | boundary release | releases a row as soon as elapsed time equals or exceeds `embargo`, compared exactly in integer nanoseconds on temporal clocks and by exact subtraction on numeric/integer clocks (for example, 1 ms spacing under `embargo="2s"` releases exactly 2,000 rows later) |
 | without a `clock` column | counts rows within the group (skipped rows included), so `embargo=20` holds each row for 20 rows |
 | clock breaks and resets | clock breaks never release rows early; break side effects (such as clearing lag rings or `session_shrink`) wait until the post-break row is learned. A reset discards waiting rows |
-| stream end and saved state | waiting rows remain unlearned at stream end, and `save_state` preserves them per group so a resumed run releases them seamlessly; `bank.drain_to(clock)` advances the clock past their wait without a new row |
+| stream end and saved state | waiting rows remain unlearned at stream end, and `save_state` preserves them per group so a resumed run releases them without interruption; `bank.drain_to(clock)` advances the clock past their wait without a new row |
 | memory cap and `max_held_rows` | waiting rows count toward each group's `max_state_bytes`. Without `max_held_rows`, held rows split remaining cap space evenly with the model (half each beside one model). Setting `max_held_rows` caps waiting rows per group and reserves them `max_held_rows` times the maximum bytes per held row so the model keeps the rest; exceeding `max_held_rows` refuses the chunk whole with bank state untouched. `held_overflow="drop_oldest"` is refused under `embargo` because every row waits the same duration and the oldest row is always next to be learned |
 | audit fields | `emit_clocks=True` works on every model and writes `scored_clock` and `learned_clock` |
 
@@ -134,14 +134,14 @@ Key `label_clock` semantics and constraints:
 | buffer limits (`max_held_rows` and `held_overflow`) | `max_held_rows` bounds waiting rows per group and reserves their share of `max_state_bytes`. Past the cap, `held_overflow="refuse"` (default) refuses the chunk, while `held_overflow="drop_oldest"` evicts the earliest-arriving waiting row and increments `labels_dropped` |
 | resets and stream end | a clock reset drops waiting rows (counted in `labels_dropped`); rows still waiting at stream end are saved in state for resumption, and otherwise remain unlearned until `bank.drain_to(clock)` advances the clock past their `label_clock` times |
 | incompatible options and models | refused alongside `embargo`, a [formula target](../GLOSSARY.md#fitting-a-model), `group_close`, `session`, and `drift_action="reset"` ([Act on a break](detect-a-break.md#act-on-a-break)); also refused on horizon-stepping and lag models (`holt`, `kalman`, `hmm`, `micro`, `hawkes`, clocked `bocpd`, `ar`, `vector_ar`, `sarima`, `garch`, `dcc`), and on models that read rows in the order they are learned (`realized`, `power_variation`, `marginal` with `window_lags=True`, `ewm_moments` with a lagged term, `corrchange`'s `"monitor"` and `"sequential"` kinds, `spectral`); give `embargo` for a delay shared by every row |
-| a window in a bank saved by 2.1.0 or earlier | such a file kept its window's rows by their label time, which cannot be keyed again by row time; the bank loads and learns on, and every field that reads the window is withheld (`withheld_reason` `inherited_label_window`, `summary()`'s `label_window_inherited`) until those rows have left the window, after which its outputs are a fresh run's |
+| a window in a bank saved by 2.1.0 or earlier | such a file kept its window's rows by their label time, which cannot be keyed again by row time; the bank loads and learns on, and every field that reads the window is withheld (`withheld_reason` `inherited_label_window`, `summary()`'s `label_window_inherited`) until those rows have left the window, after which its outputs match a new run's |
 | overhead | inserts each held row into arrival-ordered storage via bisection: `0.006 µs`/row with ~100 rows waiting and `0.38 µs`/row with ~800 waiting (Apple M4 Pro) |
 
 **When hundreds of targets wait concurrently, keep `conformal_rate` at `"auto"`, its default.** Delayed misses arrive in bursts, causing a fixed `0.05` step size to overshoot and widen intervals unnecessarily. `"auto"` automatically scales the step down based on the live count of waiting rows (matching `0.05` when none wait). On New York 2013 flights under an 8-hour `embargo` (~338 rows waiting), `0.05` gave a 203-minute half-width at 90% coverage while `"auto"` held 90% at 48 minutes. To set a manual rate for a 90% interval with `n` waiting rows, use `0.05 / (1 + n / 48)` ([DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals)).
 
 ## Release held rows at the end of a stream
 
-**Call `bank.drain_to(clock)` when the stream stops or before scoring a checkpoint, and rows still waiting have already matured.** It moves each selected stream's clock forward to `clock`, learns every held row whose `embargo` or `label_clock` has elapsed, and learns nothing else. No dummy row is buffered, and `rows_fed` does not change.
+**Call `bank.drain_to(clock)` when the stream stops or before serving from a saved state, and waiting rows have already matured.** It moves each selected stream's clock forward to `clock`, learns every held row whose `embargo` or `label_clock` has elapsed, and learns nothing else. No dummy row is buffered, and `rows_fed` does not change.
 
 ```python
 from datetime import timedelta
@@ -164,7 +164,7 @@ print(f"released {released} held rows; rows_fed is still {bank.rows_fed}")
 released 5 held rows; rows_fed is still 400
 ```
 
-Pass `spec=` or `group=` to drain one spec or a subset of groups. Any refusal -- a clock before a stream's last clock, a mismatched clock type or time zone, or a state cap exceeded while learning -- leaves the bank unchanged.
+Pass `spec=` or `group=` to drain one spec or a subset of groups. Any refusal — a clock before a stream's last clock, a mismatched clock type or time zone, or a state cap exceeded while learning — leaves the bank unchanged.
 
 ## Write the delay out as rows
 
@@ -175,13 +175,13 @@ Pass `spec=` or `group=` to drain one spec or a subset of groups. Any refusal --
 3. **Pass `weight="_online_role_weight"` to the spec.**
 4. **Filter to `pl.col("_online_role") == "predict"`** after the bank.
 
-**When every `t + delay` lands on another row's clock (such as evenly spaced steps), `rp.stream.embargo` matches spec `embargo` bit-for-bit on `pred`, `resid`, and `weight_sum`.** On irregular clocks they differ slightly because the doubled stream decays targets from `t + delay` whereas spec `embargo` releases at the next arriving row. Horizon-dependent models (`holt`, `hmm`, `micro`, `kalman`'s `error_inflation`, and `sgd`/`pa`/`ftrl` scalers) always differ because the doubled stream dates its last learned row `delay` clock units ahead of the original row.
+**When every `t + delay` lands on another row's clock (such as evenly spaced steps), `rp.stream.embargo` matches spec `embargo` to the bit on `pred`, `resid`, and `weight_sum`.** On irregular clocks they differ slightly because the doubled stream decays targets from `t + delay` whereas spec `embargo` releases at the next arriving row. Horizon-dependent models (`holt`, `hmm`, `micro`, `kalman`'s `error_inflation`, and `sgd`/`pa`/`ftrl` scalers) always differ because the doubled stream dates its last learned row `delay` clock units ahead of the original row.
 
 **A hard window holds one delay more under `rp.stream.embargo`.** The doubled stream dates each learn row at its known time, `t + delay`, so a `window_size` of `w` keeps rows whose own clock is within `w + delay` of the predicted row. Spec `embargo` ages a row from its own clock, so give it `window_size = w + delay` for the same rows ([When a row is known, learned and aged](../explanation/time-and-decay.md#when-a-row-is-known-learned-and-aged)).
 
-**Residual diagnostics always differ between the two forms.** Spec `embargo` scores each residual against the prediction originally served on that row, whereas the doubled stream re-predicts the `"learn"` copy at `t + delay` using a newer fit.
+**Residual diagnostics always differ between the two forms.** Spec `embargo` evaluates each residual against the prediction originally served on that row, whereas the doubled stream re-predicts the `"learn"` copy at `t + delay` using a newer fit.
 
-This recipe compares `rp.stream.embargo` against spec `embargo=5.0` on `lf` (from [Example data](../EXAMPLE-DATA.md)), where unit clock spacing makes both match bit-for-bit:
+This recipe compares `rp.stream.embargo` against spec `embargo=5.0` on `lf` (from [Example data](../EXAMPLE-DATA.md)), where unit clock spacing makes both match to the bit:
 
 ```python
 # 1 & 2. Duplicate lf (already globally sorted by t) into predict rows at t and learn rows at t + 5.
@@ -243,7 +243,7 @@ the shortest time from the newest row learned to the row predicted: 0:05:00
 | `labels_missing` is non-zero in `bank.summary()` | rows had null, NaN, or out-of-range `label_clock` values and were predicted without buffering | verify whether those rows intentionally lack targets or repair null timestamps |
 | `labels_outside_window` is non-zero in `bank.summary()` | under a `window_size`, those labels came when their row had already left the window, so the rows were never learned | lengthen `window_size` past the delays you expect, or accept that the slowest labels never enter the fit |
 
-To construct forward-looking returns or window targets directly in the stream before applying `embargo`, see [Make a target that looks ahead](make-a-target-that-looks-ahead.md); to score selected rows without ever learning them, pass weight `0` ([Hold a row back](hold-a-row-back.md)).
+To construct forward-looking returns or window targets directly in the stream before applying `embargo`, see [Make a target that looks ahead](make-a-target-that-looks-ahead.md). To predict selected rows without ever learning them, pass weight `0` ([Hold a row back](hold-a-row-back.md)).
 
 ## Next steps
 

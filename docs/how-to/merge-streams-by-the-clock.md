@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Merge streams by the clock
 
-Interleave multiple clock-ordered streams—such as separate quote and trade Parquet files—into one globally clock-ordered stream with `rp.stream.merge`. Carry each stream's latest values forward with ages, resume cleanly across file cuts, or aggregate merged ticks into bars.
+Interleave multiple clock-ordered streams — such as separate quote and trade Parquet files — into one globally clock-ordered stream with `rp.stream.merge`. Carry each stream's latest values forward with ages, resume cleanly across file cuts, or aggregate merged ticks into bars.
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ Prepare the library and clock-ordered input streams:
 
 1. **Call `rp.stream.merge` with your streams and `clock=`.** Pass a `dict` mapping stream names to frames (tagging each row's `source` column), or pass frames positionally (tagged `"0"`, `"1"`, and so on). Lazy inputs return a lazy query that streams straight into a window or model stage.
 2. **Pass `group=` when a bank groups rows** so `merge` validates per-group clock ordering ([Check that it worked](#check-that-it-worked)) and scopes `carry` per group.
-3. **Read the merged columns.** Output includes the union of all input columns (null where absent from a row's stream) followed by `source`. On tied timestamps, streams appear in the order passed, preserving within-stream row order. That order decides what `carry` hands a row at a tie: with quotes passed before trades, a trade carries the quote stamped at its own time (age `0`), and with trades passed first it carries the last quote before it. Where stamps are coarse, a quote at a trade's stamp is often the quote after the trade, so pass the stream being read from after the stream that reads it, or keep rows with `<column>_age > 0`.
+3. **Read the merged columns.** Output includes the union of all input columns (null where absent from a row's stream) followed by `source`. On tied timestamps, streams appear in the order passed, preserving within-stream row order. That order decides what `carry` hands a row at a tie: passing quotes before trades lets a trade carry a same-stamp quote (age `0`), whereas passing trades first carries the prior quote. On coarse timestamps, a quote sharing a trade's stamp often arrived after the trade. Pass the read-from stream after the reading stream, or filter to `<column>_age > 0`.
 
 This recipe writes separate quote and trade Parquet files for two symbols and merges them lazily:
 
@@ -138,9 +138,9 @@ To save a merge state atomically alongside window and model-bank states in one f
 
 ## Aggregate a stream into bars
 
-`rp.stream.bars` condenses a tick stream into tick, volume, dollar, or imbalance bars—closing a bar whenever its row count, cumulative quantity, or signed imbalance reaches `threshold`—while keeping only one open bar per group in memory. See [Aggregate ticks into bars](aggregate-ticks-into-bars.md) for choosing bar kinds, tick-rule imbalance bars, and multi-file resumption.
+`rp.stream.bars` condenses a tick stream into tick, volume, dollar, or imbalance bars while keeping only one open bar per group in memory. Each bar closes once its row count, cumulative quantity, or signed imbalance reaches `threshold`. See [Aggregate ticks into bars](aggregate-ticks-into-bars.md) for choosing bar kinds, tick-rule imbalance bars, and multi-file resumption.
 
-1. **Call `rp.stream.bars` with `clock`, `kind`, and `threshold`.** Use `kind="count"` for fixed-trade bars, `kind="sum"` with `quantity="size"` (or `quantity=pl.col("price") * pl.col("size")`) for volume/dollar bars carrying remainders across bars, or `kind="imbalance"` with a signed quantity (such as `rp.ops.tick_sign`).
+1. **Call `rp.stream.bars` with `clock`, `kind`, and `threshold`.** Use `kind="count"` for fixed-trade bars or `kind="sum"` with `quantity="size"` (or `pl.col("price") * pl.col("size")`) for volume and dollar bars that carry remainders across bars. Pass `kind="imbalance"` with a signed quantity (such as `rp.ops.tick_sign`) for imbalance bars.
 2. **Define bar aggregates as keyword arguments** using Polars reductions (`first`, `last`, `min`, `max`, `sum`, `count`, `pl.len()`) and element-wise arithmetic (such as VWAP).
 3. **Pass `final=True` at stream end** to emit the trailing incomplete bar (`complete=False`). Omit it when saving state for subsequent files (`save_state=`).
 4. **Read the bar columns:** `group`, `bar` (per-group index), `time_open`, `time_close`, `complete`, and your named aggregates.
@@ -193,8 +193,10 @@ Control stream tagging, forward-filled columns, step-back handling, and resumabl
 | `source` | `"source"` | Name of the output column tagging which input stream supplied each emitted row. |
 | `group` | `None` | Grouping column used for per-group clock validation and per-group `carry` state. |
 | `carry` | `()` | Column name or list of names forward-filled per group alongside `<col>_age` staleness columns. |
-| `on_step_back` | `"error"` | Set `"skip"` to drop late out-of-order rows with a `ReadinessWarning` instead of stopping with an error. |
+| `on_step_back` | `"error"` | Set `"skip"` to drop rows whose clock steps back with a `ReadinessWarning` instead of stopping with an error. |
 | `restart_after_step_back` | `None` | Clock step-back threshold that resets per-group merge and `carry` state (for example, at a new trading day). |
+| `max_total_bytes` | `None` (`1 GiB` warning) | Byte cap across all groups' merge and `carry` states; refuses new groups once an explicit cap is exceeded (`float("inf")` removes the bound). |
+| `group_close` | `None` | Set `"monotone"` when merged `group` keys only increase so earlier groups close and free their state automatically. |
 | `save_state` / `load_state` | `None` | Persist buffered final-timestamp ties and `carry` rows across incremental file cuts. |
 
 ## Check that it worked

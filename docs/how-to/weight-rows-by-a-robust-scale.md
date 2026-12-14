@@ -103,7 +103,7 @@ True spread of `ret` alternates between `~0.94` (calm stretches) and `~2.15` (vo
 Turn the causal scale into inverse-variance weights (`1 / scale²`) and match the model's `embargo` to the scale's delay:
 
 1. **Compute the weight column with `with_columns`,** such as `1 / ret_scale²`. Keep nonzero weights within `[1e-100, 1e100]` ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)). Weights outside that range (including `inf` from a zero scale) are treated as null and skipped.
-2. **Pass `weight="w"` to the spec.** Rows with null weight—such as the opening rows before any target arrives—become [skipped rows](../GLOSSARY.md#the-model-bank-and-what-it-reads) (neither predicted nor learned).
+2. **Pass `weight="w"` to the spec.** Rows with null weight — such as the opening rows before any target arrives — become [skipped rows](../GLOSSARY.md#the-model-bank-and-what-it-reads) (neither predicted nor learned).
 3. **Pass the matching `embargo` on the spec** so the model delays learning by the exact same horizon.
 
 This recipe fits `ewridge` on `scaled` from [Leave out the targets not yet known](#leave-out-the-targets-not-yet-known) and checks the skipped-row count:
@@ -205,6 +205,7 @@ Control causal scale estimation, target embargoing, and robust loss clipping acr
 | parameter | default | effect |
 |---|---|---|
 | `quantile` / `half_life` (`ewm_quantile`) | required | Sets the quantile level (`0.5` for median) and decay span; divide `ewm_quantile(\|x\|, 0.5)` by `0.67448975` for EW-MAD. |
+| `center` (`ewm_quantile`) | `"first"` | Bucketing center: `"first"` keeps general series shift-equivariant; pass `0.0` for non-negative magnitudes such as `\|x\|` so accuracy stays relative near zero. |
 | `closed` (`ewm_quantile`) | `"right"` | Pass `"left"` for next-row targets so row `t`'s own target stays outside its scale window. |
 | `delay` / `role` (`rp.stream.embargo`) | required / `"_online_role"` | Doubles the stream by `delay` clock units into `"predict"` and `"learn"` rows so delayed targets enter the scale only upon arrival. |
 | `norm` (`huber`) | `"huber"` | Residual weighting loss: `"huber"` caps influence, while `"tukey"`, `"andrews"`, `"hampel"`, and `"ramsay"` redescend toward zero on one-sided spikes. |
@@ -222,7 +223,7 @@ Control causal scale estimation, target embargoing, and robust loss clipping acr
 | a redescending `huber` norm stalls after a permanent level shift | shifted residuals exceed the redescending cutoff and get zero weight while the MAD scale stays narrow | shorten `huber_scale_half_life` (for example, one-fifth of `half_life`) so scale widens faster |
 | early `huber_scale_<t>` differs slightly from manual out-of-sample EW-MAD | `huber` refits its opening `huber_refit_rows` rows in batch once at startup | compare past `huber_refit_rows` or set `huber_refit_rows=0` if you want pure online startup |
 
-When rows carry known exogenous weights (such as volume or sample counts) instead of an estimated volatility scale, see [Weight rows](weight-rows.md); to model dynamic conditional variance directly, switch to `garch` in [Forecast a return's variance](forecast-a-returns-variance.md).
+When rows carry known exogenous weights (such as volume or sample counts) instead of an estimated volatility scale, see [Weight rows](weight-rows.md). To model dynamic conditional variance directly, switch to `garch` in [Forecast a return's variance](forecast-a-returns-variance.md).
 
 ## Next steps
 

@@ -3,7 +3,7 @@
 
 Run a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) from file to file with the standalone `rheon` binary — ideal for scheduled jobs or deployments without Python.
 
-The [command line](../GLOSSARY.md#saving-and-serving) program reads a TOML config, executes the same specs as Python, shares the same binary state files, and produces bit-for-bit identical predictions. Command-line flags override most TOML settings. For the full reference of flags, TOML keys, and exit codes, see [docs/RUNNER.md](../RUNNER.md).
+The [command line](../GLOSSARY.md#saving-and-serving) program reads a TOML config, executes the same specs as Python, shares the same binary state files, and produces identical predictions to the bit. Command-line flags override most TOML settings. For the full reference of flags, TOML keys, and exit codes, see [docs/RUNNER.md](../RUNNER.md).
 
 ## Prerequisites
 
@@ -39,7 +39,7 @@ Define the job once in TOML, validate it with `--dry-run`, and execute it on any
    Relative paths inside the TOML file resolve from the TOML file's directory, while flag paths resolve from the current working directory ([Input and output files](../RUNNER.md#input-and-output-files)). A TOML config therefore runs identically from any scheduler directory. See [examples/bank.toml](../../examples/bank.toml) for a fuller config and [Specs in TOML](../RUNNER.md#specs-in-toml) for all supported keys.
 
 3. **Validate the config with `--dry-run`.** It checks the schema and prints every `<spec>.<field>` output name without reading any data rows.
-4. **Run the job with `--config`.** Value-level checks (such as backward clock steps) run as chunks stream through. When standard error is a terminal, `rheon` draws an in-place progress line above the summary; logs and pipes omit it automatically, and `--quiet` suppresses it everywhere.
+4. **Run the job with `--config`.** Value-level checks (such as backward clock steps) run as chunks stream through. When standard error is a terminal, `rheon` draws an in-place progress line above the summary. Logs and pipes omit it automatically, and `--quiet` suppresses it everywhere.
 
 Validate `job.toml` first, then run it:
 
@@ -72,7 +72,7 @@ wrote 400 rows (1 chunk) to fitted.parquet
 
 1. **Set `--save-state` on the command line** (or `save_state` in `job.toml`).
 2. **Pass `--load-state` on the next run to keep learning.** See [Resume from the command line](resume-from-a-saved-state.md#resume-from-the-command-line), including `--skip-learned` and `--clock-runs-on` for overlapping inputs.
-3. **Pass `--predict` alongside `--load-state` to score without learning.** See [Serve from the command line](serve-from-a-saved-state.md#serve-from-the-command-line).
+3. **Pass `--predict` alongside `--load-state` to serve without learning.** See [Serve from the command line](serve-from-a-saved-state.md#serve-from-the-command-line).
 
 Fit `job.toml` over `ticks.parquet` and save the final state to `run.state`:
 
@@ -87,7 +87,7 @@ saved state to run.state
 
 ## Keep only the state
 
-**Pass `--no-output` when you want only the saved state or closed groups, with no per-row output file.** Every run still needs at least one destination (`output`, `save_state`, or `closed_groups`; see [Closed groups to a sidecar file](../RUNNER.md#closed-groups-to-a-sidecar-file)), or `rheon` refuses it before reading a row. Because `--no-output` emits no predictions, it behaves like `ModelBank.fit` and accepts any embargo alongside a formula target.
+**Pass `--no-output` when you want only the saved state or closed groups, with no per-row output file.** Every run still needs at least one destination (`output`, `save_state`, or `closed_groups`, as described in [Closed groups to a sidecar file](../RUNNER.md#closed-groups-to-a-sidecar-file)), or `rheon` refuses it before reading a row. Because `--no-output` emits no predictions, it behaves like `ModelBank.fit` and accepts any embargo alongside a formula target.
 
 ```sh
 rheon --config job.toml --no-output --save-state gram.state
@@ -100,12 +100,7 @@ saved state to gram.state
 
 ## Stream over standard input and standard output
 
-**Pass `--input - --input-format ipc_stream` and `--output - --output-format ipc_stream`
-to pipe an Arrow IPC stream through `rheon` with no files on disk.** Each
-incoming record batch is learned and flushed to standard output immediately, so
-memory stays flat regardless of stream length. Under `--output -`, the summary
-moves to standard error, and `--quiet` omits it so standard output holds only
-Arrow IPC bytes.
+**Pass `--input - --input-format ipc_stream` and `--output - --output-format ipc_stream` to pipe an Arrow IPC stream through `rheon` with no files on disk.** Each incoming Arrow IPC chunk is learned and flushed to standard output immediately, so memory stays flat regardless of stream length. Under `--output -`, the summary moves to standard error, and `--quiet` omits it so standard output holds only Arrow IPC bytes.
 
 ```sh
 rheon --config job.toml --input ticks.parquet --output - --output-format ipc_stream --output-layout flat > stream.arrows
@@ -117,13 +112,7 @@ wrote 400 rows (1 chunk) to -
 wrote 400 rows (1 chunk) to piped.parquet
 ```
 
-The first command writes an Arrow IPC stream (`ipc_stream`) to standard output
-(its summary line goes to standard error, and `--output-layout flat` avoids a
-column name clash with the downstream `ridge` struct), and the second reads
-that stream back from standard input (`--input -`). Pass `--quiet` when a
-downstream consumer should receive no summary lines on standard error either.
-See [Stream from ClickHouse](stream-from-clickhouse.md) and [Stream from
-kdb+](stream-from-kdb.md) for database pipes.
+The first command writes an Arrow IPC stream (`ipc_stream`) to standard output, sending its summary to standard error (`--output-layout flat` avoids a name clash with the downstream `ridge` struct). The second reads that stream back from standard input (`--input -`). Pass `--quiet` when a downstream consumer should receive no summary lines on standard error either. See [Stream from ClickHouse](stream-from-clickhouse.md) and [Stream from kdb+](stream-from-kdb.md) for database pipes.
 
 ## Key parameters
 
@@ -162,7 +151,7 @@ print(f"the same spec: {bank.specs[0] == spec}")
 the same spec: True
 ```
 
-Predictions written by `rheon` match the Python bank bit for bit ([Specs in TOML](../RUNNER.md#specs-in-toml)).
+Predictions written by `rheon` match the Python bank to the bit ([Specs in TOML](../RUNNER.md#specs-in-toml)).
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -172,13 +161,13 @@ Predictions written by `rheon` match the Python bank bit for bit ([Specs in TOML
 | non-empty standard error alongside exit code `0` | progress lines and readiness warnings write to standard error | rely on exit code `0` and pass `--quiet` to suppress interactive progress lines |
 | relative paths resolve unexpectedly | TOML paths resolve from the TOML file's directory, while flag paths resolve from the working directory | keep job-relative paths inside TOML or pass explicit flag paths |
 
-When a pipeline needs dynamic Polars feature transforms or window operators in the same pass, switch to [Run a bank in a query](run-a-bank-in-a-query.md); for live chunk-by-chunk inspection in Python, see [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
+When a pipeline needs dynamic Polars feature transforms or window operators in the same pass, switch to [Run a bank in a query](run-a-bank-in-a-query.md). For live chunk-by-chunk inspection in Python, see [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
 
 ## Next steps
 
 Extend this workflow with related guides and references:
 
 - [Resume from a saved state](resume-from-a-saved-state.md#resume-from-the-command-line) — continue learning across scheduled runs with `--load-state` and `--skip-learned`.
-- [Serve from a saved state](serve-from-a-saved-state.md#serve-from-the-command-line) — score live batches without learning using `--predict`.
+- [Serve from a saved state](serve-from-a-saved-state.md#serve-from-the-command-line) — serve live chunks without learning using `--predict`.
 - [Run a bank in a query](run-a-bank-in-a-query.md) — build lazy Polars pipelines with `.rheon.fit_predict` when Python transforms are needed.
 - [The `rheon` command line](../RUNNER.md) — full reference for every flag, TOML key, closed-groups sidecar, and exit status.

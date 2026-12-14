@@ -8,7 +8,7 @@ Compute plain, heteroskedasticity-robust (`hc0`, `hc2`), Newey-West (`hac`), ses
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) supporting standard errors: unconstrained `ewridge` and `rls` take both `emit_se_coef` and `emit_robust_se`, `huber` (default Huber norm) and `quantile` take `emit_robust_se`, and `kalman` takes `emit_se_coef` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)). Constrained specs refuse `emit_robust_se`.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) supporting standard errors: unconstrained `ewridge` and `rls` take both `emit_se_coef` and `emit_robust_se`, `huber` (default Huber norm) and `quantile` take `emit_robust_se`, and `kalman` takes `emit_se_coef` ([Which models take each diagnostic](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)). Constrained specs refuse `emit_robust_se`.
 - For errors correlated within sessions (such as trading days): a `session` column whose contiguous runs define clusters.
 - For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads): its horizon in rows — given by `embargo=` on an unclocked spec, or `horizon_rows=` on a clocked spec.
 
@@ -168,7 +168,7 @@ Pick the estimator whose assumptions match your residual behavior:
 | correlated within sessions, independent across sessions | `se_coef_cluster` | `emit_robust_se=True`, `robust_se_types=["hc0", "cluster"]`, and `session=` |
 | robust regression (`huber` or `quantile`) | `se_coef_hc0` (and `se_coef_cluster` with `session=`) | `emit_robust_se=True` |
 
-**Why `se_coef_hc2` helps under short half-lives.** `se_coef_hc0` uses raw out-of-sample residuals, which include both noise and estimation error (`1 + h`), making it slightly conservative on fast-decaying fits. On `ewridge` and `rls`, `se_coef_hc2` divides each residual by its row's `error_inflation`, stripping out estimation-error inflation.
+**Why `se_coef_hc2` helps under short half-lives.** `se_coef_hc0` uses raw out-of-sample residuals, which include both noise and estimation error (`1 + h`), making it slightly conservative on fast-decaying fits. On `ewridge` and `rls`, `se_coef_hc2` divides each residual by its row's `error_inflation`, stripping out estimation-error inflation. Plain `se_coef` on `ewridge` and `ar` likewise reads the deflated noise standard deviation rather than predictive spread, avoiding warm-up inflation under `error_inflation_form="bound"`. On penalized `ewridge` fits, robust sandwich breads include the ridge matrix to match the solved system.
 
 **M-estimator sandwiches on `huber` and `quantile`, expanded with `rheon.unnest`.** On `huber` (default Huber norm), `emit_robust_se=True` computes the clamped-score M-estimator sandwich in `se_coef_hc0`. On `quantile`, it computes the `QuantReg` robust sandwich in `se_coef_hc0` using an online Epanechnikov kernel density estimate at the quantile. Neither `huber` nor `quantile` accepts `"hc2"`, though both support `"cluster"` with `session=`. Calling `.rheon.unnest(specs)` automatically splits `se_coef_hc0`, `se_coef_hc2`, and `se_coef_cluster` into one scalar column per coefficient (`se_coef_hc0_<target>_<term>`, `se_coef_hc2_<target>_<term>`, `se_coef_cluster_<target>_<term>`):
 
@@ -232,7 +232,7 @@ Validate any standard-error configuration on simulated zero-slope streams matchi
 | `ReadinessWarning` saying `ljung_box is null` | the spec uses both `clock` and `embargo` without `horizon_rows`, so the horizon is a span of the clock, which Ljung and Box's test has no form for | pass `horizon_rows=` where the target looks ahead a count of rows, or `horizon_span=0` where it does not look ahead |
 | `ReadinessWarning` reporting lags capped at 64 | the horizon inferred from `embargo` exceeds 32 rows | pass explicit `horizon_rows=` (which allocates `2 × horizon_rows` lags) or set `robust_se_lags` directly |
 
-To test whether residuals actually violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md); for Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/regression.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.
+To test whether residuals violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md). For Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/regression.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.
 
 ## Next steps
 

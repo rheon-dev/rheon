@@ -75,9 +75,9 @@ On `crossed`, `"tied"` and `"diag"` fall to coin-flip accuracy while `"full"` re
 
 **When a class's accumulated weight is small relative to the feature count, sample covariances become noisy and unshrunk `"full"` degrades below simpler shapes.** Setting `shrinkage` blends each class covariance `C` toward a target `(1 − s)·C + s·T`. `"ledoit_wolf"` and `"oas"` estimate `s` directly from each class's moments (or pass a float in `[0, 1]` to fix `s`).
 
-By default (`shrinkage_target="diagonal"`), `T = diag(C)` and `s` is estimated on the correlation matrix: each feature keeps its own variance and off-diagonal correlations shrink toward `0`, so the discriminant is unchanged when any feature is rescaled to different units. When every feature shares the same unit and you want sample eigenvalues shrunk together toward their average variance `μ = tr(C)/p`, set `shrinkage_target="identity"` (`T = μ·I`). With a fixed float `shrinkage`, `shrinkage_target` also accepts a custom symmetric positive semidefinite `k × k` matrix.
+By default (`shrinkage_target="diagonal"`), `T = diag(C)` and `s` is estimated on the correlation matrix. Each feature keeps its own variance while off-diagonal correlations shrink toward `0`, so rescaling any feature leaves the discriminant unchanged. When every feature shares one unit and you want eigenvalues shrunk together toward their mean variance `μ = tr(C)/p`, set `shrinkage_target="identity"` (`T = μ·I`). With a fixed float `shrinkage`, `shrinkage_target` also accepts a custom symmetric positive semidefinite `k × k` matrix.
 
-1. **Set `shrinkage="oas"` or `shrinkage="ledoit_wolf"`** on `"full"` or `"tied"`. Under `"tied"`, rheon shrinks the pooled covariance once. `"oas"` implements Chen et al. (2010) Eq. 23 (retaining the `2/p` terms omitted by scikit-learn's `OAS`), and `"ledoit_wolf"` keeps per-feature power-of-two scaling on its fourth cross-moments so it stays accurate across extreme feature scales (`1e-100` to `1e100`). `ew_class` refuses `shrinkage` under `"diag"` and refuses `"ledoit_wolf"` alongside `window_size`.
+1. **Set `shrinkage="oas"` or `shrinkage="ledoit_wolf"`** on `"full"` or `"tied"`. Under `"tied"`, rheon shrinks the pooled covariance once. `"oas"` implements Chen et al. (2010) Eq. 23, keeping the `2/p` terms omitted by scikit-learn's `OAS`. `"ledoit_wolf"` uses per-feature power-of-two scaling on its fourth cross-moments so it stays accurate across extreme feature scales (`1e-100` to `1e100`). `ew_class` refuses `shrinkage` under `"diag"` and refuses `"ledoit_wolf"` alongside `window_size`.
 2. **Alternatively, pass `reg_param`** (matching scikit-learn's `QuadraticDiscriminantAnalysis(reg_param=...)`) to shrink toward the identity in raw feature units, or pass `var_smoothing` under `"diag"` (matching `GaussianNB`'s variance floor). `shrinkage`, `reg_param`, and `var_smoothing` are mutually exclusive.
 3. **Keep `precision_prior`.** It is still added after shrinkage so a class observed only once stays invertible.
 
@@ -116,7 +116,7 @@ full_ledoit_wolf: 0.740 right
             diag: 0.741 right
 ```
 
-Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units (because every feature here shares unit variance, `shrinkage_target="identity"` shrinks sample variances together too and nudges accuracy to `0.745`–`0.746`).
+Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units. Because every feature here shares unit variance, `shrinkage_target="identity"` shrinks sample variances together too and nudges accuracy to `0.745`–`0.746`.
 
 ## Fix the class priors
 
@@ -237,7 +237,7 @@ Configure class covariance structure, shrinkage, priors, and sliding memory with
 
 ## Check that it worked
 
-Score each spec's predicted `class` against the `label=` column after warm-up, and inspect per-class probabilities `p_<class>` to gauge confidence.
+Evaluate each spec's predicted `class` against the `label=` column after warm-up, and inspect per-class probabilities `p_<class>` to gauge confidence.
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -248,7 +248,7 @@ Score each spec's predicted `class` against the `label=` column after warm-up, a
 | `class` stays null past normal warm-up | `embargo` delays learning until the embargo window elapses | read rows past both embargo and warm-up |
 | `ValueError` naming a row | the `label` column contains a value missing from `classes` | list every valid class name in `classes` |
 
-For nonlinear decision boundaries without Gaussian class assumptions, switch to `hoeffding_tree_classifier` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md); when class labels are absent, switch to `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+For nonlinear decision boundaries without Gaussian class assumptions, switch to `hoeffding_tree_classifier` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md). When class labels are absent, switch to `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
 
 ## Next steps
 

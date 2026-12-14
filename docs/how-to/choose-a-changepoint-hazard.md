@@ -13,7 +13,7 @@ Prepare the following before tuning `bocpd`:
 
 ## Choose the hazard
 
-**Score `bocpd` with `scoring="loglik"`, the out-of-sample predictive log-density on every row.** Summed across the stream, it equals the log marginal likelihood — the exact Bayesian criterion for model comparison. Because `bocpd` has no regression target, it has no squared error to evaluate (see *What is scored* in [`rp.eval.grid_search`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.grid_search)).
+**Evaluate `bocpd` with `scoring="loglik"`, the out-of-sample predictive log-density on every row.** Summed across the stream, it equals the log marginal likelihood — the exact Bayesian criterion for model comparison. Because `bocpd` has no regression target, it has no squared error to evaluate (see *What is scored* in [`rp.eval.grid_search`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.grid_search)).
 
 1. **Choose row-based (`hazard_rows`) or clock-based (`hazard`) breaks.** `hazard_rows` sets expected rows per regime so irregular gaps (like weekends) count as one row. `hazard` sets expected clock time between breaks (a numeric clock span, or a duration like `hazard="1h"` on timestamps), making long gaps likely breaks. See `bocpd`'s docstring under `hazard` and *A clock hazard* for zero-step and gap rules.
 2. **Wrap shared parameters in a builder using `functools.partial`.** Each hazard requires its own spec.
@@ -278,7 +278,7 @@ A hazard search succeeds when the rank-1 value falls strictly inside your grid a
 | visible regime shifts produce no breaks | explicit priors are too wide for the data's scale | omit `mean_prior` and `covariance_prior`, or set them in the data's units |
 | one outlying row resets the regime | the predictive density is untempered | add `robust_beta=0.1` with `covariance_type="diag"` on standardized features |
 
-When a series switches back and forth among a small set of recurring regimes instead of starting a new regime at every break, switch to `hmm` in [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md); to test regression residuals for structural breaks, see [Detect a break](detect-a-break.md).
+When a series switches back and forth among a small set of recurring regimes instead of starting a new regime at every break, switch to `hmm` in [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md). To test regression residuals for structural breaks, see [Detect a break](detect-a-break.md).
 
 ## Next steps
 

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Grow a decision tree on the stream
 
-Fit nonlinear threshold rules and feature interactions online—such as quadrant patterns no straight line can separate—using `hoeffding_tree_classifier` for classes and `hoeffding_tree_regressor` for numeric targets.
+Fit nonlinear threshold rules and feature interactions online — such as quadrant patterns no straight line can separate — using `hoeffding_tree_classifier` for classes and `hoeffding_tree_regressor` for numeric targets.
 
 ## Prerequisites
 
@@ -68,7 +68,7 @@ tree: rows 0-1,999 0.634, 2,000-4,999 0.888, 5,000 on 0.896
 tree_soon: rows 0-1,999 0.689, 2,000-4,999 0.894, 5,000 on 0.895
 ```
 
-Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` plateaus near `0.61`, whereas `delta=1e-3` reaches `0.689` in the first 2,000 rows and `0.894` by rows 2,000–4,999 while the default `delta` reaches `0.888` over rows 2,000–4,999 and `0.896` past row 5,000.
+Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` plateaus near `0.61`, whereas `delta=1e-3` reaches `0.689` in the first 2,000 rows and `0.894` by rows 2,000–4,999. The default `delta` reaches `0.888` over rows 2,000–4,999 and `0.896` past row 5,000.
 
 ## Predict a number with a tree
 
@@ -133,7 +133,7 @@ Control split confidence, evaluation cadence, numeric bucketing, and tree memory
 
 ## Check the result
 
-**Track accuracy or RMSE across sequential stretches of the stream**, as above. Once error plateaus, the tree has learned the splits supported by its features and memory budget. Note that grown tree leaves count toward both per-group `max_state_bytes` and bank-wide `ModelBank(max_total_bytes=...)`.
+**Track accuracy or RMSE across sequential stretches of the stream**, as in [Classify with a tree](#classify-with-a-tree) and [Predict a number with a tree](#predict-a-number-with-a-tree). Once error plateaus, the tree has learned the splits supported by its features and memory budget. Grown tree leaves count toward both per-group `max_state_bytes` and bank-wide `ModelBank(max_total_bytes=...)`.
 
 | what you see | what it means | what to do |
 |---|---|---|

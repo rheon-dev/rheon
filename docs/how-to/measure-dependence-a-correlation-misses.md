@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Measure dependence a correlation misses
 
-Detect nonlinear, periodic, or threshold relationships—where Pearson correlation sits near zero—across every `(feature, target)` pair with `dependence`. Compute Miller-Madow mutual information, Spearman's rho, Kendall's tau-b, and Chatterjee's xi online, and track new dependencies that emerge mid-stream.
+Detect nonlinear, periodic, or threshold relationships — where Pearson correlation sits near zero — across every `(feature, target)` pair with `dependence`. Compute Miller-Madow mutual information, Spearman's rho, Kendall's tau-b, and Chatterjee's xi online, and track new dependencies that emerge mid-stream.
 
 ## Prerequisites
 
@@ -17,8 +17,8 @@ For each `(feature, target)` pair, `dependence` maintains a binned joint histogr
 
 1. **Specify `targets` and `features`.** Every feature is paired with every target.
 2. **Choose statistics in `measures`.**
-   - `"mi_mm"` (the default) computes mutual information in nats with the Miller-Madow upward-bias correction (using Kish's `n_kish` under weights or decay); a negative reading means no dependence was found (clamping at `0` reintroduces upward bias). `"mi"` gives the uncorrected plug-in value.
-   - `"spearman"` and `"kendall"` compute rank correlations—sensitive to monotone curves, blind to symmetric shapes like parabolas.
+   - `"mi_mm"` (the default) computes mutual information in nats with the Miller-Madow upward-bias correction (using Kish's `n_kish` under weights or decay). A negative reading means no dependence was found, because clamping at `0` reintroduces upward bias. `"mi"` gives the uncorrected plug-in value.
+   - `"spearman"` and `"kendall"` compute rank correlations — sensitive to monotone curves, blind to symmetric shapes like parabolas.
    - `"xi"` (Chatterjee's xi) approaches `0` under independence and `1` whenever the target is any deterministic function of the feature, monotone or not.
 3. **Set `window_rows` or `window_size`.** Rank measures require a window (and cannot combine with finite `half_life`), and a window lets mutual information adapt to shifting relations. For mutual information alone, omitting the window runs over all history or with exponential decay via `half_life`.
 4. **Leave `bins` unset at first.** rheon chooses the largest bin count up to `16` that averages at least five rows per joint cell. Early rows are withheld with `withheld_reason` `"below_warm_rows"` while column bin edges are learned.
@@ -110,13 +110,13 @@ Once 1,000 post-onset rows fill the window (row 6,000), `mi_mm_x_y` reaches `0.8
 
 ## Key parameters
 
-Select dependence statistics, rolling window scope, binning behavior, and rank refresh cadence with these core `dependence` parameters:
+Select dependence statistics, hard-window scope, binning behavior, and rank refresh cadence with these core `dependence` parameters:
 
 | parameter | default | effect |
 |---|---|---|
 | `measures` | `["mi_mm"]` | Subset of `"mi_mm"` (bias-corrected, unclamped below `0`), `"mi"` (plug-in), `"spearman"`, `"kendall"`, and `"xi"`. |
 | `window_rows` | `None` | Exact positive-weight row count kept for rank measures and adaptive bin edges. |
-| `window_size` | `None` | Clock-unit rolling window alternative to `window_rows` (refused beside finite `half_life`). |
+| `window_size` | `None` | Clock-unit hard window alternative to `window_rows` (refused beside finite `half_life`). |
 | `bins` | auto (up to `16`) | Number of bins per column (`2` to `65,534`) used by `"mi"` and `"mi_mm"`. |
 | `bin_rule` | `"quantile"` | Edge placement strategy learned during warm-up: `"quantile"` (equal-weight) or `"fixed"` (equal-width). |
 | `rank_every` / `rank_every_rows` | `None` / `1` | Refresh cadence for per-row `"spearman"` and `"xi"` updates (`bank.dependence()` always computes exact values). |
@@ -133,7 +133,7 @@ Select dependence statistics, rolling window scope, binning behavior, and rank r
 | mutual information stays flat after a strong relation appears | values drifted past the initial warm-up bin edges | add a window with a rank measure, or set fixed `bin_edges` spanning the full range |
 | a column's measures remain null permanently (`not_identified`) | the column was constant when bin edges were learned | inspect the input ([Check a stream's data quality](check-data-quality.md)) |
 
-For fast linear screening and binned regression stumps across thousands of features, switch to `marginal` in [Screen features against a target](screen-features-against-a-target.md). To track rolling linear covariance and partial correlations across feature pairs without a target, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md).
+For fast linear screening and binned regression stumps across thousands of features, switch to `marginal` in [Screen features against a target](screen-features-against-a-target.md). To track exponentially weighted covariance and partial correlations across feature pairs without a target, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md).
 
 ## Next steps
 

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Learn only during fixed hours
 
-Restrict model learning and time decay to fixed daily trading periods (such as 10:00–12:00 local exchange time) while still predicting every off-hours row without forgetting across evenings, weekends, or holidays. You build an active-time [clock](../GLOSSARY.md#time) with `rp.ops.active_time` in the [query](../GLOSSARY.md#the-model-bank-and-what-it-reads), assign zero weight outside the periods with `rp.ops.in_periods`, and specify decay in active hours.
+Restrict model learning and time decay to fixed daily trading periods (such as 10:00–12:00 local exchange time) while predicting every off-hours row without forgetting across evenings, weekends, or holidays. Build an active-time [clock](../GLOSSARY.md#time) with `rp.ops.active_time` in the [query](../GLOSSARY.md#the-model-bank-and-what-it-reads), assign zero weight outside open periods with `rp.ops.in_periods`, and express decay in active hours.
 
 | step | what it covers |
 |---|---|
@@ -187,7 +187,7 @@ print(f"against the exact clock: weight_sum off by at most {((tie_ws - exact_ws)
 against the exact clock: weight_sum off by at most 1.3e-05 of itself, predictions by 4.6e-06, on predictions up to 4.0
 ```
 
-At a 5-hour half-life, the 79.2 ms overnight nudge shifts `weight_sum` by at most `1.3` parts in `100,000` (`1.3e-05` relatively) and predictions by under `5e-6` (`4.6e-06` on scale `4.0`)—far below ordinary estimation noise.
+At a 5-hour half-life, the 79.2 ms overnight nudge shifts `weight_sum` by at most `1.3e-05` relatively (`1.3` parts in `100,000`). Predictions move by at most `4.6e-06` on scale `4.0`, far below ordinary estimation noise.
 
 ## Configure decay, period edges, and gates
 
@@ -208,7 +208,7 @@ Because `active_time` returns a `Duration` measured in active hours, every durat
 
 **Rows sorted by `ts` never step back on `active_time`.** Zero-weight rows do not participate in step-back checks, and active time rises strictly with `ts` across all learned rows, so `on_step_back` only fires on genuinely late rows ([Put rows in clock order](put-rows-in-clock-order.md)).
 
-**Set `gap_cap` to at least the period length (here `"2h"`) so normal inter-period jumps are never clipped.** The active-time gap from one day's last learned row to the next day's first learned row is simply the remaining minutes of the first period plus the elapsed minutes into the next. If a whole trading day experiences an outage with zero rows, the next active step reaches `gap_cap` and decays by at most `gap_cap` ([Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md)).
+**Set `gap_cap` to at least the period length (here `"2h"`) so normal inter-period jumps are never clipped.** The active-time gap from one day's last learned row to the next day's first learned row equals the remaining minutes of the first period plus the elapsed minutes into the next. If a whole trading day experiences an outage with zero rows, the next active step reaches `gap_cap` and decays by at most `gap_cap` ([Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md)).
 
 ### Readiness and `min_weight`
 
@@ -228,11 +228,11 @@ rows withheld below min_weight: {'Thu 11 Jan': 33, 'Fri 12 Jan': 14}; none on th
 
 ## Window features, midnight resume, and chunking
 
-The tie-free `Duration` clock works seamlessly with `rp.ops` window operators, saved window states cut at midnight, and chunked execution.
+The tie-free `Duration` clock works with `rp.ops` window operators, saved window states cut at midnight, and chunked execution.
 
 ### Window features on active time
 
-**Pass `clock="clock"` to `.rheon.with_windows` so window spans count active time only.** A `"1h"` window spans one active hour and ignores overnight gaps ([Make features that look back over the stream](make-window-features.md)). Window operators read every non-null row (they do not take a model's `weight=` column), so mask off-hours values with `pl.when(in_period).then(...)` whenever a window should include only in-period observations. Because `active_time` never ties across off hours, no row reads a subsequent off-hours row—even under the default `ties="instant"` (for streams with genuinely simultaneous timestamps, see [Control tied timestamps with `ties`](make-window-features.md#control-tied-timestamps-with-ties)).
+**Pass `clock="clock"` to `.rheon.with_windows` so window spans count active time only.** A `"1h"` window spans one active hour and ignores overnight gaps ([Make features that look back over the stream](make-window-features.md)). Window operators read every non-null row (they do not take a model's `weight=` column), so mask off-hours values with `pl.when(in_period).then(...)` whenever a window should include only in-period observations. Because `active_time` never ties across off hours, no row reads a subsequent off-hours row — even under the default `ties="instant"` (for streams with genuinely simultaneous timestamps, see [Control tied timestamps with `ties`](make-window-features.md#control-tied-timestamps-with-ties)).
 
 This recipe computes a 1-hour active-time `rolling_max` over all rows and a 5-hour `ewm_mean` over in-period rows only, then spikes Friday `09:45` to `1000.0` to prove no row before `09:45` changes:
 

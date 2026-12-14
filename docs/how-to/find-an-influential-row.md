@@ -140,7 +140,7 @@ Enable per-row influence diagnostics on `ewridge`, `rls`, or `kalman` with these
 
 ## Check that it worked
 
-Re-run the query after cleaning or switching models and re-rank rows by `|influence_<t>|`. On clean streams across half-lives of `20` to `1,000` rows and `2` to `10` features, four times `sqrt((k + 1) / weight_sum)` flags only `0.001%` to `0.014%` of rows. Individual runs vary slightly (`2` of `8,997`, or `0.022%`, in the example above).
+Re-run the query after cleaning or switching models and re-rank rows by `|influence_<t>|`. On clean streams across half-lives of `20` to `1,000` rows and `2` to `10` features, four times `sqrt((k + 1) / weight_sum)` flags only `0.001%` to `0.014%` of rows. Individual runs vary slightly (`2` of `8,997`, or `0.022%`, in the bad-prints example).
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -157,4 +157,4 @@ Extend this workflow with related guides and references:
 - [Which row moved it?](../DIAGNOSTICS.md#which-row-moved-it) — exact online DFFITS, Cook's distance, and DFBETAS formulas.
 - [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md) — down-weight extreme draws automatically with `huber` and redescending norms.
 - [Check a stream's data quality](check-data-quality.md) — catch sentinels, frozen feeds, and heavy tails with `bank.check()`.
-- [Flag joint outliers](flag-joint-outliers.md) — score multivariate feature anomalies with `ew_cov`'s Mahalanobis distance.
+- [Flag joint outliers](flag-joint-outliers.md) — detect multivariate feature anomalies with `ew_cov`'s Mahalanobis distance.

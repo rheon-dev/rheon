@@ -117,11 +117,7 @@ rows fitted: 400
 same predictions as parquet: True
 ```
 
-For tables larger than memory, iterate `pyarrow.ipc.open_stream(resp)` one
-record batch at a time instead of calling `resp.read()`. Pass each decoded
-frame into `bank.fit_predict_arrow`, which exports strings as `large_string`
-without `string_view`, and stream the output chunks back into ClickHouse with
-chunked `POST INSERT INTO preds FORMAT ArrowStream`.
+For tables larger than memory, iterate `pyarrow.ipc.open_stream(resp)` one Arrow IPC chunk at a time instead of calling `resp.read()`. Pass each decoded frame into `bank.fit_predict_arrow`, which exports strings as `large_string` without `string_view`. Stream the output chunks back into ClickHouse with chunked `POST INSERT INTO preds FORMAT ArrowStream`.
 
 ## Run inside ClickHouse with `executable()`
 
@@ -160,28 +156,32 @@ predicts blocks in parallel without mutating state. Increase ClickHouse's defaul
 
 ## Export and import Parquet files
 
-If you prefer file-based runs, export an ordered Parquet file from ClickHouse,
-stream it through `rheon` or Polars, and load the output Parquet back into
-ClickHouse.
+If you prefer file-based runs, export an ordered Parquet file from ClickHouse, stream it through `rheon` or Polars, and import the predictions back into ClickHouse.
 
-```sql
--- Export in exact (group, clock) order with custom_encoder disabled.
-SELECT sym, t, x0, x1, y
-FROM ticks
-ORDER BY sym, t
-INTO OUTFILE 'ticks_ordered.parquet'
-TRUNCATE FORMAT Parquet
-SETTINGS optimize_read_in_order = 1, output_format_parquet_use_custom_encoder = 0;
-```
+1. **Export rows in exact `(group, clock)` order with ClickHouse's custom Parquet encoder disabled:**
 
-```sh
-rheon --config job.toml --input ticks_ordered.parquet --output preds.parquet \
-      --output-layout flat --save-state bank.state
-```
+   ```sql
+   -- Export in exact (group, clock) order with custom_encoder disabled.
+   SELECT sym, t, x0, x1, y
+   FROM ticks
+   ORDER BY sym, t
+   INTO OUTFILE 'ticks_ordered.parquet'
+   TRUNCATE FORMAT Parquet
+   SETTINGS optimize_read_in_order = 1, output_format_parquet_use_custom_encoder = 0;
+   ```
 
-```sql
-INSERT INTO preds FROM INFILE 'preds.parquet' FORMAT Parquet;
-```
+2. **Stream the exported Parquet file through `rheon` and save the resulting [state](../GLOSSARY.md#saving-and-serving):**
+
+   ```sh
+   rheon --config job.toml --input ticks_ordered.parquet --output preds.parquet \
+         --output-layout flat --save-state bank.state
+   ```
+
+3. **Load the output Parquet file back into your ClickHouse predictions table:**
+
+   ```sql
+   INSERT INTO preds FROM INFILE 'preds.parquet' FORMAT Parquet;
+   ```
 
 ## Check the result
 
@@ -197,30 +197,11 @@ traps that can refuse a run or silently corrupt a fit if left unchecked.
 
 ### Always write `ORDER BY` on `MergeTree` queries
 
-A `MergeTree` table's `ORDER BY (sym, t)` sorts rows inside each part on disk,
-not across parts or query threads. Querying a multi-part `MergeTree` without an
-explicit `ORDER BY` clause interleaves parts out of clock order. Measured on
-200,000 rows across 10 parts with `max_threads = 2`, omitting `ORDER BY`
-produced 183 within-group clock step-backs. With a `clock` column, `rheon`
-refuses the first step back; without a `clock` column, 197,644 of 200,000
-predictions silently differed. Always include `ORDER BY sym, t` (matching the
-table key for grouped specs, or `ORDER BY t` for ungrouped specs) together with
-`SETTINGS optimize_read_in_order = 1`.
+A `MergeTree` table's `ORDER BY (sym, t)` sorts rows only inside each part on disk, leaving parts and query threads interleaved. Querying a multi-part `MergeTree` without an explicit `ORDER BY` clause delivers rows out of clock order. Measured on 200,000 rows across 10 parts with `max_threads = 2`, omitting `ORDER BY` produced 183 within-group clock step-backs. With a `clock` column, `rheon` refuses the first step back. Without a `clock` column, 197,644 of 200,000 predictions silently differed. Always include `ORDER BY sym, t` (matching the table key for grouped specs, or `ORDER BY t` for ungrouped specs) together with `SETTINGS optimize_read_in_order = 1`.
 
 ### Warning: disable ClickHouse 24.8's custom Parquet encoder
 
-**Warning: ClickHouse 24.8's default Parquet encoder reorders blocks even when
-your query specifies `ORDER BY` and `max_threads = 1`.** Under the default
-`output_format_parquet_use_custom_encoder = 1`, ClickHouse writes blocks out of
-`ORDER BY` order inside the Parquet row group, even with `max_threads = 1`,
-`output_format_parallel_formatting = 0`, and
-`output_format_parquet_parallel_encoding = 0`. On 1,000,000 ordered rows across
-20 groups, the custom encoder wrote the last group first and introduced 15
-within-group step-backs. A clocked spec refuses the exported file, and a
-clock-free spec silently learns the wrong row order. Always set
-`SETTINGS output_format_parquet_use_custom_encoder = 0` when exporting ordered
-Parquet from ClickHouse 24.8, or stream `FORMAT ArrowStream`, which preserves
-`ORDER BY` order under default settings.
+**Warning: ClickHouse 24.8's default Parquet encoder reorders blocks even when your query specifies `ORDER BY` and `max_threads = 1`.** Under the default `output_format_parquet_use_custom_encoder = 1`, ClickHouse writes blocks out of `ORDER BY` order inside a block of the Parquet file, even with `max_threads = 1`, `output_format_parallel_formatting = 0`, and `output_format_parquet_parallel_encoding = 0`. On 1,000,000 ordered rows across 20 groups, the custom encoder wrote the last group first and introduced 15 within-group step-backs. A clocked spec refuses the exported file, and a clock-free spec silently learns the wrong row order. Always set `SETTINGS output_format_parquet_use_custom_encoder = 0` when exporting ordered Parquet from ClickHouse 24.8, or stream `FORMAT ArrowStream`, which preserves `ORDER BY` order under default settings.
 
 ### Map `withheld_reason`, `coef`, and structs cleanly
 
@@ -252,3 +233,12 @@ ORDER BY sym, ts
 FORMAT ArrowStream
 SETTINGS optimize_read_in_order = 1;
 ```
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Feed a bank from a database](feed-a-bank-from-a-database.md) — stream DuckDB, ADBC, and other Arrow C stream sources into a bank.
+- [Run a bank from the command line](run-a-bank-from-the-command-line.md) — configure `rheon` TOML files and flat output layouts.
+- [Hand the output to Arrow](hand-the-output-to-arrow.md) — export zero-copy Arrow structs from `fit_predict_arrow` and `predict_arrow`.
+- [Put rows in clock order](put-rows-in-clock-order.md) — guarantee monotonic clock order before fitting.

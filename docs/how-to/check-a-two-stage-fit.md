@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Check a two-stage fit
 
-Verify a second-stage coefficient—such as mean-reversion speed to fair value—fitted on a first stage's out-of-sample residual. Attach calibration and Newey-West diagnostics, run two single-stage comparison specs beside the two-stage fit, and check estimates against planted truth.
+Verify a second-stage coefficient — such as mean-reversion speed to fair value — fitted on a first stage's out-of-sample residual. Attach calibration and overlap-robust HAC diagnostics, run two single-stage comparison specs beside the two-stage fit, and check estimates against planted truth.
 
 ## Prerequisites
 
@@ -18,12 +18,12 @@ See [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#check
 Follow these steps whenever a second-stage coefficient is your final output and you need to confirm both its magnitude and its statistical significance.
 
 1. **Turn on `emit_calibration=True` in the second stage.** `calibration_slope_<target>` checks whether predictions — and thus the underlying coefficient — are scaled accurately (a slope near 1 requires no rescaling). Under `half_life=float("inf")`, calibration runs once over the whole stream from [readiness](../GLOSSARY.md#warm-up-and-readiness) onward, including early warm-up predictions. Pass `calibration_half_life` (such as `"4h"`) to forget early rows.
-2. **Turn on `emit_se_coef=True` and `emit_robust_se=True`, setting `horizon_rows` to the target window in rows.** `se_coef_hac` computes [Newey-West](check-standard-errors.md) standard errors across overlapping forward-looking targets. Setting `horizon_rows` switches `calibration_wald` to a long-run variance over the lags below `horizon_rows`, at full weight, with Newey-West over `2 × horizon_rows` lags where that one is not positive definite. (On a clocked spec with `embargo` and no `horizon_rows`, every diagnostic reads the horizon on the clock, `horizon_span`, which defaults to `embargo`: the same window in time, `se_coef_hac` included.)
+2. **Turn on `emit_se_coef=True` and `emit_robust_se=True`, setting `horizon_rows` to the target window in rows.** `se_coef_hac` computes [overlap-robust HAC](check-standard-errors.md) standard errors across forward-looking targets by reading every lag below `horizon_rows` at full weight (`hac_kernel="truncated"`), floored by Newey-West over `2 × horizon_rows` lags. Setting `horizon_rows` switches `calibration_wald` to the same long-run variance, falling back to Newey-West where the truncated estimate is not positive definite. (On a clocked spec with `embargo` and no `horizon_rows`, every diagnostic reads `horizon_span`, which defaults to `embargo`.)
 3. **Fit two comparison specs alongside the two-stage model:** `joint` regresses the target directly on the first-stage target plus its features in a single stage, and `both` includes `resid_<target>` together with the first-stage features. `joint` checks whether two stages change the slope, and `both` checks whether raw features add anything beyond the residual.
 4. **Read the final row holding standard errors for each spec** and compare t-statistics computed with `se_coef_hac` against plain `se_coef`.
 5. **Compare the estimated coefficient against planted ground truth.**
 
-The script below estimates price mean reversion to fair value. Stage 1 removes each series' trailing 10-minute exponentially weighted mean and regresses the mid-price distance `A` on reference distances `x1` through `x3`, producing out-of-sample fair-value residual `resid_A`. Stage 2 regresses the forward 150-second return `B` (30-second reverse EWMA minus current mid) on `resid_A`. Here, the mid equals an efficient random walk plus a transient `u` with a 30-second half-life unseen by the reference series. Over a 150-second window at a 30-second half-life, `u`'s expected reversion fraction is `0.490`, giving a planted slope of `−0.490` on `u`:
+This script estimates price mean reversion to fair value. Stage 1 removes each series' trailing 10-minute exponentially weighted mean and regresses the mid-price distance `A` on reference distances `x1` through `x3`, producing out-of-sample fair-value residual `resid_A`. Stage 2 regresses the forward 150-second return `B` (30-second reverse EWMA minus current mid) on `resid_A`. Here, the mid equals an efficient random walk plus a transient `u` with a 30-second half-life unseen by the reference series. Over a 150-second window at a 30-second half-life, `u`'s expected reversion fraction is `0.490`, giving a planted slope of `−0.490` on `u`:
 
 <details>
 <summary>Generate synthetic input data (<code>quotes.parquet</code>)</summary>
@@ -134,7 +134,7 @@ Each diagnostic answers a distinct question about the fit:
 | `joint` comparison | single stage on `A` and `x1`–`x3` yields `−0.444` on `A` and calibration slope `0.80` | `A` matches `resid_A` because `x1`–`x3` absorb fair value; estimating five coefficients degrades early hours, and run-once calibration retains those early rows (`0.99` from eight hours after first prediction onward) |
 | `both` comparison | adding `x1`–`x3` beside `resid_A` yields plain t of `+6.7`, `−15.6`, `+5.1` vs. HAC t of `+0.7`, `−1.6`, `+0.5` | once `resid_A` is included, `x1`–`x3` add nothing significant under `se_coef_hac`; plain `se_coef` would falsely keep all three |
 
-**Early-row calibration drift was verified directly on 2026-11-08.** Regressing realized targets on stage-2 predictions across consecutive two-hour slices showed `joint`'s slope at `0.54`, `0.57`, and `0.75` during the first six hours, versus `0.65`, `0.92`, and `1.10` for `revert`. From hour six onward, the two stayed within `0.14` of each other. Across all scored rows, `joint`'s slope reads `0.80`, climbing to `0.99` starting eight hours after its first prediction. Individual two-hour windows remain noisy (`revert` ranged from `0.65` to `1.41`), so evaluate calibration across many hours.
+**Early-row calibration drift explains `joint`'s lower full-stream slope.** Regressing realized targets on stage-2 predictions across consecutive two-hour slices showed `joint`'s slope at `0.54`, `0.57`, and `0.75` during the first six hours, versus `0.65`, `0.92`, and `1.10` for `revert`. From hour six onward, the two stayed within `0.14` of each other. Across all predicted rows, `joint`'s slope reads `0.80`, climbing to `0.99` starting eight hours after its first prediction. Individual two-hour windows remain noisy (`revert` ranged from `0.65` to `1.41`), so evaluate calibration across many hours.
 
 See [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#checking-a-fit-stage-by-stage) for why residual features attenuate slopes and why run-once calibration retains early rows.
 
@@ -148,7 +148,7 @@ Enable calibration, autocorrelation-robust standard errors, and leakage protecti
 | `calibration_half_life` | `None` (spec `half_life`) | Decay span for calibration statistics; set a finite duration (such as `"4h"`) under `half_life=float("inf")` to forget early warm-up rows. |
 | `emit_se_coef` | `False` | Emit plain OLS/ridge coefficient standard errors (`se_coef`) assuming independent residuals. |
 | `emit_robust_se` | `False` | Emit heteroskedasticity- and autocorrelation-consistent standard errors (`se_coef_hac` when `horizon_rows` or `robust_se_lags` is set). |
-| `horizon_rows` | `None` | Target overlap horizon in rows; sets Newey-West lag width to `2 × horizon_rows` for both `se_coef_hac` and `calibration_wald`. |
+| `horizon_rows` | `None` | Target overlap horizon in rows; `se_coef_hac` and `calibration_wald` read every lag below it at full weight (`hac_kernel="truncated"`), floored by Newey-West at `2 × horizon_rows` lags. |
 | `embargo` | `None` | Minimum clock delay before learning a row, preventing forward-looking targets from leaking into stage-2 fits. |
 
 ## Check that it worked
@@ -159,9 +159,9 @@ Enable calibration, autocorrelation-robust standard errors, and leakage protecti
 |---|---|---|
 | calibration slope far from 1 under `half_life=float("inf")` | run-once calibration still weights early warm-up rows | set `calibration_half_life` (such as `"4h"`); if slope stays far from 1 after warm-up, rescale ([Check the scale of a model's predictions](check-the-scale.md)) |
 | t-statistic via `se_coef` much larger than via `se_coef_hac` | forward-looking targets create overlapping residuals | rely on `se_coef_hac` with `horizon_rows` set to the target window in rows ([Check a coefficient's standard error](check-standard-errors.md)) |
-| `se_coef` and `se_coef_hac` null on early rows | the model has not cleared readiness (`min_weight`), or a decaying fit has not reached 95% of steady state | read the final non-null row as shown above |
+| `se_coef` and `se_coef_hac` null on early rows | the model has not cleared readiness (`min_weight`), or a decaying fit has not reached 95% of steady state | filter for non-null `se_coef` rows and read the tail, as in step 4 |
 
-When every feature is available at once and you want predictive accuracy rather than an isolated residual slope, skip the two-stage split and fit one single-stage `ewridge` spec (like `joint` above) directly; see [Fit on factor residuals](fit-on-factor-residuals.md).
+When every feature is available at once and you want predictive accuracy rather than an isolated residual slope, skip the two-stage split and fit one single-stage `ewridge` spec (like `joint`) directly. See [Fit on factor residuals](fit-on-factor-residuals.md) for how two-stage pipelines wire together.
 
 ## Next steps
 

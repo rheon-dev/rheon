@@ -8,20 +8,20 @@ Capture smooth curves and feature interactions without hand-crafting spline knot
 Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
-- One or more targets and a handful of numeric features ordered by [clock](../GLOSSARY.md#time). Because kernels measure Euclidean distance between feature vectors, standardize features with different scales (divide each by its standard deviation) before passing them to `krls`.
+- One or more targets and a handful of numeric features ordered by [clock](../GLOSSARY.md#time). When `gamma` is omitted on a non-linear kernel, `krls` learns robust per-feature scales automatically; if you pass an explicit `gamma`, standardize features with different scales before passing them to `krls`.
 - Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../models/forecasting-and-trees.md#krls--online-kernel-regression).
 
 ## Fit the relation and choose the length scale
 
 By default, `krls` maintains a compact dictionary of up to `max_atoms` representative rows chosen by approximate linear dependence (ALD), solving kernel ridge regression over that dictionary before learning each incoming row.
 
-1. **Pass the targets in `targets` and scaled features in `features`.**
-2. **Start with `kernel="rbf"`** (the Gaussian kernel `exp(-gamma ||x - y||²)`) unless your problem specifically calls for `"laplacian"`, `"poly"`, or `"linear"`.
-3. **Set `gamma` near `1 / (number of features × each feature's variance)`.** The default `1 / len(features)` assumes unit-variance features. A `gamma` far too small treats every row as identical and collapses toward the mean. Conversely, a `gamma` far too large isolates every row, fills the dictionary immediately, and overfits noise.
+1. **Pass the targets in `targets` and features in `features`.**
+2. **Start with `kernel="rbf"`** (the Gaussian kernel $\exp(-\gamma \lVert x - y \rVert^2)$) unless your problem specifically calls for `"laplacian"`, `"poly"`, or `"linear"`.
+3. **Leave `gamma=None` for automatic per-feature scaling, or set an explicit `gamma` near $1 / (k \cdot \text{Var}(x))$ in raw units.** With `gamma=None`, `krls` freezes robust per-feature scales once scale uncertainty drops below `scale_precision` (`0.25` by default) and applies `1 / len(features)` on standardized coordinates. A `gamma` far too small treats every row as identical and collapses toward the mean, whereas a `gamma` far too large isolates every row, fills the dictionary immediately, and overfits noise.
 4. **Keep `max_atoms=100` unless diagnostics show the dictionary saturating.** Pass `emit_n_atoms=True` and monitor `n_atoms`. If `n_atoms` hits `max_atoms` while accuracy still improves, increase `max_atoms`. Each atom adds state memory, and specs exceeding `max_state_bytes` (256 KB by default) are refused at construction with the largest `max_atoms` that fits. Bank-wide `ModelBank(max_total_bytes=...)` counts grown atoms across groups.
 5. **Tune `ridge`** (scikit-learn's `alpha`, default `1.0`), increasing it on noisier targets.
 
-This example simulates the nonlinear surface `sin(2 x0) + 0.5 x1²` over two features of variance `4/3`, comparing linear ridge against `krls` at defaults (`gamma=0.5`), too few atoms (`max_atoms=20`), and an oversized `gamma=50.0`:
+This example simulates the nonlinear surface $\sin(2 x_0) + 0.5 x_1^2$ over two features of variance $4/3$, comparing linear ridge against `krls` at default settings (`gamma=None`), too few atoms (`max_atoms=20`), and an oversized `gamma=50.0`:
 
 <details>
 <summary>Generate synthetic input data (<code>surface.parquet</code>)</summary>
@@ -118,7 +118,7 @@ Control the kernel family, length scale, dictionary budget, and forgetting mode 
 |---|---|---|
 | `kernel` | `"rbf"` | Similarity function: `"rbf"` (Gaussian), `"laplacian"`, `"poly"` (with `degree=3`, `coef0=1.0`), or `"linear"`. |
 | `gamma` | `None` (standardized `1 / len(features)`) | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`. When omitted, `krls` learns robust per-feature scales until uncertainty in `ln s_j` falls below `scale_precision` (`0.25` by default) and applies `1 / len(features)` to standardized features (centered for `"poly"`); pass a positive float to pin an explicit scale without scale warm-up. |
-| `scale_drift_factor` | `4.0` (when `gamma=None`) | Post-freeze variance-ratio threshold above which a one-time `ReadinessWarning` is emitted; set `float("inf")` to disable the notice. Refused beside explicit `gamma` or `kernel="linear"`. |
+| `scale_drift_factor` | `4.0` (when `gamma=None`) | Post-freeze variance-ratio threshold above which a one-time `ReadinessWarning` is emitted; set `float("inf")` to disable the warning. Refused beside explicit `gamma` or `kernel="linear"`. |
 | `ridge` | `1.0` | L2 regularization penalty (scikit-learn's `alpha`); increase it on noisier targets. |
 | `max_atoms` | `100` | Maximum ALD dictionary size (refused in sliding-window mode); checked against `max_state_bytes` (`256 KiB` default). |
 | `ald_threshold` | `1e-3` | Relative projection-residual cutoff in `[0, 1)` deciding when a row joins the dictionary (refused in sliding-window mode). |
@@ -131,14 +131,14 @@ Control the kernel family, length scale, dictionary budget, and forgetting mode 
 
 | what you see | what it means | what to do |
 |---|---|---|
-| predictions near the mean with `n_atoms` stuck at 1 | `gamma` is far too small for feature scales | increase `gamma` or standardize features to unit variance |
+| predictions near the mean with `n_atoms` stuck at 1 | explicit `gamma` is far too small for feature scales | omit `gamma` for automatic per-feature scaling, increase `gamma`, or standardize features to unit variance |
 | `n_atoms` hits `max_atoms` immediately with poor fit | `gamma` is far too large | reduce `gamma` toward `1 / (features × variance)` |
 | `n_atoms` hits `max_atoms` while accuracy keeps improving | dictionary too small to cover feature space | increase `max_atoms` (and `max_state_bytes` if refused) |
 | error saying group state exceeds `max_state_bytes` | `max_atoms` or `window_rows` exceeds state cap | use the maximum size named in the error or increase `max_state_bytes` |
 | fit fails to adapt after a relationship shift | undecayed fit weights all history equally | add `half_life` or switch to `window_rows` / `window_size` |
 | error refusing `coef_every` or `emit_se_coef` | `krls` has no per-feature linear coefficients | read predictions, or use splines in a linear model when coefficients are required |
 
-When nonlinearity lies along known features and you need explicit linear coefficients, switch to [Fit a curve with splines](fit-a-curve-with-splines.md); for sharp thresholds and axis-aligned splits, use `hoeffding_tree_regressor` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md).
+When nonlinearity lies along known features and you need explicit linear coefficients, switch to [Fit a curve with splines](fit-a-curve-with-splines.md). For sharp thresholds and axis-aligned splits, use `hoeffding_tree_regressor` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md).
 
 ## Next steps
 

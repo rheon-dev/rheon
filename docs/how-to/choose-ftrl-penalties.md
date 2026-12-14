@@ -13,14 +13,14 @@ Prepare the following before adjusting `ftrl` regularization:
 
 ## Work out how hard the penalties shrink the fit
 
-**`ftrl` applies fixed-mass `l1` and `l2` penalties to slopes while data evidence scales with row weights and arrival density.** Denser or heavier streams overcome the penalties faster, whereas shorter half-lives shrink slopes more strongly. Under decay, the early-step prior `beta / alpha` ages out with the decay factor and the intercept is unpenalized, so defaults (`l1=0`, `l2=0`) carry no steady-state shrinkage bias. With unit weights and one row per clock unit, a positive `l2` produces an effective mean-scale ridge of `(1 − f) · l2` on slopes, where `f` is one-row decay (`0.5 ** (1 / half_life)`).
+**`ftrl` applies fixed-mass `l1` and `l2` penalties to slopes while data evidence scales with row weights and arrival density.** Denser or heavier streams overcome the penalties faster, whereas shorter half-lives shrink slopes more strongly. Under decay, the early-step prior `beta / alpha` ages out with the decay factor and the intercept stays unpenalized, so defaults (`l1=0`, `l2=0`) carry no steady-state shrinkage bias. With unit weights and one row per clock unit, a positive `l2` gives an effective mean-scale ridge of `(1 − f) · l2` on slopes, where `f = 0.5 ** (1 / half_life)`.
 
 1. **Compute the effective mean-scale ridge `(1 − f) · l2`.** At `l2=10`, `half_life=100` produces an effective ridge of `0.069`, whereas the default `l2=0` adds none.
 2. **Check the shrinkage factor `1 / (1 + r)` on a unit-variance slope.** For `y = 5 + 5·x` under `loss="squared"`, `l2=10` shrinks the slope from `5` to `4.68` at `half_life=100` and `4.97` at `1000`, while leaving the intercept unpenalized.
 3. **Lower `l2`, or lengthen `half_life`, to lighten shrinkage.** Keeping `l2=0` removes steady-state ridge shrinkage altogether. A longer half-life reduces `1 − f`, and higher row weights or denser arrivals outweigh fixed penalties sooner.
 4. **Switch to [`lasso`](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) when `l1` sparsity must stay invariant to row weights and density.** `lasso` applies its penalty on the normalized mean scale.
 
-**Penalty bias hits 0/1 logistic targets hardest**, since logistic curvature is at most `0.25` and pins log-odds weakly. Across 50 seeds of a two-feature logistic stream at `half_life=200` (one row per clock unit), `l2=10` sat up to `0.41` away from decayed maximum likelihood in at least one coefficient, whereas the default `l2=0` kept the worst gap at `0.12`.
+**Penalty bias hits 0/1 logistic targets hardest**, since logistic curvature is at most `0.25` and pins log-odds weakly. Under finite decay, `ftrl` accumulates predictable Fisher weights `p(1 - p)` in its second moment and bounds each coordinate's per-row step by `max_step` (default `1.0`). Across 50 seeds of a two-feature logistic stream at `half_life=200` (one row per clock unit), `l2=10` sat up to `0.41` away from decayed maximum likelihood in at least one coefficient. The default `l2=0` kept the worst gap at `0.12`.
 
 Fit `y = 5 + 5·x` across two half-lives and two `l2` settings, comparing every fitted slope against `5 / (1 + r)` while confirming the intercept stays unpenalized:
 
@@ -117,6 +117,7 @@ Control `ftrl`'s learning scale, L1 sparsity, L2 shrinkage, loss, and feature sc
 | `beta` | `1.0` | Early-step smoothing constant stabilizing opening gradient steps; ages out under finite `half_life`. |
 | `l1` | `0.0` | L1 sparsity threshold zeroing slopes whose summed gradient stays below `l1` (does not penalize the intercept). |
 | `l2` | `0.0` | Fixed-mass L2 ridge penalty on slopes (does not penalize the intercept). |
+| `max_step` | `1.0` | Per-row cap on each coordinate's weight update. |
 | `loss` | `"logistic"` | Objective function: `"logistic"` for 0/1 probabilities or `"squared"` for continuous targets. |
 | `standardize` | `True` | Scales features by their running spread before applying `l1`, `l2`, `alpha`, and `beta`; reported `coef` converts back to original units. |
 

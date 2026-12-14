@@ -3,7 +3,7 @@
 
 When estimating correlations, covariances, or regressions across asynchronous streams — such as trades from different stocks — standard high-frequency returns systematically underestimate correlation. This guide explains why asynchronous observations pull measured correlation toward zero, and how rheon's two remedies recover it.
 
-**Correlations measured over short intervals collapse toward zero when series tick asynchronously.** Epps (1979) documented this behavior in stock prices, where it is known as the *Epps effect*. Two series can move in lockstep underneath yet appear nearly uncorrelated at high frequency simply because their trades occur at different timestamps.
+**Correlations measured over short intervals collapse toward zero when series tick asynchronously.** Epps (1979) documented this behavior in stock prices, where it is known as the *Epps effect*. Two series can move in lockstep underneath yet appear nearly uncorrelated at high frequency because their trades occur at different timestamps.
 
 ## Why the correlation falls
 
@@ -51,7 +51,7 @@ Those weights effectively average overlapping $L$-row return covariances (and va
 
 ## The effect and both ways out on one stream
 
-The example below uses `rp.sim.regimes` to simulate two series with a planted correlation of 0.8, where each series ticks independently on roughly 25% of rows. It compares previous-tick sampling across three step sizes against refresh-time sampling and lag inversion at `L = 64`:
+This example uses `rp.sim.regimes` to simulate two series with a planted correlation of 0.8, where each series ticks independently on roughly 25% of rows. It compares previous-tick sampling across three step sizes against refresh-time sampling and lag inversion at `L = 64`:
 
 ```python
 import polars as pl

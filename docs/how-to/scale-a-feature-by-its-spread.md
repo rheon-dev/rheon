@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Scale a feature by its spread
 
-Express regression coefficients per current standard deviation of each feature—instead of per raw unit—by computing streaming z-scores with `rp.ops.ewm_mean` and `rp.ops.ewm_std` before your model bank.
+Express regression coefficients per current standard deviation of each feature — instead of per raw unit — by computing streaming z-scores with `rp.ops.ewm_mean` and `rp.ops.ewm_std` before your model bank.
 
 ## Prerequisites
 
@@ -64,7 +64,7 @@ Control decay memory, window boundaries, spread estimation, and downstream stand
 
 **Multiply each true raw slope by the feature's current spread to verify the z-score coefficients.** On the final row, both fitted slopes sit within `0.1` of `2 × sd_x0` (`1.90`) and `−1 × sd_x1` (`−0.98`).
 
-**Verify `rp.ops.ewm_std` against Polars' `ewm_std(..., adjust=False)`.** On a unit-step clock with `half_life` in rows, both agree to `0.000000000000`—with rheon running in bounded memory in one streaming pass instead of materializing the column. On uneven clocks, `rp.ops.ewm_mean` and `rp.ops.ewm_std` weight each observation by its held time interval ([WINDOWS.md](../WINDOWS.md)).
+**Verify `rp.ops.ewm_std` against Polars' `ewm_std(..., adjust=False)`.** On a unit-step clock with `half_life` in rows, both agree to `0.000000000000` — with rheon running in bounded memory in one streaming pass instead of materializing the column. On uneven clocks, `rp.ops.ewm_mean` and `rp.ops.ewm_std` weight each observation by its held time interval ([WINDOWS.md](../WINDOWS.md)).
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -73,7 +73,7 @@ Control decay memory, window boundaries, spread estimation, and downstream stand
 | `kalman` or `ftrl` slopes behave unexpectedly on z-scores | the model standardized pre-scaled features a second time | set `standardize=False` on `kalman` or `ftrl` when passing z-score columns |
 | extreme z-scores on flat stretches | feature spread approached `0`, dividing by a tiny standard deviation | floor the spread or skip constant features in Polars before dividing |
 
-When you want raw-unit slopes with a scale-invariant ridge penalty rather than volatility-normalized slopes, pass `standardize=True` directly on `ewridge` ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for outlier-resistant scaling based on running robust spread, see [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md).
+When you want raw-unit slopes with a scale-invariant ridge penalty rather than volatility-normalized slopes, pass `standardize=True` directly on `ewridge` ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)). For outlier-resistant scaling based on running robust spread, see [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md).
 
 ## Use z-scores with any model
 
@@ -95,7 +95,7 @@ When you want raw-unit slopes with a scale-invariant ridge penalty rather than v
 
 Extend this workflow with related guides and references:
 
-- [Make features that look back over the stream](make-window-features.md) — compute rolling and exponentially weighted features lazily with `.rheon.with_windows`.
+- [Make features that look back over the stream](make-window-features.md) — compute hard-window and exponentially weighted features lazily with `.rheon.with_windows`.
 - [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md) — downweight volatile stretches using running robust spread estimates.
 - [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — compare raw features against `ewridge(..., standardize=True)`.
 - [Streaming windows reference](../WINDOWS.md) — clock-time weighting, `closed` boundaries, and checkpointing for `rp.ops.*`.

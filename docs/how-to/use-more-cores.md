@@ -9,7 +9,7 @@ A model bank dispatches independent work per [spec](../GLOSSARY.md#the-model-ban
 
 Prepare rheon on a multi-core machine:
 
-- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples read `ticks.parquet` (400 rows across four stocks in `stock_id`); the first example writes its own synthetic file.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples read `ticks.parquet` (400 rows across four stocks in `stock_id`). The first example writes its own synthetic file.
 - A machine with more than one CPU core.
 
 ## Give the bank more pieces of work
@@ -30,7 +30,7 @@ Prepare rheon on a multi-core machine:
 | `gram_threads` on wide `ewridge` or `ew_cov` | splits per-row `k × k` [Gram](../GLOSSARY.md#fitting-a-model) work or block merges across bank threads from 725 columns (or above 256 with `gram_block_rows`); `"auto"` (default) splits only when active groups leave half the threads idle | 1 group at 2,000 features: 3.0× with `"auto"` on 14 threads; 4 groups at 800 features: 1.6×; 28 groups: neutral (taking all threads was 9–11% slower; see [`gram_threads`](../GRAM.md#one-wide-gram-on-several-threads)) |
 | Python prefetch thread | `ModelBank.fit_predict` releases the GIL while fitting, letting a Python thread read ahead | |
 
-**Running multiple specs together produces bit-for-bit identical results to fitting each alone.** This script generates a 300,000-row Parquet file with 20 features and compares eight `ewridge` specs run together versus one by one. Wall times include Parquet I/O and vary by hardware, while outputs match to the bit:
+**Running multiple specs together produces identical results to the bit compared with fitting each alone.** This script generates a 300,000-row Parquet file with 20 features and compares eight `ewridge` specs run together versus one by one. Wall times include Parquet I/O and vary by hardware, while outputs match to the bit:
 
 ```python
 import time
@@ -76,9 +76,9 @@ the same output either way: True
 1. **Pass an explicit integer `threads=n`** to use a pool of `n` threads. Banks requesting the same count share one pool (freed when the last bank drops), and matching the default pool size reuses the shared default pool.
 2. **Leave `threads=None` (default)** to use the process-wide shared pool: one thread per core unless `RHEON_MAX_THREADS` overrides it.
 
-On a machine with many cores, cap the threads where memory is committed when it is reserved. Each thread that runs a large matrix product keeps a packing buffer of twice the processor's last-level cache (its L3) for as long as the thread lives. That is `threads x 2 x L3` in all: with a 260 MiB L3 it is 520 MiB a thread, 33 GiB at 64 threads. Linux and macOS back only the pages a product touches, so resident memory is unaffected. Windows commits the buffer whole, as does Linux under strict overcommit (`vm.overcommit_memory = 2`) or an address-space limit. There, set `RHEON_MAX_THREADS` or pass `threads=n` so that `n x 2 x L3` fits the memory you can commit, and note that each distinct `threads=` count alive at once is another pool with its own buffers.
+On a machine with many cores, cap thread count where reserved memory is committed upfront. Each thread running a large matrix product holds a packing buffer of twice the processor's L3 cache for its lifetime (`threads × 2 × L3` total, or `33 GiB` across 64 threads with a `260 MiB` L3). Linux and macOS back only touched pages, leaving resident memory unaffected. Windows commits the full buffer, as does Linux under strict overcommit (`vm.overcommit_memory = 2`) or an address-space limit. In those environments, set `RHEON_MAX_THREADS` or `threads=n` so `n × 2 × L3` fits your commit limit, keeping in mind that each distinct active `threads=` value owns a separate pool.
 
-Thread count is not saved in state files, and neither outputs nor saved state bytes depend on it. Values below `1`, above `1024` (or the host core count if larger), floats, and bools are refused (`None` — not `0` — requests the default pool).
+Thread count is not saved in state files, and neither outputs nor saved state bytes depend on it. Values below `1`, above `1024` (or the host core count if larger), floats, and bools are refused (`None` rather than `0` requests the default pool).
 
 **Two environment variables configure the default pools independently:**
 
@@ -87,7 +87,7 @@ Thread count is not saved in state files, and neither outputs nor saved state by
 | `RHEON_MAX_THREADS` | default bank thread pool (when `threads=None`) | one thread per core | first chunk fit or predicted with `threads=None`, or first `rheon.thread_pool_size()` | [`rheon.thread_pool_size()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.thread_pool_size) |
 | `POLARS_MAX_THREADS` | Polars readers, writers, and Parquet read-ahead ([Bound a run's memory](bound-memory.md#give-polars-fewer-threads-and-the-bank-every-core)) | one thread per core | `import polars` (triggered by `import rheon`) | `pl.thread_pool_size()` |
 
-Because Polars has no per-call thread parameter, set `POLARS_MAX_THREADS` before importing Polars — either in the shell (`POLARS_MAX_THREADS=8 python fit.py`) or via `os.environ` at script startup. `RHEON_MAX_THREADS` is read once on first default-pool use and ignored afterward; explicit `threads=` ignores it. An invalid or out-of-range `RHEON_MAX_THREADS` raises `ValueError` on first default-pool use. Giving both pools all cores causes no contention: models execute strictly on bank threads, while Polars computes formula-target expressions once per chunk across all groups.
+Because Polars has no per-call thread parameter, set `POLARS_MAX_THREADS` before importing Polars — either in the shell (`POLARS_MAX_THREADS=8 python fit.py`) or via `os.environ` at script startup. `RHEON_MAX_THREADS` is read once on first default-pool use and ignored afterward, and explicit `threads=` ignores it. An invalid or out-of-range `RHEON_MAX_THREADS` fails with `ValueError` on first default-pool use. Giving both pools all cores causes no contention: models execute strictly on bank threads, while Polars computes formula-target expressions once per chunk across all groups.
 
 ## Split one wide spec across threads
 
@@ -96,7 +96,7 @@ Because Polars has no per-call thread parameter, set `POLARS_MAX_THREADS` before
 1. **Set `shards="auto"` on a wide `marginal` spec** (or an integer like `shards=10` to divide features into ten parallel ranges processed in row blocks). `"auto"` scales the split to feature width and thread count, and leaves narrow specs or per-row [hard windows](../GLOSSARY.md#fitting-a-model) unsplit.
 2. **Keep `gram_threads="auto"` on wide `ewridge` or `ew_cov` specs** (or pass an integer cap to limit the threads used per Gram).
 
-Outputs stay bit-for-bit invariant across counts, so saved states resume on any thread count. Measured on 2026-09-25 over 14 threads through `ModelBank.fit_predict` for a single-group `marginal` spec (best of three runs):
+Outputs stay invariant to the bit across thread counts, so saved states resume on any thread count. Measured on 2026-09-25 over 14 threads through `ModelBank.fit_predict` for a single-group `marginal` spec (best of three runs):
 
 | workload | speedup with `shards="auto"` |
 |---|---|
@@ -111,9 +111,9 @@ See [One wide Gram on several threads](../GRAM.md#one-wide-gram-on-several-threa
 
 1. **Construct one spec per factor set,** using distinct spec names.
 2. **Pass the full spec list to `.rheon.fit_predict`** (with `save_state=` if you want all fitted models saved together in `grid.state`).
-3. **Evaluate and select with `rp.eval.compare_specs`,** choosing each spec's best [grid point](../GLOSSARY.md#grids) on the first half of the stream and scoring it on the second half.
+3. **Evaluate and select with `rp.eval.compare_specs`,** choosing each spec's best [grid point](../GLOSSARY.md#grids) on the first half of the stream and evaluating it on the second half.
 
-Run this script in a fresh Python process so `POLARS_MAX_THREADS` takes effect at import time (reads `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
+Run this script in a new Python process so `POLARS_MAX_THREADS` takes effect at import time (reads `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 import os
@@ -160,7 +160,7 @@ mkt-std0        R² 0.699 where chosen, 0.734 after
 mkt-std1        R² 0.699 where chosen, 0.734 after
 ```
 
-Because `y` in `ticks.parquet` (Example data's `df`) depends on `x0` and `x1`, the `mkt-sz` specs score highest while adding noise feature `x2` lowers `R²`. Normally selecting on a slice overstates future `R²` ([Calibrating a model](../CALIBRATION.md)); here the second half scores higher because the first half includes each fit's [warm-up](../GLOSSARY.md#warm-up-and-readiness).
+Because `y` in `ticks.parquet` (Example data's `df`) depends on `x0` and `x1`, the `mkt-sz` specs rank highest while adding noise feature `x2` lowers `R²`. Normally selecting on a slice overstates future `R²` ([Calibrating a model](../CALIBRATION.md)). Here the second half reads higher because the first half includes each fit's [warm-up](../GLOSSARY.md#warm-up-and-readiness).
 
 At scale (2.56M rows across 64 groups, giving `6 × 64` parallel units per chunk), this query dropped from `29.0 s` on 1 thread to `4.3 s` on 14 threads. That benchmark was measured on 2026-09-29 with `scripts/parallel_bench.py`.
 
@@ -179,7 +179,7 @@ Control bank thread pools, Polars I/O concurrency, intra-spec splitting, and chu
 
 ## Check the result
 
-**Verify the active thread count with `rheon.thread_pool_size` and confirm bit-for-bit equality across thread counts.** Calling `rheon.thread_pool_size()` reports the default pool size, while `rheon.thread_pool_size(threads=n)` reports the size a bank with `threads=n` will use without spawning threads. This check uses `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+**Verify the active thread count with `rheon.thread_pool_size` and confirm equality to the bit across thread counts.** Calling `rheon.thread_pool_size()` reports the default pool size, while `rheon.thread_pool_size(threads=n)` reports the size a bank with `threads=n` will use without spawning threads. This check uses `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 import polars as pl
@@ -204,11 +204,11 @@ threads=4 runs on 4 threads
 |---|---|---|
 | CPU stays near one core despite `threads=8` | one single-group narrow spec exposes only one parallel work unit | run multiple specs in one bank, add `group=`, pass a `half_life` list, or enable `shards="auto"` / `gram_threads="auto"` on wide specs |
 | `POLARS_MAX_THREADS` change has no effect | `os.environ["POLARS_MAX_THREADS"]` ran after importing Polars or `rheon` | set `POLARS_MAX_THREADS` in the shell or before the first import |
-| `RHEON_MAX_THREADS` change is ignored mid-process | the shared default pool reads `RHEON_MAX_THREADS` once on first use | pass explicit `threads=n` per bank or query, or start a fresh Python process |
+| `RHEON_MAX_THREADS` change is ignored mid-process | the shared default pool reads `RHEON_MAX_THREADS` once on first use | pass explicit `threads=n` per bank or query, or start a new Python process |
 | `ValueError` passing `threads=0` | `0` is refused because `None` selects the default pool | omit `threads` (or pass `threads=None`) for the default pool, or pass an integer `>= 1` |
 | peak RAM climbs with high `POLARS_MAX_THREADS` | each Polars reader thread buffers Parquet blocks ahead of the bank | lower `POLARS_MAX_THREADS` while keeping bank `threads=` high ([Bound a run's memory](bound-memory.md#give-polars-fewer-threads-and-the-bank-every-core)) |
 
-When memory pressure — rather than CPU throughput — limits your run, separate Polars reader threads and cap state size in [Bound a run's memory](bound-memory.md); to tune chunk size for dispatch overhead versus RAM, see [Set the chunk size](set-the-chunk-size.md).
+When memory pressure — rather than CPU throughput — limits your run, separate Polars reader threads and cap state size in [Bound a run's memory](bound-memory.md). To tune chunk size for dispatch overhead versus RAM, see [Set the chunk size](set-the-chunk-size.md).
 
 ## Next steps
 

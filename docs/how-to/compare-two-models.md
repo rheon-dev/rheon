@@ -19,10 +19,10 @@ Use Diebold-Mariano when neither spec's feature set contains the other, and Clar
 2. **Run the query.**
 3. **For non-nested models, call `rp.eval.diebold_mariano(out, a=, b=)`.** Positive `dm` favors `a`, paired with a two-sided `p_value`. Pass `alternative="greater"` for a one-sided test that `a` beats `b` (`p_value < 0.05`).
 4. **For nested models, call `rp.eval.clark_west(out, big=, small=)`.** It returns a one-sided `p_value`. Values below `0.05` support the larger model at the 5% level.
-5. **Set `lags=` for Newey-West variance whenever loss differentials are serially correlated.** The default (`0`) assumes uncorrelated differentials. When both specs omit a persistent factor, `lags=0` falsely rejected equal accuracy on `24%` to `32%` of simulated streams at 5%. For targets looking `h` rows ahead, set `lags = min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 - 1)` so Bartlett taper bias shrinks with `n` while staying inside the `n > 4 (lags + 1)` gate (shorter groups return null). Whenever `lags > 0`, `diebold_mariano` and `clark_west` default to Kiefer and Vogelsang's `"fixed-b"` reference law, which accounts for finite-sample HAC variance noise and holds false rejections near 5%; pass `reference="normal"` for the normal limit instead. Note that `giacomini_white` and the decayed `half_life=` forms still use the asymptotic normal / chi-squared reference and over-reject when `(lags + 1) / n` is large.
+5. **Set `lags=` for Newey-West variance whenever loss differentials are serially correlated.** The default (`0`) assumes uncorrelated differentials. When both specs omit a persistent factor, `lags=0` falsely rejected equal accuracy on `24%` to `32%` of simulated streams at 5%. For targets looking `h` rows ahead, set `lags = min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 - 1)` so Bartlett taper bias shrinks with `n` while staying inside the `n > 4 (lags + 1)` gate (shorter groups return null). Whenever `lags > 0`, `diebold_mariano` and `clark_west` default to Kiefer and Vogelsang's `"fixed-b"` reference law, which accounts for finite-sample HAC variance noise and holds false rejections near 5%. Pass `reference="normal"` for the normal limit instead. `giacomini_white` and the decayed `half_life=` forms still use the asymptotic normal or chi-squared reference and over-reject when `(lags + 1) / n` is large.
 6. **Pass `group=`** to compute one test per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
 7. **Specify `loss=` on `diebold_mariano` for non-quadratic losses:** `loss="absolute"`, `loss="pinball"` with `quantile=`, `loss="linex"` with `linex_a=`, or a custom callable mapping a residual Polars expression to a loss expression.
-8. **For Harvey, Leybourne, and Newbold small-sample scaling on `diebold_mariano`, pass `harvey_correction=True` beside `reference="t"` (or `reference="normal"`).** It is refused beside `reference="fixed-b"` (including the default when `lags > 0`) because fixed-b already accounts for Bartlett finite-sample bias. Note that the factor matches their exact test only at `lags=0`, because positive lags here apply Bartlett weights rather than rectangular truncation.
+8. **For Harvey, Leybourne, and Newbold small-sample scaling on `diebold_mariano`, pass `harvey_correction=True` beside `reference="t"` (or `reference="normal"`).** It is refused beside `reference="fixed-b"` (including the default when `lags > 0`) because fixed-b already accounts for Bartlett finite-sample bias. That factor matches their exact test only at `lags=0`, because positive lags here apply Bartlett weights rather than rectangular truncation.
 
 This script compares two nested ridge specs across 200 streams (half with true extra slope `0.05`, half with `0`), showing how often Diebold-Mariano and Clark-West select the larger model:
 
@@ -96,7 +96,7 @@ Diebold-Mariano tests unconditional average loss over the full stream. Giacomini
 1. **Fit both specs in one bank and run the query.**
 2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the loss differential on a constant and its last `instrument_lags` values (default `1`), returning Wald statistic `gw`, degrees of freedom `df`, and `p_value`. A `p_value` below `0.05` rejects equal conditional accuracy.
 3. **Pass `instruments=` for additional columns known at prediction time** (never columns derived from the target).
-4. **For targets looking `h` rows ahead, set `horizon=h`** so instruments exclude the `h − 1` unresolved recent differentials. Leaving `lags=None` automatically uses `2 * h` lags (and `0` when `horizon=1`); passing an explicit `lags` below `h − 1` emits a warning. Because `giacomini_white` reads its Wald statistic against the asymptotic `χ²(q)` reference rather than fixed-b, very wide bandwidth ratios still over-reject, and groups need at least `max(q + 1, 4) * (lags + 1)` rows to report a value.
+4. **For targets looking `h` rows ahead, set `horizon=h`** so instruments exclude the `h − 1` unresolved recent differentials. Leaving `lags=None` uses `2 * h` lags (and `0` when `horizon=1`), while passing an explicit `lags` below `h − 1` emits a warning. Because `giacomini_white` reads its Wald statistic against the asymptotic `χ²(q)` reference rather than fixed-b, very wide bandwidth ratios still over-reject. Groups need at least `max(q + 1, 4) * (lags + 1)` rows to report a value.
 
 This script compares an equal-weighted ridge against a drifting-slope Kalman filter on `df` from [Example data](../EXAMPLE-DATA.md), where `ret`'s slope on `signal_a` flips at row 200:
 
@@ -125,7 +125,7 @@ Both tests favor `kalman`. The 2 degrees of freedom come from the constant plus 
 
 ## Read the comparison on every row
 
-Fixed-sample p-values — including rolling statistics produced by `half_life=` on `diebold_mariano` or `clark_west` — inflate false positives if you peek continuously and act on the first crossing. Use `seqtest` whenever you want anytime-valid evidence you can inspect on every row.
+Fixed-sample p-values — including decaying statistics produced by `half_life=` on `diebold_mariano` or `clark_west` — inflate false positives if you peek continuously and act on the first crossing. Use `seqtest` whenever you want anytime-valid evidence you can inspect on every row.
 
 `seqtest` tests which model lands closer more often by betting on the sign of `|resid_b| − |resid_a|`. Unlike squared-error tests, a model with occasional large outliers can win on hit frequency while losing on MSE — treat the two tests as answering distinct questions.
 
@@ -133,8 +133,8 @@ Its 5% guarantee holds whenever each upcoming sign is conditionally fair under e
 
 1. **Create a `seqtest` spec naming `a` and `b`.** It bets on the sign of `|resid_b| − |resid_a|` (positive favors `a`), skipping any row where either residual is null.
 2. **Place both specs and the `seqtest` spec in the same bank.**
-3. **For grid specs, select the residual slot with `a_suffix` or `b_suffix`** (such as `"@h500"` or `"__r0.5@h500"`; see [Find an output field by what it holds](find-an-output-field.md)). Omitting the suffix refuses the spec and prints available residual slots.
-4. **Match delayed-target settings on `seqtest`:** pass an `embargo` at least as long as either side's (on its clock), or pass the same `label_clock`. Otherwise `seqtest` would score delayed targets prematurely; the bank refuses shorter delays and prints the required `embargo`.
+3. **For grid specs, select the residual slot with `a_suffix` or `b_suffix`** (such as `"@h500"` or `"__r0.5@h500"`, as shown in [Find an output field by what it holds](find-an-output-field.md)). Omitting the suffix refuses the spec and prints available residual slots.
+4. **Match delayed-target settings on `seqtest`:** pass an `embargo` at least as long as either side's (on its clock), or pass the same `label_clock`. Otherwise `seqtest` would evaluate delayed targets prematurely. The bank refuses shorter delays and prints the required `embargo`.
 5. **Monitor `log_e_a_<t>` (and `log_e_b_<t>` for `b`) on every row,** rejecting the first time evidence reaches `ln 20` (5% anytime-valid level under the null).
 
 This script compares `kalman` and `ridge` across two stocks (`moves` with a drifting slope, `still` with a constant slope of `1`), illustrating why setting `min_weight` prevents noisy warm-up rows from triggering premature rejections:
@@ -212,7 +212,7 @@ With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `st
 
 If both specs' outputs already sit in a frame, `rp.eval.seqtest(out, a=, b=)` computes the exact same betting evidence directly in Polars.
 
-**To get anytime-valid confidence bounds on loss magnitude rather than sign alone, call `rp.eval.mean_seqtest(out, a=, b=, bound=)`.** It tracks the mean loss gain (`b` minus `a`) with 5% confidence sequences (`mean_<t>`, `lower_<t>`, `upper_<t>`, and `reject_<t>`) valid at every row under the same independence condition as `seqtest`. Pass `bound` as an upper limit on any single loss difference; using `loss="absolute"` lets you bound by maximum error rather than maximum squared error. Running on `pair` from `df` above:
+**To get anytime-valid confidence bounds on loss magnitude rather than sign alone, call `rp.eval.mean_seqtest(out, a=, b=, bound=)`.** It tracks the mean loss gain (`b` minus `a`) with 5% confidence sequences (`mean_<t>`, `lower_<t>`, `upper_<t>`, and `reject_<t>`) valid at every row under the same independence condition as `seqtest`. Pass `bound` as an upper limit on any single loss difference. Using `loss="absolute"` lets you bound by maximum error rather than maximum squared error. Running on `pair` from the `df` comparison:
 
 ```python
 # Compute anytime-valid 5% confidence bounds on mean absolute-error gain of kalman over ridge.
@@ -249,11 +249,11 @@ Verify that test assumptions match the structure of your stream:
 | Diebold-Mariano never favors a larger nested model | estimation-noise bias favors the smaller spec | use `rp.eval.clark_west` for nested models |
 | significant `dm` or Clark-West `p_value` disappears at higher `lags` | serial correlation in loss differentials caused `lags=0` to understate variance | set `lags` to `min(max(2 * h, ceil(1.3 * sqrt(n))), (n - 1) // 4 - 1)` for `h`-step forward targets, and positive whenever differentials persist |
 | significant result on nearly every stream (or none) | effect size is huge relative to noise, or streams are too short | inspect economic magnitude via `mse` in `rp.eval.compare_specs` |
-| `seqtest` crosses `ln 20` early then collapses | warm-up discrepancies between models or correlated error signs | set a common `min_weight` on both specs so `seqtest` scores only ready rows |
+| `seqtest` crosses `ln 20` early then collapses | warm-up discrepancies between models or correlated error signs | set a common `min_weight` on both specs so `seqtest` evaluates only ready rows |
 | both `log_e_a_<t>` and `log_e_b_<t>` cross `ln 20` on the same stream | persistent error runs violate the fair-coin null | thin rows to spacing longer than error memory and run `rp.eval.seqtest` on the thinned output |
 | `log_e_a_<t>` stays null or flat | at least one spec outputs null residuals on those rows | confirm both specs clear warm-up and predict on overlapping rows |
 
-To rank many candidate settings at once without pairwise tests, use `rp.eval.grid_search` or online grid selection ([Choose among a grid online](choose-among-a-grid-online.md)); to compute standalone summary metrics on one frame, see [Evaluate an output frame](evaluate-an-output-frame.md).
+To rank many candidate settings at once without pairwise tests, use `rp.eval.grid_search` or online grid selection ([Choose among a grid online](choose-among-a-grid-online.md)). To compute standalone summary metrics on one frame, see [Evaluate an output frame](evaluate-an-output-frame.md).
 
 ## Next steps
 

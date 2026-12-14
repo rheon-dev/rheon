@@ -82,7 +82,7 @@ Serve recommendations on unseen contexts from a fitted model bank without modify
 
 1. **Fit the model bank on historical logs**, as in [Fit the arms and measure a policy on the log](#fit-the-arms-and-measure-a-policy-on-the-log).
 2. **Call `bank.predict` on new rows with null `arm` and `reward` columns.** Rows with null `arm` or `reward` receive recommendations without altering any arm's fit.
-3. **Record the chosen `arm` (and `p_arm` under `"epsilon_greedy"`).** Saving `p_arm`—the probability assigned to the chosen arm—supplies the exact propensity required for future inverse-propensity evaluation of new policies.
+3. **Record the chosen `arm` (and `p_arm` under `"epsilon_greedy"`).** Saving `p_arm` — the probability assigned to the chosen arm — supplies the exact propensity required for future inverse-propensity evaluation of new policies.
 4. **Log the executed arm and realized reward once observed**, then feed those rows into subsequent `fit` or `fit_predict` calls.
 
 This example fits epsilon-greedy on `logged.parquet` and serves recommendations for three new contexts:
@@ -168,5 +168,5 @@ Extend this workflow with related guides and references:
 
 - [`bandit` model reference](../models/bandits-anomalies.md#bandit--linear-contextual-bandits) — exact LinUCB, Thompson sampling, and epsilon-greedy equations.
 - [Output fields for `bandit`](../OUTPUTS.md#bandit) — field dtypes and null rules for `arm`, `score_<arm>`, and `p_arm`.
-- [Serve from a saved state](serve-from-a-saved-state.md) — score unseen contexts from a frozen bank file in Python or from the command line.
+- [Serve from a saved state](serve-from-a-saved-state.md) — predict unseen contexts from a frozen bank file in Python or from the command line.
 - [Read the coefficients](read-the-coefficients.md) — inspect and reshape per-arm slopes returned by `bank.coef()`.

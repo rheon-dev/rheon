@@ -13,13 +13,17 @@ Prepare the library, daily prices, and corporate actions:
 
 ## Build the factor and the index before the bank
 
-One share held at the prior close becomes `split_ratio` shares at today's close (each worth `P_t`) plus `dividend` cash on an ex-date. That single-day gain defines the **forward factor**:
+One share held at the prior close becomes `split_ratio` shares at today's close (each worth $P_t$) plus `dividend` cash on an ex-date. That single-day gain defines the **forward factor**:
 
-`f_t = (P_t * s_t + D_t) / P_(t-1)`
+$$
+f_t = \frac{P_t s_t + D_t}{P_{t-1}}
+$$
 
-where `P` is the close, `s` is `split_ratio`, and `D` is `dividend`. On ordinary days (`s = 1`, `D = 0`), `f_t` reduces to `P_t / P_(t-1)`. On a 2-for-1 split or ex-dividend date, `s_t` and `D_t` cancel the mechanical price drop so `f_t` reflects only the market move. Multiplying factors forward from `1.0` on each symbol's first day builds a jump-free **total-return index**:
+Here $P_t$ is the close, $s_t$ is `split_ratio`, and $D_t$ is `dividend`. On ordinary days ($s_t = 1$, $D_t = 0$), $f_t$ reduces to $P_t / P_{t-1}$. On a 2-for-1 split or ex-dividend date, $s_t$ and $D_t$ cancel the mechanical price drop so $f_t$ reflects only the market move. Multiplying factors forward from $I_0 = 1$ on each symbol's first day builds a jump-free **total-return index**:
 
-`I_t = I_(t-1) * f_t`
+$$
+I_t = I_{t-1} f_t
+$$
 
 Compute the index in Polars before calling `.rheon.with_windows`:
 
@@ -29,7 +33,7 @@ Compute the index in Polars before calling `.rheon.with_windows`:
 4. **Sort back into global clock order** with `maintain_order=True`, which `.rheon.with_windows` requires across groups ([Make features that look back over the stream](make-window-features.md)).
 5. **Run `.rheon.with_windows` on `index`** with `group="symbol"`.
 
-`shift` and `cum_prod` cross row boundaries and belong in the Polars query before rheon. Passing either inside a window formula is refused by name because window formulas evaluate element-wise per chunk—otherwise `shift` or `cum_prod` would break at chunk boundaries.
+`shift` and `cum_prod` cross row boundaries and belong in the Polars query before rheon. Passing either inside a window formula fails with an error naming the method. Window formulas evaluate element-wise per chunk, so cross-row operations would break at chunk boundaries.
 
 This self-contained recipe simulates 60 trading days for `AAA` (2-for-1 split on day 30) and `BBB` (`2.00` dividend on day 45). It compares 10-day half-life means of raw `price` versus `index`, then demonstrates the formula refusal:
 
@@ -114,13 +118,13 @@ On `AAA`'s split day, the raw price plunges `50.7%`, dragging the raw mean down 
 
 ## Read the level in today's price units
 
-**Convert `index_mean` (`E_t`) back into today's quoted share units as `level_t = E_t * P_t / I_t`:**
+**Convert `index_mean` ($E_t$) back into today's quoted share units as $\text{level}_t = E_t P_t / I_t$:**
 
 ```python
 with_level = means.with_columns(level=pl.col("index_mean") * pl.col("price") / pl.col("index"))
 ```
 
-Because `E_t = sum(w_i * I_i)` is linear in `I_t`, multiplying by `P_t / I_t` restates every historical close `P_i` as `I_i * P_t / I_t` in today's shares with dividends reinvested. Equivalently, rescaling a running mean between day `t-1` and day `t` by `(P_t / P_(t-1)) / f_t` gives the same `level`. That factor is `1` on normal days, `1 / s_t` on a pure split, and `P_t / (P_t + D_t)` on a pure dividend ([Check the result](#check-the-result)).
+Because $E_t = \sum_i w_i I_i$ is linear in $I_t$, multiplying by $P_t / I_t$ restates every historical close $P_i$ as $I_i P_t / I_t$ in today's shares with dividends reinvested. Equivalently, rescaling a running mean between day $t-1$ and day $t$ by $(P_t / P_{t-1}) / f_t$ gives the same `level`. That factor is $1$ on normal days, $1 / s_t$ on a pure split, and $P_t / (P_t + D_t)$ on a pure dividend ([Check the result](#check-the-result)).
 
 Because `level` adjusts into current share units (`~47` beside `AAA`'s post-split price of `44`, versus `~92` for `raw_mean`), **dimensionless ratios such as `price / level` stay completely continuous across splits and ex-dates:**
 
@@ -142,11 +146,13 @@ BBB, day 45: price over its mean, raw 0.990 -> 0.937, adjusted 0.990 -> 0.985
 
 ## Leave the dividend's gain out
 
-The total-return index credits dividends as reinvested returns. **To strip out the ex-date drop without crediting the dividend as a gain, divide `P_t * s_t` by `P_(t-1) - D_t`:**
+The total-return index credits dividends as reinvested returns. **To strip out the ex-date drop without crediting the dividend as a gain, divide $P_t s_t$ by $P_{t-1} - D_t$:**
 
-`f_t = P_t * s_t / (P_(t-1) - D_t)`
+$$
+f_t = \frac{P_t s_t}{P_{t-1} - D_t}
+$$
 
-This equals the split-adjusted ratio `P_t * s_t / P_(t-1)` divided by `c_t` = `(P_(t-1) - D_t) / P_(t-1)`, matching price-only back-adjustment while remaining strictly forward-looking. **To adjust for splits only (keeping ex-dividend drops in the series),** set `D_t = 0` so `f_t = P_t * s_t / P_(t-1)`.
+This equals the split-adjusted ratio $P_t s_t / P_{t-1}$ divided by $c_t = (P_{t-1} - D_t) / P_{t-1}$, matching price-only back-adjustment while remaining strictly forward-looking. **To adjust for splits only (keeping ex-dividend drops in the series),** set $D_t = 0$ so $f_t = P_t s_t / P_{t-1}$.
 
 This recipe contrasts `BBB`'s total-return and price-only factors on day 45 and cumulative indexes at day 59:
 
@@ -180,7 +186,7 @@ Vendor adjusted closes work backward from the latest download date, introducing 
 
 ## Feed it a stream in chunks
 
-**Carry each symbol's final `price` and `index` across chunk boundaries whenever streams arrive incrementally.** Without carried state, `shift(1)` and `cum_prod()` reset on every chunk, hiding splits on a chunk's opening day and breaking `P_t / I_t` continuity. Save the per-symbol carry table alongside your bank or [window run](resume-a-window-run.md) `save_state`/`load_state` file:
+**Carry each symbol's final `price` and `index` across chunk boundaries whenever streams arrive incrementally.** Without carried state, `shift(1)` and `cum_prod()` reset on every chunk, hiding splits on a chunk's opening day and breaking $P_t / I_t$ continuity. Save the per-symbol carry table alongside your bank or [window run](resume-a-window-run.md) `save_state`/`load_state` file:
 
 1. **Persist each symbol's final `price` and `index`** to Parquet (`carry.parquet`) after processing each chunk.
 2. **Left-join that table onto the incoming chunk by `symbol`,** filling `shift(1)`'s null first row with `last_price` and multiplying `cum_prod()` by `last_index`.
@@ -238,14 +244,14 @@ Choose the corporate-action formula, chunk carry state, and clock scale across y
 | option | when to set it | effect |
 |---|---|---|
 | `split_ratio`, `dividend` | every symbol-day row | Expresses new shares per old share (`1.0` normally) and cash per pre-ex-date share (`0.0` normally) to cancel mechanical jumps. |
-| Total-return vs. price-only factor | building `factor` before `.rheon.with_windows` | `(P_t * s_t + D_t) / P_(t-1)` credits dividends as gains; `P_t * s_t / (P_(t-1) - D_t)` strips ex-date drops without crediting dividends. |
+| Total-return vs. price-only factor | building `factor` before `.rheon.with_windows` | $(P_t s_t + D_t) / P_{t-1}$ credits dividends as gains; $P_t s_t / (P_{t-1} - D_t)$ strips ex-date drops without crediting dividends. |
 | `level = index_mean * price / index` | converting index averages back to share units | Restates any linear window summary of `index` in today's quoted share units so `price / level` stays continuous. |
 | `carry.parquet` (`last_price`, `last_index`) | feeding incremental chunks | Preserves `shift(1)` and `cum_prod()` continuity across chunk cuts; store beside your bank or window state file. |
 | `clock` (`day` vs. `Date`/`Datetime`) and `gap_cap` | `.rheon.with_windows` and bank specs | Trading-day counters skip weekend decay; calendar clocks decay across weekends and reset halted symbols past `gap_cap`. |
 
 ## Check the result
 
-**Verify `level` against a hand-rescaled EWMA matching Polars' `ewm_mean_by` recursion.** Rescale the prior mean by `(P_t / P_(t-1)) / f_t`, decay by `0.5 ** (step / half_life)`, blend in today's close, and confirm that `factor` equals the raw ratio on every non-event day:
+**Verify `level` against a hand-rescaled EWMA matching Polars' `ewm_mean_by` recursion.** Rescale the prior mean by $(P_t / P_{t-1}) / f_t$, decay by $0.5^{\Delta\text{clock} / \text{half\_life}}$, blend in today's close, and confirm that `factor` equals the raw ratio on every non-event day:
 
 ```python
 # Recompute AAA's level by rescaling the prior EWMA on each day, decaying, and blending today's close.
@@ -285,7 +291,7 @@ If your feed already carries clean total returns without price jumps, pass them 
 
 Extend this workflow with these related guides and references:
 
-- [Make features that look back over the stream](make-window-features.md) — compute rolling and exponentially weighted features over the adjusted index.
+- [Make features that look back over the stream](make-window-features.md) — compute unweighted rolling and exponentially weighted window features over the adjusted index.
 - [Resume a window run](resume-a-window-run.md) — pair `.rheon.with_windows` `save_state`/`load_state` with your per-symbol carry table.
 - [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — persist window and model-bank stages atomically in one file.
 - [Put rows in clock order](put-rows-in-clock-order.md) — maintain global `(clock, symbol)` ordering after joins and chunked loads.

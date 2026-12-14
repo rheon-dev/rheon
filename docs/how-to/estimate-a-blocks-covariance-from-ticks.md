@@ -23,14 +23,14 @@ Because closing a block ends its memory, `rcov` uses no decay and refuses `half_
    | `"kernel"` | multivariate realized kernel (Barndorff-Nielsen, Hansen, Lunde & Shephard 2011): `sum_h k(h/(H+1)) Gamma_h` with Parzen weights and jittered endpoints | noisy returns and refresh-time aligned streams (default) |
    | `"preavg"` | modulated realized covariance (Christensen, Kinnebrock & Podolskij 2010): returns pre-averaged over `k_n = ceil(theta * block_rows^0.6)` rows | noisy, sparsely observed or asynchronous series carried forward |
 
-   For refresh-time aligned streams, keep `kind="kernel"` (default). Its bandwidth `H` is estimated automatically from the data unless you fix it via `bandwidth=`.
-2. **Difference prices within each block in the Polars query before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads).** Apply `.diff().over("block")` so no return crosses a block boundary. For sparsely observed series, chain `forward_fill().over("block")` before `diff()`. The bank [skips](../GLOSSARY.md#the-model-bank-and-what-it-reads) any row containing a null return—including each block's first row and any leading rows before a series' first tick in the block.
+   For refresh-time aligned streams, keep `kind="kernel"` (default). Unless you set `bandwidth=`, `rcov` estimates the lag depth `H` automatically using a two-step Parzen-kernel diagonal IV pilot (pass `iv_floor=1.0` to use raw `iv_sparse` instead). When setting custom subsampling strides, `iv_stride` must exceed `noise_stride`.
+2. **Difference prices within each block in the Polars query before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads).** Apply `.diff().over("block")` so no return crosses a block boundary. For sparsely observed series, chain `forward_fill().over("block")` before `diff()`. The bank [skips](../GLOSSARY.md#the-model-bank-and-what-it-reads) any row containing a null return — including each block's first row and any leading rows before a series' first tick in the block.
 3. **Set `group` to the block column and `group_close="monotone"`.** Each block closes and emits its matrix as soon as the next block's first row arrives.
 4. **Provide `block_rows` (expected rows per block).** This sizes the internal ring buffer (counted against `max_state_bytes` and `bank.total_bytes()`) and sets `"preavg"`'s window. Treat it as a sizing hint rather than a hard row cap. Data-driven `"kernel"` requires `block_rows`, and `"preavg"` requires either `block_rows` or `preavg_rows`.
 5. **Pass `psd=False` under `"preavg"` when reading correlations directly.** This selects the bias-corrected balanced form with window `k_n = floor(theta * sqrt(block_rows))`, which achieved the lowest error in Regimes §8. Keep the default `psd=True` when subsequent steps require a guaranteed positive semi-definite matrix.
 6. **Create the model bank with `rp.ModelBank(specs)`.**
 7. **Stream the returns through `bank.fit(returns)`.**
-8. **Read finished blocks from `bank.closed_groups(name)`.** `rcov` and `rcorr` store the matrix's upper triangle row by row as a flat list—for two series, `rcorr` is `[1, r, 1]`, so element `1` is `r`. Companion fields include `rcov_n`, `rcov_kind`, `rcov_bandwidth_used`, `rcov_omega2`, `rcov_iv_sparse` (noise variance and sparse integrated variance behind the kernel bandwidth), and `rcov_iq` (a realized-quarticity proxy).
+8. **Read finished blocks from `bank.closed_groups(name)`.** `rcov` and `rcorr` store the matrix's upper triangle row by row as a flat list — for two series, `rcorr` is `[1, r, 1]`, so element `1` is `r`. Companion fields include `rcov_n`, `rcov_kind`, `rcov_bandwidth_used`, `rcov_omega2`, `rcov_iv_sparse` (noise variance and sparse integrated variance behind the kernel bandwidth), and `rcov_iq` (a realized-quarticity proxy).
 
 This example simulates 20 blocks of two noisy price series whose latent returns correlate at `0.6`, with `p2` observed on only 30% of rows, comparing all four `rcov` variants in one pass:
 
@@ -100,21 +100,21 @@ Select the block covariance estimator, ring sizing, and positive semi-definite p
 | `group_close` | `None` | Set `"monotone"` with `group` so each finished block emits its covariance row into `bank.closed_groups()`. |
 | `block_rows` | `None` | Expected rows per block; sizes the lag ring and is required for data-driven `"kernel"` bandwidth selection. |
 | `preavg_rows` | `None` | Fixed pre-averaging window length for `"preavg"` when you prefer an explicit window over `block_rows`. |
-| `bandwidth` | `None` | Fixed kernel lag depth `H` for `"kernel"`; leave unset to estimate `H` automatically from noise and integrated variance. |
+| `bandwidth` | `None` | Fixed kernel lag depth `H` for `"kernel"`; leave unset to estimate `H` automatically via a two-step Parzen-kernel IV pilot (`iv_floor=1.0` uses raw `iv_sparse`). |
 | `psd` | `True` | Projects negative eigenvalues to zero; set `False` under `"preavg"` for the bias-corrected balanced estimator. |
 
 ## Check that it worked
 
-**Simulate noisy tick blocks matching your own sparsity and compare all `kind` options side by side in one bank.** Each variant runs over the same stream at minimal overhead.
+**Simulate noisy tick blocks matching your own sparsity and compare all `kind` options side by side in one bank.** Each variant runs over the same stream with minimal overhead.
 
 | what you see | what it means | what to do |
 |---|---|---|
 | one fewer block than total blocks in the file | `group_close="monotone"` closes a block only once a subsequent block key arrives | expected; the final block stays open until the next block arrives |
 | `rcov` and `rcorr` null for a block | the block had too few usable returns to estimate (for instance shorter than the kernel's `2m` endpoint stretch) | verify the block grouping column and tick density |
 | `rcov_psd_repaired` is `True` | negative eigenvalues were clipped under `psd=True` to restore positive semi-definiteness | inspect the repaired matrix; null means repair failed (non-finite entry or failed eigendecomposition) |
-| `ValueError` naming `half_life` or `lam` | block closure defines `rcov`'s memory, so exponential decay is refused | omit `half_life` and `lam` |
+| `ValueError` naming `half_life`, `lam`, or `iv_stride` | block closure defines `rcov`'s memory (so decay is refused), and `iv_stride` must exceed `noise_stride` | omit `half_life` and `lam`, and keep `iv_stride > noise_stride` |
 
-For continuously updated rolling covariances without discrete block closures, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For univariate intraday variance and jump splits, use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
+For exponentially weighted covariances without discrete block closures, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For univariate intraday variance and jump splits, use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
 
 ## Next steps
 
