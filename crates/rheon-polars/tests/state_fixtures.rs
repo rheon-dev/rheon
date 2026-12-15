@@ -68,7 +68,7 @@ use rheon_polars::rheon_core::SCHEMA_VERSION;
 use rheon_polars::rheon_core::bars::BarKind;
 use rheon_polars::{
     AggKind, AggSpec, Bank, BarThreshold, Bars, BarsConfig, MIN_BANK_SCHEMA_VERSION, Merge,
-    MergeConfig, RefreshCols, RefreshTime, Spec, StateKind, WindowsConfig, WindowsRun,
+    MergeClose, MergeConfig, RefreshCols, RefreshTime, Spec, StateKind, WindowsConfig, WindowsRun,
     checkpoint_bytes, load_checkpoint,
 };
 
