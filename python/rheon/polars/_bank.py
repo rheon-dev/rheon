@@ -114,12 +114,15 @@ def _to_drain_clock(
     meta: list[tuple[str | None, str | None, bool, bool]],
     names: list[str],
     spec_index: int | None,
+    who: str = "ModelBank.drain_to",
+    arg: str = "clock",
 ) -> tuple[str, float, int]:
-    """Validate and convert a Python clock argument for ``ModelBank.drain_to``."""
-    who = "ModelBank.drain_to"
+    """Validate and convert a Python clock argument for ``ModelBank.drain_to``,
+    or, named by ``who`` and ``arg``, for ``drop_groups(before=)``."""
+    call = who.removeprefix("ModelBank.")
     if isinstance(clock, bool) or clock is None:
         msg = (
-            f"{who}: clock must be a number, date, datetime, or timedelta, not "
+            f"{who}: {arg} must be a number, date, datetime, or timedelta, not "
             f"{type(clock).__name__}. Pass a clock value matching the bank's clock column."
         )
         raise WrongTypeError(msg)
@@ -138,19 +141,19 @@ def _to_drain_clock(
             if kind == "datetime":
                 if tz is not None and clock.tzinfo is None:
                     msg = (
-                        f'spec "{names[i]}": clock column has time zone {tz!r}, but drain_to '
+                        f'spec "{names[i]}": clock column has time zone {tz!r}, but {call} '
                         "received a naive datetime. Pass a timezone-aware datetime."
                     )
                     raise WrongTypeError(msg)
                 if tz is None and clock.tzinfo is not None:
                     msg = (
-                        f'spec "{names[i]}": clock column has no time zone, but drain_to '
+                        f'spec "{names[i]}": clock column has no time zone, but {call} '
                         "received a timezone-aware datetime. Pass a naive datetime."
                     )
                     raise WrongTypeError(msg)
             elif kind in ("date", "duration"):
                 msg = (
-                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a '
+                    f'spec "{names[i]}": clock column is a {kind}, but {call} received a '
                     f"datetime. Pass a {kind} value matching the clock column."
                 )
                 raise WrongTypeError(msg)
@@ -173,7 +176,7 @@ def _to_drain_clock(
             kind = meta[i][0]
             if kind in ("datetime", "duration"):
                 msg = (
-                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a date. '
+                    f'spec "{names[i]}": clock column is a {kind}, but {call} received a date. '
                     f"Pass a {kind} value matching the clock column."
                 )
                 raise WrongTypeError(msg)
@@ -191,7 +194,7 @@ def _to_drain_clock(
             kind = meta[i][0]
             if kind in ("date", "datetime"):
                 msg = (
-                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a '
+                    f'spec "{names[i]}": clock column is a {kind}, but {call} received a '
                     f"timedelta. Pass a {kind} value matching the clock column."
                 )
                 raise WrongTypeError(msg)
@@ -212,7 +215,7 @@ def _to_drain_clock(
             if "numeric" in kinds:
                 msg = (
                     f"{who}: the bank mixes integer and floating-point clocks across specs. "
-                    "Pass spec= to drain each separately."
+                    "Pass spec= to handle each separately."
                 )
                 raise ValueError(msg)
             if not (_I64_MIN <= v <= _I64_MAX):
@@ -228,7 +231,7 @@ def _to_drain_clock(
         return ("f64", float(clock), 0)
 
     msg = (
-        f"{who}: clock must be a number, date, datetime, or timedelta, not "
+        f"{who}: {arg} must be a number, date, datetime, or timedelta, not "
         f"{type(clock).__name__}. Pass a clock value matching the bank's clock column."
     )
     raise WrongTypeError(msg)
@@ -780,11 +783,20 @@ class ModelBank:
         picked = range(n) if spec is None else [self._spec_index(spec, "ModelBank.groups")]
         return self._native.groups(list(picked))
 
-    def drop_groups(self, keys: str | Iterable[str | None], spec: str | int | None = None) -> int:
-        """Remove live model state for the given group keys.
+    def drop_groups(
+        self,
+        keys: str | Iterable[str | None] | None = None,
+        spec: str | int | None = None,
+        *,
+        before: float | int | datetime.datetime | datetime.date | datetime.timedelta | None = None,
+    ) -> int:
+        """Remove live model state for the given group keys, or for every group
+        a clock has left behind.
 
         Use this method to reclaim memory from inactive groups found via
-        :meth:`groups`. To close and free groups automatically as they end,
+        :meth:`groups`. Name the groups with ``keys``, or let ``before=`` pick
+        them in one call, which is a chunk loop's sweep of the groups that
+        have gone quiet. To close and free groups automatically as they end,
         configure ``group_close`` on the spec instead.
 
         .. rubric:: Parameters
@@ -792,10 +804,33 @@ class ModelBank:
         ``keys``
             One group key string or an iterable of group key strings (use
             ``[None]`` to drop the null group), matching the ``group`` column
-            of :meth:`groups`. Absent keys are ignored silently.
+            of :meth:`groups`. Absent keys are ignored silently. Give ``keys``
+            or ``before``, not both.
         ``spec``
             Spec name or integer index to drop from. Default ``None`` drops
-            the keys from every spec.
+            from every spec (with ``before``, from every spec that reads a
+            clock column).
+        ``before``
+            A clock value of the type of the spec's clock column: a number, an
+            integer, a ``datetime`` (timezone-aware only where the column has a
+            time zone), a ``date`` or a ``timedelta``. Drops every group whose
+            ``clock_last`` in :meth:`groups` is before it, which is what
+            ``drop_groups(keys)`` does for the keys of
+            ``groups().filter(pl.col("clock_last") < before)``: the bank
+            afterwards is the same to the bit. A group whose last clock is
+            exactly ``before`` is kept. ``clock_last`` is the clock the group's
+            next row is measured from. A row of weight 0 moves it nowhere, so
+            such a row does not keep a group alive; a row with a missing
+            feature does move it. A group with no ``clock_last`` yet, because
+            every row routed to it had weight 0, has no clock to be before
+            ``before`` and is kept; ``keys`` removes it. A temporal clock is
+            compared in the integer nanoseconds the stream keeps, so two
+            stamps a nanosecond apart are told apart.
+
+            Without ``spec``, a spec with no clock column has nothing to
+            compare and is left as it is. With ``spec`` naming one, or in a bank
+            where no spec reads a clock column, the call is refused: drop such
+            groups by ``keys``.
 
         .. rubric:: Returns
 
@@ -806,7 +841,15 @@ class ModelBank:
         .. rubric:: Raises
 
         ``TypeError``
-            ``keys`` is ``None`` or not a string or iterable of strings/``None``.
+            Neither ``keys`` nor ``before`` is given, both are, or ``keys`` is
+            not a string or iterable of strings/``None``.
+        :class:`~rheon.WrongTypeError`
+            ``before`` is of another type than a selected spec's clock column,
+            or a ``datetime`` of the wrong time-zone kind.
+        ``ValueError``
+            ``before`` is not finite or overflows 64-bit nanoseconds, ``spec``
+            has no clock column, no spec reads a clock column, or the bank is
+            broken. A refusal leaves every group in place.
         ``KeyError``
             ``spec`` names a spec not in this bank.
         ``IndexError``
@@ -830,22 +873,54 @@ class ModelBank:
 
             1
 
+        A loop that keeps a group for ten minutes after its last row:
+
+        .. code-block:: python
+
+            spec = rp.spec.ewridge(
+                "ridge", targets=["y"], features=["x0"], group="stock_id",
+                clock="ts", gap_cap="5m", half_life="1h",
+            )
+            bank = rp.ModelBank([spec])
+            bank.fit_predict(df)
+            cutoff = df["ts"].max() - datetime.timedelta(minutes=10)
+            print(bank.drop_groups(before=cutoff))
+
+        .. code-block:: text
+
+            0
+
         .. rubric:: See also
 
         - :meth:`groups`, to list live groups and their last clock values.
         - :meth:`total_bytes`, to verify reclaimed memory.
         """
-        index = None if spec is None else self._spec_index(spec, "ModelBank.drop_groups")
+        who = "ModelBank.drop_groups"
+        index = None if spec is None else self._spec_index(spec, who)
+        if before is not None:
+            if keys is not None:
+                msg = (
+                    f"{who}: keys and before both name the groups to drop, so give one. Pass "
+                    "keys for the groups by name, or before for the groups whose last clock is "
+                    "before it."
+                )
+                raise TypeError(msg)
+            meta = self._native.clock_dtypes()
+            names = self._native.spec_names()
+            kind, f64_val, i64_val = _to_drain_clock(
+                before, meta, names, index, who=f"{who}(before=)", arg="before"
+            )
+            return self._native.drop_groups_before(kind, f64_val, i64_val, index)
         # A string alone is one key, not its characters: a group key is a
         # string, and Polars reads a lone name where it takes a list the same way.
-        who = "ModelBank.drop_groups"
         if keys is None or not isinstance(keys, (str, Iterable)):
             # `None` alone is how every reader names the null group, but here
             # it would be read as no keys at all (review fable2, Y4).
             msg = (
                 f"{who}: keys must be a list of group keys, or one key as a string, but it is "
                 f"{keys!r}. Pass a list of keys, as groups() writes them; to drop the null "
-                "group, pass [None]."
+                "group, pass [None]. To drop the groups whose last clock is before a clock "
+                "value, pass before=."
             )
             raise TypeError(msg)
         listed: list[str | None] = [keys] if isinstance(keys, str) else list(keys)

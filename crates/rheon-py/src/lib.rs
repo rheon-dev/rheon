@@ -1190,6 +1190,32 @@ impl PyModelBank {
             .map_err(PyValueError::new_err)
     }
 
+    /// `Bank::drop_groups_before`: forget every group whose last counted
+    /// row's clock is before the given one, `kind` as `drain_to` takes it.
+    #[pyo3(signature = (kind, f64_val, i64_val, spec=None))]
+    fn drop_groups_before(
+        slf: &Bound<'_, Self>,
+        kind: &str,
+        f64_val: f64,
+        i64_val: i64,
+        spec: Option<usize>,
+    ) -> PyResult<usize> {
+        let cv = match kind {
+            "f64" => ClockValue::F64(f64_val),
+            "i64" => ClockValue::I64(i64_val),
+            "ns" => ClockValue::Ns(i64_val),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "drop_groups: unknown clock kind {other:?}. Pass one of \"f64\", \"i64\", or \"ns\"."
+                )));
+            }
+        };
+        let mut this = slf.try_borrow_mut().map_err(|_| busy("drop_groups"))?;
+        this.inner
+            .drop_groups_before(cv, spec)
+            .map_err(|e| bank_err(&e))
+    }
+
     /// Per spec: `(clock_dtype_kind, tz, has_clock, has_duration)` so Python
     /// can validate and convert temporal / integer / float clock arguments
     /// cleanly for [`Self::drain_to`].

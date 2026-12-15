@@ -32,6 +32,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`drop_groups(before=clock)` on `ModelBank` and `rheon_bank::Bank`
+  (`drop_groups_before`).** One call forgets every group whose last clock is
+  before a given clock, for a chunk loop's sweep of the groups that have
+  gone quiet, where it took a `groups()` read, a filter and a list of keys. It
+  does what `drop_groups(keys)` does for the keys of the groups `groups()`
+  reports a `clock_last` before `before` for, and the bank it leaves is
+  that call's to the bit. The comparison is strict (a group whose last
+  clock is `before` is kept) and exact: a temporal clock is compared in the
+  integer nanoseconds the stream keeps, an integer clock as integers. A row
+  of weight 0 moves no group's last clock, so it does not keep a group
+  alive; a group whose rows all weighed 0 has no last clock and is kept.
+  Without `spec=`, a spec with no clock column is left as it is; naming one,
+  or a bank none of whose specs reads a clock column, is refused, as is a
+  `before` of another type than the clock column's or one that is not
+  finite, before any group is dropped. Outputs and states are unchanged.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

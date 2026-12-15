@@ -1544,6 +1544,7 @@ mod cap_prepass;
 mod closed_coef_tests;
 mod closed_rows;
 mod drain;
+mod drop_before;
 mod inline;
 #[cfg(test)]
 mod refit_reserved_tests;

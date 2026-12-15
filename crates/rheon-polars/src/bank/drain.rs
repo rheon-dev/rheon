@@ -9,7 +9,7 @@ use crate::stream::{ClockDtype, IntWidth, write_ready_coefs};
 use refusals::{over_budget, over_state_cap_before};
 
 /// Check that `v` fits inside an integer clock column's recorded width.
-fn check_int_width(spec: &Spec, width: IntWidth, v: i64) -> PolarsResult<()> {
+fn check_int_width(who: &str, spec: &Spec, width: IntWidth, v: i64) -> PolarsResult<()> {
     let fits = match width {
         IntWidth::I8 => i8::try_from(v).is_ok(),
         IntWidth::I16 => i16::try_from(v).is_ok(),
@@ -32,7 +32,7 @@ fn check_int_width(spec: &Spec, width: IntWidth, v: i64) -> PolarsResult<()> {
             IntWidth::U64 => "UInt64",
         };
         polars_bail!(ComputeError:
-            "spec {:?}: drain_to clock {v} is outside the range of the clock column's dtype \
+            "spec {:?}: {who} clock {v} is outside the range of the clock column's dtype \
              {name}. Pass an integer clock value within {name}.",
             spec.name
         );
@@ -41,8 +41,10 @@ fn check_int_width(spec: &Spec, width: IntWidth, v: i64) -> PolarsResult<()> {
 }
 
 /// Validate that `clock` matches `spec`'s clock dtype (or its declared spans
-/// when the spec has not yet seen any chunk).
-fn check_clock_dtype(
+/// when the spec has not yet seen any chunk). `who` names the call in a
+/// refusal: `drain_to`, or `drop_groups(before=)`.
+pub(super) fn check_clock_dtype(
+    who: &str,
     spec: &Spec,
     dtype: Option<&ClockDtype>,
     clock: ClockValue,
@@ -51,7 +53,7 @@ fn check_clock_dtype(
         return match clock {
             ClockValue::I64(_) | ClockValue::F64(_) => Ok(()),
             ClockValue::Ns(_) => Err(crate::wrong_type(format!(
-                "spec {:?}: drain_to received a temporal clock, but this spec has no clock \
+                "spec {:?}: {who} received a temporal clock, but this spec has no clock \
                  column (row-count clock). Pass an integer row index instead.",
                 spec.name
             ))),
@@ -62,25 +64,25 @@ fn check_clock_dtype(
         Some(ClockDtype::Numeric) => match clock {
             ClockValue::F64(_) => Ok(()),
             ClockValue::I64(_) => Err(crate::wrong_type(format!(
-                "spec {:?}: clock column {col:?} is floating-point, but drain_to received an \
+                "spec {:?}: clock column {col:?} is floating-point, but {who} received an \
                  integer clock. Pass a floating-point clock value.",
                 spec.name
             ))),
             ClockValue::Ns(_) => Err(crate::wrong_type(format!(
-                "spec {:?}: clock column {col:?} is numeric, but drain_to received a temporal \
+                "spec {:?}: clock column {col:?} is numeric, but {who} received a temporal \
                  clock. Pass a numeric clock value.",
                 spec.name
             ))),
         },
         Some(ClockDtype::Int(w)) => match clock {
-            ClockValue::I64(v) => check_int_width(spec, *w, v),
+            ClockValue::I64(v) => check_int_width(who, spec, *w, v),
             ClockValue::F64(_) => Err(crate::wrong_type(format!(
-                "spec {:?}: clock column {col:?} is an integer clock, but drain_to received a \
+                "spec {:?}: clock column {col:?} is an integer clock, but {who} received a \
                  floating-point clock. Pass an integer clock value.",
                 spec.name
             ))),
             ClockValue::Ns(_) => Err(crate::wrong_type(format!(
-                "spec {:?}: clock column {col:?} is an integer clock, but drain_to received a \
+                "spec {:?}: clock column {col:?} is an integer clock, but {who} received a \
                  temporal clock. Pass an integer clock value.",
                 spec.name
             ))),
@@ -89,7 +91,7 @@ fn check_clock_dtype(
             match clock {
                 ClockValue::Ns(_) => Ok(()),
                 ClockValue::F64(_) | ClockValue::I64(_) => Err(crate::wrong_type(format!(
-                    "spec {:?}: clock column {col:?} is temporal, but drain_to received a numeric \
+                    "spec {:?}: clock column {col:?} is temporal, but {who} received a numeric \
                      clock. Pass a temporal clock value matching the clock column.",
                     spec.name
                 ))),
@@ -105,7 +107,7 @@ fn check_clock_dtype(
             if has_duration && !matches!(clock, ClockValue::Ns(_)) {
                 return Err(crate::wrong_type(format!(
                     "spec {:?}: clock column {col:?} uses duration parameters, so it requires a \
-                     temporal clock, but drain_to received a numeric clock. Pass a temporal clock \
+                     temporal clock, but {who} received a numeric clock. Pass a temporal clock \
                      value.",
                     spec.name
                 )));
@@ -244,7 +246,7 @@ impl Bank {
                 continue;
             }
             let s = &self.specs[si];
-            check_clock_dtype(s, self.clock_dtypes[si].as_ref(), clock)?;
+            check_clock_dtype("drain_to", s, self.clock_dtypes[si].as_ref(), clock)?;
             for (at, (key, stream)) in self.states[si].iter().enumerate() {
                 if let Some(filter) = &key_set
                     && !filter.contains(key)

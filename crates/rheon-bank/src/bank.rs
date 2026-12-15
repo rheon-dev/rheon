@@ -372,6 +372,58 @@ impl Bank {
             .map_err(refused(ErrorKind::Argument))
     }
 
+    /// Forget every group whose last clock is before `before` -- in every
+    /// spec that reads a clock column, or in spec `spec` (an index in spec
+    /// order) -- and return how many groups' states went: one call for a
+    /// loop's sweep of the groups that have gone quiet, the same as
+    /// [`Self::drop_groups`] with the keys [`Self::groups`] gives a
+    /// `last_clock` before `before` for.
+    ///
+    /// The comparison is strict: a group whose last clock is `before` is
+    /// kept. The last clock is the one the next row is measured from. A row
+    /// of weight 0 moves it nowhere, so such a row does not keep a group
+    /// alive; a row with a missing value that the null policy skipped does
+    /// move it. A group with no last clock yet, every row it was routed
+    /// having weighed 0, has nothing to be before `before` and is kept. A
+    /// temporal clock is compared in its integer nanoseconds, exactly. With
+    /// no `spec`, a spec with no clock column is left as it is.
+    ///
+    /// Every refusal is made before any group is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::WrongType`]: `before` is not of the type of a selected
+    /// spec's clock column. [`ErrorKind::Argument`]: `spec` is not a spec's
+    /// index. [`ErrorKind::Refused`]: a refused batch left the bank unable
+    /// to go on (see [`Self::is_broken`]), `spec` has no clock column, no
+    /// spec reads a clock column, or `before` is not finite.
+    pub fn drop_groups_before(
+        &mut self,
+        before: Clock,
+        spec: Option<usize>,
+    ) -> Result<usize, Error> {
+        let n = self.inner.specs().len();
+        if let Some(si) = spec
+            && si >= n
+        {
+            return Err(Error::new(
+                ErrorKind::Argument,
+                format!(
+                    "spec: index {si} is out of range for a bank of {n} specs. Give an index \
+                     below {n}."
+                ),
+            ));
+        }
+        let cv = match before {
+            Clock::F64(x) => rheon_polars::rheon_core::ClockValue::F64(x),
+            Clock::I64(v) => rheon_polars::rheon_core::ClockValue::I64(v),
+            Clock::Nanos(ns) => rheon_polars::rheon_core::ClockValue::Ns(ns),
+        };
+        self.inner
+            .drop_groups_before(cv, spec)
+            .map_err(|e| Error::from_polars(&e))
+    }
+
     /// Run on a pool of `threads` threads, or on the process's shared pool
     /// for `None`. The numbers and the state are the same at any count.
     ///
