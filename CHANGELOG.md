@@ -4372,6 +4372,17 @@ functions or window operators, outside the `Moves:` grammar.
   the features the cheap bound decides again and the cost is gone.
   `error_inflation_form="in_sample"` gives back 2.1.0's speed.
 
+- **The bank's per-row path costs a cheap model's row about 9% more on
+  arm64 than in 2.1.0.** The checks this release adds to every row (the
+  window cut, late labels' age weighting, the outside and behind checks,
+  the per-target floors and the selection's memory) run in the row loop
+  whether or not a spec uses them, and the larger loop keeps more values on
+  the stack. `holt`, whose own step is unchanged at 380 instructions a row,
+  runs at 0.91 of 2.1.0's speed (9.8 against 10.9 million rows a second,
+  Python 3.12, arm64), with 222 more instructions a row; the cheapest bank
+  case, a sequential test, takes 70 more (+3.9%). Every output is the same
+  to the bit.
+
 - **RSS memory budget reconciliation on `e8394cc98` (CI run `49303954083`).**
   Tightened `rss.bocpd_runs.linux` from `33.1055` to `30.0782` MiB (`-9.14%`),
   and restored `rss.ewridge_window.windows` to its v2.1.0 budget of 141.629 MiB
