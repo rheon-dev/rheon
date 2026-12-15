@@ -2446,16 +2446,16 @@
   dependence(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   describe(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   drain_to(self, clock: 'float | int | datetime.datetime | datetime.date | datetime.timedelta', *, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'int'
-  drop_groups(self, keys: 'str | Iterable[str | None]', spec: 'str | int | None' = None) -> 'int'
+  drop_groups(self, keys: 'str | Iterable[str | None] | None' = None, spec: 'str | int | None' = None, *, before: 'float | int | datetime.datetime | datetime.date | datetime.timedelta | None' = None) -> 'int'
   explain(self) -> 'str'
   fit(self, batches: 'pl.LazyFrame | pl.DataFrame | Iterable[pl.DataFrame]', *, closed_groups: 'str | os.PathLike[str] | None' = None, chunk_size: 'int | None' = None) -> 'None'
   fit_predict(self, df: 'pl.DataFrame') -> 'pl.DataFrame'
   fit_predict_arrow(self, df: 'pl.DataFrame') -> 'list[ArrowStruct]'  # unstable
   fit_predict_batches(self, batches: 'pl.LazyFrame | pl.DataFrame | Iterable[pl.DataFrame]', *, closed_groups: 'str | os.PathLike[str] | None' = None, chunk_size: 'int | None' = None) -> 'Iterator[pl.DataFrame]'
   gram(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None, *, dtype: 'Any' = 'float64', layout: "Literal['full', 'packed']" = 'full') -> 'list[Gram]'
-  groups(self, spec: 'str | int | None' = None) -> 'pl.DataFrame'
+  groups(self, spec: 'str | int | None' = None, *, at: 'float | int | datetime.datetime | datetime.date | datetime.timedelta | None' = None) -> 'pl.DataFrame'
   is_broken
-  last_row(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
+  last_row(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, at: 'float | int | datetime.datetime | datetime.date | datetime.timedelta | None' = None) -> 'pl.DataFrame'
   load(source: 'str | os.PathLike[str] | bytes | IO[bytes]', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'
   load_bytes(data: 'bytes', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'
   marginal(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
@@ -2491,6 +2491,8 @@
     group: String
     rows_fed: Int64
     clock_last: Float64
+    ready: Boolean
+    age: Float64
   ModelBank.summary():
     spec: String
     group: String
@@ -2551,6 +2553,8 @@
   ModelBank.last_row() of an ewridge spec:
     spec: String
     group: String
+    ready: Boolean
+    age: Null
     pred_y: Float64
     resid_y: Float64
     weight_sum: Float64

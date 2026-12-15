@@ -19,7 +19,7 @@ A bank's properties and `groups()` report its specs, active groups, row counts, 
 1. **Print `repr(bank)`** to see its spec names, active group count, and total rows fed.
 2. **Read `bank.rows_fed` and `bank.solve_failures()`.** `solve_failures()` counts, per group, solves that needed numerical jitter or fell back to the previous fit.
 3. **Read `bank.output_fields[name]`** to list the fields in a spec's output column.
-4. **List active groups with `bank.groups()`.** It returns one row per `(spec, group)` with each group's row count and last clock value.
+4. **List active groups with `bank.groups()`.** It returns one row per `(spec, group)` with each group's row count and last clock value, and whether the group is `ready` and how old its last row is (`age`) at the clock you read it at (see "Read readiness at a clock" below).
 
 This example fits one ridge per stock over `lf`, saves the bank to disk, and inspects it after reloading from the state file alone (using `lf` from [Example data](../EXAMPLE-DATA.md)):
 
@@ -36,7 +36,7 @@ bank = rp.ModelBank.load("bank.state")   # specs are embedded in the state file
 print(repr(bank))                        # 1. spec names, group count, and total rows fed
 print(bank.rows_fed, bank.solve_failures()["solve_failures"].to_list())   # 2. total rows fed and per-group solve failures
 print(bank.output_fields["ridge"])       # 3. output column field names for "ridge"
-for spec_name, group, rows, last in bank.groups().iter_rows():   # 4. active groups with row counts and last clock
+for spec_name, group, rows, last in bank.groups().select("spec", "group", "rows_fed", "clock_last").iter_rows():   # 4. active groups with row counts and last clock
     print(spec_name, group, rows, last)
 ```
 
@@ -63,7 +63,7 @@ Four universal methods return Polars frames summarizing learned parameters, inpu
 | `bank.coef()` | coefficient | spec, group, instance, ..., term, coef ([Read the coefficients](read-the-coefficients.md)) |
 | `bank.summary(name)` | group | input counts, clock events, and warm-up readings |
 | `bank.describe(name)` | input column per group | role, usable count, unusable count, and undecayed moments |
-| `bank.last_row(name)` | group | the exact record `fit_predict` wrote on its last row |
+| `bank.last_row(name)` | group | the exact record `fit_predict` wrote on its last row, with `ready` and `age` read at `at=` |
 
 Specialized readers inspect model-specific tables, closed groups, data checks, and portable JSON exports:
 
@@ -123,6 +123,8 @@ b0 y (target): 100 values, mean 0.88, std 2.12
 ```
 
 **`last_row()` matches `fit_predict` field for field.** It contains `pred_<target>`, `sigma_<target>`, requested metrics and intervals ([DIAGNOSTICS.md](../DIAGNOSTICS.md)), `weight_sum`, and `coef` when emitted on that row. Before a group receives a non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row, its record is all nulls.
+
+**Read readiness at a clock with `at=`.** `bank.last_row(at=now)` and `bank.groups(at=now)` add two columns beside each group: `ready`, whether a row of the group at clock `now` would be predicted, and `age`, `now` less the group's `clock_last`. `ready` is the answer the group's next row would get from every gate that reads no feature: `min_weight`, `min_settled_frac`, and a model's own wait for its fit. It reads the weight the group holds, as that row's own gate would, so it is not decayed to `now`: after a gap of twenty half-lives the next row is predicted from the same stored weight, and `ready` says so. A fit that is a window of clock units (`window_size`) is cut at `now`, so a group that has gone quiet for longer than the window reads as not ready. `age` is a `Float64` on a number clock, an `Int64` on an integer one, and a `Duration` on a `Date`, `Datetime` or `Duration` clock; without `at=` it is 0, because each group is read at its own last clock. The gates that read the row's own features (the noise gate under the in-sample form and under `kalman`, a `garch` input below zero, a `glm` link's range) are not judged, since no row is given: call `bank.predict` with the row to see them. `ready` and `age` change nothing in the bank. To keep the groups that are ready and fresh, filter on both: `bank.last_row(at=now).filter(pl.col("ready") & (pl.col("age") <= bound))`.
 
 **`summary()` and `describe()` track undecayed input totals across every row fed to each group.** Neither changes during `predict`. That is why `summary()` reports `weight_sum` of 100 per stock (100 rows of weight 1), whereas the decayed model's own `weight_sum` is lower. `describe()` classifies nulls, NaNs, infinities, and magnitudes above 1e100 under `unusable_count` rather than `count`.
 
@@ -188,7 +190,7 @@ print(last.columns)
 ```text
 fast intercept 0.994 x0 1.936 x1 -1.004
 slow intercept 0.993 x0 1.992 x1 -1.007
-['spec', 'group', 'pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef', 'support_coef']
+['spec', 'group', 'ready', 'age', 'pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef', 'support_coef']
 ```
 
 ## Key parameters
@@ -198,6 +200,7 @@ Filter inspection tables or configure bank memory and thread settings with these
 | option | default | effect |
 |---|---|---|
 | `spec` (on `summary`, `describe`, `last_row`, `groups`) | `None` (all specs) | Restricts the returned Polars frame to one named spec in a multi-spec bank. |
+| `at` (on `groups`, `last_row`) | `None` (each group's own `clock_last`) | The clock `ready` and `age` are read at, of the clock column's type. |
 | `group` (on `summary`, `describe`, `last_row`) | `None` (all groups) | Restricts the returned table to one group key. |
 | `drop` (on `bank.closed_groups`) | `True` | Drains returned closed groups from the bank queue; pass `False` to inspect without clearing them. |
 | `max_total_bytes` (on `ModelBank` / `load`) | `None` | Enforces a hard total-state byte cap measured identically to `bank.total_bytes()`; `None` warns at 512 MiB and 1 GiB. |

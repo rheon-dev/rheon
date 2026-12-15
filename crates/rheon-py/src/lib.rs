@@ -343,6 +343,25 @@ fn run_err(e: &PolarsError, filename: Option<&str>) -> PyErr {
 /// ([`rheon_polars::is_wrong_type`]), which is
 /// `rheon.WrongTypeError`, a `TypeError` and a `ValueError` both
 /// (task 355).
+/// The clock a read at `kind` names, as `drain_to` names its own: `None`
+/// for no clock.
+fn read_clock(
+    who: &str,
+    kind: Option<&str>,
+    f64_val: f64,
+    i64_val: i64,
+) -> PyResult<Option<ClockValue>> {
+    match kind {
+        None => Ok(None),
+        Some("f64") => Ok(Some(ClockValue::F64(f64_val))),
+        Some("i64") => Ok(Some(ClockValue::I64(i64_val))),
+        Some("ns") => Ok(Some(ClockValue::Ns(i64_val))),
+        Some(other) => Err(PyValueError::new_err(format!(
+            "{who}: unknown clock kind {other:?}. Pass one of \"f64\", \"i64\", or \"ns\"."
+        ))),
+    }
+}
+
 fn bank_err(e: &PolarsError) -> PyErr {
     match e {
         PolarsError::ColumnNotFound(msg) => column_not_found(msg.to_string()),
@@ -1115,14 +1134,53 @@ impl PyModelBank {
         serde_json::to_string(&given).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// The groups these specs hold state for (`Bank::groups_table`), one row
-    /// per (spec, group), the clock in the clock column's own dtype.
-    fn groups(slf: &Bound<'_, Self>, specs: Vec<usize>) -> PyResult<PyDataFrame> {
+    /// The groups these specs hold state for (`Bank::groups_table_at`), one
+    /// row per (spec, group), the clock in the clock column's own dtype, and
+    /// `ready` and `age` read at the clock `kind` names (each group's own
+    /// last clock for `None`).
+    #[pyo3(signature = (specs, kind=None, f64_val=0.0, i64_val=0))]
+    fn groups(
+        slf: &Bound<'_, Self>,
+        specs: Vec<usize>,
+        kind: Option<&str>,
+        f64_val: f64,
+        i64_val: i64,
+    ) -> PyResult<PyDataFrame> {
+        let at = read_clock("groups", kind, f64_val, i64_val)?;
         let this = slf.try_borrow().map_err(|_| busy("groups"))?;
         this.inner
-            .groups_table(&specs)
+            .groups_table_at(&specs, at)
             .map(PyDataFrame)
-            .map_err(PyValueError::new_err)
+            .map_err(|e| bank_err(&e))
+    }
+
+    /// Each group of a spec read at a clock (`Bank::readiness`): the sorted
+    /// group keys, whether each would be ready, and its age as a series in
+    /// the clock column's difference type.
+    #[pyo3(signature = (spec, group=None, kind=None, f64_val=0.0, i64_val=0))]
+    fn readiness(
+        slf: &Bound<'_, Self>,
+        spec: usize,
+        group: Option<Vec<Option<String>>>,
+        kind: Option<&str>,
+        f64_val: f64,
+        i64_val: i64,
+    ) -> PyResult<(Vec<Option<String>>, Vec<bool>, PySeries)> {
+        let at = read_clock("last_row", kind, f64_val, i64_val)?;
+        let this = slf.try_borrow().map_err(|_| busy("readiness"))?;
+        let r = this
+            .inner
+            .readiness(spec, keys(group).as_deref(), at)
+            .map_err(|e| bank_err(&e))?;
+        let dtype = this.inner.clock_dtypes().get(spec).and_then(Option::as_ref);
+        let age = rheon_polars::age_column(dtype, "age", &r.age)
+            .map_err(|e| bank_err(&e))?
+            .take_materialized_series();
+        Ok((
+            r.groups.into_iter().map(|k| k.0).collect(),
+            r.ready,
+            PySeries(age),
+        ))
     }
 
     /// The number of groups each spec holds state for.
@@ -1188,6 +1246,32 @@ impl PyModelBank {
         this.inner
             .drop_groups(&keys, spec)
             .map_err(PyValueError::new_err)
+    }
+
+    /// `Bank::drop_groups_before`: forget every group whose last counted
+    /// row's clock is before the given one, `kind` as `drain_to` takes it.
+    #[pyo3(signature = (kind, f64_val, i64_val, spec=None))]
+    fn drop_groups_before(
+        slf: &Bound<'_, Self>,
+        kind: &str,
+        f64_val: f64,
+        i64_val: i64,
+        spec: Option<usize>,
+    ) -> PyResult<usize> {
+        let cv = match kind {
+            "f64" => ClockValue::F64(f64_val),
+            "i64" => ClockValue::I64(i64_val),
+            "ns" => ClockValue::Ns(i64_val),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "drop_groups: unknown clock kind {other:?}. Pass one of \"f64\", \"i64\", or \"ns\"."
+                )));
+            }
+        };
+        let mut this = slf.try_borrow_mut().map_err(|_| busy("drop_groups"))?;
+        this.inner
+            .drop_groups_before(cv, spec)
+            .map_err(|e| bank_err(&e))
     }
 
     /// Per spec: `(clock_dtype_kind, tz, has_clock, has_duration)` so Python

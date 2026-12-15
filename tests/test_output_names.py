@@ -102,7 +102,7 @@ def test_summary_and_groups_name_their_quantity_first():
         assert new in summary.columns and old not in summary.columns, new
     assert summary["clock_last"].to_list() == [39.0, 79.0, 119.0]
     groups = bank.groups()
-    assert groups.columns == ["spec", "group", "rows_fed", "clock_last"]
+    assert groups.columns == ["spec", "group", "rows_fed", "clock_last", "ready", "age"]
 
 
 def test_solve_failures_is_a_summary_column_and_a_frame():

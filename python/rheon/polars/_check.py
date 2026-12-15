@@ -976,7 +976,7 @@ def _spec_findings(
         )
 
     # (14) a prediction withheld on the last row.
-    last = bank.last_row(i, keys)
+    last = bank._last_row_fields(i, keys)
     reason_cols = [c for c in last.columns if c.startswith("withheld_reason")]
     for row in last.select("group", *reason_cols).iter_rows(named=True):
         reasons = sorted({str(row[c]) for c in reason_cols if row[c] is not None})

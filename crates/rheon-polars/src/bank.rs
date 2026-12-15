@@ -1544,7 +1544,9 @@ mod cap_prepass;
 mod closed_coef_tests;
 mod closed_rows;
 mod drain;
+mod drop_before;
 mod inline;
+mod ready;
 #[cfg(test)]
 mod refit_reserved_tests;
 pub(crate) mod refusals;
@@ -1555,6 +1557,7 @@ use closed_rows::{
     check_closed_row, close_rows, closed_frame, gram_of, spec_bins, spec_cross_lags, spec_lags,
 };
 use inline::{join_maybe_par, map_maybe_par, map_range_maybe_par, map_vec_maybe_par, par};
+pub use ready::{Age, Readiness, age_column};
 #[cfg(test)]
 use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
@@ -2735,42 +2738,6 @@ impl Bank {
                     .collect()
             })
             .collect()
-    }
-
-    /// The dtype the clock columns of a frame over `specs` take (review
-    /// round 4, N18): the clock column's own, as the bank keeps it from the
-    /// first chunk (task 152), which every spec among them that reads a clock
-    /// and has seen a chunk shares, one column holding one type. `None`,
-    /// a `Float64` of nulls, where none has.
-    fn frame_clock(&self, specs: &[usize]) -> Result<Option<&ClockDtype>, String> {
-        if let Some(si) = specs.iter().find(|&&si| si >= self.specs.len()) {
-            return Err(spec_index_out_of_range(*si, self.specs.len()));
-        }
-        let mut found: Option<(usize, &ClockDtype)> = None;
-        for &si in specs {
-            let Some(d) = self.clock_dtypes[si]
-                .as_ref()
-                .filter(|d| **d != ClockDtype::Rows)
-            else {
-                continue;
-            };
-            match found {
-                Some((first, f)) if f != d => {
-                    return Err(format!(
-                        "spec: spec {:?} keeps its clock as {} and spec {:?} as {}, but one clock \
-                         column of the result holds one type. Read the two specs one at a time, \
-                         with spec=.",
-                        self.specs[first].name,
-                        crate::arrow::dtype_name(&f.dtype()),
-                        self.specs[si].name,
-                        crate::arrow::dtype_name(&d.dtype())
-                    ));
-                }
-                Some(_) => {}
-                None => found = Some((si, d)),
-            }
-        }
-        Ok(found.map(|(_, d)| d))
     }
 
     /// Forget the state of these groups -- in every spec, or in one -- and

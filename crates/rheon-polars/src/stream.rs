@@ -1161,6 +1161,7 @@ mod krls_drift;
 mod notified;
 mod pre_row_sigma;
 mod prior;
+mod ready_at;
 mod score_rows;
 mod scratch_pool;
 mod shared;

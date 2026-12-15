@@ -86,7 +86,7 @@ Control per-group isolation, automatic group closing, and bank memory limits wit
 | `session`, `session_gap` (spec) | `None` | Session identifier column and clock step (or `"reset"`) applied per group at session boundaries. |
 | `closed_groups` (`fit_predict` / `fit`) | `None` | Output Parquet path for draining `group_close` summary rows after each chunk instead of buffering them in RAM. |
 | `max_total_bytes` (`ModelBank` / `fit_predict`) | `None` | Total open-group byte ceiling across the bank; warns at 512 MiB and 1 GiB when unset. |
-| `bank.drop_groups(keys)` | manual | Evict inactive group keys in a Python loop, freeing their model state and refit reservations. |
+| `bank.drop_groups(keys)`, `bank.drop_groups(before=cutoff)` | manual | Evict inactive group keys in a Python loop, or every group whose last clock is before `cutoff` in one call, freeing their model state and refit reservations. |
 
 ## Check that it worked
 
@@ -121,7 +121,7 @@ When sparse groups benefit from pooling rather than strict isolation, link each 
 
 **By default, a model bank retains every group it has seen.** For long-running streams with unbounded keys, choose one of three ways to cap memory:
 
-- **Evict inactive keys manually** in a Python loop by listing quiet keys with `bank.groups()` and removing them with `bank.drop_groups(...)` ([Drop the groups that have gone quiet](run-a-bank-in-a-python-loop.md#drop-the-groups-that-have-gone-quiet)). Dropping a group frees its state and any refit memory reservation it held.
+- **Evict inactive keys manually** in a Python loop by listing quiet keys with `bank.groups()` and removing them with `bank.drop_groups(...)`, or in one call with `bank.drop_groups(before=cutoff)` ([Drop the groups that have gone quiet](run-a-bank-in-a-python-loop.md#drop-the-groups-that-have-gone-quiet)). Dropping a group frees its state and any refit memory reservation it held.
 - **Close completed groups automatically** with `group_close`, which writes each [closed group](../GLOSSARY.md#saving-and-serving)'s running sums out and frees its state. Use `group_close="monotone"` for keys arriving in strictly rising order (such as block IDs, with dates cast to integers or text first), or `group_close="session"` to close each group when its `session` column changes. Drain closed rows with `bank.closed_groups()`, or write them directly to disk with `closed_groups=` so they do not pile up in memory ([Close groups and read each one's row](close-groups.md)).
 - **Enforce a total bank memory ceiling** with `ModelBank(max_total_bytes=...)`, which tracks grown per-group state across the bank ([Bound memory](bound-memory.md)).
 

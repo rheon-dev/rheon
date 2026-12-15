@@ -32,6 +32,56 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`drop_groups(before=clock)` on `ModelBank` and `rheon_bank::Bank`
+  (`drop_groups_before`).** One call forgets every group whose last clock is
+  before a given clock, for a chunk loop's sweep of the groups that have
+  gone quiet, where it took a `groups()` read, a filter and a list of keys. It
+  does what `drop_groups(keys)` does for the keys of the groups `groups()`
+  reports a `clock_last` before `before` for, and the bank it leaves is
+  that call's to the bit. The comparison is strict (a group whose last
+  clock is `before` is kept) and exact: a temporal clock is compared in the
+  integer nanoseconds the stream keeps, an integer clock as integers. A row
+  of weight 0 moves no group's last clock, so it does not keep a group
+  alive; a group whose rows all weighed 0 has no last clock and is kept.
+  Without `spec=`, a spec with no clock column is left as it is; naming one,
+  or a bank none of whose specs reads a clock column, is refused, as is a
+  `before` of another type than the clock column's or one that is not
+  finite, before any group is dropped. Outputs and states are unchanged.
+
+- **`last_row(at=)` and `groups(at=)` gain `ready` and `age`.** `ready` says
+  whether a row of the group at clock `at` (default each group's own
+  `clock_last`) would be predicted by every gate that reads no feature:
+  `min_weight`, `min_settled_frac` and a model's own waits. It is the
+  `withheld_reason` that a row of weight 0 at `at` would carry, found by
+  scoring such a row as `predict` does, over every half-life and target the
+  spec holds. The weight a gate reads is the stored one, as that row's own
+  gate would read it, so it is not decayed to `at`: after a long gap a decayed
+  model is as ready as before it. A fit that is a window of clock units is cut
+  at `at`. A gate that reads the row's own features is not judged (the noise
+  gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
+  input below zero, a `glm` link's range); `predict` with the row answers for
+  them. `age` is `at` less `clock_last`, in the clock column's difference type
+  (`Float64`, `Int64`, or a `Duration`), null without a clock column and
+  before a group's first counted row, and 0 where `at` is left out. Both
+  columns follow `group` in `last_row()` and `clock_last` in `groups()`; no
+  state changes, and no model output moves. Rust: `Bank::readiness` and
+  `Bank::groups_table_at` in `rheon_polars`.
+
+### Changed
+
+- **`last_row()` over specs whose clock columns have different types now
+  raises `ValueError`.** It used to stack their rows. It now carries an `age`
+  column, which holds one dtype across all its rows (`Float64` for a number
+  clock, `Int64` for an integer one, a `Duration` for a temporal one), so a
+  bank with, say, a `Datetime` clock on one spec and a number clock on another
+  cannot give one `age` column. `groups()` and `summary()` already refused the
+  same bank for the same reason. The message names the two types. Read the
+  specs one at a time with `spec=`: `bank.last_row("name")`. A spec with no
+  clock column mixes with any of them, as its `age` is null. Outputs and
+  states are unchanged.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed
