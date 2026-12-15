@@ -129,6 +129,36 @@ functions or window operators, outside the `Moves:` grammar.
   only when there is something to keep: a few bytes a spec, and the key of
   each group a flag closed at that one clock.
 
+- **`with_windows` and `merge` close groups by the same rules** (PLAN 718):
+  `group_close=["idle"]` with `group_idle=`, `["flag"]` with
+  `group_close_on=`, or both, beside `group=` (a merge's `group_close` also
+  keeps `"monotone"`, alone). A closed group's next row starts it as a key
+  never seen: the output equals, to the bit and at any chunking, the run
+  over the stream with that key's later rows renamed. In a window run its
+  windows start empty, `increment`, `tick_sign`, `run_length` and
+  `ewm_profile` start over, and a window looking ahead ends at the close as
+  at a gap past `gap_cap`; in a merge its order check, its carried values
+  and its count of skipped rows start over. The rules read as the bank's:
+  a span is compared as a difference, in exact nanoseconds on a temporal
+  clock (a row exactly `group_idle` past keeps the group); a row of weight
+  0 closes nothing and keeps nothing alive; a flag closes after its row; a
+  merge's flag column may be in some inputs alone. Refused: a rule without
+  `group`, an unknown or repeated word, a span not positive and finite or
+  not on the clock's scale, a flag column that is not `Boolean`, `"idle"`
+  beside `restart_after_step_back`, in a window run `group_close` beside
+  `on_step_back="skip"` or a cross-group operator, in a merge `"idle"`
+  beside `on_step_back="skip"` and a resumed row behind the newest merged
+  clock. Memory: a window run's state is bounded by its live keys, where it
+  held every key it had read (measured, 2 million rows of keys that run 8
+  rows each: 1.08 GB resident and a 37 MB saved state at 200,000 rows
+  without the rule, 236 MB and 12.8 KB with it); a merge's group ids by
+  twice its live keys and the ids its queued rows name. Each slot costs a
+  key (24 bytes and its text) and 9 bytes of list beside the window's
+  group; a merge's group id 10 bytes. State: each new setting, and a
+  merge's newest merged clock under `"idle"`, is written only when set, so
+  a run without the rules saves the bytes it did; a window run's vacant
+  slot is saved as an empty group until a new key takes it.
+
 ### Changed
 
 - **`last_row()` over specs whose clock columns have different types now
@@ -143,6 +173,14 @@ functions or window operators, outside the `Moves:` grammar.
   states are unchanged.
 
 ### Performance
+
+- **A window run under `group_close` pays for its index** (PLAN 718):
+  measured on 2 million rows over 10,000 keys round robin (macOS arm64,
+  `/usr/bin/time -l`), `"idle"` adds about 97 instructions a row (+2.1%,
+  +4% wall time) where no key closes and `"flag"` about 4; where every key
+  closes after 8 rows, `"idle"` adds about 610 instructions a row (each
+  close about 4,900) at the same wall time, and the resident memory falls
+  from 1.08 GB to 236 MB. A run without the rules is unchanged.
 
 - **A bank's cost a row does not grow with the length of the chunk it is
   fed**, now held by a scaling cell, `bank.chunk_rows_long`: 8,192 rows of

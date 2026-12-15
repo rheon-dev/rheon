@@ -120,6 +120,39 @@ print(bank.closed_groups().select("group", "rows_fed").rows())   # o1 closed wit
 
 `bank.skip_learned` needs `"idle"` beside `"flag"`: a closed group is gone from the bank with its last clock, and only the order `"idle"` holds places its rows.
 
+## Close groups in a window run or a merge
+
+`rp.stream.with_windows` and `rp.stream.merge` keep state per key too: a window run its windows and running values, a merge each key's last clock and the values `carry=` fills. Over a pool of keys that come and go, that state grows with every key ever seen. Both take the same `group_close=["idle"]` with `group_idle=`, and `["flag"]` with `group_close_on=`, so their state is bounded by the keys live.
+
+A closed group's next row starts it as a key never seen: the output is the same, to the bit and at any chunk size, as a run over the stream with that key's later rows renamed. In a window run, its windows start empty and the row operators that carry a value from one row to the next (`increment`, `tick_sign`, `run_length`, `ewm_profile`) start over; a window that looks ahead ends at the close, as one does at a gap past `gap_cap`. In a merge, its order check and its carried values start over. Each rule reads as it does in the bank. A merge's flag column may sit in some of its inputs alone: an input without it closes no group.
+
+1. **Set `group_close=["idle"]` and `group_idle=`, or `["flag"]` and `group_close_on=`,** beside `group=`. A list combines them. A merge also takes `"monotone"`, alone.
+2. **Feed rows in clock order across groups under `"idle"`.** Both refuse `"idle"` beside `restart_after_step_back`, and a merge resumed from a saved state refuses a row behind the newest clock it merged. A window run refuses `group_close` beside `on_step_back="skip"` (a group's skipped rows are counted in the state a close drops) and beside the cross-group operators (a close inside a stamp would leave its rows); a merge refuses `"idle"` beside `on_step_back="skip"`.
+
+In this example, `g1` stops at `t = 3`, so its row at `t = 10` starts over: its `increment` is null, and the merge carries no `size` into it. It uses only the frames it builds:
+
+```python
+quotes = pl.DataFrame({
+    "t": [0.0, 1.0, 2.0, 3.0, 6.0, 9.0, 10.0],
+    "g": ["g0", "g1", "g0", "g1", "g0", "g0", "g1"],
+    "x": [0.1, 0.4, 0.2, 0.5, 0.3, 0.4, 0.6],
+})
+out = rp.stream.with_windows(quotes, clock="t", gap_cap=100.0, group="g",
+                             group_close=["idle"], group_idle=5.0,   # close a key 5 past its last row
+                             step=rp.ops.increment("x"))
+print(out.filter(pl.col("g") == "g1").select("t", pl.col("step").round(3)).rows())
+
+trades = pl.DataFrame({"t": [0.5, 2.5, 9.5], "g": ["g1", "g1", "g1"], "size": [3.0, None, None]})
+merged = rp.stream.merge({"quotes": quotes, "trades": trades}, clock="t", group="g", carry="size",
+                         group_close=["idle"], group_idle=5.0)
+print(merged.filter(pl.col("g") == "g1").select("t", "size").rows())
+```
+
+```text
+[(1.0, None), (3.0, 0.1), (10.0, None)]
+[(0.5, 3.0), (1.0, 3.0), (2.5, 3.0), (3.0, 3.0), (9.5, None), (10.0, None)]
+```
+
 ## Write the closed rows to a file
 
 Passing `closed_groups=` drains the bank's queue after every chunk so neither the bank nor its saved state retains closed rows. In Python, the process collects drained rows and writes the output file atomically via a temporary file and rename once chunks end, so an interrupted write never leaves a torn file on disk. Memory grows only with the count of closed groups, never with row count. Both `fit` and `fit_predict_batches` still flush the file if a run stops early or fails, whereas `lf.rheon.fit_predict` writes it only after the final chunk completes. The command line streams closed rows out as it runs.
@@ -146,9 +179,9 @@ Control when groups close and how closed summary rows leave the bank with these 
 
 | parameter | default | effect |
 |---|---|---|
-| `group_close` (on spec) | `None` | Closes groups automatically on rising keys (`"monotone"`), session boundaries (`"session"`), silence (`["idle"]`), or a flagged row (`["flag"]`); a list combines `"session"`, `"idle"` and `"flag"`. |
-| `group_close_on` (on spec) | `None` | Under `"flag"`, the `Boolean` column whose true rows of weight above 0 close their group just after they are learned. |
-| `group_idle` (on spec) | `None` | Under `"idle"`, how far past a group's last row of weight above 0 the clock must move before the group closes; clock units, or a duration on a temporal clock. |
+| `group_close` (on spec, `with_windows`, `merge`) | `None` | Closes groups automatically on rising keys (`"monotone"`), session boundaries (`"session"`), silence (`["idle"]`), or a flagged row (`["flag"]`); a list combines `"session"`, `"idle"` and `"flag"`. |
+| `group_close_on` (on spec, `with_windows`, `merge`) | `None` | Under `"flag"`, the `Boolean` column whose true rows of weight above 0 close their group just after they are learned. |
+| `group_idle` (on spec, `with_windows`, `merge`) | `None` | Under `"idle"`, how far past a group's last row of weight above 0 the clock must move before the group closes; clock units, or a duration on a temporal clock. |
 | `closed_groups` (on `fit` / `fit_predict`) | `None` | Drains closed rows after each chunk and writes them atomically to a Parquet file on completion. |
 | `drop` (on `bank.closed_groups`) | `True` | Removes returned rows from the bank's queue; set `False` to peek without clearing the queue. |
 | `spec` (on `bank.closed_groups`) | `None` | Filters drained closed rows to a single spec name when the bank holds multiple specs. |
