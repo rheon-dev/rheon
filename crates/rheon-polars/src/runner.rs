@@ -581,8 +581,8 @@ impl RunConfig {
             if !self.specs.iter().any(|s| s.group_close.is_some()) {
                 return Err(
                     "config: closed_groups names a file, but no spec closes groups. Set \
-                     group_close = \"monotone\" or \"session\" on the spec whose closed groups \
-                     should be written, or leave out closed_groups."
+                     group_close = \"monotone\", \"session\" or [\"idle\"] on the spec whose \
+                     closed groups should be written, or leave out closed_groups."
                         .into(),
                 );
             }

@@ -32,6 +32,45 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`group_close=["idle"]` with `group_idle=` closes a group the spec's clock
+  has left behind** (PLAN 707). A group closes at the first row of weight
+  above 0 of its spec, of any group, whose clock is more than `group_idle`
+  past the group's last such row: a difference of raw clocks, in exact
+  nanoseconds on a temporal clock, so a row exactly `group_idle` past does
+  not close it. The closed row takes that row's place in `closed_groups()`
+  (and in `--closed-groups` and `closed_groups=` files), the group's state is
+  freed, and every later row of it, weight 0 included, starts a fresh model:
+  the output is, to the bit, what `drop_groups` called just before that row
+  gives, at any chunking. The spec's rows of weight above 0 must be in clock
+  order across its groups, ties allowed; a row behind the newest clock the
+  spec has read is refused by row, the bank left as it was. A row of weight
+  0 is not held to the order, closes nothing and keeps no group alive; to
+  keep a quiet group alive, feed it a row with a null target. `group_close`
+  now takes a list (`["session", "idle"]`); one word is still written as the
+  word. Refused without a `clock`, beside `embargo`, `label_clock`,
+  `restart_after_step_back` or `on_step_back="skip"`, with `"monotone"` in a
+  list, and `group_idle` without `"idle"`. On the bank, the lazy plan and
+  the command line (TOML `group_close = ["idle"]`, `group_idle = 30`).
+  `summary()` gains `groups_closed_idle`, the spec's count of idle closes on
+  each of its rows (null on other specs). `skip_learned` (and
+  `--skip-learned`) drops every row before the spec's newest clock, a closed
+  group's included, and no longer asks for `clock_runs_on` beside `session`
+  under `"idle"`. Under a `refit_budget`, each new or restarted group is
+  admitted at its first row and gives its reservation back at its close, in
+  row order, so which groups refit is the same at any chunking.
+  State: the bank file (schema 75) keeps, per spec under `"idle"`, its newest
+  clock and its count of idle closes, about 30 to 50 bytes a spec and nothing a
+  group, each written only when there is something to keep; a file of schema
+  74 or earlier loads with none, and every other state loads, goes on and
+  re-saves to the bit (schema 74's fixtures, the set 2.2.0 released, are
+  kept). In memory, a spec under `"idle"` keeps an ordered index of its live
+  groups by last clock, about 80 bytes plus the key a group, rebuilt at a
+  load; every group's stream gains one word (8 bytes) for the spans a chunk
+  closes. A bank whose groups stop for good is then bounded by its live
+  groups, where it held every key it had ever read.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

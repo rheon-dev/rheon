@@ -3375,6 +3375,11 @@ fn kinds() -> Vec<Kind> {
             run: label_window_run,
         },
         Kind {
+            name: "bank_group_idle",
+            first: group_close_fixtures::group_idle_first,
+            run: group_close_fixtures::group_idle_run,
+        },
+        Kind {
             name: "bank_drift_kinds",
             first: drift_kinds_first,
             run: drift_kinds_run,
@@ -4818,6 +4823,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (71, 19),
     (72, 72),
     (73, 81),
+    (74, 87),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -5630,17 +5636,16 @@ const CONTINUES_WITHIN: &[Within] = &[
 const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
-/// counts of labels missing and dropped (schema 67, task 341), of labels
-/// that came after their row left the window (PLAN 670), `label_max_age`
-/// (task 672) and `label_window_inherited` (PLAN 670's transition), which a kept
-/// fixture's frame was written without. A kept frame takes each from the
-/// current fixture's frame of the same name, where that has it.
+/// label counts (task 341, PLAN 670), `label_max_age` (672),
+/// `label_window_inherited` (670) and close counts (707). A kept frame
+/// takes each from the current fixture's frame of the same name.
 const ADDED_SINCE: &[&str] = &[
     "labels_missing",
     "labels_dropped",
     "labels_outside_window",
     "label_max_age",
     "label_window_inherited",
+    "groups_closed_idle",
 ];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
@@ -5873,6 +5878,8 @@ mod robust_cover;
 #[path = "state_fixtures_extra/warmup_kept.rs"]
 mod warmup_kept;
 pub(crate) use warmup_kept::{kept_bank, kept_rules_bank, kept_throughout, kept_warmup};
+#[path = "state_fixtures_extra/group_close.rs"]
+mod group_close_fixtures;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 #[path = "state_fixtures_extra/tree_leaves.rs"]

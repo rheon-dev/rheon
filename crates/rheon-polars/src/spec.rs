@@ -51,8 +51,10 @@ mod drift;
 pub use drift::*;
 pub(crate) mod pinned;
 pub use pinned::{PINNED_KEYS, Pinned};
+mod group_close;
 mod label_clock;
 pub(crate) use clock::{ClockPolicy, clock_cfg_of};
+pub use group_close::GroupClose;
 pub use label_clock::*;
 mod horizons;
 mod renamed;
@@ -3156,8 +3158,24 @@ pub struct Spec {
     /// Refused with `embargo`: a closed group cannot release the rows it
     /// is holding, so its row would differ from the `gram()` a driver reads
     /// at the same point -- which is the one thing the closed row promises.
+    ///
+    /// A list names several rules at once (`["session", "idle"]`); a word
+    /// alone is written as the word (`spec/group_close.rs`).
+    ///
+    /// `"idle"` (PLAN 707): a group closes at the first row of weight above
+    /// 0 of the spec, of any group, whose clock is more than `group_idle`
+    /// past the group's last such row, a raw clock difference. That row is
+    /// the closed row's place in the queue; the group's state is freed, and
+    /// its later rows, weight 0 included, meet a fresh stream. The spec's
+    /// rows of weight above 0 must be in clock order across its groups: a
+    /// row behind the newest clock the spec has read is refused by row.
     #[serde(default)]
-    pub group_close: Option<String>,
+    pub group_close: Option<GroupClose>,
+    /// The span after which `group_close = ["idle"]` closes a silent group,
+    /// in clock units or as a duration. Not written while `None`, so no
+    /// other spec's bytes move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_idle: Option<Span>,
     /// The defaults this spec resolved to when its bank was built, written
     /// by the bank and saved with it, so that a default a later release
     /// moves moves new banks only ([`Pinned`]). Skipped when absent.
@@ -3212,13 +3230,12 @@ impl Spec {
         if self.held_overflow.as_deref() == Some("refuse") {
             self.held_overflow = None;
         }
+        // A list of rules is kept in one order, so two spellings of one set
+        // of rules write one spec.
+        if let Some(gc) = self.group_close.as_mut() {
+            gc.normalize();
+        }
         self.pin_defaults();
-    }
-
-    /// Does this spec close a group when its `session` value changes
-    /// (docs/ENHANCEMENTS.md E54)?
-    pub fn closes_on_session(&self) -> bool {
-        self.group_close.as_deref() == Some("session")
     }
 
     /// The setting under which this spec learns a row later than it
@@ -3257,11 +3274,6 @@ impl Spec {
                 self.model.gram_threads_given(),
                 Some(CountOrAuto::Count(n)) if n > 1
             )
-    }
-
-    /// Does this spec close a group once a larger key has been seen?
-    pub fn closes_monotone(&self) -> bool {
-        self.group_close.as_deref() == Some("monotone")
     }
 
     pub fn k(&self) -> usize {
@@ -3831,16 +3843,8 @@ impl Spec {
                  name its fields pred_ and resid_. Give each target a name."
             ));
         }
+        self.check_group_close(no);
         if let Some(gc) = &self.group_close {
-            const GROUP_CLOSE: [&str; 2] = ["monotone", "session"];
-            if !GROUP_CLOSE.contains(&gc.as_str()) {
-                no.refuse(spec_words_refusal(
-                    &self.name,
-                    "group_close",
-                    &GROUP_CLOSE,
-                    gc,
-                ));
-            }
             // rcov needs group_close and audit refuses it: each model's own
             // check says what to do there.
             let own = matches!(self.model, ModelKind::Rcov { .. } | ModelKind::Audit { .. });
@@ -3857,7 +3861,7 @@ impl Spec {
                      group_close, or embargo."
                 ));
             }
-            if gc == "session" {
+            if gc.has("session") {
                 if self.session.is_none() {
                     no.refuse(format!(
                         "spec {name:?}: group_close=\"session\" closes each group at a session \

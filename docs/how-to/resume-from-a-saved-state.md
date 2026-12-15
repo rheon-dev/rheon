@@ -104,7 +104,7 @@ saved state to run.state
 
 | input row | `skip_learned` action |
 |---|---|
-| strictly before its group's last clock in any clocked spec, or in a group already closed under `group_close="monotone"` | dropped (already past it) |
+| strictly before its group's last clock in any clocked spec, in a group already closed under `group_close="monotone"`, or strictly before the newest clock a spec under `group_close=["idle"]` has read, whatever its group | dropped (already past it) |
 | otherwise, strictly after its group's last clock in at least one spec | kept (unlearned by that spec) |
 | otherwise, belonging to a group a spec has never seen | kept |
 | otherwise, with a null clock | kept so `fit_predict` refuses it with the row number |

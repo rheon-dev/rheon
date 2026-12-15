@@ -724,6 +724,13 @@ pub struct Stream {
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
+    /// Where the bank's close rules end this group's spans in the chunk
+    /// (`bank/closes.rs`): set by the bank before each chunk's run, read by
+    /// the run and its pre-passes, `None` where none ends one. Not state;
+    /// boxed, so a group pays one word for it: an unboxed `Vec` (three
+    /// words) took a stream past its footprint bound.
+    #[allow(clippy::box_collection)]
+    pub(crate) close_bounds: Option<Box<Vec<crate::bank::CloseBound>>>,
     /// The bytes the bank's total last read of this group's data-sized parts
     /// (`bank::total`), carried across a session's fresh stream. Not state.
     pub(crate) held_noted: u64,
@@ -1303,6 +1310,7 @@ impl Stream {
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
             refit_watch: RefitWatch::default(),
+            close_bounds: None,
             held_noted: 0,
             held_peak: 0,
             counter,

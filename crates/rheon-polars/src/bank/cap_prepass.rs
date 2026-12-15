@@ -372,12 +372,17 @@ fn first_refusal(
         copy.counter_run = crate::stream::CounterRun::Copy;
         // A session close splits the rows as the run splits them: the
         // span before each boundary, then a fresh stream's rows.
-        let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
-            (true, Some(sess)) => {
-                super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), base)
-            }
-            _ => Vec::new(),
-        };
+        let bounds = super::starts(
+            &super::segments(
+                stream,
+                spec,
+                sc.session.as_deref(),
+                sc.weight.as_deref(),
+                idx,
+                base,
+            ),
+            idx.len(),
+        );
         let coef_at = crate::stream::last_accepted_for_chunk(
             &copy,
             &cfgs[si],

@@ -741,6 +741,10 @@ pub struct SummaryRow<'a> {
     /// keyed by label time, so the outputs that read it are withheld
     /// (PLAN 670's transition).
     pub label_inherited: bool,
+    /// Under `group_close = ["idle"]`, the groups of the spec that rule has
+    /// closed since the bank began, a count of the spec's alike on each of
+    /// its rows (a closed group has no row of its own); `None` elsewhere.
+    pub groups_closed_idle: Option<u64>,
     /// Where the stream stands on the readiness statistics
     /// (docs/WARMUP-AND-CONVERGENCE.md §3); `None` where a caller has no
     /// stream to read them from.
@@ -776,7 +780,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `weight_sum`, `clock_min`, `clock_max`, `clock_last`, `session_changes`,
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
-/// `label_window_inherited`, and the readiness
+/// `label_window_inherited`, `groups_closed_idle`, and the readiness
 /// statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
@@ -850,6 +854,10 @@ pub fn summary_frame(
             rows.iter()
                 .map(|r| r.label_inherited)
                 .collect::<Vec<bool>>(),
+        ),
+        counts(
+            "groups_closed_idle",
+            rows.iter().map(|r| r.groups_closed_idle),
         ),
         // The readiness statistics, NaN as null: a fraction that does not
         // exist (no decay), a ratio the model has not got, a share before

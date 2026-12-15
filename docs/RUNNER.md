@@ -52,7 +52,7 @@ processed 400 rows (1 chunk), no output
 wrote closed groups to blocks.parquet
 ```
 
-Using `--closed-groups` requires at least one spec with `group_close`. Otherwise `rheon` refuses the run and tells you to set `group_close = "monotone"` or `"session"` on the specs whose groups should close.
+Using `--closed-groups` requires at least one spec with `group_close`. Otherwise `rheon` refuses the run and tells you to set `group_close = "monotone"`, `"session"` or `["idle"]` on the specs whose groups should close. Under `group_close = ["idle"]` with `group_idle = 30`, a group closes once a row of any group of the spec is more than 30 clock units past its last row. The spec's rows must then be in clock order across its groups ([Close a group the clock has left behind](how-to/close-groups.md#close-a-group-the-clock-has-left-behind)).
 
 **The command line streams closed rows incrementally and publishes the sidecar file when the run ends.** Each chunk's closed rows flow directly to a dedicated writer. A completed run publishes both the primary output and the sidecar file. If a run fails after any group has closed, the sidecar file is still published because those rows have already left bank memory. The primary output file is published only on full completion.
 

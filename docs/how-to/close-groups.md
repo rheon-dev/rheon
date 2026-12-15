@@ -10,7 +10,7 @@ Without `group_close`, a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-
 Before you start, make sure you have:
 
 - rheon, Polars, and NumPy installed, with [Example data](../EXAMPLE-DATA.md) built. The examples use `df` (400 rows with features `x0` and `x1`).
-- A group column whose keys end either in strictly rising order (such as a block number or a date cast to an integer) or at boundaries marked by a `session` column.
+- A group column whose keys end either in strictly rising order (such as a block number or a date cast to an integer), at boundaries marked by a `session` column, or when a group falls silent while the clock runs on.
 - No `embargo`, `label_clock`, or [formula target](../GLOSSARY.md#fitting-a-model) on the spec. `group_close` is refused alongside delayed learning because buffered rows outlive the group's last input row.
 
 ## Close each group as its rows end
@@ -21,12 +21,13 @@ Choose the `group_close` mode that matches how your groups end:
 |---|---|---|
 | `"monotone"` | a strictly higher key arrives | a key is null, keys step downward (naming the offending row), or the key column is float or temporal (use Polars' `cast` to integer or text before the bank) |
 | `"session"` | the group's `session` value changes | the spec omits `session` or sets `session_gap` |
+| `["idle"]` with `group_idle=` | a row of any group of the spec is more than `group_idle` past the group's last row | a row of weight above 0 steps behind the newest clock the spec has read (naming the row), or the spec has no `clock` |
 
-1. **Set `group=` and `group_close`** to `"monotone"` for rising keys or `"session"` for session-bounded spans.
+1. **Set `group=` and `group_close`** to `"monotone"` for rising keys, `"session"` for session-bounded spans, or `["idle"]` with `group_idle=` for groups that fall silent. A list combines rules, such as `["session", "idle"]`; `"monotone"` stands alone.
 2. **Feed rows as usual** with `fit_predict`, `fit`, or a query's `rheon.fit_predict`.
 3. **Drain closed rows with `bank.closed_groups()`** in oldest-first order. Pass `drop=False` to inspect queued rows without removing them.
 
-In both modes, the final group stays open because no later row proves it has ended. Read that final group with `bank.gram()`.
+In every mode, the final group stays open because no later row proves it has ended. Read that final group with `bank.gram()`.
 
 **Under `"monotone"`, integer keys sort numerically while `String` and `Categorical` keys sort lexicographically, so `"9"` sorts after `"10"`.** Polars' `sort` follows the same rule, so sort the input by the group key before passing it to the bank.
 
@@ -57,6 +58,38 @@ print(f"{rp.gram.correlation(first)[0, 1]:.3f}")   # compute corr(x0, x1) in blo
 
 **Unread closed rows stay queued in the bank until `bank.closed_groups()` drains them.** Saved state files include unread rows, so chunked loops that save state between chunks lose nothing. Drain closed rows periodically to keep state size bounded.
 
+## Close a group the clock has left behind
+
+Use `group_close=["idle"]` when groups have no order and no session column, but stop for good: a trader who leaves the book, a sensor that is unplugged, an order that is filled. A group closes at the first row of any group of the spec whose clock is more than `group_idle` past the group's own last row. The bank can only know a group is silent by reading the other groups' rows, so the spec's rows must be in clock order across its groups (ties allowed). A row behind the newest clock the spec has read is refused, naming the row.
+
+1. **Set `group_close=["idle"]` and `group_idle=`** in clock units, or as a duration on a temporal clock such as `"30m"`. The comparison is a difference of clocks, in exact nanoseconds on a temporal clock: a row exactly `group_idle` past does not close the group, and one a nanosecond later does.
+2. **Feed rows in clock order.** Sort by the clock before the bank, or merge sorted sources with `rp.stream.merge`.
+3. **Drain closed rows with `bank.closed_groups()`.** Each closed row sits at the row that closed it, so the queue's order is the same whatever the chunking.
+
+A group that comes back after its close starts a fresh model, exactly as if `bank.drop_groups` had been called just before the row that closed it. A row of weight 0 learns nothing and moves no clock, so it neither closes a group nor keeps one alive, and is not held to the clock order. To keep a quiet group alive, feed it a heartbeat row of weight above 0 with a null target. `summary()` counts the idle closes in `groups_closed_idle`.
+
+In this example, `g1` stops at `t = 3` and the bank closes it at `t = 9`, the first row more than 5 past its last. It uses only the frame it builds:
+
+```python
+quotes = pl.DataFrame({
+    "t": [0.0, 1.0, 2.0, 3.0, 6.0, 9.0, 10.0],
+    "g": ["g0", "g1", "g0", "g1", "g0", "g0", "g1"],
+    "x": [0.1, 0.4, 0.2, 0.5, 0.3, 0.4, 0.6],
+    "y": [1.0, 2.0, 1.1, 2.1, 1.2, 1.3, 2.2],
+})
+spec = rp.spec.ewridge("m", targets=["y"], features=["x"], clock="t", half_life=10.0, gap_cap=100.0,
+                       group="g", group_close=["idle"], group_idle=5.0)   # close a group 5 past its last row
+bank = rp.ModelBank([spec])
+bank.fit_predict(quotes)
+print(bank.closed_groups().select("group", "rows_fed").rows())   # g1 closed at t = 9; its row at t = 10 starts afresh
+print(bank.summary("m")["groups_closed_idle"][0])
+```
+
+```text
+[('g1', 2)]
+1
+```
+
 ## Write the closed rows to a file
 
 Passing `closed_groups=` drains the bank's queue after every chunk so neither the bank nor its saved state retains closed rows. In Python, the process collects drained rows and writes the output file atomically via a temporary file and rename once chunks end, so an interrupted write never leaves a torn file on disk. Memory grows only with the count of closed groups, never with row count. Both `fit` and `fit_predict_batches` still flush the file if a run stops early or fails, whereas `lf.rheon.fit_predict` writes it only after the final chunk completes. The command line streams closed rows out as it runs.
@@ -83,7 +116,8 @@ Control when groups close and how closed summary rows leave the bank with these 
 
 | parameter | default | effect |
 |---|---|---|
-| `group_close` (on spec) | `None` | Closes groups automatically on rising keys (`"monotone"`) or session boundaries (`"session"`). |
+| `group_close` (on spec) | `None` | Closes groups automatically on rising keys (`"monotone"`), session boundaries (`"session"`), or silence (`["idle"]`); a list combines `"session"` and `"idle"`. |
+| `group_idle` (on spec) | `None` | Under `"idle"`, how far past a group's last row of weight above 0 the clock must move before the group closes; clock units, or a duration on a temporal clock. |
 | `closed_groups` (on `fit` / `fit_predict`) | `None` | Drains closed rows after each chunk and writes them atomically to a Parquet file on completion. |
 | `drop` (on `bank.closed_groups`) | `True` | Removes returned rows from the bank's queue; set `False` to peek without clearing the queue. |
 | `spec` (on `bank.closed_groups`) | `None` | Filters drained closed rows to a single spec name when the bank holds multiple specs. |
@@ -111,8 +145,10 @@ True True
 | `ValueError` under `"monotone"` naming a row or dtype | keys stepped down, contained null, or used float or temporal dtypes | cast group keys to integer or zero-padded text and sort before the bank |
 | `ValueError` refusing `group_close` on the spec | the spec also sets `embargo`, `label_clock`, or a formula target | remove delayed-learning options, or drop old keys manually with `bank.drop_groups` |
 | bank memory or saved state keeps growing | unread closed rows remain queued inside the bank | drain `bank.closed_groups()` periodically or pass `closed_groups=` to write to disk |
+| `ValueError` under `"idle"` naming a row behind the newest clock | a row of weight above 0 arrived after a later row of another group | sort the input by the clock, or merge sorted sources, before the bank |
+| a group under `"idle"` never closes | it has had only rows of weight 0 since it closed, or no later row is more than `group_idle` past it | feed rows of weight above 0, or drop it with `bank.drop_groups` |
 
-When group keys interleave indefinitely rather than closing in order, free inactive keys manually with `bank.drop_groups` or enforce a bank cap in [Bound a run's memory](bound-memory.md).
+When group keys interleave indefinitely rather than closing in order, close silent ones with `group_close=["idle"]`, free inactive keys manually with `bank.drop_groups`, or enforce a bank cap in [Bound a run's memory](bound-memory.md).
 
 ## Next steps
 

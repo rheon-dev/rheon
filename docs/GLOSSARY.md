@@ -157,7 +157,7 @@ A bank's state persists to disk and reloads either to continue learning or to se
 | **saved state** | state serialized to disk via `save_state=` or `bank.save` and restored via `load_state=` or `ModelBank.load`. Refer to the file itself (path or bytes) as a *state file* | | yes |
 | **resume** | load a saved state and continue processing from the row following the last row already read by the bank or `rp.stream` operator | | yes |
 | **serve** | predict new rows from a saved or live state without learning, via `bank.predict` or query `rheon.predict` | *score rows* (24), meaning predict them without learning | yes |
-| **closed group** | a group whose rows have ended (or one session span under `group_close="session"`), whose final learned summary is emitted by `bank.closed_groups()` and whose live state is freed | *finished group* (12) | yes |
+| **closed group** | a group whose rows have ended (or one session span under `group_close="session"`, or a group silent for more than `group_idle` under `group_close=["idle"]`), whose final learned summary is emitted by `bank.closed_groups()` and whose live state is freed | *finished group* (12) | yes |
 | **command line** | the standalone `rheon` executable running a bank from a TOML config without Python across Parquet, Arrow IPC, CSV, or NDJSON files | *CLI* (31); *runner* (61), a word of the code | yes |
 
 ## Words kept out of user-facing text

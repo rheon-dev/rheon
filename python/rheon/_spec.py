@@ -1409,7 +1409,12 @@ def _common(
     max_held_rows: int | None = None,
     held_overflow: Literal["refuse", "drop_oldest"] | None = None,
     group: str | None = None,
-    group_close: Literal["monotone", "session"] | None = None,
+    group_close: (
+        Literal["monotone", "session", "idle"]
+        | Sequence[Literal["monotone", "session", "idle"]]
+        | None
+    ) = None,
+    group_idle: float | Duration | None = None,
 ) -> dict[str, Any]:
     written: list[str | Target | FormulaTarget] = [
         formula_target(f"spec {quoted(name)}", t)
@@ -1488,7 +1493,13 @@ def _common(
         "feature_health_half_life": feature_health_half_life,
         "embargo": embargo,
         "group": group,
-        "group_close": group_close,
+        # A list of rules as a list; a word alone as the word, as a spec
+        # with one rule always wrote it.
+        "group_close": (
+            group_close
+            if group_close is None or isinstance(group_close, str)
+            else list(group_close)
+        ),
     }
     # Written only when given, as the Rust spec writes them, so a spec
     # without them is the dict it always was.
@@ -1496,7 +1507,13 @@ def _common(
         spec["label_clock"] = label_clock if isinstance(label_clock, str) else list(label_clock)
     if on_step_back != "error":
         spec["on_step_back"] = on_step_back
-    put_given(spec, max_held_rows=max_held_rows, held_overflow=held_overflow, drift_kind=drift_kind)
+    put_given(
+        spec,
+        max_held_rows=max_held_rows,
+        held_overflow=held_overflow,
+        drift_kind=drift_kind,
+        group_idle=group_idle,
+    )
     # Anything but the default goes through, so a value that is not a bool
     # is refused as `emit_clocks=1` is.
     if emit_target_weight is not False:
