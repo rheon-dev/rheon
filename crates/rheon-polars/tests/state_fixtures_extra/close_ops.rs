@@ -17,7 +17,7 @@ fn key(i: usize) -> &'static str {
     match i {
         _ if (0..10).contains(&i) || (40..50).contains(&i) || (85..95).contains(&i) => "d",
         _ if i < 30 && i % 3 == 2 => "c",
-        _ if i % 2 == 0 => "a",
+        _ if i.is_multiple_of(2) => "a",
         _ => "b",
     }
 }
