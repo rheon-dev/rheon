@@ -267,6 +267,20 @@ def _group_keys(
     return keys
 
 
+def _one_age_type(frames: list[pl.DataFrame], who: str) -> None:
+    """Refuse frames whose ``age`` columns are of two types, which one column
+    cannot hold: a number clock's differences and a ``Duration`` are not stacked."""
+    kinds = {f.schema["age"] for f in frames if f.schema["age"] != pl.Null}
+    if len(kinds) > 1:
+        shown = ", ".join(sorted(str(k) for k in kinds))
+        msg = (
+            f"{who}: the specs that read a clock have clocks of different types, so their age "
+            f"columns ({shown}) cannot share one column. Read the specs one at a time, with "
+            "spec=."
+        )
+        raise ValueError(msg)
+
+
 def _with_outputs(df: pl.DataFrame, outs: list[pl.Series]) -> pl.DataFrame:
     """``df`` with each output column appended. The extension has refused a
     frame that holds a column named as a spec, and a spec name given twice is
@@ -701,17 +715,30 @@ class ModelBank:
 
     rows_seen = renamed_method("ModelBank", "rows_seen", "rows_fed", read_as="bank.rows_fed")
 
-    def groups(self, spec: str | int | None = None) -> pl.DataFrame:
-        """Return every live group in the bank with its row count and last clock.
+    def groups(
+        self,
+        spec: str | int | None = None,
+        *,
+        at: float | int | datetime.datetime | datetime.date | datetime.timedelta | None = None,
+    ) -> pl.DataFrame:
+        """Return every live group in the bank with its row count, last clock, and readiness.
 
-        Use this method to inspect groups in a live or loaded bank and locate
-        inactive groups to free with :meth:`drop_groups`. For groups closed
-        automatically under ``group_close``, use :meth:`closed_groups`.
+        Use this method to inspect groups in a live or loaded bank, locate
+        inactive groups to free with :meth:`drop_groups`, and find the groups
+        that are ready to serve. For groups closed automatically under
+        ``group_close``, use :meth:`closed_groups`.
 
         .. rubric:: Parameters
 
         ``spec``
             Spec name or integer index. Default ``None`` includes every spec.
+        ``at``
+            The clock to read ``ready`` and ``age`` at, of the type of the
+            spec's clock column: a number, an integer, a ``datetime``
+            (timezone-aware only where the column has a time zone), a ``date``
+            or a ``timedelta``. Default ``None`` reads each group at its own
+            ``clock_last``. A spec with no clock column has no ``at``: it is
+            read at its next row.
 
         .. rubric:: Returns
 
@@ -729,6 +756,21 @@ class ModelBank:
             Most recent clock value in the clock column's exact dtype
             (``Datetime``, ``Date``, ``Duration``, integer width, or
             ``Float64``), null before the first row or on unclocked specs.
+        ``ready``
+            ``Boolean``: whether a row of the group at clock ``at`` would be
+            predicted by every gate that reads no feature (``min_weight``,
+            ``min_settled_frac`` and a model's own waits), read from the weight
+            the group holds. It is the ``withheld_reason`` that a row of weight 0
+            at ``at`` would carry, and it is not decayed to ``at``: the next row's
+            gate reads the stored weight whatever its clock. See
+            :meth:`last_row` for what it judges and what it leaves to
+            :meth:`predict`.
+        ``age``
+            ``at`` less ``clock_last``: ``Float64`` for a number clock,
+            ``Int64`` for an integer one, a ``Duration`` for ``Date``,
+            ``Datetime`` and ``Duration`` clocks. Null on a spec with no clock
+            column and for a group with no ``clock_last``. It is 0 for every
+            group where ``at`` is left out.
 
         .. rubric:: Raises
 
@@ -736,8 +778,13 @@ class ModelBank:
             ``spec`` names a spec not in this bank.
         ``IndexError``
             ``spec`` index is out of range.
+        :class:`~rheon.WrongTypeError`
+            ``at`` is of another type than a selected spec's clock column, or
+            a ``datetime`` of the wrong time-zone kind.
         ``ValueError``
-            ``spec=None`` and specs in the bank use incompatible clock dtypes.
+            ``spec=None`` and specs in the bank use incompatible clock dtypes,
+            or ``at`` is not finite, overflows 64-bit nanoseconds, or is given
+            where no selected spec reads a clock column.
 
         .. rubric:: Examples
 
@@ -760,28 +807,44 @@ class ModelBank:
 
         .. code-block:: text
 
-            shape: (4, 4)
-            ┌───────┬───────┬──────────┬─────────────────────┐
-            │ spec  ┆ group ┆ rows_fed ┆ clock_last          │
-            │ ---   ┆ ---   ┆ ---      ┆ ---                 │
-            │ str   ┆ str   ┆ i64      ┆ datetime[μs]        │
-            ╞═══════╪═══════╪══════════╪═════════════════════╡
-            │ ridge ┆ b0    ┆ 100      ┆ 2024-01-02 16:06:00 │
-            │ ridge ┆ b1    ┆ 100      ┆ 2024-01-02 16:07:00 │
-            │ ridge ┆ b2    ┆ 100      ┆ 2024-01-02 16:08:00 │
-            │ ridge ┆ b3    ┆ 100      ┆ 2024-01-02 16:09:00 │
-            └───────┴───────┴──────────┴─────────────────────┘
+            shape: (4, 6)
+            ┌───────┬───────┬──────────┬─────────────────────┬───────┬──────────────┐
+            │ spec  ┆ group ┆ rows_fed ┆ clock_last          ┆ ready ┆ age          │
+            │ ---   ┆ ---   ┆ ---      ┆ ---                 ┆ ---   ┆ ---          │
+            │ str   ┆ str   ┆ i64      ┆ datetime[μs]        ┆ bool  ┆ duration[μs] │
+            ╞═══════╪═══════╪══════════╪═════════════════════╪═══════╪══════════════╡
+            │ ridge ┆ b0    ┆ 100      ┆ 2024-01-02 16:06:00 ┆ true  ┆ 0µs          │
+            │ ridge ┆ b1    ┆ 100      ┆ 2024-01-02 16:07:00 ┆ true  ┆ 0µs          │
+            │ ridge ┆ b2    ┆ 100      ┆ 2024-01-02 16:08:00 ┆ true  ┆ 0µs          │
+            │ ridge ┆ b3    ┆ 100      ┆ 2024-01-02 16:09:00 ┆ true  ┆ 0µs          │
+            └───────┴───────┴──────────┴─────────────────────┴───────┴──────────────┘
             1
+
+        Read at the stream's newest clock, ``age`` is how long each group has
+        been quiet, and ``ready`` is whether a row now would be predicted:
+
+        .. code-block:: python
+
+            now = df["ts"].max()
+            print(bank.groups(at=now).select("group", "age", "ready"))
 
         .. rubric:: See also
 
         - :meth:`drop_groups`, to remove inactive groups.
         - :meth:`summary`, for detailed per-group row counts and readiness.
         - :meth:`closed_groups`, for groups ended by ``group_close``.
+        - :meth:`last_row`, for each group's last output beside ``ready`` and ``age``.
         """
-        n = len(self._native.spec_names())
-        picked = range(n) if spec is None else [self._spec_index(spec, "ModelBank.groups")]
-        return self._native.groups(list(picked))
+        who = "ModelBank.groups"
+        names = self._native.spec_names()
+        picked = range(len(names)) if spec is None else [self._spec_index(spec, who)]
+        kind, f64_val, i64_val = None, 0.0, 0
+        if at is not None:
+            kind, f64_val, i64_val = _to_drain_clock(
+                at, self._native.clock_dtypes(), names, None if spec is None else picked[0],
+                who=who, arg="at",
+            )  # fmt: skip
+        return self._native.groups(list(picked), kind, f64_val, i64_val)
 
     def drop_groups(
         self,
@@ -876,6 +939,8 @@ class ModelBank:
         A loop that keeps a group for ten minutes after its last row:
 
         .. code-block:: python
+
+            import datetime
 
             spec = rp.spec.ewridge(
                 "ridge", targets=["y"], features=["x0"], group="stock_id",
@@ -2124,9 +2189,13 @@ class ModelBank:
         ).select(*_COEF_SCHEMA_HEAD, *layout.columns, *_COEF_VALUE)
 
     def last_row(
-        self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None
+        self,
+        spec: str | int | None = None,
+        group: str | Iterable[str | None] | None = None,
+        *,
+        at: float | int | datetime.datetime | datetime.date | datetime.timedelta | None = None,
     ) -> pl.DataFrame:
-        """Return each model's output on its last non-skipped row.
+        """Return each model's output on its last non-skipped row, and whether it is ready.
 
         Use this method to inspect end-of-stream predictions, diagnostics, and
         readiness fields from a live or loaded bank without storing the full
@@ -2140,16 +2209,56 @@ class ModelBank:
         ``group``
             Group key string or iterable of keys (``[None]`` for the null
             group). Default ``None`` reads every group.
+        ``at``
+            The clock to read readiness at, of the type of the spec's clock
+            column: a number, an integer, a ``datetime`` (timezone-aware only
+            where the column has a time zone), a ``date`` or a ``timedelta``.
+            Default ``None`` reads each group at its own ``clock_last``. A spec
+            with no clock column has no ``at``: it is read at its next row.
 
         .. rubric:: Returns
 
-        ``DataFrame`` with ``spec``, ``group``, and every output field
-        unnested in spec order and :meth:`groups` order (fields absent from a
-        spec are null; ``withheld_reason`` is ``Categorical``). Includes the
-        last predicted row even if it had zero weight or a null target; groups
-        whose rows were all skipped appear as all-null records. ``coef`` is
-        populated only if that last row emitted ``coef`` under the active
-        cadence.
+        ``DataFrame`` with ``spec``, ``group``, ``ready``, ``age``, and every
+        output field unnested in spec order and :meth:`groups` order (fields
+        absent from a spec are null; ``withheld_reason`` is ``Categorical``).
+        The output fields are those of the last predicted row, even if it had
+        zero weight or a null target; groups whose rows were all skipped appear
+        as all-null records. ``coef`` is populated only if that last row
+        emitted ``coef`` under the active cadence. ``ready`` and ``age`` are
+        read at ``at``, whatever that last row said:
+
+        ``ready``
+            ``Boolean``. ``True`` where a row of the group at clock ``at``
+            would be predicted by every gate that reads no feature:
+            ``min_weight``, ``min_settled_frac`` and a model's own waits (its
+            warm-up, a start that has not converged, a fit not yet
+            identified). It is the ``withheld_reason`` that a row of weight 0
+            at ``at`` would carry, found by scoring such a row as
+            :meth:`predict` does. The weight a gate reads is the weight the
+            group holds, as it stood before its last row's own decay: it is
+            not decayed to ``at``, because the next row's gate reads the same
+            stored weight whatever its clock, so after a long gap a decayed
+            model is as ready as before it. ``at`` matters where the fit is a
+            hard window in clock units (``window_size``), whose rows are cut
+            at ``at``, and where a gap past ``gap_cap`` or a session change
+            would break the group's rows. An ``at`` before ``clock_last``
+            reads as ``clock_last`` does. Under several half-lives or targets
+            the group is ready where every one is. A gate that reads the row's
+            own feature values is not judged, since there is no row to read:
+            the noise gate under ``error_inflation_form="in_sample"`` and
+            under ``kalman``, a ``garch`` input below zero, and a ``glm``
+            link's range. A row that only one of them withholds is ``True``
+            here; call :meth:`predict` with the real row for those.
+        ``age``
+            ``at`` less ``clock_last``, in the clock column's difference type:
+            ``Float64`` for a number clock, ``Int64`` for an integer one, a
+            ``Duration`` for ``Date``, ``Datetime`` and ``Duration`` clocks
+            (in the column's unit, microseconds for ``Date``, as Polars takes
+            the difference of two of them). Null on a spec with no clock
+            column and for a group with no ``clock_last``. It is negative for
+            an ``at`` before ``clock_last``, and 0 for every group where ``at``
+            is left out. A snapshot of warmed, fresh groups is
+            ``bank.last_row(at=now).filter(pl.col("ready") & (pl.col("age") <= bound))``.
 
         .. rubric:: Raises
 
@@ -2160,6 +2269,14 @@ class ModelBank:
         ``TypeError``
             ``group`` is not a string, iterable of strings/``None``, or
             ``None``.
+        :class:`~rheon.WrongTypeError`
+            ``at`` is of another type than a selected spec's clock column, or
+            a ``datetime`` of the wrong time-zone kind.
+        ``ValueError``
+            ``at`` is not finite or overflows 64-bit nanoseconds, or is given
+            where no selected spec reads a clock column; or ``spec=None`` and
+            the specs that read a clock use incompatible clock dtypes (their
+            ``age`` columns cannot share one).
 
         .. rubric:: Examples
 
@@ -2184,6 +2301,20 @@ class ModelBank:
             b2: 2.92
             b3: 1.80
 
+        The groups ready to serve at a clock, and not stale:
+
+        .. code-block:: python
+
+            spec = rp.spec.ewridge(
+                "ridge", targets=["y"], features=["x0"], group="stock_id",
+                clock="t", gap_cap=300.0, half_life=100.0, min_weight=5.0,
+            )
+            bank = rp.ModelBank([spec])
+            bank.fit(df)
+            now = df["t"].max()
+            fresh = bank.last_row(at=now).filter(pl.col("ready") & (pl.col("age") <= 10.0))
+            print(fresh.select("group", "ready", "age"))
+
         Stack saved banks for comparison with ``pl.concat``:
 
         .. code-block:: python
@@ -2200,31 +2331,70 @@ class ModelBank:
         - :meth:`coef`, for current coefficients regardless of cadence.
         - :meth:`summary`, for per-group row counters and readiness.
         - :meth:`fit_predict`, for per-row outputs during streaming.
+        - :meth:`predict`, for the gates that read a row's features.
 
         .. rubric:: Notes
 
-        Stored inside saved state files so reloaded banks report the identical
-        record. :meth:`predict` does not alter ``last_row``, and trailing
-        skipped rows leave the preceding non-skipped record intact.
+        The output fields are stored inside saved state files so reloaded banks
+        report the identical record. :meth:`predict` does not alter ``last_row``,
+        and trailing skipped rows leave the preceding non-skipped record intact.
+        ``ready`` and ``age`` are computed at the read, from the state, and
+        change nothing in it.
         """
         names = self._native.spec_names()
-        picked = (
-            range(len(names)) if spec is None else [self._spec_index(spec, "ModelBank.last_row")]
-        )
-        wanted = _group_keys(group, "ModelBank.last_row")
+        who = "ModelBank.last_row"
+        picked = range(len(names)) if spec is None else [self._spec_index(spec, who)]
+        wanted = _group_keys(group, who)
+        meta = self._native.clock_dtypes()
+        kind, f64_val, i64_val = None, 0.0, 0
+        if at is not None:
+            kind, f64_val, i64_val = _to_drain_clock(
+                at, meta, names, None if spec is None else picked[0], who=who, arg="at"
+            )
+            if not any(meta[i][2] for i in picked):
+                msg = (
+                    f"{who}: at is a clock to read at, and no spec read has a clock column. "
+                    "Leave at out; a spec with no clock column is read at its next row."
+                )
+                raise ValueError(msg)
         frames: list[pl.DataFrame] = []
         for i in picked:
             keys, struct = self._native.last_row(i, wanted)
+            clocked = meta[i][2]
+            _, ready, age = self._native.readiness(
+                i, wanted, kind if clocked else None, f64_val, i64_val
+            )
+            if not clocked:
+                # No clock column, no age: a null of no type, which stacks with any.
+                age = pl.Series("age", [None] * len(keys), pl.Null)
             frames.append(
                 pl.DataFrame(
                     [
                         pl.Series("spec", [names[i]] * len(keys), pl.String),
                         pl.Series("group", keys, pl.String),
+                        pl.Series("ready", ready, pl.Boolean),
+                        age,
                         struct,
                     ]
                 ).unnest(names[i])
             )
+        _one_age_type(frames, who)
         return pl.concat(frames, how="diagonal_relaxed")
+
+    def _last_row_fields(
+        self, spec: int, group: str | Iterable[str | None] | None = None
+    ) -> pl.DataFrame:
+        """:meth:`last_row` of one spec without ``ready`` and ``age``: the last
+        row's output fields alone, for a reader that needs no read at a clock."""
+        names = self._native.spec_names()
+        keys, struct = self._native.last_row(spec, _group_keys(group, "ModelBank.last_row"))
+        return pl.DataFrame(
+            [
+                pl.Series("spec", [names[spec]] * len(keys), pl.String),
+                pl.Series("group", keys, pl.String),
+                struct,
+            ]
+        ).unnest(names[spec])
 
     def summary(
         self, spec: str | int | None = None, group: str | Iterable[str | None] | None = None

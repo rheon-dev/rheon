@@ -50,6 +50,25 @@ functions or window operators, outside the `Moves:` grammar.
   `before` of another type than the clock column's or one that is not
   finite, before any group is dropped. Outputs and states are unchanged.
 
+- **`last_row(at=)` and `groups(at=)` gain `ready` and `age`.** `ready` says
+  whether a row of the group at clock `at` (default each group's own
+  `clock_last`) would be predicted by every gate that reads no feature:
+  `min_weight`, `min_settled_frac` and a model's own waits. It is the
+  `withheld_reason` that a row of weight 0 at `at` would carry, found by
+  scoring such a row as `predict` does, over every half-life and target the
+  spec holds. The weight a gate reads is the stored one, as that row's own
+  gate would read it, so it is not decayed to `at`: after a long gap a decayed
+  model is as ready as before it. A fit that is a window of clock units is cut
+  at `at`. A gate that reads the row's own features is not judged (the noise
+  gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
+  input below zero, a `glm` link's range); `predict` with the row answers for
+  them. `age` is `at` less `clock_last`, in the clock column's difference type
+  (`Float64`, `Int64`, or a `Duration`), null without a clock column and
+  before a group's first counted row, and 0 where `at` is left out. Both
+  columns follow `group` in `last_row()` and `clock_last` in `groups()`; no
+  state changes, and no model output moves. Rust: `Bank::readiness` and
+  `Bank::groups_table_at` in `rheon_polars`.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed
