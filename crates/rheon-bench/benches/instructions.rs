@@ -236,6 +236,8 @@ fn bars(mut run: BarsCase) -> BarsCase {
 #[bench::scale_bank_by_groups_seen_large(args = ("bank.groups_seen:large"), setup = scale_setup)]
 #[bench::scale_bank_by_groups_seen_per_call_small(args = ("bank.groups_seen_per_call:small"), setup = scale_setup)]
 #[bench::scale_bank_by_groups_seen_per_call_large(args = ("bank.groups_seen_per_call:large"), setup = scale_setup)]
+#[bench::scale_bank_by_chunk_rows_long_small(args = ("bank.chunk_rows_long:small"), setup = scale_setup)]
+#[bench::scale_bank_by_chunk_rows_long_large(args = ("bank.chunk_rows_long:large"), setup = scale_setup)]
 #[bench::scale_bank_by_history_small(args = ("bank.history:small"), setup = scale_setup)]
 #[bench::scale_bank_by_history_large(args = ("bank.history:large"), setup = scale_setup)]
 #[bench::scale_bank_by_embargo_small(args = ("bank.embargo:small"), setup = scale_setup)]

@@ -401,6 +401,13 @@ pub const CELLS: &[Cell] = &[
     cell("bank.k", 4, 8, Pow(2), Pow(2)),
     cell("bank.targets", 1, 8, Pow(1), Pow(1)),
     cell("bank.chunk_rows", 64, 8, Const, Const),
+    // The same past `PAR_MIN_ROWS` (4,096): 8,192 rows as eight calls of
+    // 1,024, read on the calling thread, then as one call, whose columns are
+    // read and fields assembled through the pool. A row's cost must not grow
+    // with the length of the call it came in (PLAN 748: a test harness's
+    // digest that formatted each row's whole struct array read as a bank
+    // cost quadratic in the chunk; this cell is the bank's own answer).
+    cell("bank.chunk_rows_long", 1024, 8, Const, Const),
     cell("bank.history", 1000, 8, Const, Const),
     cell("bank.embargo", 125, 8, Const, Pow(1)),
     // Each row's label time its clock plus a delay spread evenly up to twice
@@ -485,6 +492,7 @@ pub const BENCH_CELLS: &[&str] = &[
     "marginal.k",
     "bank.groups_seen",
     "bank.groups_seen_per_call",
+    "bank.chunk_rows_long",
     "bank.history",
     "bank.embargo",
     "bank.label_clock",
@@ -537,7 +545,7 @@ enum Work {
     },
     Bank {
         bank: Box<Bank>,
-        /// Each block's calls: one frame each, but for `bank.chunk_rows`.
+        /// Each block's calls: one frame each, but for the `bank.chunk_rows` cells.
         frames: Vec<Vec<DataFrame>>,
     },
     Windows {
@@ -1987,7 +1995,7 @@ fn bank_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
         }
         // The same rows in calls of `n` rows each: a block is 4,096 rows at
         // either size.
-        "chunk_rows" => chunk = n,
+        "chunk_rows" | "chunk_rows_long" => chunk = n,
         "history" => warm = n,
         "embargo" => specs[0]["embargo"] = json!(n as f64),
         "label_clock" => specs[0]["label_clock"] = json!("avail"),
@@ -2015,6 +2023,8 @@ fn bank_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
     }
     let block = if dim == "chunk_rows" {
         4_096
+    } else if dim == "chunk_rows_long" {
+        8_192
     } else if chunk == 4 {
         1_024
     } else {
@@ -2044,7 +2054,7 @@ fn bank_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
             .unwrap_or_else(|e| panic!("{id}: {e}"));
     }
     // Each block fed as calls of `chunk` rows (all of it in one call but
-    // for `bank.chunk_rows`).
+    // for the `bank.chunk_rows` cells).
     let frames = blocks_of(&df, warm, block, blocks)
         .into_iter()
         .map(|f| {

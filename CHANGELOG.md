@@ -32,6 +32,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Performance
+
+- **A bank's cost a row does not grow with the length of the chunk it is
+  fed**, now held by a scaling cell, `bank.chunk_rows_long`: 8,192 rows of
+  `ewridge` as eight calls of 1,024, then as one call, past the 4,096 rows
+  from which a call's columns are read through the pool, with the row's
+  work declared constant and counted under Callgrind on CI. A measurement
+  had an `ewridge` bank of 20 features take 62 s over 8,000 rows as one
+  chunk, 6.9 s in chunks of 1,000 and 0.7 s in chunks of 97. The bank's own
+  part of those runs is 3 to 7 ms at every chunking, in 2.2.0 and in 2.1.0
+  alike (arm64, native: 0.38 to 0.42 µs a row in chunks of 1,000 to 64,000,
+  about 0.9 in chunks of 97, where a call's fixed cost is shared by fewer
+  rows). The rest was the measuring harness's digest of the output, which
+  formatted each row's struct value with Rust's `{:?}`; polars' `AnyValue`
+  derives `Debug`, so a struct value prints its whole array, and a chunk of
+  n rows formatted n² rows of output (11.7 GB at 8,000). No code changed and
+  no output moves.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

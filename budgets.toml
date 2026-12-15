@@ -544,6 +544,12 @@ growth = "1"
 small = 1000
 large = 8000
 
+[scaling.cells."bank.chunk_rows_long"]
+what = "Bank::fit_predict of 8,192 rows of ewridge as eight calls of 1,024 rows, then as one call, past the 4,096 rows from which a call's columns are read through the pool: a row's work must not grow with the length of the call it came in"
+growth = "1"
+small = 1024
+large = 8192
+
 [scaling.cells."bank.history"]
 what = "Bank::fit_predict of 1,000 rows of ewridge after 1,000 rows, then after 8,000"
 growth = "1"

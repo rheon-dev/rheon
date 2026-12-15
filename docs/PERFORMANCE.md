@@ -299,7 +299,7 @@ Any cell exceeding its declaration is a *finding* that fails the extended tier u
 
 ### The table
 
-**154 cells span 33 model kinds (113 cells), the bank (19), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
+**154 cells span 33 model kinds (113 cells), the bank (20), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
 
 Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` to print fresh native ratios. Baseline ratios were measured on `2026-11-05` with a debug build. Subsequent additions and re-measurements ran on these dates:
 
@@ -320,6 +320,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | three `ddsketch` cells | `2026-11-23` | debug | 2 |
 | three `isotonic` cells | `2026-11-24` | debug | 12 |
 | four `krls` cells | `2026-11-27` | debug | 7 |
+| `bank.chunk_rows_long` | `2026-12-15` | `--release` | 8 |
 
 | cell | the size | n → step·n | a row's work | state | why | time · allocations · saved · heap, ratio |
 |---|---|---|---|---|---|---|
@@ -462,6 +463,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `bank.k` | features k (ewridge) | 4 → 32 | O(n^2) | O(n^2) | the model's k², and k columns extracted | 14.85 · 1.08 · 4.39 · 1.64 |
 | `bank.targets` | targets T (ewridge) | 1 → 8 | O(n) | O(n) | T | 2.37 · 1.41 · 1.88 · 1.52 |
 | `bank.chunk_rows` | rows a call | 64 → 512 | O(1) | O(1) | a call's fixed cost is shared by its rows; a row's own cost does not grow | 0.72 · 0.34 · 1.00 · 0.65 |
+| `bank.chunk_rows_long` (CI) | rows a call, across the 4,096 rows from which a call's columns are read through the pool | 1,024 → 8,192 | O(1) | O(1) | the same rows as eight calls or as one; nothing a row does scans the call's other rows | 0.78 · 0.13 · 1.00 · 1.00 |
 | `bank.history` (CI) | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the state only | 0.96 · 0.85 · 1.00 · 1.00 |
 | `bank.embargo` (CI) | embargo E clock units | 125 → 1,000 | O(1) | O(n) | a row is held once and released once; E/step rows held | 1.02 · 1.02 · 6.79 · 5.11 |
 | `bank.label_clock` (CI) | the delay D from a row's clock to its `label_clock` | 125 → 1,000 | O(n) | O(n) | each row's `label_clock` is its clock plus a delay of up to 2D, so a row is placed among the held rows in `label_clock` order by moving the shorter side of the buffer, linear in the rows held; D/step rows held | 1.09 · 1.02 · 6.81 · 5.18 |
