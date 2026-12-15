@@ -90,6 +90,41 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
 (`#[ignore = "extended: ..."]`), so the full Rust run is `cargo test --
 --include-ignored`.
 
+## Coordinator
+
+The session that spawns agents, merges and pushes. These rules live here, not in a
+memory note, because this file is in context every session (the user, 2026-12-14: "we
+want rules in places you will remember"). A rule the user states goes here, or in the
+section it belongs to, in the same session.
+
+- **Model and effort per agent.** Every spawn passes `model` and `effort`, and its brief
+  opens with `Model: <model> <effort>, because <reason>`; `.claude/hooks/agent_model_check.py`
+  refuses a spawn that does not.
+  - Sonnet medium: mechanical work, merges, template docs, timing runs, budget applies.
+  - Sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups.
+  - Opus high: a `rheon-core` model build, a saved-state layout (rule 5), a new
+    algorithm, a correctness bug or a slowdown of unknown cause, a derivation.
+  - Opus medium: a synthesis or cost-benefit write-up.
+  - Fable high: output moves past 5 ulps, review of a fix's right answer, and
+    model-behaviour questions before they go to the user.
+  - Haiku: only jobs without judgement (status checks, log and CI reads, listings, file
+    moves, lookups), never code, tests, timing or review (the user, 2026-12-14). A cloud
+    session's request names model and effort too; Haiku may coordinate it, never do its work.
+- **Keep the Mac busy, not overloaded**: two or three workers on the critical path at all
+  times, within the load rule above (overload has crashed this machine twice).
+- **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
+  CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
+- **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
+  its tag. Every case slower than the last release gets a named cause before it ships,
+  found by profiling both builds and diffing their hot paths, never by bisecting releases
+  (the user, 2026-12-14).
+- **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
+  whose fix needs the user stops and says so. Anything filed upstream is the user's to file.
+- Never kill a process this session did not start, and never a bare `git stash`.
+- **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
+  --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
+  It fell 2,603 commits behind once, and the coordinator ran on the old rules (2026-12-14).
+
 ## Hard rules
 
 1. **Tests download or generate their own data.** No data files in the repo, ever.
