@@ -3842,6 +3842,18 @@ fn run_instance(
     let mut may_warn_state = !counter_models
         && inst.model.get().may_warn_state_cap()
         && inst.model.get().held_state().is_some();
+    // What the noise gate's skip below (`gate_moot`) can apply to at all,
+    // decided once an instance: a finite gate and a `min_weight` floor read
+    // by Kish's size nowhere, on a learned `ewridge` with no window, prior or
+    // read at the row's stamp. Every other fit pays this one flag.
+    let moot_possible = max_infl.is_finite()
+        && has_min_weight
+        && !kish_min_weight
+        && !reads_at_stamp
+        && matches!(
+            inst.model.get(),
+            AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
+        );
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
     for (pi, plan) in plans.iter().enumerate() {
@@ -4184,37 +4196,31 @@ fn run_instance(
         // fit whose weights before the step are the ones the step reports:
         // a learned row of `ewridge` with no window, no prior and no read
         // at the row's stamp. The outputs, the state and every notice are
-        // the same bits.
-        let gate_moot = max_infl.is_finite()
+        // the same bits. The model gives the read up where it would take a
+        // solve's shares with every target below its floor
+        // (`EwRidge::gate_unless_moot`), so a row that needs no
+        // such read pays these flags and nothing of the model's.
+        let moot_ok = moot_possible
             && learn
             && plan.direct()
             && !plan.outside
-            && has_min_weight
-            && !kish_min_weight
-            && !reads_at_stamp
             && pre_row.is_none()
             && inst.notified.gate_since.is_none()
-            && !settled_enough(learned)
-            && matches!(
-                inst.model.get(),
-                AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
-            )
-            && inst.model.get().target_n_eff_into(&mut sc.tn)
-            && !sc.tn.is_empty()
-            && sc
-                .tn
-                .iter()
-                .enumerate()
-                .all(|(tj, &w)| step_n_eff_below(w, min_weight, tj));
+            && !settled_enough(learned);
         let has_infl = max_infl.is_finite()
-            && !gate_moot
-            && inst.model.get().error_inflation_gate_with_prior_into(
-                xs,
-                (score_d, w),
-                pre_row,
-                &mut sc.infl,
-                max_infl,
-            );
+            && if let (true, AnyModel::EwRidge(m)) = (moot_ok, inst.model.get()) {
+                m.gate_unless_moot(xs, &mut sc.infl, max_infl, min_weight)
+            } else {
+                inst.model.get().error_inflation_gate_with_prior_into(
+                    xs,
+                    (score_d, w),
+                    pre_row,
+                    &mut sc.infl,
+                    max_infl,
+                )
+            };
+        // The read was given up: an `ewridge` with a finite gate always reads.
+        let gate_moot = moot_ok && !has_infl;
         // The row's own error inflation: its field, and the breaks'
         // studentized residual, read it (task 221 (b)).
         let has_row_infl = reads_row_infl

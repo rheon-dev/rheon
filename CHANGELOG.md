@@ -4392,8 +4392,13 @@ functions or window operators, outside the `Moves:` grammar.
   features 5,000 rows at 0.76. The read is now skipped on a row the
   `min_weight` floor already withholds, where its verdict cannot show, with
   every output, notice and saved state the same to the bit (2,051 to 3,562
-  rows a second at 1,000 features). Once the effective size passes twice
-  the features the cheap bound decides again and the cost is gone.
+  rows a second at 1,000 features). The model makes that test only at the
+  point where it would take a solve's shares, so a row that needs none pays
+  nothing for it: a narrow `ewridge` bank row costs the same as with no
+  skip (`bank_ewridge_k5`, 5,694 instructions a row on arm64, where
+  testing every row's weights first cost 5,835). Once the effective size
+  passes twice the features the cheap bound decides again and the cost is
+  gone.
   `error_inflation_form="in_sample"` gives back 2.1.0's speed.
 
 - **The bank's per-row path costs a cheap model's row about 9% more on

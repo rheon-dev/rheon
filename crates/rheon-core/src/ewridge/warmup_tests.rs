@@ -358,3 +358,50 @@ fn the_form_is_saved_with_the_model() {
         assert_eq!(back.inflation_form(), form);
     }
 }
+
+/// `n` rows through a bound-form model solved on every row: its last solve's
+/// shares wait untaken, and Kish's size is short of the `2p + 2` the `edf`
+/// bound needs, so the gate's read must take them.
+fn awaiting_shares(n: usize) -> EwRidge {
+    let mut m = bound(cfg(f64::INFINITY));
+    for r in &rows(n, 1.0, 1.0) {
+        step(&mut m, r);
+    }
+    m
+}
+
+/// The gate's read gives up (`false`, as a model with no gate answers) at the
+/// one point it would take a solve's shares while every target is below its
+/// floor, and nowhere else: past a floor, or with the shares taken, it reads
+/// as ever, to the bit.
+#[test]
+fn the_gate_gives_up_only_where_it_would_take_shares_below_the_floor() {
+    let limit = 2f64.sqrt();
+    let x = [0.0; K];
+    let (mut out, mut want) = (Vec::new(), Vec::new());
+    // Below the floor, shares untaken: given up, and none taken.
+    let m = awaiting_shares(6);
+    assert!(m.ready.edf_untaken(0));
+    assert!(!m.gate_unless_moot(&x, &mut out, limit, &[1e9]));
+    assert!(m.ready.edf_untaken(0), "the shares were taken");
+    // At or above the floor: read, the same as the plain read.
+    for floor in [0.0, 1.0] {
+        let m = awaiting_shares(6);
+        assert!(m.gate_unless_moot(&x, &mut out, limit, &[floor]));
+        let plain = awaiting_shares(6);
+        assert!(plain.inflation_with_prior_into(None, &mut want, limit));
+        let bits = |v: &[f64]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&out), bits(&want), "floor {floor}");
+        assert!(out[0].is_finite(), "{}", out[0]);
+    }
+    // Shares taken: nothing to save, so read.
+    let m = awaiting_shares(6);
+    assert!(m.inflation_with_prior_into(None, &mut want, limit));
+    assert!(!m.ready.edf_untaken(0));
+    assert!(m.gate_unless_moot(&x, &mut out, limit, &[1e9]));
+    assert_eq!(out[0].to_bits(), want[0].to_bits());
+    // The weights are the model's own: no floor for a target is no skip.
+    assert!(m.all_targets_below(&[1e9]));
+    assert!(!m.all_targets_below(&[]));
+    assert!(!m.all_targets_below(&[0.0]));
+}
