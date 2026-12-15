@@ -929,3 +929,216 @@ def test_an_empty_serial_selection_passes_only_in_the_essentials(tmp_path, tier,
         capture_output=True, text=True, encoding="utf-8", check=False,
     )  # fmt: skip
     assert res.stdout.strip().splitlines()[-1] == f"rc={rc}", (res.stdout, res.stderr)
+
+
+# --- scripts/coord_check.sh and the root-sync hook -------------------------------
+
+
+def _coord_repo(tmp_path: Path) -> Path:
+    """A main checkout with a bare `rheon` remote, on `main` at rheon/main,
+    with slot.sh, coord_check.sh and the root-sync hook copied in."""
+    repo = _slot_repo(tmp_path)
+    for name in ("slot.sh", "coord_check.sh"):
+        (repo / "scripts" / name).write_text(
+            (REPO / "scripts" / name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    (repo / ".claude" / "hooks").mkdir(parents=True)
+    hook = repo / ".claude" / "hooks" / "root_sync.sh"
+    hook.write_text(
+        (REPO / ".claude" / "hooks" / "root_sync.sh").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (repo / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(
+        "/target/\n/.claude/slots/\n/.claude/hooks/\n", encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "claude md")
+    remote = tmp_path / "rheon.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "rheon", str(remote))
+    _git(repo, "push", "-q", "rheon", "main")
+    _git(repo, "fetch", "-q", "rheon")
+    return repo
+
+
+def _coord(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(cwd / "scripts" / "coord_check.sh"), *args],
+        cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+
+
+def _findings(res: subprocess.CompletedProcess) -> list[str]:
+    return [ln for ln in res.stdout.splitlines() if ln.startswith("finding: ")]
+
+
+def _snapshot(repo: Path) -> tuple[str, str, str]:
+    return (
+        _git(repo, "for-each-ref"),
+        _git(repo, "worktree", "list", "--porcelain"),
+        _git(repo, "status", "--porcelain", "--ignored"),
+    )
+
+
+@posix_shell
+def test_coord_check_passes_a_clean_setup_and_changes_nothing(tmp_path):
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (repo / "scratch.txt").write_text("untracked\n", encoding="utf-8")
+    before = _snapshot(repo)
+    res = _coord(one, "--no-fetch")  # from a slot: the main checkout is the first worktree
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "coord_check: clean" in res.stdout and _findings(res) == []
+    assert "note: main checkout has untracked: " in res.stdout and "scratch.txt" in res.stdout
+    assert _snapshot(repo) == before, "a check leaves every ref, worktree and file as it was"
+    assert _coord(repo).returncode == 0, "and with the fetch, the same"
+
+
+@posix_shell
+def test_coord_check_finds_a_branch_in_two_worktrees(tmp_path):
+    repo = _coord_repo(tmp_path)
+    _slot(repo, "take", "task-a")
+    other = tmp_path / "other"
+    _git(
+        repo, "worktree", "add", "-q", "-f", str(other), "task-a"
+    )  # -f: git's own refusal, overridden
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any("branch task-a is checked out in two worktrees" in f for f in _findings(res)), (
+        res.stdout
+    )
+
+
+@posix_shell
+def test_coord_check_finds_a_branch_ref_moved_under_a_worktree(tmp_path):
+    """A second worktree reset the branch a slot holds: the slot's HEAD is now
+    a newer commit while its index and files are still the old one, so every
+    change between them reads as staged."""
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    other = tmp_path / "other"
+    _git(repo, "worktree", "add", "-q", "--detach", str(other), "main")
+    for i in range(250):
+        (other / f"f{i}.txt").write_text("x\n", encoding="utf-8")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-q", "-m", "many files")
+    _git(repo, "update-ref", "refs/heads/task-a", _git(other, "rev-parse", "HEAD"))
+    assert len(_git(one, "diff", "--cached", "--name-only").splitlines()) == 250
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any("suspicious" in f and "250 staged" in f and "task-a" in f for f in _findings(res)), (
+        res.stdout
+    )
+
+
+@posix_shell
+def test_coord_check_finds_a_slot_record_that_does_not_match_its_checkout(tmp_path):
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    two = Path(_slot(repo, "take", "task-b").stdout.strip())
+    locks = repo / ".git" / "slots"
+    (locks / "1").write_text("task-x 2026-01-01T00:00:00Z\n", encoding="utf-8")
+    _git(two, "checkout", "-q", "--detach")  # task-b's slot, left detached by hand
+    res = _coord(repo, "--no-fetch")
+    found = _findings(res)
+    assert res.returncode == 1
+    assert any("slot 1: record says task-x, checked out is task-a" in f for f in found), res.stdout
+    assert any("slot 2: record says task-b, checked out is a detached HEAD" in f for f in found), (
+        res.stdout
+    )
+    # `list` marks the same two.
+    listed = _slot(repo, "list").stdout
+    assert "MISMATCH: the record says task-x" in listed and "now: task-a @ " in listed
+    assert "MISMATCH: the record says task-b" in listed and "now: detached @ " in listed
+    # A free slot with a branch checked out is drift too.
+    (locks / "1").unlink()
+    assert any("slot 1 has no record" in f for f in _findings(_coord(repo, "--no-fetch")))
+    assert "MISMATCH: free, but a branch is checked out" in _slot(repo, "list").stdout
+    assert one.exists()
+
+
+@posix_shell
+def test_coord_check_finds_a_main_checkout_off_rheon_main(tmp_path):
+    repo = _coord_repo(tmp_path)
+    (repo / "CLAUDE.md").write_text("changed\n", encoding="utf-8")
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1 and any("1 tracked change" in f for f in _findings(res)), res.stdout
+    _git(repo, "commit", "-q", "-am", "work in the root")
+    found = _findings(_coord(repo, "--no-fetch"))
+    assert any("not rheon/main" in f and "0 behind, 1 ahead" in f for f in found), found
+    _git(repo, "switch", "-q", "-c", "side")
+    assert any("is on side (" in f for f in _findings(_coord(repo, "--no-fetch")))
+
+
+@posix_shell
+def test_coord_check_finds_a_taken_slot_behind_on_claude_md(tmp_path):
+    repo = _coord_repo(tmp_path)
+    merged = Path(_slot(repo, "take", "task-merged").stdout.strip())
+    behind = Path(_slot(repo, "take", "task-behind").stdout.strip())
+    (behind / "work.txt").write_text("work\n", encoding="utf-8")
+    _git(behind, "add", "-A")
+    _git(behind, "commit", "-q", "-m", "unmerged work")
+    # rheon/main moves on, with a new rule.
+    (repo / "CLAUDE.md").write_text("a new rule\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "a rule")
+    _git(repo, "push", "-q", "rheon", "main")
+    res = _coord(repo)  # with the fetch
+    found = _findings(res)
+    assert res.returncode == 1
+    assert any("slot 2 (task-behind) is behind on CLAUDE.md" in f for f in found), res.stdout
+    # A slot whose branch is merged is not "behind": it is a note, to give back.
+    assert not any("task-merged" in f and "CLAUDE.md" in f for f in found)
+    assert "note: slot 1 (task-merged) is merged into rheon/main and clean" in res.stdout
+    assert merged.exists()
+
+
+@posix_shell
+def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_path):
+    repo = _coord_repo(tmp_path)
+    hook = repo / ".claude" / "hooks" / "root_sync.sh"
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
+
+    def run(cwd: Path, project: Path = repo) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", str(hook)], input="{}", cwd=cwd,
+            env={**env, "CLAUDE_PROJECT_DIR": str(project)},
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )  # fmt: skip
+
+    # Nothing to do: silent, exit 0.
+    res = run(repo)
+    assert (res.returncode, res.stdout, res.stderr) == (0, "", "")
+    # rheon/main moves: a clean root on main fast-forwards, and says when CLAUDE.md changed.
+    pusher = tmp_path / "pusher"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "rheon.git"), str(pusher))
+    (pusher / "CLAUDE.md").write_text("a new rule\n", encoding="utf-8")
+    _git(pusher, "commit", "-q", "-am", "a rule")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    res = run(repo)
+    assert res.returncode == 0 and "CLAUDE.md changed" in res.stdout, res
+    assert _git(repo, "rev-parse", "HEAD") == _git(pusher, "rev-parse", "HEAD")
+    # In a slot (not the first worktree) it does nothing and says nothing.
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (pusher / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(pusher, "add", "-A")
+    _git(pusher, "commit", "-q", "-m", "b")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    before = _git(repo, "rev-parse", "HEAD")
+    res = run(one, project=one)
+    assert (res.returncode, res.stdout) == (0, "") and _git(repo, "rev-parse", "HEAD") == before
+    # A root with tracked changes, or off main, is warned about and left alone.
+    (repo / "CLAUDE.md").write_text("dirty\n", encoding="utf-8")
+    res = run(repo)
+    assert res.returncode == 0 and "tracked changes" in res.stdout and res.stdout.count("\n") == 1
+    assert _git(repo, "rev-parse", "HEAD") == before
+    _git(repo, "checkout", "-q", "--", "CLAUDE.md")
+    _git(repo, "switch", "-q", "-c", "side")
+    res = run(repo)
+    assert (
+        res.returncode == 0 and "is on side, not main" in res.stdout and res.stdout.count("\n") == 1
+    )
+    # A failed fetch never fails the session.
+    _git(repo, "switch", "-q", "main")
+    _git(repo, "remote", "set-url", "rheon", str(tmp_path / "nowhere.git"))
+    res = run(repo)
+    assert res.returncode == 0 and "fetch rheon failed" in res.stdout
