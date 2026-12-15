@@ -270,6 +270,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     "*": frozenset(
         {
             "label_clock",
+            "group_idle",
+            "group_close_on",
             "max_held_rows",
             "held_overflow",
             "drift_kind",

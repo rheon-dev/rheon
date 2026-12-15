@@ -20,7 +20,7 @@
   spec
   target(column: 'str', *, name: 'str | None' = None) -> 'Target'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
-  schema_version = 74
+  schema_version = 75
 
 [rheon.polars]  # what `rheon.polars` adds to the names above, which it re-exports
   ConsumedSourceWarning
@@ -119,6 +119,8 @@
   held_overflow = None
   group = None
   group_close = None
+  group_idle = None
+  group_close_on = None
 
 [spec constructors]  # keyword names AND defaults are API
   amf_classifier:
@@ -2515,6 +2517,9 @@
     labels_outside_window: Int64
     label_max_age: Float64
     label_window_inherited: Boolean
+    groups_closed_idle: Int64
+    groups_closed_flag: Int64
+    close_flags_ignored: Int64
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64
@@ -4402,7 +4407,7 @@
   spec.error_inflation_form: bound, in_sample
   spec.selection_half_life: own
   spec.drift_kind: adwin, cusum, ddm, eddm, kswin, page_hinkley
-  spec.group_close: monotone, session
+  spec.group_close: flag, idle, monotone, session
   spec.hac_kernel: bartlett, trapezoid, truncated
   spec.held_overflow: drop_oldest, refuse
   spec.on_step_back: error, skip
@@ -4611,6 +4616,8 @@
     gap_cap
     group
     group_close
+    group_close_on
+    group_idle
     hac_kernel
     half_life
     held_overflow

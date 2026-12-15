@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import datetime
 import io
+import math
 import numbers
 import operator
 import os
@@ -1200,14 +1201,25 @@ class ModelBank:
         if not clock_runs_on:
             _refuse_a_clock_that_may_start_again(self.specs)
         schema = frame.lazy().collect_schema()
+        _refuse_a_flag_without_order(self.specs)
         # Each spec's verdict on a row, gathered over the specs that read a clock.
         verdicts: list[_Verdict] = []
-        for spec, groups, mark in zip(
-            self.specs, self._native.last_clocks(), self._native.group_marks(), strict=True
+        for spec, groups, mark, floor, flagged in zip(
+            self.specs,
+            self._native.last_clocks(),
+            self._native.group_marks(),
+            self._native.close_floors(),
+            self._native.close_flagged(),
+            strict=True,
         ):
             clock = spec.get("clock")
             if clock is None:
                 continue
+            # A group a flag closed at the newest clock learned its rows
+            # there, and is gone from the bank: it stands at that clock.
+            if floor is not None and flagged:
+                held = {key for key, *_ in groups}
+                groups = groups + [(key, *floor) for key in flagged if key not in held]
             verdicts.append(
                 _unlearned(
                     spec["name"],
@@ -1217,6 +1229,7 @@ class ModelBank:
                     groups,
                     schema,
                     mark,
+                    floor,
                 )
             )
         keep: pl.Expr | None = None
@@ -2454,6 +2467,19 @@ class ModelBank:
             state still holds rows keyed by arrival time (withholding windowed
             fields as ``inherited_label_window`` until they age out);
             ``False`` otherwise.
+        ``groups_closed_idle``
+            Under ``group_close=["idle"]``: the groups of the spec that rule
+            has closed since the bank began, the same count on each of the
+            spec's rows, as a closed group has no row of its own. Null on
+            other specs.
+        ``groups_closed_flag``
+            Under ``group_close=["flag"]``: the groups of the spec a flag has
+            closed since the bank began, counted as ``groups_closed_idle``
+            is. Null on other specs.
+        ``close_flags_ignored``
+            Under ``group_close=["flag"]``: the flags on rows of weight ``0``,
+            which learn nothing and so close nothing, counted as
+            ``groups_closed_idle`` is. Null on other specs.
         ``label_max_age``
             Maximum clock age (seconds on temporal clocks) at which a delayed
             row was learned since bank creation or load (not persisted in
@@ -4413,7 +4439,9 @@ def _refuse_a_clock_that_may_start_again(specs: list[dict[str, Any]]) -> None:
     that this stream's clock runs on (the command line's `Bank::learned`
     gives the same refusal)."""
     for spec in specs:
-        if spec.get("clock") is None:
+        # Under group_close=["idle"] a row behind the newest clock is refused
+        # across the spec's groups, so no group's clock starts again lower.
+        if spec.get("clock") is None or _closes_idle(spec):
             continue
         if spec.get("session") is not None:
             setting = f"session={spec['session']!r}"
@@ -4433,6 +4461,39 @@ def _refuse_a_clock_that_may_start_again(specs: list[dict[str, Any]]) -> None:
             "that orders the whole stream, such as a date or a row number."
         )
         raise ValueError(msg)
+
+
+def _refuse_a_flag_without_order(specs: list[dict[str, Any]]) -> None:
+    """A group ``group_close=["flag"]`` closed is gone from the bank with its
+    last clock; only ``"idle"`` beside it keeps the newest clock the spec has
+    read, under an order across groups, that places such a group's rows (the
+    command line's ``Bank::learned`` gives the same refusal)."""
+    for spec in specs:
+        if spec.get("clock") is None or not _closes(spec, "flag") or _closes(spec, "idle"):
+            continue
+        name = spec["name"]
+        msg = (
+            f'ModelBank.skip_learned: spec "{name}" sets group_close=["flag"] without "idle", '
+            "so a group a flag closed is gone from the bank with its last clock, and its rows "
+            'cannot be told from a new group\'s. Add "idle" with group_idle, which holds the '
+            "spec's rows in clock order across its groups and keeps the newest clock it has "
+            "read. Otherwise filter the input before the bank on a column that orders the "
+            "whole stream, such as a date or a row number."
+        )
+        raise ValueError(msg)
+
+
+def _closes(spec: dict[str, Any], word: str) -> bool:
+    """Whether a spec's ``group_close`` names ``word``."""
+    close = spec.get("group_close")
+    return close == word or (isinstance(close, list) and word in close)
+
+
+def _closes_idle(spec: dict[str, Any]) -> bool:
+    """Whether a spec closes a group its clock has left behind
+    (``group_close=["idle"]``)."""
+    close = spec.get("group_close")
+    return close == "idle" or (isinstance(close, list) and "idle" in close)
 
 
 class _Verdict(NamedTuple):
@@ -4460,10 +4521,14 @@ def _unlearned(
     groups: list[tuple[str | None, float | None, int | None, int | None]],
     schema: pl.Schema,
     mark: tuple[str | None, bool] | None = None,
+    floor: tuple[float | None, int | None, int | None] | None = None,
 ) -> _Verdict:
     """One spec's :class:`_Verdict` of each row of its input. ``mark`` is a
     monotone close's largest group key read, and whether the keys order as
-    numbers: a group below it was learned and closed."""
+    numbers: a group below it was learned and closed. ``floor`` is, under
+    ``group_close=["idle"]``, the newest clock of a row of weight above 0
+    the spec has read: its rows of weight above 0 are in clock order across
+    groups, so every row before it was read, a closed group's included."""
     for column, role in ((clock, "clock"), (group, "group")):
         if column is not None and column not in schema:
             msg = (
@@ -4583,6 +4648,26 @@ def _unlearned(
     # kept for the bank to refuse by row: read as before the last clock,
     # `-inf` was dropped in silence (review 2026-11-23, BANK-2).
     unplaced = value.is_null() | (~value.is_finite() if kind is pl.Float64 else pl.lit(False))
+    if floor is not None:
+        number, nanos, integer_floor = floor
+        least: float | int
+        if nanos is not None:
+            if not temporal:
+                msg = (
+                    f'spec "{name}": clock column {clock!r} is numeric in the frame, but it was '
+                    "temporal in the bank. Cast the clock back to the temporal type the bank "
+                    "learned it as."
+                )
+                raise WrongTypeError(msg)
+            # `v * per < floor` is `v < ceil(floor / per)`.
+            least = -(-nanos // per)
+        elif integer_floor is not None:
+            least = integer_floor
+        else:
+            assert number is not None
+            least = math.ceil(number) if kind is pl.Int64 else number
+        behind = ~unplaced & (value < pl.lit(least, dtype=kind))
+        closed = closed | behind
     new = ~closed & (unplaced | last.is_null() | (value > last))
     before = closed | (~new & (value < ceiling))
     at_last = ~new & ~before

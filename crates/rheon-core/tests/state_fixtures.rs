@@ -361,6 +361,8 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 ///
 /// 73 kept since 74 (the bank's breaks): no model moved, each to the bit.
 ///
+/// 74 kept since 75 (the bank's idle closes; 2.2.0's set): no model moved.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -1476,6 +1478,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (71, 96),
     (72, 310),
     (73, 347),
+    (74, 368),
 ];
 
 /// The names one set holds that the next does not, each set given as a

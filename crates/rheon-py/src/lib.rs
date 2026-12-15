@@ -1235,6 +1235,49 @@ impl PyModelBank {
             .collect())
     }
 
+    /// Per spec under `group_close = ["idle"]`: `(float clock, temporal
+    /// clock in ns, integer clock)` of the newest row of weight above 0 it
+    /// has read, one of the three set; `None` for every other spec and
+    /// before the first such row. Every row before it was read, in
+    /// whichever group (PLAN 707).
+    #[allow(clippy::type_complexity)]
+    fn close_floors(
+        slf: &Bound<'_, Self>,
+    ) -> PyResult<Vec<Option<(Option<f64>, Option<i64>, Option<i64>)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("close_floors"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
+        Ok(this
+            .inner
+            .close_floors()
+            .into_iter()
+            .map(|c| {
+                c.map(|c| match c {
+                    ClockValue::F64(t) => (Some(t), None, None),
+                    ClockValue::Ns(ns) => (None, Some(ns), None),
+                    ClockValue::I64(v) => (None, None, Some(v)),
+                })
+            })
+            .collect())
+    }
+
+    /// Per spec under `group_close = ["idle", "flag"]`, the groups a flag
+    /// closed at a row at the spec's `close_floors` clock (PLAN 709):
+    /// their rows there were learned. Empty for every other spec.
+    fn close_flagged(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<Option<String>>>> {
+        let this = slf.try_borrow().map_err(|_| busy("close_flagged"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
+        Ok(this
+            .inner
+            .close_flagged()
+            .into_iter()
+            .map(|keys| keys.into_iter().map(|k| k.0).collect())
+            .collect())
+    }
+
     #[pyo3(signature = (keys, spec=None))]
     fn drop_groups(
         slf: &Bound<'_, Self>,
