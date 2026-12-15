@@ -2562,9 +2562,9 @@ impl Bank {
                 })
             })
             .collect();
-        // A clocked spec with an embargo and no horizon_rows: each diagnostic
-        // that reads the horizon says it has none, once per bank (task 232
-        // (3)); the first learning call surfaces it as the others are.
+        // What a spec's settings alone tell, once per bank at the first
+        // learning call: a horizon a diagnostic lacks (task 232 (3)), a
+        // cap, a noise gate they keep shut.
         let notices = specs
             .iter()
             .flat_map(|s| {
