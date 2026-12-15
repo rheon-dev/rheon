@@ -171,8 +171,8 @@ fn fewest_coefficients(spec: &Spec) -> Option<Fewest> {
                 .and_then(|sets| sets.iter().map(|(_, f)| f.len()).min());
             let p = intercept + smallest.unwrap_or(spec.k()).saturating_sub(q);
             let what = match smallest {
-                Some(_) => format!("the {p} coefficients of its smallest feature set"),
-                None => format!("the model's {p} coefficients"),
+                Some(_) => format!("the {} of its smallest feature set", coefficients(p)),
+                None => format!("the model's {}", coefficients(p)),
             };
             Some(Fewest {
                 p: p as f64,
@@ -197,9 +197,9 @@ fn lagged(spec: &Spec, select: bool) -> Fewest {
         spec.gate_params()
     };
     let what = if select {
-        format!("the {p} coefficients of its lowest order")
+        format!("the {} of its lowest order", coefficients(p))
     } else {
-        format!("the model's {p} coefficients")
+        format!("the model's {}", coefficients(p))
     };
     Fewest {
         p: p as f64,
@@ -314,9 +314,9 @@ impl Shut<'_> {
         let most = ((reach - 1.0) * (max * max - 1.0) / (max * max) * (1.0 - SLACK)).ceil() - 1.0;
         if most >= 1.0 && most < p {
             out.push(format!(
-                "use {} so the fit has at most {} coefficients",
+                "use {} so the fit has at most {}",
                 self.fewest.cut,
-                num_label(most)
+                coefficients(most as usize)
             ));
         }
         if self.fewest.ridge {
@@ -396,6 +396,15 @@ impl Shut<'_> {
             r += 1.0;
         }
         Some(r)
+    }
+}
+
+/// A count of coefficients, in words: `1 coefficient`, `11 coefficients`.
+fn coefficients(n: usize) -> String {
+    if n == 1 {
+        "1 coefficient".into()
+    } else {
+        format!("{n} coefficients")
     }
 }
 

@@ -408,9 +408,18 @@ fn the_noise_gates_notice_under_lam_names_the_lam_that_opens_it() {
         ));
         let mut bank = Bank::new(vec![s]).unwrap();
         bank.fit_predict(&df).unwrap();
-        let notices = bank.take_notices();
-        assert_eq!(notices.len(), 1, "{decay}: {notices:?}");
-        notices[0].clone()
+        // Without a clock column the bound's spec says, at the first
+        // learning call, that its settings alone keep the gate shut; the
+        // notice read here is the stream's, at steady state.
+        let mut notices = bank.take_notices();
+        let told = !decay.contains("in_sample");
+        assert_eq!(notices.len(), 1 + usize::from(told), "{decay}: {notices:?}");
+        if told {
+            assert!(notices[0].contains("can never be met"), "{notices:?}");
+        }
+        let said = notices.pop().unwrap();
+        assert!(said.contains("has not been met"), "{said}");
+        said
     };
     let h = 2.0f64;
     let by_h = notice(&format!(r#""half_life": {h:?}"#));

@@ -483,6 +483,10 @@ def test_readiness_warning_reports_true_parameter_count_for_ar_var_hawkes():
             warnings.simplefilter("always", rp.ReadinessWarning)
             rp.ModelBank([spec]).fit_predict(df)
         msgs = [str(w.message) for w in seen if issubclass(w.category, rp.ReadinessWarning)]
-        assert len(msgs) == 1, (spec["name"], msgs)
-        assert want_phrase in msgs[0], (spec["name"], want_phrase, msgs[0])
-        assert "1 coefficients" not in msgs[0], (spec["name"], msgs[0])
+        # Without a clock column the settings alone keep the gate shut, which
+        # the first learning call says before any row: two notices, each
+        # counting the same coefficients.
+        assert len(msgs) == (2 if spec.get("clock") is None else 1), (spec["name"], msgs)
+        for msg in msgs:
+            assert want_phrase in msg, (spec["name"], want_phrase, msg)
+            assert "1 coefficients" not in msg, (spec["name"], msg)
