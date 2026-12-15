@@ -116,7 +116,10 @@ section it belongs to, in the same session.
 - **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
   CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
-  its tag. Every case slower than the last release gets a named cause before it ships,
+  its tag. Before a dispatch, cancel every run still in flight that the release
+  repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
+  manual dispatch, not only the last push's: on 2026-12-15 a manual CI run and an older
+  push's Mutants held the runners and the release sat queued for an hour. Every case slower than the last release gets a named cause before it ships,
   found by profiling both builds and diffing their hot paths, never by bisecting releases
   (the user, 2026-12-14).
 - **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
