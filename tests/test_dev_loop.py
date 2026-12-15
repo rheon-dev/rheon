@@ -1093,6 +1093,24 @@ def test_coord_check_finds_a_taken_slot_behind_on_claude_md(tmp_path):
 
 
 @posix_shell
+def test_coord_check_takes_a_slot_that_changes_claude_md_as_ahead_not_behind(tmp_path):
+    # A wave branch carries new rules on top of rheon/main: its CLAUDE.md
+    # differs from main's, but it lacks nothing of main's.
+    repo = _coord_repo(tmp_path)
+    ahead = Path(_slot(repo, "take", "wave-ahead").stdout.strip())
+    (ahead / "CLAUDE.md").write_text("main's rules and a new one\n", encoding="utf-8")
+    _git(ahead, "commit", "-q", "-am", "a new rule on the wave")
+    res = _coord(repo)
+    assert not any("CLAUDE.md" in f for f in _findings(res)), res.stdout
+    # Once main changes CLAUDE.md again, the same slot is behind.
+    (repo / "CLAUDE.md").write_text("a later rule\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "a later rule")
+    _git(repo, "push", "-q", "rheon", "main")
+    found = _findings(_coord(repo))
+    assert any("slot 1 (wave-ahead) is behind on CLAUDE.md" in f for f in found), found
+
+
+@posix_shell
 def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_path):
     repo = _coord_repo(tmp_path)
     hook = repo / ".claude" / "hooks" / "root_sync.sh"

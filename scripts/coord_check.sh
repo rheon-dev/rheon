@@ -19,8 +19,9 @@
 #     the old commit);
 #   - a slot's record (scripts/slot.sh's registry) does not match the branch
 #     checked out there, or a slot with no record has a branch checked out;
-#   - a taken slot whose branch is not merged into rheon/main carries a
-#     CLAUDE.md that differs from rheon/main's ("behind on CLAUDE.md").
+#   - a taken slot whose branch is not merged into rheon/main lacks the last
+#     commit that changed rheon/main's CLAUDE.md ("behind on CLAUDE.md"); a
+#     branch that changes CLAUDE.md itself, on top of that commit, is ahead.
 # Notes: a taken slot or other worktree whose HEAD is merged into rheon/main
 # and that has no uncommitted work (a candidate to give back or remove), and
 # the untracked files in the main checkout.
@@ -159,7 +160,7 @@ done
 
 # --- 4. a taken slot behind on CLAUDE.md; 5. merged and idle ---------------
 want=""
-[ -z "$upstream" ] || want="$(git -C "$main" rev-parse --verify --quiet "$upstream:CLAUDE.md" || true)"
+[ -z "$upstream" ] || want="$(git -C "$main" log -1 --format=%H "$upstream" -- CLAUDE.md 2>/dev/null || true)"
 i=1
 while [ "$i" -lt "$count" ]; do
     p="${wt_path[$i]}"
@@ -168,8 +169,8 @@ while [ "$i" -lt "$count" ]; do
     case "$p" in "$main/.claude/slots/"*) is_slot=1 ;; *) is_slot=0 ;; esac
     if [ -n "$upstream" ] && [ -n "$want" ]; then
         if [ "$is_taken" = 1 ] && ! merged "$p" "${wt_sha[$i]}"; then
-            have="$(git -C "$p" hash-object CLAUDE.md 2>/dev/null || true)"
-            [ "$have" = "$want" ] || find_ "slot ${p##*/} ($label) is behind on CLAUDE.md: it differs from $remote/main's"
+            git -C "$main" merge-base --is-ancestor "$want" "${wt_sha[$i]}" 2>/dev/null \
+                || find_ "slot ${p##*/} ($label) is behind on CLAUDE.md: it lacks $remote/main's last change to it (${want:0:9})"
         fi
     fi
     # A free slot is meant to be idle; every other worktree is a candidate.
