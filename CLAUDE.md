@@ -51,7 +51,7 @@ uv run --group docs sphinx-build -W docs/reference docs/_build/html   # API refe
 cargo run -p rheon-cli -- --config examples/bank.toml
 scripts/quick.sh                         # inside a task: tests for what the branch changed (dev-wheel build)
 scripts/gate.sh --serial                 # either tier in one process (the gate runs tests in parallel)
-scripts/clear_caches.sh --worktrees      # build caches: after each push wave, or under 100 GB free
+scripts/clear_caches.sh --worktrees      # build caches: after each push wave, or under 50 GB free
 scripts/slot.sh take <branch> [<base>]   # a warm worktree slot for a task (give / list / overlap)
 scripts/budgets.py check|raises|apply    # performance and memory budgets (budgets.toml)
 scripts/oracles.py check|raises|apply    # the oracle ledger (oracles.toml): each grid's error only tightens
@@ -77,8 +77,8 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
 - Coordination files live in `.claude/coord/`, never `/tmp`. Workers get a slot
   (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree:
   the free slot nearest the work in area and base, its `target/` kept warm unless disk is
-  under 100 GB (the user, 2026-12-12; `docs/records/AGENT-WORKFLOW.md` has the measurement).
-- After each push wave, `scripts/clear_caches.sh --worktrees` (or under 100 GB free). sccache off.
+  under 50 GB (the user, 2026-12-12, lowered from 100 GB on 2026-12-15; `docs/records/AGENT-WORKFLOW.md` has the measurement).
+- After each push wave, `scripts/clear_caches.sh --worktrees` (or under 50 GB free). sccache off.
 
 Two tiers of tests (docs/TESTING.md, "Two tiers"; PLAN task 210). The
 essentials gate each commit while a task is in progress, for speed of
