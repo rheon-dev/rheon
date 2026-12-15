@@ -1583,7 +1583,7 @@ linux = { budget = 416.7813 }
 windows = { budget = 396.1915 }
 
 [rss.ewridge_10_targets]
-darwin = { budget = 104.1407 }
+darwin = { budget = 78.2188 }
 linux = { budget = 103.3829 }
 windows = { budget = 49.8008 }
 
@@ -1616,7 +1616,7 @@ linux = { budget = 161.3399 }
 
 [rss.ewridge_window]
 windows = { budget = 141.629 }
-darwin = { budget = 127.3907 }
+darwin = { budget = 101.7188 }
 linux = { budget = 179.6329 }
 
 [rss.bocpd_runs]
@@ -2334,6 +2334,7 @@ known_clock = { budget = 8.0 }
 [rss.bars_5m]
 linux = { budget = 118.5469 }
 windows = { budget = 94.3243 }
+darwin = { budget = 98.6719 }
 
 [memory.amf_classifier]
 class = { budget = 1.125 }
@@ -4573,3 +4574,18 @@ changelog = "Restored `rss.ewridge_window.windows` to its v2.1.0 budget of 141.6
 key = "instructions.bank_ewridge_k5_groups"
 version = "2.2.0"
 reason = "+10.0% since 2.1.0 (16,289,827 -> 17,920,674, CI's Linux count at e7f71053c, release run 49442497128), every step already raised and named: the 2026-12-09 wave's per-row path (16,235,463 -> 17,035,502, the CHANGELOG's Performance entry 'The bank's per-row path costs 2-3% more after the 2026-12-09 wave'), PLAN 670's label_clock windows kept and trimmed by row time (-> 17,452,414), PLAN 665's lent row scratch that cut a group's live heap from 11,923 to 6,477 bytes (-> 17,865,602), and 2.2.0's release commits +0.09% against b5d62b300 (17,904,413). It sat at +9.9% at b5d62b300, so the release's own check did not list it."
+
+[[signoff]]
+key = "rss.ewridge_10_targets.darwin"
+version = "2.2.0"
+reason = "-31.7% since 2.1.0 (114.5156 -> 78.2188 MiB in release run 49442497128 at e7f71053c; 91.7344 in CI run 49515132263 at fb85561fd, the same code), the gain Linux (-23.6%) and Windows (-38.5%) already signed off for this case, whose mechanism the history does not name; macOS reads were 107.0 on 2026-12-07 and no macOS run read it between then and the release. The two reads differ by 17%, so the budget is set from the lower: 78.2188 leaves the higher 17% over, inside the 30% tolerance, where a budget from the higher would put the lower past the 7.5% that asks for a tightening"
+
+[[signoff]]
+key = "rss.ewridge_window.darwin"
+version = "2.2.0"
+reason = "-24.1% since 2.1.0 (134.0625 -> 101.7188 MiB in release run 49442497128 at e7f71053c; 102.9844 in CI run 49515132263 at fb85561fd), beside Linux's -12.8% and Windows' -13.3% for this case, whose mechanism the history does not name; macOS reads were 123.5 and 125.5 on 2026-12-07"
+
+[[signoff]]
+key = "rss.bars_5m.darwin"
+version = "2.2.0"
+reason = "+4.1% to +14.1% since 2.1.0 (94.8438 MiB), cause not named: macOS reads of 103.8 and 105.8 (CI, 2026-12-07), 98.6719 (release run 49442497128, e7f71053c) and 108.1719 (CI run 49515132263, fb85561fd, the same code), so the case's read-to-read spread on macOS is about 10% and their median, 104.8, is +10.5%. The same case fell on Linux (151.07 -> budget 118.55) and Windows (105.92 -> 94.32) over the span. The case had no darwin budget before; it is set from the lower read, 98.6719, which leaves the higher 9.6% over, inside the 30% tolerance"
