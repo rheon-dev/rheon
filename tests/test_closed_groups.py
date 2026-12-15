@@ -512,7 +512,7 @@ def test_predict_scores_a_new_session_as_the_row_after_the_close():
     [
         (
             {"group_close": "nope"},
-            'group_close must be "monotone", "session" or "idle", but it is "nope"',
+            'group_close must be "monotone", "session", "idle" or "flag", but it is "nope"',
         ),
         ({"group_close": "monotone", "group": None}, "needs a group column"),
         ({"group_close": "session"}, "but session is not set"),

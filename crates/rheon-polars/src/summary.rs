@@ -741,10 +741,9 @@ pub struct SummaryRow<'a> {
     /// keyed by label time, so the outputs that read it are withheld
     /// (PLAN 670's transition).
     pub label_inherited: bool,
-    /// Under `group_close = ["idle"]`, the groups of the spec that rule has
-    /// closed since the bank began, a count of the spec's alike on each of
-    /// its rows (a closed group has no row of its own); `None` elsewhere.
-    pub groups_closed_idle: Option<u64>,
+    /// The spec's counts of the groups its close rules closed at rows
+    /// ([`CloseCounts`]), alike on each of its rows.
+    pub closes: CloseCounts,
     /// Where the stream stands on the readiness statistics
     /// (docs/WARMUP-AND-CONVERGENCE.md §3); `None` where a caller has no
     /// stream to read them from.
@@ -754,6 +753,20 @@ pub struct SummaryRow<'a> {
     /// null, where they counted a row with its first column usable and the
     /// columns plus one (review 6, C-7).
     pub fits: bool,
+}
+
+/// What a spec's close rules that end a group at a row have done since the
+/// bank began, each `None` where the spec does not close by that rule. A
+/// count of the spec's, written alike on each of its rows: a closed group
+/// has no row of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CloseCounts {
+    /// Groups closed by `group_close = ["idle"]`.
+    pub idle: Option<u64>,
+    /// Groups closed by `group_close = ["flag"]`.
+    pub flag: Option<u64>,
+    /// Flags on rows of weight 0, which close nothing.
+    pub flags_ignored: Option<u64>,
 }
 
 /// A count as the frames give every count: an `Int64`, polars' default
@@ -780,7 +793,8 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `weight_sum`, `clock_min`, `clock_max`, `clock_last`, `session_changes`,
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
-/// `label_window_inherited`, `groups_closed_idle`, and the readiness
+/// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
+/// `close_flags_ignored`, and the readiness
 /// statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
@@ -855,9 +869,11 @@ pub fn summary_frame(
                 .map(|r| r.label_inherited)
                 .collect::<Vec<bool>>(),
         ),
+        counts("groups_closed_idle", rows.iter().map(|r| r.closes.idle)),
+        counts("groups_closed_flag", rows.iter().map(|r| r.closes.flag)),
         counts(
-            "groups_closed_idle",
-            rows.iter().map(|r| r.groups_closed_idle),
+            "close_flags_ignored",
+            rows.iter().map(|r| r.closes.flags_ignored),
         ),
         // The readiness statistics, NaN as null: a fraction that does not
         // exist (no decay), a ratio the model has not got, a share before

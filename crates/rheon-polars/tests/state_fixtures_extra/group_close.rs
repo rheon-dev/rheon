@@ -1,18 +1,20 @@
 //! Frozen state fixtures for the close rules that end a group at a row,
-//! `group_close = ["idle"]` (hard rule 5: every new persisted form held
-//! non-empty in its fixture).
+//! `group_close = ["idle"]` and `["flag"]` (hard rule 5: every new
+//! persisted form held non-empty in its fixture).
 
 use super::*;
 
 /// The specs of `bank_group_idle` (schema 75, PLAN 707): groups closed by
-/// `group_close = ["idle"]`, alone and beside `"session"`, on an integer
-/// clock in order across groups. At the save the spec has read a newest
-/// clock and closed groups, both kept only when there is something to
-/// keep, and the continuation closes more, some saved before the save.
+/// `group_close = ["idle"]` on an integer clock in order across groups,
+/// alone and beside `"flag"` (PLAN 709), which at
+/// the save has closed a group at the newest clock and ignored a flag on a
+/// row of weight 0. At the save each spec has read a newest clock and
+/// closed groups, all kept only when there is something to keep, and the
+/// continuation closes more, some saved before the save.
 fn group_idle_specs() -> Vec<Spec> {
     [
         r#"{"name": "idle", "model": {"type": "ewridge", "ridge": 1.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "group": "g", "group_close": ["idle"], "group_idle": 9}"#,
-        r#"{"name": "both", "model": {"type": "ewridge", "ridge": 1.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "group": "g", "session": "s", "group_close": ["session", "idle"], "group_idle": 12}"#,
+        r#"{"name": "flag", "model": {"type": "ewridge", "ridge": 1.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "group": "g", "group_close": ["idle", "flag"], "group_idle": 9, "group_close_on": "f"}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -21,8 +23,8 @@ fn group_idle_specs() -> Vec<Spec> {
 
 /// Rows of `bank_group_idle`: five groups taking turns at random-looking
 /// steps of an integer clock, a group now and then silent for long.
-const GROUP_IDLE_N: usize = 160;
-const GROUP_IDLE_SPLIT: usize = 90;
+const GROUP_IDLE_N: usize = 80;
+const GROUP_IDLE_SPLIT: usize = 60;
 
 fn group_idle_frame() -> DataFrame {
     let mut t = 0i64;
@@ -34,7 +36,7 @@ fn group_idle_frame() -> DataFrame {
         // Group "e" only now and then; "d" silent in the middle.
         let g = match (i * 7) % 11 {
             0 => "e",
-            1..=3 if (60..110).contains(&i) => "a",
+            1..=3 if (30..70).contains(&i) => "a",
             1..=3 => "d",
             4..=6 => "a",
             7 | 8 => "b",
@@ -55,7 +57,13 @@ fn group_idle_frame() -> DataFrame {
         .map(|i| if i % 10 == 7 { 0.0 } else { 1.0 })
         .collect();
     let s: Vec<String> = ts.iter().map(|t| format!("s{}", t / 40)).collect();
-    df!("t" => ts, "g" => gs, "s" => s, "x0" => x0, "x1" => x1, "y" => y, "w" => w).unwrap()
+    // Now and then; row 59, the save's last, closes its group at the
+    // newest clock; row 57 weighs 0, so its flag is ignored.
+    let f: Vec<bool> = (0..GROUP_IDLE_N)
+        .map(|i| i % 13 == 5 || i == 57 || i == 59)
+        .collect();
+    df!("t" => ts, "g" => gs, "s" => s, "x0" => x0, "x1" => x1, "y" => y, "w" => w, "f" => f)
+        .unwrap()
 }
 
 pub(super) fn group_idle_first() -> (Vec<u8>, DataFrame) {
@@ -69,6 +77,11 @@ pub(super) fn group_idle_first() -> (Vec<u8>, DataFrame) {
             closed.get(0).unwrap() > 0,
             "spec {si} closed a group by the save"
         );
+    }
+    let summary = bank.summary(1, None).unwrap();
+    for c in ["groups_closed_flag", "close_flags_ignored"] {
+        let n = summary.column(c).unwrap().i64().unwrap().get(0);
+        assert!(n > Some(0), "spec 1's {c} by the save");
     }
     (
         bank.save_bytes().unwrap(),
@@ -118,4 +131,19 @@ fn the_group_idle_fixture_freezes_its_mark() {
             "bank_group_idle holds no newest clock for spec {si}"
         );
     }
+    // The flag's forms, on spec 1: its count of closes and of flags
+    // ignored, and the group it closed at the newest clock.
+    for field in ["closed_flag", "flags_ignored"] {
+        assert!(
+            all.iter()
+                .any(|(p, v)| p.starts_with(&format!(".closes.1.1.{field}"))
+                    && v.as_u64().is_some_and(|n| n > 0)),
+            "bank_group_idle holds no {field} for spec 1"
+        );
+    }
+    assert!(
+        all.iter()
+            .any(|(p, _)| p.starts_with(".closes.1.1.flagged.0")),
+        "bank_group_idle holds no group closed by a flag at the newest clock"
+    );
 }

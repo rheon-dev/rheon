@@ -254,16 +254,17 @@ for guided examples.
     whose predictions depend directly on the newest learned row or lag ring
     (``holt``, ``kalman``, ``hmm``, ``micro``, ``hawkes``, clocked ``bocpd``,
     ``ar``, ``vector_ar``, ``sarima``, ``garch``, and ``dcc``).
-``group``, ``group_close``, ``group_idle``
+``group``, ``group_close``, ``group_idle``, ``group_close_on``
     Per-group state partitioning and eviction. ``group`` names the column
     identifying independent groups, each fitted by its own model.
     ``group_close`` frees closed groups and records their summaries for
     :meth:`rheon.polars.ModelBank.closed_groups`: ``"monotone"`` closes any
     group key below the largest key seen so far (requiring non-decreasing group
     keys), ``"session"`` closes a session span whenever ``session`` changes,
-    and ``"idle"`` closes a group the clock has left behind. A list names
-    several rules, such as ``["session", "idle"]``; ``"monotone"`` stands
-    alone. Without ``group_close``, every group key seen stays in memory unless
+    ``"idle"`` closes a group the clock has left behind, and ``"flag"`` closes
+    a group at a row its ``group_close_on`` column flags. A list names several
+    rules, such as ``["session", "idle"]``; ``"monotone"`` stands alone.
+    Without ``group_close``, every group key seen stays in memory unless
     removed with ``drop_groups``.
 
     Under ``"idle"``, a group closes at the first row of weight above ``0``,
@@ -282,6 +283,18 @@ for guided examples.
     row of weight above ``0`` with a null target. Requires ``clock``; refused
     beside ``restart_after_step_back`` and ``on_step_back="skip"``, which the
     order rule leaves nothing to do.
+
+    Under ``"flag"``, ``group_close_on`` names a ``Boolean`` column: a row of
+    weight above ``0`` that holds true there is predicted and learned, then its
+    group closes, with that row as the closed row's place in
+    :meth:`~rheon.polars.ModelBank.closed_groups`, and the group's later rows
+    start a fresh model: the output is what calling ``drop_groups`` just after
+    that row gives. False and null close nothing. A flag on a row of weight
+    ``0`` closes nothing, since such a row learns nothing, and is counted in
+    ``summary()``'s ``close_flags_ignored``; to settle a group with no last
+    observation, flag a row of weight above ``0`` with a null target. The flag
+    reads each group's own rows alone, so it asks no order across groups;
+    :meth:`~rheon.polars.ModelBank.skip_learned` needs ``"idle"`` beside it.
 the diagnostics
     Optional per-row diagnostic switches and their settings: ``emit_sigma``,
     ``emit_zscore``, ``emit_se_coef``, ``emit_selected``, ``emit_averaged``,

@@ -1,5 +1,14 @@
 //! The close rules that end a group at a row of the stream and free it:
-//! `group_close = ["idle"]` with `group_idle` (PLAN 707).
+//! `group_close = ["idle"]` with `group_idle` (PLAN 707), and `["flag"]`
+//! with `group_close_on` (PLAN 709).
+//!
+//! **The flag.** A row of weight above 0 its `group_close_on` column holds
+//! true at is predicted and learned, then its group closes, with that row
+//! as the closed row's place in the queue: the output is the output of
+//! `drop_groups` called just after it. A flag on a row of weight 0 closes
+//! nothing and is counted (`close_flags_ignored`); false and null close
+//! nothing. The flag reads the group's own rows alone, so it asks no order
+//! across groups, unless `"idle"` beside it does.
 //!
 //! **The rule.** A spec's rows of weight above 0 are read in input order
 //! across its groups, and each must be at or after the newest clock the
@@ -97,6 +106,10 @@ impl Ord for OrdClock {
 pub(crate) struct Counts {
     /// Groups closed by `"idle"`.
     pub idle: u64,
+    /// Groups closed by `"flag"`.
+    pub flag: u64,
+    /// Flags on rows of weight 0, which close nothing.
+    pub flags_ignored: u64,
 }
 
 /// One spec's close state under a rule that closes at rows.
@@ -107,6 +120,10 @@ pub(crate) struct Closes {
     silent: BTreeSet<(OrdClock, GroupKey)>,
     /// The newest clock of a row of weight above 0 the spec has read.
     pub newest: Option<ClockValue>,
+    /// Under `"idle"` beside `"flag"`, the groups a flag closed at a row at
+    /// `newest`: their rows at that clock were learned, which their last
+    /// clocks, gone with them, no longer say (`skip_learned`).
+    pub flagged: Vec<GroupKey>,
     pub counts: Counts,
 }
 
@@ -119,6 +136,12 @@ pub(crate) struct CloseMark {
     pub newest: Option<ClockValue>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub closed_idle: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub closed_flag: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flags_ignored: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flagged: Vec<GroupKey>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -134,9 +157,15 @@ impl CloseMark {
 impl Closes {
     /// The mark a bank file keeps.
     pub(crate) fn mark(&self) -> CloseMark {
+        let mut flagged = self.flagged.clone();
+        flagged.sort();
+        flagged.dedup();
         CloseMark {
             newest: self.newest,
             closed_idle: self.counts.idle,
+            closed_flag: self.counts.flag,
+            flags_ignored: self.counts.flags_ignored,
+            flagged,
         }
     }
 
@@ -146,7 +175,12 @@ impl Closes {
         let mut c = Closes::default();
         if let Some(m) = mark {
             c.newest = m.newest;
-            c.counts.idle = m.closed_idle;
+            c.flagged = m.flagged.clone();
+            c.counts = Counts {
+                idle: m.closed_idle,
+                flag: m.closed_flag,
+                flags_ignored: m.flags_ignored,
+            };
         }
         if spec.closes_idle() {
             for (key, stream) in streams {
@@ -206,6 +240,7 @@ pub(crate) struct Plan {
     /// the row it closes at and its last clock.
     pub outside: Vec<(GroupKey, usize, ClockValue)>,
     newest: Option<ClockValue>,
+    flagged: Vec<GroupKey>,
     counts: Counts,
     /// The chunk's new groups whose refits are given up as they are made.
     pub give_up_new: Vec<usize>,
@@ -213,11 +248,9 @@ pub(crate) struct Plan {
     pub reserved: f64,
 }
 
-/// The columns [`plan`] reads, laid out as the spec's runs read them.
-pub(crate) struct Cols<'a> {
-    pub clock: Option<&'a ClockCol>,
-    pub weight: Option<&'a [f64]>,
-}
+/// The clock and weight [`plan`] reads, laid out as the spec's runs read
+/// them.
+pub(crate) type Cols<'a> = (Option<&'a ClockCol>, Option<&'a [f64]>);
 
 /// The refit bookkeeping [`plan`] moves, in the bank's own fields: a refused
 /// chunk puts them back (`RefitsBefore`).
@@ -240,10 +273,20 @@ pub(crate) fn plan(
     places: &[usize],
     fresh: &[bool],
     streams: &Streams,
-    cols: &Cols<'_>,
-    rows: &crate::arrow::InputRows,
+    (clock, weight): Cols<'_>,
+    chunk: &crate::arrow::ArrowChunk,
     refits: Refits<'_>,
 ) -> Result<Plan, (usize, PolarsError)> {
+    let rows = chunk.rows();
+    // The flags as the chunk holds them, by input row.
+    let flags = match spec
+        .group_close_on
+        .as_deref()
+        .filter(|_| spec.closes_flag())
+    {
+        Some(c) => Some(chunk.f64(spec, "group_close_on", c).map_err(|e| (0, e))?),
+        None => None,
+    };
     let n_g = groups.len();
     let n: usize = (0..n_g).map(|g| groups.rows(g).len()).sum();
     // Each chunk row's group and place in the laid-out columns.
@@ -269,6 +312,7 @@ pub(crate) fn plan(
     let mut version = vec![0u32; n_g];
     let mut saved = closes.silent.iter().peekable();
     let mut newest = closes.newest;
+    let mut flagged = closes.flagged.clone();
     let mut counts = closes.counts;
     let close_in_chunk = |g: usize, r: usize, bounds: &mut Vec<Vec<CloseBound>>| {
         let pos = groups.rows(g).partition_point(|&i| i < r);
@@ -280,20 +324,22 @@ pub(crate) fn plan(
     };
     for (r, &(g, at)) in owner.iter().enumerate() {
         let g = g as usize;
-        if cols.weight.is_some_and(|w| w[at] == 0.0) {
+        let flag = flags.is_some_and(|f| f.get(r).is_some_and(|v| v != 0.0));
+        if weight.is_some_and(|w| w[at] == 0.0) {
+            counts.flags_ignored += u64::from(flag);
             continue;
         }
-        let Some(clock) = cols.clock else {
-            continue;
-        };
-        let t = clock.at(at);
-        if let Some(nw) = newest
-            && t.is_before(nw)
-        {
-            return Err((r, behind_newest(spec, t, nw, rows.at(r))));
-        }
-        newest = Some(t);
-        if let Some(idle) = idle {
+        if let (Some(idle), Some(clock)) = (idle, clock) {
+            let t = clock.at(at);
+            if let Some(nw) = newest
+                && t.is_before(nw)
+            {
+                return Err((r, behind_newest(spec, t, nw, rows.at(r))));
+            }
+            if newest.is_none_or(|nw| nw.is_before(t)) {
+                flagged.clear();
+            }
+            newest = Some(t);
             // The saved groups no row of the chunk has moved come first: their
             // last clocks are at or before every clock of the chunk.
             loop {
@@ -334,11 +380,24 @@ pub(crate) fn plan(
                 counts.idle += 1;
                 queue.pop_front();
             }
-        }
-        version[g] = version[g].wrapping_add(1);
-        local[g] = Local::Live(t, version[g]);
-        if idle.is_some() {
+            version[g] = version[g].wrapping_add(1);
+            local[g] = Local::Live(t, version[g]);
             queue.push_back((t, g, version[g]));
+        }
+        // The flagged row is its span's last: the group's rows after it
+        // meet a fresh stream.
+        if flag {
+            let pos = groups.rows(g).partition_point(|&i| i <= r);
+            bounds[g].push(CloseBound {
+                pos,
+                at: r,
+                give_up: None,
+            });
+            local[g] = Local::Closed;
+            counts.flag += 1;
+            if idle.is_some() {
+                flagged.push(keys[g].clone());
+            }
         }
     }
     // A group ends the chunk closed, and is freed, where no row of it
@@ -375,6 +434,7 @@ pub(crate) fn plan(
         moved,
         outside,
         newest,
+        flagged,
         counts,
         give_up_new: Vec::new(),
         reserved: refits.reserved,
@@ -538,6 +598,7 @@ pub(crate) fn commit(closes: &mut Closes, plan: &Plan) {
         closes.silent.remove(&(OrdClock(*c), key.clone()));
     }
     closes.newest = plan.newest;
+    closes.flagged.clone_from(&plan.flagged);
     closes.counts = plan.counts;
 }
 
@@ -568,9 +629,15 @@ impl super::Bank {
         Ok(())
     }
 
-    /// The close counts of spec `si`, for `summary()`.
-    pub(crate) fn close_counts(&self, si: usize) -> Counts {
-        self.closes[si].counts
+    /// The close counts of spec `si`, for `summary()`: each of its rules'
+    /// own, `None` for a rule it does not close by.
+    pub(crate) fn summary_closes(&self, si: usize) -> crate::summary::CloseCounts {
+        let (spec, c) = (&self.specs[si], self.closes[si].counts);
+        crate::summary::CloseCounts {
+            idle: spec.closes_idle().then_some(c.idle),
+            flag: spec.closes_flag().then_some(c.flag),
+            flags_ignored: spec.closes_flag().then_some(c.flags_ignored),
+        }
     }
 }
 
@@ -603,6 +670,27 @@ impl super::Bank {
             .iter()
             .zip(&self.closes)
             .map(|(spec, c)| c.newest.filter(|_| spec.closes_idle()))
+            .collect()
+    }
+
+    /// Per spec under `group_close = ["idle", "flag"]`, the groups a flag
+    /// closed at a row at its [`close_floors`](Self::close_floors) clock:
+    /// their rows at that clock were learned (`skip_learned`). Empty for
+    /// every other spec.
+    pub fn close_flagged(&self) -> Vec<Vec<GroupKey>> {
+        self.specs
+            .iter()
+            .zip(&self.closes)
+            .map(|(spec, c)| {
+                let mut keys = if spec.closes_idle() {
+                    c.flagged.clone()
+                } else {
+                    Vec::new()
+                };
+                keys.sort();
+                keys.dedup();
+                keys
+            })
             .collect()
     }
 }

@@ -1,5 +1,6 @@
 //! `group_close`: the rules under which a spec closes a group, one word or
-//! a list of them, with `group_idle`, the span the `"idle"` rule reads.
+//! a list of them, with `group_idle`, the span the `"idle"` rule reads, and
+//! `group_close_on`, the column the `"flag"` rule reads.
 //! Split from `spec.rs` to keep it under the repository's file-size cap.
 //!
 //! A word alone is written as the word, so a spec that names one rule writes
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::{Spec, spec_words_refusal};
 
 /// The words `group_close` takes, in the order a list of them is written.
-pub const WORDS: [&str; 3] = ["monotone", "session", "idle"];
+pub const WORDS: [&str; 4] = ["monotone", "session", "idle", "flag"];
 
 /// `group_close`: one rule, or a list of rules a spec closes its groups by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,18 +106,38 @@ impl Spec {
         self.group_close.as_ref().is_some_and(|g| g.has("idle"))
     }
 
-    /// Whether a rule of this spec closes a group at a row of the stream
-    /// and frees it there, the group's later rows meeting a fresh stream:
-    /// `"idle"`. The bank reads such a spec's rows in input order across its
-    /// groups before any of them learns (`bank/closes.rs`).
-    pub fn closes_at_rows(&self) -> bool {
-        self.closes_idle()
+    /// Does this spec close a group at a row its `group_close_on` column
+    /// flags (PLAN 709)?
+    pub fn closes_flag(&self) -> bool {
+        self.group_close.as_ref().is_some_and(|g| g.has("flag"))
     }
 
-    /// `group_close`'s own rules, and those of `group_idle`: every problem
-    /// at once.
+    /// Whether a rule of this spec closes a group at a row of the stream
+    /// and frees it there, the group's later rows meeting a fresh stream:
+    /// `"idle"` and `"flag"`. The bank reads such a spec's rows in input
+    /// order across its groups before any of them learns (`bank/closes.rs`).
+    pub fn closes_at_rows(&self) -> bool {
+        self.closes_idle() || self.closes_flag()
+    }
+
+    /// `group_close`'s own rules, and those of `group_idle` and
+    /// `group_close_on`: every problem at once.
     pub(super) fn check_group_close(&self, no: &mut rheon_core::Refusals) {
         let name = &self.name;
+        if self.group_close_on.is_some() && !self.closes_flag() {
+            no.refuse(format!(
+                "spec {name:?}: group_close_on is the column whose true rows close their group \
+                 under group_close=[\"flag\"], but group_close does not name \"flag\". Add \
+                 \"flag\" to group_close, or leave group_close_on out."
+            ));
+        }
+        if self.closes_flag() && self.group_close_on.is_none() {
+            no.refuse(format!(
+                "spec {name:?}: group_close=[\"flag\"] closes a group at a row its \
+                 group_close_on column holds true at, but group_close_on is not set. Set \
+                 group_close_on to a Boolean column, or leave \"flag\" out."
+            ));
+        }
         if self.group_idle.is_some() && !self.closes_idle() {
             no.refuse(format!(
                 "spec {name:?}: group_idle is the span after which group_close=[\"idle\"] closes \
@@ -131,8 +152,8 @@ impl Spec {
         if words.is_empty() {
             no.refuse(format!(
                 "spec {name:?}: group_close is an empty list, which names no rule to close a \
-                 group by. Name one or more of \"monotone\", \"session\" and \"idle\", or leave \
-                 group_close out."
+                 group by. Name one or more of \"monotone\", \"session\", \"idle\" and \
+                 \"flag\", or leave group_close out."
             ));
         }
         for w in words.iter().filter(|w| !WORDS.contains(&w.as_str())) {

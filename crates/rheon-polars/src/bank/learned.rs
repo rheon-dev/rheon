@@ -46,19 +46,30 @@ impl Bank {
     /// fable2, Y2, the user's "refuse unless declared", 2026-11-20).
     pub fn learned(&self, clock_runs_on: bool) -> Result<Learned, String> {
         self.refuse_reading_if_broken()?;
+        refuse_a_flag_without_order(self.specs())?;
         if !clock_runs_on {
             refuse_a_clock_that_may_start_again(self.specs())?;
         }
+        let floors = self.close_floors();
+        // A group a flag closed at the newest clock learned its rows there,
+        // and is gone from the bank: it stands at that clock.
         let lasts: Vec<Option<HashMap<GroupKey, ClockValue>>> = self
             .specs()
             .iter()
             .zip(self.last_clocks())
-            .map(|(spec, groups)| {
+            .zip(self.close_flagged().into_iter().zip(&floors))
+            .map(|((spec, groups), (flagged, floor))| {
                 spec.clock.as_ref().map(|_| {
-                    groups
+                    let mut lasts: HashMap<GroupKey, ClockValue> = groups
                         .into_iter()
                         .filter_map(|(key, last)| last.map(|c| (key, c)))
-                        .collect()
+                        .collect();
+                    if let Some(floor) = floor {
+                        for key in flagged {
+                            lasts.entry(key).or_insert(*floor);
+                        }
+                    }
+                    lasts
                 })
             })
             .collect();
@@ -72,13 +83,34 @@ impl Bank {
             );
         }
         let marks = self.group_marks();
-        let floors = self.close_floors();
         Ok(Learned {
             specs: self.specs().to_vec(),
             lasts,
             marks,
             floors,
         })
+    }
+}
+
+/// The first spec that reads a clock and closes groups at flagged rows
+/// without `"idle"`, refused with what to do: a closed group is gone from
+/// the bank with its last clock, and with no order across groups no clock
+/// of the spec's says which of its rows were read.
+fn refuse_a_flag_without_order(specs: &[Spec]) -> Result<(), String> {
+    match specs
+        .iter()
+        .find(|s| s.clock.is_some() && s.closes_flag() && !s.closes_idle())
+    {
+        Some(spec) => Err(format!(
+            "config: skip_learned = true (--skip-learned), but spec {:?} sets \
+             group_close = [\"flag\"] without \"idle\", so a group a flag closed is gone from \
+             the bank with its last clock, and its rows cannot be told from a new group's. Add \
+             \"idle\" with group_idle, which holds the spec's rows in clock order across its \
+             groups and keeps the newest clock it has read. Otherwise remove the rows the saved \
+             state has learned from the input, and leave out skip_learned (--skip-learned).",
+            spec.name
+        )),
+        None => Ok(()),
     }
 }
 

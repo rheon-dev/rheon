@@ -1204,6 +1204,22 @@ impl PyModelBank {
             .collect())
     }
 
+    /// Per spec under `group_close = ["idle", "flag"]`, the groups a flag
+    /// closed at a row at the spec's `close_floors` clock (PLAN 709):
+    /// their rows there were learned. Empty for every other spec.
+    fn close_flagged(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<Option<String>>>> {
+        let this = slf.try_borrow().map_err(|_| busy("close_flagged"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
+        Ok(this
+            .inner
+            .close_flagged()
+            .into_iter()
+            .map(|keys| keys.into_iter().map(|k| k.0).collect())
+            .collect())
+    }
+
     #[pyo3(signature = (keys, spec=None))]
     fn drop_groups(
         slf: &Bound<'_, Self>,

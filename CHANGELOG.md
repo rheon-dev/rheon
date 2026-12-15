@@ -71,6 +71,29 @@ functions or window operators, outside the `Moves:` grammar.
   closes. A bank whose groups stop for good is then bounded by its live
   groups, where it held every key it had ever read.
 
+- **`group_close=["flag"]` with `group_close_on=` closes a group at a row
+  the data marks** (PLAN 709). Name a `Boolean` column: a row of weight
+  above 0 that holds true there is predicted and learned, then its group
+  closes, with that row as the closed row's place in `closed_groups()`, and
+  the group's later rows start a fresh model. The output is, to the bit,
+  what `drop_groups` called just after that row gives, at any chunking.
+  False and null close nothing; a flag on a row of weight 0 learns nothing
+  and so closes nothing, counted in `summary()`'s new `close_flags_ignored`.
+  `groups_closed_flag` counts the closes. The flag reads each group's own
+  rows, so it asks no order across groups; `["idle", "flag"]` combines the
+  rules. A flag column of another dtype is refused by name. Refused beside
+  `embargo` and `label_clock`, with `"monotone"` in a list, and
+  `group_close_on` without `"flag"`. On the bank, the lazy plan and the
+  command line (TOML `group_close = ["flag"]`, `group_close_on = "filled"`).
+  `skip_learned` (and `--skip-learned`) is refused under `"flag"` without
+  `"idle"`, as a closed group is gone from the bank with its last clock;
+  beside `"idle"` it drops the rows a flag closed at the newest clock.
+  State (schema 75, with the entry above): per spec under `"flag"`, its
+  counts of flag closes and ignored flags, and under `["idle", "flag"]` the
+  keys a flag closed at the newest clock the spec has read, each written
+  only when there is something to keep: a few bytes a spec, and the key of
+  each group a flag closed at that one clock.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

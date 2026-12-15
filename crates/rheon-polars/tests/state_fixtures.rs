@@ -5646,6 +5646,8 @@ const ADDED_SINCE: &[&str] = &[
     "label_max_age",
     "label_window_inherited",
     "groups_closed_idle",
+    "groups_closed_flag",
+    "close_flags_ignored",
 ];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every

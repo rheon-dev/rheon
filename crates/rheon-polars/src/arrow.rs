@@ -960,6 +960,9 @@ enum Want {
     Value,
     /// A `List(Float64)` column supplying a dynamic `coef_prior` vector per row.
     PriorList,
+    /// A `Boolean` column of flags (`group_close_on`), read as a number:
+    /// true is 1, false 0, null missing. Any other dtype is refused.
+    Flag,
 }
 
 /// Every column the specs read, in the form each reads it.
@@ -1018,6 +1021,9 @@ fn wanted(specs: &[Spec]) -> Vec<(PlSmallStr, Want)> {
         if let Some(g) = &s.group {
             push(g, Want::Key);
         }
+        if let Some(f) = &s.group_close_on {
+            push(f, Want::Flag);
+        }
         if let Some(p) = s.model.coef_prior_column() {
             push(p, Want::PriorList);
         }
@@ -1069,6 +1075,11 @@ fn spec_reads(s: &Spec) -> Vec<(&str, Want, &'static str)> {
     reads.extend(s.weight.as_deref().map(|c| (c, Want::Number, "weight")));
     reads.extend(s.session.as_deref().map(|c| (c, Want::Text, "session")));
     reads.extend(s.group.as_deref().map(|c| (c, Want::Key, "group")));
+    reads.extend(
+        s.group_close_on
+            .as_deref()
+            .map(|c| (c, Want::Flag, "group_close_on")),
+    );
     reads.extend(
         s.model
             .coef_prior_column()
@@ -1124,7 +1135,7 @@ impl std::fmt::Display for Reader<'_> {
 /// away. Must agree with [`ArrowCol::form`].
 fn form_of(want: Want, dtype: &DataType) -> &'static str {
     match want {
-        Want::Number | Want::Feature => "a number",
+        Want::Number | Want::Feature | Want::Flag => "a number",
         Want::Text => "text",
         Want::Key | Want::Clock if fits_64(dtype) => "an integer key",
         Want::Key => "text",
@@ -1176,6 +1187,18 @@ fn cast_to(s: &Series, want: Want, reader: Reader<'_>, name: &str) -> PolarsResu
             },
         },
         Want::Text => Ok(ArrowCol::Str(text_array(s, reader, name)?)),
+        Want::Flag => {
+            let dtype = s.dtype();
+            if !matches!(dtype, DataType::Boolean | DataType::Null) {
+                let (spec_name, role) = reader.get();
+                polars_bail!(InvalidOperation:
+                    "spec {:?}: {} column {:?} must be a Boolean, true at the rows that close \
+                     their group, but it is {}. Cast it, such as with pl.col({:?}) != 0.",
+                    spec_name, role, name, dtype_name(dtype), name
+                );
+            }
+            cast_to(s, Want::Number, reader, name)
+        }
         // A temporal clock is read in nanoseconds before a cast is asked
         // for (`chunk_from_frame_at`).
         Want::Clock if fits_64(s.dtype()) => cast_to(s, Want::Key, reader, name),

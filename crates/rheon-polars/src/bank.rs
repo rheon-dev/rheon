@@ -3169,9 +3169,7 @@ impl Bank {
                     ),
                     label_max_age: stream.label_max_age,
                     label_inherited: stream.persisted.label_inherited.is_some(),
-                    groups_closed_idle: self.specs[spec]
-                        .closes_idle()
-                        .then(|| self.close_counts(spec).idle),
+                    closes: self.summary_closes(spec),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }
@@ -3872,11 +3870,8 @@ impl Bank {
                 &places[si],
                 &fresh_of,
                 &self.states[si],
-                &closes::Cols {
-                    clock: sc.clock.as_deref(),
-                    weight: sc.weight.as_deref(),
-                },
-                chunk.rows(),
+                (sc.clock.as_deref(), sc.weight.as_deref()),
+                chunk,
                 closes::Refits {
                     reserved: self.refit_reserved[si],
                     noticed: &mut self.refit_noticed[si],

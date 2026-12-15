@@ -1410,11 +1410,12 @@ def _common(
     held_overflow: Literal["refuse", "drop_oldest"] | None = None,
     group: str | None = None,
     group_close: (
-        Literal["monotone", "session", "idle"]
-        | Sequence[Literal["monotone", "session", "idle"]]
+        Literal["monotone", "session", "idle", "flag"]
+        | Sequence[Literal["monotone", "session", "idle", "flag"]]
         | None
     ) = None,
     group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> dict[str, Any]:
     written: list[str | Target | FormulaTarget] = [
         formula_target(f"spec {quoted(name)}", t)
@@ -1513,6 +1514,7 @@ def _common(
         held_overflow=held_overflow,
         drift_kind=drift_kind,
         group_idle=group_idle,
+        group_close_on=group_close_on,
     )
     # Anything but the default goes through, so a value that is not a bool
     # is refused as `emit_clocks=1` is.

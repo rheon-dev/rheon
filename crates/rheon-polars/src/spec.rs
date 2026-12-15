@@ -3169,6 +3169,11 @@ pub struct Spec {
     /// its later rows, weight 0 included, meet a fresh stream. The spec's
     /// rows of weight above 0 must be in clock order across its groups: a
     /// row behind the newest clock the spec has read is refused by row.
+    ///
+    /// `"flag"` (PLAN 709): a group closes just after a row of weight above
+    /// 0 its `group_close_on` column holds true at, that row learned first;
+    /// the row is the closed row's place in the queue. It reads each
+    /// group's own rows alone, so it asks no order across groups.
     #[serde(default)]
     pub group_close: Option<GroupClose>,
     /// The span after which `group_close = ["idle"]` closes a silent group,
@@ -3176,6 +3181,13 @@ pub struct Spec {
     /// other spec's bytes move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_idle: Option<Span>,
+    /// The Boolean column whose true rows close their group under
+    /// `group_close = ["flag"]`: the row is predicted and learned, then the
+    /// group closes with it, and the group's later rows meet a fresh
+    /// stream. False and null close nothing; a flag on a row of weight 0 is
+    /// ignored and counted. Not written while `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_close_on: Option<String>,
     /// The defaults this spec resolved to when its bank was built, written
     /// by the bank and saved with it, so that a default a later release
     /// moves moves new banks only ([`Pinned`]). Skipped when absent.
@@ -3743,6 +3755,7 @@ impl Spec {
             ("session", self.session.as_deref()),
             ("weight", self.weight.as_deref()),
             ("group", self.group.as_deref()),
+            ("group_close_on", self.group_close_on.as_deref()),
             ("coef_prior", self.model.coef_prior_column()),
             (
                 "label_clock",
