@@ -13,12 +13,17 @@ Reads the changed paths -- `git diff --name-only` against the base, the
 working tree's edits and untracked files included -- and maps each to the
 tests that cover it (`plan`). A source change in a crate the extension
 links rebuilds the extension before pytest, since pytest would otherwise
-test the old binary, and a change in a crate with Rust tests runs that
-crate's `cargo test`. Python test files run at the essentials tier unless
-`--extended` is given. `--extended` builds its Rust tests with the gate's
-`test-opt` profile (opt-level 1): at the dev profile's opt-level 0 a Monte
-Carlo test of the ignored tier ran past 36 minutes. Without it they stay on
-dev, whose rebuild is the faster.
+test the old binary. Whether it does is read from the build itself, not from
+the changed paths: each build is stamped, in the venv, with a hash of the
+working tree's linked crates, and the extension is built when the stamp is
+missing, is of another tree, or describes a file that something else has
+replaced since. A slot reused for a new branch is so never tested on the last
+branch's extension, and a tree already built is not built again. A change
+in a crate with Rust tests runs that crate's `cargo test`. Python test files
+run at the essentials tier unless `--extended` is given. `--extended` builds
+its Rust tests with the gate's `test-opt` profile (opt-level 1): at the dev
+profile's opt-level 0 a Monte Carlo test of the ignored tier ran past 36
+minutes. Without it they stay on dev, whose rebuild is the faster.
 
 It never replaces the test gate. Working alone, `scripts/gate.sh` (the
 essentials) runs before each commit; with several branches in flight, it
@@ -74,6 +79,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import re
@@ -139,6 +145,84 @@ STATE_TESTS = ("state_fixtures", "state_portability")
 #: The extension's build in the loop: release's numbers, built in a
 #: fraction of its time (Cargo.toml, `[profile.dev-wheel]`).
 PROFILE = ["--profile", "dev-wheel"]
+
+#: Where a build's stamp is kept: in the venv the extension was installed
+#: into, never in the tracked tree. A venv made anew takes it away with the
+#: install it described.
+STAMP = REPO / ".venv" / "rheon-extension-stamp.json"
+
+#: What the extension is built from, besides each linked crate's `src/`,
+#: `Cargo.toml` and `build.rs`: the files that fix the versions, the
+#: profiles and the compiler.
+BUILT_FROM = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
+
+
+def _linked_files(repo: Path) -> list[Path]:
+    """The files the extension is built from, as paths from the repo's root."""
+    files = [Path(f) for f in BUILT_FROM]
+    for crate in sorted(IN_THE_EXTENSION):
+        root = Path("crates") / crate
+        files += [root / "Cargo.toml", root / "build.rs"]
+        files += sorted(
+            f.relative_to(repo) for f in (repo / root / "src").rglob("*") if f.is_file()
+        )
+    return [f for f in files if (repo / f).is_file()]
+
+
+def linked_tree_hash(repo: Path = REPO) -> str:
+    """A hash of the working tree's copy of what the extension is built from:
+    the linked crates' sources and manifests, edits not yet committed and new
+    files included, so a stamp names the tree that is tested, not a commit."""
+    digest = hashlib.sha256(repr(PROFILE).encode())
+    for rel in _linked_files(repo):
+        digest.update(f"\0{rel.as_posix()}\0".encode())
+        digest.update(hashlib.sha256((repo / rel).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def extension_file(repo: Path = REPO) -> Path | None:
+    """The built extension the package imports, if there is one."""
+    found = sorted((repo / "python" / "rheon").glob("_rheon.*"))
+    found = [f for f in found if f.suffix in {".so", ".pyd", ".dylib"}]
+    return found[0] if found else None
+
+
+def _identity(binary: Path) -> list[int]:
+    st = binary.stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def stale_reason(tree: str, repo: Path = REPO, stamp: Path = STAMP) -> str | None:
+    """Why the installed extension is not the build of `tree`, or None when it
+    is. A build is the tree's when its stamp names the tree's hash and the
+    file it describes is the one installed now: a later build by anything
+    else (the gate's `maturin develop`, another branch in a reused slot)
+    changes the file, and the stamp no longer describes it."""
+    binary = extension_file(repo)
+    if binary is None:
+        return "no extension is built here"
+    try:
+        saved = json.loads(stamp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "it carries no stamp: something else built it, perhaps for another branch"
+    if saved.get("file") != _identity(binary):
+        return "it is not the build the stamp describes: something built it since"
+    if saved.get("tree") != tree:
+        return "the linked crates differ from the ones it was built from"
+    return None
+
+
+def write_stamp(tree: str, repo: Path = REPO, stamp: Path = STAMP) -> None:
+    """Record that the extension now installed was built from `tree`. `tree`
+    is hashed before the build, so an edit made while it ran leaves a stamp
+    that differs from the tree, and the next run builds again."""
+    binary = extension_file(repo)
+    if binary is None:
+        return
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"tree": tree, "file": _identity(binary), "profile": PROFILE}
+    stamp.write_text(json.dumps(entry), encoding="utf-8")
+
 
 #: Past this many test files, pytest runs them in several processes.
 PARALLEL_FROM = 8
@@ -676,8 +760,12 @@ def main() -> int:
         if args.dry_run:
             for name in sorted(p.rust_tests[binary]):
                 print(f"quick:     {name}" + _why(p, f"{binary} {name}", True))
-    if p.rebuild:
-        print("quick: rebuild the extension")
+    if needs_extension(p):
+        why = stale_reason(linked_tree_hash())
+        if why is None:
+            print("quick: the extension is built from this tree's linked crates: no rebuild")
+        else:
+            print(f"quick: rebuild the extension: {why}")
     print(f"quick: {len(p.tests)} test files and {len(p.nodes)} single tests")
     if args.dry_run:
         for unit in [*sorted(p.tests), *sorted(p.nodes)]:
@@ -752,6 +840,12 @@ def _suite(m: test_impact.Map | None) -> dict[str, int]:
     return kinds
 
 
+def needs_extension(p: Plan) -> bool:
+    """Whether a pytest step of the plan imports the extension. The static
+    checks do not: they run with it unimportable."""
+    return bool(p.tests or p.guards or p.nodes)
+
+
 def run(p: Plan, args: argparse.Namespace) -> int:
     """Run the plan: the static checks, the Rust tests, the extension's
     build, pytest. 1 on the first failure."""
@@ -768,19 +862,22 @@ def run(p: Plan, args: argparse.Namespace) -> int:
         targets = [a for c, t in sorted(p.targets) if c == crate for a in ("--test", t)]
         steps.append([*cargo_test(extended=args.extended), "-p", crate, *targets, *tier])
     steps += rust_steps(p, extended=args.extended)
-    if p.rebuild and (p.tests or p.guards or p.nodes):
-        steps.append(
-            [
-                "uv",
-                "run",
-                "--no-sync",
-                "maturin",
-                "develop",
-                *PROFILE,
-                "-m",
-                "crates/rheon-py/Cargo.toml",
-            ]
-        )
+    # The tree is hashed before the build: an edit made while it runs leaves
+    # the stamp behind the tree, and the next run builds again.
+    tree = linked_tree_hash() if needs_extension(p) else None
+    build: list[str] | None = None
+    if tree is not None and stale_reason(tree) is not None:
+        build = [
+            "uv",
+            "run",
+            "--no-sync",
+            "maturin",
+            "develop",
+            *PROFILE,
+            "-m",
+            "crates/rheon-py/Cargo.toml",
+        ]
+        steps.append(build)
     static, static_env = static_step(extended=args.extended)
     runs: list[tuple[list[str], set[int], dict[str, str]]] = [(static, {0}, static_env)]
     runs += [(step, {0}, {}) for step in steps]
@@ -801,6 +898,8 @@ def run(p: Plan, args: argparse.Namespace) -> int:
         if subprocess.run(step, cwd=REPO, env={**env, **extra}, check=False).returncode not in ok:
             print("quick: FAIL")
             return 1
+        if step is build and tree is not None:
+            write_stamp(tree)
     print("quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)")
     return 0
 
