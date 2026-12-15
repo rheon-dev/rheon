@@ -17,9 +17,10 @@
 # A fresh worktree starts from an empty target/: measured, 66 s for the Rust
 # tests, 241 s for the release wheel and 130 s for the dev wheel before any
 # test runs, where a warm one rebuilds after an edit in 4.5-37 s. A slot is
-# a worktree kept between tasks: `take` moves it to the new branch with
-# `git checkout -B` (refusing a branch another worktree holds), and cargo's
-# fingerprints then rebuild only what the move changed. Each slot keeps its
+# a worktree kept between tasks: `take` moves it onto the task's branch (a
+# new branch cut from the base, or an existing one checked out where it
+# stands, never reset; a branch another worktree holds is refused), and
+# cargo's fingerprints then rebuild only what the move changed. Each slot keeps its
 # own target/, never a shared one: cargo hashes package paths relative to
 # the workspace root, so two checkouts in one target/ overwrite each other's
 # artifacts.
@@ -69,9 +70,10 @@ case "$cmd" in
             # The lock is taken by creating it, so two takers cannot both win.
             if ( set -o noclobber; printf '%s %s\n' "$branch" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$locks/$n" ) 2>/dev/null; then
                 dir="$(slot_dir "$n")"
-                # `checkout -B` does not refuse a branch another worktree has
-                # checked out, as a plain checkout does; two worktrees on one
-                # branch leave one's tree behind the HEAD the other commits.
+                # A branch another worktree has checked out is refused: two
+                # worktrees on one branch leave one's tree behind the HEAD the
+                # other commits (`git checkout -B` and `switch -C` would not
+                # refuse it, which is why a slot is never moved by hand).
                 holder="$(git -C "$main" worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '
                     /^worktree / { wt = substr($0, 10) }
                     $0 == ref && !found { print wt; found = 1 }')"
