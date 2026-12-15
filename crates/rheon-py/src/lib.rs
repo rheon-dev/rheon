@@ -1587,7 +1587,12 @@ fn merge_parts(
     let idle = group_idle
         .map(|t| serde_json::from_str::<rheon_polars::Span>(&t))
         .transpose()
-        .map_err(|e| PyValueError::new_err(format!("rp.stream.merge: group_idle: {e}")))?;
+        .map_err(|e| {
+            PyValueError::new_err(format!(
+                "rp.stream.merge: group_idle cannot be read ({e}). Give it as a number of clock \
+                 units, or as a duration such as \"30m\"."
+            ))
+        })?;
     let schemas = frames
         .into_iter()
         .map(|f| f.0.schema().as_ref().clone())

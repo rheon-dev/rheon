@@ -2343,7 +2343,7 @@ def _window_closes(
         if not isinstance(words, Sequence) or not all(isinstance(w, str) for w in words):
             raise TypeError(
                 f'{who}: group_close takes "idle", "flag" or a list of them, but it is '
-                f"{group_close!r}."
+                f'{group_close!r}. Give it as "idle" or ["idle", "flag"].'
             )
         out["group_close"] = list(words)
     if group_idle is not None:
@@ -2361,7 +2361,8 @@ def _window_closes(
     if group_close_on is not None:
         if not isinstance(group_close_on, str):
             raise TypeError(
-                f"{who}: group_close_on takes a column name, but it is {group_close_on!r}."
+                f"{who}: group_close_on takes a column name, but it is {group_close_on!r}. "
+                "Name the Boolean column as text, as in group_close_on='filled'."
             )
         out["group_close_on"] = group_close_on
     return out
