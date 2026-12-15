@@ -241,7 +241,7 @@ class TestTheUnionWithTheNameMap:
         assert p.rust_tests == {"rheon-polars::bank": {"chunk_invariance"}}
         (step,) = quick.rust_steps(p, extended=True)
         assert step == [
-            "cargo", "test", "-p", "rheon-polars", "--test", "bank", "--",
+            "cargo", "test", "--profile", "test-opt", "-p", "rheon-polars", "--test", "bank", "--",
             "--include-ignored", "--exact", "chunk_invariance",
         ]  # fmt: skip
 
@@ -249,6 +249,14 @@ class TestTheUnionWithTheNameMap:
         p = quick.with_impact(quick.Plan(), self._impact(tests={"rust:rheon-core a::b": ["r"]}))
         (step,) = quick.rust_steps(p, extended=False)
         assert step[:6] == ["cargo", "test", "-p", "rheon-core", "--lib", "--"]
+
+    def test_the_extended_rust_run_builds_with_the_gates_profile(self):
+        # The gate's profile (scripts/gate.sh); dev's opt-level 0 left a Monte Carlo
+        # of the ignored tier running past 36 minutes.
+        gate = (pathlib.Path(quick.__file__).parent / "gate.sh").read_text(encoding="utf-8")
+        assert f"test_profile={quick.TEST_PROFILE}\n" in gate
+        assert quick.cargo_test(extended=True) == ["cargo", "test", "--profile", "test-opt"]
+        assert quick.cargo_test(extended=False) == ["cargo", "test"]
 
     def test_a_python_test_runs_alone_unless_its_file_runs(self):
         node = "tests/test_bank.py::test_x_y_z_not_a_real_name"

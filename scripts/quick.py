@@ -15,7 +15,10 @@ tests that cover it (`plan`). A source change in a crate the extension
 links rebuilds the extension before pytest, since pytest would otherwise
 test the old binary, and a change in a crate with Rust tests runs that
 crate's `cargo test`. Python test files run at the essentials tier unless
-`--extended` is given.
+`--extended` is given. `--extended` builds its Rust tests with the gate's
+`test-opt` profile (opt-level 1): at the dev profile's opt-level 0 a Monte
+Carlo test of the ignored tier ran past 36 minutes. Without it they stay on
+dev, whose rebuild is the faster.
 
 It never replaces the test gate. Working alone, `scripts/gate.sh` (the
 essentials) runs before each commit; with several branches in flight, it
@@ -472,6 +475,19 @@ def with_impact(p: Plan, impact: test_impact.Impact) -> Plan:
     return p
 
 
+# The cargo profile of `--extended`'s Rust tests: the gate's (scripts/gate.sh's
+# `test_profile`), so a worker's run matches the gate's. At the dev profile's
+# opt-level 0 a Monte Carlo test of the ignored tier (garch's
+# `vol02_iid_heavy_tail_start_rate_respects_fable_f5_bound`) ran past 36
+# minutes; the essentials tier stays on dev, whose rebuild is the faster.
+TEST_PROFILE = "test-opt"
+
+
+def cargo_test(*, extended: bool) -> list[str]:
+    """The `cargo test` command's head: the gate's profile under `--extended`."""
+    return ["cargo", "test", *(["--profile", TEST_PROFILE] if extended else [])]
+
+
 def rust_steps(p: Plan, *, extended: bool) -> list[list[str]]:
     """`cargo test` for the single Rust tests, one run a test binary; a
     binary with more than `WHOLE_BINARY_FROM` of them runs whole."""
@@ -489,7 +505,7 @@ def rust_steps(p: Plan, *, extended: bool) -> list[list[str]]:
         names = sorted(p.rust_tests[binary])
         flags = ["--include-ignored"] if extended else []
         filters = [] if len(names) > WHOLE_BINARY_FROM else ["--exact", *names]
-        steps.append(["cargo", "test", "-p", crate, *which, "--", *flags, *filters])
+        steps.append([*cargo_test(extended=extended), "-p", crate, *which, "--", *flags, *filters])
     return steps
 
 
@@ -646,6 +662,8 @@ def main() -> int:
     for why in p.everything[:5]:
         print(f"quick: every test: {why}")
     print(f"quick: the static checks first ({len(static_files())} files; tests/static_checks.py)")
+    if args.extended:
+        print(f"quick: the Rust tests build with the gate's profile, {TEST_PROFILE}")
     for crate in sorted(p.crates):
         print(f"quick: cargo test -p {crate}" + _why(p, crate, args.dry_run))
     for crate, target in sorted(p.targets):
@@ -745,10 +763,10 @@ def run(p: Plan, args: argparse.Namespace) -> int:
     tier = ["--", "--include-ignored"] if args.extended else []
     if p.crates:
         crates = [a for c in sorted(p.crates) for a in ("-p", c)]
-        steps.append(["cargo", "test", *crates, *tier])
+        steps.append([*cargo_test(extended=args.extended), *crates, *tier])
     for crate in sorted({c for c, _ in p.targets}):
         targets = [a for c, t in sorted(p.targets) if c == crate for a in ("--test", t)]
-        steps.append(["cargo", "test", "-p", crate, *targets, *tier])
+        steps.append([*cargo_test(extended=args.extended), "-p", crate, *targets, *tier])
     steps += rust_steps(p, extended=args.extended)
     if p.rebuild and (p.tests or p.guards or p.nodes):
         steps.append(
