@@ -1415,7 +1415,7 @@ mod closed_coef_tests;
 mod closed_rows;
 mod closes;
 mod spans;
-pub(crate) use closes::CloseBound;
+pub(crate) use closes::{CloseBound, OrdClock};
 use spans::{check_monotone, segments, starts};
 mod drain;
 mod drop_before;

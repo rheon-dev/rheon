@@ -1579,7 +1579,15 @@ fn merge_parts(
     carry: Option<Vec<String>>,
     skip_step_back: bool,
     monotone: bool,
-) -> (Vec<polars::prelude::Schema>, rheon_polars::MergeConfig) {
+    group_idle: Option<String>,
+    group_close_on: Option<String>,
+) -> PyResult<(Vec<polars::prelude::Schema>, rheon_polars::MergeConfig)> {
+    // `group_idle` as the JSON of a span: a number of clock units or a
+    // duration's text, as a spec's.
+    let idle = group_idle
+        .map(|t| serde_json::from_str::<rheon_polars::Span>(&t))
+        .transpose()
+        .map_err(|e| PyValueError::new_err(format!("rp.stream.merge: group_idle: {e}")))?;
     let schemas = frames
         .into_iter()
         .map(|f| f.0.schema().as_ref().clone())
@@ -1593,14 +1601,18 @@ fn merge_parts(
         carry: carry.unwrap_or_default(),
         skip_step_back,
         monotone,
+        close: rheon_polars::MergeClose {
+            idle,
+            flag: group_close_on,
+        },
     };
-    (schemas, cfg)
+    Ok((schemas, cfg))
 }
 
 #[pymethods]
 impl PyMerge {
     #[new]
-    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
+    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false, group_idle=None, group_close_on=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1614,6 +1626,8 @@ impl PyMerge {
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
         monotone: bool,
+        group_idle: Option<String>,
+        group_close_on: Option<String>,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1625,7 +1639,9 @@ impl PyMerge {
             carry,
             skip_step_back,
             monotone,
-        );
+            group_idle,
+            group_close_on,
+        )?;
         Ok(Self {
             inner: rheon_polars::Merge::new(names, schemas, cfg)
                 .map_err(|e| run_err(&e, None))?
@@ -1636,7 +1652,7 @@ impl PyMerge {
 
     /// A merge that goes on from a saved state (`Merge::load_bytes`).
     #[staticmethod]
-    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
+    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false, group_idle=None, group_close_on=None))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1651,6 +1667,8 @@ impl PyMerge {
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
         monotone: bool,
+        group_idle: Option<String>,
+        group_close_on: Option<String>,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1662,7 +1680,9 @@ impl PyMerge {
             carry,
             skip_step_back,
             monotone,
-        );
+            group_idle,
+            group_close_on,
+        )?;
         Ok(Self {
             inner: rheon_polars::Merge::load_bytes(state, names, schemas, cfg)
                 .map_err(|e| run_err(&e, None))?

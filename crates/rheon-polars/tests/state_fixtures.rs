@@ -2708,6 +2708,7 @@ fn merge_cfg(by: bool) -> MergeConfig {
         restart_text: by.then(|| "10m".into()),
         skip_step_back: false,
         monotone: false,
+        close: Default::default(),
         carry: Vec::new(),
     }
 }

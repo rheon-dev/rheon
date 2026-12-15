@@ -2402,6 +2402,11 @@ pub struct Windows {
     zero_weight_seqs: VecDeque<u64>,
     #[serde(skip)]
     skipped_run: step_back::TransientSkips,
+    /// Under a close (`with_windows`' `group_close`, PLAN 718), each slot's
+    /// key and the free slots; rebuilt from the index at a load, never
+    /// saved ([`closing`]).
+    #[serde(skip)]
+    closing: Option<Box<closing::Closing>>,
 }
 
 /// A map as a sorted list, so the state's bytes do not depend on the
@@ -2483,6 +2488,7 @@ macro_rules! by_width {
 
 // After `by_width!`, which it uses.
 mod check;
+mod closing;
 mod cross;
 #[cfg(test)]
 mod empty_sum_tests;
@@ -2640,6 +2646,7 @@ impl Windows {
             stale_seqs: VecDeque::new(),
             zero_weight_seqs: VecDeque::new(),
             skipped_run: step_back::TransientSkips::default(),
+            closing: None,
             n_forward: u32::try_from(n_forward).map_err(|_| "too many kernels")?,
             kernels: Arc::new(kernels),
             ops: Arc::new(ops),
@@ -2863,9 +2870,13 @@ impl Windows {
         if let Some(gi) = found {
             return gi;
         }
-        let gi = self.groups.len();
+        let gi = self.slot_for(key);
         let group = self.fresh_group();
-        self.groups.push(group);
+        if gi == self.groups.len() {
+            self.groups.push(group);
+        } else {
+            self.groups[gi] = group;
+        }
         match key {
             Some(k) => {
                 self.index.insert(k.to_string(), gi);
@@ -2889,7 +2900,7 @@ impl Windows {
                 let waiting = g.waiting.len() * std::mem::size_of::<Wait>() + 8 * g.pending.len();
                 made.saturating_add((queues + waiting) as u64)
             })
-            .fold(0, u64::saturating_add)
+            .fold(self.closing_bytes() as u64, u64::saturating_add)
     }
 
     /// The bytes a group's state takes when it is made, its key apart: the
@@ -2923,7 +2934,12 @@ impl Windows {
             .keys()
             .map(|k| k.len() as u64)
             .fold(0, u64::saturating_add);
-        (self.groups.len(), text)
+        // The live groups: a slot a close freed is no group's
+        // (`windows/closing.rs`).
+        (
+            self.index.len() + usize::from(self.null_group.is_some()),
+            text,
+        )
     }
 
     /// A group as it is made, before its first row.
@@ -3792,6 +3808,11 @@ impl Windows {
     /// Move a group to the tail of the silent list: its last row is the
     /// stream's latest.
     fn link_back(&mut self, gi: usize) {
+        // The idle list keeps the same order, and keeps a group past a gap
+        // (`windows/closing.rs`).
+        if let Some(c) = self.closing.as_mut() {
+            c.touch(gi);
+        }
         // Already the tail: unlinking it and linking it back would leave
         // every link as it is.
         if self.tail == Some(gi) && self.groups[gi].linked {

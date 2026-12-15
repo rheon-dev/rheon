@@ -137,6 +137,25 @@ pub(super) struct IncrPolicy {
     pub(super) skips: bool,
     pub(super) gap_cap: f64,
     pub(super) grouped: bool,
+    /// `group_idle` under `group_close = ["idle"]` (PLAN 718): a key whose
+    /// last row of weight above 0 is more than it behind a later such row
+    /// is closed, and its row operators start over.
+    pub(super) idle: Option<crate::idle_list::Idle>,
+}
+
+/// A key's row operators as a close leaves them (PLAN 718): as a key's
+/// first row finds them.
+fn start_over(st: &mut IncrState, ops: &[RowOp], keeps_rows: bool) {
+    st.prev.iter_mut().for_each(|p| *p = f64::NAN);
+    st.prev_ns.iter_mut().for_each(|p| *p = None);
+    st.prev_int.iter_mut().for_each(|p| *p = None);
+    st.session = None;
+    st.clock = None;
+    if keeps_rows {
+        for (s, op) in st.rows.iter_mut().zip(ops) {
+            *s = RowState::of(op);
+        }
+    }
 }
 
 /// Zero-weight read-only row evaluation kept out of [`step_increments`]'s hot
@@ -267,6 +286,7 @@ pub(super) fn step_increments(
     clock: &Option<Vec<ClockValue>>,
     session: Option<&[u64]>,
     zero_weight: Option<&[bool]>,
+    flags: Option<&[bool]>,
 ) -> Vec<Vec<Option<f64>>> {
     let IncrPolicy {
         restart,
@@ -274,6 +294,7 @@ pub(super) fn step_increments(
         skips,
         gap_cap,
         grouped,
+        idle,
     } = policy;
     let IncrTrack {
         state,
@@ -320,6 +341,16 @@ pub(super) fn step_increments(
             },
         };
         if zero_weight.is_some_and(|zw| zw[r]) {
+            // A key closed at an earlier row of weight above 0 reads as a
+            // key with no state (PLAN 718): the newest such row is the
+            // stream's clock, and a close is at the first past the span.
+            let closed = match (idle, found, *stream_clock) {
+                (Some(idle), Some(gi), Some(now)) => {
+                    state[gi].clock.is_some_and(|last| idle.past(now, last))
+                }
+                _ => false,
+            };
+            let found = if closed { None } else { found };
             step_zero_weight_row(
                 found,
                 state,
@@ -400,6 +431,15 @@ pub(super) fn step_increments(
         }
         if let Some(u) = undo.as_deref_mut() {
             u.save(state, gi);
+        }
+        // A key whose last row is more than `group_idle` behind this one
+        // closed at the first row past it (PLAN 718): its operators start
+        // over, as a new key's.
+        if let Some(idle) = idle
+            && let (Some(now), Some(last)) = (clock.as_ref().map(|c| c[r]), state[gi].clock)
+            && idle.past(now, last)
+        {
+            start_over(&mut state[gi], ops, keeps_rows);
         }
         let st = &mut state[gi];
         let mut new_start = st.session != now_session && st.session.is_some();
@@ -535,6 +575,11 @@ pub(super) fn step_increments(
                 None => step,
                 Some(c) => tick_sign(step, &mut st.prev[c]),
             });
+        }
+        // A row its `group_close_on` column holds true at closes its key
+        // after it (PLAN 718).
+        if flags.is_some_and(|f| f[r]) {
+            start_over(st, ops, keeps_rows);
         }
     }
     out

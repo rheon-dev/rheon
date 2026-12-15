@@ -139,6 +139,7 @@ fn merge_step_back_cfg() -> MergeConfig {
         restart_text: Some("10".into()),
         skip_step_back: true,
         monotone: false,
+        close: Default::default(),
         carry: vec!["x".into()],
     }
 }
@@ -220,6 +221,7 @@ fn merge_monotone_cfg() -> MergeConfig {
         restart_text: None,
         skip_step_back: true,
         monotone: true,
+        close: Default::default(),
         carry: vec!["x".into()],
     }
 }

@@ -45,6 +45,9 @@ enum Key {
 struct Fresh {
     key: Key,
     group: Option<usize>,
+    /// The code of the chunk's rows it stands for: its own, `NEW + n`, or
+    /// that of a key whose group closed in the chunk (PLAN 718).
+    orig: u32,
 }
 
 /// The persistent lookup from an integer key to its group's index, kept beside
@@ -53,6 +56,13 @@ struct Fresh {
 /// holds.
 #[derive(Debug, Clone, Default)]
 pub(super) struct IntGroups(Fixed<i64, u32>);
+
+impl IntGroups {
+    /// A closed group's integer key leaves the lookup (PLAN 718).
+    pub(super) fn forget(&mut self, v: i64) {
+        self.0.remove(&v);
+    }
+}
 
 impl PartialEq for IntGroups {
     fn eq(&self, _: &Self) -> bool {
@@ -69,6 +79,12 @@ pub(crate) struct ChunkKeys {
     /// No group column: every key is the empty text.
     ungrouped: bool,
     one: Option<usize>,
+    /// Codes whose group closed in the chunk (PLAN 718), each to the fresh
+    /// key its later rows make: `NEW + n` for `fresh[n]`.
+    reopened: Fixed<u32, u32>,
+    /// Under a close: per slot a fresh key of the chunk was made in, the
+    /// code of the rows it stands for.
+    by_slot: Option<Fixed<usize, u32>>,
 }
 
 impl Windows {
@@ -164,10 +180,45 @@ impl ChunkKeys {
         self.codes[i]
     }
 
+    /// Code `c` as its rows now read it: a code whose group closed in the
+    /// chunk reads the fresh key its later rows make.
+    #[inline]
+    fn now(&self, c: u32) -> u32 {
+        if self.reopened.is_empty() {
+            c
+        } else {
+            self.reopened.get(&c).copied().unwrap_or(c)
+        }
+    }
+
+    /// Track the slots the chunk's fresh keys are made in, so a close can
+    /// name the rows its group was (PLAN 718).
+    pub(crate) fn track_slots(&mut self) {
+        self.by_slot = Some(Fixed::default());
+    }
+
+    /// The group in slot `slot`, of key `key`, closed (PLAN 718): the rows
+    /// of its key after this make a fresh group, at their first row of
+    /// weight above 0.
+    pub(crate) fn closed(&mut self, slot: usize, key: crate::bank::GroupKey) {
+        let made_here = self.by_slot.as_mut().and_then(|m| m.remove(&slot));
+        let orig = made_here.unwrap_or_else(|| u32::try_from(slot).expect("a slot below NEW"));
+        let n = u32::try_from(self.fresh.len()).expect("fewer than 2^31 keys a chunk");
+        self.fresh.push(Fresh {
+            key: match key.0 {
+                Some(t) => Key::Text(t),
+                None => Key::Null,
+            },
+            group: None,
+            orig,
+        });
+        self.reopened.insert(orig, NEW + n);
+    }
+
     /// The group of row `i` if the core has made it.
     #[inline]
     pub(crate) fn known(&self, i: usize) -> Option<usize> {
-        let c = self.codes[i];
+        let c = self.now(self.codes[i]);
         if c < NEW {
             Some(c as usize)
         } else {
@@ -252,7 +303,7 @@ impl ChunkKeys {
         if self.ungrouped {
             return *self.one.get_or_insert_with(|| core.group(Some("")));
         }
-        let c = self.codes[i];
+        let c = self.now(self.codes[i]);
         if c < NEW {
             c as usize
         } else {
@@ -273,6 +324,9 @@ impl ChunkKeys {
             Key::Text(t) => core.group(Some(t)),
         };
         f.group = Some(g);
+        if let Some(m) = self.by_slot.as_mut() {
+            m.insert(g, f.orig);
+        }
         g
     }
 }
@@ -301,13 +355,19 @@ impl<'a> Builder<'a> {
             fresh: self.fresh,
             ungrouped: false,
             one: None,
+            reopened: Fixed::default(),
+            by_slot: None,
         }
     }
 
     /// A key the chunk adds.
     fn add(&mut self, key: Key) -> u32 {
         let n = u32::try_from(self.fresh.len()).expect("a chunk's keys fit") + NEW;
-        self.fresh.push(Fresh { key, group: None });
+        self.fresh.push(Fresh {
+            key,
+            group: None,
+            orig: n,
+        });
         n
     }
 

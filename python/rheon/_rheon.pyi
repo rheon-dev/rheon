@@ -73,6 +73,8 @@ class Merge:
         skip_step_back: bool = False,
         max_total_bytes: float | None = None,
         monotone: bool = False,
+        group_idle: str | None = None,
+        group_close_on: str | None = None,
     ) -> None: ...
     @staticmethod
     def load_bytes(
@@ -88,6 +90,8 @@ class Merge:
         skip_step_back: bool = False,
         max_total_bytes: float | None = None,
         monotone: bool = False,
+        group_idle: str | None = None,
+        group_close_on: str | None = None,
     ) -> Merge: ...
     def empty(self) -> pl.DataFrame: ...
     def push(self, i: int, df: pl.DataFrame) -> None: ...

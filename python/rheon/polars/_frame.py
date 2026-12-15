@@ -28,7 +28,7 @@ import stat
 import threading
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import polars as pl
@@ -1724,6 +1724,9 @@ class LazyFrameRheonNamespace:
         session_gap: float | Duration | None = None,
         group: str | None = None,
         like: dict[str, Any] | None = None,
+        group_close: str | Sequence[str] | None = None,
+        group_idle: float | Duration | None = None,
+        group_close_on: str | None = None,
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
@@ -1790,6 +1793,9 @@ class LazyFrameRheonNamespace:
             session_gap=session_gap,
             group=group,
             like=like,
+            group_close=group_close,
+            group_idle=group_idle,
+            group_close_on=group_close_on,
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
@@ -2020,6 +2026,9 @@ class DataFrameRheonNamespace:
         session_gap: float | Duration | None = None,
         group: str | None = None,
         like: dict[str, Any] | None = None,
+        group_close: str | Sequence[str] | None = None,
+        group_idle: float | Duration | None = None,
+        group_close_on: str | None = None,
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
@@ -2080,6 +2089,9 @@ class DataFrameRheonNamespace:
             session_gap=session_gap,
             group=group,
             like=like,
+            group_close=group_close,
+            group_idle=group_idle,
+            group_close_on=group_close_on,
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,

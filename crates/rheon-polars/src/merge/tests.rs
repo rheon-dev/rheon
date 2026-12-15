@@ -15,6 +15,7 @@ pub(super) fn cfg(clock: &str) -> MergeConfig {
         carry: Vec::new(),
         skip_step_back: false,
         monotone: false,
+        close: Default::default(),
     }
 }
 

@@ -117,6 +117,11 @@ fn resolver_config(spec: &Spec) -> WindowsConfig {
         session_gap: spec.session_gap.clone(),
         group: None,
         like: None,
+        // The bank closes a resolver's group itself, by dropping its core
+        // (PLAN 707).
+        group_close: None,
+        group_idle: None,
+        group_close_on: None,
     }
 }
 
