@@ -267,7 +267,7 @@ fn floor_reaching(spec: &Spec, decay: Decay, ceiling: f64, w: f64, floor: f64) -
 /// half-life, and for `lam` its distance from 1 down, so `lam` rounds up
 /// and stays below 1. `None` where `need` is not a positive, finite
 /// half-life.
-fn decay_above(spec: &Spec, decay: Decay, need: f64) -> Option<String> {
+pub(super) fn decay_above(spec: &Spec, decay: Decay, need: f64) -> Option<String> {
     use crate::figures::{Round, three_figures};
     if !(need.is_finite() && need > 0.0) {
         return None;
@@ -291,7 +291,7 @@ fn decay_above(spec: &Spec, decay: Decay, need: f64) -> Option<String> {
 
 /// How a warning names the instance it is about, where the spec has several
 /// half-lives; empty where it has one.
-fn instance_name(spec: &Spec, decay: Decay) -> String {
+pub(super) fn instance_name(spec: &Spec, decay: Decay) -> String {
     match spec.decays() {
         Ok(d) if d.len() > 1 => format!(
             "the instance for half_life {} (the part of the model that fits that half-life): ",
@@ -442,7 +442,7 @@ fn unsolved_bound_notice(spec: &Spec, decay: Decay, at: &Unmet, p: f64, unmet: &
 /// `max_error_inflation` as a warning names it: as the spec wrote it, or,
 /// where the spec left it out, its default (√2 for `ewridge`) to three
 /// figures, said to be the default.
-fn max_label(spec: &Spec, max: f64) -> String {
+pub(super) fn max_label(spec: &Spec, max: f64) -> String {
     match spec.max_error_inflation {
         Some(_) => crate::spec::num_label(max),
         None => format!(

@@ -89,6 +89,14 @@ def first_present(s: pl.Series) -> int:
 class _Fitted(NamedTuple):
     out: pl.DataFrame
     notices: list[str]
+    #: The notice a bank's first learning call gives where the spec's
+    #: settings alone keep the noise gate shut (tests/test_unreachable_gate.py),
+    #: kept apart so ``notices`` holds what the rows themselves raised.
+    shut: list[str] = []
+
+
+#: What the settings' own notice of a gate kept shut says.
+SHUT = "can never be met"
 
 
 def _fit_noting(bank: rp.ModelBank, df: pl.DataFrame) -> _Fitted:
@@ -96,9 +104,8 @@ def _fit_noting(bank: rp.ModelBank, df: pl.DataFrame) -> _Fitted:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         out = bank.fit_predict(df)
-    return _Fitted(
-        out, [str(w.message) for w in caught if issubclass(w.category, rp.ReadinessWarning)]
-    )
+    said = [str(w.message) for w in caught if issubclass(w.category, rp.ReadinessWarning)]
+    return _Fitted(out, [m for m in said if SHUT not in m], [m for m in said if SHUT in m])
 
 
 #: The reference a readiness warning links: the gates' section, which stays.
@@ -575,7 +582,11 @@ class TestSummaryAndWarnings:
         bank = rp.ModelBank([s])
         head = _fit_noting(bank, df[:12])
         assert head.notices == [], head.notices
+        # Without a clock column the settings alone say so, before any row:
+        # the same half-life lifts Kish's ceiling past what the gate needs.
+        assert len(head.shut) == 1 and "Increase half_life above 7.97," in head.shut[0], head
         at = _fit_noting(bank, df[12:13])
+        assert at.shut == [], at.shut
         assert len(at.notices) == 1, at.notices
         tail = _fit_noting(bank, df[13:])
         assert tail.notices == [], tail.notices
@@ -1253,13 +1264,21 @@ class TestSettledWeight:
             msgs = [str(w.message) for w in caught if issubclass(w.category, rp.ReadinessWarning)]
             return out, msgs
 
-        out, msgs = run(h)
+        out, told = run(h)
         assert _last_reason(out) == "above_max_error_inflation"
-        assert len(msgs) == 1, msgs
+        # On a row clock the settings' own notice comes first, before any
+        # row, with the same figure; the one read here is the stream's.
+        assert len(told) == 2 and SHUT in told[0], told
+        msgs = told[1:]
+        shut_figure = re.search(r"ncrease half_life above ([0-9.]+[0-9])", told[0])
         said = re.search(r"(?:aise the half_life|ncrease half_life) above ([0-9.]+[0-9])", msgs[0])
         assert said, msgs[0]
         figure = float(said.group(1))
         assert figure > h, msgs[0]
+        # The settings' notice reads the edf as the coefficients' count; the
+        # stream's, where the fit has solved, from its ratio: within 2%.
+        assert shut_figure, told
+        assert float(shut_figure.group(1)) == pytest.approx(figure, rel=0.02), told
         opened, quiet = run(1.05 * figure)
         assert _last_reason(opened) is None, figure
         assert not quiet, quiet

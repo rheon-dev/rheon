@@ -1169,9 +1169,13 @@ mod stack_line;
 mod state_cap;
 pub use counter::{CounterOver, CounterRun};
 mod cuts;
+mod gate_reach;
+#[cfg(test)]
+mod gate_reach_tests;
 mod instance;
 mod selection;
 mod support_notice;
+pub(crate) use gate_reach::unreachable_gate_notices;
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
