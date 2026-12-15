@@ -69,6 +69,19 @@ functions or window operators, outside the `Moves:` grammar.
   state changes, and no model output moves. Rust: `Bank::readiness` and
   `Bank::groups_table_at` in `rheon_polars`.
 
+### Changed
+
+- **`last_row()` over specs whose clock columns have different types now
+  raises `ValueError`.** It used to stack their rows. It now carries an `age`
+  column, which holds one dtype across all its rows (`Float64` for a number
+  clock, `Int64` for an integer one, a `Duration` for a temporal one), so a
+  bank with, say, a `Datetime` clock on one spec and a number clock on another
+  cannot give one `age` column. `groups()` and `summary()` already refused the
+  same bank for the same reason. The message names the two types. Read the
+  specs one at a time with `spec=`: `bank.last_row("name")`. A spec with no
+  clock column mixes with any of them, as its `age` is null. Outputs and
+  states are unchanged.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed
