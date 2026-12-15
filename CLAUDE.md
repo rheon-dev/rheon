@@ -139,7 +139,14 @@ section it belongs to, in the same session.
 - **Run `scripts/coord_check.sh` before each merge wave and before each push**: it is
   read-only and exits 1 on any finding (the root off `rheon/main`, a branch in two
   worktrees, a slot whose record does not match its checkout, a taken slot behind on
-  CLAUDE.md). Fix a finding before the merge or the push; notes are for the next cleanup.
+  CLAUDE.md, untracked files under `crates/ python/ tests/ scripts/ docs/` in a taken
+  slot). Fix a finding before the merge or the push; notes are for the next cleanup.
+- **Every brief carries AGENT-WORKFLOW's "Worker brief"** (`docs/records/AGENT-WORKFLOW.md`):
+  scratch in `.claude/coord/<task>/`, no build commands outside a slot, the final
+  `quick.sh --extended` on the final commit, the load rule for a third builder.
+- **Know which CI run measures what**: macOS legs run only on a manual CI dispatch, the
+  weekly schedule and a release; a push's CI has none (an hour was spent waiting on one,
+  2026-12-15).
 
 ## Hard rules
 

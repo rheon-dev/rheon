@@ -21,7 +21,10 @@
 #     checked out there, or a slot with no record has a branch checked out;
 #   - a taken slot whose branch is not merged into rheon/main lacks the last
 #     commit that changed rheon/main's CLAUDE.md ("behind on CLAUDE.md"); a
-#     branch that changes CLAUDE.md itself, on top of that commit, is ahead.
+#     branch that changes CLAUDE.md itself, on top of that commit, is ahead;
+#   - a taken slot has untracked files under crates/, python/, tests/,
+#     scripts/ or docs/ (ignored files do not count; the first three are
+#     named): scratch left there is compiled or collected by the next gate.
 # Notes: a taken slot or other worktree whose HEAD is merged into rheon/main
 # and that has no uncommitted work (a candidate to give back or remove), and
 # the untracked files in the main checkout.
@@ -171,6 +174,14 @@ while [ "$i" -lt "$count" ]; do
         if [ "$is_taken" = 1 ] && ! merged "$p" "${wt_sha[$i]}"; then
             git -C "$main" merge-base --is-ancestor "$want" "${wt_sha[$i]}" 2>/dev/null \
                 || find_ "slot ${p##*/} ($label) is behind on CLAUDE.md: it lacks $remote/main's last change to it (${want:0:9})"
+        fi
+    fi
+    if [ "$is_taken" = 1 ]; then
+        stray="$(git -C "$p" ls-files --others --exclude-standard -- crates python tests scripts docs 2>/dev/null)"
+        if [ -n "$stray" ]; then
+            n_stray="$(printf '%s\n' "$stray" | wc -l | tr -d ' ')"
+            names="$(printf '%s\n' "$stray" | head -n 3 | tr '\n' ' ')"
+            find_ "slot ${p##*/} ($label) has $n_stray untracked file(s) under crates/ python/ tests/ scripts/ docs/: ${names% }"
         fi
     fi
     # A free slot is meant to be idle; every other worktree is a candidate.
