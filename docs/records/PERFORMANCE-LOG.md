@@ -5220,6 +5220,84 @@ because one thread is 87% faster, not because more threads are slower.
 | 12M rows, 14 Polars and 14 bank threads | 1.9 s, 0.85 GB | 1.63 s, 0.86 GB |
 | 12M rows, 4 Polars and 14 bank threads | 2.1 s, 0.61 GB | 1.87 s, 0.58 GB |
 
+### 52. 2.2.0's throughput table against 2.0.0's (2026-12-14)
+
+*Provenance: `scripts/benchmark.py --markdown` run four times at `2a2ab6513`,
+the 2.2.0 build, on an Apple M4 Pro, Python 3.12.13, Polars 2.1.0. The 1-minute
+load average at the start of the runs was 3.9, 4.2, 5.8 and 5.7. The figures
+are the best of the four runs for each row, each run the best of 3 over 200k
+rows. 2.1.0 never re-measured the table, so the comparison is with 2.0.0's
+(section 51's build, `1e2be3c4`, load 5.7 to 5.8, best of three runs). The
+two sets of runs were not interleaved, and no 2.0.0 wheel was run beside this
+one.*
+
+Release step 3 (`docs/contributing/cut-a-release.md`): the table in
+`docs/PERFORMANCE.md`'s *Rows a second for each model* now holds these
+figures. The four runs of a row lay within 5.4% of one another, except
+`rcov` (16.7%), so a gap below about 6% is not a finding.
+
+Rows that moved by more than 5% (the rest are within 3% either way):
+
+| configuration | 2.0.0 | 2.2.0 | change |
+|---|---:|---:|---:|
+| `bocpd`, diag, `max_run` 200 | 985,296 | 2,100,126 | +113% |
+| `ew_cov`, mahal | 838,204 | 1,105,933 | +32% |
+| `kalman` + `revert_half_life` | 1,956,113 | 2,304,052 | +18% |
+| `hmm`, k=20 | 472,831 | 534,697 | +13% |
+| `ew_class`, full | 615,760 | 677,429 | +10% |
+| `ew_class`, shared | 646,492 | 699,052 | +8% |
+| `ewridge` k=50 | 1,260,538 | 1,355,812 | +8% |
+| `ewridge` k=5 | 6,082,887 | 4,716,305 | −22% |
+| `hmm`, 4 features | 2,996,580 | 2,347,598 | −22% |
+| `holt` | 12,154,022 | 9,797,778 | −19% |
+| `seqtest` | 15,075,850 | 12,233,196 | −19% |
+| `deco`, 4 blocks | 3,087,073 | 2,508,560 | −19% |
+| `pa` | 8,590,512 | 7,116,277 | −17% |
+| `sgd` | 7,633,588 | 6,385,645 | −16% |
+| `micro` | 8,217,433 | 6,884,622 | −16% |
+| `marginal` | 10,358,624 | 9,005,189 | −13% |
+| `deco` | 5,201,989 | 4,530,093 | −13% |
+| `ew_class`, diagonal | 3,597,529 | 3,140,860 | −13% |
+| `bocpd`, full, `max_run` 200 | 1,431,781 | 1,257,398 | −12% |
+| `kmeans`, K=8 (k=20 and 4 features) | 3,557,727 and 5,546,978 | 3,150,129 and 4,944,615 | −12% and −11% |
+| `ewridge` + `conformal` | 3,418,307 | 3,143,301 | −8% |
+| `sgd`, simplex | 2,408,929 | 2,252,205 | −6.5% |
+| `huber` | 3,638,663 | 3,399,679 | −6.6% |
+| `ewridge` k=20 | 3,465,506 | 3,256,609 | −6.0% |
+| `ftrl` | 5,124,832 | 4,820,279 | −5.9% |
+| `lasso` | 2,064,405 | 1,952,396 | −5.4% |
+| `audit` | 1,616,794 | 1,529,887 | −5.4% |
+
+What the CHANGELOG's *Performance* section for 2.2.0 accounts for: the bank's
+per-row loop costs a cheap model's row about 9% more on arm64 (`holt` at 0.91
+of 2.1.0's speed, `seqtest` +3.9% instructions), which is the direction of
+the cheap models' rows here (`seqtest`, `holt`, `pa`, `sgd`, `micro`,
+`marginal`); `ewridge`'s correctness fixes cost +12.9% instructions at k=5
+(the resolution check, the late-row check, the compaction and identification
+rule, the variance-relative ridge and the scale gate), which is the direction
+of the `ewridge` rows at k=5 and k=20 and of `ewridge` + `conformal`; and
+`bocpd`, `kalman`, `ftrl`, `isotonic` and `tdigest` got faster, which fits
+the `bocpd` diag and `kalman` + `revert_half_life` rows (`ftrl`'s row is 5.9%
+lower here, within what this comparison can resolve). Not accounted for: the
+cheap models' drops here (16% to 22%) are larger than the 9% the
+instruction counts and 2.1.0's `holt` timing give, and the rows that rose
+(`ew_cov` mahal, `hmm` at k=20, `ew_class`, `ewridge` k=50) and the `hmm`
+4-feature, `deco` and `bocpd` full rows that fell have no cause named in the
+CHANGELOG. The two sets of runs were taken a month apart on a shared host, so
+layout and load differences are not excluded. Plan 746 holds the recovery of
+the bank's per-row cost.
+
+Release step 2 ran 2.1.0 beside this build the same afternoon, one run of
+each in turn at load 3.5 to 3.8 (2.1.0 from PyPI, and built here at `v2.1.0`):
+against 2.1.0 built here, `ewridge` k=5 ran at 0.87, the other `ewridge` rows
+at 0.93 to 0.96, `holt` 0.92, `deco` 0.88 (0.97 in a later best-of-5 re-time),
+`micro` 0.95, `pa` and `sgd` 0.96 and 0.97, `seqtest` 1.00, `hmm` at 4
+features 0.98, `kalman` 1.13, `kalman` + `revert_half_life` 1.25 and `bocpd`
+diag 1.75. So most of the cheap models' drop since 2.0.0's table came before
+2.1.0, or is the month between the two sets of runs, not 2.2.0. The wide
+benchmark found `ewridge`'s default schedule at 1,000 features at 0.21 of
+2.1.0, from the bound noise gate (the CHANGELOG's entry; Plan 747).
+
 ### 51. 2.0.0 against 1.6.0 (2026-11-19)
 
 *Provenance: measured at `1e2be3c4`, 2.0.0's code (the release's remaining

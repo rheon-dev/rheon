@@ -83,8 +83,8 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 | | |
 |---|---|
 | machine | an Apple M4 Pro, one process |
-| runs | three runs of `uv run python scripts/benchmark.py --markdown`, each the best of 3 over 200k rows, and the best of the three for each row; measured on 2026-11-19 at commit `1e2be3c4`, the 2.0.0 build, beside a load average of 5.7 to 5.8 |
-| noise | the three runs of a row stayed within 3.4% of one another (`rcov` within 12.2%), and busy-day runs have varied up to 11% on this host, so treat smaller gaps as noise |
+| runs | four runs of `uv run python scripts/benchmark.py --markdown`, each the best of 3 over 200k rows, and the best of the four for each row; measured on 2026-12-14 at commit `2a2ab6513`, the 2.2.0 build, beside a load average of 3.9 to 5.8 |
+| noise | the four runs of a row stayed within 5.4% of one another (`rcov` within 16.7%; most rows within 2.5%), and busy-day runs have varied up to 17% on this host, so treat smaller gaps as noise |
 | half-life | 1,000, in every row unless stated otherwise |
 | `k`, `K` | `k`: number of features; `K`: number of clusters or hidden states |
 
@@ -92,65 +92,65 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ewridge` | k=5, 1 target, 1 half-life | 6,082,887 | |
-| `ewridge` | k=20, 1 target, 1 half-life | 3,465,506 | |
-| `ewridge` | k=50, 1 target, 1 half-life | 1,260,538 | |
-| `ewridge` | k=20, 10 targets | 1,629,392 | one shared set of feature sums for all targets |
-| `ewridge` | k=20, 5 half-lives, 500 to 2,500 | 1,953,299 | one set of sums per half-life, run in parallel |
-| `ewridge` + `conformal` | k=20, 90% interval | 3,418,307 | negligible overhead: reuses the model's existing residual |
-| `rls` | k=20, 1 target | 2,566,245 | square-root factorization runs at 74% of `ewridge`'s speed to prevent cancellation on extreme rows |
-| `kalman` | k=20, 1 target | 2,348,214 | |
-| `kalman` | k=20, `revert_half_life` | 1,956,113 | |
-| `lasso` | k=20, 1 target (3-point path) | 2,064,405 | |
-| `huber` | k=20, 1 target | 3,638,663 | |
-| `quantile` | k=20, the median | 1,749,948 | |
-| `sgd` | k=20, squared loss, `standardize=False` | 7,633,588 | raw gradient step; default `standardize=True` scales each feature per row first |
-| `sgd` | k=20, `coef_min=0`, `coef_sum=1`, `standardize=False` | 2,408,929 | simplex projection sorts `2k` breakpoints per row, making `sgd` 3.2× slower |
-| `pa` | k=20, `standardize=False` | 8,590,512 | raw projection step, matching `sgd` |
-| `ftrl` | k=20, 1 target | 5,124,832 | |
-| `holt` | level and trend of one column | 12,154,022 | |
+| `ewridge` | k=5, 1 target, 1 half-life | 4,716,305 | |
+| `ewridge` | k=20, 1 target, 1 half-life | 3,256,609 | |
+| `ewridge` | k=50, 1 target, 1 half-life | 1,355,812 | |
+| `ewridge` | k=20, 10 targets | 1,588,607 | one shared set of feature sums for all targets |
+| `ewridge` | k=20, 5 half-lives, 500 to 2,500 | 1,864,236 | one set of sums per half-life, run in parallel |
+| `ewridge` + `conformal` | k=20, 90% interval | 3,143,301 | negligible overhead: reuses the model's existing residual |
+| `rls` | k=20, 1 target | 2,472,764 | square-root factorization runs at 76% of `ewridge`'s speed to prevent cancellation on extreme rows |
+| `kalman` | k=20, 1 target | 2,365,481 | |
+| `kalman` | k=20, `revert_half_life` | 2,304,052 | |
+| `lasso` | k=20, 1 target (3-point path) | 1,952,396 | |
+| `huber` | k=20, 1 target | 3,399,679 | |
+| `quantile` | k=20, the median | 1,773,578 | |
+| `sgd` | k=20, squared loss, `standardize=False` | 6,385,645 | raw gradient step; default `standardize=True` scales each feature per row first |
+| `sgd` | k=20, `coef_min=0`, `coef_sum=1`, `standardize=False` | 2,252,205 | simplex projection sorts `2k` breakpoints per row, making `sgd` 2.8× slower |
+| `pa` | k=20, `standardize=False` | 7,116,277 | raw projection step, matching `sgd` |
+| `ftrl` | k=20, 1 target | 4,820,279 | |
+| `holt` | level and trend of one column | 9,797,778 | |
 
-**Multiple targets on the same features share one set of feature sums.** Fitting 10 targets in one `targets` list therefore takes only 2.13× as long as fitting one target.
+**Multiple targets on the same features share one set of feature sums.** Fitting 10 targets in one `targets` list therefore takes only 2.05× as long as fitting one target.
 
-**A half-life grid maintains one set of sums per half-life and runs them in parallel.** Five half-lives from 500 to 2,500 take 1.45× as long as the shortest half-life alone (`500`, which runs at 2,832,856 rows/s). That single-model baseline is slower than the 1,000 half-life in the table because shorter half-lives trigger solves more frequently.
+**A half-life grid maintains one set of sums per half-life and runs them in parallel.** Five half-lives from 500 to 2,500 take 1.49× as long as the shortest half-life alone (`500`, which runs at 2,776,017 rows/s). That single-model baseline is slower than the 1,000 half-life in the table because shorter half-lives trigger solves more frequently.
 
 [Covariance, moments, and dependence](models/covariance-and-moments.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ew_cov` | k=20: mean, std, corr (230 statistics) | 2,694,533 | |
-| `ew_cov` | k=20: mean, mahal, `mahal_q0.99` | 838,204 | Mahalanobis distance Cholesky-factors a `k × k` matrix every row |
-| `ew_cov` | k=20: mean, cov, lags 1–5 | 1,667,463 | |
-| `marginal` | 20 features against one target | 10,358,624 | `O(k)` pairs per row, emitting only `weight_sum` (pairs are read from state afterward) |
-| `deco` | k=20, one equicorrelation | 5,201,989 | one scalar across all `m` series in `O(m)` per row, avoiding `m × m` factorization |
-| `deco` | k=20 in 4 blocks | 3,087,073 | |
-| `rcov` | 4 features, kernel, blocks of 1000 | 11,614,767 | accumulates per row and evaluates the kernel only when a block closes |
-| `audit` | 20 columns, 256 counters each | 1,616,794 | refreshes every column's counters and metrics per row, emitting only `weight_sum` |
+| `ew_cov` | k=20: mean, std, corr (230 statistics) | 2,668,633 | |
+| `ew_cov` | k=20: mean, mahal, `mahal_q0.99` | 1,105,933 | Mahalanobis distance Cholesky-factors a `k × k` matrix every row |
+| `ew_cov` | k=20: mean, cov, lags 1–5 | 1,654,112 | |
+| `marginal` | 20 features against one target | 9,005,189 | `O(k)` pairs per row, emitting only `weight_sum` (pairs are read from state afterward) |
+| `deco` | k=20, one equicorrelation | 4,530,093 | one scalar across all `m` series in `O(m)` per row, avoiding `m × m` factorization |
+| `deco` | k=20 in 4 blocks | 2,508,560 | |
+| `rcov` | 4 features, kernel, blocks of 1000 | 11,261,341 | accumulates per row and evaluates the kernel only when a block closes |
+| `audit` | 20 columns, 256 counters each | 1,529,887 | refreshes every column's counters and metrics per row, emitting only `weight_sum` |
 
 [Clustering and classification](models/clustering.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ew_class` | k=20, 3 classes, full covariance | 615,760 | Cholesky-factors a `k × k` matrix once per *learned* row |
-| `ew_class` | k=20, 3 classes, tied covariance | 646,492 | |
-| `ew_class` | k=20, 3 classes, diagonal | 3,597,529 | |
-| `kmeans` | 4 features, K=8 | 5,546,978 | computes distance to each center |
-| `kmeans` | k=20, K=8 | 3,557,727 | computes distance to each center |
-| `micro` | 4 features, `eps=1` | 8,217,433 | computes distance to each center |
+| `ew_class` | k=20, 3 classes, full covariance | 677,429 | Cholesky-factors a `k × k` matrix once per *learned* row |
+| `ew_class` | k=20, 3 classes, tied covariance | 699,052 | |
+| `ew_class` | k=20, 3 classes, diagonal | 3,140,860 | |
+| `kmeans` | 4 features, K=8 | 4,944,615 | computes distance to each center |
+| `kmeans` | k=20, K=8 | 3,150,129 | computes distance to each center |
+| `micro` | 4 features, `eps=1` | 6,884,622 | computes distance to each center |
 
 [Sequential tests and regimes](models/regimes.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `seqtest` | sign of one column | 15,075,850 | handful of scalar operations per row |
-| `corrchange` | 4 features, monitor, `window_rows=500` | 6,587,652 | |
-| `corrchange` | 4 features, window 100, permute every 500 | 2,328,397 | permutation null redraws |
-| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 985,296 | number of active run lengths |
-| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (default, `d + 2`), `max_run=200` | 1,431,781 | number of active run lengths |
-| `hmm` | 4 features, K=2 | 2,996,580 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
-| `hmm` | k=20, K=2 | 472,831 | |
+| `seqtest` | sign of one column | 12,233,196 | handful of scalar operations per row |
+| `corrchange` | 4 features, monitor, `window_rows=500` | 6,449,272 | |
+| `corrchange` | 4 features, window 100, permute every 500 | 2,385,311 | permutation null redraws |
+| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 2,100,126 | number of active run lengths |
+| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (default, `d + 2`), `max_run=200` | 1,257,398 | number of active run lengths |
+| `hmm` | 4 features, K=2 | 2,347,598 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
+| `hmm` | k=20, K=2 | 534,697 | |
 
-**`corrchange(kind="window")` runs at about one-third the speed of `kind="monitor"` because its permutation null redraws `n_perm` statistics every `permute_every_rows` rows.** Supplying a numeric `crit` fixes the threshold and skips all permutation redraws.
+**`corrchange(kind="window")` runs at a little over one-third the speed of `kind="monitor"` because its permutation null redraws `n_perm` statistics every `permute_every_rows` rows.** Supplying a numeric `crit` fixes the threshold and skips all permutation redraws.
 
 **`bocpd` scales directly with the number of live run lengths, so a larger `prune_below` speeds it up.** Per-row work is `O(runs · d)` for `d` features under `covariance_type="diag"`, and `O(runs · d³)` under `"full"` (which factors each run's `d × d` scale matrix every row). `prune_below` drops run lengths holding less than that probability share, while `max_run` (default 10,000) sets a hard cap. Without either cap, active runs grow by one per row, making a stream `O(rows²)`.
 
