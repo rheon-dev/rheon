@@ -1193,6 +1193,125 @@ pub(crate) mod exact {
         })
     }
 
+    /// The precision of [`InverseDiagonal`]: 320 bits. A forward
+    /// substitution's error is the factor's condition number times the
+    /// rounding, and a factor a Cholesky accepts has one under about 1e9, so
+    /// more than 200 bits stay under a double's last place.
+    const IBITS: usize = 320;
+
+    fn ibig(x: f64) -> Big {
+        Big::try_from(x)
+            .expect("a finite input")
+            .with_precision(IBITS)
+            .value()
+    }
+
+    /// The diagonal of `(L Lᵀ)⁻¹` from the doubles of `L`, and the data
+    /// shares a ridge fit reads off it, in floats of [`IBITS`] bits: the
+    /// oracle for `solve.rs`'s two ways to that diagonal, whose errors are
+    /// read against it. Entry `j` is `Σ_{i ≥ j} (L⁻¹)_ij²`, each column of
+    /// `L⁻¹` by the substitution that defines it, `x_j = 1/l_jj` and `x_i =
+    /// −(Σ_{j ≤ t < i} l_it x_t) / l_ii`. It shares no arithmetic with
+    /// either: no faer, no blocked product, no double.
+    pub(crate) struct InverseDiagonal {
+        inv: Vec<Big>,
+    }
+
+    impl InverseDiagonal {
+        /// From `L`'s lower triangle, column by column, each column from
+        /// its diagonal down (`SpdFactor::lower_columns`), of order `k`.
+        /// The columns of `L⁻¹` are independent, and are taken on the
+        /// current rayon pool's threads.
+        pub(crate) fn of_factor(lower: &[f64], k: usize) -> Self {
+            use rayon::prelude::*;
+            assert_eq!(lower.len(), k * (k + 1) / 2, "a triangle of order {k}");
+            // Row `i`'s entries `l_i0 ..= l_ii`, contiguous.
+            let mut rows: Vec<Vec<Big>> = (0..k).map(|i| Vec::with_capacity(i + 1)).collect();
+            let mut entries = lower.iter();
+            for j in 0..k {
+                for (row, &l) in rows.iter_mut().skip(j).zip(&mut entries) {
+                    row.push(ibig(l));
+                }
+            }
+            let inv = (0..k)
+                .into_par_iter()
+                .map(|c| {
+                    let mut x: Vec<Big> = Vec::with_capacity(k - c);
+                    let mut norm2 = ibig(0.0);
+                    for (i, row) in rows.iter().enumerate().skip(c) {
+                        let mut s = ibig(if i == c { 1.0 } else { 0.0 });
+                        for (l, xt) in row[c..i].iter().zip(&x) {
+                            s = &s - &(l * xt);
+                        }
+                        let xi = &s / &row[i];
+                        norm2 = &norm2 + &(&xi * &xi);
+                        x.push(xi);
+                    }
+                    norm2
+                })
+                .collect();
+            Self { inv }
+        }
+
+        /// Entry `i`, rounded once to a double.
+        pub(crate) fn at(&self, i: usize) -> f64 {
+            self.inv[i].to_f64().value()
+        }
+
+        /// `|got − (A⁻¹)_ii|`, rounded once.
+        pub(crate) fn off(&self, i: usize, got: f64) -> f64 {
+            (&ibig(got) - &self.inv[i]).to_f64().value().abs()
+        }
+
+        /// Coefficient `i`'s data share under the penalty `lam`, `1 − lam ·
+        /// (A⁻¹)_ii` held to `[0, 1]`.
+        fn share_big(&self, i: usize, lam: f64) -> Big {
+            let s = &ibig(1.0) - &(&ibig(lam) * &self.inv[i]);
+            if s < ibig(0.0) {
+                ibig(0.0)
+            } else if s > ibig(1.0) {
+                ibig(1.0)
+            } else {
+                s
+            }
+        }
+
+        /// Coefficient `i`'s data share, rounded once.
+        pub(crate) fn share(&self, i: usize, lam: f64) -> f64 {
+            self.share_big(i, lam).to_f64().value()
+        }
+
+        /// `|got −` coefficient `i`'s share`|`, rounded once.
+        pub(crate) fn share_off(&self, i: usize, lam: f64, got: f64) -> f64 {
+            (&ibig(got) - &self.share_big(i, lam))
+                .to_f64()
+                .value()
+                .abs()
+        }
+
+        fn edf_big(&self, edf0: f64, lam: &[f64]) -> Big {
+            let mut edf = ibig(edf0);
+            for (i, &l) in lam.iter().enumerate() {
+                edf = &edf + &self.share_big(i, l);
+            }
+            edf
+        }
+
+        /// The effective degrees of freedom, `edf0` and every share (`lam`
+        /// an entry a coefficient), rounded once.
+        pub(crate) fn edf(&self, edf0: f64, lam: &[f64]) -> f64 {
+            self.edf_big(edf0, lam).to_f64().value()
+        }
+
+        /// `|got −` the effective degrees of freedom`|`, rounded once.
+        pub(crate) fn edf_off(&self, edf0: f64, lam: &[f64], got: f64) -> f64 {
+            (&ibig(got) - &self.edf_big(edf0, lam))
+                .to_f64()
+                .value()
+                .abs()
+        }
+    }
+
     /// The precision of [`Recursion`]: 512 bits. Its inputs are doubles, so
     /// each step rounds by 2⁻⁵¹² relative, and a few thousand steps leave
     /// more than 400 bits under a double's last place.
