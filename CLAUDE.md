@@ -64,9 +64,10 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
   for a cloud session's push of a `vm/*` branch: `quick.sh --extended` and the lints on
   the pushed sha, never the full gate (the user, 2026-11-23: "Agents should test their
   changes but not a full gate").
-- The coordinator merges a wave of 2+ branches onto `integration`; a wave of one merges onto
-  `main` directly. **The full tier runs before every push to `main`, on the exact sha**, and is the
-  only gate a wave pushed at once gets; the essentials gate runs on `integration` only when
+- The coordinator merges a wave of 2+ branches onto a branch of its own, `wave-YYYY-MM-DD`
+  (below); a wave of one merges onto `main` directly. **The full tier runs before every push
+  to `main`, on the exact sha**, and is the only gate a wave pushed at once gets; the
+  essentials gate runs on the wave branch only when
   the wave will wait before its push (the user, 2026-11-14). Budget tightenings from CI ride
   with the next wave, never a gate of their own. A gated wave with no open bug is pushed
   without asking. A release dispatch needs the user's word; PyPI approval is the user's click.
@@ -124,6 +125,21 @@ section it belongs to, in the same session.
 - **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
   --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
   It fell 2,603 commits behind once, and the coordinator ran on the old rules (2026-12-14).
+- **The root checkout is never worked in**: no edit, commit or branch switch there. A
+  `SessionStart` hook (`.claude/hooks/root_sync.sh`) fetches `rheon` and fast-forwards it,
+  or warns when it cannot.
+- **One uniquely named branch per merge wave**: `wave-YYYY-MM-DD`, and `-2` for a second
+  that day. Never a reused name like `integration`: a worker reset that branch under the
+  slot holding it, and the coordinator's tree was left behind its own HEAD (2026-12-15).
+- **A slot is taken only through `scripts/slot.sh take <branch> [<base>]`**, never by
+  `git switch -C` or `git checkout -B` on a branch by hand: those move a branch another
+  worktree holds. `take` refuses a branch checked out elsewhere.
+- **Workers base on the current `rheon/main`**, and a brief restates any rule newer than
+  the worker's base (a branch cut before a rule landed does not carry it).
+- **Run `scripts/coord_check.sh` before each merge wave and before each push**: it is
+  read-only and exits 1 on any finding (the root off `rheon/main`, a branch in two
+  worktrees, a slot whose record does not match its checkout, a taken slot behind on
+  CLAUDE.md). Fix a finding before the merge or the push; notes are for the next cleanup.
 
 ## Hard rules
 

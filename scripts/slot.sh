@@ -6,7 +6,8 @@
 #   scripts/slot.sh take <branch> [<base>]   a free slot, on a new <branch> from <base> (default main);
 #                                            prints the slot's path
 #   scripts/slot.sh give <slot>              free it (a number or its path); refuses uncommitted work
-#   scripts/slot.sh list                     every slot, and who holds it
+#   scripts/slot.sh list                     every slot, who holds it, and what is actually checked
+#                                            out there (a MISMATCH is marked)
 #   scripts/slot.sh overlap [<branch>...]    the files two taken slots both touch, and the files
 #                                            main changed under each since its base: each is a
 #                                            merge conflict, and a gate run, waiting to happen.
@@ -117,13 +118,34 @@ case "$cmd" in
         echo "slot $n free"
         ;;
     list)
-        for n in $(seq 1 "$max"); do
+        # Beyond the record: what is actually checked out in each slot, and a
+        # MISMATCH where the two disagree (a branch another worktree reset,
+        # a slot given back by hand). A slot past RHEON_SLOTS that still has
+        # a record or a worktree is listed too.
+        top="$max"
+        for f in "$locks"/* "$main/.claude/slots"/*; do
+            k="${f##*/}"
+            case "$k" in ''|*[!0-9]*) continue ;; esac
+            [ "$k" -le "$top" ] || top="$k"
+        done
+        for n in $(seq 1 "$top"); do
             dir="$(slot_dir "$n")"
+            now=""
+            actual=""
+            if [ -e "$dir/.git" ]; then
+                actual="$(git -C "$dir" symbolic-ref --short --quiet HEAD || true)"
+                now="  now: ${actual:-detached} @ $(git -C "$dir" rev-parse --short HEAD)"
+            fi
             if [ -e "$locks/$n" ]; then
-                echo "$n taken by $(cat "$locks/$n")  $dir"
+                record="$(awk '{print $1; exit}' "$locks/$n")"
+                mark=""
+                [ "$actual" = "$record" ] || mark="  MISMATCH: the record says $record"
+                echo "$n taken by $(cat "$locks/$n")  $dir$now$mark"
             elif [ -e "$dir/.git" ]; then
-                echo "$n free  $dir"
-            else
+                mark=""
+                [ -z "$actual" ] || mark="  MISMATCH: free, but a branch is checked out"
+                echo "$n free  $dir$now$mark"
+            elif [ "$n" -le "$max" ]; then
                 echo "$n not made yet"
             fi
         done
