@@ -94,7 +94,8 @@ the worker without `isolation`, told to work only in that path, and runs
 23 s and the dev wheel in 6 s where a fresh worktree takes 79 s and 145 s. **Keep slots warm, and give
 each worker the nearest one** (the user, 2026-12-12: "Make sure that this is a
 repo rule"). A given-back slot's `target/` is deleted only when free disk is
-under 100 GB; at 100 GB or more it stays, because the next worker's build is
+under 50 GB; at 50 GB or more it stays (lowered from 100 GB by the user on
+2026-12-15: "You can go down to 50gb free if it speeds up builds"), because the next worker's build is
 then incremental. And the coordinator gives a new worker the free slot whose
 last branch is closest to its work, in area and base, not the lowest free
 number: cargo rebuilds by file timestamp, so a checkout far from the slot's
@@ -116,7 +117,7 @@ then no further word; small pushes keep each CI mutants pass short and its
 survivors fresh. Dispatching a release still needs the user's explicit
 word, and its PyPI approval is always the user's click. Workers lean on activation tests instead. After each push
 wave and its branch and worktree cleanup, run `scripts/clear_caches.sh
---worktrees` (or whenever free disk is under 100 GB). sccache stays off:
+--worktrees` (or whenever free disk is under 50 GB). sccache stays off:
 from a new worktree path a third of the crates miss its cache, so it is
 slower there; `POLARS_ONLINE_SCCACHE=1` (now `RHEON_SCCACHE=1`) turns it on for one checkout.
 
