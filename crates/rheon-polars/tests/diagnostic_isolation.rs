@@ -346,6 +346,23 @@ fn fields(spec: Spec, df: &DataFrame) -> Vec<Series> {
         .fields_as_series()
 }
 
+/// One row of a column as text. A struct row prints its fields' values: its
+/// `AnyValue`'s debug form carries the whole `StructArray`, so printing it
+/// per row is quadratic in the rows.
+fn row_text(s: &Series, i: usize) -> String {
+    match s.dtype() {
+        DataType::Struct(_) => {
+            let fields = s.struct_().unwrap().fields_as_series();
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{}={}", f.name(), row_text(f, i)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        _ => format!("{:?}", s.get(i).unwrap()),
+    }
+}
+
 /// A series as its exact contents: a float by its bits (so `-0.0` and `0.0`
 /// differ), a list by its lengths and its values' bits, anything else by its
 /// `AnyValue`'s text, and a reason (`Categorical`) by its word: its
@@ -369,9 +386,7 @@ fn bits(s: &Series) -> Vec<String> {
             })
             .collect();
     }
-    (0..s.len())
-        .map(|i| format!("{:?}", s.get(i).unwrap()))
-        .collect()
+    (0..s.len()).map(|i| row_text(s, i)).collect()
 }
 
 fn named<'a>(out: &'a [Series], name: &str) -> Option<&'a Series> {
