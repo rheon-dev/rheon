@@ -124,6 +124,9 @@ section it belongs to, in the same session.
   (the user, 2026-12-14).
 - **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
   whose fix needs the user stops and says so. Anything filed upstream is the user's to file.
+  What Fable answers from first principles is implemented without asking; only questions
+  of taste go to the user (the user, 2026-12-16: "Implement anything that comes from first
+  principles, only bring taste based questions to me").
 - Never kill a process this session did not start, and never a bare `git stash`.
 - **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
   --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
