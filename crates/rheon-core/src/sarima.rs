@@ -77,11 +77,11 @@
 //!   pre-sample, and a target still buffering marks the break in its
 //!   buffer, where the start's likelihood starts its rings again. The
 //!   weights are kept.
-//! - `n_eff` is the weight of every row before this one, with no decay;
-//!   each target's prediction is withheld until the weight of the rows
-//!   that observed it reaches `min_weight`. With fixed parameters a row's
-//!   weight enters these sums only: the filter conditions on an observed
-//!   value whatever it weighs.
+//! - `n_eff` is the weight of every row before this one and before its own
+//!   decay (decayed under a decay, below); each target's prediction is
+//!   withheld until the weight of the rows that observed it reaches
+//!   `min_weight`. With fixed parameters a row's weight enters these sums
+//!   only: the filter conditions on an observed value whatever it weighs.
 //!
 //! # Estimated parameters
 //!
@@ -104,8 +104,8 @@
 //! C_j e_{t-j}` with `z = w - xw' beta`, not the Kalman filter's: its state
 //! is linear in the season where the filter's covariance is quadratic.
 //!
-//! The estimate keeps every value it has learned: it has no decay, no
-//! window and no bounded loss, and each row's Gauss-Newton step is the
+//! Without a decay the estimate keeps every value it has learned: it has
+//! no window and no bounded loss, and each row's Gauss-Newton step is the
 //! quadratic model's. One wrong value after the start stays in it (measured
 //! on a numpy port of this recursion): on an
 //! ARMA(1,1) at `(0.5, 0.3)` started at row 243, one additive value at row
@@ -113,7 +113,69 @@
 //! two rows and it was back to `(0.49, 0.28)` by row 20,000; one of 100
 //! turned `phi`'s sign for thousands of rows, and one of 1,000 left it near
 //! `(-0.88, 0.88)` for good. Clean a series of such values before it
-//! reaches the model.
+//! reaches the model. Under a decay it leaves at the decay's rate, as every
+//! other row does.
+//!
+//! # A decay
+//!
+//! A decay (`half_life` or `lam`, on rows or on the clock; none by default)
+//! weighs a row learned `a` clock units ago at `w f(a) = w 0.5^(a /
+//! half_life)` (or `w lam^a`), the age summed over the rows' clock steps as
+//! every model's is, so the estimate is that of the decayed conditional
+//! likelihood, `sum_t w_t f(a_t) e_t^2`: it follows parameters that move,
+//! where without one it settles on their average over the stream. Only
+//! estimated parameters decay; at given ones nothing is estimated, and a
+//! decay is refused. With `f_r` the factor of row `r`'s clock step, after
+//! the row's prediction and `n_eff` are read:
+//!
+//! ```text
+//! V <- f_r V,   then the step with a = w / (f_r V + w)     a started target
+//! g <- g / f_r                    the forward scale, 1 at the start
+//! buffer <- (w_t, w g, xw_t)      a slot buffered before the start
+//! W_j <- f_r W_j + w,   n_eff <- f_r n_eff + w
+//! ```
+//!
+//! The step is then Ljung and Söderström's recursive prediction error with
+//! a forgetting factor (*Theory and Practice of Recursive Identification*,
+//! 1983): with `gamma = w / V'`, `R' = R + gamma (psi psi' - R)`, `x' = x +
+//! gamma R'^{-1} psi e` and `sigma2' = sigma2 + gamma (e^2 - sigma2)` are
+//! exponentially weighted means, which forget the old rows at the decay's
+//! rate. Under a half-life of `h` rows `V` settles near `h / ln 2` and the
+//! gain near `ln 2 / h`, so the estimate tracks a change within a few
+//! half-lives and carries the noise of about `2.885 h` rows (Kish's count of
+//! the decayed weights, `(1 + lam) / (1 - lam)`).
+//!
+//! The start is the maximum of the same decayed likelihood over the buffer:
+//! each buffered slot's weight is its forward weight `w g` (forward decay:
+//! Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009), whose ratios are the
+//! decayed weights' ratios, and the fit, its gate and Kish's count read only
+//! such ratios, so a row's decay is `O(targets)` rather than a pass over the
+//! buffers. On acceptance `V` is the buffer's forward weight over `g`, its
+//! decayed weight now. Where `g` reaches `2^64`, every buffered weight and
+//! `g` are scaled by the same power of two, which is exact. A factor of
+//! exactly 0 (a step past about 1075 half-lives) forgets every buffered
+//! slot. Kish's count settles under a decay, so a start not accepted is
+//! tried again also once half the buffer's entries are new since the last
+//! try, as at the buffer's cap: the tries cost a bounded multiple of the
+//! rows. With `enforce_invertibility` off, a step to parameters whose
+//! moving-average polynomial `C(B)` has a root on or inside the unit circle
+//! is not taken (the parameters stay, `R` and `sigma2` step): the filters
+//! `1 / C(B)` the gradient and the residuals pass through diverge there, and
+//! a decayed gain, which does not shrink, can take a step across. That is
+//! Ljung and Söderström's projection into the stability region; with the
+//! transform on, every step stays inside it.
+//!
+//! A break keeps `V`, `R` and the parameters (they describe the process);
+//! the decay runs on across it by the clock's step. After a gap long enough
+//! that `V` decays to nearly 0, the first rows' steps are large (`gamma` near
+//! 1) and `R` is built again from them: `min_weight`, against each target's
+//! decayed weight, withholds the predictions while it does.
+//!
+//! **Math library.** The factor is the `libm` crate's `exp2` and `pow`
+//! ([`crate::Decay::portable_factor`]), not the platform's: a weight decides
+//! a discrete outcome (the start's fit, which its stopping comparisons and
+//! its gate choose), and the factor's rounding accumulates with the rows
+//! in `V`, `W` and `g`.
 //!
 //! # The state
 //!
@@ -135,6 +197,8 @@
 //! target's at most its share of what `max_state_bytes` leaves beside the
 //! rest ([`SarimaCfg::buffer_slots`]): past it the oldest entries are
 //! dropped, so the state never passes the cap and no run is stopped.
+//! Under a decay, the decay in the settings and the forward scale `g`, each
+//! written only when set (about 40 bytes a group).
 
 mod est;
 mod poly;
@@ -145,7 +209,9 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Decay;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::tdigest_model::{FORWARD_CEILING, split};
 pub use est::SarimaWait;
 use poly::Ssm;
 use series::{Diff, Series, Work};
@@ -248,6 +314,28 @@ pub struct SarimaCfg {
     /// than filter at given ones.
     #[serde(default)]
     pub estimate: Option<SarimaEstimate>,
+    /// The decay of the estimate, on the model's clock (see "A decay" in
+    /// the module docs): `Halflife(inf)`, none, by default, written only
+    /// when another. Only estimated parameters decay.
+    #[serde(default = "no_decay", skip_serializing_if = "is_no_decay")]
+    pub decay: Decay,
+}
+
+/// No decay: a `half_life` of `inf`, the default.
+fn no_decay() -> Decay {
+    Decay::Halflife(f64::INFINITY)
+}
+
+fn is_no_decay(d: &Decay) -> bool {
+    matches!(d, Decay::Halflife(h) if *h == f64::INFINITY)
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(g: &f64) -> bool {
+    *g == 1.0
 }
 
 /// How the parameters are estimated: whether the autoregressive factors
@@ -388,6 +476,14 @@ impl SarimaCfg {
 
     pub fn validate(&self) -> Result<(), String> {
         let mut no = crate::Refusals::new();
+        no.take(self.decay.check().map_err(|e| format!("sarima: {e}")));
+        if self.decay.decays() && self.estimate.is_none() {
+            no.refuse(
+                "sarima: a decay forgets the rows the parameters are estimated from, but params \
+                 gives them, so nothing is estimated and nothing forgets. Leave out half_life \
+                 and lam, or leave out params.",
+            );
+        }
         if self.n_targets == 0 {
             no.refuse(
                 "sarima: the model needs at least one target, the series it filters, but it \
@@ -595,6 +691,11 @@ pub struct Sarima {
     /// jittered clock does not drift a slot at a time.
     #[serde(default)]
     pos: f64,
+    /// Under a decay, the forward scale `g`: the weight a buffered slot of
+    /// weight 1 enters a start's buffer with, `1 / prod f` over the rows'
+    /// steps since the buffers' weights were last scaled; 1 without one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    forward: f64,
     /// Each target's state-space matrices, from `cfg`: not state.
     #[serde(skip)]
     ssm: Vec<Ssm>,
@@ -645,6 +746,7 @@ impl Sarima {
             n_eff: 0.0,
             est,
             pos: 0.0,
+            forward: 1.0,
             p0: p0s,
             xw: Scratch(Vec::with_capacity(cfg.n_features)),
             work: Work::default(),
@@ -656,6 +758,59 @@ impl Sarima {
 
     pub fn cfg(&self) -> &SarimaCfg {
         &self.cfg
+    }
+
+    /// The decay of the estimate, on the model's clock.
+    pub fn decay(&self) -> Decay {
+        self.cfg.decay
+    }
+
+    /// The row's decay factor for a clock step of `d_clock`, 1 without a
+    /// decay or a step. The `libm` crate's, not the platform's: a weight
+    /// decides a discrete outcome (the start's fit and its gate) and the
+    /// factor accumulates with the rows (the module docs).
+    fn factor(&self, d_clock: f64) -> f64 {
+        if self.cfg.decay.decays() && d_clock > 0.0 {
+            self.cfg.decay.portable_factor(d_clock)
+        } else {
+            1.0
+        }
+    }
+
+    /// The row's decay by `f`, before anything is learned from it: each
+    /// started estimator's weight `V` decays, and the forward scale grows
+    /// by `1 / f`, every buffered weight and the scale brought back down by
+    /// the same power of two where it would pass the ceiling (exact, so no
+    /// fit moves). A factor of exactly 0 forgets every buffered slot.
+    fn decay_by(&mut self, f: f64) {
+        for e in &mut self.est {
+            if let Some(run) = e.run.as_mut() {
+                run.v *= f;
+            }
+        }
+        if f == 0.0 {
+            for e in &mut self.est {
+                e.forget();
+            }
+            self.forward = 1.0;
+            return;
+        }
+        let g = self.forward / f;
+        if g < FORWARD_CEILING {
+            self.forward = g;
+            return;
+        }
+        // `g = (m_g / m_f) 2^(e_g - e_f)` with each mantissa in [1, 2): the
+        // weights times `2^-(e_g - e_f)`, the scale what remains, the bits
+        // `g`'s own would be had the exponent no ceiling.
+        let (m_g, e_g) = split(self.forward);
+        let (m_f, e_f) = split(f);
+        let k = e_g - e_f;
+        debug_assert!(k > 0);
+        for e in &mut self.est {
+            e.scale_down(k.max(0) as u32);
+        }
+        self.forward = m_g / m_f;
     }
 
     /// The weight of every row before the next (hard rule 8).
@@ -697,9 +852,13 @@ impl Sarima {
             .saturating_add(depth)
             .saturating_add(params)
             .saturating_add(64);
+        // Under a decay, the decay in the settings and the forward scale
+        // (each written only when set, so an undecayed state's bound does
+        // not move).
+        let decay = if cfg.decay.decays() { 48 } else { 0 };
         per.saturating_mul(cfg.n_targets as u64)
             .saturating_add(depth.saturating_mul(9).saturating_add(8).saturating_mul(k))
-            .saturating_add(320)
+            .saturating_add(320 + decay)
     }
 
     /// The bytes one buffered slot adds to a target's state: its
@@ -870,11 +1029,26 @@ impl Sarima {
             let w = diff.of_seen(&series.ys, &series.seen, v, &mut self.work);
             (!w.is_nan()).then_some(w)
         });
+        let decays = self.cfg.decay.decays();
+        // Under a decay with the invertibility transform off, a step that
+        // would leave the moving-average polynomial non-invertible is not
+        // taken (the module docs, "A decay").
+        let project = decays && !shape.invertible;
         let y_hat = match self.est[j].run.as_mut() {
-            Some(run) => run.slot(&shape, w, weight, xw, kept_xw, &mut self.est_work) - lpart,
+            Some(run) => {
+                run.slot(&shape, w, weight, xw, kept_xw, project, &mut self.est_work) - lpart
+            }
             None => {
                 let cap = self.cfg.buffer_slots();
-                self.est[j].buffer(&shape, w, weight, kept_xw, floor, bound, cap);
+                let forward = self.forward;
+                let at = est::Gate {
+                    floor,
+                    bound,
+                    cap,
+                    forward,
+                    decays,
+                };
+                self.est[j].buffer(&shape, w, weight * forward, kept_xw, &at);
                 f64::NAN
             }
         };
@@ -972,6 +1146,12 @@ impl Sarima {
         out.pred.resize(m, f64::NAN);
         out.extra = None;
         out.n_eff = self.n_eff;
+        // The row's own decay, after `n_eff` is read (hard rule 8) and before
+        // anything is learned from it.
+        let f = self.factor(d_clock);
+        if f != 1.0 {
+            self.decay_by(f);
+        }
         match self.missing_slots(d_clock) {
             Some(k) => {
                 for _ in 0..k {
@@ -1002,12 +1182,18 @@ impl Sarima {
                 if self.series[j].weight >= floor {
                     out.pred[j] = y_hat;
                 }
+                if f != 1.0 {
+                    self.series[j].weight *= f;
+                }
                 if yj.is_some() {
                     self.series[j].weight += weight;
                 }
             }
             self.put_xw(xw);
             self.push_x(learns.then_some(x));
+            if f != 1.0 {
+                self.n_eff *= f;
+            }
             self.n_eff += weight;
             return;
         }
@@ -1194,12 +1380,20 @@ impl OnlineModel for Sarima {
                     ));
                 }
                 let cap = m.cfg.buffer_slots();
+                // The forward scale: at least the `1/2` a scaling leaves and
+                // below the ceiling under a decay, 1 without one.
+                let forward_ok = if m.cfg.decay.decays() {
+                    m.forward >= 0.5 && m.forward < FORWARD_CEILING
+                } else {
+                    m.forward == 1.0
+                };
                 if !(m.pos.is_finite() && m.pos.abs() <= 0.5)
                     || m.est.iter().any(|e| e.buf.len() > cap)
+                    || !forward_ok
                 {
                     return Err(crate::model::damaged(
                         "sarima",
-                        "its place on the clock's grid or its buffer is out of range",
+                        "its place on the clock's grid, its buffer or its decay's forward scale is out of range",
                     ));
                 }
                 m.ssm = m.cfg.ssms();
@@ -1227,6 +1421,8 @@ impl OnlineModel for Sarima {
     }
 }
 
+#[cfg(test)]
+mod decay_tests;
 #[cfg(test)]
 mod est_tests;
 #[cfg(test)]

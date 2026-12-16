@@ -102,6 +102,7 @@ fn estimated(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaC
         spacing: 1.0,
         min_weight: 0.0,
         max_state_bytes: Some(4 << 20),
+        decay: crate::Decay::Halflife(f64::INFINITY),
         estimate: Some(SarimaEstimate::default()),
     }
 }
@@ -399,6 +400,7 @@ fn max_se_is_the_gate_on_both_sides() {
     let w = vec![1.0; n];
     let at = |bound: f64, scale: f64| {
         let c = SarimaCfg {
+            decay: crate::Decay::Halflife(f64::INFINITY),
             estimate: Some(SarimaEstimate {
                 max_se: bound,
                 ..SarimaEstimate::default()
@@ -436,6 +438,7 @@ fn max_se_is_the_gate_on_both_sides() {
 fn max_se_must_be_finite_and_above_zero() {
     for bad in [0.0, -0.1, f64::NAN, f64::INFINITY] {
         let c = SarimaCfg {
+            decay: crate::Decay::Halflife(f64::INFINITY),
             estimate: Some(SarimaEstimate {
                 max_se: bad,
                 ..SarimaEstimate::default()
@@ -574,6 +577,7 @@ fn a_fit_on_the_stationarity_bound_is_withheld() {
     assert_eq!(m.wait(0), Some(SarimaWait::OnBound));
     // Held to no bound, the same rows never name one.
     let mut free = Sarima::new(SarimaCfg {
+        decay: crate::Decay::Halflife(f64::INFINITY),
         estimate: Some(SarimaEstimate {
             enforce_stationarity: false,
             ..SarimaEstimate::default()
@@ -799,6 +803,7 @@ fn the_state_reads_back_from_json_at_every_row() {
     let x: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
     let ys = simulate(order, seasonal, &truth, &x, n, 13);
     let c = SarimaCfg {
+        decay: crate::Decay::Halflife(f64::INFINITY),
         estimate: Some(SarimaEstimate {
             max_se: 0.3,
             ..SarimaEstimate::default()

@@ -123,7 +123,7 @@ fn is_no_decay(d: &Decay) -> bool {
 /// The forward scale at which every held weight is scaled back down by a
 /// power of two: `2^64`, so a row's forward weight, at most `1e100` times
 /// it, stays far within a double's range.
-const FORWARD_CEILING: f64 = 18_446_744_073_709_551_616.0;
+pub(crate) const FORWARD_CEILING: f64 = 18_446_744_073_709_551_616.0;
 
 fn is_one(g: &f64) -> bool {
     *g == 1.0
@@ -241,7 +241,7 @@ pub struct TDigestModel {
 
 /// `x = m 2^e` with `m` in [1, 2), for a positive finite `x` (a
 /// subnormal one too).
-fn split(x: f64) -> (f64, i32) {
+pub(crate) fn split(x: f64) -> (f64, i32) {
     let (x, shift) = if x < f64::MIN_POSITIVE {
         (x * FORWARD_CEILING, 64)
     } else {

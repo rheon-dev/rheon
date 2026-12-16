@@ -441,10 +441,14 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
     Ok(cfg)
 }
 
-/// A `sarima` spec's [`rheon_core::SarimaCfg`]: one series a target, the
-/// features its exogenous regressors, every target's parameters given
-/// (`params`) or estimated. Every value is the model's own to check.
-pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
+/// A `sarima` spec's [`rheon_core::SarimaCfg`] under `decay`: one series a
+/// target, the features its exogenous regressors, every target's parameters
+/// given (`params`) or estimated, an estimate decayed by `decay`. Every
+/// value is the model's own to check.
+pub fn sarima_cfg(
+    spec: &Spec,
+    decay: rheon_core::Decay,
+) -> Result<rheon_core::SarimaCfg, String> {
     let ModelKind::Sarima {
         order,
         seasonal_order,
@@ -516,6 +520,7 @@ pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
         estimate: est,
+        decay,
     };
     cfg.validate()?;
     Ok(cfg)

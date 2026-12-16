@@ -1454,23 +1454,32 @@ impl Spec {
             ModelKind::AmfRegressor(_) => {
                 crate::spec::amf::validate_amf_regressor(self, decay_key, no);
             }
-            // No decay: the estimate weighs every row it learned. Every
-            // other value is the model's own to check, here at the call,
-            // where the state's size against its cap is known too.
+            // A decay forgets the rows the parameters are estimated from
+            // (given parameters, which nothing estimates, refuse one). Every
+            // value is the model's own to check, here at the call, where the
+            // state's size against its cap is known too, under the first
+            // decay the spec's grid gives; the rest are checked by
+            // `build_models` when the bank is built.
             ModelKind::Sarima { .. } => {
-                if self.half_life.is_some() || self.lam.is_some() {
-                    no.refuse(format!(
-                        "spec {:?}: {decay_key} does not apply to sarima, whose estimate \
-                     weighs every row it has learned. Leave {decay_key} out.",
-                        self.name
-                    ));
-                }
                 // As `ar`'s: a row learned late reads lags one slot back,
                 // a row predicted the last values learned.
                 self.refuse_late_lags("sarima", "the target's last slots", no);
-                no.take(crate::stream::sarima_cfg(self).map(|_| ()).map_err(|e| {
-                    format!("spec {:?}: {}", self.name, e.trim_start_matches("sarima: "))
-                }));
+                let decays = self
+                    .decays()
+                    .unwrap_or_else(|_| vec![(String::new(), Decay::Halflife(f64::INFINITY))]);
+                if let Some((_, decay)) = decays.first() {
+                    no.take(
+                        crate::stream::sarima_cfg(self, *decay)
+                            .map(|_| ())
+                            .map_err(|e| {
+                                format!(
+                                    "spec {:?}: {}",
+                                    self.name,
+                                    e.trim_start_matches("sarima: ")
+                                )
+                            }),
+                    );
+                }
             }
             ModelKind::Ar { lags, .. } => {
                 // An order is a coefficient, and an output field, a lag: an

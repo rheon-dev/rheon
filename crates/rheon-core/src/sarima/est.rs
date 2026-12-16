@@ -102,10 +102,11 @@
 //!
 //! Each observed row of weight `w` after the start (Ljung and Söderström's
 //! recursive prediction error, Gauss-Newton), in the unconstrained
-//! coordinates `x` with `J = dpar/dx`:
+//! coordinates `x` with `J = dpar/dx`, `f` the row's decay factor (1
+//! without a decay, applied to `V` before the row):
 //!
 //! ```text
-//! V' = V + w,   a = w / V'
+//! V' = f V + w,   a = w / V'
 //! R' = R + a (J'psi psi'J - R)
 //! x' = x + a R'^{-1} J'psi e
 //! sigma2' = sigma2 + a (e^2 - sigma2)
@@ -299,6 +300,19 @@ impl Shape {
         }
     }
 
+    /// Whether the moving-average polynomial `C(B) = theta(B) Theta(B^s)` of
+    /// `par` has every root outside the unit circle: each factor's, as a
+    /// polynomial in `B` and in `B^s`.
+    pub(crate) fn ma_invertible(&self, par: &[f64]) -> bool {
+        let at = self.k + self.p;
+        let theta = &par[at..at + self.q];
+        let at = at + self.q + self.sp;
+        let stheta = &par[at..at + self.sq];
+        // `1 + theta_1 B + ...` is `1 - (-theta_1) B - ...`.
+        let neg = |c: &[f64]| c.iter().map(|v| -v).collect::<Vec<f64>>();
+        super::poly::stationary(&neg(theta)) && super::poly::stationary(&neg(stheta))
+    }
+
     /// Whether `x` puts a transformed polynomial on its bound.
     pub(crate) fn on_bound(&self, x: &[f64]) -> bool {
         let mut at = self.k;
@@ -400,6 +414,15 @@ pub(crate) struct Rings {
     /// Per regressor, its differenced value and its filtered one.
     xw: Vec<VecDeque<f64>>,
     xf: Vec<VecDeque<f64>>,
+}
+
+#[cfg(test)]
+impl Rings {
+    /// The newest value of each signal, `(z, e, u, v, r, g)`: what a test
+    /// starts its own recursion from.
+    pub(crate) fn newest(&self) -> [f64; 6] {
+        [&self.z, &self.e, &self.u, &self.v, &self.r, &self.g].map(|r| back(r, 1))
+    }
 }
 
 /// One slot through the recursion: where the slot is observed, its
@@ -1253,7 +1276,11 @@ impl Run {
     /// weight above 0, the step, the residual kept at the new parameters.
     /// `xw` is what the prediction reads; `kept`, what the rings keep: the
     /// same on a learned row, `None` on a row of weight 0, which keeps
-    /// nothing of its own. `work` is the slot's working space.
+    /// nothing of its own. With `project`, a step to parameters whose
+    /// moving-average polynomial is not invertible is not taken (the
+    /// parameters stay; `R` and `sigma2` step). `work` is the slot's
+    /// working space.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn slot(
         &mut self,
         shape: &Shape,
@@ -1261,6 +1288,7 @@ impl Run {
         weight: f64,
         xw: Option<&[f64]>,
         kept: Option<&[f64]>,
+        project: bool,
         work: &mut Work,
     ) -> f64 {
         let n = shape.n();
@@ -1298,8 +1326,20 @@ impl Run {
         step.clear();
         step.extend(pu.iter().map(|v| v * e));
         if chol_solve_in(&self.rm, n, step, l) {
-            for (x, d) in self.x.iter_mut().zip(step.iter()) {
-                *x += a * d;
+            // The projection into the region where the predictor is stable
+            // (Ljung and Söderström's): the filters `1 / C(B)` the gradient
+            // and the residuals run through diverge where `C` has a root on
+            // or inside the unit circle.
+            let stable = !project || {
+                pu.clear();
+                pu.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
+                shape.params_into(pu, par, jac, con);
+                shape.ma_invertible(par)
+            };
+            if stable {
+                for (x, d) in self.x.iter_mut().zip(step.iter()) {
+                    *x += a * d;
+                }
             }
         }
         self.sigma2 += a * (e * e - self.sigma2);
@@ -1319,6 +1359,19 @@ impl Run {
     pub(crate) fn params(&self, shape: &Shape) -> Vec<f64> {
         shape.params(&self.x).0
     }
+}
+
+/// What a buffered slot is checked against: the structural minimum Kish's
+/// count must pass, the largest standard error, the buffer's cap in
+/// entries, the forward scale its weights carry, and whether the model
+/// decays.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Gate {
+    pub floor: f64,
+    pub bound: f64,
+    pub cap: usize,
+    pub forward: f64,
+    pub decays: bool,
 }
 
 /// A target's estimator: its buffer until the start is accepted, then its
@@ -1367,6 +1420,42 @@ impl Est {
         }
     }
 
+    /// Every buffered slot forgotten (a decay factor of 0): the buffer
+    /// empties and its sums with it, and the tries start their schedule
+    /// again. A started run is not touched (its `V` decays to 0 with the
+    /// factor).
+    pub(crate) fn forget(&mut self) {
+        if self.run.is_some() {
+            return;
+        }
+        self.buf = Buffer::default();
+        self.sw = 0.0;
+        self.sw2 = 0.0;
+        self.since = 0;
+        self.next_try = 0.0;
+        if self.wait != SarimaWait::Filling {
+            self.wait = SarimaWait::Buffering;
+        }
+    }
+
+    /// Every buffered weight and `sum w` times `2^-k`, `sum w^2` times
+    /// `2^-2k`: exact (but where a weight leaves the normal range), so
+    /// every ratio the start reads is kept. Runs and breaks are not weights.
+    pub(crate) fn scale_down(&mut self, k: u32) {
+        let mut left = k;
+        while left > 0 {
+            // In steps a double holds: `2^-k` itself is 0 past `k = 1074`.
+            let step = left.min(500);
+            let by = f64::from_bits((1023 - u64::from(step)) << 52);
+            for w in self.buf.weight.iter_mut().filter(|w| **w > 0.0) {
+                *w *= by;
+            }
+            self.sw *= by;
+            self.sw2 *= by * by;
+            left -= step;
+        }
+    }
+
     /// A break: the rows on either side are not adjacent. A started run
     /// keeps its parameters, `R`, `V` and `sigma2` (they describe the
     /// process, not the adjacency) and its rings go back to zero, the
@@ -1379,21 +1468,26 @@ impl Est {
         }
     }
 
-    /// A slot into the buffer, the oldest entries dropped past `cap`
+    /// A slot into the buffer at `weight` (under a decay, the slot's weight
+    /// times the forward scale), the oldest entries dropped past `at.cap`
     /// entries (a window of the newest slots is still a conditional
-    /// likelihood); then, past the structural minimum `floor` and the
-    /// retry's count, the start's fit and its gate at `bound`.
-    #[allow(clippy::too_many_arguments)]
+    /// likelihood); then, past the structural minimum `at.floor` and the
+    /// retry's count, the start's fit and its gate at `at.bound`.
     pub(crate) fn buffer(
         &mut self,
         shape: &Shape,
         w: Option<f64>,
         weight: f64,
         xw: Option<&[f64]>,
-        floor: f64,
-        bound: f64,
-        cap: usize,
+        at: &Gate,
     ) {
+        let Gate {
+            floor,
+            bound,
+            cap,
+            forward,
+            decays,
+        } = *at;
         let k = shape.k;
         let seen = w.filter(|_| weight > 0.0 && (k == 0 || xw.is_some()));
         match seen {
@@ -1417,15 +1511,27 @@ impl Est {
         self.sw2 += weight * weight;
         self.since += 1;
         let kish = self.kish();
-        let turned =
-            self.buf.len() >= cap && (self.since as f64) >= (RETRY_GROWTH - 1.0) * cap as f64;
+        // Under a decay Kish's count settles (near `2.885 h` under a
+        // half-life of `h` rows) and need never grow by the retry's factor
+        // again: the fit is tried again once that share of the buffer has
+        // turned over, as at the cap, so the tries cost a bounded multiple
+        // of the rows.
+        let turned = (self.buf.len() >= cap
+            && (self.since as f64) >= (RETRY_GROWTH - 1.0) * cap as f64)
+            || (decays && (self.since as f64) >= (RETRY_GROWTH - 1.0) * self.buf.len() as f64);
         if !(kish > floor && (kish >= self.next_try || turned)) {
             return;
         }
         self.since = 0;
         match fit(shape, &self.buf, bound, self.tries.saturating_add(1)) {
             Ok(a) => {
-                self.run = Some(Run::of(a));
+                let mut run = Run::of(a);
+                // The buffer's weights are forward-scaled under a decay:
+                // `V` is their sum now, divided by the scale.
+                if forward != 1.0 {
+                    run.v /= forward;
+                }
+                self.run = Some(run);
                 self.buf = Buffer::default();
             }
             Err(why) => {

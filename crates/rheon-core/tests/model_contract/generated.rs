@@ -3352,6 +3352,7 @@ fn sarima_cfg() -> SarimaCfg {
         spacing: 1.0,
         min_weight: 3.0,
         max_state_bytes: None,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
         estimate: None,
     }
 }
@@ -3437,6 +3438,7 @@ fn sarima_estimated_cfg() -> SarimaCfg {
         order: [0, 0, 0],
         seasonal_order: [0, 0, 0, 0],
         params: vec![],
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
         estimate: Some(SarimaEstimate::default()),
         ..sarima_cfg()
     }

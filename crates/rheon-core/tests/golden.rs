@@ -1328,6 +1328,7 @@ fn sarima_golden() {
         spacing: 1.0,
         min_weight: 0.0,
         max_state_bytes: None,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
         estimate,
     };
     let given = SarimaParams {

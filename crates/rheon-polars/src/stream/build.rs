@@ -1316,7 +1316,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             spectral_cfg(spec, decay)?,
         )?))),
         ModelKind::Sarima { .. } => Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::new(
-            sarima_cfg(spec)?,
+            sarima_cfg(spec, decay)?,
         )?))),
         ModelKind::Ar { .. } => {
             let mut m = rheon_core::Ar::new(ar_cfg(spec, decay)?)?;

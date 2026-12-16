@@ -2191,6 +2191,7 @@ fn sarima_filter(
         // The most a group's state may hold: a season of 168 or more is
         // filtered here whatever the bank's default cap would say.
         max_state_bytes: Some(64 << 20),
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
         estimate: None,
     })
     .map_err(PyValueError::new_err)?;

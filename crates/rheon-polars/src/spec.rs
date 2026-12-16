@@ -3379,7 +3379,6 @@ impl Spec {
             | ModelKind::AmfClassifier(_)
             | ModelKind::AmfRegressor(_)
             | ModelKind::HalfSpaceTrees(_)
-            | ModelKind::Sarima { .. }
             | ModelKind::RandomCutForest(_) => true,
             ModelKind::CorrChange { scalar, .. } => !scalar.unwrap_or(false),
             _ => false,
@@ -3418,9 +3417,11 @@ impl Spec {
                 }
                 // A sketch with no half-life never forgets, or forgets by
                 // its window: no decay is the plain form. So is an isotonic
-                // fit, scikit-learn's on every row learned.
+                // fit, scikit-learn's on every row learned, and a SARIMA
+                // estimate, statsmodels' on every row.
                 ModelKind::DdSketch { .. }
                 | ModelKind::TDigest { .. }
+                | ModelKind::Sarima { .. }
                 | ModelKind::Isotonic { .. }
                 | ModelKind::Krls(_)
                 | ModelKind::Dependence(_) => {
