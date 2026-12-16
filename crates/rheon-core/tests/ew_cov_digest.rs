@@ -256,8 +256,9 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // no output and no other byte moved (with it never written the old
         // hash returns); was 271759ce322c3ae1. Then by schema 74 (PLAN
         // 596, the long-run factor), the version every state carries, no byte of the model's own
-        // moved; was 02d43fb11cb624c5. Then by schema 75 (PLAN 707), as
-        // schema 74; was b4ffa06be3e7d8c5.
+        // moved; was 02d43fb11cb624c5. Then by schema 75 (PLAN 707's bank
+        // closes and PLAN 753's Kish floor sums, which `ew_cov` keeps
+        // already), the version alone; was b4ffa06be3e7d8c5.
         "63d2ff88eebed921",
         "ew_cov without shrinkage moved"
     );

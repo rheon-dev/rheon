@@ -431,6 +431,7 @@ pub use power_variation::{
     PowerVariation, PowerVariationCfg, PvKernel, PvTerm, PvTermKind,
     outputs_per_target as power_variation_outputs,
 };
+pub use sqsum::kish_meets;
 // No spec reaches P²; the wheel's river comparison alone reads it.
 #[doc(hidden)]
 pub use psquared::PSquared;
@@ -1384,11 +1385,23 @@ pub use window::{
 ///   the spec has read and the count of groups the rule has closed
 ///   (`closes` in rheon-polars, each part written only when there is
 ///   something to keep, the spec's entry only when either is). A bank file
-///   of 74 or earlier has none, so its specs have closed nothing so. No
-///   model's state moved: every 74 state loads, goes on and re-saves to the
-///   bit. Schema 74's fixtures, the set 2.2.0 released, are kept
-///   (`tests/state_fixtures/v74/`). The form with a mark is the bank case
-///   `bank_group_idle`.
+///   of 74 or earlier has none, so its specs have closed nothing so. The
+///   form with a mark is the bank case `bank_group_idle`.
+///   Also at 75 (2026-12-15, PLAN 753; rule 5's seventy-sixth exception): the
+///   default `min_weight` floor, a count of rows, reads Kish's size
+///   `W² / Σw²` of the rows the fit is read from. `pa`, `ftrl`, `sgd`,
+///   `glm`, `expectile` without a window, `kalman`, `kmeans` and `micro`
+///   keep `Σw²` beside each weight the floor reads (`kish`: one sum a
+///   target, `kalman`'s and the clustering models' shared weight one more),
+///   written only while the floor reads it; `rls`, `huber`, `quantile`,
+///   `lasso`, `ew_cov`, `ew_class` and a windowed `expectile` read sums they
+///   already keep, and `holt`'s floor of one row needs none. A state of 74
+///   or earlier loads with no such sums, and where the bank's default floor
+///   reads them they start from the weights held, read as counts of rows
+///   (exact at unit weights without decay); every other sum goes on. A
+///   state whose floor reads the weight has no new field, and loads, goes
+///   on and re-saves to the bit. Schema 74's fixtures, the set 2.2.0
+///   released, are kept (`tests/state_fixtures/v74/`).
 pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

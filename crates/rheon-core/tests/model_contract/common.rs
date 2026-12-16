@@ -14,6 +14,7 @@ fn contract_source() -> String {
         include_str!("lower_floor.rs"),
         include_str!("generated.rs"),
         include_str!("recovery_since_2_0.rs"),
+        include_str!("kish_floor.rs"),
     ]
     .join("\n")
 }

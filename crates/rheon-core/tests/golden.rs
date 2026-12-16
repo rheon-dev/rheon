@@ -6083,7 +6083,8 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // digests moved again with `BV * NW / PW` (review 2026-12-11, VOL-03 /
     // FABLE-B F6); `ewm_moments` and `power_variation` stayed to the bit.
     // Every one moved again with schema 75 (PLAN 707, the bank's idle
-    // closes), the version each state carries, no byte of a model's own.
+    // closes; PLAN 753, the Kish floor's sums), the version each state
+    // carries, no byte of a model's own.
     let want: [u64; 9] = [
         0x73bd_044f_d3ad_42c5,
         0x0eee_9432_6aca_5fca,

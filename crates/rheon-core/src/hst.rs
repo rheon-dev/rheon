@@ -856,6 +856,7 @@ impl HalfSpaceTrees {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: vec![self.score_of(x, now.is_some_and(|n| self.swap_due(n)))],
             n_eff: self.w_sum,
             extra: None,

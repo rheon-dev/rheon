@@ -185,6 +185,13 @@ GATE_KEYS = frozenset(
     }
 )
 
+#: The kinds that keep ``Σw²`` (``kish``) beside each weight while the
+#: default ``min_weight`` floor reads Kish's size: the default gate's own
+#: state, which a ``min_weight`` given does not keep (PLAN 753). ``ew_cov``'s
+#: shrinkage keeps a ``kish`` of what it learned, so the key is left out of
+#: the comparison for these kinds alone.
+KISH_KINDS = frozenset({"pa", "ftrl", "sgd", "glm", "expectile", "kalman", "kmeans", "micro"})
+
 #: The values each grid steps through, loosest first.
 MIN_WEIGHTS = (3.0, 10.0, 30.0)
 SETTLED_FRACS = (0.25, 0.5, 0.75)
@@ -618,6 +625,8 @@ def test_a_gate_never_moves_the_state(kind: str, variant: str, name: str):
     drop = OUTPUT_RECORDS
     if kind in RESTARTS_AT_A_BREAK and variant == "clocked":
         drop = drop | {"unreachable"}
+    if kind in KISH_KINDS and "min_weight" in gate:
+        drop = drop | {"kish"}
     assert_the_state_is_the_same(
         state(kind, variant, _base(kind, gate)), state(kind, variant, gate), what, drop
     )

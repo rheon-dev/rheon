@@ -210,6 +210,7 @@ impl OnlineModel for SeqTest {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff: self.w_sum,
             extra: None,

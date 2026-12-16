@@ -235,6 +235,12 @@ pub struct Rls {
     /// left it ([`ProjCache`]); not part of the state.
     #[serde(skip)]
     proj: ProjCache,
+    /// Whether `min_weight` reads Kish's size of the rows the fit learned,
+    /// `w_target² / s₂`, rather than their weight
+    /// ([`OnlineModel::min_weight_kish`]): set from the spec, where the floor
+    /// is the default, and not part of the state, whose sums say the same.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 /// Whether [`ProjCache`] holds the projection against the factor `r` as it
@@ -610,8 +616,13 @@ impl Rls {
         pred.clear();
         pred.resize(self.cfg.n_targets, f64::NAN);
         if self.seen {
+            let kish = self.kish_rows();
             for ((p, beta), w) in pred.iter_mut().zip(&self.beta).zip(&self.w_target) {
-                if *w >= self.cfg.min_weight {
+                let met = match kish {
+                    Some(n) => crate::sqsum::kish_meets(n, self.cfg.min_weight),
+                    None => *w >= self.cfg.min_weight,
+                };
+                if met {
                     *p = dot_aug(beta, x, self.cfg.fit_intercept);
                 }
             }
@@ -650,6 +661,7 @@ impl Rls {
             s2_scale: 0,
             faded: Some(1.0),
             proj: ProjCache::default(),
+            min_weight_kish: false,
             cfg,
         })
     }
@@ -686,6 +698,7 @@ impl Rls {
         out.s2 = s2;
         out.s2_scale = 0;
         out.seen = seen;
+        out.min_weight_kish = template.min_weight_kish;
         out.solve();
         out
     }
@@ -904,6 +917,19 @@ impl Rls {
         u.iter().all(|v| v.is_finite()).then_some(h)
     }
 
+    /// Kish's size of the rows the fit learned, `s₁² / s₂`, where the
+    /// `min_weight` floor reads it ([`OnlineModel::min_weight_kish`]): the
+    /// same for every target, as every target learns the same rows; 0
+    /// before the fit has learned one. `None` where the floor reads the
+    /// weight.
+    #[inline]
+    fn kish_rows(&self) -> Option<f64> {
+        self.min_weight_kish.then(|| {
+            let s1 = self.w_target.first().copied().unwrap_or(0.0);
+            crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
+        })
+    }
+
     /// `s₂ / s₁`, the Kish ratio of the rows the fit learned (the module
     /// doc): `None` before it has learned one.
     fn kish_ratio(&self) -> Option<f64> {
@@ -920,6 +946,27 @@ impl OnlineModel for Rls {
         out.clear();
         out.extend_from_slice(&self.w_target);
         true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// The sum of squares is kept for the noise gate whatever the floor,
+    /// so the floor reads it from the first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        match self.kish_rows() {
+            Some(n) => {
+                out.resize(self.cfg.n_targets, n);
+                true
+            }
+            None => false,
+        }
     }
 
     /// The gate's bound, `sqrt(1 + k_total / n_kish)` with

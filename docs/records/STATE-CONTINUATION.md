@@ -2198,6 +2198,56 @@ no `v73/` or older fixture touched.
 `check`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
+A seventy-sixth, the user's (granted 2026-12-16, in chat, after being told
+that with a half-life and unit weights the default now opens earlier, 13
+rows withheld against 45 on the test stream, and no longer withholds after
+a time gap: 2.1.0 states continue as their release did except where the two
+floors part; drafted 2026-12-15 with the user's decision of that day that
+the default `min_weight` be compared with Kish's effective size, PLAN 753;
+branch `kish-min-weight-753`; schema 75):
+the default `min_weight` floor (a spec that gives none, whose default is
+above 0) is compared with Kish's size `(Σw)²/Σw²` of the rows the fit is
+read from, decayed (`Q ← λ²Q + w²`), windowed and per target as `n_eff` is.
+`pa`, `ftrl`, `sgd`, `glm`, `expectile` without a window, `kalman` (per
+target and shared), `kmeans` and `micro` keep `Σw²` beside each weight the
+floor reads, as `kish` (`sqsum::Squares`), written only while the bank sets
+the floor on; the other models in scope read sums they keep already, and a
+model built or loaded in `rheon-core` alone keeps none. A change of
+definition (tier (c)) for those eight models' states in a bank whose spec
+gives no `min_weight`. A kept state of schema 74 or earlier has no `kish`,
+and its rows are gone: each sum starts from the weight it is kept beside,
+read as a count of rows (`Squares::set_on` from the weights), which is the
+exact sum at unit weights without decay and otherwise reads Kish's size as
+the weight until the rows after the load outweigh the history; every sum
+after the load is exact, and every other field goes on. Which states move:
+the bank fixtures whose specs give no `min_weight` to one of the eight
+(`bank_conformal_scores`, `bank_diagnosed`, `bank_diagnostics_ext`,
+`bank_pinned`, `bank_refit_64`, `bank_regression_variants`,
+`bank_unstable`, in each kept set that has them); every core fixture, kept
+or current, continues to the bit and re-saves the current bytes, since no
+core state keeps the sums. Bytes: each such kept state re-saves bytes that
+load back the same and differ from the current fixture's in the `kish`
+sums alone (and the checksum over them) (tier (a)). Continuation, measured
+on macOS arm64 (2026-12-15): every output of every kept bank fixture goes
+on to the bit; the gate withholds on the same rows. A released file (1.0.0
+to 2.1.0, `tests/test_released_state.py`) goes on as its release did but
+on the rows where the two floors part, where one withholds below
+`min_weight` and the other serves the fit at the same weight (`KISH_FLOOR`,
+`_kish_floor_masked`): `lasso_split`'s 200 second-half rows, which the
+release withheld because its decayed weight tops out below the floor, are
+served. `ew_cov_full` (with `pca`) is declared moved against this build's
+own run from the same stream: its components refresh once the floor is
+met, so their cadence follows the first half's floor. Current fixtures
+regenerated: all 87 bank fixtures (schema byte and checksum; 11 gain 26
+`kish` sums, no other byte and no output moved) and all core fixtures
+(schema byte), with 8 new core cases (`pa_kish`, `ftrl_kish`, `sgd_kish`,
+`glm_kish`, `expectile_kish`, `kalman_kish`, `kmeans_kish`, `micro_kish`)
+whose `kish` the layouts list holds non-empty; schema 74's sets kept as
+`v74/` (368 core, 87 bank).
+`crates/rheon-polars/tests/state_fixtures_extra/kish_floor.rs`
+(`only_the_sums`, `tier_a`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
 A seventy-seventh, **granted by the user** (2026-12-16, in chat, relayed by
 the coordinator: "grant the saved-state exception for bank_robust_se_warming
 (warm_huber)"; numbered after PLAN 753's seventy-sixth, granted the same day).

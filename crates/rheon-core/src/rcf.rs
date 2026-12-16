@@ -948,6 +948,7 @@ impl OnlineModel for RandomCutForest {
             return Step {
                 withheld: crate::Reason::None,
                 target_n_eff: Vec::new(),
+                target_kish: Vec::new(),
                 pred: vec![f64::NAN],
                 n_eff: self.w_sum,
                 extra: None,
@@ -959,6 +960,7 @@ impl OnlineModel for RandomCutForest {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: vec![self.score_readonly(&buf)],
             n_eff: self.w_sum,
             extra: None,

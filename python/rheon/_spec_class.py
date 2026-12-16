@@ -143,7 +143,8 @@ def ew_class(
         Progress toward steady state under decay before the row, or null without decay.
     ``withheld_reason``
         Standard readiness field (:mod:`rheon.spec`), reporting ``"below_min_weight"``
-        until ``weight_sum`` reaches ``min_weight`` and null thereafter.
+        until the labeled rows meet ``min_weight`` (by their Kish size under
+        the default) and null thereafter.
     ``coef``
         Post-row class means in ``classes`` order, one entry per feature (null for
         unseen classes). Named by :func:`coef_index` as ``(class, feature)``.

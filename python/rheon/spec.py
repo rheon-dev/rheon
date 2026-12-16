@@ -105,7 +105,8 @@ for guided examples.
     ``rcov`` accepts only weights of ``0`` and ``1``.
 ``min_weight``
     Minimum ``weight_sum`` a model must accumulate before emitting predictions,
-    in ``weight_sum`` units (not row counts). The model still learns from every
+    in ``weight_sum`` units (not row counts); the default, a count of rows, is
+    read on Kish's size instead, as below. The model still learns from every
     warm-up row while predictions are withheld. Must be finite and at least
     ``0``. A list sets one threshold per target.
 
@@ -121,6 +122,17 @@ for guided examples.
     other models check the shared ``weight_sum``, and the emitted ``weight_sum``
     field is always the shared weight. In ``rcov``, ``min_weight`` gates each
     closed group's ``rcov`` and ``rcorr`` on its count of unit-weight returns.
+
+    A default that counts rows (one per unknown, or the feature count plus
+    one, in the table below) is compared, when ``min_weight`` is left out,
+    with Kish's effective size ``(Σw)² / Σw²`` of the same rows (decayed,
+    inside the window under one, each target's own where the model keeps
+    one), not with ``weight_sum``. Multiplying every weight by a constant
+    then moves no gate, and with unit weights and no decay the size is the
+    row count, so the gate opens on the row the weight opens it on. Under
+    decay with unit weights the size is at least ``weight_sum``. A
+    ``min_weight`` that is given is compared with ``weight_sum``, in its
+    units, and ``weight_sum`` reports the weight either way.
 
     The default depends on the model:
 
@@ -149,6 +161,7 @@ for guided examples.
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``,
            ``random_cut_forest``
+
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
     the exact per-target weight checked by ``min_weight`` (using the same

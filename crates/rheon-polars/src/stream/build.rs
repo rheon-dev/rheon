@@ -347,6 +347,14 @@ pub(super) fn build_one_for(
     if spec.reads_inflation_form() {
         m.set_inflation_form(spec.inflation_form());
     }
+    // The default `min_weight` floor, a count of the fit's unknowns, reads
+    // Kish's effective size of the rows, which a count of rows meets
+    // whatever the weights' scale; a floor the spec gives reads the weight
+    // (hard rule 8). A model with no such floor ignores it, and a default
+    // of 0 (fixed `kmeans` centres) keeps no sums for it.
+    if spec.min_weight.is_none() && spec.min_periods_or_default() > 0.0 {
+        m.set_min_weight_kish(true);
+    }
     Ok(m)
 }
 

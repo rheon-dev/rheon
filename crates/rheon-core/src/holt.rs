@@ -423,6 +423,15 @@ pub struct Holt {
     /// multiplicative component would not stay above 0.
     #[serde(skip)]
     not_positive: bool,
+    /// Whether `min_weight` reads Kish's size of the rows learned rather
+    /// than their weight ([`OnlineModel::min_weight_kish`]): set from the
+    /// spec where the floor is the default, one row (`holt` has no
+    /// features), and not part of the state. Kish's size of any rows of
+    /// positive weight is at least one, and of none is 0, so at a floor of
+    /// at most one row it reads whether any row was learned, and `holt`
+    /// keeps no sum of squares for it; a higher floor reads the weight.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 impl Holt {
@@ -433,6 +442,7 @@ impl Holt {
             level: vec![0.0; m],
             trend: vec![0.0; m],
             seen: vec![false; m],
+            min_weight_kish: false,
             w_sum: 0.0,
             since: vec![0.0; m],
             w_level: vec![0.0; m],
@@ -587,7 +597,46 @@ impl Holt {
     }
 }
 
+impl Holt {
+    /// Whether the model meets its `min_weight` floor: by Kish's size of the
+    /// rows learned, which is at least one where any was
+    /// ([`Self::min_weight_kish`]), else by their weight.
+    #[inline]
+    pub(crate) fn ready(&self) -> bool {
+        if self.min_weight_kish {
+            self.cfg.min_weight <= 0.0 || self.w_sum > 0.0
+        } else {
+            self.w_sum >= self.cfg.min_weight
+        }
+    }
+}
+
 impl OnlineModel for Holt {
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// Taken up at a floor of at most one row only ([`Self::min_weight_kish`]).
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on && self.cfg.min_weight <= 1.0;
+    }
+
+    /// Each target's Kish size at the floor of one row it reads: at least
+    /// one where the target has learned a row, which this reports as 1, and
+    /// 0 where it has not ([`Self::min_weight_kish`]).
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.extend(
+            self.w_level
+                .iter()
+                .map(|&w| if w > 0.0 { 1.0 } else { 0.0 }),
+        );
+        true
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a heuristic start holding a target's first rows.
     #[inline]
     fn own_reason(&self) -> crate::Reason {
@@ -664,7 +713,7 @@ impl OnlineModel for Holt {
         let row_decays = self.decays(d_clock);
 
         let n_eff = self.w_sum;
-        let ready = n_eff >= self.cfg.min_weight;
+        let ready = self.ready();
         let per = 2 * self.cfg.horizons.len();
         out.pred.clear();
         out.pred.resize(m * (1 + per), f64::NAN);
@@ -851,9 +900,9 @@ impl OnlineModel for Holt {
         let m = self.cfg.n_targets;
         let per = 2 * self.cfg.horizons.len();
         let mut pred = vec![f64::NAN; m * (1 + per)];
-        if n_eff >= self.cfg.min_weight && self.cfg.fixed() {
+        if self.ready() && self.cfg.fixed() {
             self.fixed_predict(d_clock, None, &mut pred);
-        } else if n_eff >= self.cfg.min_weight {
+        } else if self.ready() {
             for j in 0..m {
                 if self.seen[j] {
                     let s = self.since[j] + d_clock;
@@ -868,6 +917,7 @@ impl OnlineModel for Holt {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -897,7 +947,7 @@ impl OnlineModel for Holt {
         out.pred.resize(self.n_outputs(), f64::NAN);
         out.n_eff = self.w_sum;
         out.extra = None;
-        if self.w_sum >= self.cfg.min_weight {
+        if self.ready() {
             self.fixed_predict(d_clock, clock, &mut out.pred);
         }
     }

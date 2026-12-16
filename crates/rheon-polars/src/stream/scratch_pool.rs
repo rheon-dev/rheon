@@ -121,10 +121,12 @@ impl Scratch {
             extra,
             withheld,
             target_n_eff,
+            target_kish: step_kish,
         } = step;
         let fresh = rheon_core::Step::default();
         pred.clear();
         target_n_eff.clear();
+        step_kish.clear();
         *n_eff = fresh.n_eff;
         *extra = fresh.extra;
         *withheld = fresh.withheld;

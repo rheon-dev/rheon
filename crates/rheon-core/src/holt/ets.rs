@@ -686,7 +686,7 @@ impl Holt {
         self.not_positive = false;
         let m = self.cfg.n_targets;
         let per = 2 * self.cfg.horizons.len();
-        let ready = self.w_sum >= self.cfg.min_weight;
+        let ready = self.ready();
         // The phase origin. On a clock column a season is a function of the
         // clock: phase 0 at `rp.ops.fourier`'s anchor, the epoch (0 on a
         // number clock), or Monday 1970-01-05 where the period is a whole

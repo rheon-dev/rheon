@@ -1358,6 +1358,13 @@ pub struct Glm {
     warning: Option<u64>,
     #[serde(skip)]
     work: Work,
+    /// Per target, `Σw²` of the rows that carried it, aged as `w_target`
+    /// by the square of the decay: kept while the default `min_weight`
+    /// floor reads Kish's size `w_target² / Σw²`
+    /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
+    /// while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 /// [`Glm::x_weight`] as a state file holds it: a number for a model of one
@@ -2018,6 +2025,7 @@ impl Glm {
             next: None,
             warning: None,
             work: Work::default(),
+            kish: Default::default(),
             cfg,
         })
     }
@@ -4428,6 +4436,18 @@ impl OnlineModel for Glm {
         true
     }
 
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &self.w_target);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&self.w_target, out)
+    }
+
     /// Stream-average error inflation `√(1 + edf / n_kish)` per target, with
     /// `edf = tr(G (G + P)⁻¹) = k − Σ_i P_i [(G + P)⁻¹]_ii` and
     /// `1 / n_kish = ρ / w_target = w_target_d2 / w_target²`: the weighted
@@ -4575,7 +4595,7 @@ impl OnlineModel for Glm {
             }
             let mut not_id = false;
             for (j, p) in out.pred.iter_mut().enumerate() {
-                if self.w_target[j] >= self.cfg.min_weight {
+                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                     if !self.identified_at_ref(j, x) {
                         *p = f64::NAN;
                         not_id = true;
@@ -4628,7 +4648,7 @@ impl OnlineModel for Glm {
             // The dispersion as the gate reads it, once for the row's gate and
             // its Pearson sums (`None` where it is not kept).
             let dr = self.dispersion_read(j);
-            if self.w_target[j] >= self.cfg.min_weight {
+            if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 let (served, read) = self.identified_at_mut(j, x, dr);
                 s2 = read.map(|r| r.0);
                 let reading = read.map(|r| r.1);
@@ -4840,6 +4860,10 @@ impl OnlineModel for Glm {
             lam * lam,
             weight,
         );
+        if self.kish.is_on() {
+            self.kish
+                .age(|j| y[j].is_some_and(|t| fam.takes(t)), lam, weight);
+        }
         if !self.obs_events.is_empty() {
             for (j, e) in self.obs_events.iter_mut().enumerate() {
                 *e *= lam;
@@ -4967,7 +4991,7 @@ impl OnlineModel for Glm {
         let mut withheld = crate::Reason::None;
         let pred = (0..self.cfg.n_targets)
             .map(|j| {
-                if self.w_target[j] >= self.cfg.min_weight {
+                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                     if !self.identified_at_ref(j, x) {
                         withheld = crate::Reason::NotIdentified;
                         f64::NAN
@@ -4983,6 +5007,7 @@ impl OnlineModel for Glm {
         Step {
             withheld,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff: self.w_sum,
             extra,
@@ -5027,6 +5052,7 @@ impl OnlineModel for Glm {
                         || (m.tracks_tweedie_zeros() && m.tweedie_pos.len() == 2 * n))
                     && m.w_target.len() == n
                     && m.w_target_d2.len() == n
+                    && m.kish.fits(n)
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n

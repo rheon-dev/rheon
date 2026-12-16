@@ -53,7 +53,17 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 428] = [
+    const FORMS: [(&str, &[&str]); 436] = [
+        // PLAN 753, schema 75: `Σw²` beside each weight the default
+        // `min_weight` floor reads on Kish's size.
+        ("pa_kish", &["model", "Pa", "kish"]),
+        ("ftrl_kish", &["model", "Ftrl", "kish"]),
+        ("sgd_kish", &["model", "Sgd", "kish"]),
+        ("glm_kish", &["model", "Glm", "kish"]),
+        ("expectile_kish", &["model", "Expectile", "kish"]),
+        ("kalman_kish", &["model", "Kalman", "kish"]),
+        ("kmeans_kish", &["model", "KMeans", "kish"]),
+        ("micro_kish", &["model", "Micro", "kish"]),
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),

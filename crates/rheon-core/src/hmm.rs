@@ -2742,6 +2742,7 @@ impl Hmm {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: c.read(x, exog, self.counts_lam(d_clock), 1.0),
             n_eff: self.n_eff,
             extra: None,
@@ -2979,6 +2980,7 @@ impl crate::OnlineModel for Hmm {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: self.read(x, exog, self.counts_lam(d_clock), self.cov_lam(d_clock)),
             n_eff: self.n_eff,
             extra: None,
@@ -2999,6 +3001,7 @@ impl crate::OnlineModel for Hmm {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: self.read(
                 x,
                 self.exog_of(y),

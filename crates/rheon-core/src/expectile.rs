@@ -830,6 +830,20 @@ impl RowWindow {
         }
         s
     }
+
+    /// Kish's size `(Σw)² / Σw²` of the rows held that carry target `j`
+    /// (every row's, at `None`): 0 where none does. A window does not
+    /// decay, so its rows weigh their own weights.
+    fn kish(&self, m: usize, j: Option<usize>) -> f64 {
+        let (mut s, mut s2) = (0.0, 0.0);
+        for (r, w) in self.w.iter().enumerate() {
+            if j.is_none_or(|j| self.present[r * m + j]) {
+                s += w;
+                s2 += w * w;
+            }
+        }
+        if s2 > 0.0 { s * (s / s2) } else { 0.0 }
+    }
 }
 
 /// What the rows so far have been: none, only rows of weight 0, or at least
@@ -943,6 +957,18 @@ pub struct Expectile {
     warning: Option<u64>,
     #[serde(skip)]
     work: Work,
+    /// Without a window: per target, `Σw²` of the rows that carried it,
+    /// aged as `w_target` by the square of the decay, kept while the
+    /// default `min_weight` floor reads Kish's size `w_target² / Σw²`
+    /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
+    /// while the floor reads the weight (schema 75). A window reads the
+    /// size from the rows it holds, and keeps none.
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
+    /// Under a window, whether the floor reads Kish's size of its rows: set
+    /// from the spec, and not part of the state.
+    #[serde(skip)]
+    kish_window: bool,
 }
 
 /// The scratch a row writes: not state.
@@ -1584,6 +1610,8 @@ impl Expectile {
             next_on_rows: false,
             warning: None,
             work: Work::default(),
+            kish: Default::default(),
+            kish_window: false,
             cfg,
         })
     }
@@ -1807,7 +1835,7 @@ impl Expectile {
 
     /// Target `j`'s prediction at `x`, gated on `floor`.
     fn read(&self, j: usize, x: &[f64], weight: f64, floor: f64) -> f64 {
-        if self.fitted[j] && weight >= floor {
+        if self.fitted[j] && self.floor_met(j, weight, floor) {
             dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
         } else {
             f64::NAN
@@ -2160,6 +2188,34 @@ impl Expectile {
         }
     }
 
+    /// Whether the default floor reads Kish's size ([`Self::kish`]).
+    #[inline]
+    fn kish_on(&self) -> bool {
+        self.kish_window || self.kish.is_on()
+    }
+
+    /// Target `j`'s Kish size, of the window's rows under a window, where
+    /// the floor reads it; `None` where it reads the weight.
+    #[inline]
+    fn kish_of(&self, j: usize, weight: f64) -> Option<f64> {
+        match &self.window {
+            Some(w) if self.kish_window => Some(w.kish(self.cfg.n_targets, Some(j))),
+            None if self.kish.is_on() => Some(self.kish.count(j, weight)),
+            _ => None,
+        }
+    }
+
+    /// Whether target `j`, of weight `weight` (the window's rows' under a
+    /// window), meets `floor`: by its Kish size where the default floor
+    /// reads it, else by its weight.
+    #[inline]
+    fn floor_met(&self, j: usize, weight: f64, floor: f64) -> bool {
+        match self.kish_of(j, weight) {
+            Some(n) => crate::sqsum::kish_meets(n, floor),
+            None => weight >= floor,
+        }
+    }
+
     /// Each target's weight, the window's rows' under a window, into
     /// `out`: what `min_weight` is checked against.
     fn weights_into(&self, out: &mut Vec<f64>) {
@@ -2184,6 +2240,15 @@ impl Expectile {
         out.extra = None;
         out.target_n_eff.clear();
         out.target_n_eff.extend_from_slice(weights);
+        out.target_kish.clear();
+        if self.kish_on() {
+            out.target_kish.extend(
+                weights
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &w)| self.kish_of(j, w).unwrap_or(0.0)),
+            );
+        }
     }
 
     /// What a row `d_clock` after the last stepped reads: under a clock
@@ -2431,6 +2496,9 @@ impl Expectile {
         // The targets' weights first: a solve reads its rows' weight `W`
         // with this row's in it, as `S` has it.
         crate::model::age_target_weights(&mut self.w_target, |j| y[j].is_some(), lam, weight);
+        if self.kish.is_on() {
+            self.kish.age(|j| y[j].is_some(), lam, weight);
+        }
         let adaptive = self.cfg.adaptive_refit;
         for (j, &yj) in y.iter().enumerate().take(m) {
             let Some(t) = yj else {
@@ -2505,6 +2573,36 @@ impl OnlineModel for Expectile {
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         // [`Self::target_weights`], into the caller's buffer.
         self.weights_into(out);
+        true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.kish_on()
+    }
+
+    /// Under a window the size is read from the rows held; without one the
+    /// sums start from the weights held, read as counts.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        if self.window.is_some() {
+            self.kish_window = on;
+        } else {
+            self.kish.set_on(on, &self.w_target);
+        }
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.kish_on() {
+            return false;
+        }
+        let m = self.cfg.n_targets;
+        out.extend((0..m).map(|j| {
+            let w = match &self.window {
+                Some(win) => win.weight(m, Some(j)),
+                None => self.w_target[j],
+            };
+            self.kish_of(j, w).unwrap_or(0.0)
+        }));
         true
     }
 
@@ -2694,6 +2792,8 @@ impl OnlineModel for Expectile {
                 }
                 let width = m.cfg.n_features + 2;
                 let shaped = m.w_target.len() == n
+                    && m.kish.fits(n)
+                    && (m.window.is_none() || !m.kish.is_on())
                     && m.s.len() == sums
                     && m.gram.len() == sums
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)

@@ -128,6 +128,7 @@ impl EwCovModel {
             stats_mask: self.stats_mask,
             shrunk: crate::window::Kept::default(),
             settle_held: false,
+            min_weight_kish: self.min_weight_kish,
             decay_cache: crate::shrink::ExpCache::default(),
         })
     }

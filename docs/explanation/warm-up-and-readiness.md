@@ -25,7 +25,7 @@ Readiness splits into up to three distinct questions, each backed by its own met
 
 | question | metric | gate |
 |---|---|---|
-| has enough row weight accumulated? | `weight_sum` (decayed prior weight) | `min_weight` |
+| has enough row weight accumulated? | `weight_sum` (decayed prior weight), or Kish's effective size of it under the default floor | `min_weight` |
 | how close is the decayed model to steady state? | `settled_frac` (clock-based fraction of steady-state weight) | `min_settled_frac` |
 | would estimation variance overwhelm the prediction? | `error_inflation` (total prediction error over pure noise) | `max_error_inflation` |
 
@@ -42,6 +42,8 @@ Models that initialize starting values from opening rows add a fourth gate, `war
 **`weight_sum` is total weight rather than effective sample size.** A row weighted 10 adds ten times as much to `weight_sum` as a row weighted 1, and exponential decay concentrates weight on the newest rows. Kish's effective sample size, $n_{\text{kish}} = (\sum_i w_i)^2 / \sum_i w_i^2$, measures how many equally weighted observations carry equivalent variance. Under steady unit-weight decay, `n_kish` stabilizes near twice `weight_sum`, whereas one huge-weight row collapses `n_kish` toward 1. Models storing a [Gram](../GLOSSARY.md#fitting-a-model) (such as `ewridge`) expose `n_kish` alongside `weight_sum` in `bank.gram()`, and `quantile`'s warm-up reads Kish's size of raw weights directly.
 
 **Default `min_weight` matches the minimum rows needed to identify each model.** Every linear model except `ewridge` and `holt` defaults `min_weight` to one row per parameter (features plus intercept if enabled). Covariance and clustering models (`ew_cov`, `ew_class`, `kmeans`, `micro`) default to feature count plus one, and feature-free `holt` defaults to 1. `ewridge` leaves `min_weight=0` because its noise gate (`max_error_inflation`, enabled by default) already withholds under-determined rows ([The noise gate](#the-noise-gate-estimation-error-against-the-noise); [Warm-up gates](../MODELS.md#warm-up-gates)).
+
+**The default `min_weight` counts rows, so it reads Kish's effective size rather than `weight_sum`.** One row per parameter says how many observations the fit rests on, and `weight_sum` is not a count. Rows of weight `0.01` reach a `weight_sum` of 5 only after 500 rows. Rows of weight 100 pass it once a single row is learned, which identifies nothing. Kish's size of the same rows, $(\sum_i w_i)^2 / \sum_i w_i^2$, is read under the same decay and inside the same window. Multiplying every weight by a constant does not move it. With unit weights and no decay it is exactly the row count, so there the gate opens on the row it always did. With unit weights under decay, every older row weighs less than 1, so Kish's size is at least `weight_sum`: the default floor opens on the same row or earlier, never later. A gap in the clock scales every row's weight alike, so it leaves Kish's size where it was: a fit that met the default floor before a gap still meets it after. Each target is checked against its own rows' size, as `weight_sum` is checked per target. `weight_sum` keeps its meaning and is reported unchanged. A `min_weight` you pass is still compared with `weight_sum`, so a threshold set in weight units keeps working as it did.
 
 ## Why `min_weight` is hard to set
 

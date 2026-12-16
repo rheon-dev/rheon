@@ -149,6 +149,7 @@ fn stale_step(which: usize) -> Step {
         extra: Some(extra),
         withheld: Reason::OnBound,
         target_n_eff: vec![-2.5; 3],
+        target_kish: vec![-4.5; 3],
     }
 }
 

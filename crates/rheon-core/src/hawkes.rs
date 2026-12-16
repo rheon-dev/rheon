@@ -1573,6 +1573,7 @@ impl Hawkes {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -1633,6 +1634,7 @@ impl Hawkes {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff: self.n_eff(),
             extra: None,

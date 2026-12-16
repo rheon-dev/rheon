@@ -1178,6 +1178,12 @@ pub struct Sgd {
     /// `gain` and no `rules`.
     #[serde(skip)]
     legacy: bool,
+    /// Per target, `Σw²` of the rows that carried it, aged as `w_target`
+    /// by the square of the decay: kept while the default `min_weight`
+    /// floor reads Kish's size `w_target² / Σw²`
+    /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
+    /// while the floor reads the weight (schema 75).
+    kish: crate::sqsum::Squares,
 }
 
 /// The rules a state of this build is fitted under, written as the state's
@@ -1196,7 +1202,8 @@ impl Serialize for Sgd {
             + usize::from(has_place)
             + usize::from(has_over)
             + usize::from(has_warned)
-            + usize::from(has_extras);
+            + usize::from(has_extras)
+            + usize::from(self.kish.is_on());
         let mut st = serializer.serialize_struct("Sgd", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("scaler", &self.scaler)?;
@@ -1230,6 +1237,9 @@ impl Serialize for Sgd {
         }
         if has_extras {
             st.serialize_field("extras", &self.extras)?;
+        }
+        if self.kish.is_on() {
+            st.serialize_field("kish", &self.kish)?;
         }
         st.end()
     }
@@ -1276,6 +1286,10 @@ struct SgdV3 {
     /// 2.0.0 state its caller wrote positionally reads as it always did.
     #[serde(default)]
     rules: Option<u8>,
+    /// Kish's sums ([`Sgd::kish`]); absent where the floor reads the
+    /// weight, and in a state saved before schema 75.
+    #[serde(default)]
+    kish: crate::sqsum::Squares,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1502,6 +1516,7 @@ impl TryFrom<SgdV3> for Sgd {
             extras,
             warning: None,
             cap_for_test: None,
+            kish: v.kish,
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
         Ok(sgd)
@@ -1594,6 +1609,7 @@ impl Sgd {
             learned: Vec::new(),
             taught: Vec::new(),
             avg_taught: Vec::new(),
+            kish: Default::default(),
             cfg,
         })
     }
@@ -1822,6 +1838,7 @@ impl Sgd {
         if !(self.g2.iter().flatten().all(|&v| non_negative(v))
             && non_negative(self.w_sum)
             && self.w_target.iter().all(|&v| non_negative(v))
+            && self.kish.fits(self.w_target.len())
             && self.sig2.iter().chain(&self.wsig).all(|&v| non_negative(v))
             && self
                 .level
@@ -2117,13 +2134,20 @@ impl Sgd {
         }
     }
 
+    /// Whether target `j` meets `min_weight`: by its Kish size where the
+    /// default floor reads it ([`Self::kish`]), else by its weight.
+    #[inline]
+    fn floor_met(&self, j: usize) -> bool {
+        self.kish.meets(j, self.w_target[j], self.cfg.min_weight)
+    }
+
     /// Predict into `out` without mutating state, at `weight`'s warm-up read.
     fn predict_step_into(&self, x: &[f64], d_clock: f64, weight: f64, out: &mut Step) {
         out.n_eff = self.w_sum;
         out.extra = None;
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
-        if self.w_target.iter().any(|w| *w >= self.cfg.min_weight) {
+        if (0..self.cfg.n_targets).any(|j| self.floor_met(j)) {
             let off = usize::from(self.cfg.fit_intercept);
             let lam = self.cfg.decay.factor(d_clock);
             let coef = self
@@ -2133,9 +2157,7 @@ impl Sgd {
                 .map_or(&self.beta, |a| &a.beta);
             let predict_with = |z: &[f64], pred: &mut [f64]| {
                 for (j, p) in pred.iter_mut().enumerate() {
-                    if self.w_target[j] >= self.cfg.min_weight
-                        && !self.gain.get(j).is_some_and(StepGain::unstable)
-                    {
+                    if self.floor_met(j) && !self.gain.get(j).is_some_and(StepGain::unstable) {
                         *p = self.link(dot(&coef[j], off, z));
                     }
                 }
@@ -4116,6 +4138,18 @@ impl OnlineModel for Sgd {
         true
     }
 
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &self.w_target);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&self.w_target, out)
+    }
+
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
     /// step for every option: `l1`, `invariant` and `optimal` take their
     /// targets' steps through one cold call ([`Sgd::step_variant_target`]),
@@ -4321,7 +4355,7 @@ impl OnlineModel for Sgd {
             // state before the row as `predict` reads it. Under `average`
             // the prediction is the averaged fit's; the live iterate's `p`
             // still drives the step.
-            let predicted = self.w_target[j] >= self.cfg.min_weight;
+            let predicted = self.floor_met(j);
             if predicted && !self.gain.get(j).is_some_and(StepGain::unstable) {
                 pred[j] = if track_avg {
                     self.predict_avg_target(j, reads_z, off, x)
@@ -4668,6 +4702,13 @@ impl OnlineModel for Sgd {
             lam,
             weight,
         );
+        if self.kish.is_on() {
+            self.kish.age(
+                |j| y[j].is_some_and(|v| v.is_finite() && teaches(loss, strict, v)),
+                lam,
+                weight,
+            );
+        }
         out.n_eff = n_eff;
         out.extra = None;
     }

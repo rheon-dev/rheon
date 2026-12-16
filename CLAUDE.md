@@ -211,7 +211,10 @@ section it belongs to, in the same session.
    `n_eff`, so after a gap `min_weight` can withhold a fit exactly as good as before it; `ewridge`'s mean-form fit does not move on a gap either, so this is the
    library's convention, not one model's quirk (review 2026-09-12, D10). Each target's
    `min_weight` is checked against that target's own weight where the model keeps one
-   (S2); the emitted `weight_sum` is the shared weight either way.
+   (S2); the emitted `weight_sum` is the shared weight either way. The default
+   `min_weight`, a count of rows, is compared with Kish's size `(Σw)²/Σw²` of the
+   same rows, decayed, windowed and per target as `n_eff` is; a `min_weight` given
+   is compared with `n_eff` (the user, 2026-12-15, PLAN 753).
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts

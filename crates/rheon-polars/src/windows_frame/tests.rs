@@ -1349,7 +1349,8 @@ fn a_windows_state_version_moves_the_banks_schema_with_it() {
     // count of rows: the windows state unchanged. 74 for task 596's breaks'
     // long-run factor, whose loader restarts it: the windows state
     // unchanged. 75 for PLAN 707's idle closes, kept in the bank file
-    // alone: the windows state unchanged.
+    // alone, and PLAN 753's Kish sums, whose loader starts them from the
+    // weights: the windows state unchanged.
     assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (15, 75));
     assert_eq!(MIN_WINDOWS_VERSION, 9);
 }

@@ -263,6 +263,54 @@ functions or window operators, outside the `Moves:` grammar.
   fixture of that bank is regenerated. Moves: `huber.*`, `sgd.*` under
   `loss="huber"`.
 
+- **The default `min_weight` floor reads Kish's effective size** (PLAN 753,
+  the user's decision of 2026-12-15). A default floor is a count of rows
+  (one per unknown, or the feature count plus one), and is now compared with
+  Kish's size `(Σw)²/Σw²` of the rows the fit is read from, under the same
+  decay and window and per target as `weight_sum`, not with `weight_sum`.
+  Rows of weight `1e-3` no longer wait a thousand times as many rows, and
+  rows of weight 100 no longer pass once a single row is learned;
+  multiplying every weight by a constant moves no gate. With unit weights
+  and no decay the size is the row count, and every output is the same to
+  the bit. With unit weights under decay the size is at least `weight_sum`,
+  so the gate opens on the same row or earlier, and a gap in the clock,
+  which scales every row alike, no longer withholds a default-gated fit that
+  was ready before it. On 4,000 rows of five features, lognormal weights
+  (median 1) and a 200-unit gap every 500 rows, the rows withheld by the
+  default floor go from 3 (no decay) and 9 (half-life 50) to 22 and 35 for
+  `pa`, `ftrl`, `sgd`, `expectile` and `kalman` on two targets, and to 8
+  and 10 for `glm`, `rls`, `lasso`, `ew_cov`, `ew_class`, `kmeans` and
+  `micro`; with the weights times `1e-3` they go from 3,701-4,000 to the
+  same 22/35 and 8/10. With unit weights at a half-life of 50 they go from
+  45 to 13 and from 14 to 7. A `min_weight` that is given is still
+  compared with `weight_sum`, and `weight_sum` keeps its meaning. `huber`
+  and `quantile` read Kish's size already, and now, as every model, meet a
+  floor within the rounding a computed size carries (three rows of weight
+  0.01 read `2.9999999999999996` and meet a floor of 3); `holt`'s default
+  floor of one row is met by its first learned row either way.
+  - *State*: schema 75. `pa`, `ftrl`, `sgd`, `glm`, `expectile` without a
+    window, `kalman`, `kmeans` and `micro` keep `Σw²` (`kish`) beside each
+    weight the floor reads, only while it does (a spec that gives no
+    `min_weight`): one sum a target, one more for `kalman`'s shared weight,
+    one for `kmeans` and `micro`, 9 bytes each on disk beside the field's
+    name, 12 in memory beside two vectors' 48. The other models read sums
+    they keep already. A state of 74 or earlier loads with the sums started
+    from the weights held, read as counts of rows: exact at unit weights
+    without decay, and otherwise an approximation of the history before the
+    load that the decay washes out; the sums of the rows after the load are
+    exact, and every other field goes on (rule 5's seventy-sixth
+    exception). Every frozen bank state goes on to the bit.
+  - *Performance*: a row under the default floor costs 0 to 8 ns more (0
+    to 5%), measured through `fit_predict` on 400,000 rows of five features
+    with uneven weights and a half-life on macOS arm64 against the same spec
+    with the floor given (`pa` +7 ns of 158, `sgd` +8 of 173, `ftrl` +6 of
+    176, `kalman` +6 of 240, `ew_cov` +3 of 129, `micro` +2 of 170, `kmeans`
+    0 of 183): a sum of squares aged a target and Kish's size read before
+    the row. A spec that gives `min_weight` pays nothing.
+  - Moves: `pa.*`, `ftrl.*`, `sgd.*`, `glm.*`, `expectile.*`, `kalman.*`,
+    `rls.*`, `lasso.*`, `ew_cov.*`, `ew_class.*`, `kmeans.*`, `micro.*`,
+    `huber.*`, `quantile.*`.
+
 ### Performance
 
 - **A window run under `group_close` pays for its index** (PLAN 718):
