@@ -1,5 +1,5 @@
 //! Kept bank fixtures whose `huber` specs left the refit of the first rows
-//! to its default (PLAN 751; rule 5's seventy-sixth exception). `quantile`
+//! to its default (PLAN 751; rule 5's seventy-seventh exception). `quantile`
 //! keeps its fixed count, so the banks whose defaulted specs are all
 //! `quantile` convert as before. A state saved before schema 75 refit at a fixed count, and a
 //! bank keeps the defaults it resolved: its existing groups' models hold

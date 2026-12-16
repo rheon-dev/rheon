@@ -5017,7 +5017,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             if old_scale {
                 kept_scale_rule(&kind, &kept, &again, &from_ipc(f.input), &what);
             } else if refit_fixed_kept::kept(schema, f.name) {
-                // Rule 5's seventy-sixth exception: before the others that
+                // Rule 5's seventy-seventh exception: before the others that
                 // compare with the current bytes, which a kept fixed refit
                 // cannot reach.
                 refit_fixed_kept::tier_a(&kind, &again, current, f, &what);

@@ -257,8 +257,8 @@ functions or window operators, outside the `Moves:` grammar.
   whose `huber` spec takes the default (`bank_robust_se_warming`, v73 and
   v74) no longer converts to the current fixture's bytes, which are built
   under the adaptive rule; it is held to load, re-save stably and pin
-  `"fixed"`, and its frames continue to the bit (rule 5's seventy-sixth
-  exception, pending the user's grant). `glm` and `expectile` are
+  `"fixed"`, and its frames continue to the bit (rule 5's seventy-seventh
+  exception, granted by the user). `glm` and `expectile` are
   unchanged to the bit (their rule moved to `refit_rule.rs`). The current
   fixture of that bank is regenerated. Moves: `huber.*`, `sgd.*` under
   `loss="huber"`.

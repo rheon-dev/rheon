@@ -2198,9 +2198,16 @@ no `v73/` or older fixture touched.
 `check`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
-A seventy-sixth, **pending the user's grant** (proposed 2026-12-16 by PLAN
-751's worker; not covered by the grant for review 2026-12-11's fixes, as 751
-comes from the audit of fixed row counts, PLAN 744). `huber` and
+A seventy-seventh, **granted by the user** (2026-12-16, in chat, relayed by
+the coordinator: "grant the saved-state exception for bank_robust_se_warming
+(warm_huber)"; numbered after PLAN 753's seventy-sixth, granted the same day).
+Proposed by PLAN 751's worker; not covered by the grant for review
+2026-12-11's fixes, as 751 comes from the audit of fixed row counts, PLAN
+744. The user's other answers the same day: the agreement gate commits on
+one try that passes ("gate once", `AGREEING_TRIES = 1`); the short-group cost
+and the default `refit_budget`'s capacity of about 1,280 pending groups are
+accepted for now, `huber_refit_rows=500` the escape (PLAN 759-762 follow);
+the version label 2.3.0 stands. `huber` and
 `sgd(loss="huber")` specs that give no refit count now refit their first
 rows adaptively (tries at `max(2k, 16)` learned rows and each doubling,
 committed by the leverage rule and the split-sample agreement gate), where
