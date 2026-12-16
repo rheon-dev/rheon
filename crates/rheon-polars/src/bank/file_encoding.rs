@@ -297,8 +297,16 @@ impl Bank {
 /// `specs[*].model.model_selector_decay` keys to `leaf_selector_decay`
 /// without exposing the removed name in the public spec schema or buffering
 /// floats through JSON.
+///
+/// The deserializer is the one `rmp_serde::from_slice` builds (a
+/// `ReadRefReader` over the slice, default config), not
+/// `Deserializer::new(bytes)` (a `ReadReader<&[u8]>`): every other load reads
+/// through `from_slice`, and a second reader type monomorphises the whole
+/// bank-file and model-state deserialisation tree a second time. Measured on
+/// the aarch64-apple-darwin release wheel, that copy alone took the thin-LTO
+/// link's peak memory from 8.6 GB to 10.1 GB.
 pub(super) fn from_slice_v73(bytes: &[u8]) -> Result<BankFile, rmp_serde::decode::Error> {
-    let mut de = rmp_serde::Deserializer::new(bytes);
+    let mut de = rmp_serde::Deserializer::from_read_ref(bytes);
     BankFile::deserialize(v73_spec_rename::BankDe(&mut de))
 }
 
