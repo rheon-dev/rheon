@@ -36,6 +36,7 @@ import re
 import numpy as np
 import polars as pl
 import pytest
+from scipy import stats
 
 import reference_cluster as ref
 from rheon import polars as rp
@@ -100,8 +101,11 @@ def ari(a, b) -> float:
 # ---------------------------------------------------------------- the oracle
 
 
-def _same(bank: pl.DataFrame, oracle: dict[str, list], what: str) -> None:
-    for key in ("cluster", "dist", "dist_second", "weight_sum"):
+RADIUS = ("radius", "cluster_weight", "dist_scaled", "far")
+
+
+def _same(bank: pl.DataFrame, oracle: dict[str, list], what: str, radius: bool = False) -> None:
+    for key in ("cluster", "dist", "dist_second", "weight_sum", *(RADIUS if radius else ())):
         got = bank[key].to_list()
         want = oracle[key]
         assert len(got) == len(want), what
@@ -160,12 +164,17 @@ class TestOracle:
             dead_frac=0.1 if split_merge > 0.0 else 0.0,
             seed=3,
         )
-        out = unnested(rp.ModelBank([spec(**params)]).fit_predict(df))
+        out = unnested(rp.ModelBank([spec(**params, emit_radius=True)]).fit_predict(df))
         want = ref.kmeans_ref(X.tolist(), **params)
-        _same(out, want, f"every={update_every_rows}/sm={split_merge}")
+        _same(out, want, f"every={update_every_rows}/sm={split_merge}", radius=True)
         model = want["model"][0]
+        far = out["far"].value_counts()
         if split_merge > 0.0:
             assert model.n_merges + model.n_dead > 0, "the fixture never triggered a re-placement"
+            # `far` was read both ways, and before the cut existed.
+            assert set(far["far"].to_list()) == {None, False, True}, far
+        else:
+            assert out["far"].null_count() == df.height, "no cut is kept without split-merge"
 
     def test_nulls_weights_and_an_irregular_clock_bit_for_bit(self):
         X, _ = blobs(n=1200, seed=3)
@@ -191,10 +200,10 @@ class TestOracle:
             }
         )
         params = dict(k=3, half_life=60.0, min_weight=4.0, warm_rows=25, seed=9)
-        s = spec(**params, clock="t", gap_cap=10.0, weight="w")
+        s = spec(**params, clock="t", gap_cap=10.0, weight="w", emit_radius=True)
         out = unnested(rp.ModelBank([s]).fit_predict(df))
         want = ref.kmeans_ref(rows, clock=t.tolist(), weight=w, gap_cap=10.0, **params)
-        _same(out, want, "nulls/weights/clock")
+        _same(out, want, "nulls/weights/clock", radius=True)
         assert out["cluster"].null_count() > 40, "the fixture skipped fewer rows than it claims"
         assert out["weight_sum"][1] == 0.0, "a zero-weight first row learned something"
 
@@ -549,6 +558,7 @@ class TestDefinitions:
             gap_cap=1e9,
             weight="w",
             coef_every=0,
+            emit_radius=True,
         )
         s = spec(**params)
         df = frame(X, t=t, w=w)
@@ -574,6 +584,26 @@ class TestDefinitions:
             assert out["cluster"][i] == j, i
             assert math.isclose(out["dist"][i], d1, rel_tol=1e-9), i
             assert math.isclose(out["dist_second"][i], d2, rel_tol=1e-9), i
+        # The radius outputs, from the rows: the cluster the row was read
+        # against as the last checkpoint before it left it, its rows' weights
+        # decayed to the last row before it that counted (hard rules 8 and 9).
+        before, last = [], -1
+        for i in range(len(w)):
+            before.append(last)
+            if w[i] > 0.0:
+                last = i
+        read = 0
+        for i, (j, d1, _) in list(scored.items())[::5]:
+            n, _, r2 = summarise(before[i], max(c for c in checkpoints if c < i))[j]
+            assert math.isclose(out["cluster_weight"][i], n, rel_tol=1e-9), i
+            assert math.isclose(out["radius"][i], math.sqrt(r2), rel_tol=1e-9, abs_tol=1e-12), i
+            if r2 > 0.0:
+                assert math.isclose(out["dist_scaled"][i], d1 / math.sqrt(r2), rel_tol=1e-9), i
+                read += 1
+            else:
+                assert out["dist_scaled"][i] is None, i
+        assert read > 100
+        assert out["far"].null_count() == df.height, "split_merge=0 keeps no cut"
         # The centres after every checkpoint, as `coef` reports them.
         for i in checkpoints:
             want = np.concatenate([c for _, c, _ in summarise(i, i)])
@@ -1153,7 +1183,13 @@ class TestEdgeCases:
     def test_chunk_invariance_across_seeding_and_checkpoints(self):
         X, _ = blobs(n=700, seed=26)
         df = frame(X)
-        s = spec(warm_rows=100, update_every_rows=13, split_merge_every_rows=40, min_weight=1.0)
+        s = spec(
+            warm_rows=100,
+            update_every_rows=13,
+            split_merge_every_rows=40,
+            min_weight=1.0,
+            emit_radius=True,
+        )
         one = unnested(rp.ModelBank([s]).fit_predict(df))
         for size in (1, 7, 97, 350):
             bank = rp.ModelBank([s])
@@ -1387,6 +1423,122 @@ class TestEdgeCases:
         # The centres recover: after 178 ordinary rows the two extreme rows
         # are a small part of an EW mean at half-life 200.
         assert np.abs(coef).max() < 1e100 * 0.01
+
+
+class TestRadius:
+    """``emit_radius``: the read cluster's radius and weight, the row's
+    distance in its cluster's radii, and the far cut. The transcription
+    holds them bit for bit (``TestOracle``) and the definitions from the rows
+    (``TestDefinitions``); here, their declaration, and the calibration the
+    docstring states: for a round Gaussian cluster, ``dist_scaled**2`` is
+    close to an ``F(p, p·m)`` draw, ``m`` the cluster's effective number of
+    rows, scipy's ``F`` the reference."""
+
+    def test_the_fields_are_declared_as_realized(self):
+        s = spec(emit_radius=True, emit_inertia=True)
+        idx = rp.spec.output_index(s)
+        kinds = idx["kind"].to_list()
+        at = kinds.index("radius")
+        assert kinds[at - 1 : at + 4] == [
+            "inertia",
+            "radius",
+            "cluster_weight",
+            "dist_scaled",
+            "far",
+        ]
+        assert idx["dtype"].to_list()[at : at + 4] == ["f64", "f64", "f64", "bool"]
+        X, _ = blobs(n=400, seed=41)
+        out = rp.ModelBank([s]).fit_predict(frame(X))
+        assert [f.name for f in out.schema["m"].fields] == rp.spec.output_fields(s)
+        assert out.schema["m"].to_schema()["far"] == pl.Boolean
+        # Off, none of them.
+        assert not set(RADIUS) & set(rp.spec.output_fields(spec()))
+
+    def test_given_centres_have_no_spread_to_scale_by(self):
+        X, _ = blobs(n=50, seed=42)
+        s = rp.spec.kmeans(
+            "m",
+            features=["x0", "x1"],
+            centers=[[5.0, 0.0], [-2.5, 4.3], [-2.5, -4.3]],
+            half_life=200.0,
+            emit_radius=True,
+        )
+        out = unnested(rp.ModelBank([s]).fit_predict(frame(X)))
+        assert out["cluster"].null_count() == 0
+        assert out["radius"].to_list() == [0.0] * 50
+        assert out["cluster_weight"].to_list() == [0.0] * 50
+        assert out["dist_scaled"].null_count() == out["far"].null_count() == 50
+
+    @staticmethod
+    def mixture(p, n, seed):
+        """Three round unit-variance Gaussian clusters, twelve apart."""
+        rng = np.random.default_rng(seed)
+        centres = np.eye(3, p) * 12.0
+        return centres[rng.integers(3, size=n)] + rng.standard_normal((n, p))
+
+    @pytest.mark.parametrize(
+        ("p", "half_life", "standardize"),
+        [(2, math.inf, False), (5, math.inf, False), (3, 2000.0, True)],
+    )
+    def test_dist_scaled_squared_is_near_an_f_draw(self, p, half_life, standardize):
+        """The row's tail probability under scipy's ``F(p, p·m)`` is close to
+        uniform on a Gaussian mixture, ``m`` the cluster's Kish effective
+        number of rows: ``cluster_weight`` without decay, ``(1 + λ)`` times it
+        under a per-row decay ``λ``. Measured: at a level of 0.01, 0.05 and
+        0.1, the share of rows below it is 1.03 to 1.13 times the level over
+        30,000 rows (at 2 to 5 features, with and without decay or
+        standardization), and the largest gap of the share curve from the
+        uniform's is under 0.008, where 0.011 is the KS test's 0.1% value."""
+        n = 30_000
+        X = self.mixture(p, n, seed=716 + p)
+        s = spec(
+            features=[f"x{i}" for i in range(p)],
+            half_life=half_life,
+            standardize=standardize,
+            min_weight=0.0,
+            warm_rows=500,
+            emit_radius=True,
+        )
+        out = unnested(rp.ModelBank([s]).fit_predict(frame(X)))
+        scaled = out["dist_scaled"].to_numpy()
+        ok = ~np.isnan(scaled)
+        assert ok.sum() > n - 600, "every row after the warm-up is scaled"
+        m = out["cluster_weight"].to_numpy()[ok]
+        if math.isfinite(half_life):
+            m = m * (1.0 + 0.5 ** (1.0 / half_life))
+        u = stats.f.sf(scaled[ok] ** 2, p, p * m)
+        for level in (0.01, 0.05, 0.1):
+            share = float((u < level).mean())
+            noise = 3.0 * math.sqrt(level * (1.0 - level) / u.size)
+            assert abs(share - level) < 0.2 * level + noise, (level, share)
+        assert stats.kstest(u, "uniform").statistic < 1.95 / math.sqrt(u.size)
+
+    def test_far_reads_the_typical_radius_and_dist_scaled_the_own(self):
+        """Two clusters, one three times the other's spread: the wide one's
+        ordinary rows are far (they pass the cut set by the narrow one's
+        radius, the typical one, the largest left out) while their
+        ``dist_scaled``, read against the wide one's own radius, is
+        ordinary; the narrow one's rows are neither. (The wide one learns
+        only its rows within the cut, so its radius stops short of its
+        spread.)"""
+        rng = np.random.default_rng(717)
+        n = 6000
+        lab = rng.integers(2, size=n)
+        X = (
+            np.array([[0.0, 0.0], [30.0, 0.0]])[lab]
+            + rng.standard_normal((n, 2)) * np.where(lab == 1, 3.0, 1.0)[:, None]
+        )
+        s = spec(k=2, half_life=math.inf, standardize=False, min_weight=0.0, emit_radius=True)
+        out = unnested(rp.ModelBank([s]).fit_predict(frame(X)))
+        late = out[n // 2 :]
+        by = late.group_by("cluster").agg(pl.col("radius").mean()).sort("radius")
+        narrow, wide = (late.filter(pl.col("cluster") == j) for j in by["cluster"])
+        assert wide["radius"].min() > 1.5 * narrow["radius"].max()
+        assert wide["far"].mean() > 0.3
+        assert narrow["far"].mean() < 0.01
+        assert 0.9 < (narrow["dist_scaled"] ** 2).mean() < 1.2
+        far = wide.filter(pl.col("far"))["dist_scaled"]
+        assert (far < 2.0).mean() > 0.3, "far rows within two of their own radii"
 
 
 class TestRefusals:

@@ -1872,6 +1872,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         let got = at(&v, &["model", variant, "cap_warned"]).and_then(rmpv::Value::as_bool);
         assert_eq!(got, want, "{name}: its cap_warned latch");
     }
+    // kmeans' radius outputs (PLAN 716): the flag is written (`true`) only
+    // when set, so a state without it keeps its bytes.
+    for (name, want) in [("kmeans_radius", Some(true)), ("kmeans", None)] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got = at(&v, &["model", "KMeans", "cfg", "emit_radius"]).and_then(rmpv::Value::as_bool);
+        assert_eq!(got, want, "{name}: its emit_radius flag");
+    }
     // Bandit scale-free / alpha_auto flags: persisted (`true`) on schema-74
     // scale-free states, omitted (`None`) on legacy states.
     for (name, want_sf, want_auto) in [

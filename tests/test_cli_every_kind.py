@@ -2149,6 +2149,12 @@ CASES: list[Case] = [
             "split_merge_every": 40.0,
         },
     ),
+    # PLAN 716: the radius outputs, `far` a Boolean through the CLI too.
+    Case(
+        "kmeans_radius",
+        "kmeans",
+        {**STREAM, "features": ["x1", "x2"], "n_clusters": 2, "emit_radius": True},
+    ),
     Case(
         "kmeans_centers",
         "kmeans",

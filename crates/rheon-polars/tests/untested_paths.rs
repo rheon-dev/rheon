@@ -1427,6 +1427,7 @@ fn kmeans_reports_the_seeding_runs_its_cap_stopped() {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        emit_radius: false,
         max_state_bytes: None,
     })
     .unwrap();

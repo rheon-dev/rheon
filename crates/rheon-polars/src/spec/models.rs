@@ -687,6 +687,7 @@ impl Spec {
                 learn,
                 emit_distances: _,
                 emit_inertia: _,
+                emit_radius: _,
             } => {
                 if warm_rows.is_some() && warm_span.is_some() {
                     no.refuse(format!(

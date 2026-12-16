@@ -32,6 +32,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`kmeans(emit_radius=True)` reads a row against its cluster's spread.**
+  Four fields, each read before the row is learned: `radius`, the root of
+  the row's cluster's weighted mean squared distance from its center;
+  `cluster_weight`, the weight of the rows that cluster was learned from,
+  before the row and its decay, as `weight_sum` is for the model;
+  `dist_scaled = dist / radius`, null where the cluster has no spread; and
+  `far`, whether the row is beyond the cut that keeps a row out of its
+  cluster, `1 + 4·sqrt(2/p)` times the typical cluster's squared radius,
+  null while there is no cut (and always under `split_merge=0`). For a
+  round Gaussian cluster `dist_scaled²` is close to an `F(p, p·m)` draw,
+  `m` the cluster's effective number of rows, so its tail probability
+  carries the uncertainty of a radius read from few rows (over a cluster's
+  first few rows, `F(p, p·(m − 1))` is the closer reference, since the row
+  that placed the center added no distance). Read from the radius and
+  weight the model already keeps: the saved state does not grow. The switch
+  is written in the state and the spec only when set, so a file without it
+  keeps its bytes; one with it is of the schema after 2.2.0's, which 2.2.0
+  does not load.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

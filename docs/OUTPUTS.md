@@ -755,13 +755,17 @@ The fields of `rp.spec.kmeans("m", features=["x0", "x1"], half_life=50.0, n_clus
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
-Under `emit_distances=True, emit_inertia=True`, it also writes:
+Under `emit_distances=True, emit_inertia=True, emit_radius=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `dist_0` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
 | `dist_1` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
 | `inertia` | `f64` | exponentially weighted sum of squared distances to the nearest center accumulated before this row | where `cluster` is | its row |
+| `radius` | `f64` | the radius of `cluster`'s cluster before this row: the root of its EW mean squared distance from its center, in the units of `dist` | where `cluster` is | its row |
+| `cluster_weight` | `f64` | the EW weight of the rows `cluster`'s cluster was learned from, before this row and before its decay, as `weight_sum` is for the model | where `cluster` is | its row |
+| `dist_scaled` | `f64` | `dist / radius`, the row's distance in its own cluster's radii; for a round Gaussian cluster its square is near an `F(p, p·m)` draw, `p` features and `m` the cluster's effective number of rows | where `cluster` is, and where `radius` is 0 (a cluster with no spread) | its row |
+| `far` | `bool` | true when the row is beyond the cut that keeps a row out of its cluster: its squared distance above `1 + 4·sqrt(2/p)` times the clusters' typical squared radius | where `cluster` is, and while there is no cut: until a cluster has learned 10 rows with a spread, and throughout under `split_merge=0`, which holds no row out | its row |
 
 ## `gmm`
 

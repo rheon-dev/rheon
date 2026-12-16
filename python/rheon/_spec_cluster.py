@@ -36,6 +36,7 @@ def kmeans(
     learn: bool | None = None,
     emit_distances: bool = False,
     emit_inertia: bool = False,
+    emit_radius: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Exponentially weighted k-means clustering over numeric feature columns.
@@ -123,6 +124,10 @@ def kmeans(
         Emit ``inertia``, the pre-row exponentially weighted sum of squared distances to
         the nearest center (matching ``-KMeans.score`` only with fixed ``centers``,
         no decay, and ``standardize=False``). Default ``False``.
+    ``emit_radius``
+        Emit ``radius``, ``cluster_weight``, ``dist_scaled`` and ``far``, which read the
+        row's distance against the spread of its cluster and of the typical cluster. Default
+        ``False``.
     ``max_state_bytes``
         Optional per-group byte cap. Under ``warm_rows``, explicitly setting
         ``max_state_bytes`` replaces the 256 MiB default warm-up cap directly (both
@@ -147,6 +152,20 @@ def kmeans(
     ``inertia``
         Emitted when ``emit_inertia=True``: pre-row exponentially weighted sum of
         squared distances to the nearest center.
+    ``radius``, ``cluster_weight``
+        Emitted when ``emit_radius=True``: the radius of the row's cluster ``r_j``, the
+        root of its exponentially weighted mean squared distance from its center (in the
+        units of ``dist``), and the weight ``n_j`` of the rows it was learned from, before
+        the row and before its decay, as ``weight_sum`` is.
+    ``dist_scaled``
+        Emitted when ``emit_radius=True``: ``dist / radius``, the row's distance in its
+        own cluster's radii; null where the cluster has no spread (``radius`` 0: one row,
+        identical rows, or fixed ``centers``, which learn none).
+    ``far``
+        Emitted when ``emit_radius=True``: whether the row is beyond the cut that keeps a
+        row out of its cluster, which reads the typical cluster's radius rather than the
+        row's own. Null while there is no cut: until a cluster has learned 10 rows with a
+        spread, and throughout under ``split_merge=0``, which holds no row out.
     ``weight_sum``
         Decayed accumulated weight before the current row and before its decay.
     ``settled_frac``
@@ -185,6 +204,31 @@ def kmeans(
     Far rows are held for split-merge without moving ``c_j*`` or ``n_j*``. When
     ``update_every_rows > 1`` or ``update_every`` is set, per-center weight and sum
     buffers accumulate until the cadence fires.
+
+    Each cluster keeps a radius², the weighted mean of its learned rows' squared
+    distances ``d²`` (each to the center before that row), and ``emit_radius`` reads it
+    with the cut against the typical radius² ``R̃``, the mean of the clusters' radii²
+    leaving out the largest:
+
+    .. code-block:: text
+
+        r2'_j*       = r2_j* + (w / n'_j*) * (d² - r2_j*)     (a row that is not far)
+        radius       = sqrt(r2_j*)
+        dist_scaled  = dist / radius                          (null where r2_j* = 0)
+        far          = d² > (1 + 4 * sqrt(2 / p)) * R̃         (p features)
+
+    ``dist_scaled`` reads the cluster's own radius and ``far`` the typical one. For a
+    round Gaussian cluster in the active metric, ``dist_scaled**2`` is close to an
+    ``F(p, p·m)`` draw: the row's ``χ²_p / p`` over the radius' own ``χ²_{p·m} / (p·m)``,
+    where ``m`` is the cluster's effective number of rows, ``(Σw)² / Σw²``. That is
+    ``cluster_weight`` itself for unit weights without decay, and about ``(1 + λ)``
+    times it under a per-row decay ``λ``, near twice it at long half-lives. So
+    ``scipy.stats.f.sf(dist_scaled**2, p, p * m)`` is the row's tail probability, which
+    carries the radius' own uncertainty: a cluster of few rows is read against a wide
+    ``F``, not withheld. On Gaussian mixtures of 2 to 5 features the share of rows
+    below a level of 0.01, 0.05 or 0.1 is 1.03 to 1.13 times the level. Over a
+    cluster's first few rows its radius runs short, since the row that placed the
+    center added no distance, and ``F(p, p·(m - 1))`` is the closer reference there.
 
     .. rubric:: Examples
 
@@ -290,6 +334,8 @@ def kmeans(
         model["emit_distances"] = emit_distances
     if emit_inertia is not False:
         model["emit_inertia"] = emit_inertia
+    if emit_radius is not False:
+        model["emit_radius"] = emit_radius
     targets = _mirror_target(name, "kmeans", features, common, "its clusters are over")
     return _common(name, model, targets=targets, features=features, **common)
 

@@ -1406,6 +1406,9 @@ fn plan_525_models_round_trip_by_name() {
                         learn,
                         emit_distances,
                         emit_inertia,
+                        // Beside the distances, so each combination of the
+                        // other two still runs with it on and off.
+                        emit_radius: emit_distances != emit_inertia,
                         max_state_bytes: None,
                     };
                     let mut m = rheon_core::KMeans::new(cfg).unwrap();

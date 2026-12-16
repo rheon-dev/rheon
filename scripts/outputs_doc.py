@@ -260,6 +260,23 @@ MEANING: dict[str, str] = {
         "exponentially weighted sum of squared distances to the nearest center accumulated "
         "before this row"
     ),
+    "radius": (
+        "the radius of `cluster`'s cluster before this row: the root of its EW mean squared "
+        "distance from its center, in the units of `dist`"
+    ),
+    "cluster_weight": (
+        "the EW weight of the rows `cluster`'s cluster was learned from, before this row and "
+        "before its decay, as `weight_sum` is for the model"
+    ),
+    "dist_scaled": (
+        "`dist / radius`, the row's distance in its own cluster's radii; for a round Gaussian "
+        "cluster its square is near an `F(p, p·m)` draw, `p` features and `m` the cluster's "
+        "effective number of rows"
+    ),
+    "far": (
+        "true when the row is beyond the cut that keeps a row out of its cluster: its squared "
+        "distance above `1 + 4·sqrt(2/p)` times the clusters' typical squared radius"
+    ),
     "micro_id": "id of the summary the row joins, or the one it opens when none can take it",
     "outlier": "true when no established summary takes the row",
     "n_clusters": "clusters currently linked",
@@ -522,6 +539,13 @@ ALSO_NULL: dict[str, str] = {
     "dist_second": "where `cluster` is",
     "dist_<j>": "where `cluster` is",
     "inertia": "where `cluster` is",
+    "radius": "where `cluster` is",
+    "cluster_weight": "where `cluster` is",
+    "dist_scaled": "where `cluster` is, and where `radius` is 0 (a cluster with no spread)",
+    "far": (
+        "where `cluster` is, and while there is no cut: until a cluster has learned 10 rows "
+        "with a spread, and throughout under `split_merge=0`, which holds no row out"
+    ),
     "micro_id": WITHHELD,
     "outlier": WITHHELD,
     "n_clusters": WITHHELD,
@@ -790,8 +814,8 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "corrchange": ("emit_n_flagged=True", {"emit_n_flagged": True}),
     "huber": ("emit_huber_scale=True", {"emit_huber_scale": True}),
     "kmeans": (
-        "emit_distances=True, emit_inertia=True",
-        {"emit_distances": True, "emit_inertia": True},
+        "emit_distances=True, emit_inertia=True, emit_radius=True",
+        {"emit_distances": True, "emit_inertia": True, "emit_radius": True},
     ),
     "dcc": ('margins="garch"', {"margins": "garch"}),
     "ewm_moments": ("emit_se=True", {"emit_se": True}),
