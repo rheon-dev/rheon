@@ -494,6 +494,28 @@ class TestTheRules:
         errors = oracles.check_history([("a" * 40, SMALL)], added)
         assert len(errors) == 1 and "m.g.err.floor: 0 -> 0.2" in errors[0], errors
 
+    def test_a_raise_answered_before_its_case_had_a_floor_stays_answered(self):
+        # The worst raised from 0.1 to 0.11 with its entry, then a floor of
+        # 0.2 added over both ends: the entry still answers the first step,
+        # as the number stood then, and is no entry that asks nothing.
+        raise_ = (
+            '\n[[raised]]\nkey = "m.g.err.worst"\nfrom = 0.1\nto = 0.11\n'
+            'date = 2026-10-26\nreason = "a change worth its error"\nchangelog = "its error"\n'
+        )
+        raised = SMALL.replace("worst = 0.1\n", "worst = 0.11\n", 1)
+        floor = (
+            '\n[[raised]]\nkey = "m.g.err.floor"\nfrom = 0.0\nto = 0.2\n'
+            'date = 2026-10-27\nreason = "the rounding of a number of the level\'s size"\n'
+            'changelog = "its error"\n'
+        )
+        floored = raised.replace("p95 = 0.05\nn = 50\n", "p95 = 0.05\nn = 50\nfloor = 0.2\n")
+        versions = [("a" * 40, SMALL), ("b" * 40, raised + raise_)]
+        assert oracles.check_history(versions, floored + raise_ + floor) == []
+        assert oracles.check_file(tomllib.loads(floored + raise_ + floor), "its error") == []
+        # Without its entry the first step is still a raise to answer.
+        (error,) = oracles.check_history(versions, floored + floor)
+        assert "m.g.err.worst: 0.1 -> 0.11" in error, error
+
     def test_a_count_is_held_exactly_however_large(self):
         # 2% of a delay of 333 rows is 6.7 rows; a count holds to the row.
         count = '[case."m.g.delay"]\nideal = 0.0\nworst = 333.0\np95 = 277.0\nn = 200\n'

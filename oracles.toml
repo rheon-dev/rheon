@@ -2633,6 +2633,7 @@ ideal = 0.0
 worst = 2.91038e-11
 p95 = 1.81899e-11
 n = 50
+floor = 7.1e-11
 
 [case."convergence.kalman.k1_level_at_2000"]
 ideal = 0.0
@@ -2651,6 +2652,7 @@ ideal = 0.0
 worst = 1.63709e-11
 p95 = 1.27329e-11
 n = 50
+floor = 7.1e-11
 
 [case."convergence.kalman.k1_prediction_units"]
 ideal = 0.0
@@ -13520,6 +13522,22 @@ date = 2026-12-14
 reason = "Review 2026-12-11 UPDATE-2 (RDG-01, RDG-06): `quantile` band-Gram usability checks and Kish-gated default `min_weight` cut worst flagged slope blowup from 4e6 to 3.51 and shift the 300-600 row `cusum_sq` empirical rejection rate by 0.000144 (0.05526667 -> 0.05541111 against nominal 0.05) on Linux x86-64. Measured on Linux CI (run 49241708822)."
 changelog = "Two numbers of the oracle ledger's `online_diagnostics.cusum_size` `quantile` grid move past it on Linux x86-64"
 
+[[raised]]
+key = "convergence.kalman.k1_level_at_8000.floor"
+from = 0.0
+to = 7.1e-11
+date = 2026-12-15
+reason = "a round-off case: once the prior has faded, kalman's coefficients at the level 1e4 and statsmodels' EW least squares agree to each fit's rounding of an intercept of the level's size (at level 0 they agree to 5e-14 at 8,000 rows and 3e-15 at 12,000). Two kinds of CI runner read the gap as 7 to 16 ulps of the intercept (2^-39) and swap them on the same code: release run 49609208655 on 7b0bf5be0 read the 8,000-row case's worst 1.81899e-11 and p95 1.63709e-11 on its first attempt and 1.63709e-11 and 1.27329e-11 on its re-run, the 12,000-row case's worst 2.18279e-11 and 2.91038e-11, and the raises and tightenings of 2026-12-14 were the same swap. The floor is derived, not measured: the 64 u (|L| + max|y|) that test_kalman_moves_every_prediction_by_a_level_essential holds the level's predictions to, with |L| + max|y| at most 1.001e4 on these streams, 7.1e-11; on macOS arm64 over the 50 seeds kalman's coefficients move with the level by at most 21.7 of those units and statsmodels' by 12.9, and the largest gap any run has read is 26"
+changelog = "level cases at 8,000 and 12,000 rows have a round-off floor"
+
+[[raised]]
+key = "convergence.kalman.k1_level_at_12000.floor"
+from = 0.0
+to = 7.1e-11
+date = 2026-12-15
+reason = "a round-off case: once the prior has faded, kalman's coefficients at the level 1e4 and statsmodels' EW least squares agree to each fit's rounding of an intercept of the level's size (at level 0 they agree to 5e-14 at 8,000 rows and 3e-15 at 12,000). Two kinds of CI runner read the gap as 7 to 16 ulps of the intercept (2^-39) and swap them on the same code: release run 49609208655 on 7b0bf5be0 read the 8,000-row case's worst 1.81899e-11 and p95 1.63709e-11 on its first attempt and 1.63709e-11 and 1.27329e-11 on its re-run, the 12,000-row case's worst 2.18279e-11 and 2.91038e-11, and the raises and tightenings of 2026-12-14 were the same swap. The floor is derived, not measured: the 64 u (|L| + max|y|) that test_kalman_moves_every_prediction_by_a_level_essential holds the level's predictions to, with |L| + max|y| at most 1.001e4 on these streams, 7.1e-11; on macOS arm64 over the 50 seeds kalman's coefficients move with the level by at most 21.7 of those units and statsmodels' by 12.9, and the largest gap any run has read is 26"
+changelog = "level cases at 8,000 and 12,000 rows have a round-off floor"
+
 [[signoff]]
 key = "convergence.ftrl_logistic.weak_prior_regime_at_12.p95"
 version = "2.2.0"
@@ -13734,3 +13752,13 @@ reason = "0.2 -> 0.428571 (+114%) since 2.1.0, the sum of the 1 raise below, eac
 key = "truth_recovery.bocpd_tcpd.quality_control_3_f1.worst"
 version = "2.2.0"
 reason = "0.2 -> 0.428571 (+114%) since 2.1.0, the sum of the 1 raise below, each a change the user chose or adopted (review 2026-12-11's fixes, PLAN 593, 596 and 607) or a measured move, with its reason and CHANGELOG entry in [[raised]]: 2026-12-13 (0.8 -> 0.571429): Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
+
+[[signoff]]
+key = "convergence.kalman.k1_level_at_8000.floor"
+version = "2.2.0"
+reason = "0 -> 7.1e-11 since 2.1.0, the 1 raise below: a round-off floor derived from the rounding of an intercept of the level's size, 64 u (|L| + max|y|), for a case that two kinds of CI runner read 7 to 16 ulps of that intercept apart on the same code; with [[raised]] for it"
+
+[[signoff]]
+key = "convergence.kalman.k1_level_at_12000.floor"
+version = "2.2.0"
+reason = "0 -> 7.1e-11 since 2.1.0, the 1 raise below: a round-off floor derived from the rounding of an intercept of the level's size, 64 u (|L| + max|y|), for a case that two kinds of CI runner read 7 to 16 ulps of that intercept apart on the same code; with [[raised]] for it"
