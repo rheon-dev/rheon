@@ -743,7 +743,18 @@ and nothing else.** It reads the paths from `git diff` against the
 merge-base with `main`, with uncommitted edits and new files included. A
 source change in a crate the extension links (`rheon-core`,
 `rheon-polars`, `rheon-py`) rebuilds the extension before pytest, which
-would otherwise test the old binary. A change in a crate with Rust tests
+would otherwise test the old binary. That is read from the build, not
+from the changed paths: each `quick.sh` build leaves a stamp in `.venv`, a
+hash of the working tree's copy of the linked crates' sources and manifests
+(uncommitted edits included). `quick.sh` builds when the stamp is missing,
+differs from the tree's, or describes an extension file that something else
+(the gate's `maturin develop`, another branch's build) has replaced since. A
+slot reused for a new branch therefore rebuilds once, on its first run, and
+says why; an unchanged tree is not built again. Without the stamp, a branch
+that changed only scripts or docs ran its extension tests on whatever build
+the slot's last branch had left, which failed 53 tests on a tree that was
+right. The command-line binary has no stamp: the tests that run it build it with
+`cargo`, whose own fingerprints follow the sources. A change in a crate with Rust tests
 (`rheon-core`, `rheon-polars`, `rheon-cli`, `rheon-bench`) runs that
 crate's `cargo test`. Any source change in `rheon-core` also runs
 `rheon-polars`' state fixture and portability tests. A bank's frozen

@@ -598,6 +598,146 @@ def test_quick_is_not_the_gate():
     )
 
 
+# --- the extension's stamp (what a reused slot's build was built from) ----------
+
+
+def _built_tree(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository of its own with the files a build is made from, a built
+    extension, and a place for the stamp."""
+    repo = tmp_path / "repo"
+    for crate in sorted(_load("quick").IN_THE_EXTENSION | {"rheon-cli", "rheon-bank"}):
+        src = repo / "crates" / crate / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text("fn a() {}\n", encoding="utf-8")
+        (repo / "crates" / crate / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+    for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+        (repo / name).write_text("x\n", encoding="utf-8")
+    (repo / "python" / "rheon").mkdir(parents=True)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"built from tree one")
+    return repo, tmp_path / "venv" / "stamp.json"
+
+
+def test_a_fresh_slot_builds_once_and_an_unchanged_one_does_not(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    tree = quick.linked_tree_hash(repo)
+    assert "no stamp" in quick.stale_reason(tree, repo, stamp)
+    quick.write_stamp(tree, repo, stamp)
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+
+
+def test_the_extension_is_rebuilt_when_a_linked_crate_changes_even_uncommitted(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    lib = repo / "crates" / "rheon-core" / "src" / "lib.rs"
+    lib.write_text("fn a() { 1; }\n", encoding="utf-8")
+    assert "differ" in quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+    # a new file, one deeper down, and a removed one each change it too
+    new = repo / "crates" / "rheon-polars" / "src" / "deep" / "x.rs"
+    new.parent.mkdir()
+    new.write_text("fn b() {}\n", encoding="utf-8")
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    new.unlink()
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "crates/rheon-cli/src/lib.rs",
+        "crates/rheon-bank/src/lib.rs",
+        "crates/rheon-core/tests/golden.rs",
+        "scripts/quick.py",
+        "docs/TESTING.md",
+        "tests/test_holt.py",
+        "python/rheon/gram.py",
+    ],
+)
+def test_a_change_outside_the_linked_crates_leaves_the_stamp_current(tmp_path, path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text("changed\n", encoding="utf-8")
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+
+
+def test_a_build_by_something_else_voids_the_stamp(tmp_path):
+    """The gate's `maturin develop`, or another branch's, replaces the file the
+    stamp describes: the tree is the same and the build is not its."""
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    tree = quick.linked_tree_hash(repo)
+    quick.write_stamp(tree, repo, stamp)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"another branch's build!")
+    assert "built it since" in quick.stale_reason(tree, repo, stamp)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").unlink()
+    assert "no extension" in quick.stale_reason(tree, repo, stamp)
+    stamp.write_text("{not json", encoding="utf-8")
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"x")
+    assert quick.stale_reason(tree, repo, stamp)
+
+
+def test_an_edit_made_during_a_build_is_not_taken_as_built(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    before = quick.linked_tree_hash(repo)  # hashed before the build starts
+    (repo / "crates" / "rheon-py" / "src" / "lib.rs").write_text("edited\n", encoding="utf-8")
+    quick.write_stamp(before, repo, stamp)  # the build finishes
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+
+
+def test_the_stamp_covers_exactly_the_crates_the_extension_links():
+    """`IN_THE_EXTENSION` is rheon-py and what it links by path, and the stamp
+    is kept out of the tracked tree."""
+    quick = _load("quick")
+    deps = CARGO["workspace"]["dependencies"]
+
+    def linked(crate: str) -> set[str]:
+        manifest = tomllib.loads((REPO / "crates" / crate / "Cargo.toml").read_text("utf-8"))
+        out = {crate}
+        for name in manifest.get("dependencies", {}):
+            if name in deps and "path" in deps[name]:
+                out |= linked(name)
+        return out
+
+    assert linked("rheon-py") == quick.IN_THE_EXTENSION
+    assert quick.STAMP.is_relative_to(REPO / ".venv")
+
+
+@pytest.mark.parametrize(("stale", "builds"), [(None, False), ("it carries no stamp", True)])
+def test_quick_builds_the_extension_when_its_stamp_says_so_and_stamps_the_build(
+    monkeypatch, stale, builds
+):
+    quick = _load("quick")
+    ran: list[list[str]] = []
+    stamped: list[str] = []
+
+    class Done:
+        returncode = 0
+        stdout = ""
+
+    monkeypatch.setattr(quick.subprocess, "run", lambda cmd, **_: ran.append(cmd) or Done())
+    monkeypatch.setattr(quick, "linked_tree_hash", lambda *_: "tree")
+    monkeypatch.setattr(quick, "stale_reason", lambda *_: stale)
+    monkeypatch.setattr(quick, "write_stamp", lambda tree, *_: stamped.append(tree))
+    plan = quick.plan(["tests/test_holt.py"])  # no source of a linked crate changed
+    args = quick.argparse.Namespace(extended=False)
+    assert quick.run(plan, args) == 0
+    assert any("maturin" in cmd for cmd in ran) == builds
+    assert stamped == (["tree"] if builds else [])
+    # a plan that runs no pytest imports no extension: nothing to build or stamp
+    ran.clear()
+    stamped.clear()
+    assert quick.run(quick.Plan(crates={"rheon-core"}), args) == 0
+    assert not any("maturin" in cmd for cmd in ran) and not stamped
+
+
 # --- scripts/clear_caches.sh ----------------------------------------------------
 
 
