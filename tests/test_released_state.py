@@ -751,6 +751,26 @@ DECLARED.update(
     }
 )
 
+#: PLAN 751 (the next release, Changed): `huber`, `quantile` and
+#: `sgd(loss="huber")` refit their first rows when the rows settle the fit,
+#: where a spec names no count. A file of any release pins the fixed count
+#: it resolved (`refit_rule = "fixed"`) and goes on under it, held to its
+#: release's own continuation; this build's own run of the spec takes the
+#: adaptive rule.
+DEFAULT_REFIT: frozenset[str] = frozenset(
+    name
+    for name, kind, kw, _ in probe.WORKLOAD
+    if (kind in ("huber", "quantile") or (kind == "sgd" and kw.get("loss") == "huber"))
+    and not any("refit" in key for key in kw)
+)
+#: Keyed by the newest release listed; a 2.2.0 file goes on the same way.
+for _name in DEFAULT_REFIT:
+    DECLARED.setdefault(
+        (_name, "2.1.0"),
+        "the next release, Changed: a robust refit of the first rows runs when the rows "
+        "settle the fit; a saved bank keeps its fixed count",
+    )
+
 
 #: Rule 5's sixty-second exception (the user's, 2026-12-11; PLAN 596): the
 #: studentized residual is read through Student's t at its spread's Kish
@@ -2658,10 +2678,10 @@ def test_a_bank_of_the_release_before_the_refit_resumes_without_it_in_its_groups
     # 1.3.0's own run over both parts, its rows after the save.
     then = pl.read_parquet(went_on).with_columns(g=pl.concat([head, tail])["g"]).slice(head.height)
     resumed = rp.ModelBank.load(saved, specs=[spec]).fit_predict(tail)
-    # The resumed 1.3.0 bank pins 1.3.0's absolute default ridge (1e-6) across
-    # its groups (including new group "c"), while new groups take the current
-    # spec's huber_refit_rows=500.
-    spec_pinned = {**spec, "model": {**spec["model"], "ridge": 1e-6}}
+    # The resumed 1.3.0 bank pins 1.3.0's absolute default ridge (1e-6) and
+    # its fixed refit count (500 rows, the rule a release before schema 75
+    # resolved) across its groups, new group "c" included.
+    spec_pinned = {**spec, "model": {**spec["model"], "ridge": 1e-6, "huber_refit_rows": 500}}
     waits = {**spec_pinned, "model": {**spec_pinned["model"], "huber_refit_rows": 10_000}}
     one_pass = rp.ModelBank([waits])
     one_pass.fit_predict(head)

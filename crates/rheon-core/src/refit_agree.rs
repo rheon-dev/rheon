@@ -414,8 +414,8 @@ fn normal_solve(
 /// band `h = s · max(eps, (k/n)^(2/5))` the model's refit draws (`s` the
 /// residual scale of `kind`, `n` the half's rows counted one each,
 /// decayed), from the least-squares fit at the rows' weights, by Newton
-/// steps on `F_h(β) = Σ v_i ρ_h(y_i − z_i'β)` halved until `F_h` does not
-/// rise, the band's rows its curvature, or every row's where the band holds
+/// steps on `F_h(β) = Σ v_i ρ_h(y_i − z_i'β)` halved until `F_h` falls,
+/// the band's rows its curvature, or every row's where the band holds
 /// fewer than `k` (the majorizer's step), as the refit's passes take them
 /// (`robust::quantile_refit`). The band follows the scale for half the
 /// passes and is then held, so the last passes minimise one convex loss.
@@ -501,7 +501,10 @@ pub(crate) fn quantile_half(
             if cand == b {
                 break None;
             }
-            if loss(&cand, h) <= f0 {
+            // Strictly lower: at a level the loss is flat to its rounding
+            // near the minimum, and steps that only tie it would wander
+            // there until the passes ran out.
+            if loss(&cand, h) < f0 {
                 break Some(cand);
             }
             t *= 0.5;
