@@ -524,6 +524,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "learn",
             "emit_distances",
             "emit_inertia",
+            "emit_radius",
         }
     ),
     "ew_class": frozenset(

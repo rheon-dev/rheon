@@ -546,11 +546,28 @@ class KMeansRef:
             second = NAN
         return best, best_d, second
 
-    def score(self, x: list[float], valid: bool, weight_sum: float) -> list[float]:
+    def score(
+        self, x: list[float], valid: bool, weight_sum: float, weights: list[float]
+    ) -> list[float]:
+        """`cluster`, `dist`, `dist_second`, then `emit_radius`' four:
+        `radius`, `cluster_weight` (from ``weights``, the clusters' weights
+        before the row's decay), `dist_scaled` and `far`."""
         if valid and self.seeded and weight_sum >= self.min_weight:
             j, d2, d2s = self.nearest2(x)
-            return [float(j), math.sqrt(d2), math.sqrt(d2s) if not math.isnan(d2s) else NAN]
-        return [NAN, NAN, NAN]
+            dist = math.sqrt(d2)
+            r2 = self.clusters[j].r2
+            radius = math.sqrt(r2)
+            far = float(d2 > self.far_cut) if math.isfinite(self.far_cut) else NAN
+            return [
+                float(j),
+                dist,
+                math.sqrt(d2s) if not math.isnan(d2s) else NAN,
+                radius,
+                weights[j],
+                dist / radius if r2 > 0.0 else NAN,
+                far,
+            ]
+        return [NAN] * 7
 
     def learn_row(self, x: list[float], w: float) -> None:
         j, d2, _ = self.nearest2(x)
@@ -742,6 +759,7 @@ class KMeansRef:
         n_before = self.moments.w
         valid = all(math.isfinite(v) for v in x)
         learn = w > 0.0 and math.isfinite(w) and valid
+        weights = [c.n for c in self.clusters]
         self.moments.decay(lam, self.factor(d / LONG_HALFLIVES))
         for c in self.clusters:
             c.decay(lam)
@@ -752,7 +770,7 @@ class KMeansRef:
         self.window_w *= lam
         for i in range(len(self.buf_w)):
             self.buf_w[i] *= lam
-        pred = self.score(x, valid, n_before)
+        pred = self.score(x, valid, n_before, weights)
         if learn:
             self.moments.absorb(x, w)
             if self.seeded:
@@ -766,7 +784,8 @@ class KMeansRef:
 
     def predict(self, x: list[float]) -> tuple[list[float], float]:
         valid = all(math.isfinite(v) for v in x)
-        return self.score(x, valid, self.moments.w), self.moments.w
+        weights = [c.n for c in self.clusters]
+        return self.score(x, valid, self.moments.w, weights), self.moments.w
 
 
 def _usable(v: float | None) -> bool:
@@ -794,7 +813,16 @@ def kmeans_ref(
     """
     p = len(rows[0])
     model = KMeansRef(p=p, k=k, **params)  # type: ignore[arg-type]
-    out: dict[str, list] = {"cluster": [], "dist": [], "dist_second": [], "weight_sum": []}
+    out: dict[str, list] = {
+        "cluster": [],
+        "dist": [],
+        "dist_second": [],
+        "weight_sum": [],
+        "radius": [],
+        "cluster_weight": [],
+        "dist_scaled": [],
+        "far": [],
+    }
     pending, started = 0.0, False
     for i, row in enumerate(rows):
         w = 1.0 if weight is None else weight[i]
@@ -829,6 +857,9 @@ def kmeans_ref(
         out["dist"].append(None if math.isnan(pred[1]) else pred[1])
         out["dist_second"].append(None if math.isnan(pred[2]) else pred[2])
         out["weight_sum"].append(weight_sum)
+        for key, v in zip(("radius", "cluster_weight", "dist_scaled"), pred[3:6], strict=True):
+            out[key].append(None if math.isnan(v) else v)
+        out["far"].append(None if math.isnan(pred[6]) else pred[6] == 1.0)
     coef = model.coefficients()
     out["coef"] = [None if coef is None else [v for c in coef for v in c]]
     out["model"] = [model]

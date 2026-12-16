@@ -31,6 +31,7 @@ fn cfg(k: usize) -> KMeansCfg {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        emit_radius: false,
         max_state_bytes: None,
     }
 }

@@ -184,6 +184,7 @@ fn kmeans_cfg() -> KMeansCfg {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        emit_radius: false,
         max_state_bytes: None,
     }
 }

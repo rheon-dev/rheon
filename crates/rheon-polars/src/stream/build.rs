@@ -944,6 +944,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             learn,
             emit_distances,
             emit_inertia,
+            emit_radius,
         } => {
             let seed_rule = crate::stream::init_rule(init.as_deref())?;
             let learn_on = learn.unwrap_or(centers.is_none());
@@ -996,6 +997,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 learn: learn_on,
                 emit_distances: *emit_distances,
                 emit_inertia: *emit_inertia,
+                emit_radius: *emit_radius,
             };
             Ok(AnyModel::KMeans(Box::new(KMeans::new(cfg)?)))
         }

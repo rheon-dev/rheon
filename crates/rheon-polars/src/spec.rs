@@ -1050,6 +1050,10 @@ pub enum ModelKind {
         /// Emit exponentially weighted inertia (`inertia = m * W`). Skipped when false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_inertia: bool,
+        /// Emit the read cluster's `radius`, `cluster_weight`, the row's
+        /// `dist_scaled` and `far`. Skipped when false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        emit_radius: bool,
     },
     /// DenStream-style micro-clusters with a linkage macro step
     /// (docs/CLUSTERING.md §6.5; PLAN §11a, task 24). No targets: the

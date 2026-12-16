@@ -1312,10 +1312,14 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         k,
         emit_distances,
         emit_inertia,
+        emit_radius,
         ..
     } = &spec.model
     {
-        let n_slots = 3 + if *emit_distances { *k } else { 0 } + usize::from(*emit_inertia);
+        let n_slots = 3
+            + if *emit_distances { *k } else { 0 }
+            + usize::from(*emit_inertia)
+            + 4 * usize::from(*emit_radius);
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {
             let over = |mut f: FieldMeta| {
@@ -1353,6 +1357,24 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     FieldMeta::new(format!("inertia{suffix}"), "inertia")
                         .decay(suffix, d)
                         .src(Source::Stat(mi * n_slots + slot)),
+                ));
+                slot += 1;
+            }
+            if *emit_radius {
+                for (i, name) in ["radius", "cluster_weight", "dist_scaled"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    fields.push(over(
+                        FieldMeta::new(format!("{name}{suffix}"), name)
+                            .decay(suffix, d)
+                            .src(Source::Stat(mi * n_slots + slot + i)),
+                    ));
+                }
+                fields.push(over(
+                    FieldMeta::new(format!("far{suffix}"), "far")
+                        .decay(suffix, d)
+                        .src(Source::Flag(mi * n_slots + slot + 3)),
                 ));
             }
             fields.push(

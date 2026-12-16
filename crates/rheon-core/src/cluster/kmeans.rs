@@ -11,6 +11,9 @@
 //! metric      mw_i = 1 / v_i  (EW variance of feature i; 1 where v_i = 0)
 //! assign      j* = argmin_j ‖z − c_j‖²_mw                 (first minimum wins)
 //! outputs     cluster = j*,  dist = ‖z − c_j*‖_mw,  dist_second = the runner-up's
+//! radius      radius = √r2_j*,  cluster_weight = n_j* (before the row's decay)
+//!             dist_scaled = dist / radius (none where r2_j* = 0)
+//!             far = [d² > f · R̃] (none while there is no cut)    emit_radius
 //! far         d² > f · R̃,  f = 1 + FAR_SIGMAS sqrt(2/p)
 //! batch       B_j* ← absorb_plain(z, w, d²)  unless far   (mean form, §6.1)
 //!             F_j* ← absorb(z, w)  when far   (Welford, §6.1);  V += w either way
@@ -63,6 +66,29 @@
 //! are far, is its own centre. Seeding with `lloyd` (the best of
 //! [`LLOYD_RESTARTS`] greedy k-means++ starts, each run to its fixed point,
 //! by inertia) is what keeps that from happening.
+//!
+//! Under `emit_radius` a row also reads its cluster's own spread.
+//! `dist_scaled` is the row's distance in units of its cluster's radius,
+//! the root of the cluster's weighted mean squared distance `r2_j`: for a
+//! round Gaussian cluster in the metric, `dist_scaled²` is near
+//! `F(p, p·m)`, the ratio of the row's `χ²_p / p` to the radius' own
+//! `χ²_{p·m} / (p·m)`, where `m` is the cluster's effective number of rows
+//! (`(Σw)² / Σw²`: `cluster_weight` itself for unit weights without decay,
+//! about `(1 + λ)` times it under a per-row decay `λ`). The `F` reference
+//! carries the radius' own uncertainty at the rows in hand, so a cluster of
+//! few rows is read against a wide `F`, not withheld. Over a cluster's first
+//! few rows its radius runs short, since the row that placed the centre
+//! added no distance, and `F(p, p·(m − 1))` is the closer reference there.
+//! Only a cluster with no spread at all (`r2_j = 0`: one row, rows all
+//! alike, or given centres, which learn none) has no `dist_scaled`. `far` reads the
+//! *typical* radius instead: it is the test that keeps the row out of its
+//! cluster, `d² > f · R̃`, so a row of a wide cluster can be far while its
+//! `dist_scaled` is small, and the reverse. It has no value while no cut
+//! exists: before a cluster's radius rests on [`RADIUS_ROWS`] rows, and
+//! always under `split_merge = 0`, which keeps no cut and holds no row out.
+//! The radius and weight are the merged cluster's, the summary the centre
+//! is read from; with `update_every_rows > 1` the rows in the batch since
+//! the last checkpoint are in neither.
 //!
 //! Seeding applies the same far rule to the buffer as a whole: rows whose
 //! squared distance to the EW mean exceeds `f` times the buffer's mean
@@ -231,6 +257,12 @@ pub struct KMeansCfg {
     /// squared distances to the nearest center, read before the row folds in).
     #[serde(default)]
     pub emit_inertia: bool,
+    /// Emit the read cluster's `radius`, its `cluster_weight`, the row's
+    /// `dist_scaled = dist / radius` and whether it is `far` (see the
+    /// [module docs](self)). Written only when set, last, so a state
+    /// without it keeps its bytes.
+    #[serde(default)]
+    pub emit_radius: bool,
     /// The group's cap on a `warm_span`'s rows (`max_state_bytes`), else
     /// every model's default. A setting of the run, not of the fit: never
     /// written, and set again from the spec on every load
@@ -250,6 +282,7 @@ impl Serialize for KMeansCfg {
                 + usize::from(self.update_every.is_some())
                 + usize::from(self.split_merge_every.is_some())
         };
+        let len = len + usize::from(self.emit_radius);
         let mut s = serializer.serialize_struct("KMeansCfg", len)?;
         s.serialize_field("n_features", &self.n_features)?;
         s.serialize_field("k", &self.k)?;
@@ -282,6 +315,9 @@ impl Serialize for KMeansCfg {
             if self.split_merge_every.is_some() {
                 s.serialize_field("split_merge_every", &OptF64Tag(self.split_merge_every))?;
             }
+        }
+        if self.emit_radius {
+            s.serialize_field("emit_radius", &self.emit_radius)?;
         }
         s.end()
     }
@@ -1076,8 +1112,17 @@ impl KMeans {
     }
 
     /// The assignment, the nearest and runner-up distances, and (when enabled)
-    /// distances to all `k` centers and exponentially weighted inertia.
-    fn score_into(&self, x: &[f64], near: Option<Near>, ready: bool, pred: &mut Vec<f64>) {
+    /// distances to all `k` centers, exponentially weighted inertia and the
+    /// read cluster's radius outputs, whose `cluster_weight` is `weight`
+    /// ([`Self::read_weight`]).
+    fn score_into(
+        &self,
+        x: &[f64],
+        near: Option<Near>,
+        ready: bool,
+        weight: f64,
+        pred: &mut Vec<f64>,
+    ) {
         pred.clear();
         pred.resize(self.n_outputs(), f64::NAN);
         if let Some((j, d2, d2_second, second_j)) = near
@@ -1089,15 +1134,15 @@ impl KMeans {
                 Some(sj) => self.reported(d2_second, sj, x),
                 None => f64::NAN,
             };
-            if self.cfg.emit_distances || self.inertia.is_some() {
-                self.score_extra_into(x, pred);
+            if self.cfg.emit_distances || self.inertia.is_some() || self.cfg.emit_radius {
+                self.score_extra_into(x, (j, d2), weight, pred);
             }
         }
     }
 
     #[cold]
     #[inline(never)]
-    fn score_extra_into(&self, x: &[f64], pred: &mut [f64]) {
+    fn score_extra_into(&self, x: &[f64], (j, d2): (usize, f64), weight: f64, pred: &mut [f64]) {
         let mut at = 3;
         if self.cfg.emit_distances {
             for (cj, c) in self.clusters.iter().enumerate() {
@@ -1108,6 +1153,35 @@ impl KMeans {
         }
         if let Some(inrt) = self.inertia {
             pred[at] = inrt.mean * inrt.w;
+            at += 1;
+        }
+        if self.cfg.emit_radius {
+            let r2 = self.clusters[j].r2;
+            let radius = r2.sqrt();
+            pred[at] = radius;
+            pred[at + 1] = weight;
+            // `pred[1]` is the reported distance, the overflow-free norm
+            // where the square overflowed.
+            pred[at + 2] = if r2 > 0.0 { pred[1] / radius } else { f64::NAN };
+            // The test `learn_row` applies, against the cut in force for
+            // this row; no cut, no answer.
+            pred[at + 3] = if self.far_cut.is_finite() {
+                f64::from(u8::from(self.is_far(d2)))
+            } else {
+                f64::NAN
+            };
+        }
+    }
+
+    /// The read cluster's weight `n_j` for `cluster_weight`, before the
+    /// row and before its decay (rule 8), as `n_eff` is: read before the
+    /// step decays the clusters. NaN while the row has no cluster, and
+    /// without `emit_radius`, which reads no weight.
+    #[inline]
+    fn read_weight(&self, near: Option<Near>) -> f64 {
+        match near {
+            Some((j, ..)) if self.cfg.emit_radius => self.clusters[j].n,
+            _ => f64::NAN,
         }
     }
 
@@ -1895,6 +1969,12 @@ impl OnlineModel for KMeans {
         let ready = self.floor_met();
         let valid = x.iter().all(|v| v.is_finite());
         let learn = weight > 0.0 && weight.is_finite() && valid;
+        // The search reads the centres and the metric, which the decay below
+        // leaves alone (it scales weights, and the metric is refreshed at the
+        // end of the step), so it is the search the decayed model makes; made
+        // here, it can read the cluster's weight before the row's decay.
+        let near = self.near(x, valid);
+        let cluster_w = self.read_weight(near);
         // A warm-up over a span of the clock holds the rows the data puts in
         // it: check the cap atomically before stepping clocks or decaying any
         // state, and once over the cap leave every field untouched on later rows.
@@ -1914,8 +1994,7 @@ impl OnlineModel for KMeans {
             {
                 s.discard_next();
             }
-            let near = self.near(x, valid);
-            self.score_into(x, near, ready, &mut out.pred);
+            self.score_into(x, near, ready, cluster_w, &mut out.pred);
             out.n_eff = n_before;
             out.extra = None;
             return;
@@ -1949,8 +2028,7 @@ impl OnlineModel for KMeans {
         // Decay moves no centre and the metric is refreshed only below, so
         // this is exactly what `predict` reads. Inertia is read before its
         // own decay and before this row folds in.
-        let near = self.near(x, valid);
-        self.score_into(x, near, ready, &mut out.pred);
+        self.score_into(x, near, ready, cluster_w, &mut out.pred);
 
         // Update EW inertia in mean form after reading the out-of-sample value.
         if self.inertia.is_some() && self.seeded() {
@@ -2052,7 +2130,8 @@ impl OnlineModel for KMeans {
         }
         let valid = x.iter().all(|v| v.is_finite());
         let mut pred = Vec::new();
-        self.score_into(x, self.near(x, valid), self.floor_met(), &mut pred);
+        let near = self.near(x, valid);
+        self.score_into(x, near, self.floor_met(), self.read_weight(near), &mut pred);
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
@@ -2123,13 +2202,15 @@ impl OnlineModel for KMeans {
         self.cfg.n_features
     }
 
-    /// `cluster`, `dist`, `dist_second`, plus optional `dist_0..dist_{k-1}` and `inertia`.
+    /// `cluster`, `dist`, `dist_second`, plus optional `dist_0..dist_{k-1}`,
+    /// `inertia`, and `radius`, `cluster_weight`, `dist_scaled`, `far`.
     fn n_outputs(&self) -> usize {
         3 + if self.cfg.emit_distances {
             self.cfg.k
         } else {
             0
         } + usize::from(self.cfg.emit_inertia)
+            + 4 * usize::from(self.cfg.emit_radius)
     }
 }
 
@@ -2335,6 +2416,7 @@ mod tests {
             learn: true,
             emit_distances: false,
             emit_inertia: false,
+            emit_radius: false,
             max_state_bytes: None,
         }
     }
@@ -2431,13 +2513,17 @@ mod tests {
     /// the first `k` distinct rows, every buffered row is assigned to its
     /// nearest seed with its decayed weight and the centres start as those
     /// weighted means, then every later row moves its centre by `w / n'`.
+    /// Each row's read is the three outputs and, after them, `emit_radius`'
+    /// four: the nearest cluster's radius `√r2`, its weight before the row's
+    /// decay, `dist / radius` where `r2 > 0`, and `far`, which without
+    /// split–merge has no cut to read.
     #[allow(clippy::type_complexity)]
     fn reference(
         c: &KMeansCfg,
         rows: &[[f64; 2]],
         ds: &[f64],
         ws: &[f64],
-    ) -> (Vec<[f64; 3]>, Vec<(f64, Vec<f64>, f64)>, f64) {
+    ) -> (Vec<[f64; 7]>, Vec<(f64, Vec<f64>, f64)>, f64) {
         let p = 2;
         let (mut w_sum, mut mean, mut var) = (0.0, vec![0.0; p], vec![0.0; p]);
         let mut mean_lo = vec![0.0; p];
@@ -2456,6 +2542,10 @@ mod tests {
         for ((row, &d), &w) in rows.iter().zip(ds).zip(ws) {
             let lam = c.decay.factor(d);
             let n_before = w_sum;
+            let weights_before: Vec<f64> = seeds
+                .as_ref()
+                .map(|cl| cl.iter().map(|s| s.0).collect())
+                .unwrap_or_default();
             w_sum *= lam;
             if let Some(cl) = seeds.as_mut() {
                 for s in cl.iter_mut() {
@@ -2466,7 +2556,7 @@ mod tests {
                 b.1 *= lam;
             }
             // Read before learning.
-            let mut out = [f64::NAN; 3];
+            let mut out = [f64::NAN; 7];
             if let Some(cl) = &seeds
                 && n_before >= c.min_weight
             {
@@ -2483,7 +2573,21 @@ mod tests {
                         second = v;
                     }
                 }
-                out = [j as f64, dd[j].sqrt(), second.sqrt()];
+                let radius = cl[j].2.sqrt();
+                let scaled = if cl[j].2 > 0.0 {
+                    dd[j].sqrt() / radius
+                } else {
+                    f64::NAN
+                };
+                out = [
+                    j as f64,
+                    dd[j].sqrt(),
+                    second.sqrt(),
+                    radius,
+                    weights_before[j],
+                    scaled,
+                    f64::NAN,
+                ];
             }
             preds.push(out);
             if w > 0.0 {
@@ -2598,7 +2702,9 @@ mod tests {
 
     #[test]
     fn every_step_matches_the_recursion_written_out() {
-        for standardize in [false, true] {
+        for (standardize, emit_radius) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
             let rows = blobs(40, 11);
             let mut s = 3u64;
             let ds: Vec<f64> = (0..rows.len())
@@ -2626,20 +2732,26 @@ mod tests {
                 min_weight: 4.0,
                 warm_rows: 9,
                 standardize,
+                emit_radius,
                 ..cfg(3)
             };
             let (want, want_clusters, want_w) = reference(&c, &rows, &ds, &ws);
             let mut m = KMeans::new(c).unwrap();
+            let mut scaled = 0;
             for (i, ((row, &d), &w)) in rows.iter().zip(&ds).zip(&ws).enumerate() {
                 let step = m.step(row, &[], d, w);
-                for (s, &w) in want[i].iter().enumerate() {
+                assert_eq!(step.pred.len(), if emit_radius { 7 } else { 3 });
+                for (s, &got) in step.pred.iter().enumerate() {
                     same(
-                        step.pred[s],
-                        w,
+                        got,
+                        want[i][s],
                         &format!("row {i} slot {s} std={standardize}"),
                     );
                 }
+                scaled += usize::from(emit_radius && !step.pred[5].is_nan());
             }
+            // The radius outputs were read, not left null throughout.
+            assert!(!emit_radius || scaled > 60, "{scaled} rows scaled");
             // Exact (task 252 (b)): the weight's recursion is the model's,
             // `w·λ + w_row` with `λ` from the same `Decay::factor` call, so
             // both sides take libm's `exp2` of the same step on the same
@@ -2654,6 +2766,89 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `emit_radius` reads the model it steps: `radius` and `cluster_weight`
+    /// are the nearest cluster's `√r2` and `n` before the row (its decay
+    /// included, a gap and a zero-weight row among the rows), `dist_scaled`
+    /// is `dist / radius`, and `far` is the cut `learn_row` applies -- a row
+    /// read as far is the one its cluster's far summary takes -- with no
+    /// value while there is no cut.
+    #[test]
+    fn the_radius_outputs_read_the_cluster_and_the_cut_the_row_meets() {
+        let mut m = KMeans::new(KMeansCfg {
+            warm_rows: 9,
+            decay: Decay::Halflife(40.0),
+            split_merge: 0.5,
+            split_merge_every_rows: 1_000_000,
+            emit_radius: true,
+            ..cfg(3)
+        })
+        .unwrap();
+        let mut rows = blobs(60, 21);
+        for i in (40..rows.len()).step_by(13) {
+            rows[i][0] += 4.0;
+        }
+        let (mut no_cut, mut far, mut near_rows) = (0, 0, 0);
+        for (i, r) in rows.iter().enumerate() {
+            let (d, w) = match i % 17 {
+                5 => (9.0, 0.0),
+                _ => (if i == 0 { 0.0 } else { 1.0 }, 1.0),
+            };
+            let before = m.clone();
+            let got = m.step(r, &[], d, w).pred;
+            assert_eq!(got.len(), 7);
+            if !before.seeded() {
+                assert!(got.iter().all(|v| v.is_nan()), "row {i}: {got:?}");
+                continue;
+            }
+            let j = got[0] as usize;
+            let c = &before.clusters[j];
+            assert_eq!(got[3].to_bits(), c.r2.sqrt().to_bits(), "row {i} radius");
+            assert_eq!(got[4].to_bits(), c.n.to_bits(), "row {i} cluster_weight");
+            if c.r2 > 0.0 {
+                assert_eq!(got[5].to_bits(), (got[1] / got[3]).to_bits(), "row {i}");
+            } else {
+                assert!(got[5].is_nan(), "row {i}: no spread, no dist_scaled");
+            }
+            let taken = m.far_rows[j] > before.far_rows[j];
+            if before.far_cut.is_finite() {
+                let d2 = c.dist2(r, &before.mw);
+                assert_eq!(got[6] == 1.0, d2 > before.far_cut, "row {i} far");
+                assert!(got[6] == 0.0 || got[6] == 1.0, "row {i}: {}", got[6]);
+                if w > 0.0 {
+                    assert_eq!(got[6] == 1.0, taken, "row {i}: far and learned far");
+                }
+                far += usize::from(got[6] == 1.0);
+                near_rows += usize::from(got[6] == 0.0);
+            } else {
+                assert!(got[6].is_nan(), "row {i}: no cut, no far");
+                assert!(!taken, "row {i}");
+                no_cut += 1;
+            }
+        }
+        assert!(
+            no_cut > 0 && far > 0 && near_rows > 100,
+            "{no_cut} {far} {near_rows}"
+        );
+    }
+
+    /// Given centres learn no spread and no weight: the radius is 0, the
+    /// weight 0, and neither `dist_scaled` nor `far` has a value; the rest
+    /// of the row is read as before.
+    #[test]
+    fn given_centres_have_no_radius_to_scale_by() {
+        let mut m = KMeans::new(KMeansCfg {
+            centers: Some(vec![vec![0.0, 0.0], vec![10.0, 0.0]]),
+            learn: false,
+            emit_radius: true,
+            ..cfg(2)
+        })
+        .unwrap();
+        let got = m.step(&[1.0, 0.0], &[], 0.0, 1.0).pred;
+        assert_eq!(got[..2], [0.0, 1.0]);
+        assert_eq!(got[3..5], [0.0, 0.0]);
+        assert!(got[5].is_nan() && got[6].is_nan(), "{got:?}");
     }
 
     #[test]
@@ -3304,6 +3499,9 @@ mod tests {
             warm_rows: 4,
             decay: Decay::Halflife(20.0),
             standardize: true,
+            split_merge: 0.5,
+            split_merge_every_rows: 10,
+            emit_radius: true,
             ..cfg(3)
         })
         .unwrap();
@@ -3315,7 +3513,8 @@ mod tests {
             let want = m.predict(r, d);
             assert_eq!(m, before, "predict mutated the model");
             let got = m.step(r, &[], d, w);
-            for s in 0..3 {
+            assert_eq!(got.pred.len(), want.pred.len());
+            for s in 0..got.pred.len() {
                 same(got.pred[s], want.pred[s], &format!("row {i} slot {s}"));
             }
             assert_eq!(got.n_eff, want.n_eff);

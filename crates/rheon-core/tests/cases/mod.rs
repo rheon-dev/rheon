@@ -1198,6 +1198,7 @@ fn kmeans_cfg() -> KMeansCfg {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        emit_radius: false,
         max_state_bytes: None,
     }
 }
@@ -3471,6 +3472,22 @@ pub fn all() -> Vec<Case> {
                 learn: false,
                 emit_distances: true,
                 emit_inertia: true,
+                emit_radius: false,
+                ..kmeans_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::None,
+            40
+        ),
+        // The radius outputs (PLAN 716): a cfg flag only, no state of its own;
+        // split-merge on, so the cut `far` reads is set by the saved row.
+        case!(
+            "kmeans_radius",
+            "KMeans",
+            KMeans,
+            KMeans::new(KMeansCfg {
+                emit_radius: true,
                 ..kmeans_cfg()
             })
             .unwrap(),
