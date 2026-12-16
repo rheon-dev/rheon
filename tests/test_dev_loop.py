@@ -211,7 +211,8 @@ def test_the_rust_test_profiles_are_dev_at_opt_level_one():
 def test_the_gate_and_ci_build_the_rust_tests_at_opt_level_one_and_the_loop_does_not():
     """The gate, CI's test job and the canary build the Rust tests with
     `--profile test-opt`; `scripts/quick.py`, the loop inside a task, whose
-    rebuild after an edit is what it spends its time on, stays on dev."""
+    rebuild after an edit is what it spends its time on, stays on dev, except
+    under `--extended`, whose ignored Monte Carlos need the gate's profile."""
     assert "test_profile=test-opt" in GATE
     for name in ("ci.yml", "polars-canary.yml"):
         text = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -223,7 +224,9 @@ def test_the_gate_and_ci_build_the_rust_tests_at_opt_level_one_and_the_loop_does
         ]
         assert runs and all("--profile test-opt" in line for line in runs), (name, runs)
     quick = (REPO / "scripts" / "quick.py").read_text(encoding="utf-8")
-    assert "test-opt" not in quick
+    # Only --extended names the profile (tests/test_test_impact.py holds that the
+    # essentials' command carries none).
+    assert 'TEST_PROFILE = "test-opt"' in quick
 
 
 # --- the parallel gate -------------------------------------------------------

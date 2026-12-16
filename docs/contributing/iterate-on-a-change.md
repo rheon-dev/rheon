@@ -52,7 +52,9 @@ The steps run from the checkout's root, in the order a task reaches them:
    (the mapped tests only; the essentials gate runs on the merged wave)`. To
    see what it would run without running it, add `--dry-run`.
 2. **At the end of the task, run `scripts/quick.sh --extended`.** It adds
-   the mapped files' extended tests.
+   the mapped files' extended tests, and builds its Rust tests with the
+   gate's `test-opt` profile (opt-level 1), so the ignored Monte Carlo tests
+   finish as they do in the gate; plain `quick.sh` stays on `dev`.
 3. **Run the lints, the test gate's non-test checks.** Run
    `uv lock --check` before any `uv run` command, because `uv run` rewrites
    a stale `uv.lock` and would hide lock drift. Then run the Rust checks:

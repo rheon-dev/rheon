@@ -711,7 +711,9 @@ runner hours per shard at 96 shards, right against the 325-minute stop.
 **Gate and CI Rust tests build at opt-level 1 as well.** The cargo profile
 `test-opt` is `dev` with workspace crates at opt-level 1 (dependencies are
 already at 1 under `dev`), selected by `scripts/gate.sh`, `ci.yml`, and
-`polars-canary.yml` via `--profile test-opt`. `scripts/quick.sh` stays on
+`polars-canary.yml` via `--profile test-opt`. So does `scripts/quick.sh
+--extended`, since its ignored tier holds Monte Carlos that run past 36
+minutes at opt-level 0. Plain `scripts/quick.sh` stays on
 `dev` because inner-loop time is dominated by rebuilds: 45 s on `dev`
 versus 205 s non-incremental at opt-level 1. Measured on the Mac at four
 threads, all `rheon-core` tests take 178 s wall time on `test-opt` (versus
