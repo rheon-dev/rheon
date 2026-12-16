@@ -332,6 +332,38 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **The adaptive refit's cost on short groups, and what is taken back of
+  it** (PLAN 761, 762). Where every group pays its refit (400 groups of
+  2,000 rows, no decay, `fit_predict` on one thread, the best of three
+  fits, two interleaved runs; macOS arm64, load 4-5), a default `huber` or
+  `sgd(loss="huber")` group refits at each doubling of its buffer and fits
+  each settled try's two halves apart, where 2.2.0 refit once at 500 rows.
+  Nanoseconds a row, 2.2.0 / the adaptive refit as first built / now: at
+  five features `huber` 570 / 893 / 849 (clean) and 590 / 986 / 925 (+50
+  on 10% of the rows), `sgd(loss="huber")` 292 / 586 / 501 and 314 / 711 /
+  586; at one feature `huber` 388 / 412 / 404 and 397 / 461 / 445, `sgd`
+  243 / 284 / 263 and 259 / 339 / 300. `quantile` keeps its count and is
+  level. What was taken back moves no number: each half is fit on its own
+  rows where it was fit over every row of the try with the other half's
+  weights at 0, which every sum skipped or added as an exact 0; the
+  weighted Gram the refit's passes solve is summed up to eight features in
+  one pass with every entry in registers, the same products in the same
+  order as the 4 × 4 blocks it replaces there, which took 16 products a
+  block over a width padded to a multiple of 4 (48 a row at five features
+  where 15 are needed; over 1,024 rows on an M-series core 3.5 ns a row
+  against 1.45, 1.7 against 0.54 at one feature); and a pass's stop reads
+  the fitted values' terms only where the move alone does not decide it,
+  by a bound that rounds to at least theirs. Every output of 1,020 streams
+  (`huber` and `sgd(loss="huber")` at one and five features, 0% to 40%
+  outliers and Student's t noise, 2,000 rows; and outliers in the first
+  500 of 8,000 rows, 150 seeds) is the same to the bit. The rest is the
+  tries' own passes and the halves' (at five features about 240 and 105
+  ns a row for `huber`, 205 and 112 for `sgd`), named as the cause; a
+  stop for the halves at `1e-6` of the scale, the one cheaper form
+  measured that keeps the halves' rule, moved the commit of 4 of those
+  1,020 streams, a half that does not meet the refit's own stop within
+  its passes there meeting the looser one.
+
 - **A window run under `group_close` pays for its index** (PLAN 718):
   measured on 2 million rows over 10,000 keys round robin (macOS arm64,
   `/usr/bin/time -l`), `"idle"` adds about 97 instructions a row (+2.1%,
