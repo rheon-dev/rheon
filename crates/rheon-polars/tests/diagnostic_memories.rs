@@ -124,6 +124,23 @@ fn spec(memories: &[(&str, f64)]) -> Spec {
 /// text.
 type Fields = Vec<(String, Vec<Vec<Option<u64>>>, Vec<String>)>;
 
+/// One row of a column as text. A struct row prints its fields' values: its
+/// `AnyValue`'s debug form carries the whole `StructArray`, so printing it
+/// per row is quadratic in the rows.
+fn row_text(s: &Series, i: usize) -> String {
+    match s.dtype() {
+        DataType::Struct(_) => {
+            let fields = s.struct_().unwrap().fields_as_series();
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{}={}", f.name(), row_text(f, i)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        _ => format!("{:?}", s.get(i).unwrap()),
+    }
+}
+
 /// Every field of the struct, by name, each row as the bits of its numbers:
 /// a float's bits, a list's entries' bits, anything else as text.
 fn run(spec: Spec, df: &DataFrame) -> Fields {
@@ -166,7 +183,7 @@ fn run(spec: Spec, df: &DataFrame) -> Fields {
                     (name, vec![], text.collect())
                 }
                 _ => {
-                    let text = (0..s.len()).map(|i| format!("{:?}", s.get(i).unwrap()));
+                    let text = (0..s.len()).map(|i| row_text(&s, i));
                     (name, vec![], text.collect())
                 }
             }

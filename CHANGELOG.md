@@ -160,6 +160,23 @@ functions or window operators, outside the `Moves:` grammar.
   n rows formatted n² rows of output (11.7 GB at 8,000). No code changed and
   no output moves.
 
+- **The bank's per-row path takes back most of what 2.2.0's checks added on
+  arm64.** `exp2` is taken once a row for the settled fraction where it was
+  taken twice (the held rows' clock is 0 without an `embargo`, so the two
+  values are the same to the bit), the residual diagnostics past the spread
+  are skipped with one test where each tested its own field, and the highest
+  `min_weight` floor, the late-label age and the audit and label-clock stamp
+  are read only where a spec uses them. Instructions a row on arm64
+  (`proc_pid_rusage`, minimum of five interleaved runs, one thread):
+  `holt` 2,663 to 2,510 (-5.8%, cycles -5.0%), the cheapest bank case, a
+  sequential test, 2,079 to 2,011 (-3.3%), and `ewridge` at 5 features
+  5,691 to 5,533 (-2.8%); over five groups `holt` -4.5%, a sequential test
+  -4.1%, `ewridge` -2.3%. That is 153 of the 222 instructions 2.2.0 added to
+  a `holt` row and 68 of the 70 it added to a sequential test's. The cases
+  of 1,000 groups of one row each change by -0.3% and -1.0%: their cost is
+  each group's setup, not its row. Every output, notice and saved state is
+  the same to the bit. Not measured on x86.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed
