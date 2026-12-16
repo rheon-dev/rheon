@@ -563,7 +563,7 @@ def test_a_monotone_close_refuses_a_lesser_key_and_a_state_of_another_close(tmp_
         rp.stream.merge(frames, clock="t", group="day", group_close="monotone")
     with pytest.raises(ValueError, match="no group is given"):
         rp.stream.merge(frames, clock="t", group_close="monotone")
-    with pytest.raises(ValueError, match='group_close must be "monotone" or None'):
+    with pytest.raises(ValueError, match='group_close must be "monotone", "idle", "flag"'):
         rp.stream.merge(frames, clock="t", group="day", group_close="session")  # type: ignore[call-overload]
     good = {
         "a": pl.DataFrame({"t": [1.0, 2.0, 5.0, 6.0], "day": [1, 1, 2, 2]}),

@@ -2388,6 +2388,7 @@ fn merge_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
         carry: vec!["x".into(), "s".into()],
         skip_step_back: false,
         monotone: false,
+        close: Default::default(),
     };
     let mut merge = Merge::new(
         vec!["in".into()],

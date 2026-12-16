@@ -21,6 +21,7 @@ fn cfg(monotone: bool, skip: bool) -> MergeConfig {
         carry: vec!["x".into()],
         skip_step_back: skip,
         monotone,
+        close: Default::default(),
     }
 }
 

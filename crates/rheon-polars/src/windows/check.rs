@@ -185,7 +185,14 @@ impl Windows {
                 _ => return Err("its keys do not name its groups one to one".into()),
             }
         }
-        if named.contains(&false) {
+        // A slot no key names is a group a close freed (`closing.rs`, PLAN
+        // 718), kept as a fresh group for the next group made: nothing waits
+        // on it, and the silent list does not hold it.
+        if named
+            .iter()
+            .zip(&self.groups)
+            .any(|(&seen, g)| !seen && (g.linked || !g.waiting.is_empty() || !g.pending.is_empty()))
+        {
             return Err("its keys do not name its groups one to one".into());
         }
         Ok(())
