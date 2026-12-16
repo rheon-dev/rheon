@@ -2772,6 +2772,15 @@ pub(crate) fn dot_aug_inline(beta: &[f64], x: &[f64], fit_intercept: bool) -> f6
 
 mod condition;
 pub(crate) use condition::{OverMoments, digit_limit, norm1_estimate};
+mod inverse_columns;
+pub(crate) use inverse_columns::WIDE_SHARES;
+/// The wide systems the tests of the columns' diagonal are run on, and how
+/// often it was taken, for the tests of the model that reads it.
+#[cfg(test)]
+pub(crate) mod wide_cases {
+    pub(crate) use super::inverse_columns::COLUMNS_TAKEN;
+    pub(crate) use super::inverse_columns::tests::{DESIGNS, Design, Normal, rows, ulp};
+}
 #[cfg(test)]
 pub(crate) mod condition_switches {
     pub(crate) use super::condition::{SHORTCUT_OFF, SHORTCUTS, ridge_holds};

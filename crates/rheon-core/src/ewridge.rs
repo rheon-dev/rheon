@@ -69,7 +69,7 @@ use crate::lincon::{ConstraintProj, LinearConstraints, system_constraint_matrix}
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::qp::QpWork;
 use crate::since::Since;
-use crate::solve::{FactorWork, OverMoments, QuadWork, SpdFactor, dot_aug};
+use crate::solve::{FactorWork, OverMoments, QuadWork, SpdFactor, WIDE_SHARES, dot_aug};
 use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -4804,24 +4804,51 @@ impl Pending {
                 let edf = self.edf0 + (free - pen_trace).clamp(0.0, free);
                 return (edf, sup);
             }
-            let inv = self.factor.inverse_diagonal(self.to.len());
-            let mut edf = self.edf0;
-            let mut sup = self.sup0.clone();
-            for (i2, to) in self.to.iter().enumerate() {
-                let lam_i = self.lam_diag.get(i2).copied().unwrap_or_else(|| {
-                    if i2 == 0 {
-                        self.lam_intercept.unwrap_or(self.lam)
-                    } else {
-                        self.lam
-                    }
-                });
-                let share = (1.0 - lam_i * inv[i2]).clamp(0.0, 1.0);
-                edf += share;
-                if let Some(zi) = *to {
-                    sup[zi] = share;
-                }
+            self.shares_of(&self.inverse_diagonal())
+        })
+    }
+
+    /// `A⁻¹`'s diagonal, which the shares are read from. A system of
+    /// [`WIDE_SHARES`] columns or more whose inverse is sure to be numbers
+    /// reads it as the squared norms of `L⁻¹`'s columns
+    /// ([`SpdFactor::inverse_diagonal_columns`]), a sixth of the work and no
+    /// farther from the exact diagonal; every other system as it always has,
+    /// to the bit, an inverse that may overflow among them, so that where a
+    /// share is not a number is the same.
+    fn inverse_diagonal(&self) -> Vec<f64> {
+        let k = self.to.len();
+        if self.numbers && k >= WIDE_SHARES {
+            self.factor.inverse_diagonal_columns()
+        } else {
+            self.factor.inverse_diagonal(k)
+        }
+    }
+
+    /// The effective degrees of freedom and the shares from `inv`, `A⁻¹`'s
+    /// diagonal: `1 − λ_i (A⁻¹)_ii` a column, held to `[0, 1]`, and their
+    /// sum over `edf0`.
+    fn shares_of(&self, inv: &[f64]) -> (f64, Vec<f64>) {
+        let mut edf = self.edf0;
+        let mut sup = self.sup0.clone();
+        for (i2, to) in self.to.iter().enumerate() {
+            let lam_i = self.lam_at(i2);
+            let share = (1.0 - lam_i * inv[i2]).clamp(0.0, 1.0);
+            edf += share;
+            if let Some(zi) = *to {
+                sup[zi] = share;
             }
-            (edf, sup)
+        }
+        (edf, sup)
+    }
+
+    /// Column `i2`'s penalty, the factor's jitter included.
+    fn lam_at(&self, i2: usize) -> f64 {
+        self.lam_diag.get(i2).copied().unwrap_or_else(|| {
+            if i2 == 0 {
+                self.lam_intercept.unwrap_or(self.lam)
+            } else {
+                self.lam
+            }
         })
     }
 
@@ -6431,3 +6458,5 @@ mod leverage_oracle_tests;
 
 #[cfg(test)]
 mod footprint_tests;
+#[cfg(test)]
+mod wide_shares_tests;

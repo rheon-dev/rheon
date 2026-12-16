@@ -215,6 +215,46 @@ functions or window operators, outside the `Moves:` grammar.
   each group's setup, not its row. Every output, notice and saved state is
   the same to the bit. Not measured on x86.
 
+- **A wide `ewridge` reads a solve's data shares with a sixth of the
+  arithmetic.** The shares behind `support_coef`, the effective degrees of
+  freedom and the noise gate's statistic are `1 - ridge * (A^-1)_jj`, with
+  `A = L L'` the system the solve factors. From 256 features the diagonal
+  of `A^-1` is now the squared norms of the columns of `L^-1`: one forward
+  substitution a column, begun at the column's own row, `k^3/6`
+  multiply-adds, where it was two full triangular solves of the identity,
+  `k^3`. At 1,000 features a read takes 2.2 ms where it took 7.7 (arm64,
+  native, 14 threads; 9.0 against 41 on one thread), at 256 features 0.12
+  against 0.48, and it is 2.8 to 6.3 times faster at every width from 256
+  to 1,500 on 1, 4 and 14 threads. The first 2,000 rows at 1,000 features
+  run at 4,549 rows a second where they ran at 3,666, with 38% fewer
+  instructions (6,000 rows: 3,660 against 3,258; 5,000 rows at 500
+  features: 10,577 against 9,142). x86 is not timed.
+
+  The numbers move in their last places, and are no farther from the exact
+  ones. Against the exact diagonal of the same factor (floats of 320 bits),
+  on independent, factor, lagged and collinear streams with 0.8 to 2 rows a
+  feature at 256 to 1,000 features, the full solve's root-mean-square error
+  is 1.9 to 2.9 last places of an entry and its largest 83; the columns'
+  1.3 to 1.6 and 30. In the outputs, measured from the first solve to twice
+  its rows: a share is within 3.1 roundings of 1.0 (`2^-53` each) of the
+  exact share (2.6 before; the root mean square 0.35 in both), and the two
+  forms differ in 622 of 17,072 shares, by 3 at most; the effective degrees
+  of freedom are within 11 of their last places of the exact sum in either
+  form, and 1 apart at most; the gate's statistic is the same double in 31
+  of 32 solves and 42 of its last places apart in the other, a first solve
+  where it divides by an `n - edf - 1` near 0 and one last place of `edf`
+  is worth that many of it. No verdict of the gate changed in any run.
+  Under 256 features, on a fit under a bound or a fixed sum, and in
+  `se_coef` and the influence fields, every number is the same to the bit,
+  as are the predictions and coefficients at every width, which read no
+  share.
+
+  A saved state written before this change holds the full solve's shares
+  of its last solve. It loads, re-saves the same bytes, and serves those
+  shares, within the distances above of the columns', until its next
+  solve; from that solve on it continues as a run on this build does.
+  Moves: `*.support_coef`, `*.error_inflation_*`.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed
