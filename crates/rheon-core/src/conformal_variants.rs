@@ -55,8 +55,13 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place};
 use crate::conformal::{Conformal, HELD_GAIN_BOUND, gauss_gain, upper_z};
 
 /// Default row window for `emit_conformal_p` when neither
-/// `conformal_p_window_rows` nor `conformal_p_window_size` is given, on an
-/// explicit clock or when `half_life` is infinite.
+/// `conformal_p_window_rows` nor `conformal_p_window_size` is given and the
+/// half-life is infinite. Without decay every score in the window counts
+/// alike and the conformal p-value is exact at any count, so this bounds the
+/// state and stands in for no warm-up. On a clock column with a finite
+/// half-life the default is a window of the clock instead, ten half-lives
+/// long (`rheon_polars`' `Spec::conformal_p_default_span`), and no row count
+/// is used.
 pub const DEFAULT_CONFORMAL_P_WINDOW_ROWS: usize = 1000;
 
 /// Minimum default row window for `emit_conformal_p` when scaled by a short
@@ -75,10 +80,12 @@ pub const CONFORMAL_P_ENTRY_BYTES: u64 = 24;
 ///
 /// On a row clock with a finite effective half-life `h`, scales to
 /// `ceil(10 * h)` (capturing `1 - 2^-10 ≈ 99.9%` of the decayed weight),
-/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`]; on an explicit clock or an
-/// infinite half-life, [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`]. Either is capped
-/// to fit inside `per_ring_cap` (when `per_ring_cap` holds at least one
-/// entry), so a default is never what refuses a spec.
+/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`]; given `None`,
+/// [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`]. Either is capped to fit inside
+/// `per_ring_cap` (when `per_ring_cap` holds at least one entry), so a
+/// default is never what refuses a spec. A clock column reaches `None` here
+/// only under an infinite half-life: with a finite one its default window is
+/// ten half-lives of the clock ([`ConformalPWindow::Clock`]), not rows.
 pub fn default_conformal_p_window_rows(row_clock_decay: Option<Decay>, per_ring_cap: u64) -> usize {
     let half_life = match row_clock_decay {
         Some(Decay::Halflife(h)) if h.is_finite() && h > 0.0 => Some(h),

@@ -802,3 +802,137 @@ def test_default_conformal_p_window_scales_with_row_clock_half_life():
     a = rp.ModelBank([s_auto]).fit_predict(df)["m"].struct.field("conformal_p_y")
     b = rp.ModelBank([s_explicit]).fit_predict(df)["m"].struct.field("conformal_p_y")
     assert a.equals(b)
+
+
+def _irregular_clock_frame(n: int = 600, *, seed: int = 0) -> pl.DataFrame:
+    """An explicit-clock stream with irregular stamps, a few gaps past a
+    ``gap_cap`` of 5, uneven weights and rows of weight 0, one run of them
+    across a long gap. Stamps are whole microseconds, so a Datetime copy of
+    the clock holds the same times."""
+    rng = np.random.default_rng(seed)
+    gaps = rng.exponential(1.0, n)
+    gaps[0] = 0.0
+    for at, long in ((97, 40.0), (211, 12.5), (301, 60.0), (452, 7.25)):
+        gaps[at] = long
+    t = np.round(np.cumsum(gaps) * 1e6) / 1e6
+    x0 = rng.standard_normal(n)
+    y = 0.4 + 1.3 * x0 + (0.5 + 0.4 * np.sin(t / 15.0)) * rng.standard_normal(n)
+    w = rng.uniform(0.3, 2.0, n)
+    w[::11] = 0.0
+    w[299:304] = 0.0
+    return pl.DataFrame({"t": t, "x0": x0, "y": y, "w": w})
+
+
+def _conformal_p_longhand(
+    t: np.ndarray,
+    w: np.ndarray,
+    a: np.ndarray,
+    *,
+    half_life: float,
+    span: float,
+    gap_cap: float,
+) -> tuple[np.ndarray, float]:
+    """The conformal p-value over a window of the clock, from its definition.
+
+    Age is the clock's difference with each step between counted rows
+    capped at ``gap_cap``; a row of weight 0 is predicted and moves no clock
+    and enters no window. A score is in the window while its age is under
+    ``span``, weighted ``w_i 0.5^(age / half_life)``, and the row's own
+    weight (the entries' mean weight at weight 0) enters both sums. Returns
+    the p-values and the closest any age came to ``span``."""
+    out = np.full(len(t), np.nan)
+    held: list[tuple[float, float, float]] = []  # (clock, score, weight)
+    clock = 0.0
+    last: float | None = None
+    closest = math.inf
+    for i in range(len(t)):
+        now = clock if last is None else clock + min(t[i] - last, gap_cap)
+        if np.isfinite(a[i]):
+            ages = [now - c for c, _, _ in held]
+            closest = min([closest, *(abs(g - span) for g in ages)])
+            active = [(g, s, wi) for g, (_, s, wi) in zip(ages, held, strict=True) if g < span]
+            if active:
+                om = np.array([wi * 0.5 ** (g / half_life) for g, _, wi in active])
+                ge = np.array([s >= a[i] for _, s, _ in active])
+                own = w[i] if w[i] > 0.0 else om.sum() / len(om)
+                out[i] = (om[ge].sum() + own) / (om.sum() + own)
+        if w[i] > 0.0:
+            clock, last = now, t[i]
+            if np.isfinite(a[i]):
+                held.append((now, float(a[i]), float(w[i])))
+    return out, closest
+
+
+def test_the_default_conformal_p_window_on_a_clock_is_ten_half_lives_of_it():
+    """On an explicit clock with a finite half-life, with no window given,
+    ``conformal_p`` ranks a row's score among the scores of the last ten
+    half-lives of the clock: a count of rows would hold an hour of scores at
+    one row rate and a month at another. Held against the definition written
+    out here, on irregular stamps with gaps past ``gap_cap`` and rows of
+    weight 0; the same to the bit as ``conformal_p_window_size = 10 h`` and
+    under any chunking; and on a Datetime clock with a duration half-life.
+    The old default of 1,000 rows gives other p-values on this stream: by
+    little where a scored row has weight (past ten half-lives a score
+    carries under ``2^-10`` of its weight), more at weight 0, where the
+    entries' mean weight is the row's own."""
+    h, cap = 6.0, 5.0
+    df = _irregular_clock_frame(seed=73)
+
+    def spec(**kw: Any) -> Any:
+        return rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            weight="w",
+            emit_sigma=True,
+            emit_conformal_p=True,
+            **kw,
+        )
+
+    numeric = {"clock": "t", "gap_cap": cap, "half_life": h}
+    out = rp.ModelBank([spec(**numeric)]).fit_predict(df)["m"].struct.unnest()
+    pred = out["pred_y"].to_numpy()
+    sig = out["sigma_y"].to_numpy()
+    got = out["conformal_p_y"].to_numpy()
+    y, t, w = (df[c].to_numpy() for c in ("y", "t", "w"))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        a = np.where(np.isfinite(pred) & (sig > 0.0), np.abs(y - pred) / sig, np.nan)
+
+    want, closest = _conformal_p_longhand(t, w, a, half_life=h, span=10.0 * h, gap_cap=cap)
+    # No age sits on the window's edge, where the comparison would rest on
+    # the last bit of a sum of steps.
+    assert closest > 1e-6, closest
+    assert np.isfinite(want).sum() > 450
+    np.testing.assert_array_equal(np.isnan(got), np.isnan(want))
+    np.testing.assert_allclose(got, want, rtol=1e-12, atol=0.0)
+    # The window binds: rows are scored against fewer scores than they were
+    # handed, and zero-weight rows are scored too.
+    assert np.isfinite(got[w == 0.0]).sum() > 40
+
+    explicit = spec(**numeric, conformal_p_window_size=10.0 * h)
+    same = rp.ModelBank([explicit]).fit_predict(df)["m"].struct.unnest()["conformal_p_y"]
+    assert same.equals(out["conformal_p_y"], null_equal=True)
+
+    old = spec(**numeric, conformal_p_window_rows=1000)
+    rows = rp.ModelBank([old]).fit_predict(df)["m"].struct.unnest()["conformal_p_y"].to_numpy()
+    assert (np.abs(np.nan_to_num(rows) - np.nan_to_num(got)) > 1e-9).sum() > 100
+
+    bank = rp.ModelBank([spec(**numeric)])
+    cuts = [0, 1, 2, 50, 97, 98, 299, 301, 302, 303, 450, len(df)]
+    parts = [
+        bank.fit_predict(df.slice(lo, hi - lo))["m"].struct.unnest()["conformal_p_y"]
+        for lo, hi in zip(cuts, cuts[1:], strict=False)
+    ]
+    assert pl.concat(parts).equals(out["conformal_p_y"], null_equal=True)
+
+    base = dt.datetime(2026, 1, 1)
+    stamps = pl.Series("t", [base + dt.timedelta(microseconds=round(s * 1e6)) for s in t])
+    temporal = spec(
+        clock="t",
+        gap_cap=dt.timedelta(seconds=cap),
+        half_life=dt.timedelta(seconds=h),
+    )
+    on_time = rp.ModelBank([temporal]).fit_predict(df.with_columns(stamps))["m"].struct.unnest()
+    tp = on_time["conformal_p_y"].to_numpy()
+    np.testing.assert_array_equal(np.isnan(tp), np.isnan(got))
+    np.testing.assert_allclose(tp, got, rtol=1e-12, atol=0.0)
