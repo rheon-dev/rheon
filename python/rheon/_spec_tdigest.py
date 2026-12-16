@@ -24,10 +24,10 @@ def tdigest(
 
     Use it for signed or zero-centered series (returns, residuals, spreads) where
     relative-accuracy sketches lose precision near zero. Every level is read before
-    learning the row so outputs stay out-of-sample. Without ``half_life`` or ``lam`` it
-    accumulates all history; with one it forgets, each row weighing
-    ``weight * 0.5 ** (age / half_life)``. Use :func:`ddsketch` for hard-window
-    quantiles, or :func:`dist_fit` for parametric tail fits.
+    learning the row so outputs stay out-of-sample, over all history or, under
+    ``half_life`` or ``lam``, each row weighing ``weight * 0.5 ** (age / half_life)``.
+    Use :func:`ddsketch` for hard-window quantiles, or :func:`dist_fit` for parametric
+    tail fits.
 
     .. rubric:: Parameters
 
@@ -127,7 +127,7 @@ def tdigest(
     read's end pieces are flat: a rank in the outer half of an end centroid reads that
     centroid's mean, not a line to the smallest or largest row ever seen, which may be
     a row whose weight is long gone. Under a half-life of ``h`` rows, Kish's ``n_t``
-    settles near ``2.885 * h``.
+    comes to about ``2.885 * h``.
 
     .. rubric:: Examples
 
