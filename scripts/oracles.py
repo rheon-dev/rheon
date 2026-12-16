@@ -552,12 +552,15 @@ def worse(key: str, before: float, after: float) -> bool:
     return after > before
 
 
-def raised_value(doc: dict, key: str, v: float) -> float:
-    """A ``[[raised]]`` entry's ``from``/``to`` as the gap ``numbers`` keys."""
+def raised_value(doc: dict, key: str, v: float, floor: float | None = None) -> float:
+    """A ``[[raised]]`` entry's ``from``/``to`` as the gap ``numbers`` keys:
+    a worst or p95 under ``floor`` (the case's in ``doc`` when None) is the
+    floor."""
     case, f = key.rsplit(".", 1) if "." in key else ("", key)
     if f in ("worst", "p95"):
         e = doc.get("case", {}).get(case, {})
-        return max(abs(v - float(e.get("ideal", 0.0))), float(e.get("floor", 0.0)))
+        floor = float(e.get("floor", 0.0)) if floor is None else floor
+        return max(abs(v - float(e.get("ideal", 0.0))), floor)
     return v
 
 
@@ -586,8 +589,10 @@ def _rebase_allows(before_doc: dict, after_doc: dict, ledger: dict) -> dict[str,
 
 
 def raised_entries(ledger: dict) -> Counter:
-    """The ledger's ``[[raised]]`` entries as (key, from, to) in the gaps
-    ``numbers`` keys, each counted: one entry answers one raise."""
+    """The ledger's ``[[raised]]`` entries as (key, from, to), a worst or p95
+    as its gap with no floor, each counted: one entry answers one raise. A
+    floor added since a raise does not unmake it: ``_unexplained`` lifts
+    each entry to the floor of the step it answers."""
     out: Counter = Counter()
     for r in ledger.get("raised", []):
         if {"key", "from", "to"} <= set(r):
@@ -595,11 +600,30 @@ def raised_entries(ledger: dict) -> Counter:
             out[
                 (
                     k,
-                    written(raised_value(ledger, k, r["from"])),
-                    written(raised_value(ledger, k, r["to"])),
+                    written(raised_value(ledger, k, r["from"], 0.0)),
+                    written(raised_value(ledger, k, r["to"], 0.0)),
                 )
             ] += 1
     return out
+
+
+def _answer(step: tuple, before: dict, after: dict, entries: Counter) -> tuple | None:
+    """The entry in ``entries`` that answers ``step``, (key, from, to) in
+    ``numbers``' gaps: a worst or p95 entry lifted to the case's floor on
+    each side of the step, the floor it had then, so a raise answered before
+    its case had a floor stays answered once it has one."""
+    k, b, a = step
+    case, _, f = k.rpartition(".")
+    if f not in ("worst", "p95"):
+        return step if step in entries else None
+    fb, fa = float(before.get(f"{case}.floor", 0.0)), float(after.get(f"{case}.floor", 0.0))
+    found = [
+        e
+        for e in entries
+        if e[0] == k and (written(max(e[1], fb)), written(max(e[2], fa))) == (b, a)
+    ]
+    # One not yet spent, if any: the caller spends it.
+    return max(found, key=lambda e: entries[e] > 0, default=None)
 
 
 def _unexplained(
@@ -648,10 +672,11 @@ def _unexplained(
         ):
             continue
         step = (k, written(before[k]), written(after[k]))
-        if unused[step] > 0:
-            unused[step] -= 1
+        entry = _answer(step, before, after, unused)
+        if entry is not None and unused[entry] > 0:
+            unused[entry] -= 1
             continue
-        spent = "; the entries for it answered earlier raises, one each" if step in unused else ""
+        spent = "; the entries for it answered earlier raises, one each" if entry else ""
         out.append(f"{k}: {before[k]:.6g} -> {after[k]:.6g} with no [[raised]] entry for it{spent}")
     return out
 
@@ -705,8 +730,10 @@ def check_file(doc: dict, changelog: str) -> list[str]:
             errors.append(f"{where}: no such number")
         elif not worse(
             r["key"],
-            raised_value(doc, r["key"], r["from"]),
-            raised_value(doc, r["key"], r["to"]),
+            # As the number stood when it was raised: a floor added since
+            # may cover both ends, and the raise is still history.
+            raised_value(doc, r["key"], r["from"], 0.0),
+            raised_value(doc, r["key"], r["to"], 0.0),
         ):
             errors.append(f"{where}: `to` {r['to']} asks no more of the ledger than {r['from']}")
         if not isinstance(r["date"], dt.date):

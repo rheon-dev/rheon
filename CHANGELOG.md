@@ -5324,6 +5324,15 @@ functions or window operators, outside the `Moves:` grammar.
   not enter, and two CI runners of the same code read 352 and 350 of 380.
   Its tolerance is 15%, twice that spread, where 6% covered one case. No
   output moves.
+- **The oracle ledger's `kalman` level cases at 8,000 and 12,000 rows have
+  a round-off floor.** Once the prior has faded, `kalman`'s coefficients
+  at a level of 1e4 and EW least squares' agree to the rounding of an
+  intercept of that size, and two kinds of CI runner read the gap as 7 to
+  16 of its ulps (2^-39), swapping them on the same code. Each case's floor
+  is the bound the level's predictions are held to, 64 `u (|L| + max|y|)`,
+  7.1e-11. `scripts/oracles.py raises` reads a raise of a worst or p95 at
+  the floor its case had when it was raised, so a floor added later leaves
+  the earlier raises answered. No output moves.
 - **The GARCH-X second opinion no longer holds EGARCH to `α ≥ |γ|`**
   (review 2026-12-05, THY-34; PLAN 628). The model's box has had no such
   face since 2.1.0; scipy's reference kept it, which bound nothing at the
