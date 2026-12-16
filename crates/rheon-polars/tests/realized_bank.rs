@@ -6,6 +6,7 @@
 //! the bytes.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{Decay, OnlineModel, Realized, RealizedCfg, WindowClosed};
 use rheon_polars::{Bank, Spec};
 

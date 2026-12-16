@@ -12,6 +12,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyCapsule};
 use pyo3_polars::{PyDataFrame, PySeries};
+use rheon_codec::BankFiles;
 use rheon_polars::rheon_core::ClockValue;
 use rheon_polars::{Bank, GroupKey, Spec, StructArray, chunk_from_frame, export_struct_to_c};
 
@@ -2086,7 +2087,7 @@ fn spec_output_fields(spec_json: &str) -> PyResult<Vec<String>> {
 #[pyfunction]
 fn resolved_defaults(spec_json: &str) -> PyResult<String> {
     let spec: Spec = from_json(spec_json).map_err(PyValueError::new_err)?;
-    let resolved = rheon_polars::resolved_defaults(&spec).map_err(PyValueError::new_err)?;
+    let resolved = rheon_codec::resolved_defaults(&spec).map_err(PyValueError::new_err)?;
     serde_json::to_string(&resolved).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 

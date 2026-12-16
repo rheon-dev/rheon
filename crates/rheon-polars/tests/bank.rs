@@ -1,6 +1,7 @@
 //! Bank-level integration tests: chunk invariance, save/load mid-stream,
 //! per-group independence (docs/PLAN.md §9). The oracle tests live in pytest.
 
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, ChunkOut, GroupKey, ModelKind, Spec, Stream};
 
 /// A group key, as a reader is narrowed to it.

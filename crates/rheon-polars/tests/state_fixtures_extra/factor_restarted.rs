@@ -13,6 +13,7 @@
 //! with no lags written, the one fixture whose sandwich keeps the window
 //! truncated at the horizon (`kernel`; review 1211, HSP-04, schema 74).
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The specs of `bank_breaks_factor`: a quantile fit's breaks under a
 /// horizon on the clock (the embargo's), with uneven weights, and an

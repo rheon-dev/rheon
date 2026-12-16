@@ -4,6 +4,7 @@
 //! says where it did not.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// A spec from JSON, filled, validated and built, as every door does it.
@@ -122,7 +123,7 @@ fn an_infinite_cadence_reads_back_from_json() {
         accepted(&json);
         let mut spec: Spec = serde_json::from_str(&json).unwrap();
         spec.check().unwrap();
-        rheon_polars::resolved_defaults(&spec).unwrap_or_else(|e| panic!("{e}\n{json}"));
+        rheon_codec::resolved_defaults(&spec).unwrap_or_else(|e| panic!("{e}\n{json}"));
         let mut bank = Bank::new(vec![spec]).unwrap();
         bank.fit_predict(&df).unwrap();
         let text = bank

@@ -6,6 +6,7 @@
 //! (`embargo` / `label_clock`) rows, weight-0 rows, and `Bank::predict` rows.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{
     ChangeNorm, CorrChange, CorrChangeCfg, CorrChangeKind, DdSketchModel, DdSketchModelCfg, Decay,
     EwmMoments, EwmMomentsCfg, Expectile, ExpectileCfg, Hawkes, HawkesCfg, Isotonic, IsotonicCfg,

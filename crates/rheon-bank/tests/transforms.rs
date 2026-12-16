@@ -9,6 +9,7 @@ mod common;
 use common::{Owned, Table, assert_field, assert_outputs, lcg};
 use rheon_bank::ops::{self, Period};
 use rheon_bank::{Bank, Batch, Column, Data, ErrorKind, Spec, TimeUnit, Windows};
+use rheon_codec::BankFiles;
 
 /// The formulas, as the Python package writes their trees: a mean looking
 /// back, one looking ahead, a daily profile and the deviation from the

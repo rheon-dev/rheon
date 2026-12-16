@@ -5,6 +5,7 @@
 //! (`audit/tests.rs`) and scipy's and statsmodels' (`tests/test_audit.py`).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{AuditTable, Bank, Spec};
 
 fn spec(extra: &str) -> Spec {

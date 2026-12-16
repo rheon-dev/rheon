@@ -6,6 +6,7 @@
 //! `max_state_bytes`; and a term's shape is checked by name.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{
     Decay, OnlineModel, PowerVariation, PowerVariationCfg, PvKernel, PvTerm, PvTermKind,
     WindowClosed,

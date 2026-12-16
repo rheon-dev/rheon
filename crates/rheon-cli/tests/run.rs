@@ -1,10 +1,11 @@
 //! CLI-level tests: streaming a parquet file through a TOML config, chunk
 //! invariance across chunk_size, and resume-from-state (docs/PLAN.md task 15).
 
+use rheon_codec::{BankFiles, run_config};
 use std::path::{Path, PathBuf};
 
 use polars::prelude::*;
-use rheon_polars::{Bank, Format, RunConfig, run_config};
+use rheon_polars::{Bank, Format, RunConfig};
 
 fn tmp(name: &str) -> PathBuf {
     let mut p = std::env::temp_dir();

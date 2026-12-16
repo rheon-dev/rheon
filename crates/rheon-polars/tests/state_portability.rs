@@ -28,6 +28,7 @@
 //! file this process wrote: the same code path, with only the writer
 //! differing.
 
+use rheon_codec::BankFiles;
 use std::path::PathBuf;
 
 use polars::prelude::*;

@@ -8,6 +8,7 @@
 //! `fit` takes, a state saved mid-window, and groups on clocks of their own.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Like, PAR_MIN_ROWS, Spec, WindowsConfig, WindowsRun};
 
 const TREE: &str = r#"["-", ["rewm_mean", ["col", "mid"], {"half_life": 5.0, "window_size": 10.0}], ["col", "mid"]]"#;

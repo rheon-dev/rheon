@@ -14,6 +14,7 @@
 //! The old file is `F`'s, this build's of the full spec, with `P`'s
 //! accumulators of the moved readers in each slot, at schema 73.
 use super::*;
+use rheon_codec::BankFiles;
 
 /// One spec of each clock: the full one, as the old file's.
 const FULL: &[&str] = &[

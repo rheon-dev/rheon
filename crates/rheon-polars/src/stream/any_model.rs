@@ -1214,11 +1214,11 @@ impl AnyModel {
     }
 
     /// The model's configuration as built, as JSON: what
-    /// [`crate::resolved_defaults`] reads every model default from. Refused
+    /// [`crate::resolved_defaults_in`] reads every model default from. Refused
     /// where the JSON would not read back as the configuration, so an
     /// infinity written as `null` cannot be pinned as one (`faithful_json`).
-    pub fn cfg_json(&self) -> Result<serde_json::Value, String> {
-        let mut v = dispatch!(self, m => crate::defaults::faithful_json(m.cfg()))?;
+    pub fn cfg_json<C: crate::Codec>(&self) -> Result<serde_json::Value, String> {
+        let mut v = dispatch!(self, m => crate::defaults::faithful_json::<C, _>(m.cfg()))?;
         // `ftrl`'s state writes `standardize` only when on, so that a state
         // without it keeps its bytes (PLAN 569); the resolved settings name
         // the default all the same.

@@ -828,7 +828,7 @@ fn a_json_export_that_is_not_the_state_is_refused_with_its_place() {
     let (_, bytes) = closing();
     let file: BankFile = rmp_serde::from_slice(&bytes).unwrap();
     let text = serde_json::to_string_pretty(&file).unwrap();
-    super::json_is_faithful(&file, &text).unwrap();
+    super::json_is_faithful::<crate::codec::TestCodec>(&file, &text).unwrap();
     // The magic, a string, written as null: the read fails there.
     let line = text
         .lines()
@@ -846,7 +846,7 @@ fn a_json_export_that_is_not_the_state_is_refused_with_its_place() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let err = super::json_is_faithful(&file, &broken).unwrap_err();
+    let err = super::json_is_faithful::<crate::codec::TestCodec>(&file, &broken).unwrap_err();
     assert!(
         err.starts_with("ModelBank.write_json: the export dropped a value the state holds")
             && err.contains(", at:\n")
@@ -860,7 +860,11 @@ fn a_json_export_that_is_not_the_state_is_refused_with_its_place() {
     // Another state's text reads back, and is not this state.
     let mut other = rmp_serde::from_slice::<BankFile>(&bytes).unwrap();
     other.rows_fed += 1;
-    let err = super::json_is_faithful(&file, &serde_json::to_string(&other).unwrap()).unwrap_err();
+    let err = super::json_is_faithful::<crate::codec::TestCodec>(
+        &file,
+        &serde_json::to_string(&other).unwrap(),
+    )
+    .unwrap_err();
     assert!(
         err.starts_with("ModelBank.write_json: the export did not read back"),
         "{err}"

@@ -252,7 +252,7 @@ The `rheon` binary is a thin wrapper around this workspace's `rheon-polars` crat
 
 ### The same pipeline from Rust
 
-In Rust, call `rheon_polars::run_config` to execute a `RunConfig` end to end, or `run_config_on` to run a config over an existing `LazyFrame` or custom stream of batches. For full control, `run` accepts an existing `Bank`, an `Input` (`LazyFrame` or user-supplied frames), an `Output` (`File`, `Batches` via a custom callback, or `Discard`), `RunOptions`, and a progress callback. Setting `learn_only` in `RunOptions` enables the same learn-only `fit` mode used when per-row output is disabled.
+In Rust, call `rheon_codec::run_config` to execute a `RunConfig` end to end, or `rheon_codec::run_config_on` to run a config over an existing `LazyFrame` or custom stream of batches. They live in `rheon-codec`, beside the state file's save and load, which a run calls for its `load_state` and `save_state`. For full control, `run` accepts an existing `Bank`, an `Input` (`LazyFrame` or user-supplied frames), an `Output` (`File`, `Batches` via a custom callback, or `Discard`), `RunOptions`, and a progress callback. Setting `learn_only` in `RunOptions` enables the same learn-only `fit` mode used when per-row output is disabled.
 
 ### Versioning
 

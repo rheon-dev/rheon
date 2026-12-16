@@ -17,6 +17,7 @@
 //! are run, at a halt exactly one window long, and either side of it.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// The windowed models that cut their window from snapshots, each over the

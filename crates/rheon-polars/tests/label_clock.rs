@@ -20,6 +20,7 @@
 //!   same output to the bit.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// A seeded generator in `[0, 1)`.

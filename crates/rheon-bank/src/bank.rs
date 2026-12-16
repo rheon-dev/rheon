@@ -1,5 +1,6 @@
 //! The bank: a set of specs, each holding a stream of state a group.
 
+use rheon_codec::BankFiles;
 use rheon_polars::InputRows;
 
 use crate::error::{Error, ErrorKind};

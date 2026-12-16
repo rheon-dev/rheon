@@ -8,6 +8,7 @@ mod common;
 use common::{Owned, Table, assert_outputs, lcg};
 use rheon_bank::arrow::{ArrowBank, ArrowChunk, ArrowCol, Float64Array};
 use rheon_bank::{Bank, Batch, Column, Data, ErrorKind, GroupKey, Spec, TimeUnit};
+use rheon_codec::BankFiles;
 
 fn spec(json: &str) -> Spec {
     Spec::from_json(json).unwrap()

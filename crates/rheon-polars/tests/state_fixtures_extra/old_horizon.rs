@@ -13,6 +13,7 @@
 //! `bank_horizon_span`, the current set) is not pinned, nor is a clocked
 //! embargo with no reader the horizon moved (`bank_calibration_clock_embargo`).
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The specs a state of schema 73 or earlier holds: a clock, an `embargo`,
 /// no horizon given, and the readers the horizon on the clock moved.

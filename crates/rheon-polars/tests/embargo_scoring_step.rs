@@ -15,6 +15,7 @@
 //! relation holds to the bit.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 const DELAY: f64 = 15.0;

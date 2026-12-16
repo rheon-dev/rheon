@@ -34,6 +34,7 @@
 //! evicted, and a checkpoint prunes the faded ones.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// What an event looks like in a model's output.
