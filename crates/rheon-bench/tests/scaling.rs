@@ -101,8 +101,35 @@ static ALLOC: Counting = Counting;
 
 static TURN: Mutex<()> = Mutex::new(());
 
-/// Blocks timed at each size; the least of them is the cell's time.
+/// Blocks timed at each size in a reading; the least of them is the size's
+/// time. The refit cells' small size holds no more than four before its
+/// refit runs (`model_setup`), so more evidence comes from a fresh reading
+/// (`READINGS`), not from more blocks.
 const BLOCKS: usize = 3;
+
+/// Readings of a cell's time a failure takes: a reading past the bound is
+/// read again, afresh, and the cell fails only when each of `READINGS`
+/// readings is past it.
+///
+/// A growth the check is for is in the algorithm, so it reads past the
+/// bound at every reading; what a reading gets from the machine instead --
+/// steps in its speed between blocks (`order`), a block slowed by an
+/// interrupt -- falls at moments of its own, which a fresh reading's blocks
+/// are not at. With `a` the chance a reading of a cell passes its bound for
+/// the machine's sake, the cell fails for it at about `a^READINGS`. CI's
+/// macOS runners, judging 200 cells in the order `order` replaced, failed
+/// one cell in two of seven runs (December 2026): an `a` of about 1.4e-3,
+/// which one reading turns into a failed run in every 3.5 and two into one
+/// in 2,400, before `order`'s share. A pass costs nothing more (a reading
+/// within the bound is the only one). A real growth fails at every reading
+/// but one deflated by the machine, so the second reading costs some power
+/// where the machine is noisy, and a third would cost more for nothing
+/// needed: in a simulation of steps between performance and efficiency
+/// cores (`order`'s slowdowns, every cell's block times, a mean dwell of
+/// 20 ms on each), a cell planted a power of the step past its declaration
+/// failed 89% of runs at one reading, 83% at two and 77% at three, while
+/// 1,000 runs of the real cells failed 6, 0 and 0 times.
+const READINGS: usize = 2;
 
 /// What one size of a cell measured.
 #[derive(Debug, Clone, Copy)]
@@ -203,8 +230,37 @@ fn block(run: &mut ScaleRun) -> (Duration, Option<Duration>, usize, usize, usize
     )
 }
 
-/// Both sizes of a cell, their blocks interleaved, so a change in the
-/// machine's load falls on both alike.
+/// The order a reading runs its blocks in, as indices into `[small, large]`:
+/// the sizes alternate, the large size's blocks first and last
+/// (`L S L S S L` at three blocks each).
+///
+/// A size's time is the least of its blocks, so a reading fails a cell of
+/// O(1) work only when every large block ran slow and some small block ran
+/// fast. A change in the machine's speed partway through a reading -- a
+/// core moved from a performance to an efficiency core, a frequency step --
+/// is a step: the blocks before it run at one speed and those after at the
+/// other. Where the small size's block ran first (`S L S L S L`), a step
+/// down just after it read every large block slow and that one small block
+/// fast, and so did a step up just before a small block that ran last. With
+/// a large block at each end, a step leaves one end's large block on the
+/// fast side, and only two steps in the one reading (down, then up again
+/// around the small blocks between) can read the large size alone slow.
+/// One step on an efficiency core reads a block 1.75x to 6.2x slower (2.6x
+/// at the median, over every cell on an M4 Pro: the binary under
+/// `taskpolicy -b` against a run without), the size of the two readings CI's
+/// macOS runners failed in December 2026: `kmeans.history` 2.88x and
+/// `windows.groups` 3.30x, cells that read 0.99x and 0.98x idle. Moving
+/// this binary between the two kinds of core at random moments (a dwell of
+/// 0.5 to 8 ms, by `setpriority`'s `PRIO_DARWIN_BG`) failed 2 of 25 runs
+/// in the old order (`windows.groups` and `windows.rows_held` at 3.51x) and
+/// none of 25 in this one, the largest reading 0.76 of its bound against
+/// 1.24.
+fn order() -> impl Iterator<Item = usize> {
+    (0..BLOCKS).flat_map(|i| if i + 1 == BLOCKS { [0, 1] } else { [1, 0] })
+}
+
+/// Both sizes of a cell, their blocks interleaved (`order`), so a change in
+/// the machine's load falls on both alike.
 fn measure(c: &Cell) -> (Measured, Measured) {
     let _turn = TURN
         .lock()
@@ -221,15 +277,15 @@ fn measure(c: &Cell) -> (Measured, Measured) {
         peak: 0,
         rows: run.block_rows,
     });
-    for _ in 0..BLOCKS {
-        for (m, run) in out.iter_mut().zip([&mut small, &mut large]) {
-            let (t, cpu, calls, peak, harness) = block(run);
-            m.time = m.time.min(t);
-            m.cpu = m.cpu.zip(cpu).map(|(a, b)| a.min(b));
-            m.calls += calls;
-            m.harness += harness;
-            m.peak = m.peak.max(peak);
-        }
+    for j in order() {
+        let run = if j == 0 { &mut small } else { &mut large };
+        let m = &mut out[j];
+        let (t, cpu, calls, peak, harness) = block(run);
+        m.time = m.time.min(t);
+        m.cpu = m.cpu.zip(cpu).map(|(a, b)| a.min(b));
+        m.calls += calls;
+        m.harness += harness;
+        m.peak = m.peak.max(peak);
     }
     let is_run = small.is_run();
     // Each size is on the path its cell is for: a refit still waiting, a
@@ -282,22 +338,62 @@ struct Verdict {
     failures: Vec<String>,
 }
 
+/// One reading of a cell's time: how a row's time grew from the small size
+/// to the large, by the CPU time where it is read and by the wall clock, and
+/// the sizes it is read from.
+#[derive(Clone, Copy)]
+struct Reading {
+    /// The ratio judged: the CPU time's where it is read, the wall clock's
+    /// elsewhere (`cpu_time`).
+    t: f64,
+    cpu: Option<f64>,
+    wall: f64,
+    s: Measured,
+    l: Measured,
+}
+
+impl Reading {
+    fn of(s: Measured, l: Measured) -> Self {
+        // A row's work: a block's, over its rows (the same at both sizes but
+        // for a run whose size is its rows).
+        let per = |m: &Measured, v: Duration| v.as_secs_f64() / m.rows as f64;
+        let wall = ratio(per(&s, s.time), per(&l, l.time));
+        let cpu = s.cpu.zip(l.cpu).map(|(a, b)| ratio(per(&s, a), per(&l, b)));
+        Reading {
+            t: cpu.unwrap_or(wall),
+            cpu,
+            wall,
+            s,
+            l,
+        }
+    }
+
+    /// The time a block of each size read, in ms: the CPU time's where it
+    /// is read.
+    fn ms(&self) -> (f64, f64) {
+        let ms = |m: &Measured| m.cpu.unwrap_or(m.time).as_secs_f64() * 1e3;
+        (ms(&self.s), ms(&self.l))
+    }
+}
+
 fn judge(c: &Cell) -> Verdict {
     let (s, l) = measure(c);
     let work = c.work.bound(c.small, c.large());
     let state = c.state.bound(c.small, c.large());
     let time_bound = work * (c.step as f64).powf(TIME_SLACK);
-    // A row's work: a block's, over its rows (the same at both sizes but
-    // for a run whose size is its rows).
     let per = |m: &Measured, v: f64| v / m.rows as f64;
-    let wall = ratio(per(&s, s.time.as_secs_f64()), per(&l, l.time.as_secs_f64()));
-    let cpu = s
-        .cpu
-        .zip(l.cpu)
-        .map(|(a, b)| ratio(per(&s, a.as_secs_f64()), per(&l, b.as_secs_f64())));
-    // The time judged is the CPU time where it is read, the wall clock's
-    // elsewhere (`cpu_time`).
-    let t = cpu.unwrap_or(wall);
+    // A reading past the bound is read again, afresh, up to `READINGS`
+    // readings, and the least is judged (`READINGS`).
+    let mut readings = vec![Reading::of(s, l)];
+    while readings.len() < READINGS && readings.iter().all(|r| r.t > time_bound) {
+        let (s, l) = measure(c);
+        readings.push(Reading::of(s, l));
+    }
+    let least = *readings
+        .iter()
+        .min_by(|a, b| a.t.total_cmp(&b.t))
+        .expect("a reading");
+    let (t, cpu, wall) = (least.t, least.cpu, least.wall);
     // An allocation a block or two is nothing to scale: the floor is five
     // a block.
     let floor = (5 * BLOCKS) as f64;
@@ -308,6 +404,28 @@ fn judge(c: &Cell) -> Verdict {
     let saved = ratio(s.saved as f64, l.saved as f64);
     let heap = ratio(s.heap as f64 + 1024.0, l.heap as f64 + 1024.0);
     let mut failures = Vec::new();
+    let what = if cpu.is_some() {
+        "a block's CPU time"
+    } else {
+        "a block's time"
+    };
+    if t > time_bound {
+        let each: Vec<String> = readings
+            .iter()
+            .map(|r| {
+                let (a, b) = r.ms();
+                format!("{:.2}x ({a:.3} ms -> {b:.3} ms)", r.t)
+            })
+            .collect();
+        failures.push(format!(
+            "{}: {what} grew {t:.2}x from {} to {}, past the {time_bound:.2}x its declared growth allows, at each of {} readings: {}",
+            c.id,
+            c.small,
+            c.large(),
+            readings.len(),
+            each.join(", ")
+        ));
+    }
     let mut check = |what: &str, got: f64, bound: f64| {
         if got > bound {
             failures.push(format!(
@@ -319,12 +437,6 @@ fn judge(c: &Cell) -> Verdict {
             ));
         }
     };
-    let what = if cpu.is_some() {
-        "a block's CPU time"
-    } else {
-        "a block's time"
-    };
-    check(what, t, time_bound);
     // Within the declared ratio, or within the slack of the count the
     // declared growth gives the large size from the small one's.
     let expected = s.calls as f64 * work * l.rows as f64 / s.rows as f64;
@@ -341,17 +453,17 @@ fn judge(c: &Cell) -> Verdict {
     check("the saved state", saved, state * (1.0 + COUNT_TOL));
     check("the state's heap", heap, state * (1.0 + COUNT_TOL));
     let line = format!(
-        "{:<28} work {:<10} state {:<10} | cpu {:>7.2}x (<= {:>7.2}) {:>9.3} ms -> {:>9.3} ms | wall {:>7.2}x {:>9.3} ms -> {:>9.3} ms | allocs {:>7.2}x ({} -> {}, harness {} -> {}) | saved {:>6.2}x ({} -> {}) | heap {:>6.2}x ({} -> {}) {}",
+        "{:<28} work {:<10} state {:<10} | cpu {:>7.2}x (<= {:>7.2}) {:>9.3} ms -> {:>9.3} ms | wall {:>7.2}x {:>9.3} ms -> {:>9.3} ms | allocs {:>7.2}x ({} -> {}, harness {} -> {}) | saved {:>6.2}x ({} -> {}) | heap {:>6.2}x ({} -> {}) | readings {} {}",
         c.id,
         c.work.show("n"),
         c.state.show("n"),
         cpu.unwrap_or(f64::NAN),
         time_bound,
-        s.cpu.map_or(f64::NAN, |d| d.as_secs_f64() * 1e3),
-        l.cpu.map_or(f64::NAN, |d| d.as_secs_f64() * 1e3),
+        least.s.cpu.map_or(f64::NAN, |d| d.as_secs_f64() * 1e3),
+        least.l.cpu.map_or(f64::NAN, |d| d.as_secs_f64() * 1e3),
         wall,
-        s.time.as_secs_f64() * 1e3,
-        l.time.as_secs_f64() * 1e3,
+        least.s.time.as_secs_f64() * 1e3,
+        least.l.time.as_secs_f64() * 1e3,
         a,
         s.calls,
         l.calls,
@@ -363,6 +475,7 @@ fn judge(c: &Cell) -> Verdict {
         heap,
         s.heap,
         l.heap,
+        readings.len(),
         if failures.is_empty() { "" } else { "FAIL" },
     );
     Verdict { line, failures }
