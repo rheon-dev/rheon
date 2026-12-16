@@ -1559,4 +1559,18 @@ ROUND_OFF: dict[str, float] = {
     "rls.wild_500_at_8000": 6.1e-14,
     "rls.wild_inf_at_8000": 3.5e-13,
     "kalman.k1_prediction_units": 46.0,
+    # K1's coefficients against EW least squares once the prior has faded.
+    # At level 0 the two agree to 5e-14 at 8,000 rows and 3e-15 at 12,000;
+    # at the level what is left is each fit's rounding of an intercept of
+    # the level's size, which the floor is: the 64 u (|L| + max|y|) the
+    # predictions are held to above, with L = 1e4 and max|y| at most 10 at
+    # level 0, 64 * 2^-53 * 1.001e4 = 7.1e-11. Measured 2026-12-15 on macOS
+    # arm64, 50 seeds, against each fit at level 0: `kalman`'s coefficients
+    # move by at most 21.7 of those units, statsmodels' by 12.9, the gap by
+    # 19.6. Two kinds of CI runner read the gap as 7 to 16 ulps of the
+    # intercept (2^-39) and swap them from run to run on the same code
+    # (worst 1.64e-11 and 1.82e-11 at 8,000 rows, 2.91e-11 and 2.18e-11 at
+    # 12,000; run 49609208655): at most 26 of the bound's 64 units.
+    "kalman.k1_level_at_8000": 7.1e-11,
+    "kalman.k1_level_at_12000": 7.1e-11,
 }
