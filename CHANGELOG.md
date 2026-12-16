@@ -34,6 +34,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`tdigest` takes `half_life` or `lam` (PLAN 766).** The digest forgets:
+  each row weighs `weight * 0.5 ** (age / half_life)`, on rows or on the
+  clock, as every decayed model's rows do, and a list of half-lives builds
+  one digest per half-life. Rows enter at a forward weight `w g`, `g <- g / f`
+  a step (forward decay, Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009),
+  so a centroid's share is its rows' decayed share and a row costs O(1)
+  more, not a pass over the centroids; every held weight and `g` are halved
+  by a power of two when `g` reaches `2^64`, which is exact and moves no
+  read. The factor is `libm`'s, the same bits on every OS, because a weight
+  decides a merge. `weight_sum` is the decayed weight, before the row and
+  its own decay, and Kish's size gates each level as before (about
+  `2.885 h` effective rows under a half-life of `h` rows). Under a decay a
+  read's end pieces are flat, ending at the outer centroids' means rather
+  than at the smallest and largest rows ever seen, and a centroid whose
+  weight the total cannot hold is read past. Against numpy's exact weighted
+  quantile (`numpy.quantile(..., weights=, method="inverted_cdf")`) of the
+  same rows at their decayed weights, on drifting normal, t(3) and
+  volatility-cycling lognormal streams of 10 seeds, the rank error beyond
+  the heaviest row's share was at most 7.1e-3 at compression 100 and 5.4e-3
+  at 200, about an undecayed digest's at the same Kish size; the tests hold
+  1.1e-2. Windows stay refused, now naming `half_life` or `lam` as the way
+  to forget. No default moves: without `half_life` or `lam` nothing decays,
+  and an undecayed state saves the same bytes (the new `forward` and
+  `decay` fields are written only when the digest decays; schema 75 is
+  extended, not bumped). State: 24 bytes more per group in memory (the
+  forward weight and the decay), about 40 bytes more in a decayed saved
+  state, none in an undecayed one. Speed: the undecayed path is the wave's
+  (2.08 to 2.15 us a row on the wave's build, 2.09 to 2.10 on this one,
+  one column, compression 100, three levels, under a load of 9 to 12); the
+  decayed path 2.01 to 2.04 us.
+
 - **`drop_groups(before=clock)` on `ModelBank` and `rheon_bank::Bank`
   (`drop_groups_before`).** One call forgets every group whose last clock is
   before a given clock, for a chunk loop's sweep of the groups that have

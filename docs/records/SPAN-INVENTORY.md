@@ -261,7 +261,7 @@ Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crat
 | `realized` | `lm_window_rows` | rows | local bipower volatility ring | rows (Lee-Mykland defines $K = \lfloor c \sqrt{n} \rfloor$ in return counts; optional clock form low-priority) |
 | `power_variation` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** ($K$-step return stride is a count of ticks) |
 | `pca` | spec `half_life` | number, duration | no | **both** (`learning_rate` for Oja is per-step) |
-| `tdigest` | none (`compression` is a cap) | — | no | none by design (refuses decay & windows) |
+| `tdigest` | none (`compression` is a cap) | — | no | `half_life`/`lam` scale centroid weights by forward decay (PLAN 766); windows refused |
 | `ddsketch` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** |
 | `ewm_moments` | `window_rows` / `window_size`, `lag_tolerance` | rows / number, duration | ring, capped by `max_state_bytes` | **both** (`lags` in `MomentTerms` are row lags or clock lags within `lag_tolerance`) |
 | `ar` | `window_size`, `snapshot_every` / `max_rows_between_snapshots`, `spacing` | number, duration / rows | snapshots, under `window_budget` | **both** (`lags` are discrete steps at `spacing`) |

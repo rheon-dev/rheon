@@ -1612,12 +1612,12 @@ CASES: list[Case] = [
             "max_rows_between_coefs": 7,
         },
     ),
-    # A digest a target: no decay and no coefficients, every key it takes.
+    # A digest a target: decayed, no coefficients, every key it takes.
     Case(
         "tdigest",
         "tdigest",
         {
-            **NODECAY,
+            **NOCOEF,
             "targets": ["y", "x0"],
             "quantiles": [0.05, 0.25, 0.95],
             "compression": 200.0,
@@ -1629,7 +1629,7 @@ CASES: list[Case] = [
     Case(
         "tdigest2",
         "tdigest",
-        {**NODECAY2, "targets": ["y"], "quantiles": [0.01, 0.99]},
+        {**NOCOEF2, "targets": ["y"], "quantiles": [0.05, 0.95]},
     ),
     # Its groups run to a close.
     Case(

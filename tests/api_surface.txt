@@ -2130,23 +2130,24 @@
     stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
-  tdigest(quantiles=[0.05, 0.25, 0.95], targets=['y']):
+  tdigest(half_life=50.0, quantiles=[0.05, 0.25, 0.95], targets=['y']):
     model.compression = 100.0
+    model.decay.Halflife = 50.0
     model.levels = [0.05, 0.25, 0.95]
     model.max_state_bytes = null
     model.n_targets = 1
-    stream.breaks_half_life = "inf"
-    stream.calibration_half_life = "inf"
-    stream.conformal_p_window_rows = 1000
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
     stream.error_inflation_form = null
-    stream.feature_health_half_life = "inf"
-    stream.influence_half_life = "inf"
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
-    stream.robust_se_half_life = "inf"
-    stream.selection_half_life = "inf"
-    stream.specification_half_life = "inf"
-    stream.tails_half_life = "inf"
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
   vector_ar(features=['x0'], half_life=50.0, lags=1, targets=['y']):
     model.causality = []
     model.causality_kind = "f"

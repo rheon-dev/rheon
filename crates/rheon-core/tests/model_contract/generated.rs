@@ -1823,9 +1823,17 @@ mod generated {
             }, &rows, split)?;
         }
 
+        /// `tdigest` plain and decayed (PLAN 766).
         #[test]
-        fn tdigest(rows in stream(2, false), split in 0usize..60) {
-            contract(|| TDigestModel::new(tdigest_cfg()).unwrap(), &rows, split)?;
+        fn tdigest(rows in stream(2, false), split in 0usize..60, decayed in proptest::bool::ANY) {
+            contract(|| {
+                let c = if decayed {
+                    TDigestModelCfg { decay: decay(), ..tdigest_cfg() }
+                } else {
+                    tdigest_cfg()
+                };
+                TDigestModel::new(c).unwrap()
+            }, &rows, split)?;
         }
 
         /// `ddsketch` plain, decayed, row-windowed, and clock-windowed.

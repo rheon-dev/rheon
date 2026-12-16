@@ -1501,6 +1501,7 @@ fn tdigest_golden() {
         compression: 10.0,
         levels: vec![0.05, 0.25, 0.95],
         max_state_bytes: None,
+        decay: Decay::Halflife(f64::INFINITY),
     })
     .unwrap();
     let rows = stream();
@@ -1513,6 +1514,34 @@ fn tdigest_golden() {
         }
     }
     check_bits("tdigest", &got, GOLDEN_TDIGEST);
+}
+
+/// `tdigest`'s decayed form, a half-life of 20 clock units, on the same
+/// rows: the levels, tail means and `n_eff` on three rows past merges. The
+/// factor is the `libm` crate's, and the forward scale passes its ceiling
+/// and is brought down by a power of two on the way, so it is held to the
+/// bit.
+#[test]
+fn tdigest_decayed_golden() {
+    let mut m = TDigestModel::new(TDigestModelCfg {
+        n_targets: 1,
+        compression: 10.0,
+        levels: vec![0.05, 0.25, 0.95],
+        max_state_bytes: None,
+        decay: Decay::Halflife(20.0),
+    })
+    .unwrap();
+    let rows = stream();
+    let mut got = Vec::new();
+    for i in 0..1_500 {
+        let (_, y, d, w) = rows[i % 60];
+        let step = m.step(&[], &y, d, w);
+        if [150, 170, 1_499].contains(&i) {
+            got.extend(&step.pred);
+            got.push(step.n_eff);
+        }
+    }
+    check_bits("tdigest_decayed", &got, GOLDEN_TDIGEST_DECAYED);
 }
 
 /// `ddsketch` on the stream run five times: plain, under a row window of
@@ -5785,6 +5814,30 @@ const GOLDEN_TDIGEST: &[f64] = &[
     -1.5199855742701565,
     -1.0211641212789853,
     1.9749146682880272,
+];
+
+const GOLDEN_TDIGEST_DECAYED: &[f64] = &[
+    -1.4179256181732078,
+    -0.6401634367245769,
+    2.01116642477463,
+    -1.4289444805567872,
+    -1.0090927977448043,
+    2.3163062853161387,
+    26.867539807603332,
+    -1.6179985431447867,
+    -0.7788709222791886,
+    1.9181981154368053,
+    -1.7252682390318113,
+    -1.1482658686542468,
+    2.0466023870401973,
+    16.92073916656056,
+    -1.5763737185024342,
+    -0.6699182320123866,
+    1.9285081122636187,
+    -1.680389605034751,
+    -1.1412795697264022,
+    2.11572811761807,
+    20.21231588774201,
 ];
 
 const GOLDEN_DDSKETCH: &[f64] = &[

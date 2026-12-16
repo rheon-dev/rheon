@@ -12,7 +12,9 @@
 //! **Math library.** [`Decay::factor`] calls the platform's `exp2` and `powf`.
 //! Only [`Decay::portable_factor`] calls `libm::exp2` and `libm::pow`, for
 //! values serialized verbatim into held Arrow window bytes compared byte for
-//! byte across platforms.
+//! byte across platforms, and for the models whose decayed weights decide a
+//! discrete outcome (`tdigest`'s merge, which centroids a row joins) or
+//! accumulate with the rows; each names its case in its own module docs.
 
 use std::cmp::Ordering;
 

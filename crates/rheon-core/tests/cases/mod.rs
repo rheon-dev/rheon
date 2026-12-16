@@ -5481,6 +5481,21 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             300
         ),
+        // Decayed (PLAN 766), saved past merges and past the forward
+        // scale's first rescaling: the decay in the settings and the scale.
+        case!(
+            "tdigest_decayed",
+            "TDigest",
+            TDigestModel,
+            TDigestModel::new(TDigestModelCfg {
+                decay: Decay::Halflife(4.0),
+                ..tdigest_cfg()
+            })
+            .unwrap(),
+            0,
+            Targets::Linear(2),
+            300
+        ),
         // A DDSketch a target (PLAN 544, part 7), never forgetting: both
         // stores, the zero count stays empty on a linear target.
         case!(
@@ -7391,6 +7406,7 @@ fn tdigest_cfg() -> TDigestModelCfg {
         compression: 10.0,
         levels: vec![0.1, 0.4, 0.9],
         max_state_bytes: None,
+        decay: Decay::Halflife(f64::INFINITY),
     }
 }
 

@@ -316,8 +316,9 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// `audit`, a record of the rows; `bocpd`, whose recursion over run lengths
 /// does not decay; `rcov`, a block estimator; `seqtest`, an e-process that
 /// would not be one if it forgot; `garch`, whose recursion is per
-/// observation and whose estimator weighs every row it learned; `tdigest`,
-/// a merging digest that cannot take a row out again; `ddsketch` as
+/// observation and whose estimator weighs every row it learned; `tdigest`
+/// as probed, its plain form (its decayed form's recursion is held in
+/// `tdigest/decay_tests.rs`); `ddsketch` as
 /// probed, its plain form (its windowed and decayed forms are held in
 /// `recovery_since_2_0.rs`); `sarima`,
 /// whose filter at fixed parameters weighs no row (decay is a weighted

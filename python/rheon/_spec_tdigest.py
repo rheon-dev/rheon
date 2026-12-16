@@ -24,16 +24,20 @@ def tdigest(
 
     Use it for signed or zero-centered series (returns, residuals, spreads) where
     relative-accuracy sketches lose precision near zero. Every level is read before
-    learning the row so outputs stay out-of-sample, accumulating all history without
-    forgetting. Use :func:`ddsketch` for decaying or hard-window quantiles, or
-    :func:`dist_fit` for parametric tail fits.
+    learning the row so outputs stay out-of-sample. Without ``half_life`` or ``lam`` it
+    accumulates all history; with one it forgets, each row weighing
+    ``weight * 0.5 ** (age / half_life)``. Use :func:`ddsketch` for hard-window
+    quantiles, or :func:`dist_fit` for parametric tail fits.
 
     .. rubric:: Parameters
 
     The shared stream parameters (such as ``group`` and ``weight``) are documented in
-    :mod:`rheon.spec`. ``half_life`` and ``lam`` are refused because a merging digest
-    neither subtracts exiting rows nor decays min/max endpoints. Row ``weight`` sets
-    centroid mass; weight-0 rows and null targets emit pre-row fields without learning.
+    :mod:`rheon.spec`. ``half_life`` or ``lam`` (on rows or on the ``clock``; default
+    none, which keeps every row at its full weight) scales every centroid's weight by
+    the rows' decay; a list of half-lives builds one digest per half-life.
+    ``window_rows`` and ``window_size`` are refused because a merged centroid cannot
+    subtract a row that leaves. Row ``weight`` sets centroid mass; weight-0 rows and
+    null targets emit pre-row fields without learning.
     This model's own parameters:
 
     ``targets``
@@ -68,7 +72,8 @@ def tdigest(
         0.5, upper tail at or above 0.5), keeping the target's own sign. Null wherever
         ``q<level>_<t>`` is null.
     ``weight_sum``
-        Cumulative weight learned before the current row (no decay).
+        Weight learned before the current row and before its own decay (the plain sum
+        of the weights without ``half_life`` or ``lam``).
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`). Emits ``"level_beyond_sample"``
         when a level lies beyond the sample extremes.
@@ -80,8 +85,8 @@ def tdigest(
     - ``TypeError`` if ``features`` is passed.
     - ``ValueError`` for empty, duplicate, or out-of-range ``quantiles``, levels closer
       to 0 or 1 than ``compression`` resolves, ``compression < 10``, passing
-      ``half_life`` or ``lam``, or fixed state exceeding ``max_state_bytes`` (or
-      ``max_state_bytes == 0``).
+      ``window_rows`` or ``window_size``, or fixed state exceeding
+      ``max_state_bytes`` (or ``max_state_bytes == 0``).
 
     .. rubric:: Update equation
 
@@ -101,6 +106,28 @@ def tdigest(
 
     A level is withheld as ``"level_beyond_sample"`` while Kish's effective count
     ``n_t = W_t**2 / S_t`` satisfies ``p * (n_t + 1) < 1`` or ``p * (n_t + 1) > n_t``.
+
+    Under a decay, row ``r``'s step has the factor ``f_r = 0.5 ** (dt / half_life)``
+    (or ``lam ** dt``), ``dt`` its step on rows or on the clock. After the row is read:
+
+    .. code-block:: text
+
+        W_t <- f_r * W_t + w,   S_t <- f_r**2 * S_t + w**2
+        g   <- g / f_r                              (g starts at 1)
+        D_t <- D_t + (y, w * g)
+
+    A row enters the digest at the forward weight ``w * g``, so a centroid's share of
+    the digest's weight is the decayed share of its rows,
+    ``w_i f(a_i) / sum_j w_j f(a_j)``; the merge and every read take only such shares,
+    so the digest is the one built from the decay-weighted rows, at ``O(1)`` more work
+    a row rather than a pass over the centroids (forward decay: Cormode, Shkapenyuk,
+    Srivastava and Xu, ICDE 2009). Where ``g`` reaches ``2**64`` every held weight and
+    ``g`` are divided by the same power of two, which is exact and moves no read. A
+    factor of 0 (a gap the decay underflows) forgets every row. Under a decay the
+    read's end pieces are flat: a rank in the outer half of an end centroid reads that
+    centroid's mean, not a line to the smallest or largest row ever seen, which may be
+    a row whose weight is long gone. Under a half-life of ``h`` rows, Kish's ``n_t``
+    settles near ``2.885 * h``.
 
     .. rubric:: Examples
 
@@ -127,7 +154,7 @@ def tdigest(
 
     .. rubric:: See also
 
-    - :func:`ddsketch`, for relative-accuracy quantiles supporting decay or hard windows.
+    - :func:`ddsketch`, for relative-accuracy quantiles or hard windows.
     - :func:`dist_fit`, for parametric quantiles and expected shortfall.
     - :func:`ew_cov`, for decayed means and variances.
 
@@ -140,6 +167,15 @@ def tdigest(
     within 4.3% of exact expected shortfall at ``100`` and 1.2% at ``200``. Clamping the
     boundary centroid at ``q_{p,t}`` guarantees ``E[X | X <= q] <= q`` (and
     ``E[X | X >= q] >= q`` in the upper tail).
+
+    **Accuracy under a decay.** Against numpy's exact weighted quantile of the same
+    rows at their decayed weights (``numpy.quantile(y, p, weights=w,
+    method="inverted_cdf")``), on drifting normal, Student-t(3) and volatility-cycling
+    lognormal streams of 10 seeds each, read once the stream is 6 half-lives long, the
+    rank error beyond the heaviest row's share was at most ``7.1e-3`` at
+    ``compression=100`` and ``5.4e-3`` at ``200`` (half-lives of 500, 2,000 and 10,000
+    rows). That is about the error of an undecayed digest of the decayed rows' Kish
+    size, which measured up to ``5.9e-3`` and ``4.5e-3`` on the same streams.
 
     **Extreme levels and gating.** At ``compression=100``, levels within ``4.9e-4`` of 0
     or 1 fall in the outer half of an end centroid and are refused upfront (use

@@ -897,6 +897,7 @@ fn tdigest_cfg() -> TDigestModelCfg {
         compression: 20.0,
         levels: vec![0.05, 0.25, 0.95],
         max_state_bytes: None,
+        decay: Decay::Halflife(f64::INFINITY),
     }
 }
 
@@ -918,6 +919,24 @@ fn tdigest() {
 #[test]
 fn tdigest_predict_is_the_step() {
     predict_is_the_step_without_the_step(|| TDigestModel::new(tdigest_cfg()).unwrap(), 2, false);
+}
+
+/// The decayed form (PLAN 766) keeps the step's parity: `predict` reads
+/// what the step would, before the row's decay.
+#[test]
+fn tdigest_decayed_predict_is_the_step() {
+    predict_is_the_step_without_the_step(
+        || {
+            TDigestModel::new(TDigestModelCfg {
+                decay: Decay::Halflife(20.0),
+                levels: vec![0.25, 0.75],
+                ..tdigest_cfg()
+            })
+            .unwrap()
+        },
+        2,
+        false,
+    );
 }
 
 #[test]

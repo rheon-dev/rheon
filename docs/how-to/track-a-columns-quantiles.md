@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Track a column's quantiles
 
-Monitor streaming percentiles (such as 99th-percentile latency, 1st-percentile returns, or median spreads) and the mean of the tail beyond each quantile in bounded memory without assuming any parametric distribution. Use `tdigest` for rank-accurate full-history quantiles on signed data, or `ddsketch` for relative-error quantiles that adapt quickly over sliding windows or half-lives.
+Monitor streaming percentiles (such as 99th-percentile latency, 1st-percentile returns, or median spreads) and the mean of the tail beyond each quantile in bounded memory without assuming any parametric distribution. Use `tdigest` for rank-accurate quantiles on signed data, over the whole history or under a half-life, or `ddsketch` for relative-error quantiles over sliding windows or half-lives.
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ Pick between the two streaming sketches based on error guarantee and whether old
 
 | sketch | error guarantee | forgetting support | best suited for |
 |---|---|---|---|
-| `tdigest` | uniform in rank (within roughly `0.002` of rows at default `compression`) | none (entire stream) | signed values or values near `0`: returns, residuals, spreads |
+| `tdigest` | uniform in rank (within roughly `0.002` of rows at default `compression`) | `half_life`, or none | signed values or values near `0`: returns, residuals, spreads |
 | `ddsketch` | relative to magnitude (within `0.78%` at default `relative_accuracy`) | `window_rows`, `window_size`, `half_life`, or none | positive values spanning scales: latencies, order sizes, prices, losses |
 
 To track exponentially weighted skewness and kurtosis rather than quantiles, see `ewm_moments` in [Measure heavy tails](measure-heavy-tails.md#track-a-columns-skew-and-kurtosis). To estimate parametric tail quantiles, PIT scores, and expected shortfalls under decay, see [Fit a distribution to a target](fit-a-distribution-to-a-target.md).
@@ -117,7 +117,7 @@ Balance quantile accuracy, window forgetting, and per-group state size across `t
 | `compression` (`tdigest`) | `100.0` (at least `10`) | Controls centroid budget and rank accuracy; doubling `compression` halves rank error while doubling centroid state. |
 | `relative_accuracy` (`ddsketch`) | `tanh(1/128)` (`≈ 0.0078`) | Relative error guarantee on positive values; tightening it (such as `0.001`) increases bucket count. |
 | `window_rows` / `window_size` (`ddsketch`) | `None` | Restricts buckets to a trailing row count or clock span, evicting expired rows cleanly; mutually exclusive. |
-| `half_life` (`ddsketch`) | `None` | Exponentially decays older bucket counts on `ddsketch` (refused on `tdigest`). |
+| `half_life` | `None` | Exponentially decays older rows: bucket counts on `ddsketch`, centroid weights on `tdigest`, on rows or on the clock. |
 | `max_state_bytes` | `262144` (256 KiB) | Per-group cap on centroids, buckets, and hard-window rings (at most `max_total_bytes`); `ddsketch` collapses lowest buckets if exceeded. |
 
 ## Check the result
@@ -128,8 +128,8 @@ Balance quantile accuracy, window forgetting, and per-group state size across `t
 |---|---|---|
 | `withheld_reason` reports `level_beyond_sample` | too few observations have arrived to identify the requested tail probability | wait; a quantile at level `p` (or `1 - p`) needs roughly `1/p` observations |
 | `level_collapsed` on `ddsketch` | bucket count hit `max_state_bytes` and collapsed the lowest buckets | increase `max_state_bytes`, or relax `relative_accuracy` |
-| a `tdigest` quantile reacts sluggishly to a level shift | `tdigest` retains the entire stream with equal weight | switch to `ddsketch` with `window_rows`, `window_size`, or `half_life` |
-| `ValueError` rejecting `half_life` on `tdigest` | `tdigest` does not support decay | omit `half_life`, or switch to `ddsketch` |
+| a `tdigest` quantile reacts sluggishly to a level shift | without a half-life `tdigest` retains the entire stream with equal weight | give `half_life`, or switch to `ddsketch` with `window_rows` or `window_size` for a hard window |
+| `ValueError` rejecting `window_rows` or `window_size` on `tdigest` | a merged centroid cannot subtract a row that leaves | give `half_life`, or switch to `ddsketch` |
 
 When you want parametric tail models (such as Student's t, skewed-t, or Weibull quantiles, PIT values, and expected shortfall under decay), switch to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md). For higher-order streaming skewness and kurtosis, see [Track exponentially weighted moments](track-exponentially-weighted-moments.md).
 

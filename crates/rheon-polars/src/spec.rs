@@ -3374,7 +3374,6 @@ impl Spec {
             | ModelKind::Bocpd { .. }
             | ModelKind::Audit { .. }
             | ModelKind::Garch { .. }
-            | ModelKind::TDigest { .. }
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::AmfClassifier(_)
@@ -3421,6 +3420,7 @@ impl Spec {
                 // its window: no decay is the plain form. So is an isotonic
                 // fit, scikit-learn's on every row learned.
                 ModelKind::DdSketch { .. }
+                | ModelKind::TDigest { .. }
                 | ModelKind::Isotonic { .. }
                 | ModelKind::Krls(_)
                 | ModelKind::Dependence(_) => {

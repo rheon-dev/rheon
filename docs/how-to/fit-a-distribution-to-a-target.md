@@ -87,7 +87,7 @@ Choose between parametric `dist_fit` and nonparametric quantile sketches based o
 | model | assumptions | forgets old rows | best used for |
 |---|---|---|---|
 | `dist_fit` | parametric family (`normal`, `t`, `skewt`, `ged`, `johnsonsu`, `nig`, `lognormal`, `gamma`, `weibull`) | exponentially by `half_life` | deep tail extrapolation, expected shortfall, `pit_<t>`, and `log_score_<t>` under decay |
-| `tdigest` | distribution-free rank sketch | never (entire stream) | signed values (returns, spreads, residuals) when rank accuracy across the whole history matters |
+| `tdigest` | distribution-free rank sketch | exponentially by `half_life`, or never | signed values (returns, spreads, residuals) when rank accuracy matters |
 | `ddsketch` | distribution-free relative-error sketch | `window_rows`, `window_size`, `half_life`, or never | positive skewed values (latencies, sizes, losses) needing fast adaptation to sudden shifts |
 
 See [Track a column's quantiles](track-a-columns-quantiles.md) for `tdigest` and `ddsketch` recipes.

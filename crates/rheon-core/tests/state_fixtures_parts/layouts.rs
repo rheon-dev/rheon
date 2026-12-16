@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 436] = [
+    const FORMS: [(&str, &[&str]); 438] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -645,6 +645,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "tdigest_merged",
             &["model", "TDigest", "digests", "0", "buffer"],
         ),
+        // Its decayed form (PLAN 766): the decay and the forward scale.
+        ("tdigest_decayed", &["model", "TDigest", "cfg", "decay"]),
+        ("tdigest_decayed", &["model", "TDigest", "forward"]),
         // `ddsketch`'s sketches (PLAN 544, part 7): both stores, then a row
         // window's ring and counts, then a clock window's stamps and clock.
         (

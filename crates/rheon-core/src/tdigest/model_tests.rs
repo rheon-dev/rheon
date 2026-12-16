@@ -10,6 +10,7 @@ fn cfg(n_targets: usize, levels: &[f64]) -> TDigestModelCfg {
         compression: TDIGEST_COMPRESSION,
         levels: levels.to_vec(),
         max_state_bytes: None,
+        decay: Decay::Halflife(f64::INFINITY),
     }
 }
 

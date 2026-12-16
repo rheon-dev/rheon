@@ -5231,3 +5231,99 @@ class TestHoeffdingTreeClassifierReadsWeightsAsImportances:
                     got[i], self._oracle(x[:i], y[:i], w[:i], x[i]), rtol=1e-10, atol=1e-13
                 )
             tree.learn_one(xi, self.CLASSES[y[i]])
+
+
+class TestDecayedTdigestIsNumpysWeightedQuantile:
+    """PLAN 766: ``tdigest`` under a decay against numpy's exact weighted
+    quantile of the same rows at the same weights,
+    ``numpy.quantile(y, p, weights=w, method="inverted_cdf")`` (numpy 2.0
+    and later). A row ``r`` read at row ``i`` weighs
+    ``w_r * 0.5 ** ((t_{i-1} - t_r) / half_life)``: aged to the row before
+    ``i`` (``weight_sum`` leaves out the row's own step, hard rule 8), on a
+    row clock, an irregular number clock with long gaps, and a ``Datetime``
+    clock with a half-life given as a duration, each on a drifting stream.
+
+    The two are compared in rank: ``F(q)`` is the weighted share of the rows
+    at or below ``q``, read at the middle of the ranks ``q`` covers, and the
+    error is the distance between the digest's read and numpy's, less the
+    heaviest row's share (numpy's quantile is a row, the digest's read runs
+    between rows, so they part by up to a row's share where the decayed rows
+    are few). The bound, 1.1e-2 at compression 100, is the decayed digest's
+    measured worst, 7.1e-3 over ten seeds of three drifting streams at a
+    half-life of 500 rows (Kish's size about 1,443), with a margin of 1.5;
+    an undecayed digest of 1,443 rows measured 5.9e-3 on the same streams.
+    ``weight_sum`` is numpy's sum of the same weights."""
+
+    LEVELS = (0.05, 0.25, 0.5, 0.75, 0.95)
+    N = 5_000
+    BOUND = 1.1e-2
+
+    @staticmethod
+    def _mid_rank(ys: np.ndarray, cum: np.ndarray, q: float) -> float:
+        lo = np.searchsorted(ys, q, side="left")
+        hi = np.searchsorted(ys, q, side="right")
+        below = cum[lo - 1] if lo > 0 else 0.0
+        at_most = cum[hi - 1] if hi > 0 else 0.0
+        return 0.5 * (below + at_most)
+
+    def _stream(self, clock: str, seed: int):
+        rng = np.random.default_rng(766_100 + seed)
+        n = self.N
+        drift = np.linspace(0.0, 6.0, n)
+        y = rng.standard_t(4, n) + drift
+        w = rng.exponential(1.0, n) if clock == "weighted" else np.ones(n)
+        if clock in ("rows", "weighted"):
+            t = np.arange(n, dtype=float)
+        else:
+            # Steps of a second on average, a hundredth of them 100 times
+            # longer: gaps of many half-lives; in eighths of a second, which
+            # seconds and milliseconds both hold exactly.
+            steps = rng.exponential(1.0, n) * np.where(rng.random(n) < 0.01, 100.0, 1.0)
+            t = np.round(np.cumsum(steps) * 8.0) / 8.0
+        return y, w, t
+
+    def _bank(self, clock: str, y, w, t, half_life: float) -> pl.DataFrame:
+        cols: dict[str, Any] = {"y": y, "w": w}
+        kw: dict[str, Any] = {"weight": "w", "half_life": half_life}
+        if clock == "number":
+            cols["t"] = t
+            kw |= {"clock": "t", "gap_cap": 1e9}
+        elif clock == "datetime":
+            start = np.datetime64("2026-01-01T00:00:00", "ms")
+            cols["t"] = start + (t * 1000).astype("timedelta64[ms]")
+            kw |= {"clock": "t", "gap_cap": "100000d", "half_life": f"{int(half_life)}s"}
+        spec = rp.spec.tdigest(
+            "d", targets=["y"], quantiles=list(self.LEVELS), compression=100.0, **kw
+        )
+        return rp.ModelBank([spec]).fit_predict(pl.DataFrame(cols))["d"].struct.unnest()
+
+    @pytest.mark.parametrize("clock", ["rows", "weighted", "number", "datetime"])
+    def test_each_level_is_numpys_weighted_quantile_within_the_digests_error(self, clock):
+        half_life = 300.0
+        y, w, t = self._stream(clock, 0)
+        out = self._bank(clock, y, w, t, half_life)
+        worst, checked = 0.0, 0
+        for i in range(1, self.N, 23):
+            wt = w[:i] * 0.5 ** ((t[i - 1] - t[:i]) / half_life)
+            np.testing.assert_allclose(out["weight_sum"][i], wt.sum(), rtol=1e-9, err_msg=f"{i}")
+            order = np.argsort(y[:i], kind="stable")
+            ys, cum = y[:i][order], np.cumsum(wt[order]) / wt.sum()
+            share = wt.max() / wt.sum()
+            for p in self.LEVELS:
+                q = out[f"q{p}_y"][i]
+                if q is None:
+                    continue
+                exact = np.quantile(y[:i], p, weights=wt, method="inverted_cdf")
+                apart = abs(self._mid_rank(ys, cum, q) - self._mid_rank(ys, cum, exact))
+                worst = max(worst, apart - share)
+                checked += 1
+        assert checked > 500, checked
+        assert worst <= self.BOUND, f"{clock}: rank error {worst:.2e}"
+
+    def test_a_half_life_as_a_duration_is_the_number_clocks_to_the_bit(self):
+        """The same instants as seconds and as a ``Datetime``, the half-life
+        as a number and as a duration: the same output, to the bit."""
+        y, w, t = self._stream("number", 1)
+        a = self._bank("number", y, w, t, 300.0)
+        b = self._bank("datetime", y, w, t, 300.0)
+        assert a.equals(b, null_equal=True)
