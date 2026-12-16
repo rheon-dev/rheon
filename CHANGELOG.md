@@ -4598,6 +4598,11 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **The wheels grew again with 2.2.0's models**: 37 to 45 MB to download and
+  103 to 146 MB installed across the platforms' wheels (release run
+  49609208655's measurement), where the README's row for 2.1.0 said 33 to 40 MB
+  and 92 to 130 MB. The Windows wheel is still the largest on both counts.
+
 - **`tdigest`'s read no longer allocates.** The read merges the sorted
   buffer into scratch vectors the thread keeps, and reads the buffer or the
   centroids where they stand when the other is empty, where it allocated its
