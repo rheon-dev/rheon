@@ -343,6 +343,10 @@ pub enum OpKind {
     /// ring of learned rows.
     Stl,
     Mstl,
+    /// The least value across groups at a stamp ([`CrossStat::Min`]).
+    CrossMin,
+    /// The greatest value across groups at a stamp ([`CrossStat::Max`]).
+    CrossMax,
 }
 
 impl OpKind {
@@ -381,6 +385,8 @@ impl OpKind {
         OpKind::ClockStep,
         OpKind::Stl,
         OpKind::Mstl,
+        OpKind::CrossMin,
+        OpKind::CrossMax,
     ];
 
     /// The kind's place in [`Self::ALL`]: an exhaustive match, so a kind
@@ -421,6 +427,8 @@ impl OpKind {
             OpKind::ClockStep => 30,
             OpKind::Stl => 31,
             OpKind::Mstl => 32,
+            OpKind::CrossMin => 33,
+            OpKind::CrossMax => 34,
         }
     }
 
@@ -451,6 +459,8 @@ impl OpKind {
             OpKind::CrossRank => "cross_rank",
             OpKind::CrossQuantile => "cross_quantile",
             OpKind::CrossRef => "cross_ref",
+            OpKind::CrossMin => "cross_min",
+            OpKind::CrossMax => "cross_max",
             OpKind::EwmProfile => "ewm_profile",
             OpKind::TickSign => "tick_sign",
             OpKind::RunLength => "run_length",
@@ -489,6 +499,8 @@ impl OpKind {
             "cross_rank" => Some(OpKind::CrossRank),
             "cross_quantile" => Some(OpKind::CrossQuantile),
             "cross_ref" => Some(OpKind::CrossRef),
+            "cross_min" => Some(OpKind::CrossMin),
+            "cross_max" => Some(OpKind::CrossMax),
             "ewm_profile" => Some(OpKind::EwmProfile),
             "tick_sign" => Some(OpKind::TickSign),
             "run_length" => Some(OpKind::RunLength),
@@ -561,6 +573,8 @@ impl OpKind {
             | OpKind::CrossRank
             | OpKind::CrossQuantile
             | OpKind::CrossRef
+            | OpKind::CrossMin
+            | OpKind::CrossMax
             | OpKind::EwmProfile
             | OpKind::Stl
             | OpKind::Mstl => None,
@@ -576,6 +590,8 @@ impl OpKind {
             OpKind::CrossRank => Some(CrossStat::Rank),
             OpKind::CrossQuantile => Some(CrossStat::Quantile),
             OpKind::CrossRef => Some(CrossStat::Ref),
+            OpKind::CrossMin => Some(CrossStat::Min),
+            OpKind::CrossMax => Some(CrossStat::Max),
             _ => None,
         }
     }
@@ -3233,6 +3249,7 @@ impl Windows {
                 seq,
                 &self.stale_seqs,
                 &self.zero_weight_seqs,
+                self.clock_cfg.gap_cap,
             );
         }
 

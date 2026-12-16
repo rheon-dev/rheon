@@ -1791,6 +1791,9 @@ mod tests {
             interpolation: Interp::Nearest,
             neighbors: None,
             pick: None,
+            carry: false,
+            max_age: None,
+            max_age_ns: None,
         };
         let prof = |closed| ProfileDef {
             closed,

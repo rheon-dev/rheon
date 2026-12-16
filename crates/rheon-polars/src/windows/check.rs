@@ -173,6 +173,8 @@ impl Windows {
                 self.held_first,
                 &self.stale_seqs,
                 &self.zero_weight_seqs,
+                self.clock_cfg.gap_cap,
+                self.groups.len(),
             )?;
         }
         self.check_links()?;

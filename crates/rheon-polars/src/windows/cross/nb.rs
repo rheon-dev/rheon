@@ -111,7 +111,9 @@ pub(super) fn value(gathered: &[(u64, f64, f64)], x: f64, own: Option<u64>, def:
             }
             acc.value(def)
         }
-        CrossStat::Quantile => order::quantile_of(&order::members(&pairs), def),
+        CrossStat::Quantile | CrossStat::Min | CrossStat::Max => {
+            order::stat_of(&order::members(&pairs), def)
+        }
         CrossStat::Rank => {
             let sorted = order::members(&pairs);
             match own.and_then(|s| gathered.iter().position(|r| r.0 == s)) {

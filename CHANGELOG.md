@@ -32,6 +32,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **Carried cross-sections: `carry=True` and `max_age=` on `rp.ops.cross_mean`,
+  `cross_std`, `cross_quantile` and `cross_rank`, and the new
+  `rp.ops.cross_min` and `rp.ops.cross_max`.** A stamp's cross-section is each
+  group's latest row at or before it (`"right"`) or before it (`"left"`), the
+  forward fill of a pivot by group; a latest row with a null value or no
+  weight contributes nothing, and a value leaves at `max_age`, past
+  `gap_cap`, or at a clock break. The carried mean and standard deviation
+  hold their sums exactly (integer products into a small superaccumulator)
+  and round once, from the exact sums, at each read; the order statistics
+  read an order tree. State: each group's latest row (about 104 bytes a group,
+  152 for an ordered statistic) and up to about 2 KB of exact sums for a
+  moment, counted against `max_state_bytes` (the default carries about
+  2,500 groups);
+  saved as the living entries only, the sums and the tree rebuilt at load.
+  Held to Polars' forward fill of a pivot, exact rationals, Polars'
+  `quantile`, NumPy's `inverted_cdf` and SciPy's `rankdata`.
+  `cross_min`/`cross_max` without `carry` match
+  `pl.col(x).min().over(clock)` and `.max()` at two or more values.
+- **Schema 75, window state 16**: a window run's state may keep a carried
+  cross-section, so a bank file's schema moves with it. A schema-74 bank and
+  a version-15 window state load as they are and continue to the bit; a
+  bank's formula-target cores not yet reached by a chunk are re-saved as
+  version 16, the same bytes but for the version and the checksum.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

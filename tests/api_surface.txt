@@ -20,7 +20,7 @@
   spec
   target(column: 'str', *, name: 'str | None' = None) -> 'Target'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
-  schema_version = 74
+  schema_version = 75
 
 [rheon.polars]  # what `rheon.polars` adds to the names above, which it re-exports
   ConsumedSourceWarning
@@ -2848,11 +2848,13 @@
     clock_drift(arrival: 'str | pl.Expr', event: 'str | pl.Expr', *, half_life: 'float | Duration') -> 'pl.Expr'
     clock_lag(arrival: 'str | pl.Expr', event: 'str | pl.Expr', *, half_life: 'float | Duration') -> 'pl.Expr'
     clock_step(time: 'str | pl.Expr', *, half_life: 'float | Duration', stat: "Literal['mean', 'var', 'std', 'zeros', 'backs']" = 'mean', bias: 'bool | None' = None) -> 'pl.Expr'
-    cross_mean(input: 'str | pl.Expr', *, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
-    cross_quantile(input: 'str | pl.Expr', quantile: 'float', *, interpolation: "Literal['nearest', 'higher', 'lower', 'midpoint', 'linear', 'equiprobable'] | None" = None, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
-    cross_rank(input: 'str | pl.Expr', *, method: "Literal['average', 'min', 'max', 'dense', 'ordinal']" = 'average', descending: 'bool' = False, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_max(input: 'str | pl.Expr', *, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_mean(input: 'str | pl.Expr', *, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_min(input: 'str | pl.Expr', *, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_quantile(input: 'str | pl.Expr', quantile: 'float', *, interpolation: "Literal['nearest', 'higher', 'lower', 'midpoint', 'linear', 'equiprobable'] | None" = None, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_rank(input: 'str | pl.Expr', *, method: "Literal['average', 'min', 'max', 'dense', 'ordinal']" = 'average', descending: 'bool' = False, closed: "Literal['right', 'left']" = 'right', neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
     cross_ref(input: 'str | pl.Expr', where: 'pl.Expr', *, closed: "Literal['right', 'left']" = 'right', max_state_bytes: 'int | None' = None) -> 'pl.Expr'
-    cross_std(input: 'str | pl.Expr', *, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', bias: 'bool' = False, neighbors: 'str | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
+    cross_std(input: 'str | pl.Expr', *, weight: 'str | pl.Expr | None' = None, closed: "Literal['right', 'left']" = 'right', bias: 'bool' = False, neighbors: 'str | None' = None, carry: 'bool' = False, max_age: 'float | Duration | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
     ewm_mean(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False, adjust: 'bool | None' = None) -> 'pl.Expr'
     ewm_moments(legs: 'Mapping[str | tuple[str, float | Duration], int]', *, half_life: 'float | Duration', kind: "Literal['central', 'raw', 'standardized', 'cumulant']" = 'central', bias: 'bool | None' = None, window_size: 'float | Duration | None' = None, lag_tolerance: 'float | Duration | None' = None, partial: "Literal['keep', 'null', 'drop'] | None" = None, ties: "Literal['instant', 'prefix']" = 'instant') -> 'pl.Expr'
     ewm_profile(input: 'str | pl.Expr', *, period: 'float | Duration', half_life: 'float | Duration', bins: 'int | None' = None, harmonics: 'int | None' = None, stat: "Literal['mean', 'var', 'std', 'quantile']" = 'mean', quantile: 'float | None' = None, window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', offset: 'float | Duration | None' = None, weight: 'str | pl.Expr | None' = None, min_samples: 'int' = 1, bias: 'bool | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'

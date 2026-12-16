@@ -221,6 +221,8 @@ FAMILIES: tuple[Family, ...] = (
                 "cross_rank",
                 "cross_quantile",
                 "cross_ref",
+                "cross_min",
+                "cross_max",
                 "tick_sign",
                 "run_length",
                 "clock_lag",

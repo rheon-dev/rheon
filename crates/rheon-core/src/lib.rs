@@ -1377,7 +1377,15 @@ pub use window::{
 ///   field, derives `observed_at_instant` and any omitted `moments_gap` from
 ///   it, applies any pending `elapsed[pi] > 0` covariance ageing under the
 ///   current transition law, and drops `elapsed` on save.
-pub const SCHEMA_VERSION: u32 = 74;
+///   75 (2026-12-16, task 712): a window run's state is version 16, which
+///   may keep a cross operator's carried cross-section (each group's latest
+///   row, `carry`) and writes a cross operator's `carry` and `max_age`;
+///   no model's state moved. A bank embeds a formula target's window core,
+///   so the bank's schema moves with the window state's version, and a
+///   released build refuses a 75 by its number rather than read a carried
+///   operator as one of the stamp's rows alone. Schema 74's fixtures are
+///   kept (`tests/state_fixtures/v74/`), each loading as a 75 to the bit.
+pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

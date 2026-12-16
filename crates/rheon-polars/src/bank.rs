@@ -5563,7 +5563,8 @@ impl Bank {
         for (si, groups) in &file.resolvers {
             if let Some(slot) = bank.resolvers.get_mut(*si) {
                 for (key, bytes) in groups {
-                    slot.saved.insert(key.clone(), bytes.clone());
+                    let bytes = crate::windows_frame::current_bytes(bytes).into_owned();
+                    slot.saved.insert(key.clone(), bytes);
                 }
             }
         }

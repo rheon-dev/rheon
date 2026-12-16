@@ -180,6 +180,13 @@ pub struct OpNode {
     /// An STL or MSTL operator's (`stl`, `mstl`) own parameters; `None` for
     /// every other operator.
     pub stl: Option<Box<StlParams>>,
+    /// A cross operator's carried cross-section (`carry`): every group's
+    /// latest row, not the stamp's rows alone; false for every other
+    /// operator, and written only where true.
+    pub carry: bool,
+    /// A carried cross-section's `max_age`, the age at which a value
+    /// leaves; `None` for every other operator.
+    pub max_age: Option<Box<Span>>,
 }
 
 /// What an `stl` or `mstl` takes: statsmodels' settings, the window, the
@@ -316,6 +323,8 @@ impl OpNode {
             event: None,
             step: None,
             stl: None,
+            carry: false,
+            max_age: None,
         }
     }
 
@@ -414,6 +423,15 @@ impl OpNode {
             }
             if let Some(p) = &self.pick {
                 m.insert("where".into(), p.to_json());
+            }
+            if self.carry {
+                m.insert("carry".into(), json!(true));
+            }
+            if let Some(a) = &self.max_age {
+                m.insert(
+                    "max_age".into(),
+                    serde_json::to_value(a).expect("a span is JSON"),
+                );
             }
             match self.kind.cross() {
                 Some(CrossStat::Rank) => {
@@ -999,6 +1017,8 @@ impl Node {
                     event: None,
                     step: None,
                     stl: None,
+                    carry: false,
+                    max_age: None,
                 };
                 let std = kind == OpKind::CrossStd;
                 let stat = kind.cross().expect("checked");
@@ -1033,6 +1053,27 @@ impl Node {
                             w.no_window_operator(name)?;
                             op.pick = Some(Box::new(w));
                         }
+                        "carry" if stat != CrossStat::Ref => {
+                            op.carry = v.as_bool().ok_or_else(|| {
+                                format!(
+                                    "{name}: carry must be true or false, but it is {}. Set \
+                                     carry to true or false.",
+                                    short(v)
+                                )
+                            })?;
+                        }
+                        "max_age" if stat != CrossStat::Ref => {
+                            let a = span_of(name, k, v)?;
+                            if !(a.value() > 0.0 && a.value().is_finite()) {
+                                return Err(format!(
+                                    "{name}: max_age must be a finite number of clock units \
+                                     above 0, or a duration, but it is {}. Give the age at \
+                                     which a carried value leaves, such as \"5m\".",
+                                    short(v)
+                                ));
+                            }
+                            op.max_age = Some(Box::new(a));
+                        }
                         "neighbors" if stat != CrossStat::Ref => {
                             let col = v.as_str().filter(|c| !c.is_empty()).ok_or_else(|| {
                                 format!(
@@ -1048,6 +1089,12 @@ impl Node {
                             return Err(format!(
                                 "{name}: a reference read takes no weight: it reads one row's \
                                  value. Remove weight."
+                            ));
+                        }
+                        "weight" if matches!(stat, CrossStat::Min | CrossStat::Max) => {
+                            return Err(format!(
+                                "{name}: a minimum or a maximum takes no weight: a weight \
+                                 above 0 does not move the extreme value. Remove weight."
                             ));
                         }
                         "weight" if stat == CrossStat::Rank => {
@@ -1125,20 +1172,53 @@ impl Node {
                                  {}. Remove {other:?}, or correct its name.",
                                 match stat {
                                     CrossStat::Std =>
-                                        "closed, weight, neighbors, max_state_bytes and bias",
+                                        "closed, weight, carry, max_age, neighbors, \
+                                         max_state_bytes and bias",
                                     CrossStat::Rank =>
-                                        "closed, method, descending, neighbors and \
-                                         max_state_bytes",
+                                        "closed, method, descending, carry, max_age, \
+                                         neighbors and max_state_bytes",
                                     CrossStat::Quantile =>
-                                        "quantile, closed, interpolation, weight, neighbors \
-                                         and max_state_bytes",
+                                        "quantile, closed, interpolation, weight, carry, \
+                                         max_age, neighbors and max_state_bytes",
                                     CrossStat::Mean =>
-                                        "closed, weight, neighbors and max_state_bytes",
+                                        "closed, weight, carry, max_age, neighbors and \
+                                         max_state_bytes",
+                                    CrossStat::Min | CrossStat::Max =>
+                                        "closed, carry, max_age, neighbors and \
+                                         max_state_bytes",
                                     CrossStat::Ref => "where, closed and max_state_bytes",
                                 }
                             ));
                         }
                     }
+                }
+                if op.max_age.is_some() && !op.carry {
+                    return Err(format!(
+                        "{name}: max_age is given, but carry is not true: max_age is the age \
+                         at which a value carried from an earlier stamp leaves, and without \
+                         carry no value is carried. Set carry=True, or leave out max_age."
+                    ));
+                }
+                if op.carry && op.neighbors.is_some() {
+                    return Err(format!(
+                        "{name}: carry and neighbors are both given, but a carried \
+                         cross-section reads every group's latest row, and neighbors names the \
+                         groups of the row's own stamp. Leave out one of them."
+                    ));
+                }
+                if op.carry && stat.orders() && op.weight.is_some() {
+                    return Err(format!(
+                        "{name}: weight is given with carry=True, but a carried quantile \
+                         reads its values' order alone. Remove weight, or leave out carry."
+                    ));
+                }
+                if op.carry && op.order.rank == RankMethod::Ordinal {
+                    return Err(format!(
+                        "{name}: method \"ordinal\" is given with carry=True, but a carried \
+                         cross-section keeps each group's value, not the order its tied \
+                         values came in. Set method to \"average\", \"min\", \"max\" or \
+                         \"dense\", or leave out carry."
+                    ));
                 }
                 if stat == CrossStat::Ref && op.pick.is_none() {
                     return Err(format!(
@@ -1241,6 +1321,8 @@ impl Node {
                     event: None,
                     step: None,
                     stl: None,
+                    carry: false,
+                    max_age: None,
                 };
                 let var = kind.stat().is_some_and(Stat::is_var);
                 let mean = matches!(kind, OpKind::EwmMean | OpKind::RewmMean);
@@ -1986,6 +2068,8 @@ fn moments_from_json(args: &[Value]) -> Result<Node, String> {
         event: None,
         step: None,
         stl: None,
+        carry: false,
+        max_age: None,
     };
     let mut powers: Option<Vec<u32>> = None;
     let mut lags: Option<Vec<Span>> = None;
@@ -2346,6 +2430,8 @@ fn stl_of(name: &str, input: Node, params: &Map<String, Value>) -> Result<OpNode
     let kind = if mstl { OpKind::Mstl } else { OpKind::Stl };
     Ok(OpNode {
         stl: Some(Box::new(p)),
+        carry: false,
+        max_age: None,
         ..OpNode::row(kind, input)
     })
 }
@@ -2447,6 +2533,8 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
         event: None,
         step: None,
         stl: None,
+        carry: false,
+        max_age: None,
     };
     let (mut period, mut offset, mut bins, mut stat) = (None, None, None, ProfileStat::Mean);
     let mut harmonics: Option<u32> = None;
@@ -2689,6 +2777,41 @@ pub(crate) mod scalar;
 
 #[cfg(test)]
 mod tests {
+    /// A carried cross operator's parameters round-trip, written only where
+    /// set, and each combination it does not take is refused by name.
+    #[test]
+    fn a_carried_cross_node_round_trips_and_its_refusals_name_it() {
+        use super::Node;
+        let text = r#"["cross_min",["col","x"],{"carry":true,"closed":"left","max_age":"5m"}]"#;
+        let node = Node::parse(text).unwrap();
+        let again = Node::parse(&node.to_json().to_string()).unwrap();
+        assert_eq!(again, node);
+        let plain = Node::parse(r#"["cross_max",["col","x"],{"closed":"right"}]"#).unwrap();
+        assert!(!plain.to_json().to_string().contains("carry"));
+        for (bad, says) in [
+            (
+                r#"["cross_mean",["col","x"],{"carry":true,"neighbors":"nb"}]"#,
+                "carry and neighbors",
+            ),
+            (r#"["cross_std",["col","x"],{"max_age":3.0}]"#, "carry is not true"),
+            (
+                r#"["cross_quantile",["col","x"],{"quantile":0.5,"carry":true,"weight":["col","w"]}]"#,
+                "weight is given with carry",
+            ),
+            (
+                r#"["cross_rank",["col","x"],{"carry":true,"method":"ordinal"}]"#,
+                "ordinal",
+            ),
+            (r#"["cross_min",["col","x"],{"weight":["col","w"]}]"#, "takes no weight"),
+            (r#"["cross_mean",["col","x"],{"carry":true,"max_age":0.0}]"#, "max_age must"),
+            (r#"["cross_mean",["col","x"],{"carry":1}]"#, "carry must be true or false"),
+            (r#"["cross_ref",["col","x"],{"carry":true,"where":["col","p"]}]"#, "carry"),
+        ] {
+            let err = Node::parse(bad).unwrap_err();
+            assert!(err.contains(says), "{bad}: {err}");
+        }
+    }
+
     /// Review R1, B3: the message's cut of a long value fell inside a
     /// multibyte character and panicked.
     #[test]
@@ -3427,6 +3550,8 @@ mod tests {
             (OpKind::ClockStep, "clock_step"),
             (OpKind::Stl, "stl"),
             (OpKind::Mstl, "mstl"),
+            (OpKind::CrossMin, "cross_min"),
+            (OpKind::CrossMax, "cross_max"),
         ];
         for &(kind, wire) in all_ops {
             let matched = match kind {
@@ -3463,6 +3588,8 @@ mod tests {
                 OpKind::ClockStep => "clock_step",
                 OpKind::Stl => "stl",
                 OpKind::Mstl => "mstl",
+                OpKind::CrossMin => "cross_min",
+                OpKind::CrossMax => "cross_max",
             };
             assert_eq!(matched, wire);
             assert_eq!(kind.name(), wire);
