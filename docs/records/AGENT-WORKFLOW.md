@@ -129,6 +129,31 @@ counts ride with the next wave rather than taking a gate of their own. Workers
 run fmt and clippy `--all-targets` before `scripts/quick.sh --extended`, and
 that once, at the end.
 
+## Worker brief (2026-12-15)
+
+Every brief carries these, each from a cost the coordinator paid on 2026-12-14/15:
+
+- **Scratch only in `.claude/coord/<task>/`**, never in a slot's tree. A scratch
+  `crates/rheon-bench/examples/p746.rs` left untracked in a slot was compiled by the
+  gate's clippy and failed it (14 minutes). `scripts/coord_check.sh` now flags untracked
+  files under `crates/ python/ tests/ scripts/ docs/` in a taken slot; run it before a gate.
+- **Extension and CLI tests count only in the slot that built the branch.** A doc test
+  run with another slot's venv met a different build (schema 75 against 74) and failed
+  for nothing. A worktree with no build of its own runs the static, script and doc tests.
+- **No `uv sync`, `uv run` or `maturin` outside a slot.** A bare `uv run` in a fresh
+  worktree started a full release build. Borrow a slot's venv with `--no-sync` for static tests only.
+- **The final `quick.sh --extended` runs on the final commit**; any fix after it re-runs
+  it (it is mapped, so cheap). A doc fixed after the last run and checked by one file
+  left an unverified tree.
+- **Name the garch `vol02` skip until PLAN 749 lands**: `quick.sh --extended` runs ignored
+  Rust tests at opt-level 0, and its Monte Carlo ran over 36 minutes, twice.
+- **A third builder only when the 5-minute load is under about 15 and one of the three is
+  light** (a doc, a script, a timing by instruction counts). Three builders took it to
+  45-50 and a terminal-progress test failed under it. While others build, measure by
+  instruction counts, not wall time.
+- **macOS CI legs run only on a manual CI dispatch, the weekly schedule and a release.**
+  A push's CI has none; waiting on one for a macOS read cost about an hour.
+
 ## Before each push (task 459, review A5)
 
 1. The full tier on the exact sha (above).

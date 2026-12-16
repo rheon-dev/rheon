@@ -1254,6 +1254,29 @@ def test_coord_check_takes_a_slot_that_changes_claude_md_as_ahead_not_behind(tmp
 
 
 @posix_shell
+def test_coord_check_finds_untracked_files_in_a_taken_slots_source_dirs(tmp_path):
+    """Scratch left untracked under crates/ is compiled by the next gate's clippy;
+    an ignored file, or one outside the source dirs, is not a finding."""
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (one / "crates").mkdir()
+    (one / "crates" / "p746.rs").write_text("fn main() {}\n", encoding="utf-8")
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any(
+        "slot 1 (task-a) has 1 untracked file(s)" in f and "crates/p746.rs" in f
+        for f in _findings(res)
+    ), res.stdout
+    (one / "crates" / "p746.rs").unlink()
+    (one / "target").mkdir()
+    (one / "target" / "x.rs").write_text("x\n", encoding="utf-8")  # ignored: /target/
+    (one / ".gitignore").write_text("/target/\n", encoding="utf-8")
+    (one / "notes.txt").write_text("outside\n", encoding="utf-8")  # untracked, not a source dir
+    res = _coord(repo, "--no-fetch")
+    assert not any("untracked file(s)" in f for f in _findings(res)), res.stdout
+
+
+@posix_shell
 def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_path):
     repo = _coord_repo(tmp_path)
     hook = repo / ".claude" / "hooks" / "root_sync.sh"
