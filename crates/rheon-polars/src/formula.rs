@@ -3132,7 +3132,7 @@ mod tests {
             assert_eq!(k.ordinal(), i, "{k:?}");
             assert_eq!(OpKind::parse(k.name()), Some(*k));
         }
-        assert_eq!(OpKind::ALL.len(), OpKind::Mstl.ordinal() + 1);
+        assert_eq!(OpKind::ALL.len(), OpKind::CrossMax.ordinal() + 1);
         let heads = window_heads();
         for k in OpKind::ALL {
             assert_eq!(heads.contains(&k.name()), !k.is_row(), "{k:?}");

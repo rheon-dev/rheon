@@ -102,7 +102,12 @@ const MASKS: u64 = 0x8ab94abb9163ebc2;
 /// `n` a row), and their outputs in 178 of them by rounding, where the
 /// second input's nulls leave its sums anchored apart from the first's; none
 /// of the 52 without a window moves; [`MASKS`] did not move.
-const BITS: u64 = 0x74e0fe439951dd36;
+///
+/// 0x74e0fe439951dd36 until windows state 16 (PLAN 712, carried cross-sections)
+/// moved each state's version byte (15 -> 16) and its checksum; the same run
+/// with the version written as 15 gave 0x74e0fe439951dd36 again, so no output
+/// bit and no other state byte moved.
+const BITS: u64 = 0x3a7aad592cb2dd9c;
 /// Rows a case runs over.
 const ROWS: usize = 2000;
 
