@@ -51,7 +51,7 @@ uv run --group docs sphinx-build -W docs/reference docs/_build/html   # API refe
 cargo run -p rheon-cli -- --config examples/bank.toml
 scripts/quick.sh                         # inside a task: tests for what the branch changed (dev-wheel build)
 scripts/gate.sh --serial                 # either tier in one process (the gate runs tests in parallel)
-scripts/clear_caches.sh --worktrees      # build caches: after each push wave, or under 100 GB free
+scripts/clear_caches.sh --worktrees      # build caches: after each push wave, or under 50 GB free
 scripts/slot.sh take <branch> [<base>]   # a warm worktree slot for a task (give / list / overlap)
 scripts/budgets.py check|raises|apply    # performance and memory budgets (budgets.toml)
 scripts/oracles.py check|raises|apply    # the oracle ledger (oracles.toml): each grid's error only tightens
@@ -64,9 +64,10 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
   for a cloud session's push of a `vm/*` branch: `quick.sh --extended` and the lints on
   the pushed sha, never the full gate (the user, 2026-11-23: "Agents should test their
   changes but not a full gate").
-- The coordinator merges a wave of 2+ branches onto `integration`; a wave of one merges onto
-  `main` directly. **The full tier runs before every push to `main`, on the exact sha**, and is the
-  only gate a wave pushed at once gets; the essentials gate runs on `integration` only when
+- The coordinator merges a wave of 2+ branches onto a branch of its own, `wave-YYYY-MM-DD`
+  (below); a wave of one merges onto `main` directly. **The full tier runs before every push
+  to `main`, on the exact sha**, and is the only gate a wave pushed at once gets; the
+  essentials gate runs on the wave branch only when
   the wave will wait before its push (the user, 2026-11-14). Budget tightenings from CI ride
   with the next wave, never a gate of their own. A gated wave with no open bug is pushed
   without asking. A release dispatch needs the user's word; PyPI approval is the user's click.
@@ -77,8 +78,8 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
 - Coordination files live in `.claude/coord/`, never `/tmp`. Workers get a slot
   (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree:
   the free slot nearest the work in area and base, its `target/` kept warm unless disk is
-  under 100 GB (the user, 2026-12-12; `docs/records/AGENT-WORKFLOW.md` has the measurement).
-- After each push wave, `scripts/clear_caches.sh --worktrees` (or under 100 GB free). sccache off.
+  under 50 GB (the user, 2026-12-12, lowered from 100 GB on 2026-12-15; `docs/records/AGENT-WORKFLOW.md` has the measurement).
+- After each push wave, `scripts/clear_caches.sh --worktrees` (or under 50 GB free). sccache off.
 
 Two tiers of tests (docs/TESTING.md, "Two tiers"; PLAN task 210). The
 essentials gate each commit while a task is in progress, for speed of
@@ -89,6 +90,66 @@ soak), whatever the essentials said, and CI and a release run it too. The defaul
 runs both tiers, but a plain `cargo test` skips the extended Rust tests
 (`#[ignore = "extended: ..."]`), so the full Rust run is `cargo test --
 --include-ignored`.
+
+## Coordinator
+
+The session that spawns agents, merges and pushes. These rules live here, not in a
+memory note, because this file is in context every session (the user, 2026-12-14: "we
+want rules in places you will remember"). A rule the user states goes here, or in the
+section it belongs to, in the same session.
+
+- **Model and effort per agent.** Every spawn passes `model` and `effort`, and its brief
+  opens with `Model: <model> <effort>, because <reason>`; `.claude/hooks/agent_model_check.py`
+  refuses a spawn that does not.
+  - Sonnet medium: mechanical work, merges, template docs, timing runs, budget applies.
+  - Sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups.
+  - Opus high: a `rheon-core` model build, a saved-state layout (rule 5), a new
+    algorithm, a correctness bug or a slowdown of unknown cause, a derivation.
+  - Opus medium: a synthesis or cost-benefit write-up.
+  - Fable high: output moves past 5 ulps, review of a fix's right answer, and
+    model-behaviour questions before they go to the user.
+  - Haiku: only jobs without judgement (status checks, log and CI reads, listings, file
+    moves, lookups), never code, tests, timing or review (the user, 2026-12-14). A cloud
+    session's request names model and effort too; Haiku may coordinate it, never do its work.
+- **Keep the Mac busy, not overloaded**: two or three workers on the critical path at all
+  times, within the load rule above (overload has crashed this machine twice).
+- **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
+  CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
+- **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
+  its tag. Before a dispatch, cancel every run still in flight that the release
+  repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
+  manual dispatch, not only the last push's: on 2026-12-15 a manual CI run and an older
+  push's Mutants held the runners and the release sat queued for an hour. Every case slower than the last release gets a named cause before it ships,
+  found by profiling both builds and diffing their hot paths, never by bisecting releases
+  (the user, 2026-12-14).
+- **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
+  whose fix needs the user stops and says so. Anything filed upstream is the user's to file.
+- Never kill a process this session did not start, and never a bare `git stash`.
+- **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
+  --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
+  It fell 2,603 commits behind once, and the coordinator ran on the old rules (2026-12-14).
+- **The root checkout is never worked in**: no edit, commit or branch switch there. A
+  `SessionStart` hook (`.claude/hooks/root_sync.sh`) fetches `rheon` and fast-forwards it,
+  or warns when it cannot.
+- **One uniquely named branch per merge wave**: `wave-YYYY-MM-DD`, and `-2` for a second
+  that day. Never a reused name like `integration`: a worker reset that branch under the
+  slot holding it, and the coordinator's tree was left behind its own HEAD (2026-12-15).
+- **A slot is taken only through `scripts/slot.sh take <branch> [<base>]`**, never by
+  `git switch -C` or `git checkout -B` on a branch by hand: those move a branch another
+  worktree holds. `take` refuses a branch checked out elsewhere.
+- **Workers base on the current `rheon/main`**, and a brief restates any rule newer than
+  the worker's base (a branch cut before a rule landed does not carry it).
+- **Run `scripts/coord_check.sh` before each merge wave and before each push**: it is
+  read-only and exits 1 on any finding (the root off `rheon/main`, a branch in two
+  worktrees, a slot whose record does not match its checkout, a taken slot behind on
+  CLAUDE.md, untracked files under `crates/ python/ tests/ scripts/ docs/` in a taken
+  slot). Fix a finding before the merge or the push; notes are for the next cleanup.
+- **Every brief carries AGENT-WORKFLOW's "Worker brief"** (`docs/records/AGENT-WORKFLOW.md`):
+  scratch in `.claude/coord/<task>/`, no build commands outside a slot, the final
+  `quick.sh --extended` on the final commit, the load rule for a third builder.
+- **Know which CI run measures what**: macOS legs run only on a manual CI dispatch, the
+  weekly schedule and a release; a push's CI has none (an hour was spent waiting on one,
+  2026-12-15).
 
 ## Hard rules
 

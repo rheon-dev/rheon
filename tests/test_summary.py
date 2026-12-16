@@ -58,6 +58,11 @@ SUMMARY_SCHEMA = {
     # version's file: whether the window still holds entries it keyed by
     # label time, its outputs withheld meanwhile (PLAN 670).
     "label_window_inherited": pl.Boolean,
+    # Under group_close=["idle"], the groups that rule has closed in the
+    # spec; null elsewhere (PLAN 707).
+    "groups_closed_idle": pl.Int64,
+    "groups_closed_flag": pl.Int64,
+    "close_flags_ignored": pl.Int64,
     # The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
     "settled_frac": pl.Float64,
     "weight_sum_settled": pl.Float64,

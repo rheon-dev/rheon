@@ -84,6 +84,9 @@
 #[cfg(test)]
 mod carry_tests;
 #[cfg(test)]
+mod close_tests;
+mod closes;
+#[cfg(test)]
 mod monotone_tests;
 mod state;
 #[cfg(test)]
@@ -98,6 +101,8 @@ use rheon_core::FixedState;
 use crate::bank::CLOCK_ORDER_HOW_TO;
 use crate::figures::{Round, three_figures};
 use crate::refresh::Cell;
+
+pub use closes::MergeClose;
 
 pub(crate) const WHO: &str = "rp.stream.merge";
 
@@ -136,6 +141,9 @@ pub struct MergeConfig {
     /// `group` keys only grow, and a greater key closes every group below
     /// it, so a key such as a day holds one group's state at a time.
     pub monotone: bool,
+    /// `group_close = ["idle"]` and `["flag"]` (PLAN 718): `group_idle`
+    /// and `group_close_on`, `merge/closes.rs`.
+    pub close: MergeClose,
 }
 
 /// How a clock column's values are ordered and stepped.
@@ -208,6 +216,9 @@ struct Block {
     bumps: Vec<usize>,
     /// The input's row number of row 0, or `None` for rows a state held.
     first_row: Option<u64>,
+    /// Under `group_close = ["flag"]`, each row's flag; empty where the
+    /// chunk holds none.
+    flags: Vec<bool>,
     /// The next row to emit, its restarts, and the next bump at or past it.
     pos: usize,
     restarts: u64,
@@ -369,6 +380,8 @@ pub struct Merge {
     skipped_closed: u64,
     close_pending: bool,
     integer_keys: bool,
+    /// Under `group_close = ["idle"]` or `["flag"]` (`merge/closes.rs`).
+    closing: Option<Box<closes::Closing>>,
 }
 
 /// The id of a group the monotone close has closed, which rows still
@@ -635,6 +648,11 @@ impl Merge {
             skipped_closed: 0,
             close_pending: false,
             integer_keys,
+            closing: None,
+        })
+        .and_then(|mut m: Self| {
+            m.check_closes()?;
+            Ok(m)
         })
     }
 
@@ -1093,6 +1111,7 @@ impl Merge {
             };
             (df, kept_keys, kept_gids, bumps)
         };
+        let flags = self.flags(&df)?;
         let input = &mut self.inputs[i];
         let restarts = input.read.map_or(0, |(_, r)| r);
         let n_bumps = bumps.len() as u64;
@@ -1107,6 +1126,7 @@ impl Merge {
         let first_bumps = usize::from(bumps.first() == Some(&0));
         let block = Block {
             first_row: Some(input.rows_read),
+            flags,
             pos: 0,
             restarts: restarts + first_bumps as u64,
             next_bump: first_bumps,
@@ -1253,6 +1273,9 @@ impl Merge {
                 // Under `group_close = "monotone"`, a row whose key is below
                 // the greatest so far, or null, with its key's text.
                 let mut below: Option<Option<String>> = None;
+                // Under `group_close = ["idle"]`, a row behind the newest
+                // merged clock.
+                let mut behind = false;
                 loop {
                     let row = block.pos;
                     let key = block.keys[row];
@@ -1280,6 +1303,16 @@ impl Merge {
                         self.high_water_gid = Some(g);
                     }
                     let gid = block.gids.get(row).map_or(0, |&g| g as usize);
+                    // Under `group_close`, the groups idle at this row close
+                    // first (`merge/closes.rs`).
+                    let mut reopened = false;
+                    if let Some(c) = self.closing.as_deref_mut() {
+                        if c.behind(key) {
+                            behind = true;
+                            break;
+                        }
+                        c.before_row(key, self.mode, &mut self.group_last);
+                    }
                     let last = &mut self.group_last[gid];
                     if let Some(l) = *last
                         && key < l
@@ -1288,11 +1321,17 @@ impl Merge {
                         break;
                     }
                     *last = Some(key);
+                    if let Some(c) = self.closing.as_deref_mut() {
+                        reopened = c.took(gid, key);
+                        if block.flags.get(row) == Some(&true) {
+                            c.flagged(gid, &mut self.group_last);
+                        }
+                    }
                     last_out = (key, block.restarts);
                     emitted_any = true;
                     picks.push((p as u32, (row - start) as u32));
                     if carrying {
-                        meta.push((gid as u32, block.restarts, key, fresh));
+                        meta.push((gid as u32, block.restarts, key, fresh || reopened));
                     }
                     fresh = false;
                     if !block.advance() {
@@ -1315,6 +1354,9 @@ impl Merge {
                 }
                 if let Some(text) = below {
                     return Err(self.monotone_refusal(i, text.as_deref(), row_number));
+                }
+                if behind {
+                    return Err(self.behind_refusal(i, row_number));
                 }
                 if let Some((gid, l, key)) = stepped {
                     let back = self.back(l, key);
@@ -1390,6 +1432,7 @@ impl Merge {
         if std::mem::take(&mut self.close_pending) {
             self.close_below_high_water();
         }
+        self.settle_closes();
         Ok((out, want))
     }
 

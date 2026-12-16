@@ -50,9 +50,18 @@ The steps run from the checkout's root, in the order a task reaches them:
    tiers, the repository's hygiene), in about half a minute. Then it runs
    the tests that cover the paths the branch changed, and its verdict reads `quick: PASS
    (the mapped tests only; the essentials gate runs on the merged wave)`. To
-   see what it would run without running it, add `--dry-run`.
+   see what it would run without running it, add `--dry-run`. It also
+   decides whether to rebuild the extension, and says why. Each build is
+   stamped (in `.venv`) with a hash of the working tree's linked crates. A
+   missing stamp, another tree's, or one of an extension that something else
+   has since replaced rebuilds it. A slot reused from another branch
+   rebuilds once on its first run (`quick: rebuild the extension: it carries
+   no stamp ...`), and an unchanged tree after that does not (`quick: the
+   extension is built from this tree's linked crates: no rebuild`).
 2. **At the end of the task, run `scripts/quick.sh --extended`.** It adds
-   the mapped files' extended tests.
+   the mapped files' extended tests, and builds its Rust tests with the
+   gate's `test-opt` profile (opt-level 1), so the ignored Monte Carlo tests
+   finish as they do in the gate; plain `quick.sh` stays on `dev`.
 3. **Run the lints, the test gate's non-test checks.** Run
    `uv lock --check` before any `uv run` command, because `uv run` rewrites
    a stale `uv.lock` and would hide lock drift. Then run the Rust checks:

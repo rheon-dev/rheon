@@ -27,6 +27,10 @@
 //!              groups the close has closed; absent when none
 //! high_water   under `group_close = "monotone"`, the greatest key of the
 //!              merged rows; absent otherwise and before the first row
+//! newest       under `group_close = ["idle"]` (PLAN 718), the newest clock
+//!              of the merged rows, which a resumed run's rows may not be
+//!              behind; absent otherwise and before the first row. A state
+//!              without it takes the latest group's (`merge/closes.rs`)
 //! checksum     the xxh3-64 of every byte before it
 //! ```
 //!
@@ -110,6 +114,11 @@ pub(super) struct MergeFile {
     /// rows; absent otherwise, and before a row has gone out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) high_water: Option<GroupKey>,
+    /// Under `group_close = ["idle"]`, the newest clock of the merged rows;
+    /// absent otherwise, so a merge without the close writes the bytes it
+    /// did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) newest: Option<Stamp>,
     /// The xxh3-64 of every byte before it (`checksum.rs`), last; read from
     /// the file's last bytes, never by serde.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -245,6 +254,7 @@ impl Merge {
             skipped_step_back,
             skipped_closed: self.skipped_closed,
             high_water: self.high_water.clone().map(|h| GroupKey(Some(h))),
+            newest: self.newest().map(|k| self.stamp(k)),
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         let mut out = rmp_serde::to_vec_named(&file).map_err(|e| e.to_string())?;
@@ -399,6 +409,7 @@ impl Merge {
                 ));
             }
         };
+        let newest = file.newest;
         if high_water.is_some() && !self.cfg.monotone {
             return Err(format!(
                 "{WHO}: the state was saved with group_close=\"monotone\" (it keeps the \
@@ -542,7 +553,11 @@ impl Merge {
             let gids = self
                 .gids(&df)
                 .map_err(|e| damaged(&format!("the rows it holds have unreadable groups ({e})")))?;
+            let flags = self
+                .flags(&df)
+                .map_err(|e| damaged(&format!("the rows it holds have unreadable flags ({e})")))?;
             self.inputs[i].queue.push_back(Block {
+                flags,
                 df,
                 keys,
                 gids,
@@ -555,6 +570,14 @@ impl Merge {
             self.heap.push(std::cmp::Reverse((restarts, k, i)));
             self.max_read = self.max_read.max(Some((restarts, k)));
         }
+        let newest = match newest {
+            None => None,
+            Some(s) => Some(
+                self.key_of(s)
+                    .ok_or_else(|| damaged("its newest clock is not of the state's clock"))?,
+            ),
+        };
+        self.rebuild_closes(newest);
         Ok(())
     }
 }

@@ -137,4 +137,10 @@ class CommonKwargs(TypedDict, total=False):
     max_held_rows: int | None
     held_overflow: Literal["refuse", "drop_oldest"] | None
     group: str | None
-    group_close: Literal["monotone", "session"] | None
+    group_close: (
+        Literal["monotone", "session", "idle", "flag"]
+        | Sequence[Literal["monotone", "session", "idle", "flag"]]
+        | None
+    )
+    group_idle: float | Duration | None
+    group_close_on: str | None

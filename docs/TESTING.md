@@ -711,7 +711,9 @@ runner hours per shard at 96 shards, right against the 325-minute stop.
 **Gate and CI Rust tests build at opt-level 1 as well.** The cargo profile
 `test-opt` is `dev` with workspace crates at opt-level 1 (dependencies are
 already at 1 under `dev`), selected by `scripts/gate.sh`, `ci.yml`, and
-`polars-canary.yml` via `--profile test-opt`. `scripts/quick.sh` stays on
+`polars-canary.yml` via `--profile test-opt`. So does `scripts/quick.sh
+--extended`, since its ignored tier holds Monte Carlos that run past 36
+minutes at opt-level 0. Plain `scripts/quick.sh` stays on
 `dev` because inner-loop time is dominated by rebuilds: 45 s on `dev`
 versus 205 s non-incremental at opt-level 1. Measured on the Mac at four
 threads, all `rheon-core` tests take 178 s wall time on `test-opt` (versus
@@ -741,7 +743,18 @@ and nothing else.** It reads the paths from `git diff` against the
 merge-base with `main`, with uncommitted edits and new files included. A
 source change in a crate the extension links (`rheon-core`,
 `rheon-polars`, `rheon-py`) rebuilds the extension before pytest, which
-would otherwise test the old binary. A change in a crate with Rust tests
+would otherwise test the old binary. That is read from the build, not
+from the changed paths: each `quick.sh` build leaves a stamp in `.venv`, a
+hash of the working tree's copy of the linked crates' sources and manifests
+(uncommitted edits included). `quick.sh` builds when the stamp is missing,
+differs from the tree's, or describes an extension file that something else
+(the gate's `maturin develop`, another branch's build) has replaced since. A
+slot reused for a new branch therefore rebuilds once, on its first run, and
+says why; an unchanged tree is not built again. Without the stamp, a branch
+that changed only scripts or docs ran its extension tests on whatever build
+the slot's last branch had left, which failed 53 tests on a tree that was
+right. The command-line binary has no stamp: the tests that run it build it with
+`cargo`, whose own fingerprints follow the sources. A change in a crate with Rust tests
 (`rheon-core`, `rheon-polars`, `rheon-cli`, `rheon-bench`) runs that
 crate's `cargo test`. Any source change in `rheon-core` also runs
 `rheon-polars`' state fixture and portability tests. A bank's frozen
@@ -1797,8 +1810,8 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 498
-entries (2026-12-13), each an equivalent mutant -- a few
+`scripts/mutants_equivalent.toml` does not list. That file holds 496
+entries (2026-12-15), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them: the selection

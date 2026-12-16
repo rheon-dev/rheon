@@ -54,6 +54,7 @@ mod figures;
 mod formula;
 pub mod gbdt;
 pub mod gramfit;
+mod idle_list;
 mod merge;
 mod pool;
 mod refresh;
@@ -98,9 +99,9 @@ pub use polars::prelude::PlSmallStr;
 
 pub use bank::total::init_host_memory;
 pub use bank::{
-    AuditTable, Bank, Coef, CoefField, FieldMeta, Gram, GroupKey, Learned, MIN_BANK_SCHEMA_VERSION,
-    PAR_MIN_ROWS, VectorArRead, coef_fields, coef_fields_frame, output_fields, output_index,
-    output_index_frame, vech,
+    Age, AuditTable, Bank, Coef, CoefField, FieldMeta, Gram, GroupKey, Learned,
+    MIN_BANK_SCHEMA_VERSION, PAR_MIN_ROWS, Readiness, VectorArRead, age_column, coef_fields,
+    coef_fields_frame, output_fields, output_index, output_index_frame, vech,
 };
 pub use checkpoint::{
     CHECKPOINT_VERSION, Stage, checkpoint_bytes, load_checkpoint, save_checkpoint,
@@ -109,7 +110,7 @@ pub use defaults::resolved_defaults;
 pub use envelope::Kind as StateKind;
 pub use formula::scalar::{INVERT_DETAIL_FIELDS, Invert};
 pub use formula::{Formula, Literal, Node, OpNode};
-pub use merge::{Merge, MergeConfig, Restart};
+pub use merge::{Merge, MergeClose, MergeConfig, Restart};
 /// The Rust Polars this crate is built against, which the command line's
 /// `--version` names.
 pub use polars::VERSION as POLARS_VERSION;

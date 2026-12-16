@@ -1544,7 +1544,9 @@ def increment(input: str | pl.Expr) -> pl.Expr:
     A ``pl.Expr`` of ``x_i - x_{i-1}`` (``Float64``, or seconds on temporal
     inputs) evaluated by :func:`rheon.polars.stream.with_windows` or as input
     to another window operator. Null on the first row of each group and
-    session, on null inputs, and after a clock reset.
+    session, on null inputs, and after a clock reset. It carries across a gap
+    past ``gap_cap``, but starts over, null again, at a group's first row
+    after the group closes under ``group_close``.
 
     .. rubric:: Raises
 
@@ -1603,7 +1605,9 @@ def tick_sign(input: str | pl.Expr) -> pl.Expr:
     A ``pl.Expr`` evaluated as ``Float64`` (+1.0, -1.0, or null) by
     :func:`rheon.polars.stream.with_windows` or as input to another window
     operator. Null until the first nonzero price move in each group/session
-    (and after clock resets), and null on rows with null input.
+    (and after clock resets), and null on rows with null input. The sign
+    carries across a gap past ``gap_cap``, but starts over at a group's
+    first row after the group closes under ``group_close``.
 
     .. rubric:: Raises
 
@@ -2283,7 +2287,8 @@ def ewm_profile(
     stay aligned across DST transitions, and whole-week periods start on
     Monday. Profiles persist across gaps past ``gap_cap`` and session changes
     (since phase depends on absolute clock time) and reset on step-back
-    resets or ``session_gap="reset"``.
+    resets or ``session_gap="reset"``, and when the group closes under
+    ``group_close``.
 
     Binned mode keeps per-bin Welford moments (or two-stack windowed
     summaries so expiring rows never subtract), verified against Polars
@@ -2365,8 +2370,9 @@ def run_length(input: str | pl.Expr, *, abs_tol: float = 0.0) -> pl.Expr:
 
     Matches Polars' ``rle`` row by row: ``0.0`` and ``-0.0`` match, and
     nulls (including NaN, ±inf, and values past ``1e100``) form their own
-    run. Resets on session changes and step-back resets, while persisting
-    across gaps past ``gap_cap``. Integers compare exactly past ``2**53``.
+    run. Resets on session changes, step-back resets and a close under
+    ``group_close``, while persisting across gaps past ``gap_cap``. Integers
+    compare exactly past ``2**53``.
     """
     return row_operator("run_length", input, abs_tol=abs_tol)
 

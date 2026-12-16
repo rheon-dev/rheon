@@ -6,7 +6,8 @@
 #   scripts/slot.sh take <branch> [<base>]   a free slot, on a new <branch> from <base> (default main);
 #                                            prints the slot's path
 #   scripts/slot.sh give <slot>              free it (a number or its path); refuses uncommitted work
-#   scripts/slot.sh list                     every slot, and who holds it
+#   scripts/slot.sh list                     every slot, who holds it, and what is actually checked
+#                                            out there (a MISMATCH is marked)
 #   scripts/slot.sh overlap [<branch>...]    the files two taken slots both touch, and the files
 #                                            main changed under each since its base: each is a
 #                                            merge conflict, and a gate run, waiting to happen.
@@ -16,9 +17,10 @@
 # A fresh worktree starts from an empty target/: measured, 66 s for the Rust
 # tests, 241 s for the release wheel and 130 s for the dev wheel before any
 # test runs, where a warm one rebuilds after an edit in 4.5-37 s. A slot is
-# a worktree kept between tasks: `take` moves it to the new branch with
-# `git checkout -B` (refusing a branch another worktree holds), and cargo's
-# fingerprints then rebuild only what the move changed. Each slot keeps its
+# a worktree kept between tasks: `take` moves it onto the task's branch (a
+# new branch cut from the base, or an existing one checked out where it
+# stands, never reset; a branch another worktree holds is refused), and
+# cargo's fingerprints then rebuild only what the move changed. Each slot keeps its
 # own target/, never a shared one: cargo hashes package paths relative to
 # the workspace root, so two checkouts in one target/ overwrite each other's
 # artifacts.
@@ -68,9 +70,10 @@ case "$cmd" in
             # The lock is taken by creating it, so two takers cannot both win.
             if ( set -o noclobber; printf '%s %s\n' "$branch" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$locks/$n" ) 2>/dev/null; then
                 dir="$(slot_dir "$n")"
-                # `checkout -B` does not refuse a branch another worktree has
-                # checked out, as a plain checkout does; two worktrees on one
-                # branch leave one's tree behind the HEAD the other commits.
+                # A branch another worktree has checked out is refused: two
+                # worktrees on one branch leave one's tree behind the HEAD the
+                # other commits (`git checkout -B` and `switch -C` would not
+                # refuse it, which is why a slot is never moved by hand).
                 holder="$(git -C "$main" worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '
                     /^worktree / { wt = substr($0, 10) }
                     $0 == ref && !found { print wt; found = 1 }')"
@@ -117,13 +120,34 @@ case "$cmd" in
         echo "slot $n free"
         ;;
     list)
-        for n in $(seq 1 "$max"); do
+        # Beyond the record: what is actually checked out in each slot, and a
+        # MISMATCH where the two disagree (a branch another worktree reset,
+        # a slot given back by hand). A slot past RHEON_SLOTS that still has
+        # a record or a worktree is listed too.
+        top="$max"
+        for f in "$locks"/* "$main/.claude/slots"/*; do
+            k="${f##*/}"
+            case "$k" in ''|*[!0-9]*) continue ;; esac
+            [ "$k" -le "$top" ] || top="$k"
+        done
+        for n in $(seq 1 "$top"); do
             dir="$(slot_dir "$n")"
+            now=""
+            actual=""
+            if [ -e "$dir/.git" ]; then
+                actual="$(git -C "$dir" symbolic-ref --short --quiet HEAD || true)"
+                now="  now: ${actual:-detached} @ $(git -C "$dir" rev-parse --short HEAD)"
+            fi
             if [ -e "$locks/$n" ]; then
-                echo "$n taken by $(cat "$locks/$n")  $dir"
+                record="$(awk '{print $1; exit}' "$locks/$n")"
+                mark=""
+                [ "$actual" = "$record" ] || mark="  MISMATCH: the record says $record"
+                echo "$n taken by $(cat "$locks/$n")  $dir$now$mark"
             elif [ -e "$dir/.git" ]; then
-                echo "$n free  $dir"
-            else
+                mark=""
+                [ -z "$actual" ] || mark="  MISMATCH: free, but a branch is checked out"
+                echo "$n free  $dir$now$mark"
+            elif [ "$n" -le "$max" ]; then
                 echo "$n not made yet"
             fi
         done

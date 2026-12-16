@@ -56,6 +56,8 @@ after 400 rows: b0's coefficient on x0 is 2.023
 2. **Filter for stale groups** by comparing `clock_last` against a cutoff in the same clock units.
 3. **Remove them with `bank.drop_groups(...)`,** which returns the number of group models dropped.
 
+To sweep by the clock alone, pass `before=` and skip steps 2 and 3: `bank.drop_groups(before=cutoff)` drops every group whose `clock_last` is before `cutoff`, with `cutoff` a value of the clock column's type (a number, an integer, a `datetime`, a `date` or a `timedelta`). A group whose last clock is exactly `cutoff` stays. The result is the one `drop_groups` leaves for the keys of `bank.groups().filter(pl.col("clock_last") < cutoff)`, to the bit.
+
 Because the four stocks in `df` take turns row by row, each has a different `clock_last` (using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
@@ -139,7 +141,8 @@ Control parallelism, memory bounds, streaming batch sizes, and group eviction on
 | `max_total_bytes` (`ModelBank`) | `None` (`1 GiB` warning floor) | Bank-wide state memory cap across all specs and groups; set explicitly to refuse chunks past the cap (inspect via `bank.total_bytes()`). |
 | `chunk_size` (`fit_predict_batches`) | `None` (Polars default) | Target rows per yielded batch when streaming a lazy query or `DataFrame`. |
 | `closed_groups` (`fit_predict_batches`) | `None` | Optional file path archiving groups evicted by `group_close` while streaming. |
-| `keys` (`drop_groups`) | required | Group key or iterable of keys to evict from state (optionally scoped to one `spec`). |
+| `keys` (`drop_groups`) | required unless `before` is given | Group key or iterable of keys to evict from state (optionally scoped to one `spec`). |
+| `before` (`drop_groups`) | `None` | A clock value of the clock column's type; evicts every group whose `clock_last` is before it (a group at exactly that clock stays), in the specs that read a clock column. Use it instead of `keys`, not with it. |
 
 ## Check the result
 

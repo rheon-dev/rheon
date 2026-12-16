@@ -896,14 +896,19 @@ ENUM_PROBES: list[
     ),
     # `"session"` closes on a session column, which needs its clock and gap,
     # and stands in for `session_gap`, which the builder needs beside a
-    # session otherwise: dropped for that word alone.
+    # session otherwise: dropped for that word alone. `"idle"` needs its
+    # span, `group_idle`, and `"flag"` its column, `group_close_on`.
     (
         "spec.group_close",
         "rcov",
         {"clock": "t", "gap_cap": 10.0, "session": "s", "session_gap": 1.0},
         "group_close",
         "word",
-        {"session": {"session_gap": None}},
+        {
+            "session": {"session_gap": None},
+            "idle": {"group_idle": 5.0},
+            "flag": {"group_close_on": "f"},
+        },
     ),
     (
         "spec.hac_kernel",
@@ -1719,6 +1724,7 @@ FREE_TEXT = {
     "name",
     "clock",
     "group",
+    "group_close_on",
     "session",
     "weight",
     "label",

@@ -4636,23 +4636,9 @@ why = """at `reserved == 0` the branch's value is `reserved`, 0, and the other b
 [[equivalent]]
 file = "crates/rheon-polars/src/stream.rs"
 function = "run_instance"
-mutation = "replace && with ||"
-line_has = "let age = if plan.learn && plan.label > 0.0 {"
-why = """`plan.label` is NaN on every row the stream's own plan makes, and a number only on a row released from the held rows, which learns; with `||` a learning row takes the NaN as its age, which `age > 0.0` reads as no age: the same weight"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/stream.rs"
-function = "run_instance"
 mutation = "replace > with >="
-line_has = "let age = if plan.learn && plan.label > 0.0 {"
-why = """at `plan.label == 0.0` the age is the label, 0.0, and the other branch gives 0.0"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/stream.rs"
-function = "run_instance"
-mutation = "replace > with >="
-line_has = "let w = if age > 0.0 {"
-why = """`decay.factor(0.0)` is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`"""
+line_has = "let late = plan.learn && plan.label > 0.0;"
+why = """at `plan.label == 0.0` the row takes `decay.factor(0.0)`, which is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`, the weight of a row that is not late"""
 
 [[equivalent]]
 file = "crates/rheon-polars/src/bank.rs"

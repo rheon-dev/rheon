@@ -9,9 +9,9 @@ give it back once the branch is merged.
 changes.** A fresh worktree starts with an empty `target/` and an empty
 `.venv/`, and builds Polars and every dependency before its first test. A
 worktree slot is a worktree kept between tasks, with its own `target/`
-and `.venv/`. Taking it for a new task moves it to the task's branch with
-`git checkout -B`, and cargo's fingerprints then rebuild only the
-workspace crates the move changed.
+and `.venv/`. Taking it for a task moves it onto the task's branch, and
+cargo's fingerprints then rebuild only the workspace crates the move
+changed.
 
 ## Prerequisites
 
@@ -20,8 +20,9 @@ A worktree slot needs the main checkout and room for its builds:
 - The main checkout of the repository. The worktree slots live under its
   `.claude/slots/<n>`, four by default (`RHEON_SLOTS` sets the
   number).
-- A new name for the task's branch. `take` resets an existing branch of
-  that name to its base, so the branch's own commits leave it.
+- A name for the task's branch. A new name is cut from the base. An
+  existing branch is checked out as it stands, with its commits, and is
+  never reset to the base.
 - Room on the disk for a worktree slot's builds, about 28 GB, and 0.9 GB
   of environment ([Clear the caches](clear-the-caches.md) frees it).
 
@@ -93,7 +94,7 @@ down](../TESTING.md#keep-the-machines-load-down) says.
 | command | refuses | because |
 |---|---|---|
 | `take` | a worktree slot with uncommitted work | the work would be lost with the move |
-| `take` | a branch another worktree has checked out, naming that worktree | `git checkout -B` would move the worktree slot onto it, and a commit in either worktree would leave the other's files behind its branch |
+| `take` | a branch another worktree has checked out, naming that worktree | two worktrees on one branch leave one's files behind the commit the other makes, and `git checkout -B` or `git switch -C` would not refuse it, so a worktree slot is moved only by `take` |
 | `take` | when every worktree slot is taken | there is none free; `scripts/slot.sh list` shows who holds each |
 | `give` | a worktree slot with uncommitted work | the work would be lost with the worktree slot |
 | `give` | a worktree slot that is not taken | there is nothing to give back |

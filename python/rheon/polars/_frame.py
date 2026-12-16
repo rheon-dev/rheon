@@ -28,7 +28,7 @@ import stat
 import threading
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import polars as pl
@@ -59,7 +59,7 @@ State = str | os.PathLike[str]
 
 # The input columns a spec reads, by key (crates/rheon-polars/src/bank.rs
 # `extract`); the rest of the frame is carried through.
-_SCALAR_COLUMN_KEYS = ("clock", "session", "weight", "group")
+_SCALAR_COLUMN_KEYS = ("clock", "session", "weight", "group", "group_close_on")
 
 
 def _bank(
@@ -219,8 +219,8 @@ def _closed_path(
     if not any(spec.get("group_close") for spec in specs):
         msg = (
             f"{who}: closed_groups names a file, but no spec closes groups, so the file would "
-            'stay empty. Add group_close="monotone" or "session" to the spec whose closed '
-            "groups you want, or leave closed_groups out."
+            'stay empty. Add group_close="monotone", "session", "idle" or "flag" to the spec '
+            "whose closed groups you want, or leave closed_groups out."
         )
         raise ValueError(msg)
     return path
@@ -783,6 +783,8 @@ _ORDER_FREE_ONLY_WHEN: dict[str, tuple[Any, ...]] = {
     "error_inflation_form": (None,),
     "emit_averaged": (False,),
     "group_close": (None,),
+    "group_idle": (None,),
+    "group_close_on": (None,),
     "weight": (None,),
     # Unset, a step back is refused, loudly; given, a step back that large
     # starts over, which is order itself.
@@ -1722,6 +1724,9 @@ class LazyFrameRheonNamespace:
         session_gap: float | Duration | None = None,
         group: str | None = None,
         like: dict[str, Any] | None = None,
+        group_close: str | Sequence[str] | None = None,
+        group_idle: float | Duration | None = None,
+        group_close_on: str | None = None,
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
@@ -1788,6 +1793,9 @@ class LazyFrameRheonNamespace:
             session_gap=session_gap,
             group=group,
             like=like,
+            group_close=group_close,
+            group_idle=group_idle,
+            group_close_on=group_close_on,
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
@@ -2018,6 +2026,9 @@ class DataFrameRheonNamespace:
         session_gap: float | Duration | None = None,
         group: str | None = None,
         like: dict[str, Any] | None = None,
+        group_close: str | Sequence[str] | None = None,
+        group_idle: float | Duration | None = None,
+        group_close_on: str | None = None,
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
@@ -2078,6 +2089,9 @@ class DataFrameRheonNamespace:
             session_gap=session_gap,
             group=group,
             like=like,
+            group_close=group_close,
+            group_idle=group_idle,
+            group_close_on=group_close_on,
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,

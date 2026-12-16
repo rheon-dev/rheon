@@ -764,13 +764,13 @@ def test_chunk_invariance_save_load_last_row_predict_and_write_json(tmp_path):
             head = b.fit_predict(df[: at + 1])[name].struct.unnest()
 
             # last_row() matches row `at` of head bit-for-bit (including smoothed lists!).
-            lr_before = b.last_row(name).drop("spec", "group")
+            lr_before = b.last_row(name).drop("spec", "group", "ready", "age")
             _assert_frames_bit_equal(lr_before, head.slice(at, 1), f"{label}_{tag}_last_row_before")
 
             # Msgpack save/load preserves last_row(), predict(), and continuation bit-for-bit.
             raw = b.save_bytes()
             loaded = rp.ModelBank.load_bytes(raw, [spec])
-            lr_after = loaded.last_row(name).drop("spec", "group")
+            lr_after = loaded.last_row(name).drop("spec", "group", "ready", "age")
             _assert_frames_bit_equal(lr_after, head.slice(at, 1), f"{label}_{tag}_last_row_after")
 
             # write_json() self-validates lossless JSON round-trip of LastRow (including NaNs!).

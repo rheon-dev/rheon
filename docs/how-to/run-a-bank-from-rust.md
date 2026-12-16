@@ -152,7 +152,7 @@ Control spec loading, execution modes, resource caps, group pruning, and recover
 | `Bank::load(path, expected)` / `load_bytes` | resuming or serving saved state | Loads specs and group state byte for byte from Python or Rust; pass `Some(&specs)` to reject mismatched specs. |
 | `fit_predict` / `fit` / `predict` | processing each `Batch` | Predict-then-learn (`fit_predict`), learn-only (`fit`), or frozen serving without targets (`predict`). |
 | `set_threads` / `set_max_total_bytes` | tuning throughput and RAM | Caps the bank's thread pool (`Option<usize>`) and total state bytes across all groups (`Option<f64>`). |
-| `groups` / `drop_groups` / `take_notices` | operating long-lived services | Lists active group keys, evicts closed groups to reclaim memory, and drains pending readiness warnings. |
+| `groups` / `drop_groups` / `drop_groups_before` / `take_notices` | operating long-lived services | Lists active group keys, evicts groups to reclaim memory (by key, or every group whose last clock is before a `Clock`), and drains pending readiness warnings. |
 | `is_broken()` & `checkpoint::{save, load}` | handling refusals or multi-stage runs | Checks whether a failed chunk left the bank unusable, or exchanges multi-stage checkpoints with `rp.stream.save_checkpoint`. |
 
 ## Check the result

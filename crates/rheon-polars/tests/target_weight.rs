@@ -114,6 +114,23 @@ fn f64s(s: &Series) -> Vec<Option<f64>> {
     s.f64().unwrap().iter().collect()
 }
 
+/// One row of a column as text. A struct row prints its fields' values: its
+/// `AnyValue`'s debug form carries the whole `StructArray`, so printing it
+/// per row is quadratic in the rows.
+fn row_text(s: &Series, i: usize) -> String {
+    match s.dtype() {
+        DataType::Struct(_) => {
+            let fields = s.struct_().unwrap().fields_as_series();
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{}={}", f.name(), row_text(f, i)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        _ => format!("{:?}", s.get(i).unwrap()),
+    }
+}
+
 /// A series by its exact contents: a float by its bits, a list by its
 /// values' bits, anything else by its text.
 fn bits(s: &Series) -> Vec<String> {
@@ -136,9 +153,7 @@ fn bits(s: &Series) -> Vec<String> {
             })
             .collect();
     }
-    (0..s.len())
-        .map(|i| format!("{:?}", s.get(i).unwrap()))
-        .collect()
+    (0..s.len()).map(|i| row_text(s, i)).collect()
 }
 
 /// Each target's weight before each row, by its recursion over the rows:

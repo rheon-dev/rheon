@@ -74,6 +74,9 @@ pub(super) fn returns_reservations(spec: &Spec, cfg: &ClockCfg) -> bool {
         && !cfg.on_clock_reset.resets()
         && !matches!(cfg.session_gap, Some(SessionGap::Reset))
         && !spec.closes_on_session()
+        // A close at a row of the stream decides each span's admission in
+        // row order itself (`closes.rs`), and keeps it for the span's life.
+        && !spec.closes_at_rows()
         && spec.drift_action.as_deref() != Some("reset")
 }
 

@@ -211,7 +211,8 @@ def test_the_rust_test_profiles_are_dev_at_opt_level_one():
 def test_the_gate_and_ci_build_the_rust_tests_at_opt_level_one_and_the_loop_does_not():
     """The gate, CI's test job and the canary build the Rust tests with
     `--profile test-opt`; `scripts/quick.py`, the loop inside a task, whose
-    rebuild after an edit is what it spends its time on, stays on dev."""
+    rebuild after an edit is what it spends its time on, stays on dev, except
+    under `--extended`, whose ignored Monte Carlos need the gate's profile."""
     assert "test_profile=test-opt" in GATE
     for name in ("ci.yml", "polars-canary.yml"):
         text = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -223,7 +224,9 @@ def test_the_gate_and_ci_build_the_rust_tests_at_opt_level_one_and_the_loop_does
         ]
         assert runs and all("--profile test-opt" in line for line in runs), (name, runs)
     quick = (REPO / "scripts" / "quick.py").read_text(encoding="utf-8")
-    assert "test-opt" not in quick
+    # Only --extended names the profile (tests/test_test_impact.py holds that the
+    # essentials' command carries none).
+    assert 'TEST_PROFILE = "test-opt"' in quick
 
 
 # --- the parallel gate -------------------------------------------------------
@@ -595,6 +598,146 @@ def test_quick_is_not_the_gate():
     )
 
 
+# --- the extension's stamp (what a reused slot's build was built from) ----------
+
+
+def _built_tree(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository of its own with the files a build is made from, a built
+    extension, and a place for the stamp."""
+    repo = tmp_path / "repo"
+    for crate in sorted(_load("quick").IN_THE_EXTENSION | {"rheon-cli", "rheon-bank"}):
+        src = repo / "crates" / crate / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text("fn a() {}\n", encoding="utf-8")
+        (repo / "crates" / crate / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+    for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+        (repo / name).write_text("x\n", encoding="utf-8")
+    (repo / "python" / "rheon").mkdir(parents=True)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"built from tree one")
+    return repo, tmp_path / "venv" / "stamp.json"
+
+
+def test_a_fresh_slot_builds_once_and_an_unchanged_one_does_not(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    tree = quick.linked_tree_hash(repo)
+    assert "no stamp" in quick.stale_reason(tree, repo, stamp)
+    quick.write_stamp(tree, repo, stamp)
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+
+
+def test_the_extension_is_rebuilt_when_a_linked_crate_changes_even_uncommitted(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    lib = repo / "crates" / "rheon-core" / "src" / "lib.rs"
+    lib.write_text("fn a() { 1; }\n", encoding="utf-8")
+    assert "differ" in quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+    # a new file, one deeper down, and a removed one each change it too
+    new = repo / "crates" / "rheon-polars" / "src" / "deep" / "x.rs"
+    new.parent.mkdir()
+    new.write_text("fn b() {}\n", encoding="utf-8")
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    new.unlink()
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "crates/rheon-cli/src/lib.rs",
+        "crates/rheon-bank/src/lib.rs",
+        "crates/rheon-core/tests/golden.rs",
+        "scripts/quick.py",
+        "docs/TESTING.md",
+        "tests/test_holt.py",
+        "python/rheon/gram.py",
+    ],
+)
+def test_a_change_outside_the_linked_crates_leaves_the_stamp_current(tmp_path, path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    quick.write_stamp(quick.linked_tree_hash(repo), repo, stamp)
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text("changed\n", encoding="utf-8")
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp) is None
+
+
+def test_a_build_by_something_else_voids_the_stamp(tmp_path):
+    """The gate's `maturin develop`, or another branch's, replaces the file the
+    stamp describes: the tree is the same and the build is not its."""
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    tree = quick.linked_tree_hash(repo)
+    quick.write_stamp(tree, repo, stamp)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"another branch's build!")
+    assert "built it since" in quick.stale_reason(tree, repo, stamp)
+    (repo / "python" / "rheon" / "_rheon.abi3.so").unlink()
+    assert "no extension" in quick.stale_reason(tree, repo, stamp)
+    stamp.write_text("{not json", encoding="utf-8")
+    (repo / "python" / "rheon" / "_rheon.abi3.so").write_bytes(b"x")
+    assert quick.stale_reason(tree, repo, stamp)
+
+
+def test_an_edit_made_during_a_build_is_not_taken_as_built(tmp_path):
+    quick = _load("quick")
+    repo, stamp = _built_tree(tmp_path)
+    before = quick.linked_tree_hash(repo)  # hashed before the build starts
+    (repo / "crates" / "rheon-py" / "src" / "lib.rs").write_text("edited\n", encoding="utf-8")
+    quick.write_stamp(before, repo, stamp)  # the build finishes
+    assert quick.stale_reason(quick.linked_tree_hash(repo), repo, stamp)
+
+
+def test_the_stamp_covers_exactly_the_crates_the_extension_links():
+    """`IN_THE_EXTENSION` is rheon-py and what it links by path, and the stamp
+    is kept out of the tracked tree."""
+    quick = _load("quick")
+    deps = CARGO["workspace"]["dependencies"]
+
+    def linked(crate: str) -> set[str]:
+        manifest = tomllib.loads((REPO / "crates" / crate / "Cargo.toml").read_text("utf-8"))
+        out = {crate}
+        for name in manifest.get("dependencies", {}):
+            if name in deps and "path" in deps[name]:
+                out |= linked(name)
+        return out
+
+    assert linked("rheon-py") == quick.IN_THE_EXTENSION
+    assert quick.STAMP.is_relative_to(REPO / ".venv")
+
+
+@pytest.mark.parametrize(("stale", "builds"), [(None, False), ("it carries no stamp", True)])
+def test_quick_builds_the_extension_when_its_stamp_says_so_and_stamps_the_build(
+    monkeypatch, stale, builds
+):
+    quick = _load("quick")
+    ran: list[list[str]] = []
+    stamped: list[str] = []
+
+    class Done:
+        returncode = 0
+        stdout = ""
+
+    monkeypatch.setattr(quick.subprocess, "run", lambda cmd, **_: ran.append(cmd) or Done())
+    monkeypatch.setattr(quick, "linked_tree_hash", lambda *_: "tree")
+    monkeypatch.setattr(quick, "stale_reason", lambda *_: stale)
+    monkeypatch.setattr(quick, "write_stamp", lambda tree, *_: stamped.append(tree))
+    plan = quick.plan(["tests/test_holt.py"])  # no source of a linked crate changed
+    args = quick.argparse.Namespace(extended=False)
+    assert quick.run(plan, args) == 0
+    assert any("maturin" in cmd for cmd in ran) == builds
+    assert stamped == (["tree"] if builds else [])
+    # a plan that runs no pytest imports no extension: nothing to build or stamp
+    ran.clear()
+    stamped.clear()
+    assert quick.run(quick.Plan(crates={"rheon-core"}), args) == 0
+    assert not any("maturin" in cmd for cmd in ran) and not stamped
+
+
 # --- scripts/clear_caches.sh ----------------------------------------------------
 
 
@@ -929,3 +1072,257 @@ def test_an_empty_serial_selection_passes_only_in_the_essentials(tmp_path, tier,
         capture_output=True, text=True, encoding="utf-8", check=False,
     )  # fmt: skip
     assert res.stdout.strip().splitlines()[-1] == f"rc={rc}", (res.stdout, res.stderr)
+
+
+# --- scripts/coord_check.sh and the root-sync hook -------------------------------
+
+
+def _coord_repo(tmp_path: Path) -> Path:
+    """A main checkout with a bare `rheon` remote, on `main` at rheon/main,
+    with slot.sh, coord_check.sh and the root-sync hook copied in."""
+    repo = _slot_repo(tmp_path)
+    for name in ("slot.sh", "coord_check.sh"):
+        (repo / "scripts" / name).write_text(
+            (REPO / "scripts" / name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    (repo / ".claude" / "hooks").mkdir(parents=True)
+    hook = repo / ".claude" / "hooks" / "root_sync.sh"
+    hook.write_text(
+        (REPO / ".claude" / "hooks" / "root_sync.sh").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (repo / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(
+        "/target/\n/.claude/slots/\n/.claude/hooks/\n", encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "claude md")
+    remote = tmp_path / "rheon.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "rheon", str(remote))
+    _git(repo, "push", "-q", "rheon", "main")
+    _git(repo, "fetch", "-q", "rheon")
+    return repo
+
+
+def _coord(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(cwd / "scripts" / "coord_check.sh"), *args],
+        cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+
+
+def _findings(res: subprocess.CompletedProcess) -> list[str]:
+    return [ln for ln in res.stdout.splitlines() if ln.startswith("finding: ")]
+
+
+def _snapshot(repo: Path) -> tuple[str, str, str]:
+    return (
+        _git(repo, "for-each-ref"),
+        _git(repo, "worktree", "list", "--porcelain"),
+        _git(repo, "status", "--porcelain", "--ignored"),
+    )
+
+
+@posix_shell
+def test_coord_check_passes_a_clean_setup_and_changes_nothing(tmp_path):
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (repo / "scratch.txt").write_text("untracked\n", encoding="utf-8")
+    before = _snapshot(repo)
+    res = _coord(one, "--no-fetch")  # from a slot: the main checkout is the first worktree
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "coord_check: clean" in res.stdout and _findings(res) == []
+    assert "note: main checkout has untracked: " in res.stdout and "scratch.txt" in res.stdout
+    assert _snapshot(repo) == before, "a check leaves every ref, worktree and file as it was"
+    assert _coord(repo).returncode == 0, "and with the fetch, the same"
+
+
+@posix_shell
+def test_coord_check_finds_a_branch_in_two_worktrees(tmp_path):
+    repo = _coord_repo(tmp_path)
+    _slot(repo, "take", "task-a")
+    other = tmp_path / "other"
+    _git(
+        repo, "worktree", "add", "-q", "-f", str(other), "task-a"
+    )  # -f: git's own refusal, overridden
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any("branch task-a is checked out in two worktrees" in f for f in _findings(res)), (
+        res.stdout
+    )
+
+
+@posix_shell
+def test_coord_check_finds_a_branch_ref_moved_under_a_worktree(tmp_path):
+    """A second worktree reset the branch a slot holds: the slot's HEAD is now
+    a newer commit while its index and files are still the old one, so every
+    change between them reads as staged."""
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    other = tmp_path / "other"
+    _git(repo, "worktree", "add", "-q", "--detach", str(other), "main")
+    for i in range(250):
+        (other / f"f{i}.txt").write_text("x\n", encoding="utf-8")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-q", "-m", "many files")
+    _git(repo, "update-ref", "refs/heads/task-a", _git(other, "rev-parse", "HEAD"))
+    assert len(_git(one, "diff", "--cached", "--name-only").splitlines()) == 250
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any("suspicious" in f and "250 staged" in f and "task-a" in f for f in _findings(res)), (
+        res.stdout
+    )
+
+
+@posix_shell
+def test_coord_check_finds_a_slot_record_that_does_not_match_its_checkout(tmp_path):
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    two = Path(_slot(repo, "take", "task-b").stdout.strip())
+    locks = repo / ".git" / "slots"
+    (locks / "1").write_text("task-x 2026-01-01T00:00:00Z\n", encoding="utf-8")
+    _git(two, "checkout", "-q", "--detach")  # task-b's slot, left detached by hand
+    res = _coord(repo, "--no-fetch")
+    found = _findings(res)
+    assert res.returncode == 1
+    assert any("slot 1: record says task-x, checked out is task-a" in f for f in found), res.stdout
+    assert any("slot 2: record says task-b, checked out is a detached HEAD" in f for f in found), (
+        res.stdout
+    )
+    # `list` marks the same two.
+    listed = _slot(repo, "list").stdout
+    assert "MISMATCH: the record says task-x" in listed and "now: task-a @ " in listed
+    assert "MISMATCH: the record says task-b" in listed and "now: detached @ " in listed
+    # A free slot with a branch checked out is drift too.
+    (locks / "1").unlink()
+    assert any("slot 1 has no record" in f for f in _findings(_coord(repo, "--no-fetch")))
+    assert "MISMATCH: free, but a branch is checked out" in _slot(repo, "list").stdout
+    assert one.exists()
+
+
+@posix_shell
+def test_coord_check_finds_a_main_checkout_off_rheon_main(tmp_path):
+    repo = _coord_repo(tmp_path)
+    (repo / "CLAUDE.md").write_text("changed\n", encoding="utf-8")
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1 and any("1 tracked change" in f for f in _findings(res)), res.stdout
+    _git(repo, "commit", "-q", "-am", "work in the root")
+    found = _findings(_coord(repo, "--no-fetch"))
+    assert any("not rheon/main" in f and "0 behind, 1 ahead" in f for f in found), found
+    _git(repo, "switch", "-q", "-c", "side")
+    assert any("is on side (" in f for f in _findings(_coord(repo, "--no-fetch")))
+
+
+@posix_shell
+def test_coord_check_finds_a_taken_slot_behind_on_claude_md(tmp_path):
+    repo = _coord_repo(tmp_path)
+    merged = Path(_slot(repo, "take", "task-merged").stdout.strip())
+    behind = Path(_slot(repo, "take", "task-behind").stdout.strip())
+    (behind / "work.txt").write_text("work\n", encoding="utf-8")
+    _git(behind, "add", "-A")
+    _git(behind, "commit", "-q", "-m", "unmerged work")
+    # rheon/main moves on, with a new rule.
+    (repo / "CLAUDE.md").write_text("a new rule\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "a rule")
+    _git(repo, "push", "-q", "rheon", "main")
+    res = _coord(repo)  # with the fetch
+    found = _findings(res)
+    assert res.returncode == 1
+    assert any("slot 2 (task-behind) is behind on CLAUDE.md" in f for f in found), res.stdout
+    # A slot whose branch is merged is not "behind": it is a note, to give back.
+    assert not any("task-merged" in f and "CLAUDE.md" in f for f in found)
+    assert "note: slot 1 (task-merged) is merged into rheon/main and clean" in res.stdout
+    assert merged.exists()
+
+
+@posix_shell
+def test_coord_check_takes_a_slot_that_changes_claude_md_as_ahead_not_behind(tmp_path):
+    # A wave branch carries new rules on top of rheon/main: its CLAUDE.md
+    # differs from main's, but it lacks nothing of main's.
+    repo = _coord_repo(tmp_path)
+    ahead = Path(_slot(repo, "take", "wave-ahead").stdout.strip())
+    (ahead / "CLAUDE.md").write_text("main's rules and a new one\n", encoding="utf-8")
+    _git(ahead, "commit", "-q", "-am", "a new rule on the wave")
+    res = _coord(repo)
+    assert not any("CLAUDE.md" in f for f in _findings(res)), res.stdout
+    # Once main changes CLAUDE.md again, the same slot is behind.
+    (repo / "CLAUDE.md").write_text("a later rule\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "a later rule")
+    _git(repo, "push", "-q", "rheon", "main")
+    found = _findings(_coord(repo))
+    assert any("slot 1 (wave-ahead) is behind on CLAUDE.md" in f for f in found), found
+
+
+@posix_shell
+def test_coord_check_finds_untracked_files_in_a_taken_slots_source_dirs(tmp_path):
+    """Scratch left untracked under crates/ is compiled by the next gate's clippy;
+    an ignored file, or one outside the source dirs, is not a finding."""
+    repo = _coord_repo(tmp_path)
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (one / "crates").mkdir()
+    (one / "crates" / "p746.rs").write_text("fn main() {}\n", encoding="utf-8")
+    res = _coord(repo, "--no-fetch")
+    assert res.returncode == 1
+    assert any(
+        "slot 1 (task-a) has 1 untracked file(s)" in f and "crates/p746.rs" in f
+        for f in _findings(res)
+    ), res.stdout
+    (one / "crates" / "p746.rs").unlink()
+    (one / "target").mkdir()
+    (one / "target" / "x.rs").write_text("x\n", encoding="utf-8")  # ignored: /target/
+    (one / ".gitignore").write_text("/target/\n", encoding="utf-8")
+    (one / "notes.txt").write_text("outside\n", encoding="utf-8")  # untracked, not a source dir
+    res = _coord(repo, "--no-fetch")
+    assert not any("untracked file(s)" in f for f in _findings(res)), res.stdout
+
+
+@posix_shell
+def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_path):
+    repo = _coord_repo(tmp_path)
+    hook = repo / ".claude" / "hooks" / "root_sync.sh"
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
+
+    def run(cwd: Path, project: Path = repo) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", str(hook)], input="{}", cwd=cwd,
+            env={**env, "CLAUDE_PROJECT_DIR": str(project)},
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )  # fmt: skip
+
+    # Nothing to do: silent, exit 0.
+    res = run(repo)
+    assert (res.returncode, res.stdout, res.stderr) == (0, "", "")
+    # rheon/main moves: a clean root on main fast-forwards, and says when CLAUDE.md changed.
+    pusher = tmp_path / "pusher"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "rheon.git"), str(pusher))
+    (pusher / "CLAUDE.md").write_text("a new rule\n", encoding="utf-8")
+    _git(pusher, "commit", "-q", "-am", "a rule")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    res = run(repo)
+    assert res.returncode == 0 and "CLAUDE.md changed" in res.stdout, res
+    assert _git(repo, "rev-parse", "HEAD") == _git(pusher, "rev-parse", "HEAD")
+    # In a slot (not the first worktree) it does nothing and says nothing.
+    one = Path(_slot(repo, "take", "task-a").stdout.strip())
+    (pusher / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(pusher, "add", "-A")
+    _git(pusher, "commit", "-q", "-m", "b")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    before = _git(repo, "rev-parse", "HEAD")
+    res = run(one, project=one)
+    assert (res.returncode, res.stdout) == (0, "") and _git(repo, "rev-parse", "HEAD") == before
+    # A root with tracked changes, or off main, is warned about and left alone.
+    (repo / "CLAUDE.md").write_text("dirty\n", encoding="utf-8")
+    res = run(repo)
+    assert res.returncode == 0 and "tracked changes" in res.stdout and res.stdout.count("\n") == 1
+    assert _git(repo, "rev-parse", "HEAD") == before
+    _git(repo, "checkout", "-q", "--", "CLAUDE.md")
+    _git(repo, "switch", "-q", "-c", "side")
+    res = run(repo)
+    assert (
+        res.returncode == 0 and "is on side, not main" in res.stdout and res.stdout.count("\n") == 1
+    )
+    # A failed fetch never fails the session.
+    _git(repo, "switch", "-q", "main")
+    _git(repo, "remote", "set-url", "rheon", str(tmp_path / "nowhere.git"))
+    res = run(repo)
+    assert res.returncode == 0 and "fetch rheon failed" in res.stdout

@@ -254,15 +254,47 @@ for guided examples.
     whose predictions depend directly on the newest learned row or lag ring
     (``holt``, ``kalman``, ``hmm``, ``micro``, ``hawkes``, clocked ``bocpd``,
     ``ar``, ``vector_ar``, ``sarima``, ``garch``, and ``dcc``).
-``group``, ``group_close``
+``group``, ``group_close``, ``group_idle``, ``group_close_on``
     Per-group state partitioning and eviction. ``group`` names the column
     identifying independent groups, each fitted by its own model.
     ``group_close`` frees closed groups and records their summaries for
     :meth:`rheon.polars.ModelBank.closed_groups`: ``"monotone"`` closes any
     group key below the largest key seen so far (requiring non-decreasing group
-    keys), and ``"session"`` closes a session span whenever ``session`` changes.
-    Without ``group_close``, every group key seen stays in memory unless removed
-    with ``drop_groups``.
+    keys), ``"session"`` closes a session span whenever ``session`` changes,
+    ``"idle"`` closes a group the clock has left behind, and ``"flag"`` closes
+    a group at a row its ``group_close_on`` column flags. A list names several
+    rules, such as ``["session", "idle"]``; ``"monotone"`` stands alone.
+    Without ``group_close``, every group key seen stays in memory unless
+    removed with ``drop_groups``.
+
+    Under ``"idle"``, a group closes at the first row of weight above ``0``,
+    of any group of the spec, whose clock is more than ``group_idle`` past the
+    group's last row of weight above ``0``; ``group_idle`` is in clock units,
+    or a duration on a temporal clock, compared as a difference of clocks
+    (exact nanoseconds on a temporal clock). The closed row takes that row's
+    place in :meth:`~rheon.polars.ModelBank.closed_groups`, and every later
+    row of the group, weight ``0`` included, starts a fresh model: the output
+    is what calling ``drop_groups`` just before that row gives. The spec's
+    rows of weight above ``0`` must therefore be in clock order across its
+    groups, ties allowed: a row behind the newest clock the spec has read is
+    refused by row. A row of weight ``0`` is not held to the order, closes no
+    group and keeps none alive, so a group that has had only such rows since
+    it closed is never closed again. To keep a quiet group alive, feed it a
+    row of weight above ``0`` with a null target. Requires ``clock``; refused
+    beside ``restart_after_step_back`` and ``on_step_back="skip"``, which the
+    order rule leaves nothing to do.
+
+    Under ``"flag"``, ``group_close_on`` names a ``Boolean`` column: a row of
+    weight above ``0`` that holds true there is predicted and learned, then its
+    group closes, with that row as the closed row's place in
+    :meth:`~rheon.polars.ModelBank.closed_groups`, and the group's later rows
+    start a fresh model: the output is what calling ``drop_groups`` just after
+    that row gives. False and null close nothing. A flag on a row of weight
+    ``0`` closes nothing, since such a row learns nothing, and is counted in
+    ``summary()``'s ``close_flags_ignored``; to settle a group with no last
+    observation, flag a row of weight above ``0`` with a null target. The flag
+    reads each group's own rows alone, so it asks no order across groups;
+    :meth:`~rheon.polars.ModelBank.skip_learned` needs ``"idle"`` beside it.
 the diagnostics
     Optional per-row diagnostic switches and their settings: ``emit_sigma``,
     ``emit_zscore``, ``emit_se_coef``, ``emit_selected``, ``emit_averaged``,
@@ -360,7 +392,7 @@ with that text (for example ``@h10m``). ``0`` and ``inf`` (or ``"inf"``) are
 unitless and allowed beside durations.
 
 The clock parameters are ``half_life``, ``gap_cap``, ``restart_after_step_back``,
-``session_gap``, ``coef_every``, ``embargo``, ``drift_threshold``,
+``session_gap``, ``coef_every``, ``embargo``, ``group_idle``, ``drift_threshold``,
 ``conformal_p_window_size``, ``feature_ks_window_size``,
 ``feature_ks_recent_span``, ``horizon_span``, ``robust_se_span``, and each
 diagnostic's ``*_half_life``, together with model-specific parameters
@@ -837,7 +869,10 @@ invalid values or combinations:
   or infinite ``gap_cap``, negative or infinite ``session_gap``, ``session``
   without ``session_gap`` unless ``group_close="session"``, ``group_close``
   without ``group`` or beside ``embargo`` or formula targets,
-  ``group_close="session"`` without ``session`` or beside ``session_gap``);
+  ``group_close="session"`` without ``session`` or beside ``session_gap``,
+  ``"monotone"`` in a list, a word twice, ``"idle"`` without a positive finite
+  ``group_idle`` or a ``clock`` or beside ``restart_after_step_back`` or
+  ``on_step_back="skip"``, ``group_idle`` without ``"idle"``);
 - invalid drift settings (``emit_drift`` with ``clock`` and no
   ``drift_threshold`` under ``"page_hinkley"`` or ``"cusum"``, unknown
   ``drift_options`` keys, ``"ddm"``/``"eddm"`` without exactly one of

@@ -1,3 +1,4 @@
+pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
 
@@ -36,6 +37,16 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_pinned",
             first: pinned_first,
             run: pinned_run,
+        },
+        Kind {
+            name: "with_windows_group_close",
+            first: close_ops::windows_close_first,
+            run: close_ops::windows_close_run,
+        },
+        Kind {
+            name: "merge_group_close",
+            first: close_ops::merge_close_first,
+            run: close_ops::merge_close_run,
         },
     ]
 }

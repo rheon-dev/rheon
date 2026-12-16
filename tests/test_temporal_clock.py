@@ -550,6 +550,7 @@ class TestEveryClockParameterTakesADuration:
         "restart_after_step_back": ("10s", {}),
         "session_gap": ("10m", {"session": "s"}),
         "embargo": ("30s", {}),
+        "group_idle": ("1h", {"group": "s", "group_close": ["idle"]}),
         "long_half_life": ("1h", {"session": "s", "session_gap": "10m", "session_shrink": 0.5}),
         "solve_every": ("10s", {}),
         # `corrchange`'s takes no `window_rows` beside it; another
@@ -659,6 +660,7 @@ class TestEveryClockParameterTakesADuration:
         "quantile_refit_span": None,
         "solve_every": None,
         "embargo": None,
+        "group_idle": None,
         "restart_after_step_back": None,
         "pca_every": None,
         "prune_every": None,

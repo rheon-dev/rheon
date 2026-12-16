@@ -42,6 +42,7 @@ mod defs;
 #[cfg(test)]
 mod load_tests;
 use defs::{list_keys, moments_def, neighbor_list, profile_def, stl_def};
+mod closes;
 mod rows;
 use rows::{IncrPolicy, RowOp, RowState, step_increments};
 
@@ -80,6 +81,19 @@ pub struct WindowsConfig {
     pub group: Option<String>,
     #[serde(default)]
     pub like: Option<Like>,
+    /// The rules a group closes by (PLAN 718): `"idle"`, `"flag"` or both,
+    /// as a spec's `group_close` takes them (`windows_frame/closes.rs`).
+    /// Written only where set, so a call without them writes the bytes it
+    /// always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_close: Option<crate::spec::GroupClose>,
+    /// The span after which `group_close = ["idle"]` closes a group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_idle: Option<Span>,
+    /// The Boolean column whose true rows close their group after the row,
+    /// under `group_close = ["flag"]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_close_on: Option<String>,
 }
 
 impl WindowsConfig {
@@ -1174,6 +1188,7 @@ fn check_scale(
     if let Some(SessionGapSpec::Gap(g)) = &config.session_gap {
         all.push(("session_gap", g));
     }
+    all.extend(config.group_idle.iter().map(|s| ("group_idle", s)));
     let duration = all.iter().find(|(_, s)| s.is_duration()).map(|(f, _)| *f);
     let number = all
         .iter()
@@ -1331,6 +1346,24 @@ fn call_differences(saved: &WindowsConfig, now: &WindowsConfig) -> String {
             text(saved.group.as_ref()),
             text(now.group.as_ref()),
         ),
+        (
+            "group_close",
+            saved.group_close != now.group_close,
+            closes::words(saved),
+            closes::words(now),
+        ),
+        (
+            "group_idle",
+            saved.group_idle != now.group_idle,
+            text(saved.group_idle.as_ref()),
+            text(now.group_idle.as_ref()),
+        ),
+        (
+            "group_close_on",
+            saved.group_close_on != now.group_close_on,
+            text(saved.group_close_on.as_ref()),
+            text(now.group_close_on.as_ref()),
+        ),
         ("like=", saved.like != now.like, like(saved), like(now)),
     ];
     for (name, differs, was, is) in settings {
@@ -1392,6 +1425,8 @@ struct Constants {
     lists: Vec<String>,
     /// The input's schema, as the call was built against it.
     input: Schema,
+    /// `group_idle`, where the call closes idle groups (PLAN 718).
+    idle: Option<crate::idle_list::Idle>,
     /// The group and session columns' dtypes, by role: a key is its value's
     /// text, so a column of another type on a resumed input would start
     /// every key over, silently (task 159, F2).
@@ -1682,6 +1717,10 @@ impl WindowsRun {
             }
         }
         core.set_grouped(config.group.is_some());
+        let idle = closes::check(&config, input, !core.cross_defs().is_empty())?;
+        if config.group_close.is_some() {
+            core.enable_closing(idle);
+        }
         let inputs = p.inputs;
         let key_dtypes: Vec<(String, String)> =
             [("group", &config.group), ("session", &config.session)]
@@ -1704,6 +1743,7 @@ impl WindowsRun {
                 weight,
                 lists,
                 input: input.clone(),
+                idle,
                 key_dtypes,
                 output,
             }),
@@ -2357,6 +2397,18 @@ impl WindowsRun {
             .collect::<PolarsResult<Vec<_>>>()?;
         let mut row_lists: Vec<Option<&[Option<String>]>> = vec![None; lists.len()];
 
+        // The closes the call's `group_close` makes (`windows_frame/closes.rs`).
+        let mut closes = if self.k.config.group_close.is_some() {
+            codes.track_slots();
+            Some(closes::ChunkCloses::new(
+                self.k.idle.is_some(),
+                self.close_flags(df)?,
+                zero_weight.as_deref(),
+            ))
+        } else {
+            None
+        };
+
         // Pass three: the core.
         let chunk_base = self.core.next_seq();
         let mut row_values = vec![0.0; self.k.inputs.len()];
@@ -2398,6 +2450,9 @@ impl WindowsRun {
                 i += 1;
                 continue;
             }
+            if let (Some(c), Some(clock)) = (closes.as_mut(), clock.as_deref()) {
+                c.before_row(&mut self.core, &mut codes, i, clock, zero_weight.as_deref());
+            }
             // The row's group: its code names it, or makes it where this is
             // the first row of a key the core had no group for.
             let group = codes.group(&mut self.core, i);
@@ -2406,20 +2461,27 @@ impl WindowsRun {
             // of a feed that stops at a row count or names the row that
             // resolved each, are `push`'s one at a time.
             if plain_rows && self.core.plain_may_run() {
-                let plain_end = match &zero_weight {
+                let mut plain_end = match &zero_weight {
                     None => n,
                     Some(zw) => i + zw[i..n].iter().position(|&z| z).unwrap_or(n - i),
                 };
-                let taken = self.core.push_plain(&PlainRows {
-                    group,
-                    start: i,
-                    clock: clock.as_deref(),
-                    len: plain_end,
-                    session: session.as_deref(),
-                    values: &slices,
-                    accepts: &accepts,
-                    keys: codes.is_grouped().then_some(&codes),
-                });
+                if let Some(c) = closes.as_mut() {
+                    plain_end = c.plain_end(i, plain_end);
+                }
+                let taken = if plain_end > i {
+                    self.core.push_plain(&PlainRows {
+                        group,
+                        start: i,
+                        clock: clock.as_deref(),
+                        len: plain_end,
+                        session: session.as_deref(),
+                        values: &slices,
+                        accepts: &accepts,
+                        keys: codes.is_grouped().then_some(&codes),
+                    })
+                } else {
+                    0
+                };
                 if taken > 0 {
                     i += taken;
                     continue;
@@ -2458,7 +2520,15 @@ impl WindowsRun {
                     i,
                 )?;
                 self.count_made(&codes);
+                // Groups closed before the refused row stay closed: their
+                // closes stood on the rows before it.
+                if let Some(c) = closes {
+                    self.settle_closes(c);
+                }
                 return Err(self.refusal(r, chunk_base));
+            }
+            if let Some(c) = closes.as_mut() {
+                c.after_row(&mut self.core, &mut codes, i, group);
             }
             if let Some(rows) = resolving {
                 at.resize(self.core.ready(), rows[i]);
@@ -2488,6 +2558,9 @@ impl WindowsRun {
                 zero_weight.as_deref(),
                 consumed,
             )?;
+        }
+        if let Some(c) = closes {
+            self.settle_closes(c);
         }
         let e = match limit {
             None => self.core.drain(),
@@ -2740,6 +2813,7 @@ impl WindowsRun {
             None => self.increment_inputs(df)?,
         };
         let policy = self.restart_policy();
+        let flags = self.close_flags(df)?;
         let out = step_increments(
             IncrTrack {
                 state: &mut self.incr_state,
@@ -2755,6 +2829,7 @@ impl WindowsRun {
             clock,
             session,
             zero_weight,
+            flags.as_deref(),
         );
         let cols = self.increment_columns(out);
         let mut chunk = df.clone();
@@ -2773,6 +2848,7 @@ impl WindowsRun {
             skips: cfg.on_clock_reset.skips(),
             gap_cap: cfg.gap_cap,
             grouped: self.k.config.group.is_some(),
+            idle: self.k.idle,
         }
     }
 
@@ -2979,6 +3055,7 @@ impl WindowsRun {
             keys,
             clock,
             session,
+            None,
             None,
         )
     }
@@ -3550,7 +3627,7 @@ impl WindowsRun {
             config: &self.k.config,
             core: &self.core,
             held: &held,
-            increments: &self.incr_state,
+            increments: &self.saved_increments(),
             stream_clock: self.stream_clock,
             resume_skip: skip_on_resume,
             // A run that saw no row keeps the identity it loaded (review R5, C1).
@@ -3861,6 +3938,17 @@ impl WindowsRun {
         }
         run.run_base = file.core.next_seq();
         run.core = file.core;
+        // A slot no key names is one a close freed (PLAN 718): a call
+        // without `group_close` frees none.
+        if run.k.config.group_close.is_some() {
+            run.core.enable_closing(run.k.idle);
+        } else if run.core.group_keys_len().0 != run.core.slots() {
+            return Err(format!(
+                "{WHO}: the state is damaged. Load an undamaged copy of the state file, or leave \
+                 out load_state to start over."
+            )
+            .into());
+        }
         if held.height() > 0 {
             run.held.push_back(Arc::new(held));
         }

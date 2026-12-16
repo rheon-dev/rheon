@@ -13,7 +13,7 @@ branch plus a re-merge of `main` into every overlapping branch in flight.
 Each branch therefore ends with `scripts/quick.sh --extended` and the lints
 ([Iterate on a change](iterate-on-a-change.md)), leaving `main` unmerged.
 
-**A wave of one branch skips `integration` and the essentials test gate.**
+**A wave of one branch skips the wave branch and the essentials test gate.**
 It has no merges to conflict, so it merges onto `main`, a fast-forward
 where it can be. The full suite, which runs before every push anyway, then
 runs once on that commit (`scripts/gate.sh --extended`). The
@@ -27,18 +27,27 @@ The steps start from branches that are finished:
   the lints, and is committed.
 - The 1-minute load under about 20 (`uptime`), as [Keep the machine's load
   down](../TESTING.md#keep-the-machines-load-down) asks before any build.
+- `scripts/coord_check.sh` exits 0. It exits 1 on any finding (the main
+  checkout off `rheon/main`, a branch in two worktrees, a worktree slot
+  whose record does not match its checkout, a taken worktree slot behind on
+  `CLAUDE.md`); fix each before merging anything.
 
 ## Steps
 
-The steps run in the main checkout:
+The steps run in a worktree slot, never in the main checkout, which is not
+worked in:
 
-1. **Cut an `integration` branch from `main`,** with `git switch -c
-   integration main`.
-2. **Merge the finished branches onto it in turn,** with `git merge
-   <branch>` for each. If a conflict affects only generated files, take
-   either side with `git checkout --theirs <files>` (or `--ours`). Run
-   `git add <files>` and `git commit` to finish that merge before starting
-   the next one.
+1. **Cut a uniquely named wave branch from `main` in a worktree slot,** with
+   `scripts/slot.sh take wave-YYYY-MM-DD main` ([Use a worktree
+   slot](use-a-worktree-slot.md)), and `-2` after the date for a second wave
+   on one day. Never reuse a name such as `integration`: a worker that
+   resets a reused name under the worktree slot holding it leaves that
+   worktree's files behind its branch.
+2. **Merge the finished branches onto it in turn,** in that worktree slot,
+   with `git merge <branch>` for each. If a conflict affects only
+   generated files, take either side with `git checkout --theirs <files>`
+   (or `--ours`). Run `git add <files>` and `git commit` to finish that
+   merge before starting the next one.
 3. **After the last merge, regenerate the conflicted generated files
    once.** The state fixtures regenerate with
    `PRINT_STATE_FIXTURES=1` ([What each change does to a saved
@@ -56,21 +65,24 @@ The steps run in the main checkout:
    and `SWITCHED_GOLDEN` in that file. A golden value that moved is a
    regression until a branch's change explains it, so find out why before
    you copy it. Commit the regenerated files.
-4. **Run one essentials test gate, `scripts/gate.sh`, on `integration`.**
+4. **Run one essentials test gate, `scripts/gate.sh`, on the wave branch.**
    Its last line reads `gate: PASS` or `gate: FAIL`.
-5. **On PASS, fast-forward `main` to `integration`,** with `git switch
-   main` and `git merge --ff-only integration`, then delete the branch
-   with `git branch -d integration`.
+5. **On PASS, fast-forward `main` to the wave branch,** with `git -C
+   <main checkout> merge --ff-only wave-YYYY-MM-DD`, the one change made in
+   the main checkout. Give back the wave's worktree slot (`scripts/slot.sh
+   give <n>`), then delete the branch with `git branch -d
+   wave-YYYY-MM-DD`.
 6. **On a failure, find the branch.** The failure names its tests.
    `scripts/slot.sh overlap` and `git log` tie them to the branch that
    touched their files. Where that is not enough, a bisection over the
    wave's merges finds it in about log₂ of the wave's size in test gates.
 7. **Send that branch back to its task, and land the rest of the wave
-   without it.** Delete `integration` with `git switch main` and `git
-   branch -D integration`, then repeat steps 1 to 5 with the rest.
+   without it.** Give back the wave's worktree slot, delete the wave branch with
+   `git branch -D wave-YYYY-MM-DD`, then repeat steps 1 to 5 with the rest
+   under a new name (`-2`).
 8. **Before the push, run `scripts/gate.sh --extended` on `main`,** the
    exact commit pushed ([Iterate on a change](iterate-on-a-change.md),
-   step 5).
+   step 5), and `scripts/coord_check.sh` again.
 9. **Push `main`,** with `git push origin main`, once that run passes.
 10. **Give back each merged branch's worktree slot,** with `scripts/slot.sh
     give <n>` ([Use a worktree slot](use-a-worktree-slot.md), step 5).

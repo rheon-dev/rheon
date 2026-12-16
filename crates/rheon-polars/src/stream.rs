@@ -724,6 +724,13 @@ pub struct Stream {
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
+    /// Where the bank's close rules end this group's spans in the chunk
+    /// (`bank/closes.rs`): set by the bank before each chunk's run, read by
+    /// the run and its pre-passes, `None` where none ends one. Not state;
+    /// boxed, so a group pays one word for it: an unboxed `Vec` (three
+    /// words) took a stream past its footprint bound.
+    #[allow(clippy::box_collection)]
+    pub(crate) close_bounds: Option<Box<Vec<crate::bank::CloseBound>>>,
     /// The bytes the bank's total last read of this group's data-sized parts
     /// (`bank::total`), carried across a session's fresh stream. Not state.
     pub(crate) held_noted: u64,
@@ -1161,6 +1168,7 @@ mod krls_drift;
 mod notified;
 mod pre_row_sigma;
 mod prior;
+mod ready_at;
 mod score_rows;
 mod scratch_pool;
 mod shared;
@@ -1303,6 +1311,7 @@ impl Stream {
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
             refit_watch: RefitWatch::default(),
+            close_bounds: None,
             held_noted: 0,
             held_peak: 0,
             counter,
@@ -3806,6 +3815,8 @@ fn run_instance(
     let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
     let has_min_weight = min_weight.iter().any(|&v| v > 0.0);
+    // The highest floor, read once: `min_weight` is the run's.
+    let min_top = min_weight.iter().copied().fold(0.0, f64::max);
     let kish_min_weight = has_min_weight
         && inst.spec.min_weight.is_none()
         && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
@@ -3856,6 +3867,21 @@ fn run_instance(
         );
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
+    // A row's stamp is the plan's but for an audit's and a released label
+    // row's: one flag a row for the two.
+    let own_stamps = is_audit || row_keyed;
+    // The residual diagnostics a row feeds, past the spread and the output:
+    // an instance with none (`holt` and the cheap models by default) pays one
+    // test for the lot where it paid one for each.
+    let has_diag = inst.drift.is_some()
+        || inst.resid_q.is_some()
+        || inst.autocorr.is_some()
+        || inst.metrics.is_some()
+        || inst.scores.is_some()
+        || inst.conformal.is_some()
+        || inst.conformal_multi.is_some()
+        || inst.conformal_p.is_some()
+        || inst.checks.is_some();
     for (pi, plan) in plans.iter().enumerate() {
         // The parts after the plan before, and the last after the loop.
         if trace_parts && pi > 0 {
@@ -3868,10 +3894,14 @@ fn run_instance(
         // Under `label_clock` a released row enters the model's window at its
         // own time (PLAN 670); `plan.stamp` stamps the reads and the
         // learn-order recursions.
-        let stamp = if is_audit {
-            plan.stamp.and(raw_stamp(plan.clock))
-        } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
-            released[plan.pending].stamp
+        let stamp = if own_stamps {
+            if is_audit {
+                plan.stamp.and(raw_stamp(plan.clock))
+            } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+                released[plan.pending].stamp
+            } else {
+                plan.stamp
+            }
         } else {
             plan.stamp
         };
@@ -3996,13 +4026,9 @@ fn run_instance(
         // its age, and discounts the age at its own decay (review
         // 2026-12-05, THY-07 (2)). The noise gate's projection reads the
         // model's weight, so `w`.
-        let age = if plan.learn && plan.label > 0.0 {
-            plan.label
-        } else {
-            0.0
-        };
-        let w = if age > 0.0 {
-            w_own * inst.decay.factor(age)
+        let late = plan.learn && plan.label > 0.0;
+        let w = if late {
+            w_own * inst.decay.factor(plan.label)
         } else {
             w_own
         };
@@ -4056,9 +4082,6 @@ fn run_instance(
             inst.resid_w,
             inst.resid_var,
         );
-        let resid_ring = resid_cut
-            .as_ref()
-            .or(inst.resid_win.as_ref().map(SpreadRef::get));
         let sc = &mut *inst.scratch;
         sc.ys.clear();
         // The features go to the model as the chunk holds them: one
@@ -4087,18 +4110,6 @@ fn run_instance(
         {
             m.clock_next(c);
         }
-        // The readiness statistics, read before the row like everything
-        // else a row is gated on (docs/WARMUP-AND-CONVERGENCE.md §2): how
-        // settled the instance is, and the noise gate's ratio per slot where
-        // the model has one -- plus the row's own, when the field is asked
-        // for. The gate and its warning read only which side of
-        // `max_error_inflation` a slot is on, and the largest ratio when one
-        // is at or above it, so a model may put a bound below the limit in
-        // place of a ratio that costs it an `O(k³)` read (docs/PLAN.md task
-        // 140); `summary` reads the exact one. A gate that is off -- every
-        // model's but `ewridge`'s unless set (task 116) -- reads nothing:
-        // `kalman`'s is `O(k²)` a row, paid only where it is used.
-        let settled = settled_frac(inst.decay, *inst.decay_time + held);
         // The step a row is scored over: the clock since the last row the
         // model learned, as a bank fed only the matured rows scores it. A
         // row learned where it sits, or released from the `embargo` buffer,
@@ -4124,6 +4135,17 @@ fn run_instance(
             score_d >= 0.0 || score_d.is_nan(),
             "a step below 0: {score_d}"
         );
+        // The readiness statistics, read before the row like everything
+        // else a row is gated on (docs/WARMUP-AND-CONVERGENCE.md §2): how
+        // settled the instance is, and the noise gate's ratio per slot where
+        // the model has one -- plus the row's own, when the field is asked
+        // for. The gate and its warning read only which side of
+        // `max_error_inflation` a slot is on, and the largest ratio when one
+        // is at or above it, so a model may put a bound below the limit in
+        // place of a ratio that costs it an `O(k³)` read (docs/PLAN.md task
+        // 140); `summary` reads the exact one. A gate that is off -- every
+        // model's but `ewridge`'s unless set (task 116) -- reads nothing:
+        // `kalman`'s is `O(k²)` a row, paid only where it is used.
         // The two "not met" notices below read the learned rows'
         // clock alone, as `Stream::readiness` does: the weight they
         // project a ceiling from has neither decayed by nor accumulated
@@ -4133,6 +4155,14 @@ fn run_instance(
         // never would (review round 5, C1). The gate and the row's field
         // keep the fraction above, the held rows' clock counted (§8).
         let learned = settled_frac(inst.decay, *inst.decay_time);
+        // The held rows' clock is 0 where nothing is held (no `embargo`, or
+        // none held yet): `t + 0` is `t` to the bit, so the fraction is
+        // `learned` and the `exp2` is not taken twice.
+        let settled = if held == 0.0 {
+            learned
+        } else {
+            settled_frac(inst.decay, *inst.decay_time + held)
+        };
         // Causal dynamic priors for this row: `pre_row` is strictly before row
         // `t` (cold-start only); `post_row` is committed only on positive-weight
         // learning rows before solving `beta(t)` for row `t+1`.
@@ -4294,29 +4324,27 @@ fn run_instance(
             && plan.direct()
             && (learn || plan.buffered);
         let mut kept = false;
-        if keep {
-            let top = min_weight.iter().copied().fold(0.0, f64::max);
-            if top > 0.0 {
-                let d = if learn { d_clock } else { score_d };
-                // A read at the row's stamp may read fewer rows than the
-                // weights before it say, so it is read below its floor on
-                // every row: which rows have left by the stamp is the
-                // model's read to decide, not a second reading of it here.
-                let short = (reads_at_stamp && !cuts)
-                    || (kish_min_weight && sc.target_kish.iter().any(|&k| k < top))
-                    || if inst.model.get().target_n_eff_into(&mut sc.tn) {
-                        sc.tn.iter().any(|&w| w < top)
-                    } else {
-                        inst.model.get().n_eff() < top
-                    };
-                if short {
-                    let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
-                    if let Some(m) = inst.model.learning() {
-                        let past = m.predict_with_floor_at(xs, &sc.ys, d, plan.stamp, floor);
-                        sc.ungated.clear();
-                        sc.ungated.extend_from_slice(&past.pred);
-                        kept = true;
-                    }
+        if keep && min_top > 0.0 {
+            let top = min_top;
+            let d = if learn { d_clock } else { score_d };
+            // A read at the row's stamp may read fewer rows than the
+            // weights before it say, so it is read below its floor on
+            // every row: which rows have left by the stamp is the
+            // model's read to decide, not a second reading of it here.
+            let short = (reads_at_stamp && !cuts)
+                || (kish_min_weight && sc.target_kish.iter().any(|&k| k < top))
+                || if inst.model.get().target_n_eff_into(&mut sc.tn) {
+                    sc.tn.iter().any(|&w| w < top)
+                } else {
+                    inst.model.get().n_eff() < top
+                };
+            if short {
+                let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
+                if let Some(m) = inst.model.learning() {
+                    let past = m.predict_with_floor_at(xs, &sc.ys, d, plan.stamp, floor);
+                    sc.ungated.clear();
+                    sc.ungated.extend_from_slice(&past.pred);
+                    kept = true;
                 }
             }
         }
@@ -4830,7 +4858,9 @@ fn run_instance(
                     inst.conformal.as_deref().map(Vec::as_slice),
                     inst.conformal_multi.as_deref().map(Vec::as_slice),
                     inst.conformal_p.is_some(),
-                    resid_ring,
+                    resid_cut
+                        .as_ref()
+                        .or(inst.resid_win.as_ref().map(SpreadRef::get)),
                     inst.decay,
                     inst.residuals
                         .then_some((&inst.resid_w[..], &inst.resid_var[..], &sc.eps[..])),
@@ -4922,7 +4952,9 @@ fn run_instance(
                     sc.noise_sig.resize(n_slots, f64::NAN);
                 }
                 // `sigma` as the row finds it, beside each residual.
-                let ring = resid_ring;
+                let ring = resid_cut
+                    .as_ref()
+                    .or(inst.resid_win.as_ref().map(SpreadRef::get));
                 for (slot, &rv) in sc.r.iter().enumerate() {
                     if inst.resid_w[slot] <= 0.0 {
                         continue;
@@ -5086,264 +5118,266 @@ fn run_instance(
         // after a restart hid the next break and moved the fit. A detection
         // on a withheld row is flagged on it like any other.
         let mut row_drift = false;
-        if let (true, Some(dets)) = (learn, inst.drift.as_deref_mut()) {
-            let drift_r = if kept && inst.ungated_drift {
-                &sc.r_spread
-            } else {
-                &sc.r
-            };
-            for (slot, &rv) in drift_r.iter().enumerate() {
-                // Each kind reads what it needs of the row
-                // (`DriftDetector::update`): Page-Hinkley and CUSUM the
-                // residual over its scale, a row without one ageing
-                // Page-Hinkley's mean; the others the residual alone.
-                if w > 0.0 && rv.is_finite() {
-                    let flag = dets[slot].update(rv, sc.sig[slot], d_clock, lam);
-                    // On the row being output: this one, or under an
-                    // embargo the row releasing this one (task 160, PB1).
-                    // Set, never cleared: one row may release several.
-                    if flag && plan.drift_ri != usize::MAX {
-                        inst.o_drift[slot * n_rows + plan.drift_ri] = true;
-                    }
-                    row_drift |= flag;
+        if has_diag {
+            if let (true, Some(dets)) = (learn, inst.drift.as_deref_mut()) {
+                let drift_r = if kept && inst.ungated_drift {
+                    &sc.r_spread
                 } else {
-                    dets[slot].age(lam);
-                }
-            }
-            drift_seen |= row_drift;
-        }
-
-        // Residual diagnostics (ENHANCEMENTS E23), all read before the row's
-        // own residual is folded in, like sigma.
-        // The quantiles weigh each |resid| by the row's weight, as `sigma`
-        // does, and decay on the clock at the model's rate (task 146).
-        if let Some(ests) = inst.resid_q.as_deref_mut() {
-            for (slot, est) in ests.iter_mut().enumerate() {
-                if emit {
-                    for li in 0..est.levels().len() {
-                        inst.o_resid_q[li * block + slot * n_rows + ri] =
-                            est.get(li).unwrap_or(f64::NAN);
-                    }
-                }
-                if learn {
-                    est.age(lam);
-                    // A zero-weight row's residual stays out, as it does of
-                    // `sigma` (S28).
-                    if w > 0.0 && sc.r[slot].is_finite() {
-                        est.add(sc.r[slot].abs(), w);
-                    }
-                }
-            }
-        }
-        if let Some(ests) = inst.autocorr.as_deref_mut() {
-            for (slot, est) in ests.iter_mut().enumerate() {
-                if emit {
-                    inst.o_autocorr[slot * n_rows + ri] = est.get().unwrap_or(f64::NAN);
-                }
-                // Likewise the autocorrelation (S28); a row it does not take
-                // still ages it (task 146).
-                if learn {
-                    if w > 0.0 && sc.r[slot].is_finite() {
-                        // At the row's weight, as `sigma` and the
-                        // quantiles take it; at 1 in a file written before
-                        // schema 64 ([`Persisted::weighted_autocorr`]).
-                        if inst.weighted_autocorr {
-                            est.update_weighted(sc.r[slot], w, lam);
-                        } else {
-                            est.update(sc.r[slot], lam);
+                    &sc.r
+                };
+                for (slot, &rv) in drift_r.iter().enumerate() {
+                    // Each kind reads what it needs of the row
+                    // (`DriftDetector::update`): Page-Hinkley and CUSUM the
+                    // residual over its scale, a row without one ageing
+                    // Page-Hinkley's mean; the others the residual alone.
+                    if w > 0.0 && rv.is_finite() {
+                        let flag = dets[slot].update(rv, sc.sig[slot], d_clock, lam);
+                        // On the row being output: this one, or under an
+                        // embargo the row releasing this one (task 160, PB1).
+                        // Set, never cleared: one row may release several.
+                        if flag && plan.drift_ri != usize::MAX {
+                            inst.o_drift[slot * n_rows + plan.drift_ri] = true;
                         }
+                        row_drift |= flag;
                     } else {
+                        dets[slot].age(lam);
+                    }
+                }
+                drift_seen |= row_drift;
+            }
+
+            // Residual diagnostics (ENHANCEMENTS E23), all read before the row's
+            // own residual is folded in, like sigma.
+            // The quantiles weigh each |resid| by the row's weight, as `sigma`
+            // does, and decay on the clock at the model's rate (task 146).
+            if let Some(ests) = inst.resid_q.as_deref_mut() {
+                for (slot, est) in ests.iter_mut().enumerate() {
+                    if emit {
+                        for li in 0..est.levels().len() {
+                            inst.o_resid_q[li * block + slot * n_rows + ri] =
+                                est.get(li).unwrap_or(f64::NAN);
+                        }
+                    }
+                    if learn {
                         est.age(lam);
+                        // A zero-weight row's residual stays out, as it does of
+                        // `sigma` (S28).
+                        if w > 0.0 && sc.r[slot].is_finite() {
+                            est.add(sc.r[slot].abs(), w);
+                        }
                     }
                 }
             }
-        }
-
-        // Metrics are read before this row is scored, like every other
-        // diagnostic here, so they never include the row they describe.
-        if let Some(ms) = inst.metrics.as_deref_mut() {
-            for (slot, met) in ms.iter_mut().enumerate() {
-                if emit {
-                    let at = slot * n_rows + ri;
-                    inst.o_metrics[at] = met.ic().unwrap_or(f64::NAN);
-                    inst.o_metrics[block + at] = met.r2().unwrap_or(f64::NAN);
-                    inst.o_metrics[2 * block + at] = met.hit_rate().unwrap_or(f64::NAN);
-                }
-                if learn {
-                    let yj = sc.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
-                    met.update_with(step.pred[slot], yj, lam, w, hit_test);
+            if let Some(ests) = inst.autocorr.as_deref_mut() {
+                for (slot, est) in ests.iter_mut().enumerate() {
+                    if emit {
+                        inst.o_autocorr[slot * n_rows + ri] = est.get().unwrap_or(f64::NAN);
+                    }
+                    // Likewise the autocorrelation (S28); a row it does not take
+                    // still ages it (task 146).
+                    if learn {
+                        if w > 0.0 && sc.r[slot].is_finite() {
+                            // At the row's weight, as `sigma` and the
+                            // quantiles take it; at 1 in a file written before
+                            // schema 64 ([`Persisted::weighted_autocorr`]).
+                            if inst.weighted_autocorr {
+                                est.update_weighted(sc.r[slot], w, lam);
+                            } else {
+                                est.update(sc.r[slot], lam);
+                            }
+                        } else {
+                            est.age(lam);
+                        }
+                    }
                 }
             }
-        }
 
-        if let Some(scs) = inst.scores.as_deref_mut() {
-            score_rows::step_scores(
-                scs,
-                inst.o_scores,
-                conformal_rows::At { ri, n_rows, block },
-                (has_mae, n_pin, has_ll),
-                (&step.pred, &sc.ys),
-                nc,
-                (emit, learn),
-                (lam, w),
-            );
-        }
+            // Metrics are read before this row is scored, like every other
+            // diagnostic here, so they never include the row they describe.
+            if let Some(ms) = inst.metrics.as_deref_mut() {
+                for (slot, met) in ms.iter_mut().enumerate() {
+                    if emit {
+                        let at = slot * n_rows + ri;
+                        inst.o_metrics[at] = met.ic().unwrap_or(f64::NAN);
+                        inst.o_metrics[block + at] = met.r2().unwrap_or(f64::NAN);
+                        inst.o_metrics[2 * block + at] = met.hit_rate().unwrap_or(f64::NAN);
+                    }
+                    if learn {
+                        let yj = sc.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
+                        met.update_with(step.pred[slot], yj, lam, w, hit_test);
+                    }
+                }
+            }
 
-        if let Some(cs) = inst.conformal.as_deref_mut() {
-            let shown_r = shown_delay
-                .as_deref()
-                .and_then(|u| u.shown_radius.as_deref());
-            if let Some(isc) = inst.interval_scores.as_deref_mut() {
-                score_rows::step_interval_scores_legacy(
-                    cs,
-                    isc,
-                    inst.o_interval_scores,
+            if let Some(scs) = inst.scores.as_deref_mut() {
+                score_rows::step_scores(
+                    scs,
+                    inst.o_scores,
                     conformal_rows::At { ri, n_rows, block },
-                    (&step.pred, &sc.sig, &sc.ys),
+                    (has_mae, n_pin, has_ll),
+                    (&step.pred, &sc.ys),
                     nc,
                     (emit, learn),
-                    shown_r,
                     (lam, w),
                 );
             }
-            let held = if inst.spec.conformal_rate_auto() {
-                inst.score_pred.len()
-            } else {
-                0
-            };
-            conformal_rows::step_conformal(
-                cs,
-                inst.o_conformal,
-                conformal_rows::At { ri, n_rows, block },
-                (&step.pred, &sc.r, &sc.sig),
-                (emit, learn),
-                shown_r,
-                (lam, w),
-                held,
-            );
-        }
-        if let Some(cs) = inst.conformal_multi.as_deref_mut() {
-            let held = if inst.spec.conformal_rate_auto() {
-                inst.score_pred.len()
-            } else {
-                0
-            };
-            score_rows::step_conformal_multi(
-                cs,
-                inst.interval_scores.as_deref_mut().map(Vec::as_mut_slice),
-                inst.o_conformal,
-                inst.o_interval_scores,
-                conformal_rows::At { ri, n_rows, block },
-                (&step.pred, &sc.r, &sc.sig, &sc.ys),
-                nc,
-                (emit, learn),
-                shown_delay
-                    .as_deref()
-                    .and_then(|u| u.shown_multi.as_deref()),
-                (lam, w),
-                held,
-            );
-        }
-        if let Some(rings) = inst.conformal_p.as_deref_mut() {
-            let own_stamp = if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
-                released[plan.pending].stamp
-            } else {
-                plan.stamp
-            };
-            score_rows::step_conformal_p(
-                rings,
-                inst.o_conformal_p,
-                conformal_rows::At { ri, n_rows, block },
-                inst.spec,
-                inst.decay,
-                (&sc.r, &sc.sig),
-                shown_delay
-                    .as_deref()
-                    .and_then(|u| u.shown_sigma.as_deref()),
-                (emit, learn),
-                (d_clock, score_d, plan.stamp, w),
-                // Under `label_clock`, at the row's own time and weight.
-                row_keyed.then_some((own_stamp, w_own)),
-                inst.notified,
-            );
-        }
 
-        // Task 221's diagnostics, each at its own memory: read before the
-        // row, the row folded only when learned, with the prediction it was
-        // scored with under an embargo (C21).
-        if let Some(c) = inst.checks.as_deref_mut() {
-            let row = RowView {
-                preds: &step.pred,
-                resid: &sc.r,
-                huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
-                inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
-                gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
-                gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
-                    .then_some(sc.gram_g_inv_x.as_slice()),
-                gram_diag: (has_gram_lev && inst.spec.emit_dfbetas)
-                    .then_some(sc.gram_diag.as_slice()),
-                w: w_own,
-                age,
-                score_d,
-                ys: &sc.ys,
-                xs,
-                nc,
-            };
-            c.recursive(&row, &mut sc.z);
-            if emit {
-                c.read(
-                    inst.check_cfg,
-                    &row,
-                    &sc.z,
-                    inst.n_slots,
-                    n_rows,
-                    ri,
-                    inst.o_checks,
-                );
-                c.read_health(xs.len(), n_rows, ri, inst.o_health);
-                if let Some(o) = inst.o_dfbetas.as_deref_mut() {
-                    o[ri] = c.dfbetas(inst.check_cfg, &row, inst.n_slots);
+            if let Some(cs) = inst.conformal.as_deref_mut() {
+                let shown_r = shown_delay
+                    .as_deref()
+                    .and_then(|u| u.shown_radius.as_deref());
+                if let Some(isc) = inst.interval_scores.as_deref_mut() {
+                    score_rows::step_interval_scores_legacy(
+                        cs,
+                        isc,
+                        inst.o_interval_scores,
+                        conformal_rows::At { ri, n_rows, block },
+                        (&step.pred, &sc.sig, &sc.ys),
+                        nc,
+                        (emit, learn),
+                        shown_r,
+                        (lam, w),
+                    );
                 }
-                c.read_health_ks(
-                    xs.len(),
-                    n_rows,
-                    ri,
-                    (score_d, plan.stamp),
-                    inst.o_health_ks,
+                let held = if inst.spec.conformal_rate_auto() {
+                    inst.score_pred.len()
+                } else {
+                    0
+                };
+                conformal_rows::step_conformal(
+                    cs,
+                    inst.o_conformal,
+                    conformal_rows::At { ri, n_rows, block },
+                    (&step.pred, &sc.r, &sc.sig),
+                    (emit, learn),
+                    shown_r,
+                    (lam, w),
+                    held,
                 );
             }
-            // On the group's counter the group says it, at half the line.
-            if learn
-                && let Some((bytes, _per_cap)) = c.learn(
-                    inst.check_cfg,
-                    d_clock,
-                    (plan.stamp, plan.elapsed),
-                    &row,
-                    &sc.z,
-                    diag_ready,
-                )
-                && inst.counter.is_none()
-            {
-                let n_slots_total = inst.spec.clock_ring_count().max(1);
-                let group_cap = inst.spec.calibration_clock_cap_bytes();
-                let group_bytes = bytes.saturating_mul(n_slots_total);
-                inst.notified
-                    .raise(calibration_cap_notice(inst.spec, group_bytes, group_cap));
+            if let Some(cs) = inst.conformal_multi.as_deref_mut() {
+                let held = if inst.spec.conformal_rate_auto() {
+                    inst.score_pred.len()
+                } else {
+                    0
+                };
+                score_rows::step_conformal_multi(
+                    cs,
+                    inst.interval_scores.as_deref_mut().map(Vec::as_mut_slice),
+                    inst.o_conformal,
+                    inst.o_interval_scores,
+                    conformal_rows::At { ri, n_rows, block },
+                    (&step.pred, &sc.r, &sc.sig, &sc.ys),
+                    nc,
+                    (emit, learn),
+                    shown_delay
+                        .as_deref()
+                        .and_then(|u| u.shown_multi.as_deref()),
+                    (lam, w),
+                    held,
+                );
             }
-            // The clock-form feature KS rings' warning, said by the group
-            // for all its instances, or on its counter at half the line.
-            if learn
-                && let Some((bytes, _)) = c.take_ks_warning()
-                && inst.counter.is_none()
-            {
-                inst.notified.raise(feature_ks_cap_notice(
+            if let Some(rings) = inst.conformal_p.as_deref_mut() {
+                let own_stamp = if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX
+                {
+                    released[plan.pending].stamp
+                } else {
+                    plan.stamp
+                };
+                score_rows::step_conformal_p(
+                    rings,
+                    inst.o_conformal_p,
+                    conformal_rows::At { ri, n_rows, block },
                     inst.spec,
-                    bytes.saturating_mul(inst.spec.feature_ks_instances()),
-                    inst.spec.feature_ks_clock_group_cap(),
-                ));
+                    inst.decay,
+                    (&sc.r, &sc.sig),
+                    shown_delay
+                        .as_deref()
+                        .and_then(|u| u.shown_sigma.as_deref()),
+                    (emit, learn),
+                    (d_clock, score_d, plan.stamp, w),
+                    // Under `label_clock`, at the row's own time and weight.
+                    row_keyed.then_some((own_stamp, w_own)),
+                    inst.notified,
+                );
+            }
+
+            // Task 221's diagnostics, each at its own memory: read before the
+            // row, the row folded only when learned, with the prediction it was
+            // scored with under an embargo (C21).
+            if let Some(c) = inst.checks.as_deref_mut() {
+                let row = RowView {
+                    preds: &step.pred,
+                    resid: &sc.r,
+                    huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
+                    inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
+                    gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
+                    gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
+                        .then_some(sc.gram_g_inv_x.as_slice()),
+                    gram_diag: (has_gram_lev && inst.spec.emit_dfbetas)
+                        .then_some(sc.gram_diag.as_slice()),
+                    w: w_own,
+                    age: if late { plan.label } else { 0.0 },
+                    score_d,
+                    ys: &sc.ys,
+                    xs,
+                    nc,
+                };
+                c.recursive(&row, &mut sc.z);
+                if emit {
+                    c.read(
+                        inst.check_cfg,
+                        &row,
+                        &sc.z,
+                        inst.n_slots,
+                        n_rows,
+                        ri,
+                        inst.o_checks,
+                    );
+                    c.read_health(xs.len(), n_rows, ri, inst.o_health);
+                    if let Some(o) = inst.o_dfbetas.as_deref_mut() {
+                        o[ri] = c.dfbetas(inst.check_cfg, &row, inst.n_slots);
+                    }
+                    c.read_health_ks(
+                        xs.len(),
+                        n_rows,
+                        ri,
+                        (score_d, plan.stamp),
+                        inst.o_health_ks,
+                    );
+                }
+                // On the group's counter the group says it, at half the line.
+                if learn
+                    && let Some((bytes, _per_cap)) = c.learn(
+                        inst.check_cfg,
+                        d_clock,
+                        (plan.stamp, plan.elapsed),
+                        &row,
+                        &sc.z,
+                        diag_ready,
+                    )
+                    && inst.counter.is_none()
+                {
+                    let n_slots_total = inst.spec.clock_ring_count().max(1);
+                    let group_cap = inst.spec.calibration_clock_cap_bytes();
+                    let group_bytes = bytes.saturating_mul(n_slots_total);
+                    inst.notified
+                        .raise(calibration_cap_notice(inst.spec, group_bytes, group_cap));
+                }
+                // The clock-form feature KS rings' warning, said by the group
+                // for all its instances, or on its counter at half the line.
+                if learn
+                    && let Some((bytes, _)) = c.take_ks_warning()
+                    && inst.counter.is_none()
+                {
+                    inst.notified.raise(feature_ks_cap_notice(
+                        inst.spec,
+                        bytes.saturating_mul(inst.spec.feature_ks_instances()),
+                        inst.spec.feature_ks_clock_group_cap(),
+                    ));
+                }
             }
         }
-
         if emit {
             inst.o_n_eff[ri] = step.n_eff;
             // The weight each target's `min_weight` gate read above, under

@@ -836,143 +836,6 @@ fn gated_pair(
     p
 }
 
-/// Refuse a chunk whose group keys are not in non-decreasing order, or
-/// whose first key is below what this spec has already closed past
-/// (docs/ENHANCEMENTS.md E54).
-///
-/// This is what makes interleaving an *error* rather than a wrong answer:
-/// [`group_indices`] partitions by first appearance, so the rows of `A, B,
-/// A` would be gathered into one run per key and the close would emit `A`
-/// while its later rows were still to come. The check runs before any model
-/// is touched, beside `check_clock`, so a refused chunk leaves the bank as
-/// it was.
-///
-/// `slot` is scratch: the group each row belongs to, so the walk compares
-/// two `GroupKey`s rather than re-reading the column.
-fn check_monotone(
-    spec: &Spec,
-    groups: &Groups<'_>,
-    n: usize,
-    integer: bool,
-    text: bool,
-    high_water: Option<&GroupKey>,
-    rows: &crate::arrow::InputRows,
-) -> PolarsResult<()> {
-    use std::cmp::Ordering::*;
-    if groups.is_empty() {
-        return Ok(());
-    }
-    // Only a monotone close reads the keys as `GroupKey`s.
-    let keys = groups.owned_keys();
-    if let Some(g) = keys.iter().position(|k| k.as_str().is_none()) {
-        polars_bail!(ComputeError:
-            "spec {:?}: row {} (counting from 0) has a null group key, but group_close = \
-             \"monotone\" closes groups in the order of their keys, and a null has no place in \
-             that order. Give every row a group key, or set group_close = \"session\" with a \
-             session column (session=) whose changes close each group.",
-            spec.name, rows.at(groups.rows(g)[0])
-        );
-    }
-    let mut slot = vec![usize::MAX; n];
-    for gi in 0..groups.len() {
-        for &r in groups.rows(gi) {
-            slot[r] = gi;
-        }
-    }
-    let mut prev = usize::MAX;
-    for (r, &gi) in slot.iter().enumerate() {
-        if gi == usize::MAX {
-            continue;
-        }
-        if prev != usize::MAX && gi != prev && key_cmp(&keys[gi], &keys[prev], integer) == Less {
-            let column = spec.group.as_deref().unwrap_or("");
-            // Polars sorts an integer or a text column in the order the
-            // keys are compared in; any other column's keys are compared as
-            // their text, which its own sort does not follow.
-            let sort = if integer || text {
-                format!("Sort the rows by {column:?}, which Polars sorts in that order")
-            } else {
-                format!(
-                    "Cast {column:?} to Int64, where every key is a whole number, or to String, \
-                     and sort the rows by it"
-                )
-            };
-            polars_bail!(ComputeError:
-                "spec {:?}: row {} (counting from 0) has group {} after group {}, but \
-                 group_close = \"monotone\" needs the keys in ascending order, as numbers for an \
-                 integer column and as text otherwise. {sort}, or set group_close = \"session\" with \
-                 a session column (session=).",
-                spec.name, rows.at(r), keys[gi], keys[prev]
-            );
-        }
-        prev = gi;
-    }
-    if let Some(hw) = high_water {
-        // A mark stored under one dtype and read under another is a
-        // different key: `"10"` orders after `"9"` as an integer and before
-        // it as a string, so the mark would let through exactly the groups
-        // it exists to refuse.
-        if integer && hw.as_str().is_none_or(|k| k.parse::<i128>().is_err()) {
-            polars_bail!(ComputeError:
-                "spec {:?}: the largest group key the saved state has read is {}, which is not an \
-                 integer, but group column {:?} is, so the state was saved with a group column \
-                 of another type. Cast the group column back to the type the state was saved \
-                 with, or rebuild the state from its input.",
-                spec.name, hw, spec.group.as_deref().unwrap_or("")
-            );
-        }
-        // The first key of the chunk is the smallest, the walk above having
-        // passed; anything below the mark belongs to a group this bank has
-        // already emitted and dropped.
-        if key_cmp(&keys[0], hw, integer) == Less {
-            polars_bail!(ComputeError:
-                "spec {:?}: row {} (counting from 0) has group {}, below group {}, the largest the \
-                 bank has read, and group_close = \"monotone\" never takes a group below that. \
-                 Remove the rows whose group is below {}, or sort the rows by the group column \
-                 before the bank's first call.",
-                spec.name, rows.at(groups.rows(0)[0]), keys[0], hw, hw
-            );
-        }
-    }
-    Ok(())
-}
-
-/// The rows of `idx` at which this stream's session value changes, under
-/// `group_close = "session"` (E54). Each is the first row of a new span, so
-/// the span before it closes there.
-///
-/// Read from the session hashes the columns already carry and the stream's
-/// own last hash, in row order: a boundary is a property of two consecutive
-/// rows that count in the clock, which is what makes the split
-/// chunk-invariant. A row of weight 0 counts in no session rule (hard rule
-/// 9): it is never a boundary, nor the row the next one is compared with,
-/// as the stream's clock, which holds the last such row's session across a
-/// chunk's end, never steps on it. It is scored inside the span it falls
-/// in, as a fresh stream where its session differs (`Weightless::Fresh`).
-/// Read from every row, such a row split the span twice in one chunk and
-/// once where a chunk ended after it (PLAN 539).
-fn session_bounds(
-    stream: &Stream,
-    sess: &[u64],
-    weight: Option<&[f64]>,
-    n: usize,
-    base: usize,
-) -> Vec<usize> {
-    let mut prev = stream.persisted.clock.prev_session();
-    let mut bounds = Vec::new();
-    for ri in 0..n {
-        if weight.is_some_and(|w| w[base + ri] == 0.0) {
-            continue;
-        }
-        let h = sess[base + ri];
-        if prev.is_some_and(|p| p != h) {
-            bounds.push(ri);
-        }
-        prev = Some(h);
-    }
-    bounds
-}
-
 /// The sinks `process` filled, each with its spec's index.
 type Filled<'s> = Vec<(usize, Sink<'s>)>;
 
@@ -1105,12 +968,16 @@ fn process<'s>(
             // the rows after are a fresh stream's first rows (E54). Every
             // segment gets its own buffers, exactly as the cache-sized runs
             // below do, so nothing else in the chunk path changes.
-            let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
-                (true, Some(sess)) => {
-                    session_bounds(stream, sess, sc.weight.as_deref(), idx.len(), base)
-                }
-                _ => Vec::new(),
-            };
+            let bounds = segments(
+                stream,
+                spec,
+                sc.session.as_deref(),
+                sc.weight.as_deref(),
+                idx,
+                base,
+            );
+            stream.close_bounds = None;
+            let span_starts = starts(&bounds, idx.len());
             // Whether the bank follows the group's refit reservation, set
             // for this chunk alone (`refit_release`), and the reservation it
             // returns if the refit finishes here.
@@ -1134,7 +1001,7 @@ fn process<'s>(
                 sc.clock.as_deref(),
                 sc.session.as_deref(),
                 sc.weight.as_deref(),
-                &bounds,
+                &span_starts,
                 base,
                 idx.len(),
             );
@@ -1143,7 +1010,7 @@ fn process<'s>(
             // after run (docs/records/PERFORMANCE-LOG.md §42).
             let mut rows = FeatureRows::pooled();
             // Each segment's first row: 0, then each boundary.
-            let start_of = |seg: usize| if seg == 0 { 0 } else { bounds[seg - 1] };
+            let start_of = |seg: usize| if seg == 0 { 0 } else { bounds[seg - 1].pos };
             // A run learned and waiting for its sink.
             let mut pending: Option<Box<ChunkOut>> = None;
             let session_of = |row: usize| -> Option<String> {
@@ -1152,11 +1019,12 @@ fn process<'s>(
             };
             'segments: for seg in 0..=bounds.len() {
                 let start = start_of(seg);
-                let end = bounds.get(seg).copied().unwrap_or(idx.len());
+                let end = bounds.get(seg).map_or(idx.len(), |b| b.pos);
                 if seg > 0 {
                     // The span before this row is finished.
-                    closed.extend(close_rows(si, spec, key, stream, idx[start]));
-                    let over = stream.refit_over_budget();
+                    let bound = bounds[seg - 1];
+                    closed.extend(close_rows(si, spec, key, stream, bound.at));
+                    let over = bound.give_up.unwrap_or_else(|| stream.refit_over_budget());
                     // The notices the span raised and nobody has taken go
                     // on to the next span's stream, to be said first: lost
                     // with the span, they were said or not by where a chunk
@@ -1172,7 +1040,9 @@ fn process<'s>(
                     stream.carry_notices(held);
                     stream.carry_skipped_step_back(held_skipped);
                     // The group's reservation is the one it was given when
-                    // the bank first saw it (`reserve_refits`).
+                    // the bank first saw it (`reserve_refits`), or under a
+                    // close rule's close the one `closes.rs` decided at the
+                    // span's first row.
                     if over {
                         stream.refit_give_up();
                     }
@@ -1543,8 +1413,14 @@ mod cap_prepass;
 #[cfg(test)]
 mod closed_coef_tests;
 mod closed_rows;
+mod closes;
+mod spans;
+pub(crate) use closes::{CloseBound, OrdClock};
+use spans::{check_monotone, segments, starts};
 mod drain;
+mod drop_before;
 mod inline;
+mod ready;
 #[cfg(test)]
 mod refit_reserved_tests;
 pub(crate) mod refusals;
@@ -1555,6 +1431,7 @@ use closed_rows::{
     check_closed_row, close_rows, closed_frame, gram_of, spec_bins, spec_cross_lags, spec_lags,
 };
 use inline::{join_maybe_par, map_maybe_par, map_range_maybe_par, map_vec_maybe_par, par};
+pub use ready::{Age, Readiness, age_column};
 #[cfg(test)]
 use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
@@ -1622,10 +1499,27 @@ fn give_up_refits(
     noticed: &mut bool,
     notices: &mut Vec<String>,
 ) {
+    if spec.model.refit_budget_mib().is_none() {
+        return;
+    }
+    stream.refit_give_up();
+    refit_notice(spec, key, need, returns, noticed, notices);
+}
+
+/// [`give_up_refits`]' notice, once a bank: also raised for a stream a
+/// close starts afresh in a chunk, which gives its refits up as it is made
+/// (`closes.rs`).
+pub(super) fn refit_notice(
+    spec: &Spec,
+    key: &GroupKey,
+    need: f64,
+    returns: bool,
+    noticed: &mut bool,
+    notices: &mut Vec<String>,
+) {
     let Some(budget) = spec.model.refit_budget_mib() else {
         return;
     };
-    stream.refit_give_up();
     if !*noticed {
         *noticed = true;
         // Under group, the null key is named too: the warning says which
@@ -2076,6 +1970,12 @@ struct BankFile<S = FileStates> {
     /// other file's bytes move.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     latest_label: Vec<(usize, ClockValue)>,
+    /// `(spec index, mark)`: what a spec whose groups close at rows keeps
+    /// (`group_close = ["idle"]`; schema 75): its newest clock and its close
+    /// counts ([`closes::CloseMark`]). A file without it closed nothing so.
+    /// Skipped when empty, so no other file's bytes move.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    closes: Vec<(usize, closes::CloseMark)>,
     /// The xxh3-64 of every byte before it, from schema 71
     /// ([`SEALED_FROM_SCHEMA`]; `checksum.rs` has the layout). The last
     /// field, so a file written a group at a time is hashed as it goes. Read
@@ -2102,6 +2002,9 @@ pub struct Bank {
     /// hold the target of an earlier row not yet known. `None` before the
     /// first label and for every other spec.
     latest_label: Vec<Option<ClockValue>>,
+    /// Per spec, the close state of the rules that close a group at a row
+    /// (`closes.rs`); empty for every other spec.
+    closes: Vec<closes::Closes>,
     /// Rows of groups that have closed and not yet been read, oldest first
     /// (docs/ENHANCEMENTS.md E54). Saved with the bank: a driver that saves
     /// between chunks without draining would otherwise lose them silently.
@@ -2537,6 +2440,7 @@ impl Bank {
         Ok(Self {
             resolvers: specs.iter().map(|_| TargetWindows::default()).collect(),
             latest_label: vec![None; specs.len()],
+            closes: vec![closes::Closes::default(); specs.len()],
             short_embargo,
             specs,
             clock_cfgs,
@@ -2692,42 +2596,6 @@ impl Bank {
             .collect()
     }
 
-    /// The dtype the clock columns of a frame over `specs` take (review
-    /// round 4, N18): the clock column's own, as the bank keeps it from the
-    /// first chunk (task 152), which every spec among them that reads a clock
-    /// and has seen a chunk shares, one column holding one type. `None`,
-    /// a `Float64` of nulls, where none has.
-    fn frame_clock(&self, specs: &[usize]) -> Result<Option<&ClockDtype>, String> {
-        if let Some(si) = specs.iter().find(|&&si| si >= self.specs.len()) {
-            return Err(spec_index_out_of_range(*si, self.specs.len()));
-        }
-        let mut found: Option<(usize, &ClockDtype)> = None;
-        for &si in specs {
-            let Some(d) = self.clock_dtypes[si]
-                .as_ref()
-                .filter(|d| **d != ClockDtype::Rows)
-            else {
-                continue;
-            };
-            match found {
-                Some((first, f)) if f != d => {
-                    return Err(format!(
-                        "spec: spec {:?} keeps its clock as {} and spec {:?} as {}, but one clock \
-                         column of the result holds one type. Read the two specs one at a time, \
-                         with spec=.",
-                        self.specs[first].name,
-                        crate::arrow::dtype_name(&f.dtype()),
-                        self.specs[si].name,
-                        crate::arrow::dtype_name(&d.dtype())
-                    ));
-                }
-                Some(_) => {}
-                None => found = Some((si, d)),
-            }
-        }
-        Ok(found.map(|(_, d)| d))
-    }
-
     /// Forget the state of these groups -- in every spec, or in one -- and
     /// return how many streams were dropped. A dropped group starts cold if it
     /// appears again, exactly as a never-seen one would: its window core and
@@ -2753,6 +2621,7 @@ impl Bank {
                 // that learned and then failed (`notices_left`); they are
                 // said, not dropped with it (task 333).
                 if let Some(mut stream) = hm.swap_remove(key) {
+                    self.closes[si].forget(key, &stream);
                     say_notices(&mut self.notices, &self.specs[si], key, &mut stream);
                     self.total.held[si] = self.total.held[si].saturating_sub(stream.held_noted);
                     // Its refit's reservation goes back with it.
@@ -3222,6 +3091,7 @@ impl Bank {
                     ),
                     label_max_age: stream.label_max_age,
                     label_inherited: stream.persisted.label_inherited.is_some(),
+                    closes: self.summary_closes(spec),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }
@@ -3812,6 +3682,8 @@ impl Bank {
         // below: a stream is added at the end, so the places of the others
         // stay as they are.
         let mut places: Vec<Vec<usize>> = Vec::with_capacity(self.specs.len());
+        // A stream the chunk makes is placed after every one before it.
+        let streams_before: Vec<usize> = self.states.iter().map(|hm| hm.len()).collect();
         for (si, spec) in self.specs.iter().enumerate() {
             let mut at_of = Vec::with_capacity(groups[si].len());
             // In the order the group's rows first arrive (`group_indices`).
@@ -3831,7 +3703,10 @@ impl Bank {
                                 &mut self.notices,
                             );
                         }
-                        if !self.derived[si].returns_reservations && spec.closes_monotone() {
+                        if spec.closes_at_rows() {
+                            // Admitted at its first row, in row order, beside
+                            // the closes the chunk makes (`closes.rs`).
+                        } else if !self.derived[si].returns_reservations && spec.closes_monotone() {
                             // Its first row closes every other group of the
                             // spec, each giving its reservation back
                             // (`give_back`), so it is admitted against its
@@ -3893,6 +3768,51 @@ impl Bank {
             return Err(e);
         }
 
+        // The rules that close a group at a row of the stream read the chunk
+        // in input order across each spec's groups, before any group learns
+        // (`closes.rs`): where each group's spans end, the rows they refuse,
+        // and the refit admissions in row order. Read only, so a refused
+        // chunk moves nothing but the refit bookkeeping `refits_before` puts
+        // back.
+        let mut plans: Vec<Option<closes::Plan>> = self.specs.iter().map(|_| None).collect();
+        let mut plan_refused: Option<(usize, usize, PolarsError)> = None;
+        for (si, spec) in self.specs.iter().enumerate() {
+            if !spec.closes_at_rows() {
+                continue;
+            }
+            let fresh_of: Vec<bool> = places[si]
+                .iter()
+                .map(|&at| at >= streams_before[si])
+                .collect();
+            let sc = &cols[si];
+            let planned = closes::plan(
+                spec,
+                &self.closes[si],
+                groups[si],
+                &places[si],
+                &fresh_of,
+                &self.states[si],
+                (sc.clock.as_deref(), sc.weight.as_deref()),
+                chunk,
+                closes::Refits {
+                    reserved: self.refit_reserved[si],
+                    noticed: &mut self.refit_noticed[si],
+                    notices: &mut self.notices,
+                },
+            );
+            match planned {
+                Ok(p) => {
+                    self.refit_reserved[si] = p.reserved;
+                    plans[si] = Some(p);
+                }
+                Err((row, e)) => {
+                    if plan_refused.as_ref().is_none_or(|r| row < r.0) {
+                        plan_refused = Some((row, si, e));
+                    }
+                }
+            }
+        }
+
         // One flat task pool over (spec x group), not a loop of per-spec pools
         // (docs/records/PERFORMANCE-LOG.md P2). A bank of N single-group specs used to run
         // on one core at a time; now every stream in the bank is one task.
@@ -3908,6 +3828,13 @@ impl Bank {
             let mut base = 0;
             for (g, (key, stream)) in chunk_streams(hm, &places[si]).enumerate() {
                 let idx = groups[si].rows(g);
+                if let Some(plan) = &plans[si] {
+                    stream.close_bounds =
+                        (!plan.bounds[g].is_empty()).then(|| Box::new(plan.bounds[g].clone()));
+                    if plan.give_up_new.contains(&g) {
+                        stream.refit_give_up();
+                    }
+                }
                 work.push((si, key, idx, base, stream));
                 base += idx.len();
             }
@@ -4013,6 +3940,10 @@ impl Bank {
             work.par_iter().filter_map(check).reduce_with(first)
         } else {
             work.iter().filter_map(check).reduce(first)
+        };
+        let checked = match (checked, plan_refused) {
+            (Some(a), Some(b)) => Some(first(a, b)),
+            (a, b) => a.or(b),
         };
         let checked = match checked {
             Some((_, _, e)) => Err(e),
@@ -4173,14 +4104,16 @@ impl Bank {
                 &mut Stream,
             )| {
                 let (spec, sc) = (&specs[*si], &cols[*si]);
-                let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
-                    (true, Some(sess)) => {
-                        session_bounds(stream, sess, sc.weight.as_deref(), idx.len(), *base)
-                    }
-                    _ => Vec::new(),
-                };
+                let bounds = segments(
+                    stream,
+                    spec,
+                    sc.session.as_deref(),
+                    sc.weight.as_deref(),
+                    idx,
+                    *base,
+                );
                 let mut starts = vec![0];
-                starts.extend_from_slice(&bounds);
+                starts.extend(self::starts(&bounds, idx.len()));
                 let mut spare: Option<Stream> = None;
                 for (seg, &start) in starts.iter().enumerate() {
                     let end = starts.get(seg + 1).copied().unwrap_or(idx.len());
@@ -4581,6 +4514,25 @@ impl Bank {
             }
             self.high_water[si] = Some(max_key);
         }
+        // ---- the closes at rows (`closes.rs`) ----
+        // Each group that ends the chunk closed, its row already made where
+        // it closed, and each saved group closed without a row here, is
+        // freed: its reservation went back at its close, as the plan read it.
+        for (si, plan) in plans.iter().enumerate() {
+            let Some(plan) = plan else { continue };
+            for (g, key) in plan.keys.iter().enumerate() {
+                if plan.ends_closed[g] {
+                    self.free_closed(si, key);
+                }
+            }
+            for (key, at, _) in &plan.outside {
+                if let Some(stream) = self.states[si].get(key) {
+                    closed.extend(close_rows(si, &self.specs[si], key, stream, *at));
+                }
+                self.free_closed(si, key);
+            }
+            closes::commit(&mut self.closes[si], plan);
+        }
         self.queue_closed(closed, &integer_keys);
 
         if timing {
@@ -4924,6 +4876,13 @@ impl Bank {
                 .enumerate()
                 .filter(|(_, b)| **b > 0.0)
                 .map(|(si, b)| (si, *b))
+                .collect(),
+            closes: self
+                .closes
+                .iter()
+                .enumerate()
+                .map(|(si, c)| (si, c.mark()))
+                .filter(|(_, m)| !m.is_empty())
                 .collect(),
             latest_label: self
                 .latest_label
@@ -5320,6 +5279,10 @@ impl Bank {
                 file.clock_dtypes.iter().map(|e| e.0).max(),
             ),
             (
+                "what it keeps of the groups it closed",
+                file.closes.iter().map(|e| e.0).max(),
+            ),
+            (
                 "the key column types it kept",
                 file.key_dtypes.iter().map(|e| e.0).max(),
             ),
@@ -5561,6 +5524,7 @@ impl Bank {
         // count the bank keeps is (task 160, PA2).
         bank.count_total();
         bank.restore_latest_label(&file.latest_label)?;
+        bank.restore_closes(&file.closes)?;
         bank.rows_fed = if file.rows_fed > 0 {
             file.rows_fed
         } else {

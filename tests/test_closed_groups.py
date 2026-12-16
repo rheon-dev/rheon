@@ -510,7 +510,10 @@ def test_predict_scores_a_new_session_as_the_row_after_the_close():
 @pytest.mark.parametrize(
     ("kw", "message"),
     [
-        ({"group_close": "nope"}, 'group_close must be "monotone" or "session", but it is "nope"'),
+        (
+            {"group_close": "nope"},
+            'group_close must be "monotone", "session", "idle" or "flag", but it is "nope"',
+        ),
         ({"group_close": "monotone", "group": None}, "needs a group column"),
         ({"group_close": "session"}, "but session is not set"),
         (
@@ -1067,8 +1070,10 @@ def test_schema_version_is_current():
     label keeps (task 626) and ``kalman``'s count of the rows beside its
     count of the clock instants (task 633), and 74 for the breaks' long-run
     factor under a horizon, which restarts at the load (task 596's follow-up;
-    rule 5's sixty-third exception)."""
-    assert rp.schema_version() == 74
+    rule 5's sixty-third exception), and 75 for what a spec under
+    ``group_close=["idle"]`` keeps of its closes (PLAN 707; 74 loads with
+    none)."""
+    assert rp.schema_version() == 75
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

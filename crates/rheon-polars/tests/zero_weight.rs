@@ -956,6 +956,23 @@ fn cells_of(out: &DataFrame) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// One row of a column as text. A struct row prints its fields' values: its
+/// `AnyValue`'s debug form carries the whole `StructArray`, so printing it
+/// per row is quadratic in the rows.
+fn row_text(s: &Series, i: usize) -> String {
+    match s.dtype() {
+        DataType::Struct(_) => {
+            let fields = s.struct_().unwrap().fields_as_series();
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|f| format!("{}={}", f.name(), row_text(f, i)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        _ => format!("{:?}", s.get(i).unwrap()),
+    }
+}
+
 /// Every value of a column, as bits where it is a number and as text
 /// otherwise, so that two columns compare to the bit, nulls included. A
 /// reason (`Categorical`) is read by its word: its `AnyValue`'s debug form
@@ -991,9 +1008,7 @@ fn cells(c: &Column) -> Vec<String> {
                 })
             })
             .collect(),
-        _ => (0..s.len())
-            .map(|i| format!("{:?}", s.get(i).unwrap()))
-            .collect(),
+        _ => (0..s.len()).map(|i| row_text(s, i)).collect(),
     }
 }
 

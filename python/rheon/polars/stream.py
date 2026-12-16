@@ -1692,7 +1692,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1709,7 +1711,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1728,7 +1732,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1747,7 +1753,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1764,7 +1772,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.LazyFrame | pl.DataFrame: ...
 
 
@@ -1780,7 +1790,9 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
-    group_close: Literal["monotone"] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Merge multiple clock-ordered streams into one clock-ordered stream without dropping rows.
 
@@ -1843,6 +1855,28 @@ def merge(
         ``group`` key (bounding memory on growing keys such as dates). Keys
         must arrive in ascending order with no nulls; state saved under
         ``"monotone"`` loads only under ``"monotone"``. Default ``None``.
+
+        ``"idle"``, ``"flag"`` or both, as a list, bound the memory of a pool
+        whose keys come and go: ``"idle"`` closes a group at the first merged
+        row, of any group, whose clock is more than ``group_idle`` past the
+        group's last merged row; ``"flag"`` closes a group after a merged row
+        its ``group_close_on`` column holds true at. A closed group's last
+        clock, its carried values and its count of skipped rows are dropped,
+        and its key's next row starts it as a key never seen: its order check
+        and the values ``carry`` fills start over. ``"idle"`` needs the merged
+        rows in clock order across groups, so a resumed run refuses a row
+        behind the newest clock merged, and it is refused beside
+        ``restart_after_step_back`` and ``on_step_back="skip"``.
+        ``"monotone"`` is given alone.
+    ``group_idle``
+        Span after which ``group_close=["idle"]`` closes a group with no
+        merged row: a number of clock units, or a duration on a temporal
+        clock. A group closes when the clock is past its last row by more
+        than this span, not at it. Default ``None``.
+    ``group_close_on``
+        Boolean column, in any of the inputs, that closes the row's group
+        after the row under ``group_close=["flag"]``; a null reads as false,
+        and an input without the column closes no group. Default ``None``.
 
     .. rubric:: Returns
 
@@ -1954,18 +1988,9 @@ def merge(
                 f"{type(c).__name__}. Name each column to carry as text, as in carry=['bid']."
             )
     skip_step_back = _check_on_step_back(on_step_back, who) == "skip"
-    if group_close not in (None, "monotone"):
-        msg = (
-            f'{who}: group_close must be "monotone" or None, but it is {group_close!r}. Set it '
-            "to one of those, or leave it out."
-        )
-        raise ValueError(msg)
-    if group_close is not None and group is None:
-        msg = (
-            f'{who}: group_close="monotone" closes each group when a greater key arrives, but no '
-            "group is given. Give group, or leave out group_close."
-        )
-        raise ValueError(msg)
+    monotone, group_idle_json, close_on = _merge_closes(
+        who, group, group_close, group_idle, group_close_on
+    )
     settings = (
         clock,
         source,
@@ -1975,7 +2000,9 @@ def merge(
         carried,
         skip_step_back,
         max_total_bytes,
-        group_close == "monotone",
+        monotone,
+        group_idle_json,
+        close_on,
     )
 
     def build() -> _native.Merge:
@@ -2218,6 +2245,129 @@ def _check_on_step_back(value: Any, who: str) -> Literal["error", "skip"]:
 
 
 #: The clock keywords ``like=`` takes from a spec, and refuses beside it.
+def _merge_closes(
+    who: str,
+    group: str | None,
+    group_close: str | Sequence[str] | None,
+    group_idle: float | Duration | None,
+    group_close_on: str | None,
+) -> tuple[bool, str | None, str | None]:
+    """``merge``'s ``group_close``, ``group_idle`` and ``group_close_on``: the
+    monotone close, ``group_idle`` as the JSON of a span, and the flag column."""
+    if group_close == "monotone":
+        if group is None:
+            msg = (
+                f'{who}: group_close="monotone" closes each group when a greater key arrives, '
+                "but no group is given. Give group, or leave out group_close."
+            )
+            raise ValueError(msg)
+        if group_idle is not None or group_close_on is not None:
+            given = "group_idle" if group_idle is not None else "group_close_on"
+            msg = (
+                f'{who}: {given} is given, but group_close="monotone" reads none: it closes '
+                f"each group when a greater key arrives. Leave out {given}, or give group_close "
+                '"idle" or "flag".'
+            )
+            raise ValueError(msg)
+        return True, None, None
+    config = _window_closes(who, group_close, group_idle, group_close_on)
+    words: list[str] = config.get("group_close", [])
+    if group_close is not None:
+        if not words:
+            msg = (
+                f"{who}: group_close is an empty list, which names no rule to close a group "
+                'by. Name "idle", "flag" or both, or leave out group_close.'
+            )
+            raise ValueError(msg)
+        for i, w in enumerate(words):
+            if w == "monotone":
+                msg = (
+                    f'{who}: group_close holds "monotone" beside {words!r}, but "monotone" '
+                    "closes every group but the greatest key's as that key arrives, so it is "
+                    'given alone. Give "monotone" alone, or "idle" and "flag".'
+                )
+                raise ValueError(msg)
+            if w not in ("idle", "flag"):
+                msg = (
+                    f'{who}: group_close must be "monotone", "idle", "flag" or a list of '
+                    f'"idle" and "flag", or None, but it holds {w!r}. Set it to one of those, '
+                    "or leave it out."
+                )
+                raise ValueError(msg)
+            if w in words[:i]:
+                msg = f"{who}: group_close names {w!r} twice. Name each rule once."
+                raise ValueError(msg)
+        if group is None:
+            msg = (
+                f"{who}: group_close={words!r} closes a group, but no group is given, so every "
+                "row belongs to one group. Give group, or leave out group_close."
+            )
+            raise ValueError(msg)
+    for word, key in (("idle", "group_idle"), ("flag", "group_close_on")):
+        named = key in config
+        if named != (word in words):
+            msg = (
+                f'{who}: {key} is given, but group_close does not name "{word}", so it would '
+                f'be read by no rule. Add "{word}" to group_close, or leave out {key}.'
+                if named
+                else f'{who}: group_close names "{word}", but {key} is not given. Give {key}.'
+            )
+            raise ValueError(msg)
+    idle = config.get("group_idle")
+    return False, None if idle is None else json.dumps(idle), config.get("group_close_on")
+
+
+def _window_closes(
+    who: str,
+    group_close: str | Sequence[str] | None,
+    group_idle: float | Duration | None,
+    group_close_on: str | None,
+) -> dict[str, Any]:
+    """``group_close``, ``group_idle`` and ``group_close_on`` as the call's
+    config holds them; the extension checks what they say."""
+    out: dict[str, Any] = {}
+    for key, value in (
+        ("group_close", group_close),
+        ("group_idle", group_idle),
+        ("group_close_on", group_close_on),
+    ):
+        if isinstance(value, pl.Expr) and key != "group_idle":
+            raise TypeError(
+                f"{who}: {key} takes "
+                + ("a word or a list of words" if key == "group_close" else "a column name")
+                + f", not an expression. For an output column named {key!r}, name the "
+                f"expression with .alias({key!r}) and pass it by position."
+            )
+    if group_close is not None:
+        words = [group_close] if isinstance(group_close, str) else group_close
+        if not isinstance(words, Sequence) or not all(isinstance(w, str) for w in words):
+            raise TypeError(
+                f'{who}: group_close takes "idle", "flag" or a list of them, but it is '
+                f'{group_close!r}. Give it as "idle" or ["idle", "flag"].'
+            )
+        out["group_close"] = list(words)
+    if group_idle is not None:
+        if isinstance(group_idle, pl.Expr):
+            try:
+                group_idle = duration_text(group_idle, who, "group_idle")
+            except (TypeError, ValueError):
+                raise TypeError(
+                    f"{who}: group_idle takes a number or a duration, but it is given an "
+                    'expression that is not one duration reading no column. Give it as "30m" '
+                    "or pl.duration(minutes=30), or, for an output column named 'group_idle', "
+                    "name the expression with .alias('group_idle') and pass it by position."
+                ) from None
+        out["group_idle"] = _clock_value(group_idle, who, "group_idle")
+    if group_close_on is not None:
+        if not isinstance(group_close_on, str):
+            raise TypeError(
+                f"{who}: group_close_on takes a column name, but it is {group_close_on!r}. "
+                "Name the Boolean column as text, as in group_close_on='filled'."
+            )
+        out["group_close_on"] = group_close_on
+    return out
+
+
 _CLOCK_KEYS = (
     "clock",
     "gap_cap",
@@ -2323,6 +2473,9 @@ def with_windows(
     session_gap: float | Duration | None = None,
     group: str | None = None,
     like: dict[str, Any] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
@@ -2343,6 +2496,9 @@ def with_windows(
     session_gap: float | Duration | None = None,
     group: str | None = None,
     like: dict[str, Any] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
@@ -2362,6 +2518,9 @@ def with_windows(
     session_gap: float | Duration | None = None,
     group: str | None = None,
     like: dict[str, Any] | None = None,
+    group_close: str | Sequence[str] | None = None,
+    group_idle: float | Duration | None = None,
+    group_close_on: str | None = None,
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
@@ -2414,6 +2573,29 @@ def with_windows(
         Optional spec dict supplying all seven clock settings above (mutually
         exclusive with passing those keywords directly) and matching the spec's
         feature/weight acceptance rules (see Notes). Default ``None``.
+    ``group_close``
+        Optional rule, or list of rules, under which a group closes so the
+        run's state holds only the keys still live (requires ``group``):
+        ``"idle"`` closes a group at the first row of weight above 0, of any
+        group, whose clock is more than ``group_idle`` past the group's last
+        such row; ``"flag"`` closes a group after a row of weight above 0 its
+        ``group_close_on`` column holds true at. A closed group's open
+        windows end as at a gap past ``gap_cap``, its state is dropped, and
+        its key's next row starts it fresh: every operator, ``increment``,
+        ``tick_sign``, ``run_length`` and ``ewm_profile`` included (they
+        carry across a ``gap_cap`` cut), starts over. Rows of weight 0 close
+        nothing. Not with a cross-group operator or ``on_step_back="skip"``.
+        Default ``None`` closes no group.
+    ``group_idle``
+        Span after which ``group_close=["idle"]`` closes a group with no row
+        of weight above 0, in clock units or as a duration (read exactly, in
+        nanoseconds, on a temporal clock); a step of exactly the span is not
+        past it. Requires ``clock``, and refuses ``restart_after_step_back``:
+        the rows must be in clock order across the groups.
+    ``group_close_on``
+        Boolean column whose true rows close their group under
+        ``group_close=["flag"]``, the row itself still read and counted;
+        null reads as false.
     ``chunk_size``
         Rows read per chunk (at least ``1``). Default ``None`` uses the library
         default; does not affect output.
@@ -2429,9 +2611,9 @@ def with_windows(
         refusing; an explicit cap refuses chunks opening groups past the limit
         and bounds every operator's ``max_state_bytes``. Not saved in state.
     ``**named``
-        Output formulas named by keyword. Because the seven clock keywords
-        (``clock`` through ``group``) configure the clock, pass an output
-        column sharing one of those names positionally via ``.alias()``.
+        Output formulas named by keyword. Because the keywords above
+        configure the call, pass an output column sharing one of their names
+        positionally via ``.alias()``.
 
     Each formula combines operators from :mod:`rheon.polars.ops` (or
     :func:`rheon.polars.ops.invert`) with element-wise Polars expressions
@@ -2600,6 +2782,7 @@ def with_windows(
                 ) from None
     formulas = _formulas(who, exprs, named)
     config: dict[str, Any] = {"formulas": formulas}
+    config.update(_window_closes(who, group_close, group_idle, group_close_on))
     if like is not None:
         if not (isinstance(like, dict) and isinstance(like.get("features"), list)):
             raise TypeError(

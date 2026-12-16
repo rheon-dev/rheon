@@ -157,7 +157,7 @@ A bank's state persists to disk and reloads either to continue learning or to se
 | **saved state** | state serialized to disk via `save_state=` or `bank.save` and restored via `load_state=` or `ModelBank.load`. Refer to the file itself (path or bytes) as a *state file* | | yes |
 | **resume** | load a saved state and continue processing from the row following the last row already read by the bank or `rp.stream` operator | | yes |
 | **serve** | predict new rows from a saved or live state without learning, via `bank.predict` or query `rheon.predict` | *score rows* (24), meaning predict them without learning | yes |
-| **closed group** | a group whose rows have ended (or one session span under `group_close="session"`), whose final learned summary is emitted by `bank.closed_groups()` and whose live state is freed | *finished group* (12) | yes |
+| **closed group** | a group whose rows have ended (or one session span under `group_close="session"`, a group silent for more than `group_idle` under `group_close=["idle"]`, or a group whose flagged row ends it under `group_close=["flag"]`), whose final learned summary is emitted by `bank.closed_groups()` and whose live state is freed | *finished group* (12) | yes |
 | **command line** | the standalone `rheon` executable running a bank from a TOML config without Python across Parquet, Arrow IPC, CSV, or NDJSON files | *CLI* (31); *runner* (61), a word of the code | yes |
 
 ## Words kept out of user-facing text
@@ -193,7 +193,7 @@ A bank's state persists to disk and reloads either to continue learning or to se
 | *golden*, *oracle*, *the gate*, *mutants* | stored reference outputs, independent verification checks, pre-commit test runs, and mutation testing | *a stored reference result*, *an independent check of the value*, *the tests run before each commit*, *mutation testing* (contributor guides may use *the test gate* to avoid colliding with readiness [gates](#warm-up-and-readiness)) |
 | *golden number* | reference value pinned in `rheon-core`'s `golden.rs` and `tests/test_golden_pipeline.py` (within `1e-12`); exceeding tolerance is a bug, whereas arithmetic reordering within tolerance is accepted | *a stored reference result* |
 | *worktree slot* | reusable git worktree under `.claude/slots/<n>` acquired with `scripts/slot.sh take` and released with `scripts/slot.sh give` (unrelated to prediction [slots](#grids)) | omit in user-facing text; allowed in contributor guides such as [Use a worktree slot](contributing/use-a-worktree-slot.md) |
-| *wave* | finished branches merged onto an `integration` branch from `main`, verified by one essentials test run, and fast-forwarded onto `main` (single-branch waves merge directly; full suite always runs before push) | omit in user-facing text; allowed in contributor guides such as [Merge a wave of branches](contributing/merge-a-wave-of-branches.md) |
+| *wave* | finished branches merged onto a `wave-YYYY-MM-DD` branch from `main`, verified by one essentials test run, and fast-forwarded onto `main` (single-branch waves merge directly; full suite always runs before push) | omit in user-facing text; allowed in contributor guides such as [Merge a wave of branches](contributing/merge-a-wave-of-branches.md) |
 
 ## Why the contested words were chosen
 

@@ -25,6 +25,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
             "restart_after_step_back",
             "session_gap",
             "embargo",
+            "group_idle",
             "drift_threshold",
             "coef_every",
             "calibration_half_life",
@@ -418,6 +419,7 @@ impl Spec {
             put(&mut out, "session_gap", Some(g));
         }
         put(&mut out, "embargo", self.embargo.as_ref());
+        put(&mut out, "group_idle", self.group_idle.as_ref());
         put(&mut out, "horizon_span", self.horizon_span.as_ref());
         put(&mut out, "robust_se_span", self.robust_se_span.as_ref());
         put(

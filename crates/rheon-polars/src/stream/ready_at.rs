@@ -1,0 +1,82 @@
+//! Whether a row at a clock would be withheld by a gate that reads no
+//! feature ([`Stream::ready_at`]): a read of the group at a clock, with no
+//! row to read.
+
+use super::*;
+
+/// Whether the reason a row's predictions were withheld, as
+/// [`WITHHELD_REASONS`] numbers it, is one that reads the row's own feature
+/// values, which a read with no row cannot judge. `bound` says the noise
+/// gate reads the bound statistic, which is a function of the state alone.
+fn reads_the_row(code: u8, bound: bool) -> bool {
+    match code {
+        // The noise gate withholds a row whose error inflation reaches the
+        // ceiling: under the bound statistic that reads the weight and the
+        // degrees of freedom behind the fit; under the in-sample form, and
+        // for `kalman`, it reads the row's own leverage.
+        REASON_INFLATION => !bound,
+        // `feature_negative` and `outside_link_range` are the models' reasons
+        // that name the row's features.
+        c if c == code_of(rheon_core::Reason::FeatureNegative)
+            || c == code_of(rheon_core::Reason::OutsideLinkRange) =>
+        {
+            true
+        }
+        _ => false,
+    }
+}
+
+impl Stream {
+    /// Whether a row of this group at clock `at` -- the group's own last
+    /// clock where `at` is `None` -- would reach the model with every
+    /// readiness gate that reads no feature open: `min_settled_frac`,
+    /// `min_weight` and the models' own waits (a warm-up, a start that has
+    /// not converged, a fit not yet identified). It is read by scoring such
+    /// a row against the state as it stands, as `predict` scores one, with
+    /// every feature 0 and no target, so a gate that reads the row's
+    /// features -- the noise gate under the in-sample form and `kalman`'s
+    /// per-row one, a GARCH-X input below 0, a link's range -- is not
+    /// judged: a row it alone would withhold is ready here.
+    ///
+    /// The weight a gate reads is the one the model holds: not decayed to
+    /// `at` (hard rule 8: the row's own decay comes after its read), and cut
+    /// at `at` where the fit is a window of clock units, which the row's
+    /// stamp decides. Nothing in the stream moves.
+    pub(crate) fn ready_at(
+        &self,
+        spec: &Spec,
+        cfg: &rheon_core::ClockCfg,
+        at: Option<ClockValue>,
+    ) -> bool {
+        let zeros = vec![0.0; 1];
+        let columns: Vec<&[f64]> = (0..spec.k()).map(|_| zeros.as_slice()).collect();
+        let features = FeatureRows::from_columns(&columns, 1, None, false);
+        // A scoring call may leave a target out: a null one.
+        let targets: Vec<Vec<f64>> = if spec.model.compares().is_some() {
+            Vec::new()
+        } else {
+            spec.targets.defs().iter().map(|_| vec![f64::NAN]).collect()
+        };
+        let clock = at.map(|c| match c {
+            ClockValue::F64(x) => ClockCol::F64(vec![x]),
+            ClockValue::I64(v) => ClockCol::I64(vec![v]),
+            ClockValue::Ns(n) => ClockCol::Ns(vec![n]),
+        });
+        let mut out = ChunkOut::new(spec, self.n_models(), self.n_slots(), 1);
+        self.predict_chunk(
+            spec,
+            cfg,
+            &features,
+            &targets,
+            clock.as_ref(),
+            None,
+            &[0],
+            0,
+            &mut out,
+        );
+        let bound = self.persisted.bound_warmup;
+        out.reason
+            .iter()
+            .all(|&code| code == 0 || reads_the_row(code, bound))
+    }
+}

@@ -1378,7 +1378,17 @@ pub use window::{
 ///   field, derives `observed_at_instant` and any omitted `moments_gap` from
 ///   it, applies any pending `elapsed[pi] > 0` covariance ageing under the
 ///   current transition law, and drops `elapsed` on save.
-pub const SCHEMA_VERSION: u32 = 74;
+/// - 75 (2026-12-14, PLAN 707): the bank file keeps, per spec under
+///   `group_close = ["idle"]`, the newest clock of a row of weight above 0
+///   the spec has read and the count of groups the rule has closed
+///   (`closes` in rheon-polars, each part written only when there is
+///   something to keep, the spec's entry only when either is). A bank file
+///   of 74 or earlier has none, so its specs have closed nothing so. No
+///   model's state moved: every 74 state loads, goes on and re-saves to the
+///   bit. Schema 74's fixtures, the set 2.2.0 released, are kept
+///   (`tests/state_fixtures/v74/`). The form with a mark is the bank case
+///   `bank_group_idle`.
+pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last
