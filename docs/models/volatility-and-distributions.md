@@ -10,7 +10,7 @@ Seven models estimate conditional return volatility, dynamic correlations, intra
 | [`realized`](#realized--how-much-did-it-move-and-did-it-jump) | accumulate | $O(1)$ per target (+ window ring) | decays RV, BV, TV, and TQ sums | exact row or clock window | realized variance, bipower variation, and jump tests |
 | [`power_variation`](#power_variation--power-variation-and-kernel-weighted-autocovariance) | accumulate | $O(H)$ per term (+ window ring) | decays multipower & kernel sums | exact row or clock window | custom multipower sums, realized kernels, or HAC terms |
 | [`dist_fit`](#dist_fit--what-values-will-the-target-take) | accumulate | 32–368 B/target (+ start buffer) | decays likelihood & moments | refused | parametric VaR, expected shortfall, PIT, and log scores |
-| [`tdigest`](#tdigest--where-do-this-columns-quantiles-stand) | accumulate | ~14.5 KB/target (`delta=100`), $O(\delta \log \delta)$ | refused (all-history digest) | refused | rank-uniform quantiles on signed or zero-centered columns |
+| [`tdigest`](#tdigest--where-do-this-columns-quantiles-stand) | accumulate | ~14.5 KB/target (`delta=100`), $O(\delta \log \delta)$ | scales centroid weights (forward decay) | refused | rank-uniform quantiles on signed or zero-centered columns |
 | [`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) | accumulate | $O(\text{log-range}/\alpha)$ buckets (+ ring) | rounded bucket decay | exact row or clock window | relative-accuracy quantiles, tail means, or windowed sketches |
 
 ### `garch` — how large will the next return be?
@@ -572,15 +572,15 @@ Streaming quantiles and tail means (value at risk and expected shortfall) per ta
 
 | property | specification |
 |---|---|
-| **Use when** | You track nonparametric quantiles and tail means on signed or zero-centered columns with uniform rank accuracy; use [`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) when you need decay, hard windows, or relative value accuracy. |
+| **Use when** | You track nonparametric quantiles and tail means on signed or zero-centered columns with uniform rank accuracy; use [`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) when you need hard windows or relative value accuracy. |
 | **Inputs & outputs** | `targets`, `quantiles` (refuses `features`) → `q<level>_<t>`, `es<level>_<t>`. |
 | **Cost & state** | $O(\delta \log \delta)$ buffer merge per read; ~14.5 KB per target at `compression=100`, fixed across stream length. |
-| **Decay & window** | Refuses `half_life`, `lam`, `window_rows`, and `window_size` (all-history digest). |
+| **Decay & window** | `half_life` or `lam` (rows or clock; none by default) scales every centroid's weight; refuses `window_rows` and `window_size`. |
 | **Warm-up & gates** | Default `min_weight=0`; levels outside `[1/(n+1), n/(n+1)]` withhold `level_beyond_sample`. |
 
-Use `tdigest` for signed or zero-centered columns—returns, residuals, spreads—where relative-error sketches lose precision near zero. Each target maintains an independent digest per group. `tdigest` accumulates all history without forgetting. When you need expiring or decayed quantiles and tail means, use [`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) with a half-life or hard window.
+Use `tdigest` for signed or zero-centered columns—returns, residuals, spreads—where relative-error sketches lose precision near zero. Each target maintains an independent digest per group. Without a half-life `tdigest` accumulates all history; with `half_life` or `lam` it forgets, each row weighing `0.5 ** (age / half_life)`. When you need quantiles over a hard window of rows or of the clock, use [`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails).
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest), and output fields in [OUTPUTS.md](../OUTPUTS.md#tdigest). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `features`, `half_life`, and `lam` (all refused). `tdigest` refuses hard windows (merged centroids cannot subtract exiting rows) and exponential decay (min/max endpoints used for tail interpolation cannot decay). Row weights set centroid mass—uniform rescaling affects only `weight_sum`—and zero-weight or null rows emit pre-row fields without updating the digest.
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest), and output fields in [OUTPUTS.md](../OUTPUTS.md#tdigest). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `features` (refused). `tdigest` refuses hard windows: a merged centroid cannot subtract a row that leaves. Row weights set centroid mass—uniform rescaling affects only `weight_sum`—and zero-weight or null rows emit pre-row fields without updating the digest.
 
 #### The update
 
@@ -594,6 +594,8 @@ D_t &\leftarrow D_t + (y, w) && \text{(when } w > 0 \text{ and } y \text{ is pre
 W_t &\leftarrow W_t + w, \qquad S_t \leftarrow S_t + w^2
 \end{aligned}
 ```
+
+**Decay.** With `half_life` or `lam`, row `r`'s step has the factor `f_r = 0.5^(Δt / half_life)` (or `lam^Δt`), on rows or on the clock. After the row is read, `W_t ← f_r W_t + w`, `S_t ← f_r² S_t + w²` and `weight_sum ← f_r weight_sum + w`. The row enters the digest at the forward weight `w g`, where `g ← g / f_r` starts at 1. A centroid's share of the digest's weight is then the decayed share of its rows, `w_i f(a_i) / Σ_j w_j f(a_j)`. The merge and every read take only such shares, so the digest is the one built from the decay-weighted rows. A row costs `O(1)` more, not a pass over the centroids (forward decay: Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009). Where `g` reaches `2^64`, every held weight and `g` are divided by the same power of two, which is exact and moves no read. The factor comes from a pure-Rust `exp2`, the same bits on every platform, because a weight decides which centroids merge. Under a decay the read's end pieces are flat. A rank in the outer half of an end centroid reads that centroid's mean, not a line to the smallest or largest row ever seen, a row whose weight may be long gone. Kish's `n_t` is the decayed sums', about `2.885 h` under a half-life of `h` rows, so a level stays withheld while the decayed rows do not identify it.
 
 Centroids stay ordered by mean, spanning at most `1` unit in `k`-space, with an `8δ`-row incoming buffer. Before the first merge, queries read exact buffered rows. Afterward, reads merge a temporary copy (leaving state independent of read frequency) and interpolate between centroid centers from the observed minimum to maximum. Levels closer to `0` or `1` than `sin²(π/δ)/2` (`4.9e-4` at `δ = 100`) fall inside the outer half of an end centroid where interpolation collapses to a line toward the sample extreme. The constructor refuses such levels upfront and reports the required compression (`π / asin(√(2p))`, e.g., `223` for `0.0001`). Merge bounds `k⁻¹(k(q) + 1)` use series-evaluated `sin`/`cos` of `2π/δ` via sine addition so centroids stay the same to the bit across platforms.
 
@@ -618,6 +620,8 @@ Under equal weights, `0.25`/`0.75` open at row `4`, `0.05`/`0.95` at row `20`, a
 #### Notes
 
 **Rank accuracy against exact ranks and the `tdigest` package.** Benchmarks ran `20` seeds of `100,000` normal, lognormal, Student's `t(3)`, and Pareto(`2.5`) draws at levels `0.01`, `0.05`, `0.5`, `0.95`, and `0.99`. Maximum rank error `|F(q̂) − p|` was `2.0e-3` at `δ = 100` (bounded under `3.8e-3`) and `9.3e-4` at `δ = 200` (under `1.8e-3`), matching Python's `tdigest` package within the same tolerances. Error peaks at the median and tightens in the tails where `k_1` narrows centroids.
+
+**Rank accuracy under a decay, against numpy's exact weighted quantile** (`numpy.quantile(..., weights=, method="inverted_cdf")` over the same rows at their decayed weights). The streams were drifting normal, Student's `t(3)` and volatility-cycling lognormal, 10 seeds each, at half-lives of 500, 2,000 and 10,000 rows, read at levels `0.01` to `0.99` once 6 half-lives long. The rank error beyond the heaviest row's share was at most `7.1e-3` at `δ = 100` and `5.4e-3` at `δ = 200`. It is about the error of a digest of the decayed rows' effective size: an undecayed digest of the same Kish size measured up to `5.9e-3` and `4.5e-3`. The tests hold `1.1e-2` at `δ = 100`, on rows, on an irregular clock with long gaps, on a `Datetime` clock, and with row weights.
 
 **Every read merges the buffer.** Each per-row query merges a copy of the buffer into the centroids in `O(δ log δ)` per target, making a `δ = 100` digest heavier per row than running moments.
 

@@ -327,17 +327,49 @@ fn a_misshapen_state_is_refused() {
     assert!(!bad.has_shape());
 }
 
-/// PLAN 544, part 3, the coordinator's option (C): a plain digest (no span)
-/// builds; a decayed or windowed one is refused, naming the field and the
-/// `ddsketch` spec as the one that forgets.
+/// PLAN 544, part 3, the coordinator's option (C), and PLAN 766: a plain
+/// digest (no window) builds; a windowed one is refused, naming the field,
+/// the decay that forgets and the `ddsketch` spec as the windowed one.
 #[test]
-fn a_span_is_refused_naming_the_windowed_ddsketch() {
+fn a_window_is_refused_naming_the_decay_and_the_windowed_ddsketch() {
     assert_eq!(TDigest::check_no_span(None), Ok(()));
     assert!(TDigest::new(100.0).is_ok());
-    for field in ["half_life", "window_size", "span"] {
+    for field in ["window_rows", "window_size", "span"] {
         let err = TDigest::check_no_span(Some(field)).unwrap_err();
         assert!(err.contains(field), "{err}");
-        assert!(err.contains("never forgets"), "{err}");
+        assert!(err.contains("keeps no window"), "{err}");
+        assert!(err.contains("half_life or lam"), "{err}");
         assert!(err.contains("rheon.spec.ddsketch"), "{err}");
     }
+}
+
+/// Halving every weight by a power of two moves no read, to the bit; a
+/// weight taken past the smallest double leaves, and a digest left with
+/// none is as new.
+#[test]
+fn halving_every_weight_moves_no_read() {
+    let mut d = TDigest::new(20.0).unwrap();
+    let mut s = 9u64;
+    for i in 0..1_000 {
+        d.update(lcg(&mut s), 1.0 + (i % 7) as f64);
+    }
+    let levels = [0.05, 0.3, 0.5, 0.9];
+    let before = d.quantiles_and_tails(&levels);
+    let mut h = d.clone();
+    h.halve_weights(700);
+    assert_eq!(h.centroids().len(), d.centroids().len());
+    for (a, b) in before.iter().zip(h.quantiles_and_tails(&levels)) {
+        let ((qa, ea), (qb, eb)) = (a.unwrap(), b.unwrap());
+        assert_eq!((qa.to_bits(), ea.to_bits()), (qb.to_bits(), eb.to_bits()));
+    }
+    h.halve_weights(0);
+    h.halve_weights(2_000);
+    assert_eq!(h, TDigest::new(20.0).unwrap());
+    // A weight that leaves takes its centroid with it and leaves the rest.
+    let mut mixed = TDigest::new(20.0).unwrap();
+    mixed.update(1.0, f64::from_bits(2));
+    mixed.update(2.0, 1.0);
+    mixed.halve_weights(3);
+    assert_eq!(mixed.read_points(), vec![(2.0, 0.125)]);
+    assert!(mixed.has_shape());
 }

@@ -65,7 +65,29 @@
 //!
 //! **Rows.** A row of positive weight `w` is a centroid of weight `w`; a row
 //! of weight 0 (or one that is not a positive number) is not seen and counts
-//! in no clock, nor is a value that is not finite. The digest never forgets.
+//! in no clock, nor is a value that is not finite. The digest itself keeps
+//! no clock and never forgets; a decay is its model's
+//! ([`crate::TDigestModel`]), which enters each row at a weight that grows
+//! with the clock (forward decay) and scales every held weight by the same
+//! power of two now and then ([`TDigest::halve_weights`]). The merge pass
+//! and every read take only ratios of weights, so a common factor changes
+//! no centroid and no read.
+//!
+//! **Flat ends.** [`TDigest::each_quantile_and_tail_flat_ends`] reads a
+//! level whose rank falls in the outer half of an end centroid as that
+//! centroid's mean, where the plain read runs a line to the smallest or
+//! largest row seen. Under a decay those extremes may be rows whose weight
+//! has all but gone, and a line to them reads mass the rows no longer
+//! carry. An end centroid that is one row reads that row, as the exact
+//! weighted quantile does; one that holds several is at most
+//! `sin^2(pi / delta)` of the weight, past every level the compression
+//! resolves ([`TDigest::resolved_from`]), so a level the model takes reads
+//! it only at the rounding of that edge. The same read passes over a
+//! centroid whose weight the total cannot hold (`total + w == total`): its
+//! rows' share is below the rounding of every rank, so the weighted
+//! quantile reads past them, where the line would take the centroid's mean
+//! as a knot. A decayed digest keeps such centroids until the weight
+//! underflows (rows a thousand half-lives old beside new ones).
 //!
 //! **Error.** The `k_1` rule bounds each centroid's mass near the tails by
 //! about `q (1 - q)` times a constant over `delta`, so the rank error
@@ -189,24 +211,51 @@ impl TDigest {
         Ok(())
     }
 
-    /// Refuse a span: `given` names the field a spec set (a half-life, a
-    /// window), `None` when it set none. A window would take a row out of a
-    /// centroid's mean, which a merging digest cannot. A decay need not: it
-    /// scales every centroid's weight alike and leaves each mean, and the
-    /// merge reads only weight ratios, so a decayed digest could be built;
-    /// it is not, since the smallest and largest rows its read's end pieces
-    /// run to do not decay (review 584, M21-8). Run once at spec build.
+    /// Refuse a window: `given` names the field a spec set, `None` when it
+    /// set none. A window would take a row out of a centroid's mean, which a
+    /// merging digest cannot. A decay is built: it scales every centroid's
+    /// weight alike and leaves each mean, and the merge reads only weight
+    /// ratios; the smallest and largest rows its read's end pieces ran to do
+    /// not decay, so a decayed read keeps its end pieces flat
+    /// ([`Self::each_quantile_and_tail_flat_ends`]; review 584, M21-8).
+    /// Run once at spec build.
     pub fn check_no_span(given: Option<&str>) -> Result<(), String> {
         match given {
             None => Ok(()),
             Some(field) => Err(format!(
-                "TDigest: {field} is not allowed. The t-digest here never forgets a row: a \
-                 window would take a row out of a centroid's mean, which a merging digest \
-                 cannot, and no decayed form is built, since the smallest and largest rows its \
-                 read runs to at the ends would not decay. For a quantile and tail mean that \
-                 forget, use rheon.spec.ddsketch with half_life, lam, window_rows or \
-                 window_size."
+                "TDigest: {field} is not allowed. The t-digest here keeps no window: a window \
+                 would take a row out of a centroid's mean, which a merging digest cannot. To \
+                 forget, give half_life or lam, which scale every centroid's weight alike; for \
+                 a hard window of rows or of the clock, use rheon.spec.ddsketch with \
+                 window_rows or window_size."
             )),
+        }
+    }
+
+    /// Every held weight times `2^-k`, `k >= 0`: exact for each weight that
+    /// stays in the normal range, so every ratio the merge and the reads
+    /// take is unchanged. A weight that falls below it rounds, and one that
+    /// reaches 0 leaves with its centroid or row: it is `2^-1074` of the
+    /// weight it entered with relative to the newest row, a row of no
+    /// weight. With nothing left the digest is as new, its extremes too.
+    pub(crate) fn halve_weights(&mut self, k: u32) {
+        if k == 0 {
+            return;
+        }
+        // In steps a double holds: `2^-k` itself is 0 past `k = 1074`.
+        let mut left = k;
+        while left > 0 {
+            let step = left.min(1000);
+            let by = f64::from_bits((1023 - u64::from(step)) << 52);
+            for c in self.centroids.iter_mut().chain(self.buffer.iter_mut()) {
+                c.1 *= by;
+            }
+            left -= step;
+        }
+        self.centroids.retain(|c| c.1 > 0.0);
+        self.buffer.retain(|c| c.1 > 0.0);
+        if self.centroids.is_empty() && self.buffer.is_empty() {
+            self.reset();
         }
     }
 
@@ -424,18 +473,69 @@ impl TDigest {
 
     /// [`Self::quantiles_and_tails`], each read handed to `f` with its
     /// level's index, in order, nothing allocated for the read.
-    pub fn each_quantile_and_tail(
+    pub fn each_quantile_and_tail(&self, levels: &[f64], f: impl FnMut(usize, Option<(f64, f64)>)) {
+        self.each_read(levels, false, f);
+    }
+
+    /// [`Self::each_quantile_and_tail`] with the end pieces flat: a rank in
+    /// the outer half of an end centroid reads that centroid's mean, not a
+    /// line to the smallest or largest row seen (the module's flat ends),
+    /// and a centroid whose weight the total cannot hold read past: the
+    /// read a decayed digest takes.
+    pub fn each_quantile_and_tail_flat_ends(
         &self,
         levels: &[f64],
-        mut f: impl FnMut(usize, Option<(f64, f64)>),
+        f: impl FnMut(usize, Option<(f64, f64)>),
     ) {
+        self.each_read(levels, true, f);
+    }
+
+    fn each_read(&self, levels: &[f64], flat: bool, mut f: impl FnMut(usize, Option<(f64, f64)>)) {
         self.with_read_points(|held| {
-            for (i, &p) in levels.iter().enumerate() {
-                let r = Self::read(held, self.lo, self.hi, p)
-                    .and_then(|q| Some((q, Self::tail_mean(held, p, q)?)));
-                f(i, r);
+            if !flat {
+                return Self::read_levels(held, self.lo, self.hi, levels, &mut f);
             }
+            // A decayed digest's centroid whose weight the total cannot hold,
+            // `total + w == total`, is rows whose share is below the
+            // rounding of every rank: the weighted quantile of the rows
+            // reads past them. Kept, it would be a knot of the line the read
+            // runs, at a mean its rows no longer weigh (a row a thousand
+            // half-lives old, still subnormal, between two new ones).
+            let total: f64 = held.iter().map(|c| c.1).sum();
+            let weighs = |c: &(f64, f64)| total + c.1 != total;
+            if held.iter().all(weighs) {
+                return Self::read_flat(held, levels, &mut f);
+            }
+            let kept: Vec<(f64, f64)> = held.iter().copied().filter(weighs).collect();
+            Self::read_flat(&kept, levels, &mut f);
         });
+    }
+
+    /// The flat-ended read: the line runs to the outer centroids' own means.
+    fn read_flat(
+        held: &[(f64, f64)],
+        levels: &[f64],
+        f: &mut impl FnMut(usize, Option<(f64, f64)>),
+    ) {
+        if let (Some(first), Some(last)) = (held.first(), held.last()) {
+            Self::read_levels(held, first.0, last.0, levels, f);
+        } else {
+            levels.iter().enumerate().for_each(|(i, _)| f(i, None));
+        }
+    }
+
+    fn read_levels(
+        held: &[(f64, f64)],
+        lo: f64,
+        hi: f64,
+        levels: &[f64],
+        f: &mut impl FnMut(usize, Option<(f64, f64)>),
+    ) {
+        for (i, &p) in levels.iter().enumerate() {
+            let r =
+                Self::read(held, lo, hi, p).and_then(|q| Some((q, Self::tail_mean(held, p, q)?)));
+            f(i, r);
+        }
     }
 
     /// The smallest distance of a level from 0 or 1 that this compression

@@ -666,10 +666,13 @@ pub fn garch_cfg(spec: &Spec) -> Result<rheon_core::GarchCfg, String> {
     Ok(cfg)
 }
 
-/// A `tdigest` spec's [`rheon_core::TDigestModelCfg`]: one digest a target,
-/// at compression 100 unless the spec gives one. Every value is the
-/// model's own to check.
-pub fn tdigest_cfg(spec: &Spec) -> Result<rheon_core::TDigestModelCfg, String> {
+/// A `tdigest` spec's [`rheon_core::TDigestModelCfg`] under `decay`: one
+/// digest a target, at compression 100 unless the spec gives one. Every
+/// value is the model's own to check.
+pub fn tdigest_cfg(
+    spec: &Spec,
+    decay: rheon_core::Decay,
+) -> Result<rheon_core::TDigestModelCfg, String> {
     let ModelKind::TDigest {
         compression,
         quantiles,
@@ -683,6 +686,7 @@ pub fn tdigest_cfg(spec: &Spec) -> Result<rheon_core::TDigestModelCfg, String> {
         compression: compression.unwrap_or(rheon_core::TDIGEST_COMPRESSION),
         levels: quantiles.clone(),
         max_state_bytes: spec.model_state_cap(),
+        decay,
     };
     cfg.validate()?;
     Ok(cfg)

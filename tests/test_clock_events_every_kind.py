@@ -426,14 +426,13 @@ def evidence(
 #: e-process does not forget, ``bocpd``'s hazard counts rows unless it is
 #: a duration (``test_bocpd_duration_hazard_reads_the_session_gap``), and
 #: ``garch``'s recursion is per observation (its start counts rows unless it
-#: is a span of the clock), and ``tdigest``'s digest reads no clock. The
-#: gap's only trace on them is the session counted.
+#: is a span of the clock). The gap's only trace on them is the session
+#: counted.
 STEP_BLIND: frozenset[str] = frozenset(
     {
         "bocpd",
         "seqtest",
         "garch",
-        "tdigest",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
         "amf_classifier",

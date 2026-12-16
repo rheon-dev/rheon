@@ -1291,9 +1291,10 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::PowerVariation { .. } => Ok(AnyModel::PowerVariation(Box::new(
             rheon_core::PowerVariation::new(power_variation_cfg(spec, decay)?)?,
         ))),
-        // No decay: a merging digest cannot take a row out.
+        // A decay scales every centroid's weight alike; no window, which
+        // would take a row out of a centroid.
         ModelKind::TDigest { .. } => Ok(AnyModel::TDigest(Box::new(
-            rheon_core::TDigestModel::new(tdigest_cfg(spec)?)?,
+            rheon_core::TDigestModel::new(tdigest_cfg(spec, decay)?)?,
         ))),
         // A decay (rounded) or a window (exact), not both.
         ModelKind::Isotonic { .. } => Ok(AnyModel::Isotonic(Box::new(rheon_core::Isotonic::new(

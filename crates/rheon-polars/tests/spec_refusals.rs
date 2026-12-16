@@ -1528,19 +1528,28 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
         &spec(r#"{"type": "tdigest", "quantiles": []}"#),
         &["at least one level"],
     );
-    for (decay, key) in [
-        (r#""half_life": 50.0"#, "half_life"),
-        (r#""lam": 0.99"#, "lam"),
+    // A decay is taken (PLAN 766), on rows or the clock, and a grid of
+    // half-lives; one out of range is refused as every model refuses it.
+    for decay in [
+        r#""half_life": 50.0"#,
+        r#""half_life": [5.0, 50.0]"#,
+        r#""lam": 0.99"#,
+    ] {
+        accepted(&format!(
+            r#"{{"name": "m", "model": {{"type": "tdigest", "quantiles": [0.25]}},
+                "targets": ["a"], "features": [], {decay}}}"#
+        ));
+    }
+    for (decay, words) in [
+        (r#""half_life": 0.0"#, "half_life must be above 0"),
+        (r#""lam": 1.5"#, "lam must be above 0 and at most 1"),
     ] {
         refused(
             &format!(
                 r#"{{"name": "m", "model": {{"type": "tdigest", "quantiles": [0.25]}},
                     "targets": ["a"], "features": [], {decay}}}"#
             ),
-            &[
-                &format!("{key} does not apply to tdigest, whose digest never forgets a row"),
-                "use rheon.spec.ddsketch with half_life, lam, window_rows or window_size",
-            ],
+            &[words],
         );
     }
     refused(
@@ -1959,8 +1968,9 @@ fn a_constant_variance_test_is_refused_where_the_variance_follows_the_mean() {
 /// memory, so a windowed fit takes the feature health it was refused with
 /// a reason that said it had no window; `emit_breaks` on a kind whose
 /// absent half-life is `inf` is refused unless it has a window or
-/// `breaks_half_life`; `min_settled_frac` on `tdigest` names the kind's
-/// nature, not a `half_life` that `tdigest` refuses; and `marginal`'s
+/// `breaks_half_life`; `min_settled_frac` on `tdigest` with no half-life
+/// names the `inf` it decays at, and is taken under a finite one (PLAN
+/// 766); and `marginal`'s
 /// `bin_refit_rows` has the refit's ceiling.
 #[test]
 fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
@@ -1987,7 +1997,11 @@ fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
     refused(
         r#"{"name": "m", "model": {"type": "tdigest", "quantiles": [0.25]}, "targets": ["a"],
             "features": [], "min_settled_frac": 0.5}"#,
-        &["tdigest does not decay"],
+        &["half_life is inf"],
+    );
+    accepted(
+        r#"{"name": "m", "model": {"type": "tdigest", "quantiles": [0.25]}, "targets": ["a"],
+            "features": [], "min_settled_frac": 0.5, "half_life": 20.0}"#,
     );
     let marginal = |rows: u64| {
         format!(

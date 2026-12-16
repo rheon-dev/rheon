@@ -191,6 +191,72 @@ fn power_variation_recovers_from_bounded_extremes() {
 #[test]
 fn tdigest_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(2), || TDigestModel::new(tdigest_cfg()).unwrap());
+    // The decayed form (PLAN 766) forgets the extremes by its decay: the
+    // bound rows' weight goes. Its reads come back to the twin's in rank,
+    // not to the bit: the extreme rows moved when the buffer merged, and a
+    // merging digest's centroids keep the boundaries of the merges that
+    // made them, so two digests of the same weighted rows part by the
+    // digest's error (at compression 20 and a half-life of 20 rows, about
+    // 58 effective rows, 0.1 apart in value at the worst row).
+    tdigest_decayed_reads_in_rank_as_its_twin();
+}
+
+/// The decayed digest after the bounded script, and its clean twin, read
+/// in rank under the exact decay-weighted distribution of the clean rows
+/// before each row: each read's mid-rank is within the twin's own worst
+/// distance from its level, with a margin of 1.5, and finite.
+fn tdigest_decayed_reads_in_rank_as_its_twin() {
+    let cfg = TDigestModelCfg {
+        decay: Decay::Halflife(HALFLIFE),
+        ..tdigest_cfg()
+    };
+    let rows = bounded_script(2);
+    let (mut model, mut twin) = (
+        TDigestModel::new(cfg.clone()).unwrap(),
+        TDigestModel::new(cfg.clone()).unwrap(),
+    );
+    let n = rows.len();
+    let mut clean: Vec<f64> = Vec::new();
+    let (mut seen, mut worst) = ([false, false], [0.0f64, 0.0]);
+    for (i, r) in rows.iter().enumerate() {
+        let a = model.step(&r.x, &r.y, if seen[0] { 1.0 } else { 0.0 }, r.w);
+        seen[0] = true;
+        if r.extreme {
+            continue;
+        }
+        let b = twin.step(&r.x, &r.y, if seen[1] { 1.0 } else { 0.0 }, r.w);
+        seen[1] = true;
+        if i + 1000 >= n {
+            // The last 2,000 clean rows, all in the tail: those before
+            // weigh under 2^-100 of a new one.
+            let held = &clean[clean.len() - 2000..];
+            let w: Vec<f64> = (0..held.len())
+                .map(|k| 0.5f64.powf((held.len() - 1 - k) as f64 / HALFLIFE))
+                .collect();
+            let total: f64 = w.iter().sum();
+            let mid_rank = |q: f64| {
+                let (mut below, mut at) = (0.0, 0.0);
+                for (y, w) in held.iter().zip(&w) {
+                    if *y < q {
+                        below += w;
+                    } else if *y == q {
+                        at += w;
+                    }
+                }
+                (below + at / 2.0) / total
+            };
+            // Target 0's quantile at each level is slot `l`.
+            for (l, &p) in cfg.levels.iter().enumerate() {
+                let (pa, pb) = (a.pred[l], b.pred[l]);
+                assert!(pa.is_finite() && pb.is_finite(), "row {i}: {pa} {pb}");
+                worst[0] = worst[0].max((mid_rank(pa) - p).abs());
+                worst[1] = worst[1].max((mid_rank(pb) - p).abs());
+            }
+        }
+        clean.push(r.y[0].unwrap());
+    }
+    eprintln!("tdigest decayed: worst rank error {:.2e}, the twin's {:.2e}", worst[0], worst[1]);
+    assert!(worst[0] <= 1.5 * worst[1], "{worst:?}");
 }
 
 #[test]

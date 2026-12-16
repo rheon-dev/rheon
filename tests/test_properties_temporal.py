@@ -964,7 +964,6 @@ N_EFF_EXEMPT = {
         "whose variance recursion is per observation and whose estimate weighs every row it has "
         "learned"
     ),
-    "tdigest": "whose digest never forgets a row",
     "hoeffding_tree_classifier": (
         "whose Hoeffding-bound splits accumulate leaf statistics without exponential decay"
     ),

@@ -195,13 +195,23 @@ class TestTheSpec:
         rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[1e-4], compression=223.0)])
         rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[0.001, 0.999])])
 
-    @pytest.mark.parametrize("decay", [{"half_life": 50.0}, {"lam": 0.99}])
-    def test_a_decayed_spec_is_refused_naming_the_windowed_ddsketch(self, decay: dict) -> None:
-        key = next(iter(decay))
-        with pytest.raises(ValueError, match=rf"{key} does not apply to tdigest") as e:
+    @pytest.mark.parametrize(
+        "decay", [{"half_life": 50.0}, {"half_life": [5.0, 50.0]}, {"lam": 0.99}]
+    )
+    def test_a_decayed_spec_builds(self, decay: dict) -> None:
+        """PLAN 766: ``half_life`` (one, or a grid of them) or ``lam`` decays
+        the centroids' weights; a half-life grid suffixes each instance's
+        fields as every decayed kind's are."""
+        s = rp.spec.tdigest("d", targets=["y"], quantiles=[0.25], **decay)
+        fields = rp.spec.output_fields(s)
+        grid = isinstance(decay.get("half_life"), list)
+        assert ("q0.25_y@h5" in fields) == grid, fields
+        rp.ModelBank([s])
+
+    @pytest.mark.parametrize("decay", [{"half_life": 0.0}, {"lam": 1.5}])
+    def test_a_decay_out_of_range_is_refused(self, decay: dict) -> None:
+        with pytest.raises(ValueError, match=next(iter(decay))):
             rp.spec.tdigest("d", targets=["y"], quantiles=[0.25], **decay)
-        assert "no decayed form is built" in str(e.value)
-        assert "rheon.spec.ddsketch" in str(e.value)
 
     @pytest.mark.parametrize("window", ["window_size", "window_rows"])
     def test_a_windowed_spec_is_refused_naming_the_windowed_ddsketch(self, window: str) -> None:
@@ -210,6 +220,7 @@ class TestTheSpec:
         with pytest.raises(ValueError, match=rf"{window} does not apply to tdigest") as e:
             rp.ModelBank([s])
         assert "rheon.spec.ddsketch" in str(e.value)
+        assert "half_life or lam" in str(e.value)
 
     def test_features_are_refused(self) -> None:
         with pytest.raises(TypeError, match="features"):
@@ -288,20 +299,22 @@ class TestThroughTheBank:
 
 
 class TestStreaming:
-    def test_one_chunk_and_a_thousand_give_the_same_output(self) -> None:
+    @pytest.mark.parametrize("decay", [{}, {"half_life": 200.0}, {"lam": 0.995}])
+    def test_one_chunk_and_a_thousand_give_the_same_output(self, decay: dict) -> None:
         df = _frame(3_000, 5)
         s = tdigest_spec(
-            "d", targets=["y", "z"], quantiles=[0.01, 0.25, 0.95], weight="w", group="g"
+            "d", targets=["y", "z"], quantiles=[0.01, 0.25, 0.95], weight="w", group="g", **decay
         )
         one = rp.ModelBank([s]).fit_predict(df)
         bank = rp.ModelBank([s])
         many = pl.concat([bank.fit_predict(df.slice(i, 3)) for i in range(0, 3_000, 3)])
         assert one.equals(many, null_equal=True)
 
-    def test_a_save_goes_on_to_the_bit(self) -> None:
+    @pytest.mark.parametrize("decay", [{}, {"half_life": 200.0}, {"lam": 0.995}])
+    def test_a_save_goes_on_to_the_bit(self, decay: dict) -> None:
         df = _frame(2_500, 6)
         s = tdigest_spec(
-            "d", targets=["y", "z"], quantiles=[0.05, 0.25, 0.95], weight="w", group="g"
+            "d", targets=["y", "z"], quantiles=[0.05, 0.25, 0.95], weight="w", group="g", **decay
         )
         for cut in (1, 30, 1_234, 2_499):
             a = rp.ModelBank([s])
@@ -312,11 +325,12 @@ class TestStreaming:
             rest = df.slice(cut)
             assert a.fit_predict(rest).equals(b.fit_predict(rest), null_equal=True), cut
 
-    def test_a_zero_weight_row_counts_in_no_clock(self) -> None:
+    @pytest.mark.parametrize("decay", [{}, {"half_life": 200.0}, {"lam": 0.995}])
+    def test_a_zero_weight_row_counts_in_no_clock(self, decay: dict) -> None:
         """The stream with rows of weight 0 gives every other row the
         output of the stream without them, to the bit; they are still read."""
         df = _frame(800, 7).drop("g")
-        s = tdigest_spec("d", targets=["y"], quantiles=[0.05, 0.25], weight="w")
+        s = tdigest_spec("d", targets=["y"], quantiles=[0.05, 0.25], weight="w", **decay)
         full = _out(s, df)
         keep = (df["w"] > 0).to_numpy()
         thin = _out(s, df.filter(pl.Series(keep)))

@@ -38,20 +38,60 @@
 //! which reads them; 0.05 and 0.95 by 19, from the twentieth; 0.01 and 0.99
 //! by 99, from the hundredth.
 //!
-//! **The weight.** `n_eff` is every learned row's weight, with no decay (a
-//! digest never forgets), before the row: the shared weight; each target's
-//! own `W_t` is its rows' alone. A row of weight 0 learns nothing and
-//! counts in no clock; a target that is absent or not usable is not added.
+//! **A decay** (`half_life` or `lam`, on rows or on the clock; none by
+//! default) weighs a row learned `a` clock units ago at
+//! `w f(a) = w 0.5^(a / half_life)` (or `w lam^a`), the age summed over the
+//! learned rows' steps as every model's is. With `f_r` the factor of row
+//! `r`'s step (`decay.factor(d_clock)`), after the row is read:
+//!
+//! ```text
+//! W_t <- f_r W_t + w,   S_t <- f_r^2 S_t + w^2,   n_eff <- f_r n_eff + w
+//! g   <- g / f_r                     the forward scale, 1 at the start
+//! D_t <- D_t + (y, w g)              the row at its forward weight
+//! ```
+//!
+//! so a centroid holds `sum_i w_i g_i`, and its share of the digest's
+//! weight, `w_i g_i / sum_j w_j g_j = w_i f(a_i) / sum_j w_j f(a_j)`, is
+//! the row's decayed share: every merge and every read takes only such
+//! ratios, so the digest is the one built from the decay-weighted rows
+//! (forward decay: Cormode, Shkapenyuk, Srivastava and Xu, "Forward decay:
+//! a practical time decay model for streaming systems", ICDE 2009). The
+//! row's own step costs `O(n_targets)`, not a pass over the centroids.
+//! Where `g` reaches `2^64` every held weight and `g` are scaled by the
+//! same power of two ([`crate::TDigest::halve_weights`]), which is exact,
+//! so no read moves; a weight that falls out of the normal range, `2^-1022`
+//! of the newest row's, rounds, and one that reaches 0 leaves the digest. A
+//! factor of exactly 0 (a step past about 1075 half-lives) forgets every
+//! row. The factor is the `libm` crate's `exp2` and `pow`
+//! ([`crate::Decay::portable_factor`]), not the platform's: a weight decides
+//! which centroids merge, a discrete outcome, so the digests are the same
+//! bits on every OS.
+//!
+//! A decayed read keeps its end pieces flat
+//! ([`crate::TDigest::each_quantile_and_tail_flat_ends`]): the smallest and
+//! largest rows seen do not decay, and a line to an extreme whose weight
+//! has gone reads mass no row carries. Kish's `n_t` is the decayed sums'
+//! (`W_t^2 / S_t`), so the rule above withholds a level the decayed rows do
+//! not identify: under a row half-life `h`, `n_t` tends to
+//! `(1 + lam) / (1 - lam)`, about `2.885 h`.
+//!
+//! **The weight.** `n_eff` is every learned row's weight before the row
+//! and before its own decay (hard rule 8), decayed under a decay: the
+//! shared weight; each target's own `W_t` is its rows' alone. A row of
+//! weight 0 learns nothing and is no row of the clock (hard rule 9; handed
+//! to the model directly, it decays the state as its step says, and the
+//! bank hands it none); a target that is absent or not usable is not added.
 //!
 //! **State**, bounded by the settings alone: `n_targets` digests of at most
-//! [`crate::TDigest::max_bytes`] bytes each, plus two numbers a target.
-//! Checked against `max_state_bytes` when the model is built.
+//! [`crate::TDigest::max_bytes`] bytes each, plus two numbers a target, and
+//! under a decay the decay and `g` (each written only when set). Checked
+//! against `max_state_bytes` when the model is built.
 
 use serde::{Deserialize, Serialize};
 
-use crate::TDigest;
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::{Decay, TDigest};
 
 /// The settings of a [`TDigestModel`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +105,32 @@ pub struct TDigestModelCfg {
     pub levels: Vec<f64>,
     /// The bytes a group's state may hold; `None` is 256 KB.
     pub max_state_bytes: Option<u64>,
+    /// The decay on the model's clock: `Halflife(inf)`, none, by default,
+    /// written only when another.
+    #[serde(default = "no_decay", skip_serializing_if = "is_no_decay")]
+    pub decay: Decay,
+}
+
+/// No decay: a `half_life` of `inf`, the default.
+fn no_decay() -> Decay {
+    Decay::Halflife(f64::INFINITY)
+}
+
+fn is_no_decay(d: &Decay) -> bool {
+    matches!(d, Decay::Halflife(h) if *h == f64::INFINITY)
+}
+
+/// The forward scale at which every held weight is scaled back down by a
+/// power of two: `2^64`, so a row's forward weight, at most `1e100` times
+/// it, stays far within a double's range.
+const FORWARD_CEILING: f64 = 18_446_744_073_709_551_616.0;
+
+fn is_one(g: &f64) -> bool {
+    *g == 1.0
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 /// The compression a `tdigest` spec takes when it gives none.
@@ -87,6 +153,7 @@ impl TDigestModelCfg {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.decay.check().map_err(|e| format!("tdigest: {e}"))?;
         if self.n_targets == 0 {
             return Err(
                 "tdigest: it needs at least one target, a column whose quantiles it \
@@ -165,6 +232,25 @@ pub struct TDigestModel {
     /// rows its digest holds.
     target_w: Vec<f64>,
     target_w2: Vec<f64>,
+    /// Under a decay, the forward scale `g`: the weight a row of weight 1
+    /// enters the digests with, `1 / prod f` over the steps since the
+    /// digests' weights were last scaled; 1 without one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    forward: f64,
+}
+
+/// `x = m 2^e` with `m` in [1, 2), for a positive finite `x` (a
+/// subnormal one too).
+fn split(x: f64) -> (f64, i32) {
+    let (x, shift) = if x < f64::MIN_POSITIVE {
+        (x * FORWARD_CEILING, 64)
+    } else {
+        (x, 0)
+    };
+    let bits = x.to_bits();
+    let e = ((bits >> 52) & 0x7ff) as i32 - 1023;
+    let m = f64::from_bits((bits & !(0x7ff_u64 << 52)) | (1023_u64 << 52));
+    (m, e - shift)
 }
 
 /// Whether level `p` is identified by `n` rows of equal weight: within the
@@ -203,15 +289,62 @@ impl TDigestModel {
             w_sum: 0.0,
             target_w: vec![0.0; n],
             target_w2: vec![0.0; n],
+            forward: 1.0,
             cfg,
         })
+    }
+
+    /// The step's decay by `f`, before the row is added (the module's
+    /// recursion): the sums decay, and the forward scale grows by `1 / f`,
+    /// every held weight and the scale brought back down by the same power
+    /// of two where it would pass [`FORWARD_CEILING`].
+    fn decay_by(&mut self, f: f64) {
+        if f == 1.0 {
+            return;
+        }
+        self.w_sum *= f;
+        for (w, w2) in self.target_w.iter_mut().zip(&mut self.target_w2) {
+            *w *= f;
+            *w2 *= f * f;
+        }
+        if f == 0.0 {
+            // Every row's weight is gone: the digests start again.
+            for d in &mut self.digests {
+                d.reset();
+            }
+            self.forward = 1.0;
+            return;
+        }
+        let g = self.forward / f;
+        if g < FORWARD_CEILING {
+            self.forward = g;
+            return;
+        }
+        // `g = (m_g / m_f) 2^(e_g - e_f)` with each mantissa in [1, 2): the
+        // weights and the scale times `2^-(e_g - e_f)`, the scale's
+        // mantissa what remains, the same bits `g`'s own would be had the
+        // exponent no ceiling.
+        let (m_g, e_g) = split(self.forward);
+        let (m_f, e_f) = split(f);
+        let k = e_g - e_f;
+        debug_assert!(k > 0);
+        for d in &mut self.digests {
+            d.halve_weights(k as u32);
+        }
+        self.forward = m_g / m_f;
+    }
+
+    /// The decay on the model's clock.
+    pub fn decay(&self) -> Decay {
+        self.cfg.decay
     }
 
     pub fn cfg(&self) -> &TDigestModelCfg {
         &self.cfg
     }
 
-    /// Every learned row's weight, with no decay: the shared `n_eff`.
+    /// Every learned row's weight, decayed under a decay: the shared
+    /// `n_eff`.
     pub fn n_eff(&self) -> f64 {
         self.w_sum
     }
@@ -253,17 +386,23 @@ impl TDigestModel {
         out.pred.resize(self.cfg.n_targets * 2 * nl, f64::NAN);
         out.n_eff = self.w_sum;
         out.extra = None;
+        let flat = self.cfg.decay.decays();
         for (j, d) in self.digests.iter().enumerate() {
             let n = self.effective_rows(j);
             if !self.cfg.levels.iter().any(|&p| level_identified(p, n)) {
                 continue;
             }
-            d.each_quantile_and_tail(&self.cfg.levels, |li, r| {
+            let put = |li: usize, r: Option<(f64, f64)>| {
                 if let Some((q, es)) = r.filter(|_| level_identified(self.cfg.levels[li], n)) {
                     out.pred[2 * nl * j + li] = q;
                     out.pred[2 * nl * j + nl + li] = es;
                 }
-            });
+            };
+            if flat {
+                d.each_quantile_and_tail_flat_ends(&self.cfg.levels, put);
+            } else {
+                d.each_quantile_and_tail(&self.cfg.levels, put);
+            }
         }
     }
 
@@ -282,6 +421,13 @@ impl TDigestModel {
                 .chain(&self.target_w2)
                 .chain(std::iter::once(&self.w_sum))
                 .all(|w| w.is_finite() && *w >= 0.0)
+            && if self.cfg.decay.decays() {
+                // At most the ceiling, and at least the `1/2` a scaling
+                // leaves.
+                self.forward >= 0.5 && self.forward < FORWARD_CEILING
+            } else {
+                self.forward == 1.0
+            }
     }
 }
 
@@ -319,13 +465,21 @@ impl OnlineModel for TDigestModel {
             return;
         }
         self.read_into(out);
+        // The row's own decay, after its read (hard rule 8: `n_eff` before
+        // it). Handed to the model directly, a row of weight 0 decays the
+        // state as its step says and learns nothing; the bank hands it
+        // none, so it moves no clock there (hard rule 9).
+        if self.cfg.decay.decays() {
+            self.decay_by(self.cfg.decay.portable_factor(d_clock));
+        }
         if weight <= 0.0 {
             return;
         }
         self.w_sum += weight;
+        let entered = weight * self.forward;
         for (j, d) in self.digests.iter_mut().enumerate() {
             if let Some(v) = y.get(j).copied().flatten() {
-                d.update(v, weight);
+                d.update(v, entered);
                 self.target_w[j] += weight;
                 self.target_w2[j] += weight * weight;
             }
@@ -386,3 +540,7 @@ impl OnlineModel for TDigestModel {
 #[cfg(test)]
 #[path = "tdigest/model_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tdigest/decay_tests.rs"]
+mod decay_tests;

@@ -133,7 +133,6 @@ NO_DECAY = frozenset(
         "corrchange",
         "rcov",
         "garch",
-        "tdigest",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
         "amf_classifier",

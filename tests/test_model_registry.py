@@ -102,7 +102,8 @@ MINIMAL: dict[str, dict[str, object]] = {
         "features": None,
         "terms": {"rv": {"powers": [2]}, "lrv": {"kernel": "parzen", "bandwidth": 3}},
     },
-    "tdigest": {"features": None, "half_life": None, "quantiles": [0.05, 0.25, 0.95]},
+    # Its decayed form, under the half-life every sweep gives.
+    "tdigest": {"features": None, "quantiles": [0.05, 0.25, 0.95]},
     # Its decayed form, under the half-life every sweep gives.
     "ddsketch": {"features": None, "quantiles": [0.05, 0.25, 0.95]},
     "ewm_moments": {"targets": None, "terms": {"var": {"x0": 2}}},

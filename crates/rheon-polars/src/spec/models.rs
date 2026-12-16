@@ -1300,25 +1300,30 @@ impl Spec {
                         }),
                 );
             }
-            // Its features are checked above. No decay and no window (the
-            // core's `check_no_span` says why), so a half-life is refused
-            // naming the quantile that forgets. Every other value is the model's own to
-            // check, here at the call, where the state's size against its
-            // cap is known too.
+            // Its features are checked above. A decay scales every
+            // centroid's weight alike; a window, which would take a row out
+            // of a centroid, is refused where serde meets it (`renamed.rs`).
+            // Every value is the model's own to check, here at the call,
+            // where the state's size against its cap is known too, under the
+            // first decay the spec's grid gives; the rest are checked by
+            // `build_models` when the bank is built.
             ModelKind::TDigest { .. } => {
-                if self.half_life.is_some() || self.lam.is_some() {
+                let decays = self
+                    .decays()
+                    .unwrap_or_else(|_| vec![(String::new(), Decay::Halflife(f64::INFINITY))]);
+                if let Some((_, decay)) = decays.first() {
                     no.take(
-                        rheon_core::TDigest::check_no_span(Some(decay_key))
-                            .map_err(|e| format!("spec {:?}: {}", self.name, tdigest_words(&e))),
+                        crate::stream::tdigest_cfg(self, *decay)
+                            .map(|_| ())
+                            .map_err(|e| {
+                                format!(
+                                    "spec {:?}: {}",
+                                    self.name,
+                                    e.trim_start_matches("tdigest: ")
+                                )
+                            }),
                     );
                 }
-                no.take(crate::stream::tdigest_cfg(self).map(|_| ()).map_err(|e| {
-                    format!(
-                        "spec {:?}: {}",
-                        self.name,
-                        e.trim_start_matches("tdigest: ")
-                    )
-                }));
             }
             // Its features are checked above. A decay is its rounded form and
             // a window its exact one, refused together by the model. Every
@@ -3231,17 +3236,18 @@ impl Spec {
     }
 }
 
-/// A `TDigest` refusal of a span in the spec's words, as every model that
-/// takes no decay words its own: "`<key>` does not apply to tdigest, whose
-/// ...", then the core's reason and the quantile that forgets.
+/// A `TDigest` refusal of a window in the spec's words, as every model
+/// that takes no window words its own: "`<key>` does not apply to tdigest,
+/// whose digest keeps no window: ...", then the core's reason and the
+/// forms that forget.
 pub(crate) fn tdigest_words(e: &str) -> String {
     let e = e.trim_start_matches("TDigest: ");
     match e.split_once(" is not allowed. ") {
         Some((key, why)) => {
             let rest = why
-                .strip_prefix("The t-digest here never forgets a row: ")
+                .strip_prefix("The t-digest here keeps no window: ")
                 .unwrap_or(why);
-            format!("{key} does not apply to tdigest, whose digest never forgets a row: {rest}")
+            format!("{key} does not apply to tdigest, whose digest keeps no window: {rest}")
         }
         None => e.to_string(),
     }

@@ -558,6 +558,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "tdigest_decayed",
+        r#"{"type": "tdigest", "compression": 10, "quantiles": [0.25, 0.75]}"#,
+        r#""targets": ["y", "x0"], "features": [], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "ddsketch",
         r#"{"type": "ddsketch", "relative_accuracy": 0.02, "quantiles": [0.05, 0.25, 0.95]}"#,
         r#""targets": ["y", "x0"], "features": []"#,

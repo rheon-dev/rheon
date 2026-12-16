@@ -711,7 +711,7 @@ The fields of `rp.spec.dist_fit("m", targets=["y"], half_life=50.0)`:
 
 ## `tdigest`
 
-The fields of `rp.spec.tdigest("m", targets=["y"], quantiles=[0.05, 0.25, 0.95])`:
+The fields of `rp.spec.tdigest("m", targets=["y"], half_life=50.0, quantiles=[0.05, 0.25, 0.95])`:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
