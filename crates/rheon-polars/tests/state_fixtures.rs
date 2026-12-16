@@ -5709,69 +5709,6 @@ fn untested_flags(want: &DataFrame, got: &DataFrame) -> DataFrame {
     DataFrame::new(want.height(), columns).unwrap()
 }
 
-/// `kept`, a kept fixture's frozen frame, with the struct fields that
-/// [`MOVED_SINCE`] names taken from `now`, the current fixture's frame of
-/// the same name, and the columns [`ADDED_SINCE`] names that it lacks
-/// taken from `now` at their place there.
-fn moved_since(kept: &DataFrame, now: &DataFrame) -> DataFrame {
-    let kept = &added_since(kept, now);
-    let moved = |name: &str| MOVED_SINCE.iter().any(|p| name.starts_with(p));
-    let columns: Vec<Column> = kept
-        .columns()
-        .iter()
-        .map(|k| {
-            let ks = k.as_materialized_series();
-            let (DataType::Struct(_), Some(ns)) = (
-                ks.dtype(),
-                now.column(k.name())
-                    .ok()
-                    .map(|c| c.as_materialized_series()),
-            ) else {
-                return k.clone();
-            };
-            let (kst, nst) = (ks.struct_().unwrap(), ns.struct_().unwrap());
-            let fields: Vec<Series> = kst
-                .fields_as_series()
-                .into_iter()
-                .map(|f| {
-                    if moved(f.name()) {
-                        nst.field_by_name(f.name()).unwrap_or(f)
-                    } else {
-                        f
-                    }
-                })
-                .collect();
-            StructChunked::from_series(ks.name().clone(), ks.len(), fields.iter())
-                .unwrap()
-                .with_outer_validity(kst.rechunk_validity())
-                .into_series()
-                .into_column()
-        })
-        .collect();
-    DataFrame::new(kept.height(), columns).unwrap()
-}
-
-/// [`moved_since`]'s columns gained: `kept` with each column
-/// [`ADDED_SINCE`] names that `now` has and `kept` lacks, in `now`'s order.
-fn added_since(kept: &DataFrame, now: &DataFrame) -> DataFrame {
-    let lacks = |n: &str| ADDED_SINCE.contains(&n) && kept.column(n).is_err();
-    if !now.columns().iter().any(|c| lacks(c.name())) || now.height() != kept.height() {
-        return kept.clone();
-    }
-    let columns: Vec<Column> = now
-        .columns()
-        .iter()
-        .filter_map(|c| {
-            if lacks(c.name()) {
-                Some(c.clone())
-            } else {
-                kept.column(c.name()).ok().cloned()
-            }
-        })
-        .collect();
-    DataFrame::new(kept.height(), columns).unwrap()
-}
-
 /// The window runs' `finish` frames, in which a window that looks ahead
 /// whose far edge is the input's last row is whole since PLAN 565 and was
 /// null before it. The windows' state is the same bytes, so a kept state
@@ -5873,6 +5810,8 @@ mod label_window_bits;
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
+#[path = "state_fixtures_extra/moved_since.rs"]
+mod moved_since;
 #[path = "state_fixtures_extra/old_horizon.rs"]
 mod old_horizon;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
@@ -5883,6 +5822,7 @@ mod prior_at_read;
 mod quantile_center;
 #[path = "state_fixtures_extra/refit_fixed_kept.rs"]
 mod refit_fixed_kept;
+use moved_since::moved_since;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/warmup_kept.rs"]
