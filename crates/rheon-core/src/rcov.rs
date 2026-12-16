@@ -1603,6 +1603,7 @@ impl crate::OnlineModel for Rcov {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: Vec::new(),
             n_eff: self.w_sum,
             extra: None,

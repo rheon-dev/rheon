@@ -683,6 +683,12 @@ pub struct KMeans {
     /// reach it in a few rows. Never state.
     #[serde(skip)]
     cap_for_test: Option<u64>,
+    /// `Σw²` of the rows learned, aged as `n_eff` by the square of its
+    /// decay, kept while the default `min_weight` floor reads Kish's size
+    /// `n_eff² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty, and not
+    /// written, while the floor reads the weight (schema 75).
+    #[serde(default)]
+    kish: crate::sqsum::Squares,
 }
 
 impl PartialEq for KMeans {
@@ -718,6 +724,7 @@ impl PartialEq for KMeans {
             && self.inertia == other.inertia
             && self.warning == other.warning
             && self.cap_for_test == other.cap_for_test
+            && self.kish == other.kish
     }
 }
 
@@ -734,7 +741,7 @@ impl Serialize for KMeans {
                 + usize::from(self.since_split.is_some())
                 + usize::from(self.over.is_some())
                 + usize::from(self.warned)
-        };
+        } + usize::from(self.kish.is_on());
         let mut s = serializer.serialize_struct("KMeans", len)?;
         s.serialize_field("cfg", &self.cfg)?;
         s.serialize_field("moments", &self.moments)?;
@@ -792,6 +799,9 @@ impl Serialize for KMeans {
             if self.warned {
                 s.serialize_field("warned", &self.warned)?;
             }
+        }
+        if self.kish.is_on() {
+            s.serialize_field("kish", &self.kish)?;
         }
         s.end()
     }
@@ -899,6 +909,7 @@ impl KMeans {
             inertia,
             warning: None,
             cap_for_test: None,
+            kish: Default::default(),
             cfg,
         })
     }
@@ -1057,13 +1068,20 @@ impl KMeans {
         (valid && self.seeded()).then(|| self.nearest2(x))
     }
 
+    /// Whether the rows learned meet `min_weight`: by their Kish size where
+    /// the default floor reads it ([`Self::kish`]), else by their weight.
+    #[inline]
+    fn floor_met(&self) -> bool {
+        self.kish.meets(0, self.moments.w, self.cfg.min_weight)
+    }
+
     /// The assignment, the nearest and runner-up distances, and (when enabled)
     /// distances to all `k` centers and exponentially weighted inertia.
-    fn score_into(&self, x: &[f64], near: Option<Near>, n_eff: f64, pred: &mut Vec<f64>) {
+    fn score_into(&self, x: &[f64], near: Option<Near>, ready: bool, pred: &mut Vec<f64>) {
         pred.clear();
         pred.resize(self.n_outputs(), f64::NAN);
         if let Some((j, d2, d2_second, second_j)) = near
-            && n_eff >= self.cfg.min_weight
+            && ready
         {
             pred[0] = j as f64;
             pred[1] = self.reported(d2, j, x);
@@ -1828,6 +1846,24 @@ fn lloyd(
 }
 
 impl OnlineModel for KMeans {
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// Started from the weight held, read as a count of rows.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &[self.moments.w]);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.kish.is_on() {
+            return false;
+        }
+        out.push(self.kish.count(0, self.moments.w));
+        true
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): seeding: the rows it holds to place its centres.
     #[inline]
     fn own_reason(&self) -> crate::Reason {
@@ -1856,6 +1892,7 @@ impl OnlineModel for KMeans {
         }
         let (lam, lam_long) = self.factors.of(self.cfg.decay, d_clock);
         let n_before = self.moments.w;
+        let ready = self.floor_met();
         let valid = x.iter().all(|v| v.is_finite());
         let learn = weight > 0.0 && weight.is_finite() && valid;
         // A warm-up over a span of the clock holds the rows the data puts in
@@ -1878,7 +1915,7 @@ impl OnlineModel for KMeans {
                 s.discard_next();
             }
             let near = self.near(x, valid);
-            self.score_into(x, near, n_before, &mut out.pred);
+            self.score_into(x, near, ready, &mut out.pred);
             out.n_eff = n_before;
             out.extra = None;
             return;
@@ -1894,6 +1931,9 @@ impl OnlineModel for KMeans {
 
         // The clock passes for everything the model holds.
         self.moments.decay(lam, lam_long);
+        if self.kish.is_on() {
+            self.kish.decay(0, lam);
+        }
         for c in &mut self.clusters {
             c.decay(lam);
         }
@@ -1910,7 +1950,7 @@ impl OnlineModel for KMeans {
         // this is exactly what `predict` reads. Inertia is read before its
         // own decay and before this row folds in.
         let near = self.near(x, valid);
-        self.score_into(x, near, n_before, &mut out.pred);
+        self.score_into(x, near, ready, &mut out.pred);
 
         // Update EW inertia in mean form after reading the out-of-sample value.
         if self.inertia.is_some() && self.seeded() {
@@ -1919,6 +1959,9 @@ impl OnlineModel for KMeans {
 
         if learn {
             self.moments.absorb(x, weight);
+            if self.kish.is_on() {
+                self.kish.add_to(0, 1.0, weight);
+            }
             if self.cfg.learn {
                 // `learn` implies a usable row, so a seeded model searched.
                 if let Some(near) = near {
@@ -2009,10 +2052,11 @@ impl OnlineModel for KMeans {
         }
         let valid = x.iter().all(|v| v.is_finite());
         let mut pred = Vec::new();
-        self.score_into(x, self.near(x, valid), self.moments.w, &mut pred);
+        self.score_into(x, self.near(x, valid), self.floor_met(), &mut pred);
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff: self.moments.w,
             extra: None,
@@ -2039,6 +2083,7 @@ impl OnlineModel for KMeans {
                 let sums =
                     |s: &[ClusterSummary]| s.len() == count && s.iter().all(|c| c.has_width(p));
                 if !m.moments.has_shape(p)
+                    || !m.kish.fits(1)
                     || m.mw.len() != p
                     || !sums(&m.clusters)
                     || !sums(&m.batch)

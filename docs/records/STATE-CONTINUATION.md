@@ -2197,3 +2197,41 @@ no `v73/` or older fixture touched.
 `crates/rheon-core/tests/state_fixtures_parts/sequential_level.rs` (`kept`,
 `check`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+A seventy-sixth, which needs the user's word (drafted 2026-12-15 with the
+user's decision of that day that the default `min_weight` be compared with
+Kish's effective size, PLAN 753; branch `kish-min-weight-753`; schema 75):
+the default `min_weight` floor (a spec that gives none, whose default is
+above 0) is compared with Kish's size `(Σw)²/Σw²` of the rows the fit is
+read from, decayed (`Q ← λ²Q + w²`), windowed and per target as `n_eff` is.
+`pa`, `ftrl`, `sgd`, `glm`, `expectile` without a window, `kalman` (per
+target and shared), `kmeans` and `micro` keep `Σw²` beside each weight the
+floor reads, as `kish` (`sqsum::Squares`), written only while the bank sets
+the floor on; the other models in scope read sums they keep already, and a
+model built or loaded in `rheon-core` alone keeps none. A change of
+definition (tier (c)) for those eight models' states in a bank whose spec
+gives no `min_weight`. A kept state of schema 74 or earlier has no `kish`,
+and its rows are gone: each sum starts from the weight it is kept beside,
+read as a count of rows (`Squares::set_on` from the weights), which is the
+exact sum at unit weights without decay and otherwise reads Kish's size as
+the weight until the rows after the load outweigh the history; every sum
+after the load is exact, and every other field goes on. Which states move:
+the bank fixtures whose specs give no `min_weight` to one of the eight
+(`bank_conformal_scores`, `bank_diagnosed`, `bank_diagnostics_ext`,
+`bank_pinned`, `bank_refit_64`, `bank_regression_variants`,
+`bank_unstable`, in each kept set that has them); every core fixture, kept
+or current, continues to the bit and re-saves the current bytes, since no
+core state keeps the sums. Bytes: each such kept state re-saves bytes that
+load back the same and differ from the current fixture's in the `kish`
+sums alone (and the checksum over them) (tier (a)). Continuation, measured
+on macOS arm64 (2026-12-15): every output of every kept bank fixture goes
+on to the bit; the gate withholds on the same rows. Current fixtures
+regenerated: all 87 bank fixtures (schema byte and checksum; 11 gain 26
+`kish` sums, no other byte and no output moved) and all core fixtures
+(schema byte), with 8 new core cases (`pa_kish`, `ftrl_kish`, `sgd_kish`,
+`glm_kish`, `expectile_kish`, `kalman_kish`, `kmeans_kish`, `micro_kish`)
+whose `kish` the layouts list holds non-empty; schema 74's sets kept as
+`v74/` (368 core, 87 bank).
+`crates/rheon-polars/tests/state_fixtures_extra/kish_floor.rs`
+(`only_the_sums`, `tier_a`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

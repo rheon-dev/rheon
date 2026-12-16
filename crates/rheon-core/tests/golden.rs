@@ -6082,16 +6082,17 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // (PLAN 596, the long-run factor), as with 73. The three `realized`
     // digests moved again with `BV * NW / PW` (review 2026-12-11, VOL-03 /
     // FABLE-B F6); `ewm_moments` and `power_variation` stayed to the bit.
+    // Every one moved again with schema 75 (PLAN 753), the version alone.
     let want: [u64; 9] = [
-        0x6f44_6f2a_54d9_dcf7,
-        0x436c_83c2_1867_6b82,
-        0xe208_1dbb_fb71_22ef,
-        0xb726_41ac_416a_fe28,
-        0x235b_5d93_d043_e8c9,
-        0x29b6_94ac_f692_c68d,
-        0x83ac_6779_d9c3_cc32,
-        0x93e2_139b_b938_36d5,
-        0x3cf7_68b7_7714_61e1,
+        0x73bd_044f_d3ad_42c5,
+        0x0eee_9432_6aca_5fca,
+        0xc498_95a7_f438_861b,
+        0xe6db_fbc7_a114_3fda,
+        0x6b33_1e0b_6905_2b47,
+        0x271f_e776_411f_0d13,
+        0x1316_026e_5988_a434,
+        0xed3d_e3e0_636f_1e0b,
+        0xca9f_1e3d_e6c1_6051,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

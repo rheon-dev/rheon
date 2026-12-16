@@ -1201,6 +1201,12 @@ pub struct Kalman {
     /// for a one-time stream warning (not state).
     #[serde(skip)]
     revert_underflow: RevertUnderflow,
+    /// `Σw²` of each target's observed rows, aged as `wj`, and last of the
+    /// rows the moments learned, aged as `stats`' weight, each by the
+    /// square of its decay: kept while the default `min_weight` floor reads
+    /// Kish's size `W² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty,
+    /// and not written, while the floor reads the weight (schema 75).
+    kish: crate::sqsum::Squares,
 }
 
 /// The layout `Kalman` loads, checked on the way in: every vector at the
@@ -1250,6 +1256,10 @@ struct KalmanV4 {
     /// validate them and seed `moments_gap` / `observed_at_instant`.
     #[serde(default)]
     elapsed: Vec<f64>,
+    /// Kish's sums ([`Kalman::kish`]); absent where the floor reads the
+    /// weight, and in a state of schema 74 or earlier.
+    #[serde(default)]
+    kish: crate::sqsum::Squares,
 }
 
 /// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order (without the
@@ -1271,7 +1281,8 @@ impl Serialize for Kalman {
             + usize::from(form)
             + usize::from(write_gap)
             + usize::from(write_smoother)
-            + 3 * usize::from(write_wn);
+            + 3 * usize::from(write_wn)
+            + usize::from(self.kish.is_on());
         let mut st = s.serialize_struct("Kalman", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("stats", &self.stats)?;
@@ -1308,7 +1319,31 @@ impl Serialize for Kalman {
             st.skip_field("wr")?;
             st.skip_field("observed_at_instant")?;
         }
+        if self.kish.is_on() {
+            st.serialize_field("kish", &self.kish)?;
+        } else {
+            st.skip_field("kish")?;
+        }
         st.end()
+    }
+}
+
+impl Kalman {
+    /// Whether the model meets its `min_weight` floor, read on the weight of
+    /// the rows its moments learned: by their Kish size where the default
+    /// floor reads it ([`Self::kish`]'s last sum), else by the weight.
+    #[inline]
+    pub(crate) fn floor_met(&self) -> bool {
+        let m = self.cfg.n_targets;
+        self.kish.meets(m, self.stats.n_eff(), self.cfg.min_weight)
+    }
+
+    /// Age the moments' sum of squares as their weight, where kept.
+    #[inline]
+    pub(crate) fn age_shared_kish(&mut self, lam: f64, weight: f64) {
+        if self.kish.is_on() {
+            self.kish.add_to(self.cfg.n_targets, lam, weight);
+        }
     }
 }
 
@@ -1338,6 +1373,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.sig2.len() != m
             || v.wsig.len() != m
             || v.wj.len() != m
+            || !v.kish.fits(m + 1)
             || v.wn.len() != if keeps_ws { m } else { 0 }
             || (!v.observed_at_instant.is_empty()
                 && v.observed_at_instant.len() != if keeps_ws { n_p } else { 0 })
@@ -1492,6 +1528,7 @@ impl TryFrom<KalmanV4> for Kalman {
             smoother: v.smoother,
             nl_work: None,
             revert_underflow: RevertUnderflow::default(),
+            kish: v.kish,
         };
         // Pre-74 states saved inside a run of null targets carry pending
         // covariance ageing in `elapsed`; apply it once under the current law
@@ -1588,6 +1625,7 @@ impl Kalman {
             smoother: None,
             nl_work: None,
             revert_underflow: RevertUnderflow::default(),
+            kish: Default::default(),
             cfg,
         };
         model.ensure_buffers();
@@ -4059,6 +4097,8 @@ impl OnlineModel for Kalman {
         out.withheld = crate::Reason::None;
         out.target_n_eff.clear();
         self.target_n_eff_into(&mut out.target_n_eff);
+        out.target_kish.clear();
+        self.target_kish_into(&mut out.target_kish);
         self.step_row_into(x, y, d_clock, weight, out);
         if own != crate::Reason::None {
             out.withheld = own;
@@ -4079,6 +4119,30 @@ impl OnlineModel for Kalman {
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.wj);
+        true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        let mut weights = self.wj.clone();
+        weights.push(self.stats.n_eff());
+        self.kish.set_on(on, &weights);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.kish.is_on() {
+            return false;
+        }
+        out.extend(
+            self.wj
+                .iter()
+                .enumerate()
+                .map(|(j, &w)| self.kish.count(j, w)),
+        );
         true
     }
 
@@ -4432,7 +4496,7 @@ impl OnlineModel for Kalman {
         let n_eff = self.stats.n_eff();
         let mut pred = vec![f64::NAN; m];
         let mut withheld = crate::Reason::None;
-        if n_eff >= self.cfg.min_weight {
+        if self.floor_met() {
             crate::scratch::lend(&KAL_BUFS, |bufs| {
                 let KalBufs {
                     z,
@@ -4669,6 +4733,7 @@ impl OnlineModel for Kalman {
             extra,
             withheld,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
         }
     }
 
@@ -4870,7 +4935,7 @@ impl Kalman {
         // before schema 64 learns from the output's, which the gate held
         // back (`KalmanCfg::min_weight_holds_learning`).
         let n_eff = self.stats.n_eff();
-        let ready = n_eff >= self.cfg.min_weight;
+        let ready = self.floor_met();
         let mut post_unsized = false;
         let mut overflowed = false;
         let mut any_seen = false;
@@ -5063,6 +5128,9 @@ impl Kalman {
             let pi = if self.cfg.share_p { 0 } else { j };
             let Some(yj) = obs(j) else {
                 self.wj[j] *= lam;
+                if self.kish.is_on() {
+                    self.kish.decay(j, lam);
+                }
                 self.wsig[j] *= lam;
                 if let Some(n) = self.wn.get_mut(j) {
                     *n *= lam;
@@ -5176,6 +5244,9 @@ impl Kalman {
                 }
             }
             self.wj[j] = lam * self.wj[j] + weight;
+            if self.kish.is_on() {
+                self.kish.add_to(j, lam, weight);
+            }
             if let Some(n) = self.wn.get_mut(j) {
                 // The scale is the EW mean weight of the clock instants that
                 // observed the target, the rows of one instant summed: a
@@ -5219,6 +5290,7 @@ impl Kalman {
         } else {
             self.stats.update(&self.zbuf, lam, weight);
         }
+        self.age_shared_kish(lam, weight);
         if weight > 0.0 {
             self.moments_gap = 0.0;
         }

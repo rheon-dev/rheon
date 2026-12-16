@@ -1808,7 +1808,7 @@ impl Robust {
                 return false;
             }
             return !(0..self.cfg.n_targets)
-                .any(|j| self.target_kish_obs(j) >= self.cfg.min_weight);
+                .any(|j| crate::sqsum::kish_meets(self.target_kish_obs(j), self.cfg.min_weight));
         }
         let past = self.w_raw >= self.cfg.min_weight;
         !past
@@ -1839,7 +1839,7 @@ impl Robust {
         let nc = self.cfg.n_sets();
         let mut any = false;
         for j in 0..self.cfg.n_targets {
-            if self.target_kish_obs(j) < self.cfg.min_weight {
+            if !crate::sqsum::kish_meets(self.target_kish_obs(j), self.cfg.min_weight) {
                 pred[j * nc..(j + 1) * nc].fill(f64::NAN);
                 any = true;
             }
@@ -1896,6 +1896,7 @@ impl Robust {
             extra,
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
         }
     }
 
@@ -1908,7 +1909,7 @@ impl Robust {
                 self.slot_predictions_into(x, floor, &mut out.pred);
                 false
             } else if self.cfg.n_targets == 1 {
-                if self.target_kish_obs(0) < self.cfg.min_weight {
+                if !crate::sqsum::kish_meets(self.target_kish_obs(0), self.cfg.min_weight) {
                     out.pred.clear();
                     out.pred.resize(self.cfg.n_sets(), f64::NAN);
                     true
@@ -3764,6 +3765,23 @@ impl OnlineModel for Robust {
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.wobs);
+        true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.extend((0..self.cfg.n_targets).map(|j| self.target_kish_obs(j)));
         true
     }
 

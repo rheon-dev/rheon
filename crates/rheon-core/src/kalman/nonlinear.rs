@@ -1892,7 +1892,7 @@ impl Kalman {
         let n_eff = self.stats.n_eff();
         let mut pred = vec![f64::NAN; m];
         let mut withheld = crate::Reason::None;
-        if n_eff >= self.cfg.min_weight {
+        if self.floor_met() {
             let zs = self.anchored(x);
             let reverts = self.cfg.reverts();
             let live: Vec<bool> = (0..k).map(|i| self.is_live_as::<false>(i)).collect();
@@ -2012,6 +2012,7 @@ impl Kalman {
         Step {
             withheld,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -2080,7 +2081,7 @@ impl Kalman {
         }
 
         let n_eff = self.stats.n_eff();
-        let ready = n_eff >= self.cfg.min_weight;
+        let ready = self.floor_met();
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(m, f64::NAN);
@@ -2197,6 +2198,9 @@ impl Kalman {
                     }
                 }
                 self.wj[j] = lam * self.wj[j] + weight;
+                if self.kish.is_on() {
+                    self.kish.add_to(j, lam, weight);
+                }
 
                 if self.smoother.is_some() {
                     self.smooth_observe_one(j, ready);
@@ -2227,6 +2231,9 @@ impl Kalman {
                 }
                 self.wj[j] *= lam;
                 self.wsig[j] *= lam;
+                if self.kish.is_on() {
+                    self.kish.decay(j, lam);
+                }
             }
         }
         if ready && (post_unsized || !any_seen) {
@@ -2256,6 +2263,7 @@ impl Kalman {
         } else {
             self.stats.update(&self.zbuf, lam, weight);
         }
+        self.age_shared_kish(lam, weight);
         if weight > 0.0 {
             self.moments_gap = 0.0;
         }

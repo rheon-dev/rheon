@@ -311,6 +311,13 @@ pub struct Pa {
     /// fold after the targets' loop.
     #[serde(skip)]
     avg_taught: Vec<bool>,
+    /// Per target, `Σw²` of the rows that carried it, aged as `w_target`
+    /// by the square of the decay: kept while the default `min_weight`
+    /// floor reads Kish's size `w_target² / Σw²`
+    /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
+    /// while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 thread_local! {
@@ -350,6 +357,7 @@ impl Pa {
             pbuf: crate::constraint::Scratch::default(),
             learned: Vec::new(),
             avg_taught: Vec::new(),
+            kish: Default::default(),
             cfg,
         })
     }
@@ -568,6 +576,18 @@ impl OnlineModel for Pa {
         true
     }
 
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &self.w_target);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&self.w_target, out)
+    }
+
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
     /// step with and without `average`, whose prediction and fold are cold
     /// calls beside it (review 584, M6-7).
@@ -697,7 +717,7 @@ impl OnlineModel for Pa {
                         .sum()
                 }
             };
-            if self.w_target[j] >= self.cfg.min_weight {
+            if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 pred[j] = if track_avg {
                     self.predict_avg_target(j, held, direct, off, x)
                 } else {
@@ -836,6 +856,10 @@ impl OnlineModel for Pa {
             lam,
             weight,
         );
+        if self.kish.is_on() {
+            self.kish
+                .age(|j| y[j].is_some_and(f64::is_finite), lam, weight);
+        }
         out.n_eff = n_eff;
         out.extra = None;
     }
@@ -864,8 +888,8 @@ impl OnlineModel for Pa {
         let fit_intercept = self.cfg.fit_intercept;
         let coef = self.avg.as_ref().map_or(&self.beta, |a| &a.beta);
         let predict_with = |z: &[f64], pred: &mut [f64]| {
-            for ((p, beta), w) in pred.iter_mut().zip(coef).zip(&self.w_target) {
-                if *w >= self.cfg.min_weight {
+            for (j, ((p, beta), w)) in pred.iter_mut().zip(coef).zip(&self.w_target).enumerate() {
+                if self.kish.meets(j, *w, self.cfg.min_weight) {
                     *p = dot_aug(beta, z, fit_intercept);
                 }
             }
@@ -891,6 +915,7 @@ impl OnlineModel for Pa {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -916,7 +941,7 @@ impl OnlineModel for Pa {
                         "pa: its saved coefficients have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
                     ));
                 }
-                if m.w_target.len() != n {
+                if m.w_target.len() != n || !m.kish.fits(n) {
                     return Err(StateError::Invalid(
                         "pa: its saved target weights have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
                     ));

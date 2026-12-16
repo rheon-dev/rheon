@@ -1031,8 +1031,9 @@ def rls_paths_ref(
     ``A = delta * lam^T I + sum_r w_r lam^a_r z_r z_r'`` and ``b_j`` likewise.
     The factor ``R`` is shared, so a row with any null target is learned
     for none (it still ages the sums). Scoring: once the weight of the rows
-    learned from reaches ``min_weight`` (default the number of
-    coefficients; hard rule 8, docs/PLAN.md task 115 (d)); the prior alone
+    learned from reaches ``min_weight`` (hard rule 8, docs/PLAN.md task 115
+    (d)), or their Kish size reaches the default floor, the number of
+    coefficients (PLAN 753); the prior alone
     predicts nothing (review 2026-09-12, S10). ``weight_sum`` is the weight of
     every row. ``coef`` is ``beta`` after the row.
 
@@ -1040,6 +1041,11 @@ def rls_paths_ref(
     n, k = X.shape
     m = Y.shape[1]
     kt = k + 1 if fit_intercept else k
+    # The default floor counts rows, so it is met by Kish's size
+    # ``(sum a)^2 / sum a^2`` of the learned rows' aged weights ``a``, within
+    # the rounding a computed size carries (PLAN 753); a floor given is met
+    # by their weight.
+    kish = min_weight is None
     if min_weight is None:
         min_weight = float(kt)
     prior = np.zeros((m, kt)) if coef_prior is None else np.asarray(coef_prior, float)
@@ -1073,11 +1079,15 @@ def rls_paths_ref(
         if started:
             aged = np.asarray(Wr) * 0.5 ** ((t_now - np.asarray(T)) / half_life)
             weight_sum[i] = float(aged.sum())
-            w_learned = float((aged * np.asarray(learned)).sum())
+            mine = aged * np.asarray(learned)
+            w_learned = float(mine.sum())
+            if kish and w_learned > 0.0:
+                w_learned = w_learned**2 / float((mine**2).sum())
         else:
             weight_sum[i], w_learned = 0.0, 0.0
         z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i].copy()
-        if beta is not None and any(learned) and w_learned >= min_weight:
+        floor = min_weight * (1.0 - 16.0 * np.finfo(float).eps) if kish else min_weight
+        if beta is not None and any(learned) and w_learned >= floor:
             pred[i] = beta @ z
         t_now = t_now + d if started else 0.0
         started = True

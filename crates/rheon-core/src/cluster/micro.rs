@@ -349,6 +349,12 @@ pub struct Micro {
     /// The last step's decay factors.
     #[serde(skip)]
     factors: StepFactors,
+    /// `Σw²` of the rows learned, aged as `n_eff` by the square of its
+    /// decay, kept while the default `min_weight` floor reads Kish's size
+    /// `n_eff² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty, and not
+    /// written, while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 /// The rows' EW mean weight after one more row of weight `w`, `rows` the
@@ -393,6 +399,7 @@ impl Micro {
             w_mean: 0.0,
             w_rows: 0.0,
             factors: StepFactors::default(),
+            kish: Default::default(),
             cfg,
         })
     }
@@ -557,17 +564,24 @@ impl Micro {
 
     /// The six outputs: `cluster`, `dist`, `micro_id`, `outlier`,
     /// `n_clusters`, `n_micro`; all NaN when not ready.
-    fn score(&self, dec: Option<&Decision>, n_eff: f64) -> Vec<f64> {
+    fn score(&self, dec: Option<&Decision>, ready: bool) -> Vec<f64> {
         let mut pred = Vec::new();
-        self.score_into(dec, n_eff, &mut pred);
+        self.score_into(dec, ready, &mut pred);
         pred
     }
 
+    /// Whether the rows learned meet `min_weight`: by their Kish size where
+    /// the default floor reads it ([`Self::kish`]), else by their weight.
+    #[inline]
+    fn floor_met(&self) -> bool {
+        self.kish.meets(0, self.moments.w, self.cfg.min_weight)
+    }
+
     /// [`Self::score`], written over `pred`.
-    fn score_into(&self, dec: Option<&Decision>, n_eff: f64, pred: &mut Vec<f64>) {
+    fn score_into(&self, dec: Option<&Decision>, ready: bool, pred: &mut Vec<f64>) {
         pred.clear();
         pred.resize(6, f64::NAN);
-        if let Some(dec) = dec.filter(|_| n_eff >= self.cfg.min_weight) {
+        if let Some(dec) = dec.filter(|_| ready) {
             if let Some((jp, d)) = dec.nearest_potential {
                 pred[0] = self.mc[jp].label as f64;
                 pred[1] = d;
@@ -812,6 +826,24 @@ impl Micro {
 }
 
 impl OnlineModel for Micro {
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// Started from the weight held, read as a count of rows.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &[self.moments.w]);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.kish.is_on() {
+            return false;
+        }
+        out.push(self.kish.count(0, self.moments.w));
+        true
+    }
+
     /// The checkpoint's cadence measures its clock by the row's stamp (task
     /// 180).
     fn stamp_next(&mut self, stamp: crate::Stamp) {
@@ -842,11 +874,15 @@ impl OnlineModel for Micro {
         }
         let (lam, lam_long) = self.factors.of(self.cfg.decay, d_clock);
         let n_before = self.moments.w;
+        let ready = self.floor_met();
         let valid = x.iter().all(|v| v.is_finite());
         let learn = weight > 0.0 && weight.is_finite() && valid;
 
         // The clock passes for everything the model holds.
         self.moments.decay(lam, lam_long);
+        if self.kish.is_on() {
+            self.kish.decay(0, lam);
+        }
         for m in &mut self.mc {
             m.s.decay(lam);
             m.age += d_clock;
@@ -856,11 +892,14 @@ impl OnlineModel for Micro {
         // Decided once, as a row of the mean weight, and read before
         // anything moves.
         let dec = valid.then(|| self.decide(x, 1.0));
-        self.score_into(dec.as_ref(), n_before, &mut out.pred);
+        self.score_into(dec.as_ref(), ready, &mut out.pred);
 
         if let Some(dec) = dec.filter(|_| learn) {
             self.w_mean = mean_weight(&mut self.w_rows, self.w_mean, weight);
             self.moments.absorb(x, weight);
+            if self.kish.is_on() {
+                self.kish.add_to(0, 1.0, weight);
+            }
             self.learn_row(x, weight, &dec);
         }
         // The checkpoint, on the clock or the learned rows, whichever comes
@@ -895,7 +934,8 @@ impl OnlineModel for Micro {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
-            pred: self.score(dec.as_ref(), self.moments.w),
+            target_kish: Vec::new(),
+            pred: self.score(dec.as_ref(), self.floor_met()),
             n_eff: self.moments.w,
             extra: None,
         }
@@ -923,6 +963,7 @@ impl OnlineModel for Micro {
                         .map(|c| c.label)
                         .collect();
                 if !m.moments.has_shape(p)
+                    || !m.kish.fits(1)
                     || m.mw.len() != p
                     || m.mc.iter().any(|c| !c.s.has_width(p))
                     || labels.len() != m.n_clusters

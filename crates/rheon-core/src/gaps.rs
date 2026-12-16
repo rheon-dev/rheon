@@ -1275,25 +1275,29 @@ impl Acc {
         f: f64,
         out: &mut Vec<Option<f64>>,
     ) -> bool {
-        if old.cross.w == 0.0 {
+        if old.is_empty() {
             return false;
         }
         out.clear();
-        out.extend((0..self.grams.grams.len()).map(|g| {
-            let live = &self.grams.grams[g];
-            let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
-            let w = live.n_eff() - f * then.w;
-            let q_now = live.q_sum()?;
-            let q = q_now - f * f * then.q?;
-            // A Kish sum the subtraction leaves no digit of is no
-            // size (`crate::truncated`; review 2026-10-05, CE6b).
-            let digits = q > 64.0 * f64::EPSILON * q_now;
-            // And a Gram that has learned no row since holds none
-            // (`Moments::holds_rows`; task 217).
-            (w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && digits && then.holds_rows(live))
-                .then(|| w * w / q)
-        }));
+        out.extend((0..self.grams.grams.len()).map(|g| self.window_kish_of(old, f, g)));
         true
+    }
+
+    /// Gram `g`'s Kish size inside the window, as [`Self::window_kish_into`]
+    /// reads each: `None` where the window holds none of its rows.
+    pub(crate) fn window_kish_of(&self, old: &AccSnap, f: f64, g: usize) -> Option<f64> {
+        let live = &self.grams.grams[g];
+        let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
+        let w = live.n_eff() - f * then.w;
+        let q_now = live.q_sum()?;
+        let q = q_now - f * f * then.q?;
+        // A Kish sum the subtraction leaves no digit of is no
+        // size (`crate::truncated`; review 2026-10-05, CE6b).
+        let digits = q > 64.0 * f64::EPSILON * q_now;
+        // And a Gram that has learned no row since holds none
+        // (`Moments::holds_rows`; task 217).
+        (w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && digits && then.holds_rows(live))
+            .then(|| w * w / q)
     }
 
     pub(crate) fn window_weights(&self, old: &AccSnap, f: f64) -> Option<(f64, Vec<f64>)> {
@@ -2114,6 +2118,12 @@ crate::clone_fields!(AccSnap {
 });
 
 impl AccSnap {
+    /// Whether the snapshot holds no weight: a window's edge before its
+    /// first learned row, where the live sums are the window's.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.cross.w == 0.0
+    }
+
     /// Take a row learned late into this snapshot (PLAN 670;
     /// [`crate::Snapshots::absorb_late`]): `z`, `y` at weight `w` in the
     /// snapshot's own frame, with no step of decay, by the steps

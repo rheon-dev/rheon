@@ -1121,6 +1121,29 @@ fn accepts(features: &FeatureRows, weight: Option<&[f64]>, i: usize) -> bool {
     all_usable(features.row(i)) && weight.map(|w| usable_weight(w[i])).unwrap_or(true)
 }
 
+/// Target `tj`'s Kish size as the row's read gated on it: the step's
+/// ([`rheon_core::Step::target_kish`]), which a step and a read fill from
+/// the state before the row and a read that trims a window writes over;
+/// else none. A model that keeps one size for every target (`ew_cov`,
+/// `ew_class`) reports it once, as it reports one shared weight.
+#[inline]
+fn kish_of(step_kish: &[f64], tj: usize) -> f64 {
+    match step_kish {
+        [only] => *only,
+        v => v.get(tj).copied().unwrap_or(0.0),
+    }
+}
+
+/// Whether target `target`'s Kish size `n` is short of its floor: met
+/// within the rounding a computed size carries
+/// ([`rheon_core::kish_meets`]).
+#[inline]
+fn kish_below(n: f64, min_weight: &[f64], target: usize) -> bool {
+    min_weight
+        .get(target)
+        .is_some_and(|t| !rheon_core::kish_meets(n, *t))
+}
+
 /// True when this target has not reached its own warmup threshold yet.
 #[inline]
 fn step_n_eff_below(n_eff: f64, min_weight: &[f64], target: usize) -> bool {
@@ -1389,9 +1412,10 @@ impl Stream {
                 if let (AnyModel::EwRidge(a), AnyModel::EwRidge(b)) = (&mut m, &fresh) {
                     a.adopt_identification(b);
                 }
-                if let (AnyModel::Robust(a), AnyModel::Robust(b)) = (&mut m, &fresh) {
-                    a.set_min_weight_kish(b.min_weight_kish());
-                }
+                // The default `min_weight` floor reads Kish's size: a state
+                // saved before it did takes it up on load, its weight read
+                // as a count of rows (`set_min_weight_kish`).
+                m.set_min_weight_kish(fresh.min_weight_kish());
                 // The state's cfg is the model's, but the stream feeds it the
                 // spec's columns and reads the spec's slots: a state whose
                 // cfg is another width would index past both (review
@@ -3806,9 +3830,12 @@ fn run_instance(
     let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
     let has_min_weight = min_weight.iter().any(|&v| v > 0.0);
-    let kish_min_weight = has_min_weight
-        && inst.spec.min_weight.is_none()
-        && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
+    let kish_min_weight =
+        has_min_weight && inst.spec.min_weight.is_none() && inst.model.get().min_weight_kish();
+    // Kish's size of a fit whose weights are each the decay's share of a
+    // row tops out at `2c - 1` for a weight ceiling of `c` rows' worth;
+    // `quantile` counts its rows at their decay, as a weight, so `c`.
+    let kish_squares_decay = !matches!(inst.spec.model, ModelKind::Quantile { .. });
     let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -4284,11 +4311,6 @@ fn run_instance(
         // long gap. A row released from the `embargo` buffer folds what its
         // score kept instead. The drift detector folds the same residuals
         // ([`Persisted::ungated_drift`]).
-        if kish_min_weight && let AnyModel::Robust(m) = inst.model.get() {
-            sc.target_kish.clear();
-            sc.target_kish
-                .extend((0..inst.spec.m()).map(|j| m.target_kish_obs(j)));
-        }
         let keep = (inst.ungated_spread || inst.ungated_drift)
             && inst.residuals
             && plan.direct()
@@ -4302,8 +4324,13 @@ fn run_instance(
                 // weights before it say, so it is read below its floor on
                 // every row: which rows have left by the stamp is the
                 // model's read to decide, not a second reading of it here.
+                // The state's Kish sizes before the row, read here alone:
+                // the step reports them for its gate below.
                 let short = (reads_at_stamp && !cuts)
-                    || (kish_min_weight && sc.target_kish.iter().any(|&k| k < top))
+                    || (kish_min_weight && {
+                        inst.model.get().target_kish_into(&mut sc.target_kish);
+                        sc.target_kish.iter().any(|&k| k < top)
+                    })
                     || if inst.model.get().target_n_eff_into(&mut sc.tn) {
                         sc.tn.iter().any(|&w| w < top)
                     } else {
@@ -4365,8 +4392,12 @@ fn run_instance(
             if plan.outside {
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
-                // put in place below, for the diagnostics.
+                // put in place below, for the diagnostics. Its gate reads
+                // the state's Kish sizes, as a step would report them.
                 step.pred.fill(f64::NAN);
+                if kish_min_weight {
+                    inst.model.get().target_kish_into(&mut step.target_kish);
+                }
             } else {
                 // A held row released for its label: a model that scores its
                 // own predictions scores the ones it was served, which its
@@ -4411,6 +4442,10 @@ fn run_instance(
             }
             step.withheld = rheon_core::Reason::None;
             step.target_n_eff.clear();
+            // The read's Kish sizes are the state's now, which
+            // `report_read` puts here where the read wrote none: a size a
+            // step of the buffer left would gate this row on another state.
+            step.target_kish.clear();
             if let AnyModel::Kalman(k) = inst.model.get() {
                 k.predict_with_weight_into(xs, &sc.ys, score_d, w, step);
             } else if let AnyModel::Bandit(b) = inst.model.get() {
@@ -4535,15 +4570,15 @@ fn run_instance(
             let own_weights = !step.target_n_eff.is_empty();
             if keep && !kept {
                 let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
-                    let gate_val = if kish_min_weight {
-                        sc.target_kish.get(tj).copied().unwrap_or(0.0)
+                    if kish_min_weight {
+                        kish_below(kish_of(&step.target_kish, tj), min_weight, tj)
                     } else {
-                        match step.target_n_eff.get(tj) {
+                        let gate_val = match step.target_n_eff.get(tj) {
                             Some(&w) => w,
                             None => step.n_eff,
-                        }
-                    };
-                    step_n_eff_below(gate_val, min_weight, tj)
+                        };
+                        step_n_eff_below(gate_val, min_weight, tj)
+                    }
                 });
                 if below {
                     keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
@@ -4555,11 +4590,15 @@ fn run_instance(
                     None => step.n_eff,
                 };
                 let gate_val = if kish_min_weight {
-                    sc.target_kish.get(tj).copied().unwrap_or(0.0)
+                    kish_of(&step.target_kish, tj)
                 } else {
                     weight
                 };
-                let below = step_n_eff_below(gate_val, min_weight, tj);
+                let below = if kish_min_weight {
+                    kish_below(gate_val, min_weight, tj)
+                } else {
+                    step_n_eff_below(gate_val, min_weight, tj)
+                };
                 debug_assert!(
                     below || !gate_moot,
                     "the noise gate was skipped on a row the min_weight floor does not withhold"
@@ -4589,7 +4628,7 @@ fn run_instance(
                     let gate_ceiling = if kish_min_weight {
                         if w > 0.0 && w.is_finite() {
                             let ratio = ceiling / w;
-                            if matches!(inst.spec.model, ModelKind::Huber { .. }) {
+                            if kish_squares_decay {
                                 (2.0 * ratio - 1.0).max(0.0)
                             } else {
                                 ratio

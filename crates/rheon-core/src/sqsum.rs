@@ -222,9 +222,254 @@ impl<'de> serde::Deserialize<'de> for KishSum {
     }
 }
 
+/// Whether Kish's size `n` meets the floor `floor`, within the rounding a
+/// computed size carries ([`crate::inflation::KISH_ROUNDING`]): three rows
+/// of weight 0.01 read `2.9999999999999996`, and meet a floor of 3. At
+/// whole numbers below `2^48` it is `n >= floor` exactly, so a floor that
+/// is a count of rows is met on the row it was met on by the weight of
+/// rows of weight 1.
+#[inline]
+pub fn kish_meets(n: f64, floor: f64) -> bool {
+    n >= floor * (1.0 - crate::inflation::KISH_ROUNDING)
+}
+
+/// Each weight tracker's sum of squared weights, `Σw² = q · 4^s`, kept
+/// beside its weight `W` so that the default `min_weight` floor reads
+/// Kish's effective size `W² / Σw²` of the same rows (the models' docs,
+/// "min_weight"): aged by the square of the decay the weight is aged by,
+/// and fed the square of the weight it is fed, so a row of weight 0 moves
+/// it no more than it moves the weight (hard rule 9). Kept only while the
+/// floor reads it: empty, and not written, otherwise, so a model whose
+/// floor is the weight keeps the bytes it had.
+///
+/// Written as one [`KishSum`] a tracker.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Squares {
+    q: Vec<f64>,
+    s: Vec<i32>,
+}
+
+impl Squares {
+    /// Sums whose Kish size is each tracker's weight as it stands, read as a
+    /// count of rows: where a model takes up the floor with weight already
+    /// learned and no squares kept for it (a state saved before they were,
+    /// or under a floor that read the weight), the floor goes on from the
+    /// count the weight floor read, and the rows learned after it count by
+    /// their squares. Exact at weights of 1 with no decay, where the sum of
+    /// the squares is the weight.
+    pub(crate) fn as_counts(weights: &[f64]) -> Self {
+        let mut out = Self {
+            q: Vec::with_capacity(weights.len()),
+            s: Vec::with_capacity(weights.len()),
+        };
+        for &w in weights {
+            if !(w > 0.0 && w.is_finite()) {
+                out.q.push(0.0);
+                out.s.push(0);
+            } else if (LO..=HI).contains(&w) {
+                // `w² / w`, a double within an ulp of `w`, and `w` exactly
+                // at a whole number below `2^26`.
+                out.q.push(w);
+                out.s.push(0);
+            } else {
+                // At its own power of two: `(w 2^-e)² / (w 4^-e)`.
+                let (_, e) = crate::held_median::frexp(w);
+                out.q.push(ldexp(w, -2 * e));
+                out.s.push(e as i32);
+            }
+        }
+        out
+    }
+
+    /// Whether any tracker is kept.
+    #[inline]
+    pub(crate) fn is_on(&self) -> bool {
+        !self.q.is_empty()
+    }
+
+    /// Keep the sums, for trackers whose weights are `weights`, or drop
+    /// them: started from the weights read as counts ([`Self::as_counts`])
+    /// where none are kept yet, and left as they are where they are.
+    pub(crate) fn set_on(&mut self, on: bool, weights: &[f64]) {
+        if !on {
+            *self = Self::default();
+        } else if !self.is_on() {
+            *self = Self::as_counts(weights);
+        }
+    }
+
+    /// Whether tracker `j`, of weight `w`, meets `floor`: by Kish's size
+    /// where the sums are kept ([`kish_meets`]), else by its weight.
+    #[inline]
+    pub(crate) fn meets(&self, j: usize, w: f64, floor: f64) -> bool {
+        if self.is_on() {
+            kish_meets(self.count(j, w), floor)
+        } else {
+            w >= floor
+        }
+    }
+
+    /// Each tracker's Kish size from its weight in `weights`, written over
+    /// `out`, where the sums are kept; `false`, with `out` cleared, where
+    /// they are not ([`crate::OnlineModel::target_kish_into`]).
+    pub(crate) fn counts_into(&self, weights: &[f64], out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.is_on() {
+            return false;
+        }
+        out.extend(weights.iter().enumerate().map(|(j, &w)| self.count(j, w)));
+        true
+    }
+
+    /// Age every tracker by `lam` (its square, the sum's) and add the
+    /// square of `weight` to those `carried` says the row reached: the
+    /// counterpart of [`crate::model::age_target_weights`].
+    #[inline]
+    pub(crate) fn age(&mut self, carried: impl Fn(usize) -> bool, lam: f64, weight: f64) {
+        for (j, (q, s)) in self.q.iter_mut().zip(self.s.iter_mut()).enumerate() {
+            add(q, s, lam, if carried(j) { weight } else { 0.0 });
+        }
+    }
+
+    /// Tracker `j`'s sum after a row of `weight` it reached, aged by `lam`.
+    #[inline]
+    pub(crate) fn add_to(&mut self, j: usize, lam: f64, weight: f64) {
+        add(&mut self.q[j], &mut self.s[j], lam, weight);
+    }
+
+    /// Tracker `j`'s sum scaled by `lam²` with no row, the ageing of a
+    /// weight alone (a step of the clock its row did not reach).
+    #[inline]
+    pub(crate) fn decay(&mut self, j: usize, lam: f64) {
+        add(&mut self.q[j], &mut self.s[j], lam, 0.0);
+    }
+
+    /// Kish's size of tracker `j`'s rows, `W² / Σw²` from its weight `w`;
+    /// 0 where it has none, so a floor above 0 withholds it.
+    #[inline]
+    pub(crate) fn count(&self, j: usize, w: f64) -> f64 {
+        count(w, self.q[j], self.s[j]).unwrap_or(0.0)
+    }
+
+    /// Whether a loaded set is whole: none kept, or one sum a tracker of
+    /// `n`, each a number of at least 0 at a power a weight makes.
+    pub(crate) fn fits(&self, n: usize) -> bool {
+        (self.q.is_empty() || self.q.len() == n)
+            && self.q.iter().all(|q| *q >= 0.0 && q.is_finite())
+            && self.s.iter().all(|&s| scale_fits(s))
+    }
+}
+
+impl serde::Serialize for Squares {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = ser.serialize_seq(Some(self.q.len()))?;
+        for (&q, &s) in self.q.iter().zip(&self.s) {
+            seq.serialize_element(&KishSum { q: Some(q), s })?;
+        }
+        seq.end()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Squares {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let sums = Vec::<KishSum>::deserialize(de)?;
+        let mut out = Self {
+            q: Vec::with_capacity(sums.len()),
+            s: Vec::with_capacity(sums.len()),
+        };
+        for k in sums {
+            let Some(q) = k.q else {
+                return Err(serde::de::Error::custom(
+                    "a sum of squared weights that is missing, which no state of this build writes",
+                ));
+            };
+            out.q.push(q);
+            out.s.push(k.s);
+        }
+        Ok(out)
+    }
+}
+
+/// Serde's `skip_serializing_if` for [`Squares`]: none kept is not written.
+pub(crate) fn squares_off(s: &Squares) -> bool {
+    !s.is_on()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A set started from the weights reads them as counts: exactly at
+    /// whole numbers, within an ulp elsewhere, and 0 where there is none;
+    /// past the plain range, at a power of its own, the same.
+    #[test]
+    fn squares_started_from_weights_read_the_weights() {
+        let ws = [0.0, 1.0, 7.0, 1e6, 0.37, 3e-90, 2.5e95, 1e-200];
+        let sq = Squares::as_counts(&ws);
+        assert!(sq.fits(ws.len()));
+        for (j, &w) in ws.iter().enumerate() {
+            let n = sq.count(j, w);
+            if w == 0.0 {
+                assert_eq!(n, 0.0);
+            } else if w.fract() == 0.0 && w < 1e7 {
+                assert_eq!(n, w, "{w}");
+            } else {
+                assert!((n - w).abs() <= 2.0 * f64::EPSILON * w, "{w}: {n}");
+            }
+        }
+        // And kept as a sum of squares from there: a row of weight 1 on a
+        // count of 7 with no decay, `64 / 8` -- the sum `7 + 1` read as
+        // squares, `8² / 8`.
+        let mut sq = Squares::as_counts(&[7.0]);
+        sq.age(|_| true, 1.0, 1.0);
+        assert_eq!(sq.count(0, 8.0), 8.0);
+    }
+
+    /// Kish's size of equal weights is their count to the rounding the
+    /// floor reads within, at every scale; of rows decayed, the closed
+    /// form.
+    #[test]
+    fn squares_count_kish_size() {
+        for c in [1.0, 0.01, 0.1, 3.0, 1e-120, 1e90] {
+            let mut sq = Squares::as_counts(&[0.0]);
+            let mut w = 0.0;
+            for _ in 0..3 {
+                sq.age(|_| true, 1.0, c);
+                w += c;
+            }
+            let n = sq.count(0, w);
+            assert!(kish_meets(n, 3.0), "{c}: {n}");
+            assert!(!kish_meets(n, 3.0 + 1e-12), "{c}: {n}");
+        }
+        let lam: f64 = 0.8;
+        let mut sq = Squares::as_counts(&[0.0]);
+        let mut w = 0.0;
+        for _ in 0..5 {
+            sq.age(|_| true, lam, 1.0);
+            w = lam * w + 1.0;
+        }
+        let (a, b): (f64, f64) = (
+            (0..5).map(|i| lam.powi(i)).sum(),
+            (0..5).map(|i| lam.powi(2 * i)).sum(),
+        );
+        assert!((sq.count(0, w) - a * a / b).abs() < 1e-12);
+        assert!(
+            sq.count(0, w) > w,
+            "decayed rows of weight 1: Kish's size passes their weight"
+        );
+    }
+
+    /// The bytes of a set at its plain scale are a list of numbers, and a
+    /// set reads back the same; none kept is not written.
+    #[test]
+    fn squares_round_trip() {
+        let mut sq = Squares::as_counts(&[2.0, 1e-200]);
+        sq.age(|j| j == 0, 0.5, 3.0);
+        let back: Squares = rmp_serde::from_slice(&rmp_serde::to_vec(&sq).unwrap()).unwrap();
+        assert_eq!(back, sq);
+        assert!(squares_off(&Squares::default()));
+    }
 
     /// At weights near 1 the parts are the plain sum, to the bit, and the
     /// scale stays 0; at every power of two of the weights the count is the

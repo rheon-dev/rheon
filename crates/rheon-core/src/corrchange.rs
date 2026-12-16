@@ -3580,6 +3580,7 @@ impl CorrChange {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: self.read(x, key),
             n_eff: self.n_eff,
             extra: None,
@@ -3879,6 +3880,7 @@ impl crate::OnlineModel for CorrChange {
         crate::Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred: self.read(x, key),
             n_eff: self.n_eff,
             extra: None,

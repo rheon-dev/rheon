@@ -129,7 +129,7 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   Seventy-five exceptions are there; a new one is added there and counted here.
+   Seventy-six exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -150,7 +150,10 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    `n_eff`, so after a gap `min_weight` can withhold a fit exactly as good as before it; `ewridge`'s mean-form fit does not move on a gap either, so this is the
    library's convention, not one model's quirk (review 2026-09-12, D10). Each target's
    `min_weight` is checked against that target's own weight where the model keeps one
-   (S2); the emitted `weight_sum` is the shared weight either way.
+   (S2); the emitted `weight_sum` is the shared weight either way. The default
+   `min_weight`, a count of rows, is compared with Kish's size `(Σw)²/Σw²` of the
+   same rows, decayed, windowed and per target as `n_eff` is; a `min_weight` given
+   is compared with `n_eff` (the user, 2026-12-15, PLAN 753).
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts

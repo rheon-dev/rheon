@@ -626,6 +626,12 @@ pub struct EwClass {
     /// skipped in state and ignored in `PartialEq`.
     #[serde(skip)]
     decay_cache: crate::shrink::ExpCache,
+    /// Whether the default `min_weight` floor reads Kish's size of the
+    /// labelled rows ([`OnlineModel::min_weight_kish`]): set from the spec,
+    /// and not part of the state, whose classes keep the sums of squares it
+    /// reads.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 impl Serialize for EwClass {
@@ -849,6 +855,7 @@ impl EwClass {
             work: ScoreWork::default(),
             settle_held: false,
             decay_cache: crate::shrink::ExpCache::default(),
+            min_weight_kish: false,
         })
     }
 
@@ -890,6 +897,7 @@ impl EwClass {
         out.classes = classes;
         out.diag_classes = diag_classes;
         out.n_eff = n_eff;
+        out.min_weight_kish = template.min_weight_kish;
         out
     }
 
@@ -921,6 +929,64 @@ impl EwClass {
                 }
             }
             _ => self.n_eff,
+        }
+    }
+
+    /// Whether the model meets `min_weight`: by Kish's size of the labelled
+    /// rows where the default floor reads it ([`Self::label_kish`]), else by
+    /// the weight [`Self::n_eff`].
+    #[inline]
+    fn floor_met(&self) -> bool {
+        if self.min_weight_kish {
+            crate::sqsum::kish_meets(self.label_kish(), self.cfg.min_weight)
+        } else {
+            self.n_eff() >= self.cfg.min_weight
+        }
+    }
+
+    /// Kish's size `(Σ_c W_c)² / Σ_c Q_c` of the labelled rows, every class's
+    /// weight `W_c` and sum of squares `Q_c` together, inside the window
+    /// under one as the label's weight is read
+    /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight, or
+    /// where the window's subtraction leaves no digit of the sum of squares
+    /// (`crate::truncated`). A class with no sum of squares kept reads its
+    /// weight as a count of rows.
+    fn label_kish(&self) -> f64 {
+        let (mut w, mut q, mut q_scale) = (0.0, 0.0, 0.0);
+        let mut add = |wc: f64, qc: Option<f64>| {
+            w += wc;
+            let qc = qc.unwrap_or(wc);
+            q += qc;
+            q_scale += qc;
+        };
+        for c in &self.classes {
+            add(c.n_eff(), c.q_sum());
+        }
+        for c in &self.diag_classes {
+            add(c.n_eff(), c.q_sum());
+        }
+        let cut = self
+            .win
+            .as_ref()
+            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
+        let total = w;
+        if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {
+            for m in &old.classes {
+                w -= f * m.w;
+                q -= f * f * m.q.unwrap_or(m.w);
+            }
+            for m in &old.diag_classes {
+                w -= f * m.w;
+                q -= f * f * m.q.unwrap_or(m.w);
+            }
+            if w <= crate::window::EMPTY_FRACTION * total || !w.is_finite() {
+                return 0.0;
+            }
+        }
+        if w > 0.0 && q > 64.0 * f64::EPSILON * q_scale {
+            w * (w / q)
+        } else {
+            0.0
         }
     }
 
@@ -1316,7 +1382,7 @@ impl EwClass {
             out.clear();
             out.resize(1 + nc, f64::NAN);
         };
-        if !valid || self.n_eff() < self.cfg.min_weight {
+        if !valid || !self.floor_met() {
             return nan(out);
         }
         // Under a `window`, every class is scored on its truncated moments.
@@ -1633,6 +1699,25 @@ impl EwClass {
 }
 
 impl OnlineModel for EwClass {
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// The classes keep their sums of squares whatever the floor, so the
+    /// floor reads them from the first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.push(self.label_kish());
+        true
+    }
+
     fn stamp_next(&mut self, stamp: crate::Stamp) {
         if let Some(win) = self.win.as_mut() {
             win.snaps.stamp_next(stamp);

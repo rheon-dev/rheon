@@ -182,6 +182,11 @@ pub(crate) fn write_ready_coefs(
     let model = solved.as_ref().unwrap_or(model);
     let own_weights = model.target_n_eff_into(tn_buf);
     let shared_w = model.n_eff();
+    // The default floor reads each target's Kish size, where the model's
+    // floor does ([`AnyModel::min_weight_kish`]), into a vector this thread
+    // keeps, so a parent's row allocates none.
+    let mut kish = KISH.take();
+    let reads_kish = model.target_kish_into(&mut kish);
     for j in 0..m {
         let w_j = if own_weights {
             tn_buf.get(j).copied().unwrap_or(shared_w)
@@ -189,7 +194,12 @@ pub(crate) fn write_ready_coefs(
             shared_w
         };
         let floor_j = min_weight.get(j).copied().unwrap_or(0.0);
-        if w_j < floor_j {
+        let short = if reads_kish {
+            !rheon_core::kish_meets(kish.get(j).copied().unwrap_or(0.0), floor_j)
+        } else {
+            w_j < floor_j
+        };
+        if short {
             continue;
         }
         let target_dst = &mut dst[j * k_total..(j + 1) * k_total];
@@ -212,4 +222,10 @@ pub(crate) fn write_ready_coefs(
             target_dst.copy_from_slice(slot);
         }
     }
+    KISH.set(kish);
+}
+
+thread_local! {
+    /// [`write_ready_coefs`]' targets' Kish sizes, kept across its calls.
+    static KISH: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
 }

@@ -488,6 +488,12 @@ pub struct Lasso {
     /// scores ([`OnlineModel::score_served_next`]). Not state.
     #[serde(skip)]
     served: Served,
+    /// Whether the default `min_weight` floor reads each target's Kish
+    /// size, its Gram's, inside the window under one
+    /// ([`OnlineModel::min_weight_kish`]): set from the spec, and not part
+    /// of the state, whose Grams keep the sums it reads.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 /// [`Lasso::kish`]: each Gram's Kish size before the row, before it learns
@@ -737,6 +743,7 @@ impl Lasso {
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),
             kish: crate::window::Kept::default(),
+            min_weight_kish: false,
             fit_age: None,
             settle_held: SettleHeld::default(),
             served: Served::default(),
@@ -770,6 +777,7 @@ impl Lasso {
         let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
         out.acc = acc;
         out.first_period_by_share = template.first_period_by_share;
+        out.min_weight_kish = template.min_weight_kish;
         out.solve();
         out
     }
@@ -1822,6 +1830,40 @@ impl OnlineModel for Lasso {
             Some((_, wj)) => out.extend_from_slice(&wj),
             None => out.extend_from_slice(&self.acc.wj),
         }
+        true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// The Grams keep their sums of squares whatever the floor, so the
+    /// floor reads them from the first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    /// Each target's Gram's Kish size, inside the window under one, as the
+    /// target's weight is read ([`Self::gram_kish_into`]).
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        // Each target's alone, so a row reads them with nothing allocated.
+        let cut = self.win.as_ref().and_then(|win| {
+            win.snaps
+                .cut(win.clock, self.cfg.decay, 0)
+                .filter(|(_, old)| !old.acc.is_empty())
+        });
+        out.extend((0..self.cfg.n_targets).map(|j| {
+            let g = self.acc.grams.of[j];
+            match &cut {
+                Some((f, old)) => self.acc.window_kish_of(&old.acc, *f, g),
+                None => EwCov::n_kish(&self.acc.grams.grams[g]),
+            }
+            .unwrap_or(0.0)
+        }));
         true
     }
 

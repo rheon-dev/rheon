@@ -29,3 +29,4 @@ include!("model_contract/lower_floor.rs");
 include!("model_contract/generated.rs");
 include!("model_contract/recovery_since_2_0.rs");
 include!("model_contract/stamped.rs");
+include!("model_contract/kish_floor.rs");

@@ -406,6 +406,7 @@ impl Kalman {
             smoother: None,
             nl_work: None,
             revert_underflow: super::RevertUnderflow::default(),
+            kish: self.kish.clone(),
         }
     }
 }

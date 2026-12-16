@@ -7057,6 +7057,7 @@ pub fn all() -> Vec<Case> {
     .chain(shrink_diag::cases())
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
+    .chain(kish_floor::cases())
     .collect()
 }
 
@@ -7742,6 +7743,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 
 // After `case!`, which the part uses.
 mod corrchange_clock;
+mod kish_floor;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod shrink_diag;

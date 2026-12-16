@@ -33,6 +33,16 @@ pub struct Step {
     /// ([`Self::share_weights`]): a reader takes `n_eff` for a target the
     /// vector does not hold.
     pub target_n_eff: Vec<f64>,
+    /// Per target, Kish's effective size `(Σw)²/Σw²` of the same rows as
+    /// [`Self::target_n_eff`]'s weight, where the model's `min_weight` floor
+    /// reads it ([`OnlineModel::min_weight_kish`]): the default floor, a
+    /// count of unknowns, is a count of rows whatever the weights' scale.
+    /// [`OnlineModel::step_into`] puts the state's
+    /// [`OnlineModel::target_kish_into`] here before the row; a model whose
+    /// read trims a window writes the trimmed rows' size over it. Empty for
+    /// a model whose floor reads the weight, and in the `Step`
+    /// [`OnlineModel::step`] returns: a gate's input, not an output.
+    pub target_kish: Vec<f64>,
 }
 
 thread_local! {
@@ -41,6 +51,11 @@ thread_local! {
     /// row does not make a vector a row of weights its `n_eff` already says
     /// (rheon-bench's `allocations`).
     static STEP_WEIGHTS: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
+    /// The vector [`OnlineModel::step`] reads the targets' Kish sizes into,
+    /// kept across its rows likewise: a gate's input, which a caller that
+    /// gates on it reads through [`OnlineModel::step_into`], so an owned
+    /// `Step` hands none back.
+    static STEP_KISH: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 impl Step {
@@ -1106,9 +1121,11 @@ pub trait OnlineModel: Sized {
     fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
         let mut out = Step {
             target_n_eff: STEP_WEIGHTS.take(),
+            target_kish: STEP_KISH.take(),
             ..Step::default()
         };
         self.step_into(x, y, d_clock, weight, &mut out);
+        STEP_KISH.set(std::mem::take(&mut out.target_kish));
         let kept = if out.target_n_eff.is_empty() {
             std::mem::take(&mut out.target_n_eff)
         } else {
@@ -1162,6 +1179,8 @@ pub trait OnlineModel: Sized {
         if !self.row_writes_weights() {
             self.target_n_eff_into(&mut out.target_n_eff);
         }
+        out.target_kish.clear();
+        self.target_kish_into(&mut out.target_kish);
         self.step_row_into(x, y, d_clock, weight, out);
         if own != Reason::None {
             out.withheld = own;
@@ -1227,6 +1246,9 @@ pub trait OnlineModel: Sized {
         }
         if s.target_n_eff.is_empty() {
             self.target_n_eff_into(&mut s.target_n_eff);
+        }
+        if s.target_kish.is_empty() {
+            self.target_kish_into(&mut s.target_kish);
         }
         s.share_weights();
     }
@@ -1667,6 +1689,35 @@ pub trait OnlineModel: Sized {
     /// and says whether it did; a model that keeps no weight per target
     /// leaves every target on the shared `n_eff` -- hence the default.
     fn target_n_eff_into(&self, _out: &mut Vec<f64>) -> bool {
+        false
+    }
+
+    /// Whether the model's `min_weight` floor reads each target's Kish
+    /// effective size `(Σw)²/Σw²` of the rows its fit is read from, rather
+    /// than their weight `Σw`: set where the floor is the default, a count
+    /// of the fit's unknowns, which a count of rows meets whatever the
+    /// weights' scale ([`Self::set_min_weight_kish`]). The weight a row
+    /// reports, `n_eff`, is the weight either way (hard rule 8). `false`
+    /// for a model whose floor reads the weight -- hence the default.
+    fn min_weight_kish(&self) -> bool {
+        false
+    }
+
+    /// Have the `min_weight` floor read Kish's size ([`Self::min_weight_kish`])
+    /// or the weight. A model that reads Kish's size from sums it keeps for
+    /// another purpose needs nothing more; one that keeps none starts them
+    /// here, from the weight it holds read as a count of rows. A model with
+    /// no such floor ignores it -- hence the default.
+    fn set_min_weight_kish(&mut self, _on: bool) {}
+
+    /// Each target's Kish effective size of the rows [`Self::target_n_eff_into`]'s
+    /// weight is of, before this row's update, where the floor reads it
+    /// ([`Self::min_weight_kish`]): `(Σw)²/Σw²`, both sums aged alike (the
+    /// squares by the square of the decay), inside the window under one,
+    /// and 0 for a target with no weight. Clears and fills `out`, an entry
+    /// a target, and says whether it did; `false` where the floor reads the
+    /// weight -- hence the default.
+    fn target_kish_into(&self, _out: &mut Vec<f64>) -> bool {
         false
     }
 

@@ -339,6 +339,13 @@ pub struct Ftrl {
     /// skipped in state and ignored in `PartialEq`.
     #[serde(skip)]
     decay_cache: crate::shrink::ExpCache,
+    /// Per target, `Σw²` of the rows that taught it, aged as `w_target`
+    /// by the square of the decay: kept while the default `min_weight`
+    /// floor reads Kish's size `w_target² / Σw²`
+    /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
+    /// while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 fn no_warmup(w: &Warmup) -> bool {
@@ -394,6 +401,7 @@ impl Ftrl {
             warmup: Warmup::default(),
             y_spread,
             decay_cache: crate::shrink::ExpCache::default(),
+            kish: Default::default(),
             cfg,
         })
     }
@@ -1367,6 +1375,18 @@ impl OnlineModel for Ftrl {
         true
     }
 
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &self.w_target);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&self.w_target, out)
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -1547,7 +1567,7 @@ impl OnlineModel for Ftrl {
                 }
                 FtrlLoss::Squared => raw,
             };
-            if self.w_target[j] >= self.cfg.min_weight {
+            if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 pred[j] = p;
             }
             let taught = self.teach(j, p, y[j], lam, weight);
@@ -1556,6 +1576,9 @@ impl OnlineModel for Ftrl {
             // expression): read above, and in `teach`, as it stood before
             // the row, and by no other target.
             self.w_target[j] = lam * self.w_target[j] + if taught { weight } else { 0.0 };
+            if self.kish.is_on() {
+                self.kish.add_to(j, lam, if taught { weight } else { 0.0 });
+            }
         }
         if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
@@ -1596,7 +1619,7 @@ impl OnlineModel for Ftrl {
         let pen = self.penalties();
         let score = |x: &[f64], pred: &mut [f64]| {
             for (j, p) in pred.iter_mut().enumerate() {
-                if self.w_target[j] < self.cfg.min_weight {
+                if !self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                     continue;
                 }
                 let raw: f64 = (0..k)
@@ -1631,6 +1654,7 @@ impl OnlineModel for Ftrl {
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -1659,7 +1683,7 @@ impl OnlineModel for Ftrl {
                         "its running sums have the wrong shape",
                     ));
                 }
-                if m.w_target.len() != n {
+                if m.w_target.len() != n || !m.kish.fits(n) {
                     return Err(crate::model::damaged(
                         "ftrl",
                         "its saved target weights have the wrong shape",

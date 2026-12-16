@@ -3016,6 +3016,12 @@ pub struct EwCovModel {
     /// Cached `cfg.decay.factor(d_clock)` for up to 4 recent clock steps.
     #[serde(skip)]
     decay_cache: crate::shrink::ExpCache,
+    /// Whether the default `min_weight` floor reads Kish's size of the rows
+    /// the statistics are read from ([`crate::OnlineModel::min_weight_kish`]):
+    /// set from the spec, and not part of the state, whose moments keep the
+    /// sum of squares it reads.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 /// [`EwCovModel`]'s working space for shrinkage: the shrunk copy of the
@@ -3063,6 +3069,7 @@ impl Serialize for EwCovModel {
             stats_mask: _,
             shrunk: _,
             settle_held: _,
+            min_weight_kish: _,
             decay_cache: _,
         } = self;
         Out {
@@ -3256,6 +3263,7 @@ impl EwCovModel {
             stats_mask,
             shrunk: crate::window::Kept::default(),
             settle_held: false,
+            min_weight_kish: false,
             decay_cache: crate::shrink::ExpCache::default(),
         })
     }
@@ -3685,6 +3693,45 @@ impl EwCovModel {
     /// closed row) disagreed with the struct (review 2026-09-12, S15).
     pub fn n_eff(&self) -> f64 {
         self.window_n_eff()
+    }
+
+    /// Kish's size `W² / Σw²` of the rows the statistics are read from,
+    /// inside the window under one, as [`Self::window_n_eff`] reads their
+    /// weight: 0 where they hold none, or where the sum of squares is
+    /// unknown (a state saved before it was kept) or the window's
+    /// subtraction leaves no digit of it (`crate::truncated`).
+    fn window_kish(&self) -> f64 {
+        let live = self.cov.n_kish();
+        let Some(win) = self.win.as_ref() else {
+            return live.unwrap_or(0.0);
+        };
+        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
+            return live.unwrap_or(0.0);
+        };
+        if old.w == 0.0 {
+            return live.unwrap_or(0.0);
+        }
+        let w = self.window_n_eff();
+        let (Some(q_now), Some(q_old)) = (self.cov.q_sum(), old.q) else {
+            return 0.0;
+        };
+        let q = q_now - f * f * q_old;
+        if w > 0.0 && q > 64.0 * f64::EPSILON * q_now {
+            w * (w / q)
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether the statistics meet `min_weight`: by Kish's size where the
+    /// default floor reads it, else by the weight `n_eff`.
+    #[inline]
+    fn floor_met(&self, n_eff: f64) -> bool {
+        if self.min_weight_kish {
+            crate::sqsum::kish_meets(self.window_kish(), self.cfg.min_weight)
+        } else {
+            n_eff >= self.cfg.min_weight
+        }
     }
 
     /// The window's weight alone, as [`Self::view`]'s accumulator has it --
@@ -4266,7 +4313,7 @@ impl EwCovModel {
         let n_eff = self.window_n_eff();
         if self.cfg.n_outputs() == 0 {
             out.pred.clear();
-        } else if n_eff >= self.cfg.min_weight {
+        } else if self.floor_met(n_eff) {
             let view = self.view_kept(kept);
             // One call of the read, so it is inlined as it was before
             // shrinkage. For diagonal shrinkage with elementwise stats alone,
@@ -4303,6 +4350,25 @@ impl EwCovModel {
 }
 
 impl crate::OnlineModel for EwCovModel {
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// The moments keep their sum of squares whatever the floor, so the
+    /// floor reads it from the first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.push(self.window_kish());
+        true
+    }
+
     /// The window keys the row's snapshot by its stamp (task 175), and the
     /// components' cadence measures its clock by it (task 180), only when
     /// there are components: without, the cadence never moves.
@@ -4552,7 +4618,7 @@ impl crate::OnlineModel for EwCovModel {
             // `min_weight`, and under a window right after a gap that
             // emptied it (review 2026-11-23, COV-1).
             let undefined = self.pca.as_ref().is_none_or(|p| p.trace.is_nan());
-            if self.n_eff() >= self.cfg.min_weight && (undefined || by_clock || by_rows) {
+            if self.floor_met(self.n_eff()) && (undefined || by_clock || by_rows) {
                 self.refresh_or_mark();
             } else {
                 self.learned_without_refresh();

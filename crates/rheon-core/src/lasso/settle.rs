@@ -141,6 +141,7 @@ impl Lasso {
             kish: crate::window::Kept::default(),
             settle_held: SettleHeld::default(),
             served: Served::default(),
+            min_weight_kish: self.min_weight_kish,
         }
     }
 

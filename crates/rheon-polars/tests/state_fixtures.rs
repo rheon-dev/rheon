@@ -4818,6 +4818,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (71, 19),
     (72, 72),
     (73, 81),
+    (74, 87),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -5096,6 +5097,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_first_rows::tier_a(&kind, &again, current, f, &what);
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
+            } else if kish_floor::only_the_sums(schema, &again, current, f) {
+                // Rule 5's seventy-sixth exception: Kish's sums start from
+                // the weights.
+                kish_floor::tier_a(&kind, &again, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5854,6 +5859,8 @@ mod hac_review;
 mod held_prior;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
+#[path = "state_fixtures_extra/kish_floor.rs"]
+mod kish_floor;
 #[path = "state_fixtures_extra/label_window_bits.rs"]
 mod label_window_bits;
 #[path = "state_fixtures_extra/like_weight.rs"]

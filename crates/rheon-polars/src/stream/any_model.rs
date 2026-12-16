@@ -846,6 +846,24 @@ impl AnyModel {
         dispatch!(self, m => m.target_n_eff_into(out))
     }
 
+    /// Whether the `min_weight` floor reads Kish's size
+    /// ([`OnlineModel::min_weight_kish`]).
+    pub fn min_weight_kish(&self) -> bool {
+        dispatch!(self, m => m.min_weight_kish())
+    }
+
+    /// Have the `min_weight` floor read Kish's size or the weight
+    /// ([`OnlineModel::set_min_weight_kish`]).
+    pub fn set_min_weight_kish(&mut self, on: bool) {
+        dispatch!(self, m => m.set_min_weight_kish(on))
+    }
+
+    /// Each target's Kish size before the row where the floor reads it
+    /// ([`OnlineModel::target_kish_into`]).
+    pub fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        dispatch!(self, m => m.target_kish_into(out))
+    }
+
     /// The noise gate's statistic per slot
     /// ([`OnlineModel::error_inflation_into`]); `false` for a model
     /// without one.

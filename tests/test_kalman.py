@@ -311,7 +311,8 @@ def test_the_first_row_takes_the_level_and_no_prediction_is_zero():
     the first row's target (the slope waits for its feature's scale), no
     prediction is 0.0 on a target at 100, and the residual variance starts
     at the first prediction: ``sigma`` on the row after it is that row's
-    residual."""
+    residual. The floor of 2 is given, so it is met by the weight (a
+    default floor counts rows: Kish's size, 1 after one row of any weight)."""
     rng = np.random.default_rng(3)
     n = 300
     x = rng.standard_normal(n)
@@ -327,6 +328,7 @@ def test_the_first_row_takes_the_level_and_no_prediction_is_zero():
         half_life=200.0,
         coef_half_life=100.0,
         emit_sigma=True,
+        min_weight=2.0,
     )
     out = rp.ModelBank([spec]).fit_predict(frame)["m"].struct.unnest()
     pred = out["pred_y"].to_numpy().astype(float)

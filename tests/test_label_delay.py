@@ -1334,6 +1334,12 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: linear-predictor SE gate (`s²(x) ≤ 1`, PLAN 693) checks the row's features
 #: under `standardize=True` beside an intercept.
 REASON_READS_THE_ROW = frozenset({"isotonic", "glm"})
+#: The floor the shift test gives a kind whose row-reading gate binds only
+#: past a floor met by the weight: under the default, read on Kish's size
+#: (PLAN 753), `glm`'s first rows are still below it on the stream here
+#: where its SE gate withheld them as not identified, so its reason would
+#: read the state alone.
+SHIFT_FLOOR = {"glm": 3.0}
 #: The state reads that also read the clock from the last learned row to
 #: the row (task 278, D11): a held row sits ``E`` rows after it, where the
 #: undelayed run's row sits one, so these part from the shift by
@@ -1382,6 +1388,8 @@ class TestTheShiftOnARowClock:
             kw["half_life"] = half_life
         if has_coef(kind):
             kw["coef_every"] = 0
+        if kind in SHIFT_FLOOR:
+            kw["min_weight"] = SHIFT_FLOOR[kind]
         plain = unnested(kind_spec(kind, **kw), df)
         held = unnested(kind_spec(kind, embargo=float(e), **kw), df)
         n = df.height

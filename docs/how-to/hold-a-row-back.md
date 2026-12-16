@@ -20,7 +20,7 @@ Compare the three deliberate ways to hold a row back—a null target, weight `0`
 
 | method | predicts the row | advances the clock | moves the fit | `weight_sum` | best for |
 |---|---|---|---|---|---|
-| **a null target** | yes | yes | not for that target (except under `target_gaps="pairwise"`) | counts the row; in regressions that target's own weight decays, so long null runs can drop it below `min_weight` | withholding a single target |
+| **a null target** | yes | yes | not for that target (except under `target_gaps="pairwise"`) | counts the row; in regressions that target's own weight decays, so long null runs can drop it below a `min_weight` you give (the default reads Kish's size, which a decay alone does not move) | withholding a single target |
 | **weight `0`** | yes | no | no | frozen | predicting rows inside a fitting stream without learning them |
 | **`predict`** | yes | no | no | frozen | serving from frozen state ([Serve from a saved state](serve-from-a-saved-state.md)) |
 | **a skipped row** (null feature or weight) | no | not at the row (the next learned row steps from the last learned row, spanning the skipped row) | no | frozen | passing rows with unusable features or weights |
