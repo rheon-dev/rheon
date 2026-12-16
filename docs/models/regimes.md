@@ -33,13 +33,13 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each target tracks the log-wealth of two gamblers betting on positive and negative signs respectively, staking the Krichevsky-Trofimov fraction implied by prior counts (and staking `0` whenever prior counts do not favor that side). Zero or null targets place no bet and increment no count:
 
-$$
+```math
 \begin{aligned}
-s &= \operatorname{sign}(y) && (n^+, n^- \text{ counted before this row},\; n = n^+ + n^-) \\
+s &= \mathop{\mathrm{sign}}\nolimits(y) && (n^+, n^- \text{ counted before this row},\; n = n^+ + n^-) \\
 b^+ &= \max\!\left(0,\; \frac{n^+ - n^-}{n + 1}\right), & b^- &= \max\!\left(0,\; \frac{n^- - n^+}{n + 1}\right) && \text{(stakes)} \\
 \ln E^+ &\leftarrow \ln E^+ + \ln(1 + b^+ s), & \ln E^- &\leftarrow \ln E^- + \ln(1 - b^- s)
 \end{aligned}
-$$
+```
 
 #### Example
 
@@ -119,27 +119,27 @@ Under `"monitor"` and `"sequential"`, the test statistic is the maximum over all
 
 `kind="monitor"` implements the linearized closed-sample constancy test of Wied, Krämer, and Dehling (2012) over spans of `T = window_rows` rows. Standardizing each span to `x̃`, `ỹ` with correlation `ρ̂` and Bartlett long-run standard deviation `D̂` of `ξ`, each span's final row reports per pair:
 
-$$
+```math
 \begin{aligned}
 \xi_t &= \tilde{x}_t \tilde{y}_t - \frac{\hat{\rho}}{2}(\tilde{x}_t^2 + \tilde{y}_t^2) \\
 Q &= \frac{\max_{1 \le j \le T} \bigl\lvert \sum_{t \le j} \xi_t \bigr\rvert}{\sqrt{T}\,\hat{D}} \\
 \text{crit} &= (1 - \alpha) \text{ quantile of } Q\text{'s finite-sample law at } T \text{ rows and bandwidth } L
 \end{aligned}
-$$
+```
 
 `crit` reads a pre-simulated Gaussian finite-sample table (correlation-invariant): the asymptotic Kolmogorov quantile minus `0.5826/√T` failed at `T ≤ 200` (flagging `20%` of stable spans when bandwidth reached half the span). Linearized partial sums of `ξ` share the same limit without the paper's raw `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`. That raw form fluctuates near `±1` at two rows and flagged `26%` of stable `100`-row spans at `ρ = 0.9`. A pair flags only if the matching CUSUM of `x̃² − ỹ²` (scale-ratio stability) stays below `crit`. Otherwise the flag is withheld as `scale_ratio_moved`.
 
 `kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history, estimating $\hat{\rho}_h$, its lag-0 influence variance, and its Bartlett autocorrelation ratio. It then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion.
 
-On monitored row $k \ge 4$, Fisher-transformed deviations use exact finite-sample information ($I_h = m - 3$, $I_k = k - 3$) and finite-sample debiased pooled lag-0 variance scaled by the history's Bartlett autocorrelation ratio. Both $\hat{\rho}_k$ and $\hat{\rho}_h$ clamp symmetrically to the monitored row's resolution cap $\pm(1 - 1 / (2k))$ before $\operatorname{atanh}$, eliminating near-collinear false alarms from one-sided clamping while still flagging genuine drops. The statistic scales by the exact Student-$t$ supremum inflation $\operatorname{infl}(\nu_{\text{pool}}(k), \alpha_{\text{pair}})$, solved by inverting the alternating tail series $4\sum_{j \ge 0} (-1)^j P\bigl(T_{\nu_{\text{pool}}} > (2j + 1)c\bigr) = \alpha_{\text{pair}}$ at the pooled Satterthwaite degrees of freedom $\nu_{\text{pool}}(k)$:
+On monitored row $`k \ge 4`$, Fisher-transformed deviations use exact finite-sample information ($`I_h = m - 3`$, $`I_k = k - 3`$) and finite-sample debiased pooled lag-0 variance scaled by the history's Bartlett autocorrelation ratio. Both $`\hat{\rho}_k`$ and $`\hat{\rho}_h`$ clamp symmetrically to the monitored row's resolution cap $`\pm(1 - 1 / (2k))`$ before $`\mathop{\mathrm{atanh}}\nolimits`$, eliminating near-collinear false alarms from one-sided clamping while still flagging genuine drops. The statistic scales by the exact Student-$`t`$ supremum inflation $`\mathop{\mathrm{infl}}\nolimits(\nu_{\text{pool}}(k), \alpha_{\text{pair}})`$, solved by inverting the alternating tail series $`4\sum_{j \ge 0} (-1)^j P\bigl(T_{\nu_{\text{pool}}} > (2j + 1)c\bigr) = \alpha_{\text{pair}}`$ at the pooled Satterthwaite degrees of freedom $`\nu_{\text{pool}}(k)`$:
 
-$$
+```math
 \begin{aligned}
-V_k &= \frac{I_k}{\sqrt{I_h}} \cdot \frac{\lvert \operatorname{atanh} \hat{\rho}_k - \operatorname{atanh} \hat{\rho}_h \rvert}{\hat{s}_{\text{pool}}(k)}, \qquad m = \text{window\_rows} \\
-\text{stat} &= \max_{\text{pairs}} \frac{V_k}{w(I_k / I_h) \cdot \operatorname{infl}\!\bigl(\nu_{\text{pool}}(k), \alpha_{\text{pair}}\bigr)} \\
+V_k &= \frac{I_k}{\sqrt{I_h}} \cdot \frac{\lvert \mathop{\mathrm{atanh}}\nolimits \hat{\rho}_k - \mathop{\mathrm{atanh}}\nolimits \hat{\rho}_h \rvert}{\hat{s}_{\text{pool}}(k)}, \qquad m = \text{window\_rows} \\
+\text{stat} &= \max_{\text{pairs}} \frac{V_k}{w(I_k / I_h) \cdot \mathop{\mathrm{infl}}\nolimits\!\bigl(\nu_{\text{pool}}(k), \alpha_{\text{pair}}\bigr)} \\
 w(b) &= (1 + b)\left(\frac{b}{1 + b}\right)^\gamma, \qquad \gamma = \text{boundary\_gamma},\quad 0 \le \gamma \le 0.49
 \end{aligned}
-$$
+```
 
 Rows flag when `stat` exceeds `crit`. Centered fourth co-moments update in $O(1)$ per row. Whenever monitored rows approach collinearity ($1 - \hat{\rho}_k^2 \le 10^{-5}$), the detector falls back in constant time to the history's debiased scale (using a two-pass rescaled pass only on non-finite overflow) so genuine moves into collinearity still flag. Whereas the paper's raw detector $(k/\sqrt{m})\cdot\lvert\hat{\rho}_k - \hat{\rho}_h\rvert / \hat{D}$ flagged `25%`–`33%` of null cycles immediately at $\gamma = 0.45$, this Fisher-scaled, pooled-variance form holds empirical family-wise size near or below nominal $\alpha$ across short histories, heavy tails, and wide feature sets.
 
@@ -222,12 +222,12 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 With constant per-row break hazard `H = 1/hazard_rows` and posterior predictive density `π_r` for run length `r`, `bocpd` runs Adams and MacKay's Algorithm 1:
 
-$$
+```math
 \begin{aligned}
 \text{growth:}\quad & P(r_t = r + 1,\; x_{1:t}) = P(r_{t-1} = r,\; x_{1:t-1})\, \pi_r\, (1 - H) \\
 \text{changepoint:}\quad & P(r_t = 0,\; x_{1:t}) = \sum_r P(r_{t-1} = r,\; x_{1:t-1})\, \pi_r\, H
 \end{aligned}
-$$
+```
 
 With clock-based `hazard` (`τ` in clock units, rows without a clock, or a duration like `"1h"` on temporal clocks), elapsed gap `d` introduces pre-row break probability `h = 1 − exp(−d/τ)`. Before reading the row, fraction `h` of every run's mass shifts to run length `0`, and Algorithm 1 then steps with `H = 0`. Thus `hazard_rows` assumes breaks occur per observation regardless of gap size, whereas `hazard` models breaks in continuous clock time. Under `hazard`, long gaps make breaks near certain and duplicate timestamps cannot start a run. On unit-spaced steps, the two match at `hazard_rows = 1/(1 − e^{−1/τ})` on every field except `p_change`, related by `p_rows = H + (1 − H)·p_clock`.
 
@@ -315,30 +315,30 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Here *hidden state* means one of `n_components` regimes (distinct from bank state). `hmm` runs Hamilton's forward filter row by row from prior filtered probabilities `p`, emitting all fields except `coef` before learning the row. With state means `μ_l`, covariances `Σ_l`, and transition matrix `Π`:
 
-$$
+```math
 \begin{aligned}
 p_{1,l} &= \sum_k p_k \Pi_{kl} && \text{(predicted state)} \\
 f_l &= \mathcal{N}(x \mid \mu_l, \Sigma_l) && \text{(state density)} \\
 \text{loglik} &= \ln \sum_l p_{1,l} f_l && \text{(row log-likelihood)} \\
 p_l &\leftarrow \frac{p_{1,l} f_l}{\sum_j p_{1,j} f_j} && \text{(filtered state)}
 \end{aligned}
-$$
+```
 
 Each row distributes weight `w·p_l` across states (summing to `w`). Transitions learn from decayed pairwise counts `N_kl` smoothed by Dirichlet pseudo-counts `τ_kl` (`transition_prior`, or `transition_prior · n_components · transition_kl` when `transition` is supplied so the prior centers on it):
 
-$$
+```math
 \begin{aligned}
 N_{kl} &\leftarrow \lambda N_{kl} && \text{(before the row reads } \Pi\text{)} \\
 \Pi_{kl} &= \frac{N_{kl} + \tau_{kl}}{\sum_j (N_{kj} + \tau_{kj})} \\
 \xi_{kl} &= \frac{p_k(t - 1)\,\Pi_{kl} f_l}{\sum_{a,b} p_a(t - 1)\,\Pi_{ab} f_b}, & N_{kl} &\leftarrow N_{kl} + w \xi_{kl}
 \end{aligned}
-$$
+```
 
 Each state tracks weight `W_l`, mean `μ_l`, and mean-form co-moments `M_l` using `ew_cov`'s Welford step (`δ = x − μ_l`, `a = W_l / (W_l + w·p_l)`, `b = w·p_l / (W_l + w·p_l)`):
 
-$$
+```math
 M_l \leftarrow a M_l + a b\, \delta \delta^\top, \qquad W_l \leftarrow W_l + w p_l
-$$
+```
 
 Under `"tied"` or `learn = False`, `Σ_l = M_l + ω_l·I` using fading ridge `ω_l` from `precision_prior`. Under `"spherical"`, each state keeps a single isotropic variance `s_l` forgetting toward a scalar pooled prior via `prior_rows`.
 
@@ -352,18 +352,18 @@ Smoother ring bytes count `8·K·(2·L + 2) + 16·L` under `smooth_lag` or `16·
 
 **Stabilized covariance forgetting (`"full"`, `"diag"`, `"spherical"` with `learn = True`).** Plain exponential forgetting lets an unvisited state's covariance collapse onto its next single observation, preventing returning regimes from being recognized. Instead, `hmm` uses stabilized forgetting (Kulhavý and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4), 1993) toward a prior target `Ψ` worth `P₀ = prior_rows` rows (default equal to feature count):
 
-$$
+```math
 \begin{aligned}
 W_l &\leftarrow \lambda W_l && \text{(row decay, before the read)} \\
 \Sigma_l &= \frac{W_l M_l + P_0 \Psi}{W_l + P_0}
 \end{aligned}
-$$
+```
 
 As `W_l → 0`, the state smoothly reverts to broad prior `Ψ` (matching scikit-learn QDA's `reg_param = P₀ / (W_l + P₀)` without decay). Under `"full"`, `Ψ = diag(√ψ)·R·diag(√ψ)` is the pooled within-state covariance (Friedman's 1989 regularized discriminant analysis, matching `"tied"` and `BayesianGaussianMixture`'s `covariance_prior`), preserving shared cross-feature correlations that a diagonal target shrinks away. Under `"diag"` the target is `diag(ψ)`, and under `"spherical"` it is `ψ·I`.
 
 The shared scale `ψ` and pooled correlation `R` track Huber-winsorized deviations (clipped at `√(c·ψ_i)`) at `10×` the model half-life from the seeded pooled covariances:
 
-$$
+```math
 \begin{aligned}
 e_i &= \sum_l p_l (x_i - \mu_{li})^2, & E_{ij} &= \sum_l p_l (x_i - \mu_{li})(x_j - \mu_{lj}) \\
 r_i &= \min\!\left(1,\; \sqrt{\frac{c \psi_i}{e_i}}\right), & c &= 5.646 \\
@@ -373,7 +373,7 @@ S_{ij} &\leftarrow S_{ij} + \frac{w}{V}\!\left(\frac{r_i r_j E_{ij}}{\kappa} - S
 \psi_i &= \max\!\bigl(s_i,\; 2^{-100} \max_j s_j\bigr) && \text{(}\texttt{precision\_prior} \text{ if every } s_i = 0\text{)} \\
 R_{ij} &= \frac{V}{V + P_0} \cdot \frac{S_{ij}}{\sqrt{\psi_i \psi_j}}
 \end{aligned}
-$$
+```
 
 With clip `c = a²` (`a = 2.3761`, retaining `95%` Gaussian efficiency) and consistency factor `κ = E[min(Z², c)]`, `rᵢ·(xᵢ − μᵢ)` limits single-row influence to `c·ψ` per feature. Winsorized correlation stays within `0.0015` of normal, slowing genuine scale shifts to at most `1 + (c/κ − 1)·w/V` per row. Factor `V/(V + P₀)` keeps `R` strictly positive definite (minimum eigenvalue at least `P₀/(V + P₀)`) even after gaps empty `V`. Reading `V` from the last learned row keeps zero-weight rows from distorting `R`.
 
@@ -390,18 +390,18 @@ On steady streams (`h = 400`), all three agree within `0.004`. For a regime retu
 
 **Supplied `means` and `covs` as per-state priors.** When covariances `G_l` are provided, each state forgets toward its own rescaled matrix:
 
-$$
+```math
 \begin{aligned}
-\Sigma_l &= \frac{W_l M_l + P_0 \operatorname{diag}(\sqrt{\psi})\, G_l \operatorname{diag}(\sqrt{\psi})}{W_l + P_0} \\
+\Sigma_l &= \frac{W_l M_l + P_0 \mathop{\mathrm{diag}}\nolimits(\sqrt{\psi})\, G_l \mathop{\mathrm{diag}}\nolimits(\sqrt{\psi})}{W_l + P_0} \\
 e_i &= \sum_l p_l \frac{(x_i - \mu_{li})^2}{G_{l,ii}} && \text{(in units of the given variances)}
 \end{aligned}
-$$
+```
 
 Starting `s` at `1` reads `G_l` verbatim on row `1` while letting `ψ` adapt to global variance drift. On zero-mean regimes differing only in correlation (`0.1` vs `0.8`), learning accuracy rose from `0.79` under `diag(ψ)` to `0.98` with per-state `G_l` ([REGIMES.md](../REGIMES.md#1-does-hmm-recover-the-stream-that-made-it)). Because `G_l` carries weight `prior_rows` permanently, swapped wrong-shape priors hurt recovery (`14/24` vs `24/24` returns, `9%` worse steady-state posteriors). Identical scalar-multiple identity matrices fall back to the pooled target, while distinct diagonal variances keep their shape. Measuring in given-variance units protects tiny variances where a plain `2^-100` `psi` floor would lift entries `2^100` below the largest. Across `144` returning-regime runs (`20`–`500` half-lives absent, checked against hmmlearn's oracle forward filter), stabilized priors recovered `136/144` under `"full"` (vs `60/144` for decaying ridge) and `136/144` under `"diag"` (vs `108/144`).
 
 **Cholesky-factor fast path (`d ≥ 13`, `covariance_type = "full"`).** Below `13` features, each state stores co-moments and re-factors in `d³` time. At `13` or more features, each state stores its Cholesky factor `s·L·Lᵀ` (`s ∈ [1/4, 1]`), stepping via `O(d²)` plane rotations against cached prior `F = diag(√f)·R_f·diag(√f)`. Here `R_f` equals `I` for `diag(ψ)` or `G_l`'s shape when given. States refactor whenever any `f_i` drifts past `1/16` from its target or cumulative `w/V` moves reach `1/64`:
 
-$$
+```math
 \begin{aligned}
 \Sigma_l &= s L L^\top = \frac{W_l M_l + F}{W_l + P_0} \\
 f_i &\leftarrow \lambda f_i && \text{(every row, with } W_l\text{)} \\
@@ -409,7 +409,7 @@ f_i &\leftarrow \left(1 + \tfrac{1}{32}\right) P_0 \psi_i, \quad R_f \leftarrow 
 s' &= s \frac{W_l + P_0}{W' + P_0} && \text{(on learned row)} \\
 L' L'^\top &= L L^\top + \frac{a w p_l}{(W' + P_0) s'}\, \delta \delta^\top && \text{(by plane rotations)}
 \end{aligned}
-$$
+```
 
 Under `diag(ψ)`, quadratic forms stay within factor `16/15` of the exact recursion. Under the pooled target, feature scales stay within `√(1 ± 1/16)`. On `a·aᵀ + 0.3·I` correlated states (`13`–`20` features, `h = 30`), posteriors differed up to `0.27` over `200` rows (`0.33` nats log-density, vs `0.050` under `diag(ψ)`), shrinking to `0.009` by `2,000` rows. Refactors fire roughly every `1.5·(1/16)·h / ln 2` rows (`7` at `h = 50`, `68` at `h = 500`). On arm64 (`2` states, `13`–`32` features), the factor form runs at `1.12`–`1.26×` exact-form time at `h = 20`, `0.84`–`0.97×` at `h = 50`, and `0.57`–`0.83×` at `h = 500`–`1,000`. Relative to the older decaying ridge, stabilized priors take `0.95`–`1.2×` runtime, and pooled targets plus winsorized scale add `1.11×` (`d = 4`), `1.15×` (`d = 12`), and `1.12`–`1.19×` in factor form (`h = 1,000`).
 
@@ -483,7 +483,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `R_ju` be node `j`'s decayed excitation at kernel decay `β_u`, `φ = (1, R)`, and `λ_i = θ_iᵀ φ`. Over clock step `d`, `f = λ` is the decay factor (`γ = ln 2 / half_life`):
 
-$$
+```math
 \begin{aligned}
 R_{ju} &\leftarrow e^{-\beta_u d} R_{ju}, & b &\leftarrow f b, & Q &\leftarrow f Q, & G_{00} &\leftarrow f G_{00} + \frac{1 - f}{\gamma} \\
 \text{for each } & \text{node } j \text{ with event mark } m_j \text{ (from } R \text{ before the row's events):} \\
@@ -492,7 +492,7 @@ G_{0a} &= \frac{\beta_a b_{j(a)}[0] - R_a}{\beta_a - \gamma} \\
 G_{ab} &= \frac{\beta_a b_{j(a)}[b] + \beta_b b_{j(b)}[a] + \beta_a \beta_b Q_{j(a)j(b)} - R_a R_b}{\beta_a + \beta_b - \gamma} \\
 \theta_i &= G^{-1} b_i
 \end{aligned}
-$$
+```
 
 `θ_i` solves the exponentially weighted least-squares contrast `Σ_i ∫ λ_i² dt − 2 ∫ λ_i dN_i`. Because `G` reconstructs from `b` and `Q`, state stores `8 (k + D (1 + k) + D (D + 1) / 2 + 2)` bytes for `D` nodes and `k = D U` kernels. That totals `64` bytes for `1` node and `2` decays, or `200` bytes for `2` nodes and `3` decays.
 
@@ -555,7 +555,7 @@ Related event and regime models:
 
 **Identification gate (`not_identified`).** Identical-timestamp nodes make `G` ill-conditioned (near `1e14`), and unexcited nodes yield zero columns in `G`. Intensities withhold as `withheld_reason = "not_identified"` whenever a diagonally scaled pivot of `G` falls below `1e-10`. Under hard windows, intensities withhold identically whenever a node holds zero prior events (tracked via exact event counts, zeroing cleared sums on last-event exit).
 
-**Noise gate (`max_error_inflation`, `error_inflation_form`).** Under the default `error_inflation_form="bound"`, each node withholds intensity as `above_max_error_inflation` until $\sqrt{1 + p / (n - p - 1)} \le \texttt{max\_error\_inflation}$ (default $\sqrt{2}$, infinite while $n \le p + 1$), where $p = 1 + D' U$ counts parameters for active nodes $D'$ and $n$ is the effective event count. Without decay or under a window, $n = (\sum m)^2 / \sum m^2$ is mark-weighted Kish size. Under exponential decay ($\gamma = \ln 2 / \texttt{half\_life}$), tracking $Q_2 = \sum w^2 m^2$ alongside $b_0 = \sum w m$, $Q = \sum w m^2$, and $G_{00} = \int w\,dt$ gives $n = \min\bigl(b_0^2 / Q_2,\; (2 / (2 - \gamma G_{00})) \cdot b_0^2 / Q\bigr)$, matching Kish size in steady state and decaying smoothly to zero during silence. Under `error_inflation_form="in_sample"`, the gate checks $\sqrt{1 + p / n}$ with $n = b_0^2 / Q$.
+**Noise gate (`max_error_inflation`, `error_inflation_form`).** Under the default `error_inflation_form="bound"`, each node withholds intensity as `above_max_error_inflation` until $`\sqrt{1 + p / (n - p - 1)} \le \texttt{max\_error\_inflation}`$ (default $`\sqrt{2}`$, infinite while $`n \le p + 1`$), where $`p = 1 + D' U`$ counts parameters for active nodes $`D'`$ and $`n`$ is the effective event count. Without decay or under a window, $`n = (\sum m)^2 / \sum m^2`$ is mark-weighted Kish size. Under exponential decay ($`\gamma = \ln 2 / \texttt{half\_life}`$), tracking $`Q_2 = \sum w^2 m^2`$ alongside $`b_0 = \sum w m`$, $`Q = \sum w m^2`$, and $`G_{00} = \int w\,dt`$ gives $`n = \min\bigl(b_0^2 / Q_2,\; (2 / (2 - \gamma G_{00})) \cdot b_0^2 / Q\bigr)`$, matching Kish size in steady state and decaying smoothly to zero during silence. Under `error_inflation_form="in_sample"`, the gate checks $`\sqrt{1 + p / n}`$ with $`n = b_0^2 / Q`$.
 
 **Event windows and clock windows.** `window_events = W` keeps the last `W` event rows, and `window_size = D` keeps events in `(T − D, T]` (mutually exclusive). `window_size` accepts numeric clock units, row counts without a clock, or durations, observing quiet intervals without distorting exposure. Exiting rows reverse their exact contribution via two-block excitation sums without growing-exponential rescaling. Subtracting a mark rounds near `ε` times its square, so sums rebuild from the ring whenever an exiting squared mark exceeds `2^25` times the node's remaining sum. That removes all drift from a `1e8` mark (which otherwise skewed intensities up to `6.9×`). Storing inter-row gaps rather than cumulative float timestamps preserves small `0.25` steps even past `1e16` (`1e16 + 0.25` rounds to `1e16`). Hard-window fits match `tick` within `1e-14`.
 

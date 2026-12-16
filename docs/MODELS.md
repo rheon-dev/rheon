@@ -9,7 +9,7 @@ This page indexes all forty-nine models a spec can name across seven family page
 |---|---|---|
 | $z$ | feature vector $[1, x]$ when `fit_intercept=True`, or $x$ without an intercept | the linear models |
 | $w$, $W$ | the current row's weight ($w$) and the decayed weight accumulated before the row ($W$) | every model |
-| $\lambda$ | the per-row decay factor $0.5^{\Delta\text{clock} / \text{half\_life}}$, or $\text{lam}^{\Delta\text{clock}}$ when the spec gives `lam=`. Here $\Delta\text{clock}$ is the clock step since the previous row that counted (not skipped and with weight above `0`), capped at `gap_cap` or replaced by `session_gap` at a session boundary ([Time and decay](explanation/time-and-decay.md)) | every model that decays |
+| $`\lambda`$ | the per-row decay factor $`0.5^{\Delta\text{clock} / \text{half\_life}}`$, or $`\text{lam}^{\Delta\text{clock}}`$ when the spec gives `lam=`. Here $`\Delta\text{clock}`$ is the clock step since the previous row that counted (not skipped and with weight above `0`), capped at `gap_cap` or replaced by `session_gap` at a session boundary ([Time and decay](explanation/time-and-decay.md)) | every model that decays |
 | $S_j$, $\eta_j$ | running weighted means of $z z^\top$ and $z y_j$ for target $j$, from which least-squares models solve their coefficients | `ewridge`, `huber`, `quantile`, `ar` |
 | $e$ | the row's out-of-sample residual: $y$ minus the prediction made before learning the row | `huber`, `quantile` |
 | $\omega$ | a fading ridge (`precision_prior`) added to a covariance, fading like `ew_cov`'s prior so the model can predict classes or states from the first row | `ew_class`, `hmm` under `"tied"` or `learn = False` |
@@ -219,8 +219,8 @@ A model should withhold predictions until it has learned enough data to produce 
 | setting | default | withholds a prediction while | read from |
 |---|---|---|---|
 | `min_weight` | by model, as the table of defaults gives | `weight_sum` is below it, or under the default its Kish size `(Σw)²/Σw²` | the weight behind the state |
-| `min_settled_frac` | `0`, off | the model has progressed less than this fraction toward its steady state under decay | $\text{settled\_frac} = 1 - 2^{-T / \text{half\_life}}$, with $T$ the total decayed clock seen (`0.5` at one half-life, `0.75` at two, regardless of row rate) |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $\text{error\_inflation} = \sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}$ on the first four, the error of a row the fit has not seen; $\sqrt{1 + \text{edf} / n_{\text{kish}}}$ on the rest: effective degrees of freedom against Kish's effective count |
+| `min_settled_frac` | `0`, off | the model has progressed less than this fraction toward its steady state under decay | $`\text{settled\_frac} = 1 - 2^{-T / \text{half\_life}}`$, with $`T`$ the total decayed clock seen (`0.5` at one half-life, `0.75` at two, regardless of row rate) |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $`\text{error\_inflation} = \sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}`$ on the first four, the error of a row the fit has not seen; $`\sqrt{1 + \text{edf} / n_{\text{kish}}}`$ on the rest: effective degrees of freedom against Kish's effective count |
 
 **`weight_sum` has the same definition in every model, so one `min_weight` threshold behaves consistently across a bank.** It records the accumulated weight left by prior rows before the current row's decay or learning step. That count starts at `0` on row `1` and reflects the state behind each prediction ([`weight_sum`: the weight behind a prediction](explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)).
 
@@ -250,7 +250,7 @@ When `ewridge` constrains slopes with `coef_min`, `coef_max`, or `coef_sum`, it 
 | `rls` | $\sqrt{1 + k / n_{\text{kish}}}$, where $k$ is the coefficient count (`edf` is bounded by $k$ under the fading prior) | off unless set |
 | `lasso` | $\sqrt{1 + \text{df} / n_{\text{kish}}}$ per penalty, where $\text{df}$ counts active coefficients plus any intercept | off unless set |
 | `kalman` | $\sqrt{1 + z^\top P z / R}$ per row, using the posterior covariance propagated across the clock gap over the observation noise | off unless set; evaluated per row so out-of-support feature vectors can be withheld while typical rows pass |
-| `glm` | $\sqrt{1 + W(\hat{\eta}(x)) \rho\, \tilde{x}^\top (G + P)^{-1} \tilde{x}}$ per row, using the row's Fisher weight, Kish decay variance share $\rho$, and inverse penalized Fisher information | off unless set; evaluated per row (the family's dispersion cancels; `summary()` reports the stream average $\sqrt{1 + \text{edf} / n_{\text{kish}}}$) |
+| `glm` | $`\sqrt{1 + W(\hat{\eta}(x)) \rho\, \tilde{x}^\top (G + P)^{-1} \tilde{x}}`$ per row, using the row's Fisher weight, Kish decay variance share $`\rho`$, and inverse penalized Fisher information | off unless set; evaluated per row (the family's dispersion cancels; `summary()` reports the stream average $`\sqrt{1 + \text{edf} / n_{\text{kish}}}`$) |
 
 **Every output row reports model readiness and why any prediction was withheld.** Gates are checked in fixed precedence order, and `withheld_reason` records the first active reason (see [Three gates on one spec](#three-gates-on-one-spec) for a working example):
 

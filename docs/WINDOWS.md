@@ -32,10 +32,10 @@ Two stateless-window helpers prepare inputs for window operators inside `with_wi
 
 For a row $j$ at timestamp $t_j$ evaluated at clock time $t$ with half-life $H$, point-mass operators and held-interval operators weight that row as:
 
-$$
+```math
 w_j^{\text{point}}(t) = 2^{-(t - t_j)/H}, \qquad
 w_j^{\text{held}}(t) \propto \int_{t_{j-1}}^{t_j} 2^{-(t - u)/H}\,du
-$$
+```
 
 Under a forward window (`reverse=True`), each value holds forward over $[t_j, t_{j+1})$ instead of backward over $(t_{j-1}, t_j]$, with the decay exponent mirrored to $2^{-(u - t)/H}$.
 
@@ -232,9 +232,9 @@ partial="drop": 2898 rows, 0 null
 
 **Logarithmic DDSketch bucketing keeps every quantile within 0.78% relative error at any scale.** A positive value $x = m \cdot 2^{e}$ with $m \in [1, 2)$ maps to an integer bucket index (64 buckets per power-of-two octave), with negative values mirrored below zero:
 
-$$
+```math
 b(x) = \lfloor 64 (e + m - 1) \rfloor, \qquad \text{relative error} \le \tanh\!\left(\frac{1}{128}\right) \approx 0.0078
-$$
+```
 
 Each bucket spans a ratio of at most $e^{1/64}$, bounding error to `0.78%` of $|x - c|$ around the anchor $c$ across arbitrary magnitudes and signs. At the default `center="first"`, each stretch of each group anchors at its first finite positive-weight observation, subtracting $c$ before bucketing and adding $+ c$ back on read. That keeps the quantile shift-equivariant for interval-scale and location-scale quantities far from zero relative to their spread, such as prices, yields, or indices. Uncentered buckets at `100` are `1` wide (eight to ten standard deviations on a spread of `0.05`), whereas anchoring holds error under `0.01` standard deviations. Gaps past `gap_cap`, session changes, and clock resets clear the anchor so each new stretch re-anchors on its first valid observation.
 

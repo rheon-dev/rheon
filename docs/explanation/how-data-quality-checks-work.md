@@ -51,7 +51,7 @@ Stabilized forgetting rules that place a floor under $A$ (Kulhavý and Zarrop 19
 
 ### Collinear features leave the coefficients to chance
 
-**Coefficient variance blows up when other features nearly predict a feature.** A slope's variance equals residual variance divided by $n$ times feature variance, scaled by its *variance inflation factor* $\operatorname{VIF}_j = 1 / (1 - R_j^2)$, where $R_j^2$ is the $R^2$ of regressing feature $j$ on the rest. At 0.999 pairwise correlation, that factor approaches 500, multiplying the coefficient's standard error by 22×. To catch multi-column dependencies invisible to pairwise correlations, `check()` computes Belsley condition indexes (Belsley, Kuh, and Welsch 1980).
+**Coefficient variance blows up when other features nearly predict a feature.** A slope's variance equals residual variance divided by $n$ times feature variance, scaled by its *variance inflation factor* $\mathop{\mathrm{VIF}}\nolimits_j = 1 / (1 - R_j^2)$, where $R_j^2$ is the $R^2$ of regressing feature $j$ on the rest. At 0.999 pairwise correlation, that factor approaches 500, multiplying the coefficient's standard error by 22×. To catch multi-column dependencies invisible to pairwise correlations, `check()` computes Belsley condition indexes (Belsley, Kuh, and Welsch 1980).
 
 ### Random walks make a relation out of drift
 

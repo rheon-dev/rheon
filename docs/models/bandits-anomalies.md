@@ -5,7 +5,7 @@ Three models recommend contextual actions or score how anomalous each incoming r
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
-| [`bandit`](#bandit--linear-contextual-bandits) | solve | $O(K d^2)$ per arm, $O(d^2)$–$O(d^3)$ | decays arm data (prior stays fixed) | refused | contextual action selection (LinUCB, LinTS, epsilon-greedy) |
+| [`bandit`](#bandit--linear-contextual-bandits) | solve | $`O(K d^2)`$ per arm, $`O(d^2)`$–$`O(d^3)`$ | decays arm data (prior stays fixed) | refused | contextual action selection (LinUCB, LinTS, epsilon-greedy) |
 | [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows` or `window_size`) | tumbling `window_rows` or `window_size` only | multimodal anomaly scoring with learned or explicit bounds and arbitrary weights |
 | [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | $O(T \cdot N d)$ FIFO trees, $O(T \log N)$ | refused (FIFO `tree_size` ring) | FIFO `tree_size` only | unbounded multimodal or shingled sequence anomalies (`0`/`1` weights) |
 
@@ -31,32 +31,32 @@ Disjoint linear contextual bandit over a logged `(arm, reward)` stream supportin
 
 The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and each arm's decayed reward sum of squares `S_yy,a`, each read strictly before predicting the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept). Constant features take no prior and carry slope `0` until they vary.
 
-In standardized coordinates `u = [1, (x_j - m_j) / √v_j]` over active features (or `[x_j / √raw_j]` without an intercept), each arm `a` uses an undecayed prior of `ridge` pseudo-rows (`ridge · I` here, or $A_0 = \text{ridge} \cdot \begin{bmatrix} 1 & m^\top \\ m & m m^\top + \operatorname{diag}(v) \end{bmatrix}$ in raw coordinates). That prior adds to the arm's decayed data `(D_a, d_a)` centered on `m_r`:
+In standardized coordinates `u = [1, (x_j - m_j) / √v_j]` over active features (or `[x_j / √raw_j]` without an intercept), each arm `a` uses an undecayed prior of `ridge` pseudo-rows (`ridge · I` here, or $`A_0 = \text{ridge} \cdot \begin{bmatrix} 1 & m^\top \\ m & m m^\top + \mathop{\mathrm{diag}}\nolimits(v) \end{bmatrix}`$ in raw coordinates). That prior adds to the arm's decayed data `(D_a, d_a)` centered on `m_r`:
 
-$$
+```math
 \begin{aligned}
 A_a &= \text{ridge} \cdot I + D_a, & \theta_a &= A_a^{-1} d_a \\
 \text{RSS}_a &= \max\!\left(0,\; S_{yy,a} - d_a^\top A_a^{-1} d_a - \text{ridge}\,\lVert\theta_a\rVert^2\right), &
-\text{df}_a &= \dim(u) - \text{ridge}\operatorname{tr}(A_a^{-1}) \\
+\text{df}_a &= \dim(u) - \text{ridge}\mathop{\mathrm{tr}}\nolimits(A_a^{-1}) \\
 \hat{\sigma} &= \sqrt{\frac{\sum_a \text{RSS}_a}{W - \sum_a \text{df}_a}}, &
 \text{width}_a &= \hat{\sigma} \sqrt{u^\top A_a^{-1} u} \le \hat{\sigma} \frac{\lVert u \rVert}{\sqrt{\text{ridge}}} \\
 \text{LinUCB:} \quad \text{score}_a &= m_r + u^\top \theta_a + \alpha \cdot \text{width}_a \\
 \text{LinTS:} \quad \text{score}_a &= m_r + u^\top \tilde{\theta}_a, & \tilde{\theta}_a &\sim \mathcal{N}\!\left(\theta_a,\; (\alpha \hat{\sigma})^2 A_a^{-1}\right) \\
 \text{epsilon\_greedy:} \quad \text{score}_a &= m_r + u^\top \theta_a
 \end{aligned}
-$$
+```
 
-Here `alpha` is measured in units of posterior standard deviations. For `"linucb"`, the default `alpha="auto"` sets $\alpha = t_{\nu}\!\bigl(1 - (1 - \texttt{confidence}) / (2K)\bigr)$ — the simultaneous two-sided Student-$t$ upper quantile across $K$ arms at `confidence` (default `0.95`) with $\nu = \max(1, W - \sum_a \text{df}_a)$. For `"lints"`, `alpha` defaults to `1.0` for exact posterior sampling.
+Here `alpha` is measured in units of posterior standard deviations. For `"linucb"`, the default `alpha="auto"` sets $`\alpha = t_{\nu}\!\bigl(1 - (1 - \texttt{confidence}) / (2K)\bigr)`$ — the simultaneous two-sided Student-$`t`$ upper quantile across $`K`$ arms at `confidence` (default `0.95`) with $`\nu = \max(1, W - \sum_a \text{df}_a)`$. For `"lints"`, `alpha` defaults to `1.0` for exact posterior sampling.
 
 Each row decays arm data over the incoming step before reading so clock gaps widen exploration before choosing an arm. On a positive-weight row with logged `(arm, reward) = (a*, r)`:
 
-$$
+```math
 \begin{aligned}
 D_{a^*} &\leftarrow \lambda D_{a^*} + w\, u u^\top, &
 d_{a^*} &\leftarrow \lambda d_{a^*} + w (r - m_r) u, &
 \text{weight\_sum} &\leftarrow \lambda \cdot \text{weight\_sum} + w
 \end{aligned}
-$$
+```
 
 Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward sums of squares `S_yy,a` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. Because `sigma_hat` reads each arm's ridge residual sum of squares directly, adding any constant to every reward or scaling a common context feature leaves `sigma_hat` and every arm pull unaffected.
 
@@ -94,10 +94,10 @@ Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 201
 
 Each node tracks reference-window mass `r` and latest-window mass `l`. On row `x`, each tree `t` starts at the root (`d = 0`) and sums `r_{t,d}(x) · 2^d` over every visited node along `x`'s path. Traversal stops after visiting the first node with `r_{t,d}(x) < 0.1 · r_root` or at depth `height` (stopping depth `d_t(x)`):
 
-$$
+```math
 S_t(x) = \sum_{d=0}^{d_t(x)} r_{t,d}(x) \cdot 2^{d}, \qquad
 \text{score}(x) = 1 - \frac{\sum_{t=1}^{n_{\text{trees}}} S_t(x)}{n_{\text{trees}} \cdot r_{\text{root}} \cdot (2^{\text{height}+1} - 1)}
-$$
+```
 
 Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window_rows` positive-weight rows, the latest mass profile replaces the reference profile (`r ← l`, `l ← 0`).
 
@@ -141,12 +141,12 @@ Unsupervised streaming Robust Random Cut Forest anomaly detector (Guha et al. 20
 
 Every internal node enforces strict cut separation (`left <= cut < right`). Before mutating the forest, each query `x` computes the collusive displacement (CoDisp) that inserting `x` would induce:
 
-$$
+```math
 \begin{aligned}
-\operatorname{CoDisp}_t(x) &= \max_{u \text{ on path from } x \text{ to root}} \frac{\operatorname{mass}(\operatorname{sibling}(u))}{\operatorname{mass}(u)} \\
-\text{score}(x) &= \frac{1}{n_{\text{trees}}} \sum_t \operatorname{CoDisp}_t(x)
+\mathop{\mathrm{CoDisp}}\nolimits_t(x) &= \max_{u \text{ on path from } x \text{ to root}} \frac{\mathop{\mathrm{mass}}\nolimits(\mathop{\mathrm{sibling}}\nolimits(u))}{\mathop{\mathrm{mass}}\nolimits(u)} \\
+\text{score}(x) &= \frac{1}{n_{\text{trees}}} \sum_t \mathop{\mathrm{CoDisp}}\nolimits_t(x)
 \end{aligned}
-$$
+```
 
 On rows of weight `1`, each tree then inserts `x` via counter-based Philox cuts and evicts its oldest point once size exceeds `tree_size`.
 

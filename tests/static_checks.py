@@ -46,6 +46,7 @@ FILES = (
     "tests/test_dependency_policy.py",
     "tests/test_dev_loop.py",
     "tests/test_doc_structure.py",
+    "tests/test_docs_math_renders.py",
     "tests/test_memory_scope.py",
     "tests/test_message_links.py",
     "tests/test_models_families.py",

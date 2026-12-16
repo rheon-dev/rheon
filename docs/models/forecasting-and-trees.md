@@ -37,7 +37,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each observation updates level `l` and trend `b` using residual `e = y − pred` across elapsed clock `s` since the target's previous observation (accumulating steps capped at `gap_cap` or replaced by `session_gap`). Zero-weight rows and null targets leave `l` and `b` unchanged and carry their elapsed time forward into `s`. Let `W` and `V` be accumulated level and trend weights, and `S0`, `ā`, and `Q` be the weighted line-fit sums (weight, mean age, and age variance). Each row selects the larger of the textbook and line-fit gains:
 
-$$
+```math
 \begin{aligned}
 \lambda_l &= 0.5^{s / \text{half\_life}}, & \lambda_b &= 0.5^{s / \text{trend\_half\_life}} \\
 \text{pred} &= l + b\, s, & e &= y - \text{pred} \\
@@ -48,7 +48,7 @@ g_f &= w\!\left(\frac{1}{S'_0} + \frac{\bar{a}'^2}{Q'}\right), & h_f &= \frac{w\
 l' &= \text{pred} + g\, e, & g &= \begin{cases} g_f, & \texttt{half\_life=inf} \\ \max(g_f, g_t), & \text{otherwise} \end{cases} \\
 b' &= b + h\, e, & h &= \begin{cases} h_f, & \texttt{trend\_half\_life=inf} \text{ or } s = 0 \\ \max(h_f, h_t), & \text{otherwise} \end{cases}
 \end{aligned}
-$$
+```
 
 With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `b = 0`. A target's first observation sets `l = y` and `b = 0` with no prediction. See *The textbook gains*, *The line fit*, and *Which gain a row takes* in the docstring's Notes.
 
@@ -56,7 +56,7 @@ With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `
 
 Setting `seasonal="add"` or `"mul"` adds a cycle of `seasonal_periods` factors `S` spanning `period` clock units, and `damping_half_life` damps trend extrapolation. `start` selects initialization. `"warm"` uses the adaptive warm-start equations, and `"known"` starts from user-supplied initial states (supporting `forecast_spans` on non-seasonal, undamped fits). `"heuristic"` estimates initial states from the target's first rows (`10` rows, or `5` seasons) matching statsmodels' heuristic, then learns those rows while withholding them as `below_warm_rows` (or `below_min_weight` when `min_weight > 0`). Heuristic initialization aggregates rows in the same bucket by weighted mean. When a clock skips phases (such as Monday–Friday on a 7-day cycle), unvisited phases default to `0` (`"add"`) or `1` (`"mul"`). Any seasonal or damped fit requires `"known"` or `"heuristic"`. Under those modes, gains are fixed (`α = 1 − λ_l` at unit weight) and steps follow Holt-Winters with phase `p` and carried level `L`:
 
-$$
+```math
 \begin{aligned}
 \phi_s &= \phi \frac{1 - \phi^s}{1 - \phi} \;\; (s \text{ undamped}), & \phi &= 0.5^{1 / \text{damping\_half\_life}} \\
 L &= l + \phi_s b, & \text{pred} &= L + S[p] \;\text{ or }\; L \cdot S[p] \\
@@ -64,7 +64,7 @@ l' &= \alpha(y - S[p]) + (1 - \alpha) L \;\;(\text{add}), & l' &= \alpha \frac{y
 b' &= \beta \frac{l' - l}{s} + (1 - \beta)\phi^s b \\
 S'[p] &= \gamma(y - L) + (1 - \gamma) S[p] \;\;(\text{add}), & S'[p] &= \gamma \frac{y}{L} + (1 - \gamma) S[p] \;\;(\text{mul})
 \end{aligned}
-$$
+```
 
 Here `β = 1 − λ_b` and `γ = 1 − 0.5^(Δ/seasonal_half_life)`, where `Δ` is elapsed clock since phase `p` was last learned (one full period on evenly spaced rows). Weighted rows replace each gain `α` with `w·α/(λ + w·α)`. On unit-weighted row clocks, this recursion reproduces statsmodels' `ExponentialSmoothing` operation for operation, matching it to the bit on Linux x86-64.
 
@@ -151,14 +151,14 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 For lags `ℓ_1 < … < ℓ_q`, row `t` builds design vector `z_t = (y_{t−ℓ_1}, …, y_{t−ℓ_q}, x_t)` from the target's most recent learned values. Letting `W_y` be the target's learned weight and `S`, `r` its centered running means of `z zᵀ` and `z·y`:
 
-$$
+```math
 \begin{aligned}
 \text{pred}_t &= c + \beta^\top z_t && \text{(from the pre-row fit)} \\
 W'_y &= \lambda W_y + w && \text{(learned row of the target only)} \\
 S' &= \frac{\lambda W_y S + w\, z z^\top}{W'_y}, & r' &= \frac{\lambda W_y r + w\, z\, y}{W'_y} \\
 \beta &= (S + \text{ridge} \cdot I)^{-1} r, & c &= \bar{y} - \beta^\top \bar{z} && \text{(after every learned row)}
 \end{aligned}
-$$
+```
 
 A row counts as learned for a target only when `w > 0` and that target is non-null. Each learned row enters the lag buffer and updates `S` and `r` once `max(lags)` prior learned values exist. Zero-weight rows and null targets do not enter the lag buffer. Lags count learned rows (not clock units), and any session change or gap exceeding `gap_cap` clears the lag buffer while preserving fitted coefficients. Predictions start once `S + ridge·I` is positive definite with every Cholesky pivot above `1e-10` of its diagonal, so `min_weight` defaults to `0`.
 
@@ -279,7 +279,7 @@ The feature check catches collinear inputs that identify ARMA polynomials while 
 
 **Online recursive prediction error.** Once accepted, each learned row of weight `w` steps via recursive prediction error (`ψ = −∂e/∂x`):
 
-$$
+```math
 \begin{aligned}
 \text{pred}_t &= xw_t^\top \beta - \sum_i A_i z_{t-i} + \sum_j C_j e_{t-j}, & z &= w - xw^\top \beta \\
 V' &= V + w, & a &= \frac{w}{V'} \\
@@ -287,7 +287,7 @@ R' &= R + a(\psi \psi^\top - R) \\
 x' &= x + a\, (R')^{-1} \psi e_t \\
 \sigma'^2 &= \sigma^2 + a(e_t^2 - \sigma^2)
 \end{aligned}
-$$
+```
 
 Here `A` and `C` hold the non-leading coefficients of `φ(B)Φ(B^s)` and `θ(B)Θ(B^s)`, and `pred` inverts differencing back to the original level. Zero-weight rows and null targets preserve seasonal lag alignment without changing parameters and predict through cleanly. Before startup acceptance, rows emit `withheld_reason = "below_warm_rows"` while buffering or `"not_identified"` while trial fits remain above `max_se`.
 
@@ -319,7 +319,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Row `t` forms design vector `z_t = (x_t, y_{t−1}, …, y_{t−p})` of length `d = e + kp` (`e` features, `k` targets) using the targets' most recent learned values. Because every target equation shares the same inputs, least squares solves all equations from shared centered means `S_zz`, `S_zy`, and `S_yy` (of `z zᵀ`, `z yᵀ`, and `y yᵀ`):
 
-$$
+```math
 \begin{aligned}
 \text{pred}_t &= c + B^\top z_t && \text{(from the pre-row fit)} \\
 W'_y &= \lambda W_y + w && \text{(learned row only)} \\
@@ -327,13 +327,13 @@ M' &= \frac{\lambda W_y M + w\, v v^\top}{W'_y}, & v &= (z_t, y_t) && (M \text{ 
 B &= (S_{zz} + \text{ridge} \cdot I)^{-1} S_{zy}, & c &= \bar{y} - B^\top \bar{z} && \text{(at each solve)} \\
 \text{SSE} &= S_{yy} - S_{zy}^\top B &&&& \text{(residual co-moments)}
 \end{aligned}
-$$
+```
 
 A row counts as learned only when `w > 0` and every target is non-null, entering the lag buffer and advancing `M` once `p` prior learned rows exist. Zero-weight rows and rows with any null target skip lag steps (though rows with null targets still emit predictions for all targets). Lags count learned rows rather than clock units, and session changes or gaps beyond `gap_cap` empty the lag buffer while keeping fitted sums. Predictions begin once `S_zz + ridge·I` is positive definite with every Cholesky pivot above `1e-10` of its diagonal (otherwise withheld as `not_identified`). Solves follow `ewridge`'s schedule, reusing one Cholesky factor `S_zz = L Lᵀ` for coefficients, standard errors, and causality tests. With Kish count `n = W_y² / Σw²`, `df = n − (d+1)`, and `Σ_u = SSE·n/df`, testing lag columns `R` of series `J` in equations `E` computes the Wald statistic without a restricted fit:
 
-$$
-\lambda_{\text{Wald}} = \text{df} \cdot \operatorname{tr}\!\bigl(\text{SSE}_E^{-1}\, \beta^\top G^{-1} \beta\bigr), \qquad G = \bigl(S_{zz}^{-1}\bigr)_{RR}, \quad \beta = B[R, E]
-$$
+```math
+\lambda_{\text{Wald}} = \text{df} \cdot \mathop{\mathrm{tr}}\nolimits\!\bigl(\text{SSE}_E^{-1}\, \beta^\top G^{-1} \beta\bigr), \qquad G = \bigl(S_{zz}^{-1}\bigr)_{RR}, \quad \beta = B[R, E]
+```
 
 #### Example
 
@@ -418,13 +418,13 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 **ALD dictionary mode** (default without `window_rows` or `window_size`) keeps a dictionary `D = {d_1, ..., d_m}` of up to `max_atoms` rows (`100` default) and Cholesky factor `L_D L_Dᵀ = K_DD`. Each row `x` maps to whitened Nyström coordinates `z = L_D⁻¹ k(D, x)` with squared RKHS projection residual `δ = k(x, x) − ||z||²`. After prediction, if `m < max_atoms` and `δ > max(ald_threshold, 1e-12) · k(x, x)`, `x` joins `D` by extending `L_D` with `[zᵀ, √δ]` (no division by `δ`) and setting `ψ = [z; √δ]`. Otherwise `ψ = z`:
 
-$$
+```math
 \begin{aligned}
 \text{pred} &= b + z^\top \theta && \text{(before learning the row)} \\
 S' &= \lambda S + w\, \psi \psi^\top, & c' &= \lambda c + w\, \psi y^\top && \text{(centered when } \texttt{fit\_intercept=True}\text{)} \\
 (S' + \text{ridge} \cdot I)\,\theta' &= c', & b' &= \bar{y}' - \theta'^\top \bar{\psi}'
 \end{aligned}
-$$
+```
 
 With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I` (and its centered form under `fit_intercept=True`) advances in `O(m²)` per row via orthogonal Givens rotations. With finite decay (`half_life` or `lam < 1`), `S` and `c` decay multiplicatively and refactor in `O(m³/3)`.
 
@@ -470,7 +470,7 @@ Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or fe
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hoeffding_tree_regressor). It refuses exponential decay (`half_life`, `lam`, `min_settled_frac`) and hard windows.
 
-**What a weight means to a split.** Under the default `merit_preprune = True` a weight is an importance, not a count. The evidence a cut's rows give is Kish's effective sample size $n = W^2 / \sum w^2$, with $W = \sum w$. Hoeffding's inequality for a weighted mean of bounded terms, $\sum w_i Z_i / \sum w_i$, has exponent $2 n \varepsilon^2 / R^2$ at exactly that $n$. So a row of weight 100 is one row of evidence, not a hundred, and multiplying every weight by a constant moves no split. On pure noise at weight 100, river's frequency reading splits every seed of twenty and this one none. At unit weights $n$ is the row count, and the tree is the one frequency weights grow, to the bit. Each slot keeps its rows' $\sum w^2$ beside its weight, because a cut's side is a union of slots and its $n$ needs the slots' own sums. Where weights move with a feature (a decayed stream whose feature trends with time, or importance weights $e^{3x}$), one ratio per leaf put in their place is off by a factor of 4 to 7. `grace_period` reads the leaf observers' Kish $n$ as well, so rescaling every weight by a constant leaves every split attempt and leaf scale invariant (`leaf_prediction="mean"` is fully weight-scale invariant; `"adaptive"`'s perceptron step scales with $w$). Under `merit_preprune = False` the tree reads weights as river's counts ($n = W$, variance $S / (W - 1)$), for parity with river.
+**What a weight means to a split.** Under the default `merit_preprune = True` a weight is an importance, not a count. The evidence a cut's rows give is Kish's effective sample size $`n = W^2 / \sum w^2`$, with $`W = \sum w`$. Hoeffding's inequality for a weighted mean of bounded terms, $`\sum w_i Z_i / \sum w_i`$, has exponent $`2 n \varepsilon^2 / R^2`$ at exactly that $`n`$. So a row of weight 100 is one row of evidence, not a hundred, and multiplying every weight by a constant moves no split. On pure noise at weight 100, river's frequency reading splits every seed of twenty and this one none. At unit weights $`n`$ is the row count, and the tree is the one frequency weights grow, to the bit. Each slot keeps its rows' $`\sum w^2`$ beside its weight, because a cut's side is a union of slots and its $`n`$ needs the slots' own sums. Where weights move with a feature (a decayed stream whose feature trends with time, or importance weights $`e^{3x}`$), one ratio per leaf put in their place is off by a factor of 4 to 7. `grace_period` reads the leaf observers' Kish $`n`$ as well, so rescaling every weight by a constant leaves every split attempt and leaf scale invariant (`leaf_prediction="mean"` is fully weight-scale invariant; `"adaptive"`'s perceptron step scales with $`w`$). Under `merit_preprune = False` the tree reads weights as river's counts ($`n = W`$, variance $`S / (W - 1)`$), for parity with river.
 
 #### The update
 
@@ -480,20 +480,20 @@ Under the default `radius=None` (identical to `radius="auto"`), each feature's b
 
 **Incremental split schedule and Hoeffding bound.** Split attempts fire whenever the incremental Kish effective size since the last attempt, $(W_{\text{obs}} - W_{\text{at}})^2 / (W_{2,\text{obs}} - W_{2,\text{at}})$, reaches `grace_period` (or raw learned weight when `merit_preprune=False`). The Hoeffding bound reads the whole leaf's observed Kish size $n_{\text{obs}} = W_{\text{obs}}^2 / W_{2,\text{obs}}$. Each observer tests midpoints between adjacent sorted buckets by variance reduction over `{slots <= i - 1} | {slots >= i}`:
 
-$$
+```math
 \begin{aligned}
-\text{VR} &= \operatorname{var}(S_{\text{obs}}) - \frac{W_l}{W_{\text{obs}}}\operatorname{var}(S_l) - \frac{W_r}{W_{\text{obs}}}\operatorname{var}(S_r) && \bigl(0 \text{ if } n_l < \text{min\_child\_weight} \text{ or } n_r < \text{min\_child\_weight}\bigr) \\
-\operatorname{var} &= \frac{S}{W - W_2 / W}, \qquad n = \frac{W^2}{W_2} \\
+\text{VR} &= \mathop{\mathrm{var}}\nolimits(S_{\text{obs}}) - \frac{W_l}{W_{\text{obs}}}\mathop{\mathrm{var}}\nolimits(S_l) - \frac{W_r}{W_{\text{obs}}}\mathop{\mathrm{var}}\nolimits(S_r) && \bigl(0 \text{ if } n_l < \text{min\_child\_weight} \text{ or } n_r < \text{min\_child\_weight}\bigr) \\
+\mathop{\mathrm{var}}\nolimits &= \frac{S}{W - W_2 / W}, \qquad n = \frac{W^2}{W_2} \\
 \varepsilon &= \sqrt{\frac{\ln(1 / \delta)}{2 n_{\text{obs}}}} \\
 \text{split when} &\quad \text{VR}(\text{best}) > 0 \;\text{ and }\; \left(\frac{\text{VR}(\text{second})}{\text{VR}(\text{best})} < 1 - \varepsilon \;\text{ or }\; \varepsilon < \tau\right)
 \end{aligned}
-$$
+```
 
 Here $S / (W - W_2 / W)$ is the variance unbiased for importance weights (`numpy.cov(aweights=...)`), reducing to $S / (W - 1)$ at unit weights. Under the default `merit_preprune=True`, proposed splits must clear a Bonferroni-adjusted two-sample $t$-test at level `delta` across evaluated cuts so pure noise does not trigger splits, counting each side by its Kish size $n$:
 
-$$
+```math
 t^2 = \frac{n_l n_r}{n_l + n_r} \frac{(\bar y_l - \bar y_r)^2}{s_p^2}, \qquad s_p^2 = \frac{S_l n_l / W_l + S_r n_r / W_r}{n_l + n_r - 2}, \qquad \text{df} = n_l + n_r - 2
-$$
+```
 
 Setting `merit_preprune=False` reproduces classic FIMT-DD (Ikonomovska, Gama, and Dzeroski 2011) and river, where the tie-break `eps < tau` eventually splits pure noise. Because any greedy one-step test examines single-feature cuts, pure parity interactions like `y = sign(x0) sign(x1)` look identical to noise at the root and will not split under `merit_preprune=True`. Set `merit_preprune=False` if the root must force an initial tie-break split so children can uncover the interaction. All transcendentals run through pure-Rust `libm` so splits and saved states match across platforms.
 
@@ -501,13 +501,13 @@ Setting `merit_preprune=False` reproduces classic FIMT-DD (Ikonomovska, Gama, an
 
 `leaf_prediction` takes river's three modes and defaults to `"adaptive"`. `"mean"` serves the leaf's weighted target mean $\mu_L$, and `"model"` serves the leaf's linear model $\hat y$ (falling back to the mean until the model has learned a row). `"adaptive"` tracks faded squared errors of both the mean and the linear model on each row before learning it, serving whichever has erred less:
 
-$$
+```math
 e_{\text{mean}} \leftarrow \rho\, e_{\text{mean}} + w (y - \mu_L)^2, \qquad e_{\text{model}} \leftarrow \rho\, e_{\text{model}} + w (y - \hat y)^2, \qquad \rho = \texttt{leaf\_selector\_decay}
-$$
+```
 
-**Perceptron leaves (`leaf_model="perceptron"`, default).** Each row takes one $O(k)$ implicit (proximal) gradient step on features and targets standardized by the leaf's running weighted means and spreads (`leaf_standardize=True`). With standardized features $z$ and $\eta = \texttt{leaf\_learning\_rate}$, the step sets $a = 2\eta w / (1 + 2\eta w (1 + \lVert z \rVert^2))$, $b \leftarrow b + a (y - \hat y)$, and $\beta \leftarrow (\beta + a (y - \hat y) z) / (1 + 2 \eta\, \texttt{leaf\_l2})$. Because the step is implicit, no learning rate makes it diverge, and shifting or rescaling any feature or target leaves predictions unchanged. Setting `leaf_standardize=False` takes river's `LinearRegression` SGD step on raw values instead.
+**Perceptron leaves (`leaf_model="perceptron"`, default).** Each row takes one $`O(k)`$ implicit (proximal) gradient step on features and targets standardized by the leaf's running weighted means and spreads (`leaf_standardize=True`). With standardized features $`z`$ and $`\eta = \texttt{leaf\_learning\_rate}`$, the step sets $`a = 2\eta w / (1 + 2\eta w (1 + \lVert z \rVert^2))`$, $`b \leftarrow b + a (y - \hat y)`$, and $`\beta \leftarrow (\beta + a (y - \hat y) z) / (1 + 2 \eta\, \texttt{leaf\_l2})`$. Because the step is implicit, no learning rate makes it diverge, and shifting or rescaling any feature or target leaves predictions unchanged. Setting `leaf_standardize=False` takes river's `LinearRegression` SGD step on raw values instead.
 
-**Ridge leaves (`leaf_model="ridge"`).** Each row solves the leaf's exact weighted ridge fit in $O(k^2)$ from the leaf's weighted covariances: $(C_{xx} + (\lambda / W_L) I)\,\beta = C_{xy} + (\lambda / W_L)\,\beta_{\text{parent}}$, with $\lambda = \texttt{leaf\_ridge}$. At a split, each child starts from its parent's model and selector errors. A ridge child uses its parent's fit only as the prior its penalty shrinks toward, so rows from the sibling branch never enter its fit. Each leaf's model counts inside `max_state_bytes`: $80 + 24k$ bytes for a standardized perceptron, $64 + 8k$ unstandardized, and $72 + 32k + 4k(k + 1)$ for ridge.
+**Ridge leaves (`leaf_model="ridge"`).** Each row solves the leaf's exact weighted ridge fit in $`O(k^2)`$ from the leaf's weighted covariances: $`(C_{xx} + (\lambda / W_L) I)\,\beta = C_{xy} + (\lambda / W_L)\,\beta_{\text{parent}}`$, with $`\lambda = \texttt{leaf\_ridge}`$. At a split, each child starts from its parent's model and selector errors. A ridge child uses its parent's fit only as the prior its penalty shrinks toward, so rows from the sibling branch never enter its fit. Each leaf's model counts inside `max_state_bytes`: $`80 + 24k`$ bytes for a standardized perceptron, $`64 + 8k`$ unstandardized, and $`72 + 32k + 4k(k + 1)`$ for ridge.
 
 **When linear leaves help.** On a target linear within each region, linear leaves need one leaf per region where mean leaves need a staircase. On a target constant between splits, `"adaptive"` serves the mean. On arm64 at 5, 10, and 20 features, the adaptive perceptron leaf took 1.5, 1.7, and 1.85 times the mean leaf's per-row time, and its state used 17%, 11%, and 6.5% more bytes.
 
@@ -515,8 +515,8 @@ $$
 
 `leaf_interval` (a coverage in `(0, 1)`, or an ascending list of coverages) emits `leaf_lo_<t>` and `leaf_hi_<t>` (`leaf_lo_c<lvl>_<t>` and `leaf_hi_c<lvl>_<t>` for a list). `leaf_interval_kind` selects how each bound is built:
 
-- **`"quantile"` (default):** Each leaf keeps a DDSketch of at most `leaf_max_bins` buckets (default `128`) of its out-of-sample residuals within `leaf_relative_accuracy` (default `None`, resolving to `0.02`). When a leaf reaches `leaf_max_bins`, buckets strictly outside the requested `leaf_interval` quantile band (extreme tails past $(1 + \max c)/2$ and unqueried center gaps inside $((1 - \min c)/2, (1 + \min c)/2)$) merge first by Bernoulli KL margin so requested levels stay resolved across long and heavy-tailed streams. Each row reads the prediction plus the leaf's residual quantiles at $\alpha / 2$ and $1 - \alpha / 2$ ($\alpha = 1 - \text{coverage}$). A leaf's sketch starts empty at its split and reports null bounds until it has a residual, or whenever a requested quantile still falls inside a collapsed bucket. It describes the leaf's residual distribution without a coverage guarantee.
-- **`"conformal"` (opt-in, locally scaled normalized conformal):** Each target keeps one sliding window of `leaf_conformal_window_rows` (default `1000`) normalized out-of-sample residuals $R_i = \lvert y_i - \hat y_i \rvert / s(\text{leaf}_i)$, where $s(\text{leaf}_i) = \sqrt{S / (W - W_2 / W)}$ is the leaf's cumulative reliability-weighted residual standard deviation. Each row emits $[\hat y(x) - \hat q_{1-\alpha}\, s(\text{leaf}(x)),\; \hat y(x) + \hat q_{1-\alpha}\, s(\text{leaf}(x))]$, where $\hat q_{1-\alpha}$ is the finite-sample conformal quantile of the window (Lei et al. 2018, section 5.2). Width is constant inside each leaf and adapts to noise shifts over roughly `leaf_conformal_window_rows` rows as $\hat q_{1-\alpha}$ updates across the tree. At equal weights, coverage is at least $1 - \alpha$ whenever window scores and the next row are exchangeable (approximately true while an online model learns). At unequal weights, the weighted quantile (Tibshirani et al. 2019) evaluates the next row at the window's mean weight, keeping bounds independent of the row's own weight (and invariant to uniform weight rescaling under `leaf_prediction="mean"`). Bounds stay null whenever $s(\text{leaf})$ is undefined or zero, or before the window satisfies $\text{coverage} \cdot (n + 1) \le n$. Each target tree reserves $48 + 16 \cdot \texttt{leaf\_conformal\_window\_rows}$ bytes inside `max_state_bytes` (zero bytes per leaf).
+- **`"quantile"` (default):** Each leaf keeps a DDSketch of at most `leaf_max_bins` buckets (default `128`) of its out-of-sample residuals within `leaf_relative_accuracy` (default `None`, resolving to `0.02`). When a leaf reaches `leaf_max_bins`, buckets strictly outside the requested `leaf_interval` quantile band (extreme tails past $`(1 + \max c)/2`$ and unqueried center gaps inside $`((1 - \min c)/2, (1 + \min c)/2)`$) merge first by Bernoulli KL margin so requested levels stay resolved across long and heavy-tailed streams. Each row reads the prediction plus the leaf's residual quantiles at $`\alpha / 2`$ and $`1 - \alpha / 2`$ ($`\alpha = 1 - \text{coverage}`$). A leaf's sketch starts empty at its split and reports null bounds until it has a residual, or whenever a requested quantile still falls inside a collapsed bucket. It describes the leaf's residual distribution without a coverage guarantee.
+- **`"conformal"` (opt-in, locally scaled normalized conformal):** Each target keeps one sliding window of `leaf_conformal_window_rows` (default `1000`) normalized out-of-sample residuals $`R_i = \lvert y_i - \hat y_i \rvert / s(\text{leaf}_i)`$, where $`s(\text{leaf}_i) = \sqrt{S / (W - W_2 / W)}`$ is the leaf's cumulative reliability-weighted residual standard deviation. Each row emits $`[\hat y(x) - \hat q_{1-\alpha}\, s(\text{leaf}(x)),\; \hat y(x) + \hat q_{1-\alpha}\, s(\text{leaf}(x))]`$, where $`\hat q_{1-\alpha}`$ is the finite-sample conformal quantile of the window (Lei et al. 2018, section 5.2). Width is constant inside each leaf and adapts to noise shifts over roughly `leaf_conformal_window_rows` rows as $`\hat q_{1-\alpha}`$ updates across the tree. At equal weights, coverage is at least $`1 - \alpha`$ whenever window scores and the next row are exchangeable (approximately true while an online model learns). At unequal weights, the weighted quantile (Tibshirani et al. 2019) evaluates the next row at the window's mean weight, keeping bounds independent of the row's own weight (and invariant to uniform weight rescaling under `leaf_prediction="mean"`). Bounds stay null whenever $`s(\text{leaf})`$ is undefined or zero, or before the window satisfies $`\text{coverage} \cdot (n + 1) \le n`$. Each target tree reserves $`48 + 16 \cdot \texttt{leaf\_conformal\_window\_rows}`$ bytes inside `max_state_bytes` (zero bytes per leaf).
 
 For an adaptive global-scale interval whose long-run coverage adjusts across distribution shifts and targets known late, use `conformal` ([DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals)). Global `conformal` shares one error scale across the tree, so on heteroscedastic streams it over-covers quiet leaves and under-covers noisy leaves, whereas `leaf_interval_kind="conformal"` scales each bound by its own leaf's residual spread.
 
@@ -618,10 +618,10 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 A node $v$ keeps the box $[l_v, u_v]$ of its rows' features, a split time $\tau_v$, the weighted mean $\mu_v$ of its rows' target and a log-weight. A row $(x, y)$ of weight $w$ walks each tree from the root. Where $x$ lies outside $v$'s box by $\eta(x) = \sum_j \max(0, x_j - u_{vj}) + \max(0, l_{vj} - x_j)$, an exponential time $E \sim \text{Exp}(\eta(x))$ is drawn. If $\tau_v + E$ comes before the child's split time (always, at a leaf), $v$ is cut on feature $j$ with probability $j$'s share of $\eta(x)$, at a threshold uniform in the gap, and a new leaf takes $x$. Each node on the path then updates, with $s^2$ the step's scale read before the row:
 
-$$
+```math
 \log w_v \leftarrow \log w_v - \texttt{step} \cdot w \cdot \frac{(\mu_v - y)^2}{2 s^2}, \qquad
 \bar w_v = \tfrac12 w_v + \tfrac12 \bar w_{\text{left}} \bar w_{\text{right}}
-$$
+```
 
 the second (Context Tree Weighting, in logs) from the leaf back to the root, $\bar w$ of a leaf being its $w$. A tree predicts by mixing the means on $x$'s path, stopping at $v$ with probability $\tfrac12 w_v / \bar w_v$; the forest's prediction is its trees' mean. That mixture is the posterior average over every pruning of the tree, computed in one pass along the path.
 

@@ -34,13 +34,13 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each center tracks the exponentially weighted mean of rows assigned to it (`ew_cov`'s mean recursion per cluster). For feature vector `x`, center `c_j`, and decayed cluster weight `n_j`:
 
-$$
+```math
 \begin{aligned}
 j^* &= \arg\min_j \lVert x - c_j \rVert^2 && \text{(EW sd units; raw units when } \texttt{standardize=False}\text{)} \\
 n'_j &= \lambda n_j && \text{(every other center)} \\
 n'_{j^*} &= \lambda n_{j^*} + w, & c'_{j^*} &= c_{j^*} + \frac{w}{n'_{j^*}}(x - c_{j^*})
 \end{aligned}
-$$
+```
 
 Three maintenance rules keep centers tracking live data: initial seeding, split-merge moves to capture clusters born after seeding, and dead-center re-placement when a cluster vanishes. Extreme outliers leave `n_j` and `c_j` unchanged and wait for a split-merge move. See *Seeding*, *Far rows, split and merge*, and *Dead centers* in the docstring's Notes.
 
@@ -117,21 +117,21 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each component maintains an exponentially weighted mean and covariance updated with weight `w r_j`, using pre-row responsibilities (Cappé and Moulines' online EM in mean form) and diagonal regularization matrix $D$:
 
-$$
+```math
 \begin{aligned}
 r_j &= \frac{\pi_j \mathcal{N}(x;\, \mu_j, \Sigma_j)}{\sum_l \pi_l \mathcal{N}(x;\, \mu_l, \Sigma_l)}, & \Sigma_j &= C_j + D \\
 W'_j &= \lambda W_j + w r_j, & \mu'_j &= \mu_j + \frac{w r_j}{W'_j}(x - \mu_j) \\
 C'_j &= \frac{\lambda W_j}{W'_j}\!\left(C_j + \frac{w r_j}{W'_j}(x - \mu_j)(x - \mu_j)^\top\right)
 \end{aligned}
-$$
+```
 
-**Scale-relative covariance regularization (`reg_covar`).** Under the default `reg_covar="scale"`, $D$ is fixed from the start buffer as $\operatorname{diag}(10^{-6} \cdot \operatorname{var}_f)$ for `"full"`, `"diag"`, and `"tied"` (or $10^{-6} \cdot \overline{\operatorname{var}} \cdot I$ for `"spherical"`), and k-means++ seeding scales distances by those buffer standard deviations. That keeps assignments and startup equivariant under per-feature rescaling and lets small-scale series (such as returns) start cleanly. Passing a positive float keeps scikit-learn's absolute floor $D = \texttt{reg\_covar} \cdot I$ in squared feature units (`reg_covar=1e-6` matches `sklearn.mixture.GaussianMixture`).
+**Scale-relative covariance regularization (`reg_covar`).** Under the default `reg_covar="scale"`, $`D`$ is fixed from the start buffer as $`\mathop{\mathrm{diag}}\nolimits(10^{-6} \cdot \mathop{\mathrm{var}}\nolimits_f)`$ for `"full"`, `"diag"`, and `"tied"` (or $`10^{-6} \cdot \overline{\mathop{\mathrm{var}}\nolimits} \cdot I`$ for `"spherical"`), and k-means++ seeding scales distances by those buffer standard deviations. That keeps assignments and startup equivariant under per-feature rescaling and lets small-scale series (such as returns) start cleanly. Passing a positive float keeps scikit-learn's absolute floor $`D = \texttt{reg\_covar} \cdot I`$ in squared feature units (`reg_covar=1e-6` matches `sklearn.mixture.GaussianMixture`).
 
 **Tied covariance.** Under `covariance_type="tied"`, all components share one pooled covariance matching the offline M-step `Σ_j W_j C_j / W` (`W = Σ_j W_j`). Because the scatter step is linear in `W_j C_j`, summing across components advances the shared covariance directly without storing per-component `C_j`:
 
-$$
+```math
 C'_W = \frac{\lambda W}{W'} C_W + \sum_j \frac{\lambda W_j}{W'_j} \frac{w r_j}{W'}(x - \mu_j)(x - \mu_j)^\top, \qquad \Sigma = C_W + D
-$$
+```
 
 Every term is a positive weighted outer product, avoiding subtraction cancellation regardless of cluster separation. Subtracting between-component scatter from total covariance instead retains error of order `(separation / σ)² ε`—losing all covariance digits when components sit `1e8` noise scales apart.
 
@@ -190,7 +190,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Extending DenStream's micro-clusters with periodic linking, each *summary* stores a decayed weight `n`, center `c`, and RMS radius `ν`. A summary becomes *established* once its weight reaches `beta_mu` times the stream's mean row weight `w̄`. Distances are measured in units of each feature's exponentially weighted standard deviation floored by `scale_floor` (as in [`kmeans`](#kmeans--exponentially-weighted-k-means)). For `p` features, a row merges into a summary only if the resulting radius stays within `eps·√p`:
 
-$$
+```math
 \begin{aligned}
 r^2(j, v) &= a \nu_j^2 + a b \lVert x - c_j \rVert^2, \qquad a = \frac{n_j}{n_j + v},\quad b = \frac{v}{n_j + v} \\
 n_j &\leftarrow \lambda n_j \qquad \text{(every summary)} \\
@@ -201,7 +201,7 @@ j^* &= \begin{cases}
 \end{cases} \\
 \nu_{j^*}^2 &\leftarrow \min\!\bigl(r^2(j^*, w),\; \text{eps}^2 p\bigr), \qquad c_{j^*} \leftarrow c_{j^*} + \frac{w}{n_{j^*} + w}(x - c_{j^*}), \qquad n_{j^*} \leftarrow n_{j^*} + w
 \end{aligned}
-$$
+```
 
 Every `prune_every` clock units—or `max_rows_between_prunes` learned rows—weak summaries are pruned and established summaries within link distance `L` share a cluster ID. See *Pruning*, *The prune schedule*, and *The link* in the docstring's Notes.
 
@@ -297,20 +297,20 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each class `c` maintains an [`ew_cov`](covariance-and-moments.md#ew_cov--exponentially-weighted-moments) state (`n_c`, mean `μ_c`, and population centered covariance `C_c` without a `ddof` correction, matching `ew_cov(bias=True)`). With class share `π_c` and fading ridge `ω_c = precision_prior · s_c`, each row is classified by Gaussian Bayes rule before updating its true class:
 
-$$
+```math
 \begin{aligned}
 \pi_c &= \frac{n_c}{\sum n}, \qquad \omega_c = \text{precision\_prior} \cdot s_c \\
-M_c &= C_c + \omega_c I \;(\texttt{"full"}), \qquad M = \sum \pi_c M_c \;(\texttt{"tied"}), \qquad \operatorname{diag}(C_c) + \omega_c I \;(\texttt{"diag"}) \\
+M_c &= C_c + \omega_c I \;(\texttt{"full"}), \qquad M = \sum \pi_c M_c \;(\texttt{"tied"}), \qquad \mathop{\mathrm{diag}}\nolimits(C_c) + \omega_c I \;(\texttt{"diag"}) \\
 \ell_c &= \ln \pi_c - \tfrac{1}{2}\ln\det M_c - \tfrac{1}{2}(x - \mu_c)^\top M_c^{-1}(x - \mu_c) \\
 p_c &= \frac{\exp(\ell_c - \max \ell)}{\sum \exp(\ell - \max \ell)}, \qquad \text{class} = \arg\max_c \ell_c \\
 n_c &\leftarrow \lambda n_c + w \cdot \mathbf{1}[y = c], \qquad \mu_c, C_c \leftarrow \text{weighted Welford on the row's own class} \\
 s_c &\leftarrow s_c \frac{\lambda n_c}{\lambda n_c + w} \quad \text{(on the row's own class, and } 1 \text{ on its first row)}
 \end{aligned}
-$$
+```
 
 **Priors and regularization.** Pass `priors` (a list aligned with `classes` or a dict keyed by class name) to override empirical class shares `π_c`. For persistent regularization, pass `reg_param` in `[0, 1]` for `(1 - reg_param) · C_c + reg_param · I`. Under `covariance_type="diag"`, pass `var_smoothing` to add `var_smoothing · max_i total_var_i` via the law of total variance. Setting either regularizer defaults `precision_prior` to `0.0`.
 
-**Covariance shrinkage (`shrinkage`, `shrinkage_target`).** On `"full"` or `"tied"` covariances, setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight in `[0, 1]` shrinks each class covariance (or the pooled covariance under `"tied"`) before `precision_prior` is added. Under the default `shrinkage_target="diagonal"`, the target is $\operatorname{diag}(C_c)$ and shrinkage intensity is estimated on the off-diagonal entries of the correlation matrix, excluding diagonal self-variance and trace terms. That keeps the discriminant equivariant under per-feature rescaling. At two or three strongly correlated features, shrinkage can still move correlations slightly farther from the truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu_c I$ when features share units, or pass a custom PSD matrix with a fixed float `shrinkage`.
+**Covariance shrinkage (`shrinkage`, `shrinkage_target`).** On `"full"` or `"tied"` covariances, setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight in `[0, 1]` shrinks each class covariance (or the pooled covariance under `"tied"`) before `precision_prior` is added. Under the default `shrinkage_target="diagonal"`, the target is $\mathop{\mathrm{diag}}\nolimits(C_c)$ and shrinkage intensity is estimated on the off-diagonal entries of the correlation matrix, excluding diagonal self-variance and trace terms. That keeps the discriminant equivariant under per-feature rescaling. At two or three strongly correlated features, shrinkage can still move correlations slightly farther from the truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu_c I$ when features share units, or pass a custom PSD matrix with a fixed float `shrinkage`.
 
 #### Example
 
@@ -385,29 +385,29 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 **Routing and leaf prediction.** Each row routes from the root (`x[f] <= threshold` left) to a leaf and emits `class` and `p_<label>` before learning. Each active leaf tracks class weights `n_c`, per-class squared-weight sums $W_{2,c} = \sum w^2$, and per-`(feature, class)` Gaussian observers `(W, mean, S, min, max)`. Each observer uses the reliability-weights variance $S / (W - W_2 / W)$ (matching `numpy.cov(aweights=...)`, or $S / (W - 1)$ under `merit_preprune=False`, where both agree at unit weights). `"majority"` predicts class shares $s_c = n_c / \sum n$, while `"naive_bayes"` switches from shares to Gaussian naive Bayes once the leaf's observed Kish size (or raw leaf weight under `merit_preprune=False`) reaches `nb_threshold`.
 
-**Adaptive Brier-optimal leaf mixing.** The default `leaf_prediction="adaptive"` mixes class shares $s$ and naive Bayes probabilities $b$ as $s + a (b - s)$, where $a = \operatorname{clamp}(A / B, 0, 1)$, $A = \sum w \langle b - s, e_y - s \rangle$, and $B = \sum w \lVert b - s \rVert^2$ over the leaf's prior rows ($e_y$ is the one-hot class vector and $a = 0$ while $B = 0$). That slope $a$ minimizes the leaf's cumulative out-of-sample Brier score $\sum w \sum_c (p_c - [c = y])^2$. A leaf with no evidence predicts its shares, the lean grows with evidence, and `class` is the argmax of the mixture. Because following the leader on quadratic loss has logarithmic regret ($4 w_{\max}(1 + \ln(B_T / B_1))$), the mixture tracks the better of shares and naive Bayes while rewarding calibrated probabilities. Under `merit_preprune=False`, `"adaptive"` follows river's rule instead and picks whichever model has higher prior leaf accuracy.
+**Adaptive Brier-optimal leaf mixing.** The default `leaf_prediction="adaptive"` mixes class shares $`s`$ and naive Bayes probabilities $`b`$ as $`s + a (b - s)`$, where $`a = \mathop{\mathrm{clamp}}\nolimits(A / B, 0, 1)`$, $`A = \sum w \langle b - s, e_y - s \rangle`$, and $`B = \sum w \lVert b - s \rVert^2`$ over the leaf's prior rows ($`e_y`$ is the one-hot class vector and $`a = 0`$ while $`B = 0`$). That slope $`a`$ minimizes the leaf's cumulative out-of-sample Brier score $`\sum w \sum_c (p_c - [c = y])^2`$. A leaf with no evidence predicts its shares, the lean grows with evidence, and `class` is the argmax of the mixture. Because following the leader on quadratic loss has logarithmic regret ($`4 w_{\max}(1 + \ln(B_T / B_1))`$), the mixture tracks the better of shares and naive Bayes while rewarding calibrated probabilities. Under `merit_preprune=False`, `"adaptive"` follows river's rule instead and picks whichever model has higher prior leaf accuracy.
 
 **Sparse zero-inflated features (hurdle scoring).** Under `merit_preprune=True`, naive Bayes scores only features where every seen class has positive variance, preventing a one-row class from winning on its prior alone. Whenever a leaf has seen both exact zeros and nonzero values on a feature, it scores that feature as a two-part hurdle. Letting $n$ be a class's observed weight, $d = W_{2,c}/n$ its mean row weight, $(n_+, \mu_+, S_+)$ its nonzero weight, mean, and sum of squares, and $\bar v$ the leaf's pooled nonzero variance:
 
-$$
+```math
 \begin{aligned}
 p &= \frac{n_+ + d}{n + 2d}, \qquad \ln P(x = 0) = \ln(1 - p) \\
 \ln P(x \ne 0) &= \ln p + \ln \mathcal N\!\left(x;\ \mu_+,\ \frac{S_+ + 5 d \bar v}{n_+ - d + 5 d}\right)
 \end{aligned}
-$$
+```
 
-At unit weights, $p$ is Laplace's $(n_+ + 1)/(n + 2)$ (matching scikit-learn's `BernoulliNB(alpha=1)`), and the variance shrinks toward $\bar v$ with five rows of prior weight. When every nonzero value is constant (such as a `0`/`1` indicator), only the firing rate enters the score. Opting into `nb_prior="two_part"` (with `nb_prior_odds`, default `1.0`) replaces Laplace's rate with a spike-and-slab prior mixing the leaf's pooled rate $\hat q = (N_+ + d_{\text{leaf}})/(W + 2 d_{\text{leaf}})$ against a class-specific $\operatorname{Beta}(1, 1)$ rate using effective counts $k_+ = n_+ / d$ and $k_0 = (n - n_+) / d$. That keeps sparse uninformative columns near-invariant without adding leaf state. Hurdle statistics take $24C + 4$ bytes per mixed feature on first zero/nonzero mix, so dense streams allocate nothing and keep plain Gaussian naive Bayes to the bit. If a feature's log-density overflows to `-inf` for every seen class on a row, that feature is skipped. If no finite score remains, the leaf falls back to majority shares.
+At unit weights, $p$ is Laplace's $(n_+ + 1)/(n + 2)$ (matching scikit-learn's `BernoulliNB(alpha=1)`), and the variance shrinks toward $\bar v$ with five rows of prior weight. When every nonzero value is constant (such as a `0`/`1` indicator), only the firing rate enters the score. Opting into `nb_prior="two_part"` (with `nb_prior_odds`, default `1.0`) replaces Laplace's rate with a spike-and-slab prior mixing the leaf's pooled rate $\hat q = (N_+ + d_{\text{leaf}})/(W + 2 d_{\text{leaf}})$ against a class-specific $\mathop{\mathrm{Beta}}\nolimits(1, 1)$ rate using effective counts $k_+ = n_+ / d$ and $k_0 = (n - n_+) / d$. That keeps sparse uninformative columns near-invariant without adding leaf state. Hurdle statistics take $24C + 4$ bytes per mixed feature on first zero/nonzero mix, so dense streams allocate nothing and keep plain Gaussian naive Bayes to the bit. If a feature's log-density overflows to `-inf` for every seen class on a row, that feature is skipped. If no finite score remains, the leaf falls back to majority shares.
 
-**Causal observer clipping.** Under `merit_preprune=True`, once a feature has seen at least two classes and pooled Kish effective size exceeds `3`, incoming values entering class observers are causally clipped to the pre-row pooled mean plus or minus its predictive Student-$t$ span (converging smoothly to $\pm 4\ \text{sd}$). That stops an isolated outlier or heavy tail from inflating one class's variance into a phantom split while leaving clean Gaussian leaves untouched.
+**Causal observer clipping.** Under `merit_preprune=True`, once a feature has seen at least two classes and pooled Kish effective size exceeds `3`, incoming values entering class observers are causally clipped to the pre-row pooled mean plus or minus its predictive Student-$`t`$ span (converging smoothly to $`\pm 4\ \text{sd}`$). That stops an isolated outlier or heavy tail from inflating one class's variance into a phantom split while leaving clean Gaussian leaves untouched.
 
 **Incremental split schedule and null-split test.** Split attempts fire whenever the incremental Kish effective size since the last attempt, $(W - W_{\text{at}})^2 / (W_2 - W_{2,\text{at}})$, reaches `grace_period` (or learned weight since the last attempt when `merit_preprune=False`). The Hoeffding bound itself reads the whole leaf's observed Kish size $n = W^2 / W_2$. Each feature evaluates `n_splits` evenly spaced Gaussian-CDF thresholds under `"info_gain"`, `"gini"`, or `"hellinger"` (binary only). With `merit_preprune=True`, those thresholds span pooled $\text{mean} \pm 3\ \text{sd}$ clipped to observed $[\min, \max]$. Without `merit_preprune`, they span observed $[\min, \max]$ directly:
 
-$$
+```math
 \begin{aligned}
 \varepsilon &= \sqrt{\frac{R^2 \ln(1 / \delta)}{2 n}}, \qquad n = \frac{W^2}{W_2}, \qquad R = \begin{cases} 1 - 1 / \max(\text{classes seen}, 2), & \texttt{"gini"} \\ \sqrt{2}, & \texttt{"hellinger"} \\ \log_2(\max(\text{classes seen}, 2)), & \texttt{"info\_gain"} \end{cases} \\
 \text{split when} &\quad \text{beats\_null}(\text{best}) \;\wedge\; \bigl(\neg\text{beats\_null}(\text{second}) \;\lor\; G(\text{best}) - G(\text{second}) > \varepsilon \;\lor\; \varepsilon < \tau\bigr)
 \end{aligned}
-$$
+```
 
 With `merit_preprune=True`, the null split at merit `0.0` competes on every attempt, so ties on uninformative features never split once $\varepsilon < \tau$, and an informative winner does not have to clear $\varepsilon$ over a runner-up that fails the null check. Under the default `split_test="class_means"`, `beats_null` runs a one-way ANOVA $F$-test across the feature's per-class Gaussian observers, scaling each class by its Kish size $n_c = W_c^2 / W_{2,c}$ and testing $F(m - 1, \sum_c (n_c - 1))$ at Bonferroni level $\delta / k$ across $k$ features. The gate passes if that test rejects equal class means or if $G > \varepsilon$, keeping Hoeffding as the fallback for spread-only splits. Setting `split_test="hoeffding"` uses $G > \varepsilon$ alone. Setting `merit_preprune=False` follows river's rule: no null candidate, unclipped class observers, min-max thresholds, and range `1` for `"gini"` and `"hellinger"`. All transcendentals (`erf`, `log`, `log2`, `exp`, and the $F$ survival function's incomplete beta) route through pure-Rust `libm` so trees and saved states stay the same to the bit across platforms.
 
@@ -464,10 +464,10 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 The trees grow as [`amf_regressor`](forecasting-and-trees.md#amf_regressor--aggregated-mondrian-forest-regression)'s do: a row outside a node's box may cut it, at an exponential time whose rate is how far outside it lies. Each node keeps class counts $n_v(c)$, and a row of class $c$ and weight $w$ updates each node on its path with the probability the node gave $c$ before the row, Dirichlet-smoothed with $\alpha$ = `dirichlet`:
 
-$$
+```math
 p_v(c) = \frac{n_v(c) + \alpha}{\sum_{c'} n_v(c') + \alpha C}, \qquad
 \log w_v \leftarrow \log w_v + \texttt{step} \cdot w \ln p_v(c), \qquad n_v(c) \leftarrow n_v(c) + w
-$$
+```
 
 and Context Tree Weighting back up the path, $\bar w_v = \tfrac12 w_v + \tfrac12 \bar w_{\text{left}} \bar w_{\text{right}}$ in logs. A tree's probabilities mix the nodes on the row's path, stopping at $v$ with probability $\tfrac12 w_v / \bar w_v$; the forest's are its trees' mean. At `step=1` this is the Bayesian mixture over every pruning under the log-loss. A node seen to hold one class only is not cut unless `split_pure=True`.
 

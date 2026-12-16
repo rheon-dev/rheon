@@ -5,9 +5,9 @@ Setting `half_life` controls how quickly a streaming model forgets old observati
 
 **Exponential decay halves every learned row's weight after each `half_life` elapsed along the clock.** A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) names its [clock](../GLOSSARY.md#time) via `clock=`. On every row, the model scales everything learned so far by the decay factor:
 
-$$
+```math
 w(\Delta t) = 2^{-\Delta t / H}
-$$
+```
 
 where $\Delta t$ is the elapsed clock step since the previous non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row in that [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) and $H$ is `half_life`. A row one half-life old carries 50% weight, and one three half-lives old carries 12.5%. You can pass the same rate via `lam` (the weight kept over one clock unit, $\lambda = 2^{-1/H}$). Without a clock column, every row advances the clock by 1 unit within its group.
 
@@ -43,11 +43,11 @@ Comparing exponential decay against a hard window ($H = 50$, `window_size=150`) 
 
 **Total decayed weight levels off at a steady-state ceiling determined by arrival rate and half-life.** For unit-weight rows spaced one clock unit apart with $\lambda = 2^{-1/H}$, total weight $W_\infty$, Kish's effective sample size $n_{\text{kish}}$, and `settled_frac` over elapsed clock span $T$ satisfy:
 
-$$
+```math
 W_\infty = \frac{1}{1 - \lambda} \approx 1.443\,H, \qquad
 n_{\text{kish}} = \frac{\left(\sum_i w_i\right)^2}{\sum_i w_i^2} = \frac{1 + \lambda}{1 - \lambda} \approx 2.885\,H, \qquad
 \text{settled\_frac}(T) = 1 - 2^{-T / H}
-$$
+```
 
 At `half_life=50`, `weight_sum` converges to 72.6 while `settled_frac` reaches 0.5 after one half-life and 0.75 after two ([Warm-up gates](../MODELS.md#warm-up-gates)).
 
@@ -137,9 +137,9 @@ row  decayed  windowed
 
 **Hard-window eviction is exact because decayed sums are linear and subtractable.** Rows learned at or before time $u$ contribute the snapshot $S(u)$ scaled by all subsequent decay factors, so subtracting that scaled snapshot from the running sum $S(t)$ leaves strictly the rows in $(u, t]$:
 
-$$
+```math
 S_{(u, t]} = S(t) - 2^{-(t - u) / H} S(u)
-$$
+```
 
 Models keep a ring buffer of snapshots (every row by default) and evict up to the oldest snapshot inside the window. Setting a coarser `snapshot_every` trades tiny extra eviction for lower memory (discarding slightly more than $W$, never less). Subtraction loses floating-point precision when discarded weight dominates retained weight: precision loss is negligible for windows around three half-lives, and grows as `window_size` shrinks toward `half_life`.
 

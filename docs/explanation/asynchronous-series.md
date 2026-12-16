@@ -33,9 +33,9 @@ refresh-time intervals (close once BOTH series have ticked):
 
 **Refresh-time sampling waits until every tracked series has ticked at least once.** `rp.stream.refresh_time` implements the refresh-time rule of Barndorff-Nielsen, Hansen, Lunde, and Shephard (2011), placing each refresh time $t_k$ at the earliest instant by which every series $j$ has observed a new tick since $t_{k-1}$:
 
-$$
+```math
 t_k = \max_j \min\bigl\{\tau > t_{k-1} : \text{series } j \text{ ticks at } \tau\bigr\}
-$$
+```
 
 Because no series ever sits silent across an entire refresh interval, most shared moves land in the same interval for both series.
 
@@ -43,9 +43,9 @@ Some attenuation still remains. Each series' value at a refresh time is its late
 
 **Lag inversion keeps every one-row return and sums back the displaced covariance across lags.** Because asynchronous sampling shifts covariance from lag 0 into nonzero lags, `ew_cov(lags=...)` tracks those lagged cross-covariances $C_\ell$ online (with $C_{-\ell}[a, b] = C_\ell[b, a]$). Calling `rheon.corr.epps_invert` sums them up to lag $L - 1$ using the triangular weights of Tóth and Kertész (2009), matching a scale of $L$ rows:
 
-$$
+```math
 \rho_L(a, b) = \frac{\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[a, b]}{\sqrt{\left(\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[a, a]\right)\left(\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[b, b]\right)}}
-$$
+```
 
 Those weights effectively average overlapping $L$-row return covariances (and variances) over every possible starting row rather than sampling on a coarse grid. Choosing $L$ trades bias against variance: too small an $L$ misses moves separated by more than $L - 1$ rows, while too large an $L$ accumulates estimation noise across many lags. See the [API docstring](https://rheon-dev.github.io/rheon/corr.html#rheon.corr.epps_invert) for full implementation details.
 

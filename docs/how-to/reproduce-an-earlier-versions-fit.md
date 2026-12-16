@@ -31,7 +31,7 @@ Only changes that the CHANGELOG explicitly pairs with a restoration setting can 
    | 2.1.0 | `bocpd` (with `mean_prior` omitted) | `prior_level="fixed"`, `mean_precision_prior=1.0` | 2.1.0's shared warm-up prior mean instead of birth-level priors (`prior_level="birth"`, `mean_precision_prior=0.01`) |
    | 2.1.0 | `hoeffding_tree_classifier` (`merit_preprune=True`) | `split_test="hoeffding"` | 2.1.0's Hoeffding-only null test instead of `"class_means"` ANOVA (saved pre-schema-74 states pin all four 2.1.0 split rules together) |
    | 2.1.0 | `hoeffding_tree_regressor` | `radius=0.25` | 2.1.0's fixed `0.25` observer bucket width instead of adaptive `(8 / max_slots) * sd_f` (`model_selector_decay` was also renamed `leaf_selector_decay`) |
-   | 2.1.0 | `ew_cov`, `ew_class` (with shrinkage) | `shrinkage_target="identity"` | 2.1.0's shrinkage toward $\mu I$ instead of variance-preserving `"diagonal"` ($\operatorname{diag}(S)$) |
+   | 2.1.0 | `ew_cov`, `ew_class` (with shrinkage) | `shrinkage_target="identity"` | 2.1.0's shrinkage toward $`\mu I`$ instead of variance-preserving `"diagonal"` ($`\mathop{\mathrm{diag}}\nolimits(S)`$) |
    | 2.1.0 | `dependence` | `measures=["mi"]` | 2.1.0's plug-in mutual information instead of Miller-Madow bias-corrected `["mi_mm"]` |
    | 2.1.0 | declared horizon (`horizon_rows`, `horizon_span`, or `embargo`) | `hac_kernel="bartlett"` | 2.1.0's Bartlett window instead of `"truncated"` (floored by Bartlett) |
    | 2.1.0 | `ewridge`, `ar`, `vector_ar`, `hawkes` | `error_inflation_form="in_sample"` | 2.1.0's in-sample leverage noise gate instead of the out-of-sample `"bound"` gate |

@@ -16,9 +16,9 @@ Each question maps to a [diagnostic](../GLOSSARY.md#fitting-a-model) — either 
 
 A windowed diagnostic answers that question by computing the same statistic from exponentially decayed moments, substituting Kish's effective sample size for raw row count. Kish's effective sample size measures how many equally weighted rows a set of decayed weights represents (Kish 1965):
 
-$$
+```math
 n_{\text{kish}} = \frac{\left(\sum_i w_i\right)^2}{\sum_i w_i^2} = \frac{1 + \lambda}{1 - \lambda} \approx 2.885\,H, \qquad \lambda = 2^{-1/H}
-$$
+```
 
 The closed form holds for unit-spaced rows under half-life $H$. A 200-row half-life therefore equals about 577 independent rows. Evaluated on clean streams, windowed specification tests and Jarque-Bera tests exceeded their 5% critical values on 2% to 7% of rows, matching their run-once calibration.
 

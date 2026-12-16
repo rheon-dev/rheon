@@ -410,14 +410,26 @@ comments inside any collapsed block of ten or more statements.
 the same shared namespace, so generated parquet files and ground-truth
 constants remain available to the visible recipe.
 
-**Write mathematical equations in GitHub-native LaTeX.** Use `$$...$$`
-blocks (surrounded by blank lines and preceded by a prose opener sentence)
-for multi-line model updates and derivations, and `$...$` for inline
-formulas. Inside Markdown table cells, write `\lvert x \rvert` rather than
-bare `|`, which splits table columns, and escape literal currency `$` in
-prose as `\$`. Both `scripts/writing_checks.py` and `scripts/doc_review.py`
-strip display `$$...$$` blocks and mask inline `$...$` spans so LaTeX
-commands never trigger vocabulary or sentence-length findings.
+**Write mathematical equations in GitHub-native LaTeX.** Write each display
+equation as a ```` ```math ```` fence, between blank lines and after a prose
+opener sentence; a display equation is a multi-line model update or
+derivation. Never write one as a `$$...$$` block. GitHub renders the
+Markdown before it finds the math, so a `$$` block loses the backslash of
+every `\{`, `\,`, `\;`, `\!` and of a `\\` before a space, and a fence passes
+its text on as written. Write an inline
+formula as `$...$`, or as a code span between dollar signs when Markdown
+would change it (`` $`\{a\}`$ ``: an escape, a `*`, a `<` or a `\_` in it).
+GitHub opens a `$...$` only after a space or `(`, never inside emphasis or
+link text, and closes it only before a character that is not a letter,
+digit or `_`. Inside Markdown table cells, write `\lvert x \rvert` rather than
+a bare `|`, which splits table columns, and escape literal currency `$` in
+prose as `\$`. GitHub's MathJax refuses `\operatorname` (write
+`\mathop{\mathrm{name}}\nolimits`) and an unescaped `_`, `^` or `#` inside
+`\text{}`. `scripts/doc_math.py` checks all of this, as
+`tests/test_docs_math_renders.py` runs it over every guide. Both
+`scripts/writing_checks.py` and `scripts/doc_review.py` mask inline math
+(both forms) so LaTeX commands never trigger vocabulary or sentence-length
+findings, and read a math fence as the code block it is.
 
 **Every code block runs.** A code example is a claim the reader trusts. The
 test suite runs the README's python blocks and the docstrings' examples,
@@ -1082,10 +1094,10 @@ its counts show in the change that adds it. Once a file's rewrite is
 complete, it goes under `[finished]` for that check. There any held
 finding fails, apart from those listed under `[[accepted]]` with the
 reason a reader accepted them. Both `scripts/writing_checks.py` and
-`scripts/doc_review.py` mask GitHub-native LaTeX math (`$$...$$` display
-blocks and `$...$` inline spans) before running vocabulary and sentence
-checks, while still requiring a prose opener before any display math
-block. They collect guides from both `docs/README.md` and
+`scripts/doc_review.py` mask GitHub-native LaTeX math (inline `$...$` spans
+in both forms) before running vocabulary and sentence checks, while
+still requiring a prose opener before any display math block (a
+```` ```math ```` fence). They collect guides from both `docs/README.md` and
 `docs/contributing/README.md`, leaving archived records outside the prose
 ratchet.
 

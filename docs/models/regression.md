@@ -57,18 +57,18 @@ Keyword arguments, defaults, and refusals are documented in its [docstring](http
 
 Under the default `target_gaps="own_rows"`, `S_j`, `η_j`, and their weight `W_j` accumulate strictly over rows where `y_j` is non-null. Under `"pairwise"`, a single `S` weighted by `W` accumulates over every row, while `η_j`, `W_j`, and the feature means used to center the intercept stay restricted to `y_j`'s rows. Slopes then solve the centered system described under *Target gaps* in the docstring's Notes. `W` is the `weight_sum` reported on every row. In the default mode, with coefficients solved on the solve schedule:
 
-$$
+```math
 \begin{aligned}
 W' &= \lambda W + w && \text{(weight\_sum, over every row)} \\
 W'_j &= \lambda W_j + w && \text{(where } y_j \text{ is present; } \lambda W_j \text{ otherwise)} \\
 S'_j &= \frac{\lambda W_j S_j + w\, z z^\top}{W'_j}, & \eta'_j &= \frac{\lambda W_j \eta_j + w\, z\, y_j}{W'_j} \\
-\texttt{ridge\_scale="mean":}\quad &(S_j + P)\,\beta_j = \eta_j + P \beta_0 && (P = \operatorname{diag}(0, p_1, \dots, p_k)) \\
+\texttt{ridge\_scale="mean":}\quad &(S_j + P)\,\beta_j = \eta_j + P \beta_0 && (P = \mathop{\mathrm{diag}}\nolimits(0, p_1, \dots, p_k)) \\
 \texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot I)\,\beta_j = W_j \eta_j + p \cdot \text{ridge} \cdot \beta_0 && (p = \text{cumulative decay},\; \beta_0 = \texttt{coef\_prior}) \\
 \texttt{evidence=True:}\quad &\max_{\alpha, \lambda}\; \log p(y \mid \alpha, \lambda), \qquad \text{pred\_std} = \sqrt{\frac{1}{\alpha} + z^\top \Sigma z}
 \end{aligned}
-$$
+```
 
-**Variance-relative default ridge (`ridge_factor`).** When `ridge` is left unset with `standardize=False` and `ridge_scale="mean"`, each slope penalty scales with its feature variance: $p_i = \texttt{ridge\_factor} \cdot c_{ii}$ (default `ridge_factor=1e-6`, where $c_{ii}$ is feature $i$'s centered variance, or raw second moment without an intercept). That makes default fits scale-equivariant across arbitrary feature units and drops zero-variance columns (coefficient `0`). Passing an explicit `ridge` puts `ridge` in raw squared units ($p_i = \text{ridge}$), or dimensionless correlation units when `standardize=True`.
+**Variance-relative default ridge (`ridge_factor`).** When `ridge` is left unset with `standardize=False` and `ridge_scale="mean"`, each slope penalty scales with its feature variance: $`p_i = \texttt{ridge\_factor} \cdot c_{ii}`$ (default `ridge_factor=1e-6`, where $`c_{ii}`$ is feature $`i`$'s centered variance, or raw second moment without an intercept). That makes default fits scale-equivariant across arbitrary feature units and drops zero-variance columns (coefficient `0`). Passing an explicit `ridge` puts `ridge` in raw squared units ($`p_i = \text{ridge}`$), or dimensionless correlation units when `standardize=True`.
 
 **Bound warm-up gate and `se_coef` (`error_inflation_form`).** Under the default `error_inflation_form="bound"`, `ewridge` withholds predictions while estimation-error inflation exceeds `max_error_inflation` (default $\sqrt{2}$), keeping `min_weight=0`. Under `"bound"`, `emit_se_coef` reads the deflated noise standard deviation $\sqrt{S}$ rather than the predictive scale $\varepsilon \sqrt{S}$. That removes leverage inflation on coefficient standard errors during warm-up while keeping `sigma`, `zscore`, drift detectors, and conformal intervals on the predictive scale $\varepsilon \sqrt{S}$.
 
@@ -171,12 +171,12 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 `A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`). Because `A` is a sum, row weights enter on the sum scale and larger weights overwhelm the prior sooner ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
 
-$$
+```math
 \begin{aligned}
 A' &= \lambda A + w\, z z^\top, & b'_j &= \lambda b_j + w\, y_j\, z, & \beta_j &= A^{-1} b_j \\
 A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
 \end{aligned}
-$$
+```
 
 #### Example
 
@@ -250,14 +250,14 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 `lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments: the first penalty starts from the previous solve, and each subsequent penalty starts from the previous penalty's solution. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
 
-$$
+```math
 \begin{aligned}
 \rho_i &= c_i - \sum_{j \ne i} C_{ij} b_j \\
-b_i &= \frac{\operatorname{soft}(\rho_i,\; l \cdot \text{l1\_ratio})}{C_{ii} + l \cdot (1 - \text{l1\_ratio})}, \qquad \operatorname{soft}(v, t) = \operatorname{sign}(v)\max(\lvert v \rvert - t,\, 0) \\
+b_i &= \frac{\mathop{\mathrm{soft}}\nolimits(\rho_i,\; l \cdot \text{l1\_ratio})}{C_{ii} + l \cdot (1 - \text{l1\_ratio})}, \qquad \mathop{\mathrm{soft}}\nolimits(v, t) = \mathop{\mathrm{sign}}\nolimits(v)\max(\lvert v \rvert - t,\, 0) \\
 \text{stop} &\text{ when } \max_i \lvert \Delta b_i \rvert < \text{tol} \cdot \max\!\bigl(s_y,\; \max_i \lvert c_i \rvert\bigr) \text{ or after } \texttt{max\_iter} \text{ sweeps} \\
 \beta_i &= \frac{b_i}{s_i}, \qquad \beta_0 = \bar{y} - m^\top \beta
 \end{aligned}
-$$
+```
 
 Without an intercept, moments are uncentered, features scale by root mean square, and no intercept is computed. Under `positive=True`, slope updates clamp at zero (`max(ρ_i − l·l1_ratio, 0)`) while leaving any intercept unconstrained.
 
@@ -344,25 +344,25 @@ For each target `j`, `β_j` holds the coefficients and `R_j·P_j` their posterio
 
 State ageing runs on every row by `d` alone — observed and null-target rows age `β_j` and `P_j` identically — before the observation update:
 
-$$
+```math
 \begin{aligned}
 \beta_j &\leftarrow \Phi \beta_j && \text{(reversion, every row)} \\
-P_j &\leftarrow Q \operatorname{diag}\!\bigl(\lambda_m'\bigr) Q^\top, \quad \lambda_m' = \begin{cases} \min\!\bigl(2^{d / h_m}\,\lambda_m,\, p_0\bigr) & \lambda_m < p_0 \\ \lambda_m & \lambda_m \ge p_0 \end{cases} && \text{(discount form, } \texttt{coef\_half\_life}\text{)} \\
-P_j &\leftarrow \Phi P_j \Phi + Q \odot \operatorname{ou}(d), \quad \operatorname{ou}_i(d) = \begin{cases} d & \kappa_i = \infty \\ \dfrac{1 - \varphi_i^{2d}}{1 - \varphi_i^2} & \kappa_i < \infty \end{cases} && \text{(explicit } \texttt{q}\text{, with } Q_i = q_i / R_j\text{)} \\
+P_j &\leftarrow Q \mathop{\mathrm{diag}}\nolimits\!\bigl(\lambda_m'\bigr) Q^\top, \quad \lambda_m' = \begin{cases} \min\!\bigl(2^{d / h_m}\,\lambda_m,\, p_0\bigr) & \lambda_m < p_0 \\ \lambda_m & \lambda_m \ge p_0 \end{cases} && \text{(discount form, } \texttt{coef\_half\_life}\text{)} \\
+P_j &\leftarrow \Phi P_j \Phi + Q \odot \mathop{\mathrm{ou}}\nolimits(d), \quad \mathop{\mathrm{ou}}\nolimits_i(d) = \begin{cases} d & \kappa_i = \infty \\ \dfrac{1 - \varphi_i^{2d}}{1 - \varphi_i^2} & \kappa_i < \infty \end{cases} && \text{(explicit } \texttt{q}\text{, with } Q_i = q_i / R_j\text{)} \\
 v &= \tilde{z}^\top P_j \tilde{z} + \frac{1}{w}, \qquad K = \frac{P_j \tilde{z}}{v} && \text{(innovation variance and gain)} \\
 \beta_j &\leftarrow \beta_j + K(y_j - \tilde{z}^\top \beta_j), \qquad P_j &\leftarrow P_j - K \tilde{z}^\top P_j
 \end{aligned}
-$$
+```
 
-**Eigen-direction `p0` capping and explicit `q`.** A row's weight `w` scales observation precision so its observation variance is `R_j / w`. Under `coef_half_life`, discounting multiplies each covariance eigenvalue $\lambda_m$ of the finite-half-life block $P_j = Q \Lambda Q^\top$ by $2^{d / h}$ and caps it at `p0`. When slots carry different half-lives, $P_j$ scales first by $F = \operatorname{diag}(2^{d / (2 h_i)})$, while pinned $h_i = \infty$ slots keep $\varphi_i^d$ via block congruence. Before any eigenvalue reaches `p0`, this reduces to plain scaling $F P_j F$ and matches exponentially weighted least squares and `rls(half_life=h)` across regular and irregular clocks. When collinearity leaves an unobserved direction at `p0`, observed directions keep discounting at `coef_half_life`, and a long silence returns to the uncorrelated prior `p0·I`. Under explicit `q`, each non-reverting slot adds `q_i·d` per clock step `d`, while a reverting slot adds the exact Ornstein–Uhlenbeck variance `q_i·(1 − φ_i^(2d)) / (1 − φ_i²)`, which matches `q_i·d` as $\kappa_i \to \infty$ and is additive over any subdivision of a gap. See the docstring's update equation for the absolute-covariance form used when `obs_var` is fixed.
+**Eigen-direction `p0` capping and explicit `q`.** A row's weight `w` scales observation precision so its observation variance is `R_j / w`. Under `coef_half_life`, discounting multiplies each covariance eigenvalue $\lambda_m$ of the finite-half-life block $P_j = Q \Lambda Q^\top$ by $2^{d / h}$ and caps it at `p0`. When slots carry different half-lives, $P_j$ scales first by $F = \mathop{\mathrm{diag}}\nolimits(2^{d / (2 h_i)})$, while pinned $h_i = \infty$ slots keep $\varphi_i^d$ via block congruence. Before any eigenvalue reaches `p0`, this reduces to plain scaling $F P_j F$ and matches exponentially weighted least squares and `rls(half_life=h)` across regular and irregular clocks. When collinearity leaves an unobserved direction at `p0`, observed directions keep discounting at `coef_half_life`, and a long silence returns to the uncorrelated prior `p0·I`. Under explicit `q`, each non-reverting slot adds `q_i·d` per clock step `d`, while a reverting slot adds the exact Ornstein–Uhlenbeck variance `q_i·(1 − φ_i^(2d)) / (1 − φ_i²)`, which matches `q_i·d` as $\kappa_i \to \infty$ and is additive over any subdivision of a gap. See the docstring's update equation for the absolute-covariance form used when `obs_var` is fixed.
 
 **Row-0 warm-up reason and `revert_half_life` underflow warning.** Even when `min_weight=0`, row 0 (and any leading null-target rows before a target's first observation sizes its prior) withholds predictions with `withheld_reason="below_warm_rows"`. When `revert_half_life` is small enough relative to a clock step that $\varphi^2 = 2^{-2d/\kappa}$ underflows to `0`, `kalman` warns at spec creation (`RheonWarning` on a row clock) or once at runtime (`ReadinessWarning` on an explicit clock) because reversion collapses to zero in one step.
 
 The final covariance subtraction cancels two values of size `P_j` to form the smaller posterior, incurring rounding error around `u·p0` (where `u` is machine unit roundoff). At `p0 = 1e12`, standard covariance updates lose precision to the fourth decimal place. Setting `covariance_form = "square_root"` stores `P_j` as an upper-triangular factor `P_j = C Cᵀ` and updates `C` column by column via Carlson's algorithm (`f = Cᵀz̃`, `a_0 = 1/w`, `a_j = a_{j−1} + f_j²`):
 
-$$
+```math
 C_j \leftarrow \sqrt{\frac{a_{j-1}}{a_j}}\, C_j - \frac{f_j}{\sqrt{a_{j-1} a_j}} \sum_{i < j} C_i f_i
-$$
+```
 
 Because `C` has magnitude `√p0`, rounding drops to `u·√p0`. Use `"square_root"` for vague priors (`p0` around `1e8` or larger). On arm64, square-root steps take `1.14`–`1.72×` standard runtime without drift, and `2.4`–`16×` with `coef_half_life` or `q` (`5`–`50` coefficients, updating `C` per coefficient). At `p0 = 1e15`, it matches statsmodels' exact diffuse Kalman filter to `3.3e-13`, whereas standard covariance form drifts by up to `0.78`.
 
@@ -406,13 +406,13 @@ Setting `smooth_lag = L` emits retrospective coefficient estimates `L` target ob
 
 After observation `t`, the Rauch-Tung-Striebel recursion steps back `L` observations. Let `β_n`, `P_n` denote the filtered state after observation `n`, and `β⁻`, `P⁻` the prior entering `n + 1` through transition `F` (reversion `Φ` plus any standardizer coordinate transform):
 
-$$
+```math
 \begin{aligned}
 G_n &= P_n F^\top \bigl(P^-_{n+1}\bigr)^{-1} \\
 m &\leftarrow \beta_n + G_n \bigl(m - \beta^-_{n+1}\bigr) && (\text{from } m = \beta_t) \\
 V &\leftarrow P_n + G_n \bigl(V - P^-_{n+1}\bigr) G_n^\top && (\text{from } V = P_t)
 \end{aligned}
-$$
+```
 
 Each backward step uses only observation `n`'s filtered pair and the smoothed pair at `n + 1`, so `L` steps yield the exact smoother for `t − L` given observations through `t`. Gains are computed once per arrival from the next observation's prior, and the backward pass runs only on emitting rows. State holds `L` gain matrices of `k²` entries per covariance (`k` coefficients), validated upfront against `max_state_bytes` (`256 KB` per group by default).
 
@@ -498,16 +498,16 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `e` be the out-of-sample residual against the pre-row fit, `δ` be `huber_delta`, and `σ` be the pre-row residual scale. By default, `σ` is the MAD (exponentially weighted median of `|e|` divided by `Φ⁻¹(3/4) = 0.6745`). Each row enters [`ewridge`'s](#ewridge--exponentially-weighted-ridge-regression) running sums `S_j`, `η_j`, and `W_j` with its weight reduced by its residual, and `β_j` solves on `ewridge`'s schedule:
 
-$$
+```math
 \begin{aligned}
 w_r &= w \cdot \min\!\left(1,\; \frac{\delta \sigma}{\lvert e \rvert}\right) && \text{(Huber weight; } w \text{ until } \sigma > 0\text{)} \\
 S_j, \eta_j, W_j &: \text{ same update as } \texttt{ewridge} \text{ with } w_r \text{ in place of } w \\
-\texttt{ridge\_scale="mean":}\quad &(S_j + P)\,\beta_j = \eta_j && (P = \operatorname{diag}(0, p_1, \dots, p_k)) \\
+\texttt{ridge\_scale="mean":}\quad &(S_j + P)\,\beta_j = \eta_j && (P = \mathop{\mathrm{diag}}\nolimits(0, p_1, \dots, p_k)) \\
 \texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot I)\,\beta_j = W_j \eta_j && (W_j \text{ after Huber weights; intercept penalized})
 \end{aligned}
-$$
+```
 
-Symbols `z`, `w`, `S_j`, and `η_j` match the [notation table](../MODELS.md#models), `W_j` is the Huber-weighted sum behind `S_j` and `η_j`, and `p` is the cumulative decay product. As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` and `ridge_scale="mean"` uses variance-relative penalties $p_i = \texttt{ridge\_factor} \cdot c_{ii}$ (default `ridge_factor=1e-6`), dropping zero-variance columns cleanly.
+Symbols `z`, `w`, `S_j`, and `η_j` match the [notation table](../MODELS.md#models), `W_j` is the Huber-weighted sum behind `S_j` and `η_j`, and `p` is the cumulative decay product. As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` and `ridge_scale="mean"` uses variance-relative penalties $`p_i = \texttt{ridge\_factor} \cdot c_{ii}`$ (default `ridge_factor=1e-6`), dropping zero-variance columns cleanly.
 
 Because robust weights differ per target, `huber` maintains separate running sums per target rather than sharing one Gram across targets. The `norm` parameter switches from Huber's monotone weight (`"huber"`) to any of four redescending M-estimator norms matching `statsmodels.robust.norms`: `"tukey"` (biweight, default `huber_delta=4.685`), `"andrews"` (wave, `1.339`), `"hampel"` (three-part, `2.0`), or `"ramsay"` (exponential, `0.3`). While `weight_sum` always reports raw decayed weights `w`, omitting `min_weight` gates the default floor (`k + fit_intercept`) against each target's Kish effective size so uniform weight rescaling does not shift readiness. Passing an explicit `min_weight` compares against raw decayed weight. Once a target reaches `huber_refit_rows` learned rows, those initial rows are refit once to convergence and online learning continues from that solution. See *The refit of the first rows* and *The scale* in the docstring's Notes for full details.
 
@@ -602,14 +602,14 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 `quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's MAD residual scale (`|e|` median divided by `Φ⁻¹(3/4) = 0.6745`). Here `k` is the coefficient count, `n` is the decayed present-row count (1 per present row), `A` is the factorized in-band system, and `u` is the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
 
-$$
+```math
 \begin{aligned}
 \psi_\tau(e) &= \tau - \mathbf{1}\{e < 0\} \\
 h &= \sigma \cdot \max\!\left(\text{quantile\_eps},\; \left(\frac{k}{n}\right)^{2/5}\right) && \text{(band half-width)} \\
 \lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
 \lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot 2 h\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
 \end{aligned}
-$$
+```
 
 The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
 
@@ -691,7 +691,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `a(r)` equal `tau` when `r > 0` and `1 - tau` when `r ≤ 0`, with `x`, `y`, `w`, and `λ` as in the [notation table](../MODELS.md#models). Per target, `expectile` stores asymmetrically weighted `m`, `C`, `ȳ`, `c`, and total weight `S` beside raw-weighted `W`, feature means `μ`, and feature variances `s`:
 
-$$
+```math
 \begin{aligned}
 \text{pred} &= \beta_0 + x^\top \beta_s, & r &= y - \text{pred} && \text{(before the update)} \\
 a &= a(r) \;\bigl(\text{or } \tfrac{1}{2} \text{ before the first fit}\bigr) \\
@@ -699,9 +699,9 @@ S &= \lambda S + w a, & f &= \frac{w a}{S}, & W &= \lambda W + w, & g &= \frac{w
 d &= x - m, & e &= y - \bar{y}, & m &\leftarrow m + f d, & \bar{y} &\leftarrow \bar{y} + f e \\
 C &\leftarrow (1 - f)(C + f\, d d^\top), & c &\leftarrow (1 - f)(c + f\, d e) \\
 s &\leftarrow (1 - g)\bigl(s + g (x - \mu)^2\bigr), & \mu &\leftarrow \mu + g(x - \mu) \\
-\beta_s &= \left(C + \text{ridge} \cdot \frac{W}{S} \operatorname{diag}(s)\right)^{-1} c, & \beta_0 &= \bar{y} - m^\top \beta_s
+\beta_s &= \left(C + \text{ridge} \cdot \frac{W}{S} \mathop{\mathrm{diag}}\nolimits(s)\right)^{-1} c, & \beta_0 &= \bar{y} - m^\top \beta_s
 \end{aligned}
-$$
+```
 
 `ridge` scales each slope penalty by `W` times that feature's variance while sparing the intercept, acting as `ridge` pseudo-rows in every feature's own units so `x`, `1000·x`, and `x + 10⁴` yield identical predictions. That is the default `standardize=True`. Setting `standardize=False` puts `ridge·W` on every slope in raw squared units. Feature spread `s` uses raw weights regardless of residual sign, matching the exact refit so online learning stays aligned immediately afterward. The default `ridge=1e-6` makes every solve well-defined from row one. Setting `ridge=0` targets the exact unpenalized loss and waits for one row per coefficient. Centered moments preserve numerical accuracy even when feature means dwarf their spreads.
 
@@ -778,10 +778,10 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `p` be the pre-row prediction, `h` the inverse link, `d` the loss derivative with respect to `eta`, `lrᵢ` the step size for coefficient `i`, and `Gᵢ` AdaGrad's decayed sum of squared gradients. Each unweighted per-unit loss gradient (and slope `l2` term) is clipped to `clip = clip_gradient · u` before multiplying by row weight `w`, so uniform weight rescaling does not distort clipping. Under `standardize=False` (`z = [1, x]` in raw caller units), each row takes:
 
-$$
+```math
 \begin{aligned}
 \eta &= z^\top \beta, \qquad p = h(\eta), \qquad d = \frac{\partial L}{\partial \eta} \\
-g_0 &= \operatorname{clamp}(d,\, \pm \text{clip}) \cdot w, \qquad g_i = \operatorname{clamp}(d \cdot z_i,\, \pm \text{clip}) \cdot w + \operatorname{clamp}(l_2 \beta_i,\, \pm \text{clip}) && \text{(no } l_2 \text{ on intercept)} \\
+g_0 &= \mathop{\mathrm{clamp}}\nolimits(d,\, \pm \text{clip}) \cdot w, \qquad g_i = \mathop{\mathrm{clamp}}\nolimits(d \cdot z_i,\, \pm \text{clip}) \cdot w + \mathop{\mathrm{clamp}}\nolimits(l_2 \beta_i,\, \pm \text{clip}) && \text{(no } l_2 \text{ on intercept)} \\
 \beta_i &\leftarrow \beta_i - \text{lr}_i g_i, \qquad \text{lr}_i = \begin{cases}
 \text{learning\_rate}, & \texttt{schedule="constant"} \\
 \text{learning\_rate} / (1 + \lambda W)^{\text{power}}, & \texttt{schedule="inv\_scaling"} \\
@@ -789,7 +789,7 @@ g_0 &= \operatorname{clamp}(d,\, \pm \text{clip}) \cdot w, \qquad g_i = \operato
 1 / (\alpha (t_0 + t)), & \texttt{schedule="optimal"}\; (\alpha = l_1 + l_2 > 0)
 \end{cases}
 \end{aligned}
-$$
+```
 
 With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·w·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
 
@@ -812,18 +812,18 @@ Here `delta` is `huber_delta`, `τ` is `quantile`, `eps` is the insensitive tube
 
 Under the default `standardize=True`, steps operate on standardized features `z̃ᵢ = (xᵢ − mᵢ)/sᵢ` (or uncentered `z̃ᵢ = xᵢ/sᵢ` using root mean square `sᵢ` without an intercept). The unweighted loss gradient `d·z̃ᵢ` and ridge term `l2·sᵢ·βᵢ` are clipped separately before multiplying by `w`, giving `gᵢ = clamp(d·z̃ᵢ, ±clip)·w + clamp(l2·sᵢ·βᵢ, ±clip)`. Once standardization warms up, each step maps directly into raw caller coordinates:
 
-$$
+```math
 \beta_i \leftarrow \beta_i - \frac{\text{lr}_i g_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 - \text{lr}_0 g_0 + \sum_i \frac{m_i\, \text{lr}_i g_i}{s_i}
-$$
+```
 
 For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count:
 
-$$
+```math
 \begin{aligned}
 \texttt{squared},\; \texttt{huber}: &\quad \beta_0 \leftarrow \beta_0 - a \cdot d && \text{(while } a > \text{rate or } n \le 22\text{; under \texttt{adagrad}, only } n \le 22\text{)} \\
 \texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + a(y - p) && \text{(while } n \le 22\text{)}
 \end{aligned}
-$$
+```
 
 See *The target's level* in the docstring's Notes for details and benchmarks.
 
@@ -904,7 +904,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the target's exponentially weighted standard deviation (matching `sgd`'s epsilon-insensitive tube). Letting `p` be the prediction and `z = [1, x]` under `standardize=False`, the update follows the chosen `mode`:
 
-$$
+```math
 \begin{aligned}
 \text{loss} &= \max\!\bigl(0,\; \lvert y - p \rvert - \text{eps} \cdot s_y\bigr), \qquad q = \lVert z \rVert^2 \\
 \tau &= \begin{cases}
@@ -912,18 +912,18 @@ $$
 \min(c,\; \text{loss} / q), & \texttt{mode="pa1"} \\
 \text{loss} / (q + 1 / (2 c)), & \texttt{mode="pa2"}
 \end{cases} \\
-\beta &\leftarrow \beta + \min(w, 1) \cdot \tau \cdot \operatorname{sign}(y - p) \cdot z
+\beta &\leftarrow \beta + \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \cdot z
 \end{aligned}
-$$
+```
 
 Under the default `standardize=True`, `sgd`'s scaler forms standardized vector `z̃` in place of `z`. After scaler warm-up, coefficients remain in caller units and each step maps back using the row's running means `mᵢ` and standard deviations `sᵢ`:
 
-$$
+```math
 \begin{aligned}
-\text{step} &= \min(w, 1) \cdot \tau \cdot \operatorname{sign}(y - p) \\
+\text{step} &= \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \\
 \beta_i &\leftarrow \beta_i + \frac{\text{step} \cdot \tilde{z}_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 + \text{step} - \sum_i \frac{m_i \cdot \text{step} \cdot \tilde{z}_i}{s_i}
 \end{aligned}
-$$
+```
 
 See *The margin's scale*, *c and the target's units*, and *The margin* in the docstring's Notes for scaling details. Setting `average=True` predicts from a decay-weighted Polyak-Ruppert running average of the iterates.
 
@@ -1000,21 +1000,21 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `β` be the working coefficient vector, `zz`, `n`, and `d` be per-coordinate sums (with `d` seeded at `beta / alpha` under decay), and `λ_t` be the decay since the target's previous learned row (equal to `λ` when every row has a positive-weight target). Parameters `alpha`, `beta`, `l1`, and `l2` control step rate and slope regularization (`l1` and `l2` leave the intercept unpenalized at every half-life, and `l2` defaults to `0.0`):
 
-$$
+```math
 \begin{aligned}
 \beta_0 &= -\dfrac{zz_0}{r_0}, \qquad r_i = \begin{cases} d_i, & \text{finite } \texttt{half\_life} \\ (\beta + \sqrt{n_i}) / \alpha, & \texttt{half\_life=inf} \end{cases} \\
 \beta_i &= \begin{cases}
 0, & \lvert zz_i \rvert \le l_1 \\
--\dfrac{zz_i - \operatorname{sign}(zz_i)\, l_1}{r_i + l_2}, & \lvert zz_i \rvert > l_1
+-\dfrac{zz_i - \mathop{\mathrm{sign}}\nolimits(zz_i)\, l_1}{r_i + l_2}, & \lvert zz_i \rvert > l_1
 \end{cases} \qquad \text{(slopes)} \\
-p &= \operatorname{sigmoid}\!\bigl(\operatorname{clamp}(z^\top \beta,\, \pm 30)\bigr) \qquad \bigl(\text{or } m_y + s_y (z^\top \beta) \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
+p &= \mathop{\mathrm{sigmoid}}\nolimits\!\bigl(\mathop{\mathrm{clamp}}\nolimits(z^\top \beta,\, \pm 30)\bigr) \qquad \bigl(\text{or } m_y + s_y (z^\top \beta) \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
 zz_i &\leftarrow \lambda_t zz_i, \qquad n_i \leftarrow \lambda_t^2 n_i, \qquad d_i \leftarrow \lambda_t d_i \qquad \text{(on each learned row)} \\
 g_i &= (p - y)\, z_i\, w \qquad \bigl(\text{divided by } s_y \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
 v_i &= \begin{cases} p(1 - p)(z_i w)^2, & \texttt{loss="logistic"} \text{ with finite } \texttt{half\_life} \\ g_i^2, & \text{otherwise} \end{cases}, \qquad s_i = \frac{\sqrt{n_i + v_i} - \sqrt{n_i}}{\alpha} \\
-g_i &\leftarrow \operatorname{clamp}\!\bigl(g_i,\; \pm \texttt{max\_step} \cdot (r'_i + l_{2,i})\bigr) \qquad \text{(when } \texttt{max\_step} \text{ is finite; } l_{2,0} = 0\text{)} \\
+g_i &\leftarrow \mathop{\mathrm{clamp}}\nolimits\!\bigl(g_i,\; \pm \texttt{max\_step} \cdot (r'_i + l_{2,i})\bigr) \qquad \text{(when } \texttt{max\_step} \text{ is finite; } l_{2,0} = 0\text{)} \\
 zz_i &\leftarrow zz_i + g_i - s_i \beta_i, \qquad n_i \leftarrow n_i + v_i, \qquad d_i \leftarrow d_i + s_i
 \end{aligned}
-$$
+```
 
 **Decayed logistic Fisher information, log-odds clamp, and `max_step`.** Under `loss="logistic"` with a finite `half_life`, `n_i` accumulates predictable Fisher information $p(1 - p)(z_i w)^2$ instead of realized $g_i^2$. That removes correlation between the step denominator and the row's own target so rare-event probabilities stay calibrated. Clamping log-odds $z^\top \beta$ to $\pm 30$ before `sigmoid` keeps predictions inside $(0, 1)$ so gradients do not underflow after separable windows. `max_step` bounds each coordinate's single-row working move $|\Delta \beta_i|$ (default `1.0` under decayed logistic, `float("inf")` under `half_life=inf` or `loss="squared"`).
 
@@ -1101,17 +1101,17 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each target maintains a weighted Gram `G` and coefficient vector `β`. With pre-row linear index `η = zᵀβ`, mean `μ = g⁻¹(η)` through link `g`, variance function `V`, and diagonal penalty `P`:
 
-$$
+```math
 \begin{aligned}
 W &= \frac{1}{g'(\mu)^2 V(\mu)}, \qquad \tilde{z} = \eta + (y - \mu)\, g'(\mu) \\
 G &\leftarrow \lambda G + w\, W\, z z^\top \\
 \beta &\leftarrow \beta + (G + P)^{-1} \cdot w\, W\, (\tilde{z} - \eta)\, z
 \end{aligned}
-$$
+```
 
 **Standardized ridge penalty and links.** `P` equals `0` on the intercept and `R·sᵢ` on slope `i`, where `R` is `ridge` and `sᵢ` is feature `i`'s decayed variance about its mean (or mean square without an intercept) under the default `standardize=True`. That adds `R` pseudo-rows in natural units so `x`, `1000·x`, and `x + 10⁴` predict identically. Leaving the intercept unpenalized matches glum and scikit-learn (penalizing it biases a `0.1%` event rate upward by `1.6×` even at `10,000` rows). `standardize=False` puts `R` on every slope in raw units, and `standardize=None` scales by each feature's mean square about `0`. The score `w·W·(z̃ − η)` simplifies analytically (`w·(y − μ)` for Poisson and binomial), and `pred` emits `μ` before learning. Supported links are canonical plus log: `"log"` (Poisson), `"log"` and `"inverse"` (Gamma), `"logit"` (binomial), and `"log"` and power `μ^(1 − p)` (Tweedie).
 
-**Link-scale standard-error gate (`max_se`).** Under `"log"` or `"logit"`, any prediction whose standard error on the link scale exceeds `max_se` (default `1`) is withheld as `not_identified` while the row is still learned. The variance reads $\varphi s^2$, where $s^2 = \rho\, z^\top A z + (1 - \rho)\, z^\top A P A z$, $A = (G + P)^{-1}$, and $\rho$ is the sampling-variance share of $A$ under decay. Because decay never shrinks `P`, null-target rows never open the gate. A row off the sole observed value of a zero-variance feature is also withheld regardless of `ridge`, catching early queries outside a tight cluster and the first move of a previously constant feature. `emit_se_eta=True` emits `se_eta_<t>`, the standard error the gate checks, while `max_error_inflation` and `emit_error_inflation` read $\sqrt{1 + W(\hat\eta(x))\, s^2}$ (off by default).
+**Link-scale standard-error gate (`max_se`).** Under `"log"` or `"logit"`, any prediction whose standard error on the link scale exceeds `max_se` (default `1`) is withheld as `not_identified` while the row is still learned. The variance reads $`\varphi s^2`$, where $`s^2 = \rho\, z^\top A z + (1 - \rho)\, z^\top A P A z`$, $`A = (G + P)^{-1}`$, and $`\rho`$ is the sampling-variance share of $`A`$ under decay. Because decay never shrinks `P`, null-target rows never open the gate. A row off the sole observed value of a zero-variance feature is also withheld regardless of `ridge`, catching early queries outside a tight cluster and the first move of a previously constant feature. `emit_se_eta=True` emits `se_eta_<t>`, the standard error the gate checks, while `max_error_inflation` and `emit_error_inflation` read $`\sqrt{1 + W(\hat\eta(x))\, s^2}`$ (off by default).
 
 **Dispersion, trigamma cuts, and Tweedie zero-fraction floor.** For Poisson and binomial, $\varphi = 1$. When observed event counts are small, level identification uses the exact observed-count trigamma variance $1 / (m - \tfrac{1}{2})$ (Poisson) and $1 / (m_1 - \tfrac{1}{2}) + 1 / (m_0 - \tfrac{1}{2})$ (binomial), and the SE gate bounds plug-in Fisher information $G_{00}$ by observed weighted events so an upward-biased mean cannot understate its own standard error. For Gamma and Tweedie, $\varphi$ is estimated from pre-row unit deviances $d(y, \hat\mu)/(1 + W s^2)$, weighted by the noise share $1 / (1 + W s^2)$ and initialized from the refit's deviance (Tweedie) or closed-form shape estimate `1/a` (Gamma). To avoid selecting low draws, the gate evaluates the one-sided chi-square upper bound $\tilde\varphi \nu / \chi^2_{\nu, 1 - c}$ at `c = dispersion_confidence` (default `0.95`), floored by Pearson's estimate $(y - \hat\mu)^2 / (V(\hat\mu)(1 + W s^2))$ on well-determined rows ($\varphi_U s^2 \le 1/16$). For compound-Poisson Tweedie ($1 < p < 2$), where zeros can dominate and pull saddlepoint deviance low, the gate also computes the exact compound-Poisson zero-fraction dispersion upper bound and takes the larger of the deviance and zero-fraction bounds. A Tweedie fit stays withheld until its first positive target because zeros alone do not separate $\mu^{2-p}$ from $\varphi$.
 
@@ -1119,12 +1119,12 @@ $$
 
 **Exact per-row deviance minimization for inverse and power links.** `"inverse"` and `"power"` links require `η > 0`. On an extreme target (such as a Gamma observation `1000` times its mean), a plain Fisher step can push `β` into `η ≤ 0` and halt learning. After the initial refit, each row minimizes its exact penalized deviance—`w·d(y, μ) / 2` plus `(b − β)ᵀ(G + P)(b − β) / 2`. Including `R` on the intercept in `P` anchors the prior fit. Set `A = (G + P)⁻¹` and `q = zᵀA z`. The new linear index then moves to the unique positive root `u > 0` of `u − η + (w·q / (p − 1))·(y − u^(−1/(p − 1)))` (`p = 2` for Gamma):
 
-$$
+```math
 \begin{aligned}
 \beta &\leftarrow \beta + \frac{u - \eta}{q}\, A z \\
 G &\leftarrow \lambda G + w \min\!\bigl(W(\eta),\, W(u)\bigr)\, z z^\top
 \end{aligned}
-$$
+```
 
 Because `u` always lies strictly between `η` and the link evaluated at `y`, every step stays inside `u > 0` without overshooting the observation (even from zero coefficients if `refit_budget` skips the refit). `max_step` bounds `|u − η|`. Gamma solves `u` in closed form, and Tweedie converges in two or three scalar Newton iterations.
 
@@ -1208,13 +1208,13 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 For target `t` and prior learned rows `(x_i, y_i, w_i)` with decay weights `d_i` (`1` without decay):
 
-$$
+```math
 \begin{aligned}
 f_t &= \arg\min_f \sum_i w_i d_i \bigl(y_i - f(x_i)\bigr)^2 \quad \text{subject to } f \text{ non-decreasing in } x \\
 f_t &\leftarrow \min\!\bigl(\max(f_t, y_{\min}),\; y_{\max}\bigr) \\
 \text{pred} &= \text{linear interpolation of } f_t \text{ between the two nearest fitted } x \text{ values}
 \end{aligned}
-$$
+```
 
 Tied feature values pool into one weighted mean first, and pool-adjacent-violators (PAV) merges neighboring monotone violations into weighted-mean blocks, backtracking whenever a merge violates preceding blocks to produce the unique least-squares optimum. Queries interpolate linearly between fitted knots like `numpy.interp`. Outside the observed feature range, predictions return null (`out_of_bounds="nan"`, default, tagged `not_identified`) or clamp to the nearest boundary (`"clip"`). A single distinct feature value predicts its constant mean everywhere.
 

@@ -15,15 +15,15 @@ Prepare the library, daily prices, and corporate actions:
 
 One share held at the prior close becomes `split_ratio` shares at today's close (each worth $P_t$) plus `dividend` cash on an ex-date. That single-day gain defines the **forward factor**:
 
-$$
+```math
 f_t = \frac{P_t s_t + D_t}{P_{t-1}}
-$$
+```
 
 Here $P_t$ is the close, $s_t$ is `split_ratio`, and $D_t$ is `dividend`. On ordinary days ($s_t = 1$, $D_t = 0$), $f_t$ reduces to $P_t / P_{t-1}$. On a 2-for-1 split or ex-dividend date, $s_t$ and $D_t$ cancel the mechanical price drop so $f_t$ reflects only the market move. Multiplying factors forward from $I_0 = 1$ on each symbol's first day builds a jump-free **total-return index**:
 
-$$
+```math
 I_t = I_{t-1} f_t
-$$
+```
 
 Compute the index in Polars before calling `.rheon.with_windows`:
 
@@ -148,9 +148,9 @@ BBB, day 45: price over its mean, raw 0.990 -> 0.937, adjusted 0.990 -> 0.985
 
 The total-return index credits dividends as reinvested returns. **To strip out the ex-date drop without crediting the dividend as a gain, divide $P_t s_t$ by $P_{t-1} - D_t$:**
 
-$$
+```math
 f_t = \frac{P_t s_t}{P_{t-1} - D_t}
-$$
+```
 
 This equals the split-adjusted ratio $P_t s_t / P_{t-1}$ divided by $c_t = (P_{t-1} - D_t) / P_{t-1}$, matching price-only back-adjustment while remaining strictly forward-looking. **To adjust for splits only (keeping ex-dividend drops in the series),** set $D_t = 0$ so $f_t = P_t s_t / P_{t-1}$.
 
@@ -251,7 +251,7 @@ Choose the corporate-action formula, chunk carry state, and clock scale across y
 
 ## Check the result
 
-**Verify `level` against a hand-rescaled EWMA matching Polars' `ewm_mean_by` recursion.** Rescale the prior mean by $(P_t / P_{t-1}) / f_t$, decay by $0.5^{\Delta\text{clock} / \text{half\_life}}$, blend in today's close, and confirm that `factor` equals the raw ratio on every non-event day:
+**Verify `level` against a hand-rescaled EWMA matching Polars' `ewm_mean_by` recursion.** Rescale the prior mean by $`(P_t / P_{t-1}) / f_t`$, decay by $`0.5^{\Delta\text{clock} / \text{half\_life}}`$, blend in today's close, and confirm that `factor` equals the raw ratio on every non-event day:
 
 ```python
 # Recompute AAA's level by rescaling the prior EWMA on each day, decaying, and blending today's close.

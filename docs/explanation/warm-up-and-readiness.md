@@ -106,9 +106,9 @@ At $d = 5$, `weight_sum` plateaus near 14.9, so `min_weight=30` withholds the en
 
 **`settled_frac` tracks how close a decaying model is to steady state purely from elapsed clock time.** Over total decayed clock span $T$ since initialization or the latest reset (each step capped by `gap_cap`), `settled_frac` equals:
 
-$$
+```math
 \text{settled\_frac}(T) = 1 - 2^{-T / H}
-$$
+```
 
 It reaches 0.5 after one half-life $H$, 0.75 after two, and 0.875 after three at *any* row rate. At `half_life=50`, arrival spacings of 0.5, 1, and 5 yield ceilings of 144.8, 72.6, and 14.9 — yet identical `settled_frac` at every timestamp. Without decay, no steady state exists and `settled_frac` is null.
 
@@ -122,13 +122,13 @@ It reaches 0.5 after one half-life $H$, 0.75 after two, and 0.875 after three at
 
 **`error_inflation` measures how much parameter-estimation uncertainty widens a prediction's error relative to pure noise, and `max_error_inflation` withholds rows while that ratio is too high.** Under constant-variance independent noise $\sigma^2$, any linear estimator's prediction variance at features $x$ has an exact closed form (with row decay $q_i$, row weight $w_i$, and ridge matrix $\Lambda$):
 
-$$
+```math
 \begin{aligned}
-\operatorname{Var}(\hat{y}(x)) &= \sigma^2 h(x), & h(x) &= x^\top G^{-1} G_2 G^{-1} x \\
+\mathop{\mathrm{Var}}\nolimits(\hat{y}(x)) &= \sigma^2 h(x), & h(x) &= x^\top G^{-1} G_2 G^{-1} x \\
 G &= \sum_i q_i w_i x_i x_i^\top + \Lambda, & G_2 &= \sum_i q_i^2 w_i^2 x_i x_i^\top \\
 \text{error\_inflation}(x) &= \sqrt{1 + h(x)}
 \end{aligned}
-$$
+```
 
 Notice that $\sigma^2$ cancels completely from `error_inflation`, so no noise estimate is needed. Here $G$ is the model's sum-form Gram and $G_2$ is the same sum with squared decay and row weights. When feature spread stays stationary across the decay window, $G_2$ scales proportionally with $G$. That simplifies leverage to $h(x) = x^\top \hat{\Sigma}^{-1} x / n_{\text{kish}}$, where $\hat{\Sigma}$ is the ridged mean-form Gram. Averaged across the rows already in the fit, $h$ is $\text{edf} / n_{\text{kish}}$ — effective degrees of freedom divided by Kish's effective sample size.
 
@@ -148,9 +148,9 @@ An unseen row leans further because its features were not used to estimate $\hat
 
 **`support_coef` reports how much of each slope comes from data versus the ridge penalty.** Emitted alongside `coef` by `ewridge`, `huber`, and `quantile`, it reads the diagonal of the ridge smoother matrix formed from the unpenalized mean-form Gram $S$ and ridge penalty $\lambda$:
 
-$$
+```math
 \text{support\_coef}_j = \bigl[S (S + \lambda I)^{-1}\bigr]_{jj} \in [0, 1], \qquad \text{edf} = 1 + \sum_j \text{support\_coef}_j
-$$
+```
 
 Two identical features score `0.5` each, and a frozen feature decays smoothly toward `0` as its spread fades. The intercept has no data share, and summing all slope shares (plus 1 when an intercept is present) equals $\text{edf}$ — breaking the noise gate down parameter by parameter.
 

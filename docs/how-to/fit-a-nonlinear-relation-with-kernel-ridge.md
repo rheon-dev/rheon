@@ -16,7 +16,7 @@ Before you start, make sure you have:
 By default, `krls` maintains a compact dictionary of up to `max_atoms` representative rows chosen by approximate linear dependence (ALD), solving kernel ridge regression over that dictionary before learning each incoming row.
 
 1. **Pass the targets in `targets` and features in `features`.**
-2. **Start with `kernel="rbf"`** (the Gaussian kernel $\exp(-\gamma \lVert x - y \rVert^2)$) unless your problem specifically calls for `"laplacian"`, `"poly"`, or `"linear"`.
+2. **Start with `kernel="rbf"`** (the Gaussian kernel $`\exp(-\gamma \lVert x - y \rVert^2)`$) unless your problem specifically calls for `"laplacian"`, `"poly"`, or `"linear"`.
 3. **Leave `gamma=None` for automatic per-feature scaling, or set an explicit `gamma` near $1 / (k \cdot \text{Var}(x))$ in raw units.** With `gamma=None`, `krls` freezes robust per-feature scales once scale uncertainty drops below `scale_precision` (`0.25` by default) and applies `1 / len(features)` on standardized coordinates. A `gamma` far too small treats every row as identical and collapses toward the mean, whereas a `gamma` far too large isolates every row, fills the dictionary immediately, and overfits noise.
 4. **Keep `max_atoms=100` unless diagnostics show the dictionary saturating.** Pass `emit_n_atoms=True` and monitor `n_atoms`. If `n_atoms` hits `max_atoms` while accuracy still improves, increase `max_atoms`. Each atom adds state memory, and specs exceeding `max_state_bytes` (256 KB by default) are refused at construction with the largest `max_atoms` that fits. Bank-wide `ModelBank(max_total_bytes=...)` counts grown atoms across groups.
 5. **Tune `ridge`** (scikit-learn's `alpha`, default `1.0`), increasing it on noisier targets.

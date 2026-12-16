@@ -65,9 +65,9 @@ Two properties let a Gram replace raw rows completely. First, every least-square
 
 **Any weighted sum of squared residuals depends on the data strictly through the Gram.** Take row weights $w_i$ summing to $W$, weighted feature means $m$, and centered feature co-moments $C = \frac{1}{W} \sum_i w_i (x_i - m)(x_i - m)^\top$. For a target $y$, take its weighted mean $\bar{y}$, variance $V$, and centered cross-moments $c = \frac{1}{W} \sum_i w_i (x_i - m)(y_i - \bar{y})$. For any intercept $b_0$ and slope vector $b$, the weighted mean squared residual expands exactly as:
 
-$$
+```math
 \frac{1}{W} \sum_i w_i (y_i - b_0 - x_i^\top b)^2 = V - 2 b^\top c + b^\top C b + (\bar{y} - b_0 - m^\top b)^2
-$$
+```
 
 No raw row appears on the right-hand side. Ordinary least squares minimizes this quadratic directly, ridge adds $\lambda b^\top b$, and lasso adds $\lambda \sum_j \lvert b_j \rvert$. Best-subset search, stepwise selection, and information criteria likewise compare its minimum across column subsets. Under a Gaussian linear model, this is Fisher's (1922) sufficiency: the Gram is a sufficient statistic for both the coefficients and the noise variance.
 
@@ -105,13 +105,13 @@ Analyses that depend on individual residuals or unrecorded columns cannot be der
 
 **Pooling uses Chan, Golub, and LeVeque's (1983) pairwise update so no large sums ever cancel.** Given two blocks $a$ and $b$ with weights $W_a$ and $W_b$, means $m_a$ and $m_b$, co-moments $C_a$ and $C_b$, and mean gap $\Delta = m_b - m_a$, the combined Gram is:
 
-$$
+```math
 \begin{aligned}
 W &= W_a + W_b \\
 m &= m_a + \frac{W_b}{W}\,\Delta \\
 C &= \frac{W_a C_a + W_b C_b}{W} + \frac{W_a W_b}{W^2}\,\Delta\Delta^\top
 \end{aligned}
-$$
+```
 
 Each target's moments merge analogously using `target_weights`. Every operation combines weighted moments and mean-difference outer products rather than subtracting large raw totals. Across forty weekly blocks in [Keep weekly Grams of hundreds of features](how-to/fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features), pooled Grams match full-data least squares within `1e-12`.
 
@@ -119,14 +119,14 @@ Each target's moments merge analogously using `target_weights`. Every operation 
 
 **Decayed block weights are normalized to each block's own final row.** Under a finite half-life, an older week ended earlier than the stream's last row, so pooling it directly over-weights it by the elapsed decay since its end. Age each block to a common clock point before merging ([Age decayed blocks before you pool them](how-to/fit-weekly-grams-in-one-pass.md#age-decayed-blocks-before-you-pool-them)). Blocks fitted with `half_life=float("inf")` require no aging and pool directly.
 
-**Setting `within=True` drops between-block mean shifts and pools only within-block variation.** Union pooling includes the between-block term $\frac{W_a W_b}{W^2}\,\Delta\Delta^\top$. Calling `rheon.gram.merge(blocks, within=True)` omits that term, averaging each block's centered moments directly by weight:
+**Setting `within=True` drops between-block mean shifts and pools only within-block variation.** Union pooling includes the between-block term $`\frac{W_a W_b}{W^2}\,\Delta\Delta^\top`$. Calling `rheon.gram.merge(blocks, within=True)` omits that term, averaging each block's centered moments directly by weight:
 
-$$
+```math
 \begin{aligned}
 W &= \sum_i W_i, & C &= \frac{1}{W} \sum_i W_i C_i \\
 T &= \sum_i T_i, & c &= \frac{1}{T} \sum_i T_i c_i, & V &= \frac{1}{T} \sum_i T_i V_i
 \end{aligned}
-$$
+```
 
 Each target merges its weights $T_i$, centered cross-moments $c_i$, and variances $V_i$ across the blocks where it appeared (a block missing a target contributes to $C$ only). Whenever all blocks share identical means, union and within-block pooling produce identical co-moments and identical slopes.
 
@@ -140,7 +140,7 @@ Each target merges its weights $T_i$, centered cross-moments $c_i$, and variance
 
 `rheon.gram.solve` evaluates ridge regression across a grid of penalties in a single call, solving the exact same linear system as `ewridge`. `rheon.gram.coef_stats` computes residual variance, classical standard errors, and t-statistics from the Gram under standard least-squares assumptions. See [Fit a ridge from a Gram](how-to/fit-a-ridge-from-a-gram.md) for choosing a penalty on held-out weeks and inspecting its statistics.
 
-**Ridge penalizes slopes on the centered system while leaving the intercept unpenalized.** Slopes satisfy $(C + \lambda I) b = c$ and the intercept recovers as $b_0 = \bar{y} - m^\top b$ (Hoerl and Kennard 1970). With `standardize=True`, `solve` works on the correlation matrix so a single $\lambda$ applies uniformly regardless of feature units. When $C$'s diagonal is uniform (as in correlation form), a penalty grid reuses one eigendecomposition $C = Q \operatorname{diag}(e) Q^\top$, computing each penalty directly as $Q \operatorname{diag}\!\left(\frac{1}{e + \lambda}\right) Q^\top c$. Because eigendecompositions lose accuracy relative to the largest eigenvalue on poorly scaled columns, unstandardized unequal-scale solves first diagonally precondition $C$ (mirroring Cholesky accuracy). Because a uniform $\lambda$ becomes non-uniform after rescaling, each unstandardized penalty runs its own solve. On a rank-deficient Gram at `ridge=0`, `solve` treats equilibrated eigenvalues at or below `d_max * max(k, sqrt(n)) * eps` (with effective sample size `n`) as null directions. Every identified coefficient with zero weight in those null directions keeps its exact least-squares value, every unidentified coefficient returns `nan`, and the intercept returns `nan` whenever feature means load on a null direction.
+**Ridge penalizes slopes on the centered system while leaving the intercept unpenalized.** Slopes satisfy $`(C + \lambda I) b = c`$ and the intercept recovers as $`b_0 = \bar{y} - m^\top b`$ (Hoerl and Kennard 1970). With `standardize=True`, `solve` works on the correlation matrix so a single $`\lambda`$ applies uniformly regardless of feature units. When $`C`$'s diagonal is uniform (as in correlation form), a penalty grid reuses one eigendecomposition $`C = Q \mathop{\mathrm{diag}}\nolimits(e) Q^\top`$, computing each penalty directly as $`Q \mathop{\mathrm{diag}}\nolimits\!\left(\frac{1}{e + \lambda}\right) Q^\top c`$. Because eigendecompositions lose accuracy relative to the largest eigenvalue on poorly scaled columns, unstandardized unequal-scale solves first diagonally precondition $`C`$ (mirroring Cholesky accuracy). Because a uniform $`\lambda`$ becomes non-uniform after rescaling, each unstandardized penalty runs its own solve. On a rank-deficient Gram at `ridge=0`, `solve` treats equilibrated eigenvalues at or below `d_max * max(k, sqrt(n)) * eps` (with effective sample size `n`) as null directions. Every identified coefficient with zero weight in those null directions keeps its exact least-squares value, every unidentified coefficient returns `nan`, and the intercept returns `nan` whenever feature means load on a null direction.
 
 **Linear equality constraints (`constraints=(R, r)`).** `rheon.gram.solve` accepts the same slope constraint pair $(R, r)$ as `ewridge` and `rls` ($R$ is $q \times k$ of full row rank, $r$ has length $q$, and the intercept stays free). Each penalty enforces $R \beta_{\text{slopes}} = r$ via exact KKT projection, returning `NaN` slopes if $R A R^\top$ is singular (for instance when a constrained column is constant).
 
@@ -148,7 +148,7 @@ Each target merges its weights $T_i$, centered cross-moments $c_i$, and variance
 
 **`coef_stats` computes classical least-squares standard errors directly from Gram moments:**
 
-$$
+```math
 \begin{aligned}
 \text{resid\_var} &= V - 2 b^\top c + b^\top C b + (b_0 + m^\top b - \bar{y})^2 \\
 \hat{\sigma}^2 &= \text{resid\_var} \cdot \frac{n}{n - p} \\
@@ -156,9 +156,9 @@ $$
 \text{se}_0 = \sqrt{\frac{(1 + m^\top C^{-1} m)\,\hat{\sigma}^2}{n}}, \qquad
 t_j = \frac{b_j}{\text{se}_j}
 \end{aligned}
-$$
+```
 
-Here $n$ is `target_n_kish`, $p$ is the count of features with nonzero variance plus the intercept, and $m$ is the vector of feature means. The trailing term $(b_0 + m^\top b - \bar{y})^2$ captures any intercept deviation from the OLS solution $\bar{y} - m^\top b$ (zero up to rounding for outputs of `solve`). That guarantees `resid_var` is exact for arbitrary coefficient vectors. Under unit weights and `half_life=float("inf")`, $n$ equals the row count and `coef_stats` reproduces NumPy OLS standard errors within `1e-9` ([Fit a ridge from a Gram](how-to/fit-a-ridge-from-a-gram.md)). Because $\bar{y}$ is uncorrelated with the slopes under OLS, the intercept variance equals $\operatorname{Var}[\bar{y}] + m^\top \operatorname{Var}[b]\, m$.
+Here $`n`$ is `target_n_kish`, $`p`$ is the count of features with nonzero variance plus the intercept, and $`m`$ is the vector of feature means. The trailing term $`(b_0 + m^\top b - \bar{y})^2`$ captures any intercept deviation from the OLS solution $`\bar{y} - m^\top b`$ (zero up to rounding for outputs of `solve`). That guarantees `resid_var` is exact for arbitrary coefficient vectors. Under unit weights and `half_life=float("inf")`, $`n`$ equals the row count and `coef_stats` reproduces NumPy OLS standard errors within `1e-9` ([Fit a ridge from a Gram](how-to/fit-a-ridge-from-a-gram.md)). Because $`\bar{y}`$ is uncorrelated with the slopes under OLS, the intercept variance equals $`\mathop{\mathrm{Var}}\nolimits[\bar{y}] + m^\top \mathop{\mathrm{Var}}\nolimits[b]\, m`$.
 
 **Without an intercept, all statistics use uncentered moments through the origin.** Here $C = \mathbb{E}[z z^\top]$, $c = \mathbb{E}[z y]$, and $V = \mathbb{E}[y^2]$, yielding an exact residual mean square and uncentered `r2` matching statsmodels OLS with no constant.
 
@@ -176,7 +176,7 @@ Here $n$ is `target_n_kish`, $p$ is the count of features with nonzero variance 
 
 When features are nearly collinear, data fixes only their linear combination while splitting weight arbitrarily across correlated columns. Predictions stay accurate even though individual coefficients become meaningless. `rheon.gram.vif` and `rheon.gram.condition` detect collinearity directly from the Gram, backed by `rheon.gram.correlation` ([Find the columns that leave a fit undetermined](how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined)).
 
-**Variance inflation factors (VIF) quantify how strongly other features inflate each slope's variance.** $\operatorname{VIF}_j = 1 / (1 - R_j^2)$, where $R_j^2$ is the $R^2$ of regressing column $j$ on all remaining features (Marquardt 1970). That vector equals the diagonal of the inverse correlation matrix. Each coefficient's standard error widens by $\sqrt{\operatorname{VIF}_j}$ compared to an orthogonal design — a VIF of 10 widens standard errors 3.2×. Treat any VIF above `1e10` as an exact linear dependency whose finite value reflects rounding alone (see [`vif`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.vif)).
+**Variance inflation factors (VIF) quantify how strongly other features inflate each slope's variance.** $\mathop{\mathrm{VIF}}\nolimits_j = 1 / (1 - R_j^2)$, where $R_j^2$ is the $R^2$ of regressing column $j$ on all remaining features (Marquardt 1970). That vector equals the diagonal of the inverse correlation matrix. Each coefficient's standard error widens by $\sqrt{\mathop{\mathrm{VIF}}\nolimits_j}$ compared to an orthogonal design — a VIF of 10 widens standard errors 3.2×. Treat any VIF above `1e10` as an exact linear dependency whose finite value reflects rounding alone (see [`vif`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.vif)).
 
 **Belsley condition indexes pinpoint which columns participate in each dependency.** `rheon.gram.condition` scales columns of the uncentered design to unit length and computes singular values $s$, forming condition indexes $s_{\max} / s_j$ alongside variance-decomposition proportions. Following Belsley, Kuh, and Welsch (1980), an index above 30 accompanied by two or more columns exceeding a 0.5 variance share identifies collinearity among those columns. Leaving the design uncentered exposes collinearity with the intercept, such as a feature whose mean dwarfs its variation.
 
@@ -186,9 +186,9 @@ Lasso adds an L1 penalty $\lambda \sum_j \lvert b_j \rvert$ to squared error (Ti
 
 **Both algorithms operate on the Gram's standardized correlation form.** Letting $R$ denote the feature correlation matrix and $d$ the standardized centered cross-moments with the target, the lasso minimizes:
 
-$$
+```math
 f(b) = \frac{1}{2} b^\top R b - d^\top b + \lambda \sum_j w_j \lvert b_j \rvert
-$$
+```
 
 Each column penalty multiplier $w_j$ defaults to `1` unless supplied via `penalty_weights=`. Returned coefficients are rescaled back into original feature units with the intercept restored. The solution path is piecewise linear in $\lambda$, bending at *knots* where a column enters the active set or drops back to zero (Efron, Hastie, Johnstone, and Tibshirani 2004).
 
@@ -206,9 +206,9 @@ A single lasso path can vary substantially across samples. Stability selection r
 
 **The threshold $\pi_{\text{thr}}$ bounds the expected count of false selections.** Letting $q$ be the mean number of columns selected per half and $p$ the total column count, the expected number $F$ of null columns in the stable set satisfies:
 
-$$
+```math
 \mathbb{E}[F] \le \frac{q^2}{(2 \pi_{\text{thr}} - 1) p}, \qquad \pi_{\text{thr}} > \frac{1}{2}
-$$
+```
 
 Meinshausen and Bühlmann prove this bound assuming null columns are exchangeable and selection beats random guessing. Shah and Samworth (2013) remove exchangeability when halves are paired with their complements, bounding null columns whose per-half selection probability is at most $q / p$. [Select columns that hold across the weeks](how-to/select-columns-stably-over-weeks.md) uses complementary pairs: at $q = 8$, $p = 200$, and $\pi_{\text{thr}} = 0.75$, the bound is 0.64.
 
@@ -232,7 +232,7 @@ Meinshausen and Bühlmann prove this bound assuming null columns are exchangeabl
 
 Fitting each week's Gram individually exposes whether a relationship holds steadily over time or fluctuates wildly beneath a strong pooled t-statistic.
 
-**Fama and MacBeth's (1973) t-statistic treats the sequence of weekly coefficients as a sample.** Across $B$ weekly estimates $b_w$, it divides their mean by $\operatorname{sd}(b_w) / \sqrt{B}$. Unlike a pooled standard error, that denominator automatically reflects both within-week error correlation and week-to-week parameter variation. It assumes independent weekly coefficients; if coefficients drift gradually across weeks, substitute Newey and West's (1987) long-run variance for $\operatorname{sd}(b_w)^2$.
+**Fama and MacBeth's (1973) t-statistic treats the sequence of weekly coefficients as a sample.** Across $B$ weekly estimates $b_w$, it divides their mean by $\mathop{\mathrm{sd}}\nolimits(b_w) / \sqrt{B}$. Unlike a pooled standard error, that denominator automatically reflects both within-week error correlation and week-to-week parameter variation. It assumes independent weekly coefficients; if coefficients drift gradually across weeks, substitute Newey and West's (1987) long-run variance for $\mathop{\mathrm{sd}}\nolimits(b_w)^2$.
 
 **Fit per-block regressions only on a compact selected subset.** Fitting 201 columns on a single 504-row week is severely underdetermined, so fit each week on the screened subset instead. On six chosen columns in [Fit each block alone, and read the spread](how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread), `x25` (whose true slope changes weekly) drops from a pooled t of 26.2 (indistinguishable from constant `x15`'s 26.3) to a Fama-MacBeth t of just 4.1.
 
@@ -279,15 +279,15 @@ Because Huber regression down-weights large residuals, its weights change with e
 
 **Algorithm H adjusts the response instead of the feature matrix.** Given current coefficients $b$, residuals $r = y - x^\top b$, scale $s$, and cutoff $c$, define the pseudo-response:
 
-$$
-y^* = x^\top b + s\,\psi\!\left(\frac{r}{s}\right), \qquad \psi(u) = \operatorname{clip}(u, -c, c)
-$$
+```math
+y^* = x^\top b + s\,\psi\!\left(\frac{r}{s}\right), \qquad \psi(u) = \mathop{\mathrm{clip}}\nolimits(u, -c, c)
+```
 
-Inside the cutoff, $y^*$ equals $y$; beyond it, $y^*$ clamps to $x^\top b \pm c s$. Fitting ordinary least squares to $y^*$ using the fixed feature Gram produces the next iterate $b$. Because the feature Gram never changes, it factors once. Each pass runs one query to estimate $s$ and a second query to accumulate $y^*$'s mean and centered cross-moments. At convergence, the least-squares normal equation for $y^*$ simplifies directly to Huber's estimating equation $\sum_i x_i \psi(r_i / s) = 0$, and multiple targets all share the exact same factored Gram.
+Inside the cutoff, $`y^*`$ equals $`y`$; beyond it, $`y^*`$ clamps to $`x^\top b \pm c s`$. Fitting ordinary least squares to $`y^*`$ using the fixed feature Gram produces the next iterate $`b`$. Because the feature Gram never changes, it factors once. Each pass runs one query to estimate $`s`$ and a second query to accumulate $`y^*`$'s mean and centered cross-moments. At convergence, the least-squares normal equation for $`y^*`$ simplifies directly to Huber's estimating equation $`\sum_i x_i \psi(r_i / s) = 0`$, and multiple targets all share the exact same factored Gram.
 
 **Initialize from an estimate that captures the target's level** — either the Gram's OLS fit or the target's median intercept with zero slopes. Starting from $b = 0$ leaves every residual near the target's level. Re-estimating scale from those huge residuals sets $s$ to the level itself, preventing clipping and wasting the first pass as plain OLS. Holding a small external scale (such as noise scale or a `huber` spec's `huber_scale_<t>`) clips every row instead, capping each pass at step $c s$. Starting from $b = 0$ at $s = 0.5$, climbing to a level of 1,000 takes roughly 1,500 passes.
 
-**Re-estimate scale on every pass, preferring MAD over Proposal 2 when outliers are heavy.** The median absolute deviation ($\operatorname{median}(\lvert r \rvert) / 0.6745$) consistently estimates Gaussian noise standard deviation and resists up to 50% (half) corrupted rows. Medians cannot be merged across blocks, however, and require holding one residual per row during the scale query. Huber's Proposal 2 uses mergeable sums — solving $\operatorname{mean}(\psi(r/s)^2) = \mathbb{E}[\psi(Z)^2]$ (0.7102 at $c = 1.345$ for standard normal $Z$) — and matches MAD up to roughly 20% (a fifth) contamination before breaking down. Measured on 2026-10-24 (statsmodels 0.15.0, `RLM` with `HuberT(1.345)`, tolerance `1e-10`, `scale.mad` vs. `HuberScale(d=1.345)` at $c = 1.345$) on $y = 1000 + 2x + 0.5\varepsilon$ over 20,000 rows with +50 outliers on positive-$x$ rows (median slope over seeds 0 to 9; true slope 2):
+**Re-estimate scale on every pass, preferring MAD over Proposal 2 when outliers are heavy.** The median absolute deviation ($`\mathop{\mathrm{median}}\nolimits(\lvert r \rvert) / 0.6745`$) consistently estimates Gaussian noise standard deviation and resists up to 50% (half) corrupted rows. Medians cannot be merged across blocks, however, and require holding one residual per row during the scale query. Huber's Proposal 2 uses mergeable sums — solving $`\mathop{\mathrm{mean}}\nolimits(\psi(r/s)^2) = \mathbb{E}[\psi(Z)^2]`$ (0.7102 at $`c = 1.345`$ for standard normal $`Z`$) — and matches MAD up to roughly 20% (a fifth) contamination before breaking down. Measured on 2026-10-24 (statsmodels 0.15.0, `RLM` with `HuberT(1.345)`, tolerance `1e-10`, `scale.mad` vs. `HuberScale(d=1.345)` at $`c = 1.345`$) on $`y = 1000 + 2x + 0.5\varepsilon`$ over 20,000 rows with +50 outliers on positive-$`x`$ rows (median slope over seeds 0 to 9; true slope 2):
 
 | rows wild | least squares | MAD | Proposal 2 |
 |---|---:|---:|---:|

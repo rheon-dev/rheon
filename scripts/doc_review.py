@@ -69,6 +69,9 @@ _DISPLAY_START = re.compile(r"^\s*\$\$")
 _DISPLAY_END = re.compile(r"(?<!\\)\$\$\s*$")
 _DISPLAY_INLINE = re.compile(r"(?<!\\)\$\$(.+?)(?<!\\)\$\$")
 _INLINE_MATH = re.compile(r"(?<!\\)\$(?!\$)(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$(?!\$)")
+# $`...`$: a code span between dollar signs, GitHub's form for a formula that
+# Markdown would change (an escape, `*`, `_`, a tag, a `|` in a table).
+_SPAN_MATH = re.compile(r"(?<!\\)\$(`+)(?!`)(?:(?!\1)[^\n])+?\1(?!`)\$")
 
 
 def _mask_math_segment(seg: str, inline_placeholder: str | None) -> str:
@@ -79,9 +82,15 @@ def _mask_math_segment(seg: str, inline_placeholder: str | None) -> str:
     return _INLINE_MATH.sub(inline_placeholder, seg)
 
 
+def _mask_span_math(line: str, inline_placeholder: str | None) -> str:
+    if inline_placeholder is None:
+        return _SPAN_MATH.sub(lambda m: " " * len(m.group(0)), line)
+    return _SPAN_MATH.sub(inline_placeholder, line)
+
+
 def _mask_math(text: str, *, inline_placeholder: str | None = "x") -> str:
-    """Mask GitHub LaTeX display (``$$...$$``) and inline (``$...$``) math
-    while preserving line count and leaving fenced code blocks and inline code
+    """Mask GitHub LaTeX display (``$$...$$``) and inline (``$...$`` and
+    ``$`...`$``) math, while preserving line count and leaving fenced code blocks and inline code
     spans untouched.
 
     When ``inline_placeholder`` is ``None``, every masked character is replaced
@@ -116,6 +125,7 @@ def _mask_math(text: str, *, inline_placeholder: str | None = "x") -> str:
             in_display = True
             out.append((" " * len(line) if inline_placeholder is None else "") + eol)
             continue
+        line = _mask_span_math(line, inline_placeholder)
         parts: list[str] = []
         pos = 0
         for span in _CODE_SPAN.finditer(line):

@@ -37,7 +37,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 `ew_cov` maintains the weighted mean `m`, centered second moment `C` (weighted mean of `(x − m)(x − m)ᵀ`), accumulated weight `W`, and sum of squared weights `Q`. It uses Welford's centered recursion because raw moments (`E[x xᵀ] − m mᵀ`) lose precision when column means sit far from zero. Factor `c` applies Bessel's correction using the Kish effective count `n = W² / Q`, matching Polars' `ewm_var` under its default (`bias=False`). Passing `bias=True` returns `C` directly (matching Polars' `bias=True` and `ddof=0`), while correlations stay unchanged because `c` cancels. Precision matrix `P` (evaluated pre-row) backs `partial_corr`, `mahal`, and `loglik`, with fading scale `s` on `precision_prior`. `raw_cov` reports uncentered second moments `C + m mᵀ` (divided by `W`, independent of `bias`), and both `raw_cov` and `loglik` accept one or more columns. Each lag `ℓ` in `lags` maintains `C_ℓ` using deviations from pre-row means:
 
-$$
+```math
 \begin{aligned}
 W' &= \lambda W + w, & Q' &= \lambda^2 Q + w^2, & a &= \frac{\lambda W}{W'}, & b &= \frac{w}{W'}, & \delta &= x - m \quad (a + b = 1) \\
 m' &= m + b \delta, & C'_{ij} &= a C_{ij} + a b\, \delta_i \delta_j, & c &= \frac{W^2}{W^2 - Q} && \bigl(1 \text{ under } \texttt{bias=True}\bigr) \\
@@ -46,11 +46,11 @@ m' &= m + b \delta, & C'_{ij} &= a C_{ij} + a b\, \delta_i \delta_j, & c &= \fra
 \text{partial\_corr}_{ij} &= -\frac{P_{ij}}{\sqrt{P_{ii} P_{jj}}}, & \text{mahal} &= \sqrt{\delta^\top P \delta}, & \text{loglik} &= -\tfrac{1}{2}\!\bigl(k \ln(2\pi) + \ln\lvert \Sigma_{\text{reg}} \rvert + \delta^\top P \delta\bigr) \\
 C'_\ell &= a C_\ell + a b\,(x_t - m)(x_{t-\ell} - m)^\top && \text{(lag } 0 \text{ equals } C \text{ exactly)}
 \end{aligned}
-$$
+```
 
 See *Bias* in the docstring's Notes for steady-state values of `c` at half-lives of `20` and `2` rows.
 
-**Covariance shrinkage (`shrinkage`, `shrinkage_target`).** Setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight $s \in [0, 1]$ pulls $C$ toward target $T$ as $C_s = (1 - s) C + s T$ before precision, correlation, and PCA readouts (and adds `shrinkage` to `stats` when requested). Under the default `shrinkage_target="diagonal"` (Schäfer and Strimmer 2005, Target D), $T = \operatorname{diag}(C)$ leaves variances intact and estimates $s$ strictly from off-diagonal entries of the correlation matrix $R$ of positive-variance features, excluding diagonal self-variance and trace terms. That makes `shrinkage`, `corr`, `partial_corr`, and `mahal` invariant to per-feature rescaling while scaling `cov` by $D \Sigma D$. At two or three strongly correlated features, shrinkage can still move sample correlations slightly farther from truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu I$ ($\mu = \operatorname{tr}(C) / p$, matching scikit-learn's `LedoitWolf`) when every feature shares one unit, or pass a custom symmetric PSD matrix with a fixed float `shrinkage`. `"ledoit_wolf"` is refused beside `window_size`.
+**Covariance shrinkage (`shrinkage`, `shrinkage_target`).** Setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight $s \in [0, 1]$ pulls $C$ toward target $T$ as $C_s = (1 - s) C + s T$ before precision, correlation, and PCA readouts (and adds `shrinkage` to `stats` when requested). Under the default `shrinkage_target="diagonal"` (Schäfer and Strimmer 2005, Target D), $T = \mathop{\mathrm{diag}}\nolimits(C)$ leaves variances intact and estimates $s$ strictly from off-diagonal entries of the correlation matrix $R$ of positive-variance features, excluding diagonal self-variance and trace terms. That makes `shrinkage`, `corr`, `partial_corr`, and `mahal` invariant to per-feature rescaling while scaling `cov` by $D \Sigma D$. At two or three strongly correlated features, shrinkage can still move sample correlations slightly farther from truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu I$ ($\mu = \mathop{\mathrm{tr}}\nolimits(C) / p$, matching scikit-learn's `LedoitWolf`) when every feature shares one unit, or pass a custom symmetric PSD matrix with a fixed float `shrinkage`. `"ledoit_wolf"` is refused beside `window_size`.
 
 #### Example
 
@@ -175,7 +175,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each entry in `terms` maps an output name to column legs and integer powers. For example, `{"m3": {"x": 3}}` defines the third moment of `x`, `{"xy2": {"x": 1, "y": 2}}` a cross-moment, and `{"ac1": {"x": 1, "x@1": 1}}` the lag-1 autocovariance. Letting `ω_t` be row `t`'s cumulative decayed weight, `W = Σ ω_t`, and `z_t` the vector of legs:
 
-$$
+```math
 \begin{aligned}
 \text{mean:} \quad m &= \frac{\sum \omega_t z_t}{W} \\
 \text{central:} \quad \mu_a &= \frac{\sum \omega_t (z_t - m)^a}{W} && (a = \text{powers over legs}) \\
@@ -183,17 +183,17 @@ $$
 \text{standardized:} \quad s_a &= \frac{\mu_a}{\prod_j \mu_{2 e_j}^{a_j / 2}} && \text{(skewness, kurtosis, correlation)} \\
 \text{cumulant:} \quad \kappa_p &= \mu_p - \sum_{j=2}^{p-2} \binom{p-1}{j-1} \kappa_j \mu_{p-j} && \text{(one leg)}
 \end{aligned}
-$$
+```
 
 State holds `W`, means `m`, centered moments `c_a = μ_a` for all required sub-orders, and weight-power ratios `r_k = Σ ω_t^k / W^k` (`1 / r_2` is Kish's effective count). Each row merges via Pébay's centered recurrence:
 
-$$
+```math
 \begin{aligned}
 W' &= \lambda W + w, & a &= \frac{\lambda W}{W'}, & b &= \frac{w}{W'}, & d &= z - m \\
 c'_a &= \sum_{\beta \le a} \binom{a}{\beta} a\, c_{a-\beta} (-b d)^\beta + b (a d)^a && (c_0 = 1,\; c_1 = 0) \\
 r'_k &= a^k r_k + b^k, & m' &= m + b d
 \end{aligned}
-$$
+```
 
 Because every product scales with deviations rather than raw levels, a series centered at `1e6` with unit spread preserves full fourth-moment precision where raw power sums lose every digit. Decay scales only `W`, leaving moments unchanged across idle gaps. Under `bias=False`, orders `2` through `4` apply Rimoldini's exact unbiased weighted corrections (matching scipy's `kstat`, `skew(bias=False)`, and `kurtosis(bias=False)` at equal weights). Lags pair each row with the row `k` learned rows back (or on a clock, the latest row at or before `t − k` within `lag_tolerance`), centering pairs on their own weighted means. Hard windows merge exact block summaries rather than subtracting exiting rows, avoiding catastrophic cancellation.
 
@@ -284,22 +284,22 @@ When a group closes, `bank.closed_groups()` writes pairwise summaries in `pair_*
 
 Each `(feature j, target t)` pair keeps its own `m_x`, `S_xx`, and `S_xy` over rows where `y_t` is present, alongside target-level `m_y` and `S_yy`. On each present-target row, with pre-row target weight `W_t` and squared weight sum `Q_t`:
 
-$$
+```math
 \begin{aligned}
 W'_t &= \lambda W_t + w, & a &= \frac{\lambda W_t}{W'_t}, & b &= \frac{w}{W'_t}, & Q'_t &= \lambda^2 Q_t + w^2 \\
 S'_{yy} &= a S_{yy} + a b (y_t - m_y)^2, & S'_{xx} &= a S_{xx} + a b (x_j - m_x)^2 \\
 S'_{xy} &= a S_{xy} + a b (x_j - m_x)(y_t - m_y), & m' &= m + b(\text{value} - m) && \text{(for } m_y \text{ and each } m_x\text{)} \\
 n_{\text{kish}} &= \frac{W_t^2}{Q_t}
 \end{aligned}
-$$
+```
 
 Here `value` stands for `y_t` (stepping `m_y`) or `x_j` (stepping `m_x`), with every deviation measured against pre-row means. A null target decays `W_t` by `λ` and `Q_t` by `λ²` without changing moments, while any null feature skips the row.
 
 At unit weights spaced by `Δclock`, `n_kish` approaches `(1 + λ)/(1 − λ)`. Under `bin_stat="huber"`, each bin maintains location `m` and Huber weight `Ω`. With threshold `c`, set by `bin_huber_delta` (default `1.345`) times pre-row target robust scale `σ_t`, and deviation `e = y − m`:
 
-$$
+```math
 \omega = w \cdot \min\!\left(1,\; \frac{c}{\lvert e \rvert}\right), \qquad \Omega' = \lambda \Omega + \omega, \qquad m' = m + \frac{\omega}{\Omega'}\, e
-$$
+```
 
 Because `m` is the weighted mean under weights `ω`, its fixed point is the exact bin Huber M-location. Each row shifts it by at most `c·w/Ω' = c·w/(λΩ + ω)` (at most `1/λ` times `c·w/Ω` under decay). See the docstring's update equation for `feature_moments="shared"`.
 
@@ -404,22 +404,22 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each row is standardized against pre-row means and variances, `ζ_i = (x_i − m_i)/√v_i`, with sums `S₁ = Σ ζ_i` and `S₂ = Σ ζ_i²` taken over the `n` standardized features. The single-row estimate `u` follows Engle and Kelly's equation 20 (mean off-diagonal product divided by mean square), bounded in `[−1/(n − 1), 1]` (Lemma 2.3). Across two blocks `A` and `B`, the cross-block ratio is `u_AB`:
 
-$$
+```math
 \begin{aligned}
 u &= \frac{A}{V}, & A &= \frac{S_1^2 - S_2}{n(n - 1)}, & V &= \frac{S_2}{n} \\
 u_{AB} &= \frac{C}{\sqrt{V_A V_B}}, & C &= \frac{S_{1,A} S_{1,B}}{n_A n_B}
 \end{aligned}
-$$
+```
 
 Because `u` is a single-row ratio, its expectation is biased toward `0`—reading `1/3` for a true `0.6` on two series and ~`0.41` for many series—regardless of matrix width or half-life. The reported correlation `rho` therefore averages numerator and denominator separately before dividing once, using weights `α` and `β` under `"linear"`:
 
-$$
+```math
 \begin{aligned}
 W' &= \lambda W + w, & b &= \frac{w}{W'}, & \bar{A}' &= \bar{A} + b(A - \bar{A}), & \bar{V}' &= \bar{V} + b(V - \bar{V}) \\
 \texttt{"ew":}\quad \rho &= \frac{\bar{A}}{\bar{V}} \\
 \texttt{"linear":}\quad N' &= (1 - \alpha - \beta)\bar{A}' + \alpha A + \beta N, & D' &= (1 - \alpha - \beta)\bar{V}' + \alpha V + \beta D, & \rho &= \frac{N}{D}
 \end{aligned}
-$$
+```
 
 The `"ew"` dynamic equals the exponentially weighted Gaussian maximum-likelihood equicorrelation (Lemma 2.4). The `"linear"` dynamic runs a DCC-style recursion targeted at the exponentially weighted means `Ā` and `V̄`. Both wait until the standardizer exceeds five effective rows (ensuring finite fourth moments of standardized inputs). See *The clock*, *The standardizer's warm-up*, and *Departures from the paper* in the docstring's Notes for how gaps, weights, and `(1 - alpha - beta)` intercepts work.
 
@@ -494,11 +494,11 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each return vector `x` accumulates lag cross-products within its active block, and closing the block computes the estimator selected by `kind`. In `"kernel"`, `Gamma_h` sums lag-`h` cross-products up to bandwidth `H` using Parzen weights `k`.
 
-**Automatic kernel bandwidth and 2-step IV pilot.** Under `kind="kernel"` with omitted `bandwidth`, `rcov` refuses `iv_stride <= noise_stride` upfront because the sparse integrated-variance grid must be coarser than the dense noise grid to separate signal from noise. By default (`iv_floor=None`), an initial bandwidth `H_0` starts from the small-sample-adjusted two-scale de-biased variance $(\text{IV}_{\text{sparse}} - 2 n_{\text{sparse}} \omega^2) / (1 - n_{\text{sparse}} / n_{\text{dense}})$, floored at $\omega^2$ ($\xi \le 1$). Two Parzen-kernel diagonal pilot passes on $\Gamma$ already in state ($\text{IV}_1 = \operatorname{diag}(K(H_0)) \to H_1$ and $\text{IV}_2 = \operatorname{diag}(K(H_1)) \to H_2$) then refine $H$ with zero extra state bytes. Passing an explicit `iv_floor` in `(0, 1]` replaces the pilot with a fractional floor (`iv_floor * RV_sparse`, or raw `iv_sparse` at `1.0`).
+**Automatic kernel bandwidth and 2-step IV pilot.** Under `kind="kernel"` with omitted `bandwidth`, `rcov` refuses `iv_stride <= noise_stride` upfront because the sparse integrated-variance grid must be coarser than the dense noise grid to separate signal from noise. By default (`iv_floor=None`), an initial bandwidth `H_0` starts from the small-sample-adjusted two-scale de-biased variance $`(\text{IV}_{\text{sparse}} - 2 n_{\text{sparse}} \omega^2) / (1 - n_{\text{sparse}} / n_{\text{dense}})`$, floored at $`\omega^2`$ ($`\xi \le 1`$). Two Parzen-kernel diagonal pilot passes on $`\Gamma`$ already in state ($`\text{IV}_1 = \mathop{\mathrm{diag}}\nolimits(K(H_0)) \to H_1`$ and $`\text{IV}_2 = \mathop{\mathrm{diag}}\nolimits(K(H_1)) \to H_2`$) then refine $`H`$ with zero extra state bytes. Passing an explicit `iv_floor` in `(0, 1]` replaces the pilot with a fractional floor (`iv_floor * RV_sparse`, or raw `iv_sparse` at `1.0`).
 
 In `"preavg"`, returns are pre-averaged over `k_n` rows using tent weights `g` scaled by `theta` (default `1`), yielding `rcov_n` terms with finite-sample constants `psi1` and `psi2` (limiting to `1` and `1/12`). For a block of `n` returns and expected length `block_rows`:
 
-$$
+```math
 \begin{aligned}
 \texttt{"plain":}\quad &\sum_j x_j x_j^\top \\
 \texttt{"kernel":}\quad K &= \sum_{h=-H}^{H} k\!\left(\frac{h}{H + 1}\right) \Gamma_h, \qquad \Gamma_h = \sum_j x_j x_{j-h}^\top, \qquad \Gamma_{-h} = \Gamma_h^\top \\
@@ -508,7 +508,7 @@ H &= \left\lceil c^* \xi^{4/5} n^{3/5} \right\rceil, \qquad c^* = 3.5134 \quad \
 \texttt{psd=True:}\quad &\text{MRC}, \qquad k_n = \lceil \theta \cdot \text{block\_rows}^{0.6} \rceil \\
 \texttt{psd=False:}\quad &\frac{\text{MRC} - b \sum_j x_j x_j^\top}{1 - b}, \qquad k_n = \lfloor \theta \sqrt{\text{block\_rows}} \rfloor, \quad b = \frac{\psi_1}{2 \psi_2 k_n^2} \to \frac{6}{k_n^2}
 \end{aligned}
-$$
+```
 
 **Strictly causal estimation.** Kernel endpoint jittering averages observations already in state at block close, and cross-products enter `Gamma_h` only after both legs are finalized.
 
@@ -591,7 +591,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each incoming value `x` is classified first: nulls, NaNs, `+inf`, `-inf`, and finite magnitudes above `1e100` increment separate counters, and all remaining values are usable. Usable values step central moment sums `M2`, `M3`, and `M4` via Terriberry's recursion (`n` prior usable values) and increment exact value counters (switching to a Misra-Gries summary past `distinct_cap` distinct values). Nothing decays. Zero-weight rows never enter counts, moments, counters, pairs, or clock steps. Because `audit` takes no `weight` column, every row weighs `1`:
 
-$$
+```math
 \begin{aligned}
 n' &= n + 1, & d &= x - \text{mean}, & e &= \frac{d}{n'}, & t &= d \cdot e \cdot n \\
 \text{mean}' &= \text{mean} + e \\
@@ -599,7 +599,7 @@ M'_4 &= M_4 + t e^2 (n'^2 - 3 n' + 3) + 6 e^2 M_2 - 4 e M_3 \\
 M'_3 &= M_3 + t e (n' - 2) - 3 e M_2 \\
 M'_2 &= M_2 + t
 \end{aligned}
-$$
+```
 
 #### Example
 
@@ -672,13 +672,13 @@ Use `spectral` to monitor known periodicities online—such as daily load cycles
 
 For each frequency `f` (inverse period), clock step `Δ`, weight `w`, and target `x`, let `r = e^{2πi f Δ}` rotate the complex transform:
 
-$$
+```math
 \begin{aligned}
 X &\leftarrow \lambda r X + w x, & U &\leftarrow \lambda r U + w \\
 A &\leftarrow \lambda A + w, & B &\leftarrow \lambda B + w x, & Q &\leftarrow \lambda^2 Q + w^2 \\
 P &= \frac{c\,\lvert X - m U \rvert^2 \cdot \text{spacing}}{Q} && \left(\text{density; } m = \frac{B}{A}\right)
 \end{aligned}
-$$
+```
 
 Here `X` tracks the exponentially weighted Fourier sum at amplitudes `w·λ^age` referenced to the current clock, and `U` subtracts the weighted mean `m`. Factor `c` equals `1` at zero frequency and Nyquist, and `2` elsewhere. Setting `scaling="spectrum"` emits `c·|X − m·U|² / A²`. Trigonometric evaluations use a deterministic pure-Rust math implementation so states stay the same to the bit across platforms. Any session change or gap exceeding `gap_cap` clears the transform because phase continuity breaks across the gap.
 
@@ -758,15 +758,15 @@ For `"mi"` and `"mi_mm"`, supplying `bin_edges` and `target_bin_edges` upfront s
 
 For each `(x, y)` pair, let `n_ab` be joint cell `(a, b)`'s weight, `n_a` and `n_b` the marginals, and `N = sum n_ab`. Let `B_xy`, `B_x`, and `B_y` count strictly positive cells and marginals:
 
-$$
+```math
 \begin{aligned}
 \text{MI} &= \sum_{n_{ab} > 0} \frac{n_{ab}}{N} \ln\!\left(\frac{n_{ab}}{n_a} \cdot \frac{N}{n_b}\right) \\
 \text{MI}_{\text{MM}} &= \text{MI} - \frac{B_{xy} - B_x - B_y + 1}{2 N_e}, \qquad N_e = \frac{(\sum w)^2}{\sum w^2} \\
 \tau_b &= \frac{n_c - n_d}{\sqrt{(n_0 - n_1)(n_0 - n_2)}} \\
-\rho &= \operatorname{corr}\!\bigl(\operatorname{avg\_rank}(x),\; \operatorname{avg\_rank}(y)\bigr) \\
+\rho &= \mathop{\mathrm{corr}}\nolimits\!\bigl(\mathop{\mathrm{avg\_rank}}\nolimits(x),\; \mathop{\mathrm{avg\_rank}}\nolimits(y)\bigr) \\
 \xi &= 1 - \frac{n \sum_{i=1}^{n-1} \lvert r_{i+1} - r_i \rvert}{2 \sum_{i=1}^n l_i (n - l_i)}
 \end{aligned}
-$$
+```
 
 `MI` evaluates the ratio form via `libm::log` for cross-platform bit stability and floors at `0` against rounding noise; `MI_MM` leaves negative values unclamped so independent columns stay centered at `0`. `"xi"` orders rows by `x` and averages ties in `x` analytically over all uniformly random tie breaks (matching the expectation of `scipy.stats.chatterjeexi`), using upper and lower `y` tie ranks `r_i` and `l_i`. Hard-window MI cells store integer row counts alongside float weights and rebuild from the ring whenever an eviction causes `w_out > 1e8 * remaining`, preserving exact zero cells and full precision after extreme weights.
 
