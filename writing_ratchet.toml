@@ -888,6 +888,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 "remedy" = 2
 "where" = 2
 
+[messages."crates/rheon-polars/src/windows/cross/carry.rs"]
+"remedy" = 1
+"where" = 1
+
 [messages."crates/rheon-polars/src/windows/exact_order.rs"]
 
 [messages."crates/rheon-polars/src/windows/extrema.rs"]
@@ -1202,6 +1206,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/windows/check.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/windows/cross.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/windows/cross/carry.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/windows/exact_order.rs#messages"]
 

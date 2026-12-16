@@ -2793,7 +2793,10 @@ mod tests {
                 r#"["cross_mean",["col","x"],{"carry":true,"neighbors":"nb"}]"#,
                 "carry and neighbors",
             ),
-            (r#"["cross_std",["col","x"],{"max_age":3.0}]"#, "carry is not true"),
+            (
+                r#"["cross_std",["col","x"],{"max_age":3.0}]"#,
+                "carry is not true",
+            ),
             (
                 r#"["cross_quantile",["col","x"],{"quantile":0.5,"carry":true,"weight":["col","w"]}]"#,
                 "weight is given with carry",
@@ -2802,10 +2805,22 @@ mod tests {
                 r#"["cross_rank",["col","x"],{"carry":true,"method":"ordinal"}]"#,
                 "ordinal",
             ),
-            (r#"["cross_min",["col","x"],{"weight":["col","w"]}]"#, "takes no weight"),
-            (r#"["cross_mean",["col","x"],{"carry":true,"max_age":0.0}]"#, "max_age must"),
-            (r#"["cross_mean",["col","x"],{"carry":1}]"#, "carry must be true or false"),
-            (r#"["cross_ref",["col","x"],{"carry":true,"where":["col","p"]}]"#, "carry"),
+            (
+                r#"["cross_min",["col","x"],{"weight":["col","w"]}]"#,
+                "takes no weight",
+            ),
+            (
+                r#"["cross_mean",["col","x"],{"carry":true,"max_age":0.0}]"#,
+                "max_age must",
+            ),
+            (
+                r#"["cross_mean",["col","x"],{"carry":1}]"#,
+                "carry must be true or false",
+            ),
+            (
+                r#"["cross_ref",["col","x"],{"carry":true,"where":["col","p"]}]"#,
+                "carry",
+            ),
         ] {
             let err = Node::parse(bad).unwrap_err();
             assert!(err.contains(says), "{bad}: {err}");
