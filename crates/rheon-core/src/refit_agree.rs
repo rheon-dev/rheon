@@ -42,7 +42,7 @@
 //! kept for the gate: [`AGREEING_TRIES`] above 1 reads each earlier try
 //! again from the rows the buffer held then.
 
-use crate::huber_refit::{REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, fitted, scale_of, wls};
+use crate::huber_refit::{REFIT_PASSES, REFIT_TOL, Rows, fitted, scale_of, stops, wls};
 use crate::robust::HuberScale;
 
 /// The tries in a row, the current one last, whose halves must agree before
@@ -91,16 +91,17 @@ where
     let n = rows.len();
     let v = rows.decayed_weights();
     let vs = rows.scale_weights();
-    let mask = |w: &[f64], lo: usize, hi: usize| -> Vec<f64> {
-        (0..n)
-            .map(|i| if (lo..hi).contains(&i) { w[i] } else { 0.0 })
-            .collect()
-    };
-    let (va, vb) = (mask(&v, 0, m), mask(&v, m, n));
-    let Some(a) = fit(rows, &va, &mask(&vs, 0, m)) else {
+    // Each half is fit on its own rows, at the weights decayed over the
+    // whole try. Every sum a half's fit takes skips a row of weight 0 or
+    // adds an exact 0 for it (0 times its terms, finite where its residual
+    // is), so this is the fit over all the try's rows with the other
+    // half's weights set to 0, to the bit, at half the reads
+    // (`the_halves_on_their_rows_are_the_masked_fits`).
+    let (ra, rb) = (rows.range(0, m), rows.range(m, n));
+    let Some(a) = fit(&ra, &v[..m], &vs[..m]) else {
         return false;
     };
-    let Some(b) = fit(rows, &vb, &mask(&vs, m, n)) else {
+    let Some(b) = fit(&rb, &v[m..], &vs[m..]) else {
         return false;
     };
     let k = a.b.len();
@@ -112,8 +113,8 @@ where
     // `H` as well conditioned as at 0.
     let c = centre(rows, &v, intercept);
     let (Some(ca), Some(cb)) = (
-        covariance(rows, &va, intercept, &c, k, a.rho * a.s * a.s),
-        covariance(rows, &vb, intercept, &c, k, b.rho * b.s * b.s),
+        covariance(&ra, &v[..m], intercept, &c, k, a.rho * a.s * a.s),
+        covariance(&rb, &v[m..], intercept, &c, k, b.rho * b.s * b.s),
     ) else {
         return false;
     };
@@ -217,35 +218,6 @@ pub(crate) fn at(i: usize, j: usize) -> usize {
     i * (i + 1) / 2 + j
 }
 
-/// The largest move of a fitted value of the rows of weight above 0 from
-/// `before` to `after`, and the largest fitted value's terms at `after`
-/// ([`crate::huber_refit::pass_move`] over the half's rows).
-pub(crate) fn move_in(
-    rows: &Rows<'_>,
-    v: &[f64],
-    intercept: bool,
-    before: &[f64],
-    after: &[f64],
-) -> (f64, f64) {
-    let step: Vec<f64> = after.iter().zip(before).map(|(q, p)| q - p).collect();
-    let (mut moved, mut size) = (0.0_f64, 0.0_f64);
-    let (head, slopes) = if intercept {
-        (after[0].abs(), &after[1..])
-    } else {
-        (0.0, after)
-    };
-    for (i, _) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {
-        let x = rows.x(i);
-        moved = moved.max(fitted(&step, x, intercept).abs());
-        let terms = slopes
-            .iter()
-            .zip(x)
-            .fold(head, |acc, (b, xi)| acc + (b * xi).abs());
-        size = size.max(terms);
-    }
-    (moved, size)
-}
-
 /// IRLS over the rows of weight above 0 in `v` (the fit's) and `vs` (the
 /// scale's), from `start` or from unit weights: each pass the residual
 /// scale of `kind` and `weigh`'s weights of the residuals at it, then the
@@ -283,9 +255,16 @@ pub(crate) fn irls_in(
             *t = if vi == 0.0 { 0.0 } else { vi * ui };
         }
         let next = wls(rows, &wt, intercept, ridge, penalty)?;
-        let (moved, size) = move_in(rows, v, intercept, &beta, &next);
+        let done = stops(
+            rows,
+            intercept,
+            &beta,
+            &next,
+            REFIT_TOL * scale.unwrap_or(0.0),
+            |i| v[i] > 0.0,
+        );
         beta = next;
-        if moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size {
+        if done {
             return Some((beta, true));
         }
     }
@@ -487,8 +466,7 @@ pub(crate) fn quantile_half(
             },
         )?;
         let full: Vec<f64> = b.iter().zip(&step).map(|(p, d)| p + d).collect();
-        let (moved, size) = move_in(rows, v, intercept, &b, &full);
-        if moved <= REFIT_TOL * s + REFIT_ROUNDING * size {
+        if stops(rows, intercept, &b, &full, REFIT_TOL * s, |i| v[i] > 0.0) {
             return Some(full);
         }
         let f0 = loss(&b, h);
@@ -598,6 +576,62 @@ mod tests {
                             off.iter().all(|d| d.abs() <= tol),
                             "{n} {tau} {level} {got:?} {want:?}"
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A half fit on its own rows ([`Rows::range`]) is the fit over every
+    /// row of the try with the other half's weights set to 0, to the bit:
+    /// Huber's IRLS (with a penalty, under the MAD and the RMS) and the
+    /// quantile's Newton steps, at uneven weights under a decay, with
+    /// outliers in one half, both halves of each split.
+    #[test]
+    fn the_halves_on_their_rows_are_the_masked_fits() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut rnd = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for (n, lo, hi) in [(64, 0, 32), (256, 0, 128), (256, 128, 256), (512, 100, 300)] {
+            let mut buf = buffer(n, lo, hi, 30.0);
+            for r in buf.chunks_mut(5) {
+                r[2] = 0.25 + rnd();
+                r[3] = 0.995;
+                r[4] = 0.99;
+            }
+            let rows = Rows::new(&buf, &[], 1);
+            let (v, vs) = (rows.decayed_weights(), rows.scale_weights());
+            let m = n / 2;
+            for (a, b) in [(0, m), (m, n)] {
+                let masked = |w: &[f64]| -> Vec<f64> {
+                    (0..n)
+                        .map(|i| if (a..b).contains(&i) { w[i] } else { 0.0 })
+                        .collect()
+                };
+                let (mv, mvs) = (masked(&v), masked(&vs));
+                let part = rows.range(a, b);
+                let bits = |x: &[f64]| x.iter().map(|t| t.to_bits()).collect::<Vec<_>>();
+                for kind in [HuberScale::Mad, HuberScale::Rms] {
+                    for pen in [0.0, 0.3] {
+                        let all = huber_half(&rows, &mv, &mvs, true, 1.345, kind, &[pen]);
+                        let own = huber_half(&part, &v[a..b], &vs[a..b], true, 1.345, kind, &[pen]);
+                        match (all, own) {
+                            (Some(p), Some(q)) => {
+                                assert_eq!(bits(&p.b), bits(&q.b), "{n} [{a}, {b}) {kind:?} {pen}");
+                                assert_eq!(p.s.to_bits(), q.s.to_bits());
+                                assert_eq!(p.rho.to_bits(), q.rho.to_bits());
+                            }
+                            (p, q) => assert_eq!(p.is_some(), q.is_some()),
+                        }
+                    }
+                    for tau in [0.25, 0.5, 0.9] {
+                        let all = quantile_half(&rows, &mv, &mvs, true, tau, 1e-3, kind);
+                        let own = quantile_half(&part, &v[a..b], &vs[a..b], true, tau, 1e-3, kind);
+                        assert_eq!(all.map(|p| bits(&p)), own.map(|q| bits(&q)), "{n} {tau}");
                     }
                 }
             }
