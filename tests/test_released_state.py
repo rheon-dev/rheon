@@ -540,6 +540,34 @@ KISH_FROM_LOAD: dict[str, str] = {
     "hoeffding_tree_regressor": "2.1.0",
 }
 
+#: The workload's specs whose default `min_weight` floor, a count of rows,
+#: reads Kish's size of the rows since this build (PLAN 753, the user's
+#: decision of 2026-12-15; rule 5's seventy-sixth exception), by the newest
+#: release whose files it covers: those that give no `min_weight` to a kind
+#: whose default is one. A gate withholds output only, so a file of such a
+#: spec goes on as its release did but on the rows the two floors part on,
+#: where one withholds below `min_weight` and the other serves the fit
+#: (`_kish_floor_masked`).
+KISH_FLOOR_KINDS = frozenset(
+    {
+        "lasso",
+        "kalman",
+        "huber",
+        "quantile",
+        "ftrl",
+        "sgd",
+        "pa",
+        "rls",
+        "glm",
+        "expectile",
+        "ew_cov",
+        "kmeans",
+        "micro",
+        "ew_class",
+        "holt",
+    }
+)
+
 #: The moved specs whose rows' `error_inflation` reads the row's own weight
 #: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
 #: U3, "switch"), by the releases whose files it covers, the first
@@ -865,6 +893,19 @@ for _name in KALMAN_DISCOUNT:
         "`coef_half_life`, linear `q * D` with exact OU reversion for explicit `q`, "
         "and clock-only ageing across null targets"
     )
+
+KISH_FLOOR: dict[str, str] = {
+    name: "2.1.0"
+    for name, kind, kw, _ in probe.WORKLOAD
+    if kind in KISH_FLOOR_KINDS and kw.get("min_weight") is None
+}
+# `ew_cov`'s components refresh once its floor is met, so a spec of it with
+# `pca` has its components' cadence from the first half's floor: a released
+# file's from the weight's, this build's own from Kish's size.
+DECLARED.setdefault(
+    ("ew_cov_full", "2.1.0"),
+    "the next release, Changed: the default `min_weight` floor reads Kish's effective size",
+)
 
 # Review 2026-12-11, VOL-03 (FABLE-B F6): `realized` multiplies bipower
 # variation by `NW / PW` in both `bv` and `bns`. A state saved at schema 73
@@ -1809,6 +1850,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "penalized": 0,
         "ftrl_aged": 0,
         "kalman_discount": 0,
+        "kish_floor": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1861,6 +1903,9 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 wrong[f"{name}.{table}"] = ["not reported by this build"]
                 continue
             mine = got[table]
+            if table == "rows" and _version(version) <= _version(KISH_FLOOR.get(name, "0.0.0")):
+                mine, want, wrong[f"{name}.rows' floor"], n = _kish_floor_masked(mine, want, name)
+                used["kish_floor"] += n
             if prior:
                 used["prior"] += 1
                 wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
@@ -2094,6 +2139,42 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
     assert not wrong, "\n".join(f"{k}: {line}" for k, v in sorted(wrong.items()) for line in v)
+
+
+def _kish_floor_masked(
+    got: pl.DataFrame, want: pl.DataFrame, name: str
+) -> tuple[pl.DataFrame, pl.DataFrame, list[str], int]:
+    """`got` with the release's row in place of its own on each row where
+    the default floor parts from the release's (`KISH_FLOOR`): one withholds
+    below `min_weight` and the other serves the fit, the weight the same to
+    the bit. Any other parting on such a row is named; how many rows were
+    put in place is returned."""
+    got, want = _plain(got), _plain(want)
+    reason, weight = f"{name}.withheld_reason", f"{name}.weight_sum"
+    if got.height != want.height or reason not in got.columns or reason not in want.columns:
+        return got, want, [], 0
+    a, b = got[reason].to_list(), want[reason].to_list()
+    rows = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
+    if not rows:
+        return got, want, [], 0
+    out = [
+        f"{reason} at row {i}: {a[i]!r} against the release's {b[i]!r}"
+        for i in rows
+        if {a[i], b[i]} != {None, "below_min_weight"}
+    ]
+    if weight in got.columns and weight in want.columns:
+        u, v = got[weight].to_numpy(), want[weight].to_numpy()
+        out += [
+            f"{weight} at row {i}: {u[i]!r} against the release's {v[i]!r}"
+            for i in rows
+            if u[i].tobytes() != v[i].tobytes()
+        ]
+    mask = pl.Series(np.isin(np.arange(got.height), rows))
+    shared = [c for c in got.columns if c in want.columns and got[c].dtype == want[c].dtype]
+    got = got.with_columns(
+        pl.when(mask).then(want[c]).otherwise(pl.col(c)).alias(c) for c in shared
+    )
+    return got, want, out, len(rows)
 
 
 def _kish_from_load(got: pl.DataFrame, want: pl.DataFrame, rows: bool) -> list[str]:

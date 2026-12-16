@@ -2225,7 +2225,15 @@ core state keeps the sums. Bytes: each such kept state re-saves bytes that
 load back the same and differ from the current fixture's in the `kish`
 sums alone (and the checksum over them) (tier (a)). Continuation, measured
 on macOS arm64 (2026-12-15): every output of every kept bank fixture goes
-on to the bit; the gate withholds on the same rows. Current fixtures
+on to the bit; the gate withholds on the same rows. A released file (1.0.0
+to 2.1.0, `tests/test_released_state.py`) goes on as its release did but
+on the rows where the two floors part, where one withholds below
+`min_weight` and the other serves the fit at the same weight (`KISH_FLOOR`,
+`_kish_floor_masked`): `lasso_split`'s 200 second-half rows, which the
+release withheld because its decayed weight tops out below the floor, are
+served. `ew_cov_full` (with `pca`) is declared moved against this build's
+own run from the same stream: its components refresh once the floor is
+met, so their cadence follows the first half's floor. Current fixtures
 regenerated: all 87 bank fixtures (schema byte and checksum; 11 gain 26
 `kish` sums, no other byte and no output moved) and all core fixtures
 (schema byte), with 8 new core cases (`pa_kish`, `ftrl_kish`, `sgd_kish`,
