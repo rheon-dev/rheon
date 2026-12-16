@@ -56,7 +56,11 @@ mod test_names {
     use polars::prelude::PolarsResult;
 
     use super::TestCodec;
+    use polars::prelude::Schema;
+
     use crate::runner::{Input, RunConfig, RunStats};
+    use crate::windows_frame::{WindowsConfig, WindowsRun};
+    use crate::wrong_type::Refused;
     use crate::{Bank, Spec};
 
     impl Bank {
@@ -81,6 +85,26 @@ mod test_names {
         }
         pub fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
             Self::load_in::<TestCodec>(path, expected_specs)
+        }
+    }
+
+    impl WindowsRun {
+        pub fn save_bytes(&self) -> Result<Vec<u8>, String> {
+            self.save_bytes_in::<TestCodec>()
+        }
+        pub fn save_bytes_with(
+            &self,
+            skip_on_resume: usize,
+            input_ended: bool,
+        ) -> Result<Vec<u8>, String> {
+            self.save_bytes_with_in::<TestCodec>(skip_on_resume, input_ended)
+        }
+        pub fn load_bytes(
+            bytes: &[u8],
+            config: WindowsConfig,
+            input: &Schema,
+        ) -> Result<Self, Refused> {
+            Self::load_bytes_in::<TestCodec>(bytes, config, input)
         }
     }
 

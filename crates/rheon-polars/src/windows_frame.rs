@@ -215,7 +215,7 @@ const SEALED_FROM_VERSION: u32 = 11;
 /// target, so a bank saved by a build that wrote 9 resumes on this one.
 const MIN_WINDOWS_VERSION: u32 = 9;
 
-/// What [`WindowsRun::save_bytes`] writes: the call, the core, the rows the
+/// What [`WindowsRun::save_bytes_in`] writes: the call, the core, the rows the
 /// core holds as Arrow IPC with their increment columns, and each group's
 /// increment state.
 #[derive(Serialize)]
@@ -2703,7 +2703,7 @@ impl WindowsRun {
     /// Rows of this run's input consumed so far: skipped as already read, a
     /// loaded skip not yet applied (review R5, C1), or fed to the core.
     /// Under a slice, what a run resumed on the same input must skip
-    /// ([`Self::save_bytes_with`]). Rows the state held from an earlier run
+    /// ([`Self::save_bytes_with_in`]). Rows the state held from an earlier run
     /// and returned are none of this input's (review R4, B1 and B2).
     pub fn consumed(&self) -> usize {
         let fed = usize::try_from(self.core.next_seq() - self.run_base).expect("rows fit");
@@ -2790,7 +2790,7 @@ impl WindowsRun {
     }
 
     /// The whole input is fed and its state is about to be saved to go on
-    /// ([`Self::save_bytes`]): the rows whose backward windows were waiting
+    /// ([`Self::save_bytes_in`]): the rows whose backward windows were waiting
     /// on the last stamp, and every row after them whose forward windows
     /// have closed, with the windows read as they stand. A run resumed on
     /// this state is refused an input that starts at that stamp, so no row
@@ -3647,11 +3647,11 @@ impl WindowsRun {
     /// The state as bytes: the call, the core, the rows it holds, which the
     /// next run emits first, and the increments' state. Versioned msgpack,
     /// one state one file.
-    pub fn save_bytes(&self) -> Result<Vec<u8>, String> {
-        self.save_bytes_with(0, false)
+    pub fn save_bytes_in<C: crate::Codec>(&self) -> Result<Vec<u8>, String> {
+        self.save_bytes_with_in::<C>(0, false)
     }
 
-    /// [`Self::save_bytes`] for a state saved under a slice: a run resumed
+    /// [`Self::save_bytes_in`] for a state saved under a slice: a run resumed
     /// on the same input skips its first `skip_on_resume` rows, the rows
     /// consumed so far ([`Self::consumed`]); the state knows the input by
     /// its first row's clock and session, and by the last rows it read: the
@@ -3660,7 +3660,7 @@ impl WindowsRun {
     /// says the input ran out rather
     /// than a slice being satisfied: a skip still pending is then another
     /// input, refused.
-    pub fn save_bytes_with(
+    pub fn save_bytes_with_in<C: crate::Codec>(
         &self,
         skip_on_resume: usize,
         input_ended: bool,
@@ -3736,21 +3736,21 @@ impl WindowsRun {
         Ok(out)
     }
 
-    /// [`Self::save_bytes`] to `path`, replacing it whole or not at all.
-    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
-        self.save_with(path, 0, false)
+    /// [`Self::save_bytes_in`] to `path`, replacing it whole or not at all.
+    pub fn save_in<C: crate::Codec>(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.save_with_in::<C>(path, 0, false)
     }
 
-    /// [`Self::save_bytes_with`] to `path`, replacing it whole or not at
+    /// [`Self::save_bytes_with_in`] to `path`, replacing it whole or not at
     /// all.
-    pub fn save_with(
+    pub fn save_with_in<C: crate::Codec>(
         &self,
         path: &std::path::Path,
         skip_on_resume: usize,
         input_ended: bool,
     ) -> std::io::Result<()> {
         let bytes = self
-            .save_bytes_with(skip_on_resume, input_ended)
+            .save_bytes_with_in::<C>(skip_on_resume, input_ended)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::atomic::write(path, &bytes)
     }
@@ -3758,13 +3758,13 @@ impl WindowsRun {
     /// A run that goes on from a saved state: the call must be the one that
     /// saved it, and the input must have the columns it held. Rows are
     /// counted from the start of the new input, the rows the state says to
-    /// skip included ([`Self::save_bytes_with`]).
+    /// skip included ([`Self::save_bytes_with_in`]).
     ///
     /// # Errors
     ///
     /// Bytes that are not a windows state, a version this build does not
     /// read, another call, or held rows whose columns the input has not got.
-    pub fn load_bytes(
+    pub fn load_bytes_in<C: crate::Codec>(
         bytes: &[u8],
         config: WindowsConfig,
         input: &Schema,

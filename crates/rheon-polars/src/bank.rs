@@ -4844,7 +4844,7 @@ impl Bank {
 
     /// The state as the struct every encoding writes. One builder, so the
     /// msgpack and JSON forms cannot drift apart.
-    fn to_file(&self) -> Result<BankFile, String> {
+    fn to_file<C: crate::Codec>(&self) -> Result<BankFile, String> {
         let states = self
             .states
             .iter()
@@ -4855,15 +4855,15 @@ impl Bank {
                 v
             })
             .collect();
-        self.to_file_with(states)
+        self.to_file_with::<C, _>(states)
     }
 
     /// [`Self::to_file`] with the states given: the msgpack encoder passes
     /// them lazily ([`LazyStates`]), so no copy of all of them is made.
-    fn to_file_with<S>(&self, states: S) -> Result<BankFile<S>, String> {
+    fn to_file_with<C: crate::Codec, S>(&self, states: S) -> Result<BankFile<S>, String> {
         let mut resolvers: SavedResolvers = Vec::new();
         for (si, r) in self.resolvers.iter().enumerate() {
-            let groups = r.save()?;
+            let groups = r.save::<C>()?;
             if !groups.is_empty() {
                 resolvers.push((si, groups));
             }
@@ -4953,7 +4953,7 @@ impl Bank {
         self.refuse_if_broken().map_err(|e| e.to_string())?;
         // Into memory the checksum is patched in after, one pass of the
         // hash; a file is hashed as it is written (`write_msgpack`).
-        let mut file = self.to_file_with(LazyStates(self))?;
+        let mut file = self.to_file_with::<C, _>(LazyStates(self))?;
         file.checksum = Some(crate::checksum::Trailer::Patched);
         let mut out = rmp_serde::encode::to_vec_named(&file).map_err(|e| e.to_string())?;
         crate::checksum::seal(&mut out);
@@ -4963,13 +4963,9 @@ impl Bank {
     /// The msgpack [`Bank::save_bytes_in`] returns, written to `out` as it is
     /// encoded, one group's snapshot at a time, and hashed as it goes for
     /// the checksum it ends with (`checksum.rs`'s `Hashing`).
-    #[expect(
-        clippy::extra_unused_type_parameters,
-        reason = "`C` says which crate compiles the encoding (src/codec.rs)"
-    )]
     fn write_msgpack<C: crate::Codec, W: std::io::Write>(&self, out: &mut W) -> Result<(), String> {
         let (mut out, checksum) = crate::checksum::Hashing::new(out);
-        let mut file = self.to_file_with(LazyStates(self))?;
+        let mut file = self.to_file_with::<C, _>(LazyStates(self))?;
         file.checksum = Some(checksum);
         rmp_serde::encode::write_named(&mut out, &file).map_err(|e| e.to_string())?;
         // The hashing writer holds up to a block: handed on here.
@@ -5010,7 +5006,7 @@ impl Bank {
     /// wrapper encoded the whole state as msgpack first to ask.
     pub fn save_json_string_in<C: crate::Codec>(&self, pretty: bool) -> Result<String, String> {
         self.refuse_if_broken().map_err(|e| e.to_string())?;
-        let file = self.to_file()?;
+        let file = self.to_file::<C>()?;
         let text = file_encoding::to_json::<C>(&file, pretty)?;
         json_is_faithful::<C>(&file, &text)?;
         Ok(text)
@@ -5491,7 +5487,7 @@ impl Bank {
         for (si, groups) in &file.resolvers {
             if let Some(slot) = bank.resolvers.get_mut(*si) {
                 for (key, bytes) in groups {
-                    slot.keep(key, bytes);
+                    slot.keep::<C>(key, bytes);
                 }
             }
         }

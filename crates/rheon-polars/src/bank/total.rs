@@ -233,9 +233,12 @@ pub(crate) fn check_specs_caps_within(specs: &[Spec], total: Option<f64>) -> Res
     Ok(())
 }
 
-/// The bytes a closed row waiting takes, as the file writes it.
+/// The bytes a closed row waiting takes, as the file writes it: counted
+/// as written, as [`fresh_group_bytes`] counts, so the two share one
+/// encoder's code and no buffer is made.
 pub(super) fn closed_row_bytes(row: &ClosedRow) -> u64 {
-    rmp_serde::to_vec(row).map_or(0, |b| b.len() as u64)
+    let mut count = ByteCount(0);
+    rmp_serde::encode::write(&mut count, row).map_or(0, |()| count.0)
 }
 
 /// A stream's data-sized parts and its hard window's snapshots.

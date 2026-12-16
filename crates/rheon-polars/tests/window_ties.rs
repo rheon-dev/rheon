@@ -14,6 +14,7 @@
 //! Each stream has runs of tied stamps, nulls, a gap past the cap and an
 //! event of a `since` extremum inside a stamp.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::{Value, json};
 

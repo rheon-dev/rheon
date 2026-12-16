@@ -12,7 +12,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyCapsule};
 use pyo3_polars::{PyDataFrame, PySeries};
-use rheon_codec::BankFiles;
+use rheon_codec::{BankFiles, WindowsFiles};
 use rheon_polars::rheon_core::ClockValue;
 use rheon_polars::{Bank, GroupKey, Spec, StructArray, chunk_from_frame, export_struct_to_c};
 

@@ -3,7 +3,7 @@
 //! (hard rule 5: every new persisted form held non-empty in its fixture).
 
 use super::*;
-use rheon_codec::BankFiles;
+use rheon_codec::{BankFiles, WindowsFiles};
 
 fn bank_step_back_specs() -> Vec<Spec> {
     [

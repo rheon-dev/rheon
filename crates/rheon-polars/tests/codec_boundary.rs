@@ -8,8 +8,8 @@
 //! A call of `rmp_serde` or `serde_json` that encodes or decodes, in a
 //! function whose signature names no `Codec`, is counted against the
 //! allowance below: the small encodings a per-row or per-chunk path needs,
-//! and the files of the smaller runners (a bars run's, a window run's), each
-//! measured at under 1% of the crate's IR. A new one fails here; put it
+//! and the files of the smaller runners (a bars run's, a merge's, a
+//! sampler's, a checkpoint), each measured at under 1% of the crate's IR. A new one fails here; put it
 //! behind `C: Codec` (`src/codec.rs` says how), or, if it is as small as
 //! these and on a hot path, raise its file's allowance with the reason.
 
@@ -48,11 +48,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "stream/shared.rs",
         1,
         "two configurations compared as bytes",
-    ),
-    (
-        "windows_frame.rs",
-        3,
-        "a window run's own state file, loaded per group",
     ),
 ];
 

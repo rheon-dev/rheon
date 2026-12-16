@@ -3,6 +3,7 @@
 //! the same window, a null learning nothing, any chunking and a save and
 //! load between chunks giving the same bits, and the refusals by name.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_core::{Mstl, Stl, StlCfg};
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::json;

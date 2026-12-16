@@ -38,7 +38,8 @@
 use std::path::Path;
 
 use polars::prelude::PolarsResult;
-use rheon_polars::{Bank, Input, RunConfig, RunStats, Spec};
+use polars::prelude::Schema;
+use rheon_polars::{Bank, Input, Refused, RunConfig, RunStats, Spec, WindowsConfig, WindowsRun};
 
 /// The one `rheon_polars::Codec`: the type that makes the encodings this
 /// crate's (the crate docs).
@@ -123,6 +124,76 @@ impl BankFiles for Bank {
 
     fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
         Self::load_in::<Codec>(path, expected_specs)
+    }
+}
+
+/// A window run's state file, under its plain names.
+pub trait WindowsFiles: Sized {
+    /// [`WindowsRun::save_bytes_in`].
+    ///
+    /// # Errors
+    ///
+    /// [`WindowsRun::save_bytes_in`]'s.
+    fn save_bytes(&self) -> Result<Vec<u8>, String>;
+
+    /// [`WindowsRun::save_bytes_with_in`].
+    ///
+    /// # Errors
+    ///
+    /// [`WindowsRun::save_bytes_with_in`]'s.
+    fn save_bytes_with(&self, skip_on_resume: usize, input_ended: bool) -> Result<Vec<u8>, String>;
+
+    /// [`WindowsRun::save_in`].
+    ///
+    /// # Errors
+    ///
+    /// [`WindowsRun::save_in`]'s.
+    fn save(&self, path: &Path) -> std::io::Result<()>;
+
+    /// [`WindowsRun::save_with_in`].
+    ///
+    /// # Errors
+    ///
+    /// [`WindowsRun::save_with_in`]'s.
+    fn save_with(
+        &self,
+        path: &Path,
+        skip_on_resume: usize,
+        input_ended: bool,
+    ) -> std::io::Result<()>;
+
+    /// [`WindowsRun::load_bytes_in`].
+    ///
+    /// # Errors
+    ///
+    /// [`WindowsRun::load_bytes_in`]'s.
+    fn load_bytes(bytes: &[u8], config: WindowsConfig, input: &Schema) -> Result<Self, Refused>;
+}
+
+impl WindowsFiles for WindowsRun {
+    fn save_bytes(&self) -> Result<Vec<u8>, String> {
+        self.save_bytes_in::<Codec>()
+    }
+
+    fn save_bytes_with(&self, skip_on_resume: usize, input_ended: bool) -> Result<Vec<u8>, String> {
+        self.save_bytes_with_in::<Codec>(skip_on_resume, input_ended)
+    }
+
+    fn save(&self, path: &Path) -> std::io::Result<()> {
+        self.save_in::<Codec>(path)
+    }
+
+    fn save_with(
+        &self,
+        path: &Path,
+        skip_on_resume: usize,
+        input_ended: bool,
+    ) -> std::io::Result<()> {
+        self.save_with_in::<Codec>(path, skip_on_resume, input_ended)
+    }
+
+    fn load_bytes(bytes: &[u8], config: WindowsConfig, input: &Schema) -> Result<Self, Refused> {
+        Self::load_bytes_in::<Codec>(bytes, config, input)
     }
 }
 

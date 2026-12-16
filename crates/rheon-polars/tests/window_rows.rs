@@ -5,6 +5,7 @@
 //! and `ewm_*`, and statsmodels' `WLS` and `DescrStatsW`), at every
 //! chunking, and across a save at every row.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::json;
 

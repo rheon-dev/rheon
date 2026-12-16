@@ -19,6 +19,7 @@ use crate::formula::Formula;
 use crate::spec::Spec;
 use crate::stream::{FormulaTargets, Resolutions};
 use crate::windows_frame::{Given, WindowsConfig, WindowsRun};
+use crate::wrong_type::Refused;
 
 /// One chunk's formula-target inputs for a spec's streams (docs/PLAN.md
 /// task 104): which targets are formulas, each row's number in the bank's
@@ -60,7 +61,14 @@ pub(crate) struct TargetWindows {
     /// bank's, before a chunk that may be refused) and their memory are each
     /// group's state alone.
     proto: Option<WindowsRun>,
+    /// How a saved core is read, set where `saved` is filled: the load is
+    /// compiled where the bank's file is ([`crate::Codec`]), and a fresh
+    /// bank, which has no saved core, never calls it.
+    load: Option<LoadCore>,
 }
+
+/// [`WindowsRun::load_bytes_in`] for one codec.
+type LoadCore = fn(&[u8], WindowsConfig, &Schema) -> Result<WindowsRun, Refused>;
 
 impl TargetWindows {
     /// The bytes group `key`'s core holds: its run's, or, loaded and not yet
@@ -202,7 +210,10 @@ impl TargetWindows {
             // it refuses (a column of another type) leaves it for the next.
             let mut run = match self.saved.get(key) {
                 None => WindowsRun::new(config, schema),
-                Some(bytes) => WindowsRun::load_bytes(bytes, config, schema),
+                Some(bytes) => {
+                    let load = self.load.expect("a saved core came with its loader");
+                    load(bytes, config, schema)
+                }
             }
             .map_err(|e| {
                 // The window run's refusal, said behind the spec's where.
@@ -243,17 +254,18 @@ impl TargetWindows {
     /// a version whose layout is the current one's is written as the current
     /// version ([`crate::windows_frame::current_bytes`]), so a bank saved
     /// again before that chunk writes what a running core does.
-    pub(crate) fn keep(&mut self, key: &GroupKey, bytes: &[u8]) {
+    pub(crate) fn keep<C: crate::Codec>(&mut self, key: &GroupKey, bytes: &[u8]) {
+        self.load = Some(WindowsRun::load_bytes_in::<C>);
         let bytes = crate::windows_frame::current_bytes(bytes).into_owned();
         self.saved.insert(key.clone(), bytes);
     }
 
     /// Every group's core as bytes, by key: the running ones, and the
     /// loaded ones no chunk has reached yet.
-    pub(crate) fn save(&self) -> Result<Vec<(GroupKey, Vec<u8>)>, String> {
+    pub(crate) fn save<C: crate::Codec>(&self) -> Result<Vec<(GroupKey, Vec<u8>)>, String> {
         let mut out: Vec<(GroupKey, Vec<u8>)> = Vec::with_capacity(self.runs.len());
         for (key, run) in &self.runs {
-            out.push((key.clone(), run.save_bytes()?));
+            out.push((key.clone(), run.save_bytes_in::<C>()?));
         }
         for (key, bytes) in &self.saved {
             out.push((key.clone(), bytes.clone()));

@@ -14,6 +14,7 @@
 //! mid-chunk in each way; and the loop must have taken rows (`plain_rows`), or
 //! a green run would say nothing about it.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::{Value, json};
 

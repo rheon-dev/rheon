@@ -28,7 +28,7 @@
 //! file this process wrote: the same code path, with only the writer
 //! differing.
 
-use rheon_codec::BankFiles;
+use rheon_codec::{BankFiles, WindowsFiles};
 use std::path::PathBuf;
 
 use polars::prelude::*;
