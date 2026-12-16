@@ -311,6 +311,17 @@ pub(super) fn refit_off_by_default(spec: &Spec, noticed: &mut bool, notices: &mu
     }
     *noticed = true;
     let k = spec.k();
+    if spec.refit_fixed() {
+        // A saved bank's fixed count, off past 100 features.
+        notices.push(format!(
+            "spec {:?}: the bank was saved with the refit of each target's first rows off \
+             past 100 features, and keeps that for the groups it meets, so at its {k} \
+             features the spec fits in one pass alone. To refit them, give {key} (at least \
+             the coefficients).",
+            spec.name,
+        ));
+        return;
+    }
     notices.push(format!(
         "spec {:?}: max_state_bytes holds fewer than two rows a coefficient of each target's \
          first rows at its {k} features, so the refit of those rows, on by default, is off: \

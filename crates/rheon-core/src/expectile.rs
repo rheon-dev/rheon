@@ -1062,7 +1062,7 @@ pub(crate) fn chol_factor_floor<const OWN: bool>(a: &[f64], k: usize, l: &mut Ve
     true
 }
 
-fn chol_solve_floor<const OWN: bool>(
+pub(crate) fn chol_solve_floor<const OWN: bool>(
     a: &[f64],
     b: &[f64],
     k: usize,

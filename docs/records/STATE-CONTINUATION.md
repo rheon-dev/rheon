@@ -2197,3 +2197,36 @@ no `v73/` or older fixture touched.
 `crates/rheon-core/tests/state_fixtures_parts/sequential_level.rs` (`kept`,
 `check`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+A seventy-sixth, **pending the user's grant** (proposed 2026-12-16 by PLAN
+751's worker; not covered by the grant for review 2026-12-11's fixes, as 751
+comes from the audit of fixed row counts, PLAN 744). `huber`, `quantile` and
+`sgd(loss="huber")` specs that give no refit count now refit their first
+rows adaptively (tries at `max(2k, 16)` learned rows and each doubling,
+committed by the leverage rule and the split-sample agreement gate), where
+2.1.0 and 2.2.0 refit at `max(500, 10k)` rows, off past 100 features. A bank
+keeps the defaults it resolved (`docs/VERSIONS.md`): an existing group's
+model holds its count of 500 in its configuration and refits there, to the
+bit; a saved spec of schema 74 or earlier loads with a new pin,
+`refit_rule = "fixed"` (`spec::pinned`, `pin_released`, no schema bump:
+schema 75 is unreleased), so a group the bank meets after the load takes the
+same fixed count. A spec built now pins `"adaptive"`. No state layout
+changes. The relaxation: a kept bank fixture whose case leaves the refit to
+its default cannot save the current fixture's bytes of the same case, which
+was built under the adaptive rule. Which states: `v61..v74/bank_diagnosed`,
+`v72..v74/bank_calibration_clock_embargo`, `v72..v74/bank_robust_se_types`,
+`v73..v74/bank_robust_se_warming`, `v74/bank_breaks_factor`. Each loads,
+saves bytes that load back the same (tier (a)), holds `"fixed"` in every
+`refit_rule` pin, and continues its frozen frames to the bit on every field
+but those an earlier exception lets move since its schema (`MOVED_SINCE`),
+which for the specs that keep the fixed refit (`quantiled`,
+`robust_se_quantile`, `qs_clock`, `cov_num`, `warm_quantile`, `warm_huber`)
+are not held to the current fixture's, whose fit is the adaptive rule's.
+It supersedes, for those files, the byte checks of the forty-seventh
+(`v72/bank_robust_se_types`'s sandwiches), the hac review's and the other
+"current bytes but for" rules, which compare with bytes the kept state can
+no longer reach. Current schema-75 fixtures regenerated: the five above.
+`crates/rheon-polars/tests/state_fixtures_extra/refit_fixed_kept.rs`
+(`kept`, `tier_a`, `since`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
+`spec::pinned`'s `a_schema_74_spec_keeps_the_fixed_refit` holds the pin.

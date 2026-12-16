@@ -1821,20 +1821,44 @@ impl Robust {
     /// loss `τ(1 − τ)/(f σ)²`, the check loss's (Koenker 2005, §3.2), its
     /// density `f` at the quantile the rows' share inside the band the refit
     /// draws over the band's width, `2h`, and `σ` the noise's scale, the
-    /// residuals' spread about their own median.
+    /// residuals' spread about their own median. Where the leverages settle
+    /// it, the rows split at the last try must agree too, each half fit by
+    /// the model's own estimate from unit weights ([`Self::half_fit`]).
     fn try_settled(&self, rows: &Rows<'_>, b: &[f64]) -> bool {
         let n = rows.len();
         let intercept = self.cfg.fit_intercept;
         let r: Vec<f64> = (0..n)
             .map(|i| rows.y(i) - fitted(b, rows.x(i), intercept))
             .collect();
-        let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
-        let scale = scale_of(self.cfg.huber_scale, &absr, &rows.scale_weights());
         let v = rows.decayed_weights();
-        let rho = match self.cfg.loss {
+        let rho = self.rho_at(rows, &r, &v, &rows.scale_weights(), self.cfg.k_total());
+        let cols = self.cfg.set_of(self.cfg.weighing_set());
+        let q = cols.map_or(self.cfg.n_features, <[usize]>::len);
+        let pen = vec![
+            if self.cfg.ridge > 0.0 {
+                self.cfg.ridge
+            } else {
+                1.0
+            };
+            q
+        ];
+        let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
+        crate::huber_refit::try_settled(rows, rho, intercept, cols, &pen, first, |h, v, vs| {
+            self.half_fit(h, v, vs)
+        })
+    }
+
+    /// The fit's variance per row of information in units of its scale at
+    /// the residuals `r` of the rows of weight above 0 in `v` (the fit's;
+    /// `vs` the scale's), `k` coefficients ([`Self::try_settled`]).
+    fn rho_at(&self, rows: &Rows<'_>, r: &[f64], v: &[f64], vs: &[f64], k: usize) -> f64 {
+        let n = rows.len();
+        let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
+        let scale = scale_of(self.cfg.huber_scale, &absr, vs);
+        match self.cfg.loss {
             RobustLoss::Huber { delta } => {
                 let norm = self.cfg.norm;
-                crate::huber_refit::m_rho(&r, &v, scale, |ri| {
+                crate::huber_refit::m_rho(r, v, scale, |ri| {
                     let s = scale.unwrap_or(1.0);
                     if norm.is_huber() {
                         let cut = delta * s;
@@ -1851,12 +1875,15 @@ impl Robust {
                 // The noise's own scale, about the residuals' median: a
                 // tail quantile's residuals sit off centre, and their size
                 // about 0 would read the noise as wider than it is.
-                let med = crate::huber_refit::weighted_median(&r, &v);
+                let med = crate::huber_refit::weighted_median(r, v);
                 let spread: Vec<f64> = r.iter().map(|ri| (ri - med).abs()).collect();
-                match (scale, scale_of(self.cfg.huber_scale, &spread, &v)) {
+                match (scale, scale_of(self.cfg.huber_scale, &spread, v)) {
                     (Some(s), Some(sn)) => {
-                        let count: f64 = (0..n).map(|i| v[i] / rows.w(i)).sum();
-                        let kf = self.cfg.k_total() as f64;
+                        let count: f64 = (0..n)
+                            .filter(|&i| v[i] > 0.0)
+                            .map(|i| v[i] / rows.w(i))
+                            .sum();
+                        let kf = k as f64;
                         let h = s * self.cfg.quantile_eps.max((kf / count).powf(0.4));
                         let sv: f64 = v.iter().sum();
                         let inside: f64 = (0..n).filter(|&i| absr[i] < h).map(|i| v[i]).sum();
@@ -1866,19 +1893,89 @@ impl Robust {
                     _ => 1.0,
                 }
             }
+        }
+    }
+
+    /// One half of a try's rows fit apart for the agreement gate
+    /// ([`crate::refit_agree`]): the rows of weight above 0 in `v` (`vs` the
+    /// scale's), by IRLS from unit weights under Huber's loss (a norm's
+    /// warmed by Huber's, as the refit warms it) or by the smoothed check
+    /// loss's Newton steps under the quantile loss, with the half's own
+    /// scale and `ρ`. `None` where the fit does not converge.
+    fn half_fit(
+        &self,
+        rows: &Rows<'_>,
+        v: &[f64],
+        vs: &[f64],
+    ) -> Option<crate::refit_agree::HalfFit> {
+        use crate::refit_agree::{irls_in, quantile_half, relative_ridge};
+        let intercept = self.cfg.fit_intercept;
+        let kind = self.cfg.huber_scale;
+        let nf = rows.x(0).len();
+        let b = match self.cfg.loss {
+            RobustLoss::Huber { delta } => {
+                let ridge = relative_ridge(rows, v, intercept, nf);
+                let none = vec![0.0; nf];
+                let norm = self.cfg.norm;
+                let huber = |cut: f64| {
+                    move |a: &[f64], s: Option<f64>, u: &mut [f64]| {
+                        huber_weights(a, s, cut, u);
+                    }
+                };
+                let (b, converged) = if norm.is_huber() {
+                    irls_in(
+                        rows,
+                        v,
+                        vs,
+                        intercept,
+                        kind,
+                        &ridge,
+                        &none,
+                        None,
+                        REFIT_PASSES,
+                        huber(delta),
+                    )?
+                } else {
+                    let (warm, _) = irls_in(
+                        rows,
+                        v,
+                        vs,
+                        intercept,
+                        kind,
+                        &ridge,
+                        &none,
+                        None,
+                        REFIT_PASSES / 2,
+                        huber(HuberNorm::Huber.default_delta()),
+                    )?;
+                    irls_in(
+                        rows,
+                        v,
+                        vs,
+                        intercept,
+                        kind,
+                        &ridge,
+                        &none,
+                        Some(warm),
+                        REFIT_PASSES,
+                        |a: &[f64], s: Option<f64>, u: &mut [f64]| {
+                            norm.fill_weights(a, s, delta, u)
+                        },
+                    )?
+                };
+                converged.then_some(b)?
+            }
+            RobustLoss::Quantile { tau } => {
+                quantile_half(rows, v, vs, intercept, tau, self.cfg.quantile_eps, kind)?
+            }
         };
-        let cols = self.cfg.set_of(self.cfg.weighing_set());
-        let q = cols.map_or(self.cfg.n_features, <[usize]>::len);
-        let pen = vec![
-            if self.cfg.ridge > 0.0 {
-                self.cfg.ridge
-            } else {
-                1.0
-            };
-            q
-        ];
-        let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
-        crate::huber_refit::try_settled(rows, rho, intercept, cols, &pen, first)
+        let r: Vec<f64> = (0..rows.len())
+            .map(|i| rows.y(i) - fitted(&b, rows.x(i), intercept))
+            .collect();
+        let absr: Vec<f64> = r.iter().map(|x| x.abs()).collect();
+        let s = scale_of(kind, &absr, vs)?;
+        let rho = self.rho_at(rows, &r, v, vs, b.len());
+        (rho > 0.0 && rho.is_finite()).then_some(crate::refit_agree::HalfFit { b, s, rho })
     }
 
     /// Target `j`'s Kish effective sample size for the default `min_weight`

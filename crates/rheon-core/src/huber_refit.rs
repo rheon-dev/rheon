@@ -63,7 +63,10 @@
 //! ```
 //!
 //! settled where `max h_i ≤ 1/16`, or at most one row in 20 has `h_i` above
-//! 1/32, and `n_K ≥ 16 Σ h_i / ρ` -- or where the rows of the last try keep
+//! 1/32, and `n_K ≥ 16 Σ h_i / ρ`, and the rows before the last try and
+//! those since, fit apart, agree within chance ([`crate::refit_agree`]:
+//! outliers in the first rows alone leave a fit the leverages call settled)
+//! -- or where the rows of the last try keep
 //! under 7.5% of their weight (a decay has made the oldest rows' share
 //! small), or at the room's last try. `ρ` is what a share of outliers
 //! raises: at 20% of the rows at 20 scales it reads about 2.5, so the
@@ -135,6 +138,21 @@ pub const REFIT_ROUNDING: f64 = 256.0 * f64::EPSILON;
 /// choice, 2026-10-25: "500").
 pub const DEFAULT_REFIT_ROWS: u32 = 500;
 
+/// The most features 2.1.0's and 2.2.0's default refit ran for
+/// ([`released_refit_rows`]).
+pub const RELEASED_REFIT_MAX_FEATURES: usize = 100;
+
+/// The default refit count 2.1.0 and 2.2.0 resolved for `n_features`
+/// features, which a bank saved by them keeps for the groups it meets
+/// after its load: `max(500, 10 · n_features)` ([`DEFAULT_REFIT_ROWS`])
+/// up to [`RELEASED_REFIT_MAX_FEATURES`], and 0 -- off -- past it.
+pub fn released_refit_rows(n_features: usize) -> u32 {
+    if n_features > RELEASED_REFIT_MAX_FEATURES {
+        return 0;
+    }
+    DEFAULT_REFIT_ROWS.max(10 * n_features as u32)
+}
+
 /// The rows a default refit of the first rows may hold a target, for
 /// `n_features` features and `n_targets` targets under a group's
 /// `max_state_bytes` of `cap`: as many as fit their [`refit_reservation`],
@@ -172,15 +190,22 @@ pub fn default_adaptive_refit(
 /// of them where the first try was at `first` rows, keep at most
 /// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight. `cols` names
 /// the features the fit reads (all where `None`), and `pen` each one's
-/// penalty, read only where the rows cannot determine its slope.
-pub(crate) fn try_settled(
+/// penalty, read only where the rows cannot determine its slope. Where
+/// the leverages settle it, the try's rows split at the last try must
+/// agree too ([`crate::refit_agree`]), each half fit by `fit` on the rows
+/// of the features in `cols`.
+pub(crate) fn try_settled<F>(
     rows: &Rows<'_>,
     rho: f64,
     intercept: bool,
     cols: Option<&[usize]>,
     pen: &[f64],
     first: u32,
-) -> bool {
+    fit: F,
+) -> bool
+where
+    F: Fn(&Rows<'_>, &[f64], &[f64]) -> Option<crate::refit_agree::HalfFit>,
+{
     let n = rows.len();
     if n == 0 || !(rho > 0.0 && rho.is_finite()) {
         return false;
@@ -201,8 +226,20 @@ pub(crate) fn try_settled(
         None => (0..n).flat_map(|i| rows.x(i).iter().copied()).collect(),
     };
     let q = cols.map_or(rows.x(0).len(), <[usize]>::len);
-    crate::refit_rule::leverage(n, q, intercept, |i| &z[i * q..(i + 1) * q], &v, pen, rho)
-        .is_some_and(|lev| lev.settled(n))
+    let settled =
+        crate::refit_rule::leverage(n, q, intercept, |i| &z[i * q..(i + 1) * q], &v, pen, rho)
+            .is_some_and(|lev| lev.settled(n));
+    if !settled {
+        return false;
+    }
+    match cols {
+        Some(idx) => {
+            let buf = rows.with_columns(idx);
+            let sub = Rows::new(&buf, rows.ages, q);
+            crate::refit_agree::halves_agree(&sub, intercept, first, fit)
+        }
+        None => crate::refit_agree::halves_agree(rows, intercept, first, fit),
+    }
 }
 
 /// An M-estimate's variance per row of information in units of its scale
@@ -1039,6 +1076,32 @@ impl<'a> Rows<'a> {
         Self { buf, ages, nf }
     }
 
+    /// The buffer as it stood when it held its first `t` learned rows: those
+    /// rows and the ageing runs before the last of them, so its weights are
+    /// decayed to that row, as a try there read them.
+    pub(crate) fn prefix(&self, t: usize) -> Rows<'a> {
+        let t = t.min(self.len());
+        let runs = self.ages.as_chunks::<4>().0;
+        let keep = runs.iter().take_while(|a| (a[3] as usize) < t).count();
+        Rows {
+            buf: &self.buf[..t * (self.nf + 4)],
+            ages: &self.ages[..4 * keep],
+            nf: self.nf,
+        }
+    }
+
+    /// The rows' buffer with each row's features cut to `cols`, in their
+    /// order: a buffer of `cols.len()` features over the same runs.
+    pub(crate) fn with_columns(&self, cols: &[usize]) -> Vec<f64> {
+        let mut out = Vec::with_capacity(self.len() * (cols.len() + 4));
+        for i in 0..self.len() {
+            let r = self.row(i);
+            out.extend(cols.iter().map(|&c| r[c]));
+            out.extend_from_slice(&r[self.nf..]);
+        }
+        out
+    }
+
     /// The learned rows.
     pub(crate) fn len(&self) -> usize {
         self.buf.len() / (self.nf + 4)
@@ -1707,7 +1770,7 @@ pub(crate) fn rebuild_scale(
 /// slope); `penalty` is a penalty's whole mass, `Σ_i c_i · l2_j`, which the
 /// mean form divides by `Σ_i wt_i`. `None` without weight, or when the
 /// factor fails at every jitter.
-fn wls(
+pub(crate) fn wls(
     rows: &Rows<'_>,
     wt: &[f64],
     intercept: bool,

@@ -1917,7 +1917,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             {
                 0
             } else {
-                adaptive_refit_rows(
+                default_refit_rows(
                     spec,
                     huber_scale_of(huber_scale.as_deref()) == HuberScale::Mad,
                 )
@@ -1941,7 +1941,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     }
     // No count given: the refit is tried at each doubling, its count the
     // room (`adaptive_refit_rows`).
-    if huber_refit_rows.is_none() {
+    if huber_refit_rows.is_none() && !spec.refit_fixed() {
         m.adapt_refit();
     }
     // Each target's own threshold, for its own first solve (S9b).
@@ -1959,7 +1959,19 @@ pub(crate) fn default_refit_has_room(spec: &Spec) -> bool {
         }
         _ => true,
     };
-    adaptive_refit_rows(spec, mad) > 0
+    default_refit_rows(spec, mad) > 0
+}
+
+/// The count a refit of the first rows that names none runs to: the room
+/// ([`adaptive_refit_rows`]), or, for a spec that keeps a saved bank's
+/// fixed count (its `refit_rule` pin), that count
+/// ([`rheon_core::released_refit_rows`]).
+fn default_refit_rows(spec: &Spec, mad: bool) -> u32 {
+    if spec.refit_fixed() {
+        rheon_core::released_refit_rows(spec.k())
+    } else {
+        adaptive_refit_rows(spec, mad)
+    }
 }
 
 /// The count a refit of the first rows that names none runs to: the rows
@@ -2068,7 +2080,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             if quantile_refit_span.is_some() {
                 0
             } else {
-                adaptive_refit_rows(spec, true)
+                default_refit_rows(spec, true)
             }
         }),
         // No sketch under the RMS band; anchored once a sketch is kept.
@@ -2085,7 +2097,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     if spec.min_weight.is_none() {
         m.set_min_weight_kish(true);
     }
-    if quantile_refit_rows.is_none() {
+    if quantile_refit_rows.is_none() && !spec.refit_fixed() {
         m.adapt_refit();
     }
     // Each target's own threshold, for its own first solve (S9b).
@@ -2231,7 +2243,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
                     if huber_refit_span.is_some() {
                         0
                     } else {
-                        adaptive_refit_rows(
+                        default_refit_rows(
                             spec,
                             huber_scale_of(huber_scale.as_deref()) == HuberScale::Mad,
                         )
@@ -2257,7 +2269,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         invariant: *invariant,
     };
     let mut m = Sgd::new(cfg)?;
-    if huber_refit_rows.is_none() {
+    if huber_refit_rows.is_none() && !spec.refit_fixed() {
         m.adapt_refit();
     }
     Ok(AnyModel::Sgd(Box::new(m)))

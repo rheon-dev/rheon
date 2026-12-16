@@ -117,8 +117,9 @@ def huber(
         and the first run whose rows determine the fit is kept -- every row's
         leverage, times the M-estimate's variance in units of ``s``, at most
         1/16 (or all but one row in 20 at most 1/32), with an effective count
-        of at least 16 rows a coefficient -- or the last the group's
-        ``max_state_bytes`` holds. Off, with one readiness warning, where that
+        of at least 16 rows a coefficient, and the rows before and since the
+        last run, fit apart, agreeing within a chi-square test at 5% -- or
+        the last the group's ``max_state_bytes`` holds. Off, with one readiness warning, where that
         is under two rows a coefficient. Maximum ``2**20``; set ``0`` to
         disable. Refused beside ``huber_refit_span``, ``ridge_scale="sum"``,
         or ``huber_delta=float("inf")``.

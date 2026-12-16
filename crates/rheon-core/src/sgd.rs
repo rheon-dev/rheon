@@ -2243,7 +2243,32 @@ impl Sgd {
                 .map(|r| if *r > 0.0 { *r } else { 1.0 })
                 .collect();
             huber_refit::status_ran_to_cap(passes)
-                || !huber_refit::try_settled(&rows, rho, intercept, None, &pen, first)
+                || !huber_refit::try_settled(
+                    &rows,
+                    rho,
+                    intercept,
+                    None,
+                    &pen,
+                    first,
+                    |h, v, vs| {
+                        // Each half under `irls`'s loss: its `l2` at the half's
+                        // rows, counted one each.
+                        let count: f64 = (0..h.len())
+                            .filter(|&i| v[i] > 0.0)
+                            .map(|i| v[i] / h.w(i))
+                            .sum();
+                        let penalty: Vec<f64> = l2.iter().map(|l| l * count).collect();
+                        crate::refit_agree::huber_half(
+                            h,
+                            v,
+                            vs,
+                            intercept,
+                            delta,
+                            self.cfg.huber_scale,
+                            &penalty,
+                        )
+                    },
+                )
         } else {
             false
         };

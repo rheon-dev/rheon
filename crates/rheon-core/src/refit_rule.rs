@@ -48,7 +48,10 @@
 //! which a share of outliers raises by only its inverse: measured at 20%
 //! one-sided outliers, five features, 2,000 rows and 40 seeds, they settled
 //! earlier and left 15 streams more than 0.05 in slope from statsmodels'
-//! `RLM`, the worst by 0.35, where `ρ` leaves 13, the worst by 0.13.
+//! `RLM`, the worst by 0.35, where `ρ` leaves 13, the worst by 0.13. An
+//! M-estimate's try passes a second test too, which `glm` and `expectile`
+//! do not take: its rows before and since the last try, fit apart, agree
+//! ([`crate::refit_agree`]).
 //!
 //! **Under decay** the rows held fade as new ones come, and the Kish count
 //! stops growing: a try commits too where the rows held at the last try

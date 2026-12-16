@@ -5016,6 +5016,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 && (sketches(&kept, "anchor") > 0 || holds_for_a_refit(&unhex(current.state)));
             if old_scale {
                 kept_scale_rule(&kind, &kept, &again, &from_ipc(f.input), &what);
+            } else if refit_fixed_kept::kept(schema, f.name) {
+                // Rule 5's seventy-sixth exception: before the others that
+                // compare with the current bytes, which a kept fixed refit
+                // cannot reach.
+                refit_fixed_kept::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
                 || old_form_kept(f.name, schema)
@@ -5133,7 +5138,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let since = if quantile_warm_kept(schema, f.name) {
                     got.clone()
                 } else {
-                    from_ipc(now)
+                    refit_fixed_kept::since(schema, f.name, from_ipc(now), got)
                 };
                 let want = moved_since(&kept_frame, &since);
                 let want = if seeded_lag0(schema, f.name) {
@@ -5876,6 +5881,8 @@ mod pit_seeded;
 mod prior_at_read;
 #[path = "state_fixtures_extra/quantile_center.rs"]
 mod quantile_center;
+#[path = "state_fixtures_extra/refit_fixed_kept.rs"]
+mod refit_fixed_kept;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/warmup_kept.rs"]

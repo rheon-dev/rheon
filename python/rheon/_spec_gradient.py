@@ -95,7 +95,8 @@ def sgd(
         Number of learned rows after which each target's initial rows are
         refit once to their converged Huber solution. Unset, the refit is
         adaptive, as ``huber``'s: tried at each doubling from ``max(2k, 16)``
-        rows and kept once its rows determine the fit, or at the most rows
+        rows and kept once its rows determine the fit and its rows before
+        and since the last try, fit apart, agree, or at the most rows
         ``max_state_bytes`` holds; off, with a one-time warning, where that
         is under two rows a coefficient. Must be in ``[0, 2 ** 20]``;
         ``0`` keeps the pure one-pass fit. Refused when ``huber_delta = inf``
