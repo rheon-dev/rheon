@@ -1402,6 +1402,14 @@ pub use window::{
 ///   state whose floor reads the weight has no new field, and loads, goes
 ///   on and re-saves to the bit. Schema 74's fixtures, the set 2.2.0
 ///   released, are kept (`tests/state_fixtures/v74/`).
+///   Also at 75 (2026-12-16, task 712): a window run's state is version 16,
+///   which may keep a cross operator's carried cross-section (each group's
+///   latest row, `carry`) and writes a cross operator's `carry` and
+///   `max_age`; no model's state moved for it. A bank embeds a formula
+///   target's window core, so the bank's schema moves with the window
+///   state's version, and a released build refuses a 75 by its number
+///   rather than read a carried operator as one of the stamp's rows alone.
+///   A window state of version 15 is a 16 without a carried operator.
 pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

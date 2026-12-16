@@ -287,6 +287,8 @@ __all__ = [
     "cross_rank",
     "cross_quantile",
     "cross_ref",
+    "cross_min",
+    "cross_max",
     "ewm_mean",
     "ewm_moments",
     "ewm_profile",
@@ -1654,6 +1656,8 @@ def cross_mean(
     weight: str | pl.Expr | None = None,
     closed: Literal["right", "left"] = "right",
     neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
     """Compute the cross-sectional mean across groups at each clock stamp.
@@ -1681,26 +1685,49 @@ def cross_mean(
         Optional list-column name specifying per-row neighbor group keys to
         average instead of all groups (requires ``group`` on the call; each
         key counts once, and the row's own group is included only if listed).
+        Not with ``carry``.
+    ``carry``
+        ``False`` (default) reads the rows at the stamp alone. ``True`` reads
+        each group's latest row at or before the stamp (``"right"``) or
+        before it (``"left"``), the forward fill of a pivot by group: a group
+        with no row at the stamp still counts with its last value. A group
+        whose latest row has no value or no weight above 0 counts with
+        nothing, so a value is never carried past a row of its group that
+        says it is unknown. Every value leaves at a break of the stream's
+        clock (a step past ``gap_cap`` or a new session), and a value older
+        than ``gap_cap`` at the stamp leaves, as its group's own windows
+        would start over.
+    ``max_age``
+        With ``carry=True``, the age at which a carried value leaves, in
+        clock units or as a duration such as ``"5m"``: a value of age
+        ``max_age`` or more at the stamp counts with nothing. Default
+        ``None`` keeps a value until it is older than ``gap_cap``.
     ``max_state_bytes``
         Byte cap for buffered stamp state (default 262,144; at most the run's
         ``max_total_bytes``). Under ``"right"``, warns once via
         :class:`~rheon.RheonWarning` past half the cap and refuses rows past
-        the cap.
+        the cap. With ``carry=True`` the state also holds about 104 bytes per
+        group carried (152 for a rank, a quantile, a minimum or a maximum,
+        whose values sit in an order tree), and up to about 2 KB of exact
+        sums for a mean or a standard deviation, under either ``closed``:
+        the default cap carries about 2,500 groups (1,700 ordered).
 
     .. rubric:: Returns
 
     A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
     a ``clock``. Null when fewer than two positive-weight valid rows exist at
-    the stamp read, or under ``"left"`` on the first stamp (and first stamp
-    after a clock break).
+    the stamp read (with ``carry=True``, fewer than two groups carry a
+    value), or under ``"left"`` on the first stamp (and first stamp after a
+    clock break).
 
     .. rubric:: Raises
 
     ``TypeError``, :class:`~rheon.WrongTypeError`
         Invalid types for ``input``, ``weight``, or ``max_state_bytes``.
     ``ValueError``
-        Invalid ``closed``, nested operator in ``input`` / ``weight``, or
-        ``max_state_bytes < 1``.
+        Invalid ``closed``, nested operator in ``input`` / ``weight``,
+        ``max_state_bytes < 1``, ``carry=True`` with ``neighbors``, or
+        ``max_age`` without ``carry=True``.
 
     .. rubric:: Examples
 
@@ -1744,6 +1771,12 @@ def cross_mean(
     Rows arrive in global clock order across groups, and stamp results are
     chunk-invariant. Computes ``sum w_i x_i / sum w_i`` via Welford
     accumulation, verified against ``pl.col(input).mean().over(clock)``.
+    With ``carry=True`` the sums ``sum w_i`` and ``sum w_i x_i`` are held
+    exactly (every product split into exact integer parts, accumulated
+    without rounding), so a value that leaves takes away exactly what it
+    added, however many groups come and go; the mean is their ratio,
+    rounded once. It is checked against Polars' forward fill of a pivot
+    by group, and against exact rational arithmetic.
     Because cross-sections read every group at one stamp, streams sharded by
     group must be merged by clock first.
     """
@@ -1753,6 +1786,8 @@ def cross_mean(
         closed=closed,
         weight=weight,
         neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
         max_state_bytes=max_state_bytes,
     )
 
@@ -1764,6 +1799,8 @@ def cross_std(
     closed: Literal["right", "left"] = "right",
     bias: bool = False,
     neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
     """Compute the cross-sectional standard deviation across groups at each clock stamp.
@@ -1780,7 +1817,7 @@ def cross_std(
         ``False`` (default) applies the unequal-weight Bessel correction
         ``V1² / (V1² - V2)`` (matching Polars' ``std(ddof=1)`` at equal
         weights); ``True`` omits the correction.
-    ``neighbors``, ``max_state_bytes``
+    ``neighbors``, ``carry``, ``max_age``, ``max_state_bytes``
         As in :func:`cross_mean`.
 
     .. rubric:: Returns
@@ -1833,7 +1870,12 @@ def cross_std(
 
     Computes ``sqrt((sum w_i (x_i - m)² / V1) * V1² / (V1² - V2))`` when
     ``bias=False`` (omitting the second factor when ``bias=True``), matching
-    ``pl.col(input).std().over(clock)`` at equal weights.
+    ``pl.col(input).std().over(clock)`` at equal weights. With
+    ``carry=True`` the sums ``V1``, ``sum w_i x_i``, ``sum w_i x_i²`` and
+    ``V2`` are held exactly, and the variance
+    ``(V1 sum w_i x_i² - (sum w_i x_i)²) / (V1² - V2)`` is formed from them
+    exactly and rounded once, so it is never negative and does not lose
+    digits to cancellation however far the values sit from 0.
     """
     return operator(
         "cross_std",
@@ -1842,6 +1884,8 @@ def cross_std(
         bias=bias,
         weight=weight,
         neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
         max_state_bytes=max_state_bytes,
     )
 
@@ -1853,6 +1897,8 @@ def cross_rank(
     descending: bool = False,
     closed: Literal["right", "left"] = "right",
     neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
     """Compute each row's cross-sectional rank across groups at its clock stamp.
@@ -1878,6 +1924,13 @@ def cross_rank(
     ``neighbors``, ``max_state_bytes``
         As in :func:`cross_mean` (ranks store 16 bytes per row of the open
         stamp, or 16 bytes per distinct prior-stamp value under ``"left"``).
+    ``carry``, ``max_age``
+        As in :func:`cross_mean`. Under ``"right"`` the row is ranked among
+        the groups' latest values, its own among them; under ``"left"`` it is
+        ranked as if added to the values carried to the stamp before, where
+        its own group's earlier value still stands. Not with
+        ``method="ordinal"``: a carried cross-section keeps each group's
+        value, not the order its tied values came in.
 
     .. rubric:: Returns
 
@@ -1890,7 +1943,8 @@ def cross_rank(
     ``TypeError``, :class:`~rheon.WrongTypeError`
         As in :func:`cross_mean`, or non-boolean ``descending``.
     ``ValueError``
-        As in :func:`cross_mean`, or invalid ``method``.
+        As in :func:`cross_mean`, or invalid ``method``, or
+        ``method="ordinal"`` with ``carry=True``.
 
     .. rubric:: Examples
 
@@ -1938,6 +1992,8 @@ def cross_rank(
         method=method,
         descending=descending,
         neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
         max_state_bytes=max_state_bytes,
     )
 
@@ -1951,6 +2007,8 @@ def cross_quantile(
     weight: str | pl.Expr | None = None,
     closed: Literal["right", "left"] = "right",
     neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
     max_state_bytes: int | None = None,
 ) -> pl.Expr:
     """Compute a cross-sectional quantile across groups at each clock stamp.
@@ -1974,6 +2032,9 @@ def cross_quantile(
     ``weight``, ``closed``, ``neighbors``, ``max_state_bytes``
         As in :func:`cross_mean` (retains 16 bytes per row of the open stamp
         under either ``closed``).
+    ``carry``, ``max_age``
+        As in :func:`cross_mean`, without ``weight``: the quantile of the
+        groups' latest values.
 
     .. rubric:: Returns
 
@@ -2041,6 +2102,186 @@ def cross_quantile(
         interpolation=interpolation,
         weight=weight,
         neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
+        max_state_bytes=max_state_bytes,
+    )
+
+
+def cross_min(
+    input: str | pl.Expr,
+    *,
+    closed: Literal["right", "left"] = "right",
+    neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
+    max_state_bytes: int | None = None,
+) -> pl.Expr:
+    """Compute the cross-sectional minimum across groups at each clock stamp.
+
+    Use it for the lowest value across symbols or entities at each
+    timestamp, such as the best of several quotes, broadcast back to every
+    row; with ``carry=True``, the lowest of every group's latest value. For
+    the greatest value, use :func:`cross_max`; for any other level, use
+    :func:`cross_quantile`.
+
+    .. rubric:: Parameters
+
+    ``input``
+        Column name or element-wise ``pl.Expr``, as in :func:`cross_mean`.
+    ``closed``, ``neighbors``, ``carry``, ``max_age``, ``max_state_bytes``
+        As in :func:`cross_mean`. A minimum takes no ``weight``: a weight
+        above 0 does not move the least value.
+
+    .. rubric:: Returns
+
+    A ``pl.Expr`` evaluated by :func:`rheon.polars.stream.with_windows` under
+    a ``clock``, with the same null semantics as :func:`cross_mean`: null
+    below two values, as every cross-sectional statistic is. ``-0.0`` is
+    below ``0.0``, as in Polars' ``min``.
+
+    .. rubric:: Raises
+
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``
+        As in :func:`cross_mean`.
+
+    .. rubric:: Examples
+
+    The lowest return at each timestamp, and the lowest of every symbol's
+    latest return: ``c`` has no row at ``t = 2``, and its ``-0.01`` still
+    counts there with ``carry=True``:
+
+    .. code-block:: python
+
+        import polars as pl
+        from rheon import polars as rp
+
+        df = pl.DataFrame(
+            {
+                "t": [1, 1, 1, 2, 2],
+                "symbol": ["a", "b", "c", "a", "b"],
+                "r": [0.01, 0.03, -0.01, 0.02, 0.00],
+            }
+        )
+        out = rp.stream.with_windows(
+            df,
+            low=rp.ops.cross_min("r"),
+            low_carried=rp.ops.cross_min("r", carry=True),
+            clock="t",
+            gap_cap=10,
+            group="symbol",
+        )
+        print(out["low"].to_list())
+        print(out["low_carried"].to_list())
+
+    .. code-block:: text
+
+        [-0.01, -0.01, -0.01, 0.0, 0.0]
+        [-0.01, -0.01, -0.01, -0.01, -0.01]
+
+    .. rubric:: See also
+
+    - :func:`cross_max`, the greatest value at each stamp.
+    - :func:`cross_quantile`, any other level of the cross-section.
+    - :func:`rolling_min`, a group's own least value over a window.
+
+    .. rubric:: Notes
+
+    Matches ``pl.col(input).min().over(clock)`` at two or more values. With
+    ``carry=True`` the values sit in an order tree, so a stamp reads its
+    minimum in time logarithmic in the groups carried, and a value that
+    leaves costs the same.
+    """
+    return operator(
+        "cross_min",
+        input,
+        closed=closed,
+        neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
+        max_state_bytes=max_state_bytes,
+    )
+
+
+def cross_max(
+    input: str | pl.Expr,
+    *,
+    closed: Literal["right", "left"] = "right",
+    neighbors: str | None = None,
+    carry: bool = False,
+    max_age: float | Duration | None = None,
+    max_state_bytes: int | None = None,
+) -> pl.Expr:
+    """Compute the cross-sectional maximum across groups at each clock stamp.
+
+    Use it for the highest value across symbols or entities at each
+    timestamp, broadcast back to every row; with ``carry=True``, the highest
+    of every group's latest value. For the least value, use
+    :func:`cross_min`.
+
+    .. rubric:: Parameters
+
+    ``input``
+        Column name or element-wise ``pl.Expr``, as in :func:`cross_mean`.
+    ``closed``, ``neighbors``, ``carry``, ``max_age``, ``max_state_bytes``
+        As in :func:`cross_min`.
+
+    .. rubric:: Returns
+
+    A ``pl.Expr``, as in :func:`cross_min`. ``0.0`` is above ``-0.0``, as
+    in Polars' ``max``.
+
+    .. rubric:: Raises
+
+    ``TypeError``, :class:`~rheon.WrongTypeError`, ``ValueError``
+        As in :func:`cross_mean`.
+
+    .. rubric:: Examples
+
+    The highest of every symbol's latest return, a value leaving once it is
+    2 clock units old:
+
+    .. code-block:: python
+
+        import polars as pl
+        from rheon import polars as rp
+
+        df = pl.DataFrame(
+            {
+                "t": [1, 1, 1, 2, 3, 3],
+                "symbol": ["a", "b", "c", "a", "a", "b"],
+                "r": [0.01, 0.03, -0.01, 0.02, 0.00, 0.01],
+            }
+        )
+        out = rp.stream.with_windows(
+            df,
+            high=rp.ops.cross_max("r", carry=True, max_age=2),
+            clock="t",
+            gap_cap=10,
+            group="symbol",
+        )
+        print(out["high"].to_list())
+
+    .. code-block:: text
+
+        [0.03, 0.03, 0.03, 0.03, 0.01, 0.01]
+
+    .. rubric:: See also
+
+    - :func:`cross_min`, the least value at each stamp.
+    - :func:`rolling_max`, a group's own greatest value over a window.
+
+    .. rubric:: Notes
+
+    Matches ``pl.col(input).max().over(clock)`` at two or more values.
+    """
+    return operator(
+        "cross_max",
+        input,
+        closed=closed,
+        neighbors=neighbors,
+        carry=carry,
+        max_age=max_age,
         max_state_bytes=max_state_bytes,
     )
 

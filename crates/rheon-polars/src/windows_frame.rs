@@ -130,6 +130,15 @@ const WINDOWS_KIND: &str = crate::envelope::Kind::Windows.tag();
 /// The magic a state began with before the envelope, version 11 and
 /// earlier.
 const LEGACY_WINDOWS_MAGIC: &str = "polars-online windows";
+/// 16 since task 712: a cross operator may read a carried cross-section
+/// (`carry`, each group's latest row) and keep it in the core's cross
+/// state (`carry`: per carried operator its living entries and the open
+/// stamp's rows not yet taken), and an operator's definition writes its
+/// `carry`, `max_age` and `max_age_ns`, each written only where there is a
+/// carried operator. So a version-15 state is a version-16 state without
+/// one and loads as one; an older build refuses a 16 by its number rather
+/// than read a carried operator as one over the stamp's rows alone, the
+/// unknown fields passed over;
 /// 15 since the placeholder sum kernel's removal (task 78): a call of row
 /// operators alone (`increment`, `tick_sign`, `run_length`, `clock_lag`,
 /// `clock_drift`, `clock_step`) carries an empty window core (no kernels
@@ -188,7 +197,7 @@ const LEGACY_WINDOWS_MAGIC: &str = "polars-online windows";
 /// task 143: formulas over operators, where 1 held descriptions. An older
 /// state would load with defaults and misbehave. The bank's schema moves
 /// with this number (review R4, A2; R6, D5).
-const WINDOWS_VERSION: u32 = 15;
+const WINDOWS_VERSION: u32 = 16;
 
 /// The last version whose row-only runs carried a one-kernel, one-sum
 /// stand-in core (removed in version 15).
@@ -912,7 +921,16 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
                     interpolation: op.order.interpolation,
                     neighbors,
                     pick,
+                    carry: op.carry,
+                    max_age: op.max_age.as_deref().map(Span::value),
+                    max_age_ns: match op.max_age.as_deref() {
+                        Some(Span::Duration(d)) => Some(d.nanos),
+                        _ => None,
+                    },
                 });
+                if let Some(a) = op.max_age.as_deref() {
+                    p.spans.push(("max_age", a.clone()));
+                }
                 p.cross_columns.push(key);
                 continue;
             }
@@ -1520,6 +1538,44 @@ pub struct WindowsRun {
 /// writer writes every buffer the array has: the command line saved 19
 /// bytes more than `ModelBank.fit_predict` of the same rows. The values,
 /// and so every number the state holds, are unchanged.
+/// The first version whose layout is the current one's where no new form
+/// is held: a 15 is a 16 without a carried cross-section.
+const SAME_LAYOUT_FROM_VERSION: u32 = LAST_PLACEHOLDER_VERSION + 1;
+
+/// A saved window state of a version whose layout is the current one's
+/// ([`SAME_LAYOUT_FROM_VERSION`]), written as the current version: the same
+/// bytes but for the version and the checksum, which is computed again
+/// only over bytes whose own checksum holds. Anything else is returned as
+/// it is, for its loader to read or refuse. A bank keeps a formula
+/// target's saved core as bytes until its group's first chunk, so a bank
+/// file loaded and saved again before then writes the current version's
+/// bytes, as a running core does.
+pub(crate) fn current_bytes(bytes: &[u8]) -> Cow<'_, [u8]> {
+    let same = crate::envelope::head(bytes).is_some_and(|h| {
+        h.kind == WINDOWS_KIND && (SAME_LAYOUT_FROM_VERSION..WINDOWS_VERSION).contains(&h.version)
+    });
+    if !same || !matches!(crate::checksum::check(bytes), crate::checksum::Seal::Holds) {
+        return Cow::Borrowed(bytes);
+    }
+    // The version is the third entry's value, a positive fixint: the only
+    // `version` key before it is in the head.
+    let key = b"\xa7version";
+    let Some(at) = bytes
+        .windows(key.len())
+        .position(|w| w == key)
+        .map(|p| p + key.len())
+    else {
+        return Cow::Borrowed(bytes);
+    };
+    if bytes.get(at).is_none_or(|&b| b > 0x7f) {
+        return Cow::Borrowed(bytes);
+    }
+    let mut out = bytes.to_vec();
+    out[at] = u8::try_from(WINDOWS_VERSION).expect("a version below 128");
+    crate::checksum::seal(&mut out);
+    Cow::Owned(out)
+}
+
 pub(crate) fn compact_views(rows: &mut DataFrame) -> PolarsResult<()> {
     let names: Vec<PlSmallStr> = rows.get_column_names_owned();
     for name in names {
@@ -3184,6 +3240,20 @@ impl WindowsRun {
     }
 
     /// The operator a state cap or warning is about, in the reader's words.
+    /// Whether cross operator `op` reads a carried cross-section.
+    fn cross_carries(&self, op: usize) -> bool {
+        let at = self.core.ops().len() + op;
+        let Some((key, _)) = self.k.columns.iter().find(|(_, o)| *o == at) else {
+            return false;
+        };
+        self.k.config.formulas.iter().any(|f| {
+            f.tree
+                .operators()
+                .iter()
+                .any(|o| hidden(o) == *key && o.carry)
+        })
+    }
+
     fn state_name(&self, of: StateOf, op: usize) -> String {
         match of {
             StateOf::Cross => self.cross_name(op),
@@ -3261,6 +3331,11 @@ impl WindowsRun {
     pub fn take_warning(&mut self) -> Option<String> {
         let (of, op, bytes, cap) = self.core.take_state_warning()?;
         let (held, then, fix) = match of {
+            StateOf::Cross if self.cross_carries(op) => (
+                "the groups it carries",
+                "twice as many groups will be refused",
+                "Raise max_state_bytes, or set max_age so that stale groups leave.",
+            ),
             StateOf::Cross => (
                 "the rows of one stamp of the clock",
                 "a stamp that holds twice as many rows will be refused",
@@ -3298,6 +3373,17 @@ impl WindowsRun {
             } => {
                 let name = self.state_name(of, op);
                 match of {
+                    StateOf::Cross if self.cross_carries(op) => {
+                        polars_err!(ComputeError:
+                            "{WHO}: {name} would hold {bytes} bytes for the groups it carries at row \
+                             {} (counting from 0), past its max_state_bytes of {cap}. With carry=True \
+                             an operator keeps each group's latest row, about 104 bytes a group (152 \
+                             for a rank, a quantile, a minimum or a maximum), and a mean or a \
+                             deviation about 2 KB of exact sums. Raise max_state_bytes (up to the \
+                             run's max_total_bytes), or set max_age so that stale groups leave.",
+                            row(seq)
+                        )
+                    }
                     StateOf::Cross => {
                         polars_err!(ComputeError:
                             "{WHO}: {name} would hold {bytes} bytes for the rows of one stamp of the clock \

@@ -341,6 +341,45 @@ shape: (8, 4)
 
 Because `s1` and `s4` each list only one neighbor, their `beside_mean` is null. Meanwhile `s3` averages `s2` and `s4`, giving `(4 + 9) / 2 = 6.5` at `t = 0`.
 
+**Pass `carry=True` to read each group's latest row rather than the stamp's rows alone.** Groups rarely all print at one instant: a quote updates one symbol at a time, a sensor reports when it changes. With `carry=True` a stamp's cross-section is each group's latest row at or before it (`"right"`) or before it (`"left"`), the forward fill of a pivot by group, so a group with no row at the stamp still counts with its last value. A group whose latest row has a null value (or, with `weight=`, no weight above 0) counts with nothing, so a value is never carried past a row of its group saying it is unknown. `max_age=` sets the age at which a carried value leaves (an age of `max_age` or more counts with nothing), and a value older than `gap_cap` leaves as its group's own windows would start over; a clock break on the stream drops every value carried. `rp.ops.cross_min` and `rp.ops.cross_max` read the least and greatest value of the cross-section, carried or not:
+
+```python
+# Quotes that arrive one symbol at a time; each row reads every symbol's latest quote.
+quotes = pl.DataFrame(
+    {
+        "t": [1, 2, 3, 4, 9],
+        "symbol": ["a", "b", "c", "a", "b"],
+        "q": [10.0, 12.0, 11.0, 10.5, 12.5],
+    }
+)
+out = rp.stream.with_windows(
+    quotes,
+    mean=rp.ops.cross_mean("q", carry=True),
+    fresh_low=rp.ops.cross_min("q", carry=True, max_age=5),   # a quote 5 units old has left
+    clock="t", gap_cap=10, group="symbol",
+)
+print(out.with_columns(pl.col("mean").round(2)))
+```
+
+```text
+shape: (5, 5)
+┌─────┬────────┬──────┬───────┬───────────┐
+│ t   ┆ symbol ┆ q    ┆ mean  ┆ fresh_low │
+│ --- ┆ ---    ┆ ---  ┆ ---   ┆ ---       │
+│ i64 ┆ str    ┆ f64  ┆ f64   ┆ f64       │
+╞═════╪════════╪══════╪═══════╪═══════════╡
+│ 1   ┆ a      ┆ 10.0 ┆ null  ┆ null      │
+│ 2   ┆ b      ┆ 12.0 ┆ 11.0  ┆ 10.0      │
+│ 3   ┆ c      ┆ 11.0 ┆ 11.0  ┆ 10.0      │
+│ 4   ┆ a      ┆ 10.5 ┆ 11.17 ┆ 10.5      │
+│ 9   ┆ b      ┆ 12.5 ┆ 11.33 ┆ null      │
+└─────┴────────┴──────┴───────┴───────────┘
+```
+
+At `t = 9` the mean still reads all three symbols, while `fresh_low` has only `b`'s new quote: `a`'s (5 old) and `c`'s (6 old) have left, and one value is no cross-section.
+
+**A carried mean and standard deviation are held exactly.** Values come and go as groups update, so a running sum in doubles would gather the rounding of every value that ever passed through it. The carried sums of weights, values and squares are kept as exact integers, each product split into exact parts with no rounding. A value that leaves takes away exactly what it added, and the mean and the variance are each formed from the exact sums and rounded once. The quantile, rank, minimum and maximum read an order tree of the carried values. Their state is each group's latest row, about 104 bytes a group (152 for an ordered statistic), plus up to about 2 KB of exact sums for a mean or a deviation. It counts against `max_state_bytes`, whose default of 256 KB carries about 2,500 groups (1,700 ordered). `carry=True` takes no `neighbors=`, a carried quantile or rank no `weight=`, and a carried rank no `method="ordinal"`, since the cross-section keeps each group's value and not the order its tied values came in.
+
 **Cross-section state buffers only the active stamp, bounded by `max_state_bytes`.** Memory scales solely with rows per stamp, never with total stream length. Reaching half of `max_state_bytes` emits one `RheonWarning`, and exceeding the cap refuses the offending row. Ranks, quantiles, and neighbor lookups retain each row's value (and the previous stamp's values under `"left"`). Check each operator's docstring for exact bytes per row.
 
 **Cross-sectional operators require all groups' rows for a stamp in one stream.** If a message broker such as Kafka partitions rows by group key, timestamps are split across partitions. Merge groups into a single ordered consumer (such as a single-partition topic) before running cross-sectional operators.

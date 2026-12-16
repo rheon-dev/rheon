@@ -620,7 +620,7 @@ impl Windows {
         if let Some(c) = &self.cross {
             let index = &self.index;
             let find = |k: &str| index.get(k).copied();
-            c.query_zero_weight(row, broke_stream, &find, out);
+            c.query_zero_weight(row, broke_stream, &find, out, self.clock_cfg.gap_cap);
         }
 
         // Profile operators (span gaps and session changes):
@@ -735,6 +735,9 @@ mod tests {
                 interpolation: Interp::Nearest,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
             CrossDef {
                 stat: CrossStat::Rank,
@@ -749,6 +752,9 @@ mod tests {
                 interpolation: Interp::Nearest,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
         ];
         let cfg = ClockCfg {

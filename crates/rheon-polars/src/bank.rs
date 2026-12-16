@@ -5481,7 +5481,7 @@ impl Bank {
         for (si, groups) in &file.resolvers {
             if let Some(slot) = bank.resolvers.get_mut(*si) {
                 for (key, bytes) in groups {
-                    slot.saved.insert(key.clone(), bytes.clone());
+                    slot.keep(key, bytes);
                 }
             }
         }

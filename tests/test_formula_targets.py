@@ -1060,9 +1060,10 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     row's own column prior and ``kalman``'s count of rows beside its count
     of clock instants, so 72 loads too; 74 since the breaks' long-run
     factor, which restarts at the load, so 73 loads too; 75 since the bank's
-    record of the groups it closed at rows and the sums of squared weights
+    record of the groups it closed at rows, the sums of squared weights
     the default ``min_weight`` floor reads, started from the weights at the
-    load, so 74 loads too. A file before 71 has no checksum
+    load, and a window run's carried cross-sections, so 74 loads too. A file
+    before 71 has no checksum
     entry and a file before 72 begins with the bank's old magic, so the files here
     drop the one and rewrite the other as well as naming an older number: a
     71 file whose number was edited would be refused as damaged instead."""

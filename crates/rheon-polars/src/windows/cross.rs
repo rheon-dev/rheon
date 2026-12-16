@@ -35,6 +35,10 @@
 //! session change on the stream's clock closes the open stamp as any later
 //! row does, and ends the previous stamp, so the first stamp after it reads
 //! null under `"left"`, as a window does not span a clock break.
+//!
+//! **Carried cross-sections** (`carry`): a stamp's cross-section is every
+//! group's latest row, not only the rows at the stamp ([`carry`]), its
+//! moments exact ([`exact`]) and its order statistics on the order tree.
 
 use rheon_core::ClockValue;
 use serde::{Deserialize, Serialize};
@@ -43,6 +47,8 @@ use super::Meta;
 use crate::stream::{usable, usable_weight};
 use std::collections::VecDeque;
 
+mod carry;
+mod exact;
 mod nb;
 mod order;
 
@@ -86,13 +92,21 @@ pub enum CrossStat {
     /// The value of the stamp's reference row, the one row its predicate
     /// picks: a read, not a reduction.
     Ref,
+    /// The least value of the cross-section, in the total order (`-0.0`
+    /// below `+0.0`).
+    Min,
+    /// The greatest value of the cross-section.
+    Max,
 }
 
 impl CrossStat {
     /// Whether the statistic reads the stamp's values in order: then the
     /// operator keeps them, not only their moments.
     pub fn orders(self) -> bool {
-        matches!(self, CrossStat::Rank | CrossStat::Quantile)
+        matches!(
+            self,
+            CrossStat::Rank | CrossStat::Quantile | CrossStat::Min | CrossStat::Max
+        )
     }
 }
 
@@ -204,6 +218,17 @@ pub struct CrossDef {
     /// where it is a number other than 0 is the reference row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<usize>,
+    /// Whether a stamp's cross-section is every group's latest row, carried
+    /// from earlier stamps, rather than the rows at the stamp alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carry: bool,
+    /// A carried value's age at which it leaves, in clock units (seconds on
+    /// a temporal clock), and in nanoseconds where it was given as a
+    /// duration: `None` keeps a value until its group's cut at `gap_cap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_age: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_age_ns: Option<i64>,
 }
 
 /// A cross operator's `max_state_bytes` where the call sets none: 256 KB.
@@ -235,7 +260,11 @@ impl Acc {
             return f64::NAN;
         }
         match def.stat {
-            CrossStat::Rank | CrossStat::Quantile | CrossStat::Ref => {
+            CrossStat::Rank
+            | CrossStat::Quantile
+            | CrossStat::Ref
+            | CrossStat::Min
+            | CrossStat::Max => {
                 unreachable!("read from the values")
             }
             CrossStat::Mean => self.m,
@@ -303,6 +332,14 @@ pub struct Cross {
     /// value (NaN where it has none).
     #[serde(default)]
     refs: Vec<Option<(u64, f64)>>,
+    /// Per operator over carried cross-sections, its groups' latest rows;
+    /// `None` for every other. Not written where no operator carries.
+    #[serde(default, skip_serializing_if = "no_carry")]
+    carry: Vec<Option<Box<carry::Carry>>>,
+}
+
+fn no_carry(c: &[Option<Box<carry::Carry>>]) -> bool {
+    c.iter().all(Option::is_none)
 }
 
 /// What each operator would hold with a row ([`Cross::check_cap`]).
@@ -332,7 +369,15 @@ fn picks(p: f64) -> bool {
 impl Cross {
     pub fn new(defs: Vec<CrossDef>, first_out: usize) -> Self {
         let n = defs.len();
+        let carry = if defs.iter().any(|d| d.carry) {
+            defs.iter()
+                .map(|d| d.carry.then(|| Box::new(carry::Carry::new(d))))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
+            carry,
             defs,
             first_out,
             open: None,
@@ -393,7 +438,23 @@ impl Cross {
                 CrossClosed::Right => rows * per_row,
                 CrossClosed::Left => 0,
             };
-            if let Some(l) = def.neighbors {
+            if let Some(c) = self.carry.get(op).and_then(Option::as_deref) {
+                // Each group carried, the open stamp's rows not yet taken
+                // and this row, each at most one carried group, with its
+                // value in the order tree for an ordering operator; the
+                // exact sums for a moment; and the rows the stamp keeps.
+                let groups = c.live() as u64 + c.pending.len() as u64 + 1;
+                let tree = if def.stat.orders() {
+                    super::exact_order::ORD_ROW_BYTES as u64
+                } else {
+                    0
+                };
+                bytes += groups * (carry::ENTRY_BYTES + tree) + carry::Carry::fixed_bytes(def);
+                if def.closed == CrossClosed::Left || def.stat == CrossStat::Rank {
+                    let kept = if same { c.pending.len() as u64 } else { 0 };
+                    bytes += (kept + 1) * carry::PENDING_BYTES;
+                }
+            } else if let Some(l) = def.neighbors {
                 // Each row of the open stamp, and under "right" its keys;
                 // under "left" the stamp before's members.
                 let keys = match def.closed {
@@ -500,13 +561,25 @@ impl Cross {
             && self.nb_bytes.len() == n
             && self.nb_prev.len() == n
             && self.refs.len() == n
+            && (self.carry.is_empty() || self.carry.len() == n)
             && self.defs.iter().enumerate().all(|(j, d)| {
-                let ordered = d.stat.orders() && d.neighbors.is_none();
+                let carried = self.carry.get(j).is_some_and(Option::is_some);
+                let ordered = d.stat.orders() && d.neighbors.is_none() && !d.carry;
                 (ordered || (self.open_rows[j].is_empty() && self.prev_rows[j].is_empty()))
                     && (d.neighbors.is_some()
                         || (self.nb_open[j].is_empty() && self.nb_prev[j].is_empty()))
                     && (d.pick.is_some() == (d.stat == CrossStat::Ref))
                     && (d.stat == CrossStat::Ref || self.refs[j].is_none())
+                    && carried == d.carry
+                    && (!d.carry
+                        || (d.neighbors.is_none()
+                            && d.stat != CrossStat::Ref
+                            && (!d.stat.orders() || d.weight.is_none())
+                            && d.rank != RankMethod::Ordinal))
+                    && d.max_age
+                        .is_none_or(|a| d.carry && a.is_finite() && a > 0.0)
+                    && (d.max_age_ns.is_none()
+                        || d.max_age_ns.is_some_and(|ns| ns > 0) && d.max_age.is_some())
             })
     }
 
@@ -521,12 +594,15 @@ impl Cross {
     /// gone, so there a stamp keeps from none of its rows to all of them
     /// (review 2026-12-05, IMP-10, where a state saved so was refused). From
     /// `held_first` on the count is exact.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn check_rows(
         &self,
         next_seq: u64,
         held_first: u64,
         stale: &std::collections::VecDeque<u64>,
         zero_weight: &std::collections::VecDeque<u64>,
+        gap_cap: f64,
+        n_groups: usize,
     ) -> Result<(), String> {
         // A stale row (skipped) and a zero-weight row under `like=spec`
         // (resolved at once) are in no stamp.
@@ -541,6 +617,11 @@ impl Cross {
         let unsure = seen.saturating_sub(first) as usize;
         let tail: Vec<u64> = (seen..next_seq).filter(|&s| !is_excluded(s)).collect();
         for (j, def) in self.defs.iter().enumerate() {
+            if let Some(c) = self.carry.get(j).and_then(Option::as_deref) {
+                c.check(def, gap_cap, self.open, next_seq, n_groups, seen, &tail)
+                    .map_err(|e| format!("its cross-group operator {j}: {e}"))?;
+                continue;
+            }
             let kept = if def.neighbors.is_some() {
                 Some(self.nb_open[j].len())
             } else if def.stat.orders() {
@@ -594,6 +675,7 @@ impl Cross {
         seq: u64,
         stale: &std::collections::VecDeque<u64>,
         zero_weight: &std::collections::VecDeque<u64>,
+        gap_cap: f64,
     ) {
         if reset {
             self.end(rows, seq, false, stale, zero_weight);
@@ -610,6 +692,16 @@ impl Cross {
                 self.forget_prev();
             }
             self.open = Some((now, seq));
+            // The carried values that have left by the new stamp.
+            if let Some(t) = now {
+                for (c, def) in self.carry.iter_mut().zip(&self.defs) {
+                    if let Some(c) = c.as_deref_mut() {
+                        c.ensure(def);
+                        c.expire(def, gap_cap, t);
+                        c.forget_left();
+                    }
+                }
+            }
         }
     }
 
@@ -625,6 +717,38 @@ impl Cross {
                 if usable(x) { x } else { f64::NAN },
                 if usable_weight(w) && w > 0.0 { w } else { 0.0 },
             );
+            if let Some(c) = self.carry.get_mut(j).and_then(Option::as_deref_mut) {
+                c.ensure(def);
+                let pending = carry::Pending {
+                    seq,
+                    group: row.group,
+                    x,
+                    w,
+                };
+                match def.closed {
+                    // The stamp before's values, the row's own joining them
+                    // only once its stamp closes.
+                    CrossClosed::Left => {
+                        rows.values[slot] = if def.stat == CrossStat::Rank {
+                            c.read(def, x, false)
+                        } else {
+                            c.left_value(def)
+                        };
+                        c.pending.push(pending);
+                    }
+                    // The row takes its group's place now; the stamp's
+                    // value is read as it closes.
+                    CrossClosed::Right => {
+                        if let Some(t) = row.clock {
+                            c.put(seq, row.group, t, x, w);
+                        }
+                        if def.stat == CrossStat::Rank {
+                            c.pending.push(pending);
+                        }
+                    }
+                }
+                continue;
+            }
             if let Some(p) = def.pick {
                 if def.closed == CrossClosed::Left {
                     rows.values[slot] = self.prev[j];
@@ -679,6 +803,9 @@ impl Cross {
         for p in &mut self.nb_prev {
             p.clear();
         }
+        for c in self.carry.iter_mut().flatten() {
+            c.clear();
+        }
     }
 
     /// Read-only query of every cross-group operator for a zero-weight row:
@@ -693,27 +820,53 @@ impl Cross {
     /// reads a stamp. Reading the closed stamp would hold the row until the
     /// stamp closes, as a positive row waits.
     #[inline(never)]
+    ///
+    /// A carried cross-section is read at the row's clock: the values
+    /// carried, with the open stamp's rows so far under `"right"` (as the
+    /// stamp's rows already in) and under `"left"` at a later stamp than
+    /// the open one, each that has left by the row's clock dropped.
     pub(super) fn query_zero_weight(
         &self,
         row: &super::ZeroRowIn<'_>,
         broke: bool,
         find: &dyn Fn(&str) -> Option<usize>,
         out_slice: &mut [f64],
+        gap_cap: f64,
     ) {
+        let open_stamp = self.open.and_then(|o| o.0);
+        for (j, def) in self.defs.iter().enumerate() {
+            let Some(c) = self.carry.get(j).and_then(Option::as_deref) else {
+                continue;
+            };
+            out_slice[self.first_out + j] = match row.clock {
+                Some(now) if !broke => {
+                    let x = row.values[def.input];
+                    let x = if usable(x) { x } else { f64::NAN };
+                    let at_open = open_stamp.is_some_and(|o| !super::is_after(now, o));
+                    let with_pending = def.closed == CrossClosed::Left && !at_open;
+                    c.peek(def, gap_cap, now, open_stamp, with_pending, x)
+                }
+                _ => f64::NAN,
+            };
+        }
+        let carried = |j: usize| self.carry.get(j).is_some_and(Option::is_some);
         let Some((Some(open_t), _)) = self.open else {
-            for j in 0..self.defs.len() {
+            for j in (0..self.defs.len()).filter(|&j| !carried(j)) {
                 out_slice[self.first_out + j] = f64::NAN;
             }
             return;
         };
         if broke {
-            for j in 0..self.defs.len() {
+            for j in (0..self.defs.len()).filter(|&j| !carried(j)) {
                 out_slice[self.first_out + j] = f64::NAN;
             }
             return;
         }
         let after_open = row.clock.is_some_and(|now| super::is_after(now, open_t));
         for (j, def) in self.defs.iter().enumerate() {
+            if carried(j) {
+                continue;
+            }
             let x = row.values[def.input];
             let x = if usable(x) { x } else { f64::NAN };
             let val = match (def.closed, after_open) {
@@ -734,7 +887,7 @@ impl Cross {
                         let members = order::members(&self.open_rows[j]);
                         match def.stat {
                             CrossStat::Rank => order::rank_of(&order::table(&members), x, def),
-                            _ => order::quantile_of(&members, def),
+                            _ => order::stat_of(&members, def),
                         }
                     } else {
                         self.acc[j].value(def)
@@ -772,7 +925,7 @@ impl Cross {
                             }
                             _ => {
                                 if !open_m.is_empty() {
-                                    order::quantile_of(&open_m, def)
+                                    order::stat_of(&open_m, def)
                                 } else {
                                     self.prev[j]
                                 }
@@ -828,13 +981,49 @@ impl Cross {
         stale: &std::collections::VecDeque<u64>,
         zero_weight: &std::collections::VecDeque<u64>,
     ) {
-        let Some((_, first)) = self.open.take() else {
+        let Some((stamp, first)) = self.open.take() else {
             return;
         };
         let no_excluded = stale.is_empty() && zero_weight.is_empty();
         let waits = self.waits();
         for (j, def) in self.defs.iter().enumerate() {
             let out = self.first_out + j;
+            if let Some(c) = self.carry.get_mut(j).and_then(Option::as_deref_mut) {
+                c.ensure(def);
+                c.forget_left();
+                if def.closed == CrossClosed::Left {
+                    if close {
+                        c.take_pending(stamp);
+                    } else {
+                        c.pending.clear();
+                    }
+                    continue;
+                }
+                let kept = std::mem::take(&mut c.pending);
+                let value = if close && def.stat != CrossStat::Rank {
+                    c.read(def, f64::NAN, false)
+                } else {
+                    f64::NAN
+                };
+                let stamp_rows: Vec<u64> = if no_excluded {
+                    (first..until).collect()
+                } else {
+                    (first..until)
+                        .filter(|&s| !seq_excluded(stale, zero_weight, s))
+                        .collect()
+                };
+                for (k, seq) in stamp_rows.into_iter().enumerate() {
+                    let v = match kept.get(k) {
+                        Some(p) if close && def.stat == CrossStat::Rank => {
+                            c.read(def, p.x, c.holds(p.group, p.seq))
+                        }
+                        _ => value,
+                    };
+                    let at = rows.slot(seq, out);
+                    rows.values[at] = v;
+                }
+                continue;
+            }
             if def.pick.is_some() {
                 let read = self.refs[j].take().map_or(f64::NAN, |r| r.1);
                 if def.closed == CrossClosed::Right {
@@ -910,7 +1099,7 @@ impl Cross {
                     if def.stat == CrossStat::Rank {
                         self.prev_rows[j] = order::table(&members);
                     } else {
-                        self.prev[j] = order::quantile_of(&members, def);
+                        self.prev[j] = order::stat_of(&members, def);
                     }
                 }
                 continue;
@@ -977,6 +1166,9 @@ fn seq_excluded(
 }
 
 #[cfg(test)]
+mod carry_tests;
+
+#[cfg(test)]
 mod tests {
     use super::super::Windows;
     use super::*;
@@ -996,6 +1188,9 @@ mod tests {
             interpolation: Interp::Nearest,
             neighbors: None,
             pick: None,
+            carry: false,
+            max_age: None,
+            max_age_ns: None,
         }
     }
 
@@ -1061,6 +1256,9 @@ mod tests {
                 interpolation: Interp::Nearest,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
             CrossDef {
                 stat: CrossStat::Std,
@@ -1075,6 +1273,9 @@ mod tests {
                 interpolation: Interp::Nearest,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
             CrossDef {
                 stat: CrossStat::Rank,
@@ -1089,6 +1290,9 @@ mod tests {
                 interpolation: Interp::Nearest,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
             CrossDef {
                 stat: CrossStat::Quantile,
@@ -1103,6 +1307,9 @@ mod tests {
                 interpolation: Interp::Equiprobable,
                 neighbors: None,
                 pick: None,
+                carry: false,
+                max_age: None,
+                max_age_ns: None,
             },
         ];
         let cfg = ClockCfg {

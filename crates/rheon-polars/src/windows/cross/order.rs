@@ -109,7 +109,35 @@ pub(super) fn read(stamp: &[(f64, f64)], members: &[(f64, f64)], def: &CrossDef)
                 })
                 .collect()
         }
-        _ => vec![quantile_of(members, def); stamp.len()],
+        _ => vec![stat_of(members, def); stamp.len()],
+    }
+}
+
+/// A quantile, minimum or maximum of the sorted `members`; null for fewer
+/// than two. The extremes are taken in the total order, `-0.0` below
+/// `+0.0`, as Polars' `min` and `max` read them.
+pub(super) fn stat_of(members: &[(f64, f64)], def: &CrossDef) -> f64 {
+    let pick = |greater: bool| {
+        if members.len() < 2 {
+            return f64::NAN;
+        }
+        members
+            .iter()
+            .map(|m| m.0)
+            .reduce(|a, b| {
+                let o = b.total_cmp(&a);
+                if (o == std::cmp::Ordering::Greater) == greater && o != std::cmp::Ordering::Equal {
+                    b
+                } else {
+                    a
+                }
+            })
+            .unwrap_or(f64::NAN)
+    };
+    match def.stat {
+        CrossStat::Min => pick(false),
+        CrossStat::Max => pick(true),
+        _ => quantile_of(members, def),
     }
 }
 
@@ -174,6 +202,9 @@ mod tests {
             interpolation: Interp::Nearest,
             neighbors: None,
             pick: None,
+            carry: false,
+            max_age: None,
+            max_age_ns: None,
         }
     }
 

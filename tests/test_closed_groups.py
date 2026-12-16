@@ -1072,9 +1072,11 @@ def test_schema_version_is_current():
     factor under a horizon, which restarts at the load (task 596's follow-up;
     rule 5's sixty-third exception), and 75 for what a spec under
     ``group_close=["idle"]`` keeps of its closes (PLAN 707; 74 loads with
-    none) and for the sums of squared weights the default ``min_weight``
+    none), for the sums of squared weights the default ``min_weight``
     floor reads Kish's size from, which a loaded state starts from its
-    weights (PLAN 753; rule 5's seventy-sixth exception)."""
+    weights (PLAN 753; rule 5's seventy-sixth exception), and for a window
+    run's carried cross-sections, which a bank's formula target's core may
+    keep (task 712)."""
     assert rp.schema_version() == 75
 
 

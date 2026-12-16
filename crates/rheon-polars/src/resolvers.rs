@@ -239,6 +239,15 @@ impl TargetWindows {
         }
     }
 
+    /// A group's core as a bank file holds it, kept until its first chunk:
+    /// a version whose layout is the current one's is written as the current
+    /// version ([`crate::windows_frame::current_bytes`]), so a bank saved
+    /// again before that chunk writes what a running core does.
+    pub(crate) fn keep(&mut self, key: &GroupKey, bytes: &[u8]) {
+        let bytes = crate::windows_frame::current_bytes(bytes).into_owned();
+        self.saved.insert(key.clone(), bytes);
+    }
+
     /// Every group's core as bytes, by key: the running ones, and the
     /// loaded ones no chunk has reached yet.
     pub(crate) fn save(&self) -> Result<Vec<(GroupKey, Vec<u8>)>, String> {

@@ -113,8 +113,9 @@ Every resume case and its test coverage are summarized here:
 | input without a clock column and without a new session | refused because a row-count clock advances on every row | `test_without_a_clock_the_next_file_begins_with_a_new_session` |
 | mismatched version or damaged file | refused by version number or reported as damaged | `test_a_windows_state_of_another_version_is_refused_by_its_version`, `test_a_damaged_windows_state_says_so` |
 
-The windows state is version 15, and this build also loads versions 9 through 14 transparently:
+The windows state is version 16, and this build also loads versions 9 through 15 transparently:
 
+- **Version 15 → 16:** adds the carried cross-sections (`carry=True` on `cross_mean`, `cross_std`, `cross_quantile` and `cross_rank`, and `cross_min` and `cross_max`); a version 15 state holds none and loads unchanged.
 - **Version 14 → 15:** removes the placeholder one-row sum used when a call contained only row operators (`increment`, `tick_sign`, `run_length`, `clock_lag`, `clock_drift`, or `clock_step`); version 14 states strip it on load.
 - **Version 13 → 14:** adds `invert`, row-operator state (`run_length`, `clock_lag`, `clock_drift`, `clock_step`), and `stl`/`mstl` rings.
 - **Version 12 → 13:** adds `rolling_max` and `rolling_min`.

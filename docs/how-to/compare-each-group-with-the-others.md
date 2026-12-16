@@ -20,6 +20,7 @@ Every cross operator aggregates all groups' rows at one clock timestamp and broa
 3. **Use `cross_quantile("r", 0.5)` instead of `cross_mean`** when single-stock outliers should not pull the center.
 4. **Pass `weight=` to exclude specific rows from the cross-section** (such as an index row alongside stocks). Zero-weight rows still receive the cross-sectional output, and nonzero weights outside `[1e-100, 1e100]` are treated as weight `0` ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
 5. **Broadcast one reference group's value across every row with `rp.ops.cross_ref("r", where=...)`.**
+6. **Pass `carry=True` when groups do not all print at each timestamp,** so each timestamp reads every group's latest row, and `max_age=` to let a stale value leave. `rp.ops.cross_min` and `cross_max` read the extremes.
 
 This self-contained recipe generates 2,000 timestamps for 20 stocks plus an index `"IDX"` (where every stock loads on both the contemporaneous index and its 1-step lag) and computes four cross-sectional features:
 
@@ -125,6 +126,8 @@ Control timestamp causality, peer weighting, peer subsets, and per-stamp memory 
 | `closed` | `"right"` | `"right"` reads the current timestamp (for descriptive spreads); `"left"` reads the previous timestamp so predictive features stay strictly causal. |
 | `weight` | `None` (unit weight) | Column or element-wise expression weighting each row in `cross_mean`, `cross_std`, or `cross_quantile` (`0` excludes a row from the aggregate while still emitting to it). |
 | `where` (`cross_ref`) | required | Boolean predicate selecting the single reference group at each timestamp whose value is broadcast across all rows. |
+| `carry` | `False` | `True` reads each group's latest row at (`"right"`) or before (`"left"`) the timestamp, so a group with no row there still counts with its last value; a null value or a weight of `0` in a group's latest row takes the group out. Not with `neighbors`. |
+| `max_age` | `None` (until `gap_cap`) | With `carry=True`, the age at which a carried value leaves: clock units, or a duration such as `"5m"`. |
 | `neighbors` | `None` (all groups) | List column naming each row's allowed peer group keys (for example, a stock's sector) to restrict the cross-section. |
 | `max_state_bytes` | `262144` (256 KiB) | Per-operator memory cap on buffered rows of an open `"right"` stamp (at most `max_total_bytes`). |
 | `group` (`.rheon.with_windows`) | `None` | Identifies each entity in the cross-section; required whenever a query includes any `cross_*` operator. |

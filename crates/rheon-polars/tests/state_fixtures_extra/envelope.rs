@@ -27,7 +27,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
         } else if name.starts_with("merge") {
             ("merge", 1)
         } else if name.starts_with("with_windows") {
-            ("windows", 15)
+            ("windows", 16)
         } else {
             ("bank", u64::from(SCHEMA_VERSION))
         }
@@ -53,7 +53,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             ("checkpoint", 1),
             ("merge", 6),
             ("refresh_time", 6),
-            ("windows", 20)
+            ("windows", 21)
         ]
     );
     // A checkpoint's stages, each a whole state of its kind; and the bank's
@@ -62,7 +62,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     let stages = load_checkpoint(&unhex(f.state)).unwrap();
     for (s, (kind, version)) in stages.iter().zip([
         ("refresh_time", 3),
-        ("windows", 15),
+        ("windows", 16),
         ("bank", u64::from(SCHEMA_VERSION)),
         ("merge", 1),
     ]) {
@@ -97,7 +97,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             };
             assert_eq!(
                 envelope_head(&bytes),
-                Some(("rheon-state".to_owned(), "windows".to_owned(), 15))
+                Some(("rheon-state".to_owned(), "windows".to_owned(), 16))
             );
             assert!(sealed(&bytes));
             cores += 1;
@@ -112,8 +112,11 @@ fn every_current_fixture_is_written_in_the_envelope() {
             if schema >= 72 {
                 // In the envelope, a bank file at its own schema.
                 let (kind, version) = kind_of(f.name);
+                // A window run's state was 15 to schema 74, 16 from 75.
                 let version = if kind == "bank" {
                     u64::from(schema)
+                } else if kind == "windows" && schema <= 74 {
+                    15
                 } else {
                     version
                 };

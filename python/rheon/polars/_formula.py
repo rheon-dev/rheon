@@ -76,6 +76,8 @@ OPERATORS = (
     "cross_rank",
     "cross_quantile",
     "cross_ref",
+    "cross_min",
+    "cross_max",
     "ewm_profile",
     "tick_sign",
     "run_length",
@@ -119,7 +121,15 @@ INVERT_ARITY = 6
 
 #: The cross-group operators: a statistic over every group's row at one
 #: stamp of the clock, with no kernel of their own.
-CROSS = ("cross_mean", "cross_std", "cross_rank", "cross_quantile", "cross_ref")
+CROSS = (
+    "cross_mean",
+    "cross_std",
+    "cross_rank",
+    "cross_quantile",
+    "cross_ref",
+    "cross_min",
+    "cross_max",
+)
 
 #: The operators that read the row before, not a window: their input is a
 #: formula of the row, and a window operator's input may read them.
@@ -872,6 +882,8 @@ def operator(
     interpolation: Any = None,
     neighbors: Any = None,
     where: Any = None,
+    carry: Any = False,
+    max_age: Any = None,
     who: str | None = None,
 ) -> pl.Expr:
     """The expression of operator ``name`` over ``input`` with these
@@ -906,6 +918,8 @@ def operator(
             interpolation=interpolation,
             neighbors=neighbors,
             where=where,
+            carry=carry,
+            max_age=max_age,
         )
     params: dict[str, Any] = {}
     if name in EXTREMA or name in EXACT_ORDER:
@@ -1153,11 +1167,14 @@ def _cross(
     interpolation: Any = None,
     neighbors: Any = None,
     where: Any = None,
+    carry: Any = False,
+    max_age: Any = None,
 ) -> pl.Expr:
     """A cross-group operator's node: its stamp (``closed``), a standard
     deviation's ``bias``, a rank's ``method`` and ``descending``, a
-    quantile's level and ``interpolation``, its weight's tree and its cap
-    where given, each default resolved."""
+    quantile's level and ``interpolation``, its weight's tree, its cap, and
+    a carried cross-section's ``carry`` and ``max_age`` where given, each
+    default resolved."""
     if closed not in ("right", "left"):
         raise ValueError(
             f'{who}: closed must be "right" (the row\'s own stamp) or "left" (the stamp before '
@@ -1179,6 +1196,38 @@ def _cross(
                 f"reads."
             )
         params["neighbors"] = neighbors
+    if not isinstance(carry, bool):
+        raise TypeError(
+            f"{who}: carry must be True or False, but it is of type {type(carry).__name__}. "
+            f"Set carry to True or False."
+        )
+    if carry:
+        if neighbors is not None:
+            raise ValueError(
+                f"{who}: carry and neighbors are both given, but a carried cross-section reads "
+                f"every group's latest row, and neighbors names the groups of the row's own "
+                f"stamp. Leave out one of them."
+            )
+        if weight is not None and name in ("cross_rank", "cross_quantile"):
+            raise ValueError(
+                f"{who}: weight is given with carry=True, but a carried quantile reads its "
+                f"values' order alone. Remove weight, or leave out carry."
+            )
+        if name == "cross_rank" and method == "ordinal":
+            raise ValueError(
+                f'{who}: method "ordinal" is given with carry=True, but a carried cross-section '
+                f"keeps each group's value, not the order its tied values came in. Set method "
+                f'to "average", "min", "max" or "dense", or leave out carry.'
+            )
+        params["carry"] = True
+    if max_age is not None:
+        if not carry:
+            raise ValueError(
+                f"{who}: max_age is given, but carry is not True: max_age is the age at which a "
+                f"value carried from an earlier stamp leaves, and without carry no value is "
+                f"carried. Set carry=True, or leave out max_age."
+            )
+        params["max_age"] = _span(who, "max_age", max_age, inf_ok=False)
     if name == "cross_std":
         if not isinstance(bias, bool):
             raise TypeError(

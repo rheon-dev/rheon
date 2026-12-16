@@ -1166,7 +1166,7 @@ fn a_state_of_another_version_is_refused_by_its_version() {
     assert!(
         err.contains(
             "the state's version is 2, but this version of rheon reads versions 9 \
-                 to 15"
+                 to 16"
         ),
         "{err}"
     );
@@ -1190,6 +1190,29 @@ fn a_state_of_another_version_is_refused_by_its_version() {
             "{err}"
         );
     }
+    // A 15, the current layout without a carried cross-section, loads as
+    // it is and is written as the current version's bytes unread
+    // (`current_bytes`, a bank's saved core); a 14 and a damaged 15 are
+    // left for the loader.
+    let at = |version: u32, seal: bool| {
+        let mut v = rmpv::decode::read_value(&mut &now[..]).unwrap();
+        if let rmpv::Value::Map(m) = &mut v {
+            m[2].1 = version.into();
+        }
+        let mut b = Vec::new();
+        rmpv::encode::write_value(&mut b, &v).unwrap();
+        if seal { crate::reseal(&b) } else { b }
+    };
+    let fifteen = at(15, true);
+    assert_ne!(fifteen, now);
+    let back = WindowsRun::load_bytes(&fifteen, config(FORWARD), &input).unwrap();
+    assert_eq!(back.save_bytes().unwrap(), now);
+    assert_eq!(&*current_bytes(&fifteen), &now[..]);
+    assert_eq!(&*current_bytes(&now), &now[..]);
+    let fourteen = at(14, true);
+    assert_eq!(&*current_bytes(&fourteen), &fourteen[..]);
+    let damaged = at(15, false);
+    assert_eq!(&*current_bytes(&damaged), &damaged[..]);
     // Each version written before the envelope loads, and saves the
     // enveloped state.
     for version in [10, 11] {
@@ -1350,8 +1373,9 @@ fn a_windows_state_version_moves_the_banks_schema_with_it() {
     // long-run factor, whose loader restarts it: the windows state
     // unchanged. 75 for PLAN 707's idle closes, kept in the bank file
     // alone, and PLAN 753's Kish sums, whose loader starts them from the
-    // weights: the windows state unchanged.
-    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (15, 75));
+    // weights; with it windows state 16 (task 712, carried cross-sections):
+    // a version-15 state loads as a 16 unchanged.
+    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (16, 75));
     assert_eq!(MIN_WINDOWS_VERSION, 9);
 }
 

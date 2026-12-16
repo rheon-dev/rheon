@@ -229,6 +229,8 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// bank with `emit_robust_se` loads with them at 0, a scale of 1, and is
 /// held to rule 5's forty-seventh exception ([`robust_cover::COVER_SEEDED`]).
 ///
+/// 74 kept since 75 (task 712, window state 16): each converts exactly.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -3486,6 +3488,11 @@ fn kinds() -> Vec<Kind> {
             run: windows_cross_run,
         },
         Kind {
+            name: "with_windows_cross_carry",
+            first: cross_carry::windows_cross_carry_first,
+            run: cross_carry::windows_cross_carry_run,
+        },
+        Kind {
             name: "with_windows_like_weight",
             first: like_weight::windows_like_weight_first,
             run: like_weight::windows_like_weight_run,
@@ -5792,6 +5799,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 mod calibration_kept;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]
 mod conformal_rate_kept;
+#[path = "state_fixtures_extra/cross_carry.rs"]
+mod cross_carry;
 #[path = "state_fixtures_extra/cut_at_read.rs"]
 mod cut_at_read;
 #[path = "state_fixtures_extra/envelope.rs"]

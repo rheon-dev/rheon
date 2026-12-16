@@ -493,6 +493,56 @@ impl OrdSide {
         }
     }
 
+    /// A carried cross-section's rank of `x` (Polars' `rank(method,
+    /// descending)`, `-0.0` tied with `+0.0`): as one of the values held
+    /// (`member`), or as though added to them. With `l` the values ranked
+    /// before `x`, `e` its ties (`x` among them) and `d` the distinct values
+    /// ranked before it: `average = l + (e + 1) / 2`, `min = l + 1`, `max =
+    /// l + e`, `dense = d + 1`. NaN for a missing `x` and for `ordinal`,
+    /// which a multiset of values cannot order.
+    pub(crate) fn rank_among(
+        &self,
+        x: f64,
+        method: RankMethod,
+        descending: bool,
+        member: bool,
+    ) -> f64 {
+        let Some(root) = self.root.as_deref() else {
+            return f64::NAN;
+        };
+        if x.is_nan() {
+            return f64::NAN;
+        }
+        // Counts under numeric equality, `-0.0 == +0.0`.
+        let both_zeros = root.count_of(-0.0) > 0 && root.count_of(0.0) > 0;
+        let (less, eq, dless) = if x == 0.0 {
+            let (l, e, d) = root.query_total_cmp(-0.0);
+            (l, e + root.count_of(0.0), d)
+        } else {
+            let (l, e, mut d) = root.query_total_cmp(x);
+            if x > 0.0 && both_zeros {
+                d -= 1;
+            }
+            (l, e, d)
+        };
+        let n = root.sub_total;
+        let distinct = root.sub_distinct - u32::from(both_zeros);
+        let (l, d) = if descending {
+            (n - less - eq, distinct - dless - u32::from(eq > 0))
+        } else {
+            (less, dless)
+        };
+        let e = if member { eq } else { eq + 1 };
+        let (l, e, d) = (f64::from(l), f64::from(e), f64::from(d));
+        match method {
+            RankMethod::Average => l + (e + 1.0) / 2.0,
+            RankMethod::Min => l + 1.0,
+            RankMethod::Max => l + e,
+            RankMethod::Dense => d + 1.0,
+            RankMethod::Ordinal => f64::NAN,
+        }
+    }
+
     fn entries(&self) -> Vec<(f64, u32)> {
         let mut out = Vec::with_capacity(Node::distinct_of(&self.root) as usize);
         if let Some(r) = &self.root {
