@@ -396,7 +396,9 @@ def test_a_refit_off_past_100_features_is_said():
     def said(k: int, **kw) -> list[str]:
         cols = [f"x{i}" for i in range(k)]
         df = pl.DataFrame({c: rng.standard_normal(30) for c in cols + ["y"]})
-        spec = rp.spec.quantile("m", targets=["y"], features=cols, half_life=INF, **kw)
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=cols, quantile=0.5, half_life=INF, **kw
+        )
         b = rp.ModelBank([spec])
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
