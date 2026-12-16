@@ -2198,9 +2198,13 @@ no `v73/` or older fixture touched.
 `check`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
-A seventy-sixth, which needs the user's word (drafted 2026-12-15 with the
-user's decision of that day that the default `min_weight` be compared with
-Kish's effective size, PLAN 753; branch `kish-min-weight-753`; schema 75):
+A seventy-sixth, the user's (granted 2026-12-16, in chat, after being told
+that with a half-life and unit weights the default now opens earlier, 13
+rows withheld against 45 on the test stream, and no longer withholds after
+a time gap: 2.1.0 states continue as their release did except where the two
+floors part; drafted 2026-12-15 with the user's decision of that day that
+the default `min_weight` be compared with Kish's effective size, PLAN 753;
+branch `kish-min-weight-753`; schema 75):
 the default `min_weight` floor (a spec that gives none, whose default is
 above 0) is compared with Kish's size `(Σw)²/Σw²` of the rows the fit is
 read from, decayed (`Q ← λ²Q + w²`), windowed and per target as `n_eff` is.
