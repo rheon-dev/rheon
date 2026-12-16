@@ -412,10 +412,13 @@ pub struct RobustCfg {
     /// 0 is off. Not beside `ridge_scale` nor an infinite `huber_delta`. A
     /// quantile fit's is a spec's `quantile_refit_rows`, the converged
     /// smoothed check-loss fit of those rows (`robust::quantile_refit`;
-    /// docs/PLAN.md task 278, D-Q2), from three rows a coefficient up. A state
-    /// written before schema 64 has no such field and was fitted without a
-    /// refit, so it loads as 0 and goes on as it was, never refitting
-    /// rows its stream has long passed.
+    /// docs/PLAN.md task 278, D-Q2), from three rows a coefficient up. A
+    /// spec that names no count runs the adaptive refit
+    /// ([`Robust::adapt_refit`]), its count then the rows `max_state_bytes`
+    /// holds ([`crate::adaptive_refit_cap_rows`]), its tries kept in the
+    /// buffers. A state written before schema 64 has no such field and was
+    /// fitted without a refit, so it loads as 0 and goes on as it was, never
+    /// refitting rows its stream has long passed.
     #[serde(default)]
     pub refit_rows: u32,
     /// Whether each MAD sketch is anchored ([`EwQuantile::anchored`]): a
@@ -1784,6 +1787,100 @@ impl Robust {
         self.min_weight_kish = on;
     }
 
+    /// Refit each target's first rows adaptively ([`crate::refit_rule`]):
+    /// tried at `max(2k, 16)` learned rows and at each doubling, handed to
+    /// the stream at the first try whose fit its rows settle, and at the
+    /// latest at [`RobustCfg::refit_rows`], the rows the state's room holds
+    /// ([`crate::adaptive_refit_cap_rows`]). Set on a model that has
+    /// learned no row; nothing under a refit over a span of the clock or
+    /// with the refit off. The tries' places are the buffers' own, so a
+    /// saved state carries them.
+    pub fn adapt_refit(&mut self) {
+        if self.cfg.refit_clock.is_some() || self.cfg.refit_rows == 0 {
+            return;
+        }
+        let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
+        for b in &mut self.refit {
+            b.adapt(first, self.cfg.refit_rows);
+        }
+    }
+
+    /// Whether a refit of target `j` running on `n` learned rows is an
+    /// adaptive try before its last ([`Self::adapt_refit`]): by a count,
+    /// short of it. A count's own refit runs only at the count.
+    fn adaptive_try(&self, n: usize) -> bool {
+        self.cfg.refit_clock.is_none() && (n as u64) < u64::from(self.cfg.refit_rows)
+    }
+
+    /// Whether an adaptive try's fit `b` of the rows `rows` is handed to the
+    /// stream ([`crate::huber_refit::try_settled`]): the rows' leverages at
+    /// their decayed weights, over the weighing set's features, read at the
+    /// fit's variance per row of information in units of its scale `s`.
+    /// Under Huber's loss (or a norm) that is the M-estimate's
+    /// `E[ψ²]/(s E[ψ'])²` ([`crate::huber_refit::m_rho`]); under the quantile
+    /// loss `τ(1 − τ)/(f σ)²`, the check loss's (Koenker 2005, §3.2), its
+    /// density `f` at the quantile the rows' share inside the band the refit
+    /// draws over the band's width, `2h`, and `σ` the noise's scale, the
+    /// residuals' spread about their own median.
+    fn try_settled(&self, rows: &Rows<'_>, b: &[f64]) -> bool {
+        let n = rows.len();
+        let intercept = self.cfg.fit_intercept;
+        let r: Vec<f64> = (0..n)
+            .map(|i| rows.y(i) - fitted(b, rows.x(i), intercept))
+            .collect();
+        let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
+        let scale = scale_of(self.cfg.huber_scale, &absr, &rows.scale_weights());
+        let v = rows.decayed_weights();
+        let rho = match self.cfg.loss {
+            RobustLoss::Huber { delta } => {
+                let norm = self.cfg.norm;
+                crate::huber_refit::m_rho(&r, &v, scale, |ri| {
+                    let s = scale.unwrap_or(1.0);
+                    if norm.is_huber() {
+                        let cut = delta * s;
+                        (ri.clamp(-cut, cut), f64::from(u8::from(ri.abs() < cut)))
+                    } else {
+                        // ψ(r) = w(r/s) r, and ψ' by a central difference.
+                        let psi = |t: f64| norm.weight(t.abs() / s, delta) * t;
+                        let e = 1e-6 * s;
+                        (psi(ri), (psi(ri + e) - psi(ri - e)) / (2.0 * e))
+                    }
+                })
+            }
+            RobustLoss::Quantile { tau } => {
+                // The noise's own scale, about the residuals' median: a
+                // tail quantile's residuals sit off centre, and their size
+                // about 0 would read the noise as wider than it is.
+                let med = crate::huber_refit::weighted_median(&r, &v);
+                let spread: Vec<f64> = r.iter().map(|ri| (ri - med).abs()).collect();
+                match (scale, scale_of(self.cfg.huber_scale, &spread, &v)) {
+                    (Some(s), Some(sn)) => {
+                        let count: f64 = (0..n).map(|i| v[i] / rows.w(i)).sum();
+                        let kf = self.cfg.k_total() as f64;
+                        let h = s * self.cfg.quantile_eps.max((kf / count).powf(0.4));
+                        let sv: f64 = v.iter().sum();
+                        let inside: f64 = (0..n).filter(|&i| absr[i] < h).map(|i| v[i]).sum();
+                        let f = inside / (2.0 * h * sv);
+                        tau * (1.0 - tau) / (f * sn).powi(2)
+                    }
+                    _ => 1.0,
+                }
+            }
+        };
+        let cols = self.cfg.set_of(self.cfg.weighing_set());
+        let q = cols.map_or(self.cfg.n_features, <[usize]>::len);
+        let pen = vec![
+            if self.cfg.ridge > 0.0 {
+                self.cfg.ridge
+            } else {
+                1.0
+            };
+            q
+        ];
+        let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
+        crate::huber_refit::try_settled(rows, rho, intercept, cols, &pen, first)
+    }
+
     /// Target `j`'s Kish effective sample size for the default `min_weight`
     /// floor, invariant to scaling all row weights by a positive constant:
     /// under `quantile`, `kish_rows(wobs, wsq, nobs)` over all present rows
@@ -2307,7 +2404,17 @@ impl Robust {
         }
         self.solve_failures = failures;
         self.refit[j].ran(passes);
+        // An adaptive try (`Self::adapt_refit`) that no pass solved, or that
+        // took every pass, hands its rows back and waits for the next: only
+        // the last refit's outcome is the refit's.
+        let trying = self.adaptive_try(n);
         let Some(b) = beta.filter(|_| solved) else {
+            if trying {
+                let e = held.resid.clone().unwrap_or_default();
+                let cap = self.refit_cap();
+                self.refit[j].reopen(held, &e, nf, cap);
+                return;
+            }
             self.refit[j].fail();
             self.solve_failures += 1;
             // No fit to rebuild the scale from: the sketch from the
@@ -2316,9 +2423,10 @@ impl Robust {
             self.scale_from_held(j, &held);
             return;
         };
+        let ran_to_cap = self.refit[j].status().ran_to_cap();
         // A refit that took every pass is counted, as a seeding's Lloyd run
         // stopped at its cap is (task 278): its fit stands, the last pass's.
-        if self.refit[j].status().ran_to_cap() {
+        if ran_to_cap && !trying {
             self.solve_failures += 1;
         }
         let scale = rebuild_scale(&rows, self.mad.get(j), |i| {
@@ -2345,6 +2453,15 @@ impl Robust {
                 let cap = self.refit_cap();
                 self.refit[j].reopen(held, &absr, nf, cap);
             }
+        } else if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {
+            // An adaptive try whose fit its rows do not settle: the fit and
+            // the scale it rebuilt stand for the rows until the next try,
+            // which refits every row from the first.
+            for (a, i) in absr.iter_mut().zip(0..n) {
+                *a = (rows.y(i) - fitted(&b, rows.x(i), intercept)).abs();
+            }
+            let cap = self.refit_cap();
+            self.refit[j].reopen(held, &absr, nf, cap);
         }
     }
 

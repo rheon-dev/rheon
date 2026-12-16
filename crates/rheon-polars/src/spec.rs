@@ -519,8 +519,10 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_huber_scale: bool,
         /// Each target's first rows refit to convergence, once
-        /// (`RobustCfg::refit_rows`, docs/PLAN.md task 277): absent is
-        /// `default_refit_rows(k)`, 0 is off. Skipped when absent, so a spec
+        /// (`RobustCfg::refit_rows`, docs/PLAN.md tasks 277 and 751): absent
+        /// is the adaptive refit, tried at each doubling and handed over once
+        /// its rows settle it (`rheon_core`'s `refit_rule`), within
+        /// `max_state_bytes`; 0 is off. Skipped when absent, so a spec
         /// written before it serializes as it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         huber_refit_rows: Option<u32>,
@@ -572,8 +574,9 @@ pub enum ModelKind {
         quantile_eps: Option<f64>,
         /// Each target's first rows refit to the converged smoothed
         /// check-loss fit, once (`RobustCfg::refit_rows`, docs/PLAN.md task
-        /// 278, D-Q2): absent is `default_refit_rows(k)`, 0 is off. Skipped
-        /// when absent, so a spec written before it serializes as it did.
+        /// 278, D-Q2): absent is the adaptive refit, as `huber`'s (task 751),
+        /// 0 is off. Skipped when absent, so a spec written before it
+        /// serializes as it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quantile_refit_rows: Option<u32>,
         /// The same refit over a span of the clock (docs/PLAN.md task 538): a
@@ -749,8 +752,9 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         huber_scale_half_life: Option<Span>,
         /// `huber`'s refit of each target's first rows (docs/PLAN.md task
-        /// 277): absent is `default_refit_rows(k)` under `loss = "huber"`, 0
-        /// is off. Refused under any other loss. Skipped when absent.
+        /// 277): absent is the adaptive refit under `loss = "huber"`, as
+        /// `huber`'s (task 751), 0 is off. Refused under any other loss.
+        /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         huber_refit_rows: Option<u32>,
         /// The same refit over a span of the clock (docs/PLAN.md task 538): a

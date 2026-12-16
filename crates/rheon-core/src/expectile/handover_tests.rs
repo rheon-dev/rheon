@@ -28,7 +28,7 @@ fn fit_of(rows: &[(Vec<f64>, f64)], ridge: f64, tau: f64) -> (Fit, Vec<f64>) {
     (fit, beta)
 }
 
-fn same(a: &Leverage, b: &Leverage) {
+fn same(a: &crate::refit_rule::Leverage, b: &crate::refit_rule::Leverage) {
     for (x, y) in [(a.h_max, b.h_max), (a.edf, b.edf), (a.n_kish, b.n_kish)] {
         assert!((x - y).abs() <= 1e-12 * y.abs(), "{x} vs {y}");
     }

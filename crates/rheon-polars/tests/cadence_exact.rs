@@ -675,7 +675,9 @@ fn on_the_row_clock_each_cadence_is_its_row_cap() {
         ),
         (
             "quantile",
-            r#""type": "quantile", "quantile": 0.5"#,
+            // No refit of the first rows: its tries (from 16 learned rows)
+            // write coefficients off the cadence, as `huber`'s would.
+            r#""type": "quantile", "quantile": 0.5, "quantile_refit_rows": 0"#,
             ("solve_every", "max_rows_between_solves"),
             r#""targets": ["y"], "features": ["x"], "min_weight": 1e9, "half_life": 20.0,"#,
             r#""max_rows_between_coefs": 1"#,

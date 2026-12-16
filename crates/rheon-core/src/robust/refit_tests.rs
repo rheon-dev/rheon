@@ -482,3 +482,128 @@ fn gap_case(data: &[Row], cfg: RobustCfg) {
         assert_eq!(bits(&whole), bits(&parts), "cut {cut}");
     }
 }
+
+/// One feature, one target at a level of 1,000, with +50 on a share
+/// `share` of the rows with `x > 0` (the capture stream of the module docs
+/// of `huber_refit.rs`).
+fn one(n: usize, share: f64, seed: u64) -> Vec<([f64; 1], f64)> {
+    let mut s = seed;
+    (0..n)
+        .map(|_| {
+            // A sum of 12 uniforms on [-1, 1], about normal of variance 4.
+            let x = (0..12).map(|_| lcg(&mut s)).sum::<f64>() * 0.5;
+            let e = (0..12).map(|_| lcg(&mut s)).sum::<f64>() * 0.25;
+            let out = if x > 0.0 && (lcg(&mut s) + 1.0) / 2.0 < share {
+                50.0
+            } else {
+                0.0
+            };
+            ([x], 1000.0 + 2.0 * x + e + out)
+        })
+        .collect()
+}
+
+fn adaptive(loss: RobustLoss) -> Robust {
+    let mut cfg = base(1.345, Decay::Lam(1.0), 1000);
+    cfg.n_features = 1;
+    cfg.n_targets = 1;
+    cfg.loss = loss;
+    cfg.quantile_eps = 0.2;
+    cfg.mad_anchor = true;
+    let mut m = Robust::new(cfg).unwrap();
+    m.adapt_refit();
+    m
+}
+
+/// The learned rows at which the adaptive refit committed: the buffer
+/// closes there and holds those rows.
+fn commit_row(m: &mut Robust, data: &[([f64; 1], f64)]) -> Option<usize> {
+    for (i, (x, y)) in data.iter().enumerate() {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        let st = m.refit_status()[0];
+        if st.done {
+            assert_eq!(
+                st.learned as usize,
+                i + 1,
+                "the refit commits on a try's row"
+            );
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+#[test]
+fn the_adaptive_refit_commits_at_a_doubling_once_its_rows_settle_the_fit() {
+    // Tries at 16, 32, 64, ...; a clean stream settles at one of them, and
+    // a stream whose outliers raise the M-estimate's variance settles no
+    // earlier.
+    let at = |share: f64, seed: u64| {
+        let mut m = adaptive(RobustLoss::Huber { delta: 1.345 });
+        commit_row(&mut m, &one(1000, share, seed)).expect("commits within the room")
+    };
+    for seed in [3, 7, 11] {
+        let clean = at(0.0, seed);
+        let wild = at(0.4, seed);
+        assert!(clean.is_power_of_two() && clean >= 16, "{clean}");
+        assert!(wild.is_power_of_two() || wild == 1000, "{wild}");
+        assert!(wild >= clean, "seed {seed}: {wild} < {clean}");
+        assert!(clean < 1000, "a clean stream settles before the room");
+    }
+    // The quantile loss, at the median and in the tail: a tail quantile's
+    // fit has the larger variance and waits at least as long.
+    for seed in [3, 7] {
+        let data = one(1000, 0.0, seed);
+        let mid = commit_row(&mut adaptive(RobustLoss::Quantile { tau: 0.5 }), &data).unwrap();
+        let tail = commit_row(&mut adaptive(RobustLoss::Quantile { tau: 0.9 }), &data);
+        assert!(tail.is_none_or(|t| t >= mid), "{tail:?} < {mid}");
+    }
+}
+
+#[test]
+fn each_adaptive_try_hands_its_fit_to_the_stream() {
+    // Before the commit, a try moves the fit: the run with tries parts from
+    // the run whose single refit waits for the room, on the first try's
+    // next row, and not before.
+    let data = one(400, 0.4, 5);
+    let preds = |adapt: bool| {
+        let mut m = adaptive(RobustLoss::Huber { delta: 1.345 });
+        if !adapt {
+            m = Robust::new(m.cfg().clone()).unwrap();
+        }
+        data.iter()
+            .map(|(x, y)| m.step(x, &[Some(*y)], 1.0, 1.0).pred[0])
+            .collect::<Vec<f64>>()
+    };
+    let (tries, waits) = (preds(true), preds(false));
+    let first = tries
+        .iter()
+        .zip(&waits)
+        .position(|(a, b)| a.to_bits() != b.to_bits())
+        .expect("the tries move the fit");
+    assert_eq!(first, 16, "the first try is at 16 rows, read from the 17th");
+}
+
+#[test]
+fn an_adaptive_refit_saved_between_tries_goes_on_to_the_bit() {
+    for loss in [
+        RobustLoss::Huber { delta: 1.345 },
+        RobustLoss::Quantile { tau: 0.7 },
+    ] {
+        let data = one(700, 0.3, 9);
+        let step = |m: &mut Robust, (x, y): &([f64; 1], f64)| m.step(x, &[Some(*y)], 1.0, 1.0).pred;
+        let whole: Vec<Vec<f64>> = {
+            let mut m = adaptive(loss);
+            data.iter().map(|r| step(&mut m, r)).collect()
+        };
+        for cut in [15, 16, 17, 40, 64, 65, 200, 300] {
+            let mut m = adaptive(loss);
+            let mut parts: Vec<Vec<f64>> = data[..cut].iter().map(|r| step(&mut m, r)).collect();
+            let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+            let mut back = Robust::restore(&rmp_serde::from_slice(&bytes).unwrap())
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            parts.extend(data[cut..].iter().map(|r| step(&mut back, r)));
+            assert_eq!(bits(&whole), bits(&parts), "{loss:?} cut {cut}");
+        }
+    }
+}

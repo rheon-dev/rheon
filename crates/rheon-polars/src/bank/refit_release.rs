@@ -267,6 +267,57 @@ impl<'a> Deferral<'a> {
     }
 }
 
+/// The notice, once a bank, that a `huber`, `quantile` or
+/// `sgd(loss="huber")` spec runs without its refit of the first rows
+/// because its default finds no room for it: its group's `max_state_bytes`
+/// holds fewer than two rows a coefficient a target
+/// ([`rheon_core::default_adaptive_refit`]; review 584 M19-8: the switch
+/// was silent). A count given turns it on at any width.
+pub(super) fn refit_off_by_default(spec: &Spec, noticed: &mut bool, notices: &mut Vec<String>) {
+    use crate::ModelKind as K;
+    let (defaulted, key) = match &spec.model {
+        K::Huber {
+            huber_refit_rows: None,
+            huber_refit_span: None,
+            huber_delta,
+            ..
+        } => {
+            // Off for reasons of its own under least squares and the
+            // sum-scale prior.
+            (
+                !huber_delta.is_some_and(|d| d.0.is_infinite())
+                    && !crate::stream::huber_ridge_scale_sum(spec),
+                "huber_refit_rows",
+            )
+        }
+        K::Quantile {
+            quantile_refit_rows: None,
+            quantile_refit_span: None,
+            ..
+        } => (true, "quantile_refit_rows"),
+        K::Sgd {
+            loss,
+            huber_refit_rows: None,
+            huber_refit_span: None,
+            ..
+        } => (loss.as_deref() == Some("huber"), "huber_refit_rows"),
+        _ => (false, ""),
+    };
+    if *noticed || !defaulted || crate::stream::default_refit_has_room(spec) {
+        return;
+    }
+    *noticed = true;
+    let k = spec.k();
+    notices.push(format!(
+        "spec {:?}: max_state_bytes holds fewer than two rows a coefficient of each target's \
+         first rows at its {k} features, so the refit of those rows, on by default, is off: \
+         the spec fits in one pass alone, and a share of outliers among its first rows can \
+         pull the fit and its residual scale for good. To refit anyway, raise \
+         max_state_bytes, or give {key} (at least the coefficients).",
+        spec.name,
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

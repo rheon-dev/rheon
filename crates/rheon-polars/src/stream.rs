@@ -118,7 +118,7 @@ pub use model_cfgs::{
     hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
     rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
-pub(crate) use model_cfgs::{huber_ridge_scale_sum, solve_every_of};
+pub(crate) use model_cfgs::{default_refit_has_room, huber_ridge_scale_sum, solve_every_of};
 
 /// One grid combo: the rendered label plus the machine values it encodes, so
 /// metadata can never drift from the string (docs/RELEASE-READINESS.md, "What

@@ -46,6 +46,32 @@
 //! fit taught is pulled back within a few hundred rows. The buffer is then
 //! freed and the stream goes on online, as before.
 //!
+//! **When, by default.** A spec that names no count refits adaptively
+//! ([`crate::refit_rule`], the rule `glm` and `expectile` use): a first try
+//! at `max(2k, 16)` learned rows (`k` the coefficients, intercept counted)
+//! and one at each doubling, to the most rows the group's `max_state_bytes`
+//! holds ([`adaptive_refit_cap_rows`]). Each try is the refit above, its
+//! fit and scale handed to the stream; the buffer stays open, its rows
+//! kept, until a try's rows determine the fit ([`try_settled`]):
+//!
+//! ```text
+//! H     = Σ v_i z_i z_i'                     the rows' information
+//! h_i   = ρ · v_i z_i' H⁻¹ z_i               a row's leverage, at the fit's variance
+//! ρ     = E_v[ψ(r)²] / (s · E_v[ψ'(r)])²     Huber's (1981) for the M-estimate;
+//!         τ(1 − τ) / (f σ)²                   the quantile's, f the density at it
+//! n_K   = (Σ v_i)² / Σ v_i² / ρ               the rows' Kish count, in the same units
+//! ```
+//!
+//! settled where `max h_i ≤ 1/16`, or at most one row in 20 has `h_i` above
+//! 1/32, and `n_K ≥ 16 Σ h_i / ρ` -- or where the rows of the last try keep
+//! under 7.5% of their weight (a decay has made the oldest rows' share
+//! small), or at the room's last try. `ρ` is what a share of outliers
+//! raises: at 20% of the rows at 20 scales it reads about 2.5, so the
+//! fit waits for that many more rows than a clean stream's. A try that
+//! does not converge waits for the next. Where the room holds fewer than
+//! two rows a coefficient the default leaves the refit off (the bank says
+//! so), as a refit of about as many rows as coefficients is the ridge's.
+//!
 //! The weight a model reports and gates on (`n_eff`, each target's own) is
 //! the raw weights' and does not move (CLAUDE.md hard rule 8); the refit
 //! fires on a count of learned rows, never at a chunk's end (rule 3); a row
@@ -102,25 +128,107 @@ pub const REFIT_TOL: f64 = 1e-10;
 /// fitted values' level.
 pub const REFIT_ROUNDING: f64 = 256.0 * f64::EPSILON;
 
-/// The least of a spec's default `huber_refit_rows` ([`default_refit_rows`]).
-/// Measured at 20% one-sided outliers over 40 seeds: 200 rows left 18 of 40
-/// streams of 2,000 rows more than 0.05 in slope from statsmodels' `RLM`,
-/// 500 left 10 and 1,000 left 3 (the user's choice, 2026-10-25: "500").
+/// The least of `marginal`'s default `bin_refit_rows`
+/// ([`default_bin_refit_rows`]). Measured at 20% one-sided outliers over 40
+/// seeds: 200 rows left 18 of 40 streams of 2,000 rows more than 0.05 in
+/// slope from statsmodels' `RLM`, 500 left 10 and 1,000 left 3 (the user's
+/// choice, 2026-10-25: "500").
 pub const DEFAULT_REFIT_ROWS: u32 = 500;
 
-/// The most features a spec refits its first rows for by default: past it a
-/// refit of `10 · features` rows runs for seconds a target, and of fewer
-/// rows than coefficients is the ridge's fit, not the robust one.
-pub const DEFAULT_REFIT_MAX_FEATURES: usize = 100;
+/// The rows a default refit of the first rows may hold a target, for
+/// `n_features` features and `n_targets` targets under a group's
+/// `max_state_bytes` of `cap`: as many as fit their [`refit_reservation`],
+/// the bytes a buffer can hold at most a row (its features, target,
+/// weight and two factors, the MAD's `|e|` and tree node under `mad`, and
+/// [`REFIT_RUNS_PER_ROW`] ageing runs), every target's together, and at
+/// most [`MAX_REFIT_ROWS`].
+pub fn adaptive_refit_cap_rows(n_features: usize, n_targets: usize, mad: bool, cap: u64) -> u32 {
+    let row = refit_reservation(n_features, 1, mad) as u64;
+    let rows = cap / row.saturating_mul(n_targets.max(1) as u64).max(1);
+    u32::try_from(rows).unwrap_or(u32::MAX).min(MAX_REFIT_ROWS)
+}
 
-/// A spec's default `huber_refit_rows` for `n_features` features:
-/// `max(500, 10 · n_features)` up to [`DEFAULT_REFIT_MAX_FEATURES`], and 0
-/// -- off -- past it (an explicit count is always taken).
-pub fn default_refit_rows(n_features: usize) -> u32 {
-    if n_features > DEFAULT_REFIT_MAX_FEATURES {
-        return 0;
+/// Whether a spec that names no count refits its first rows, adaptively
+/// ([`crate::refit_rule`]): where the room [`adaptive_refit_cap_rows`] gives
+/// holds at least two rows a coefficient, `k` with the intercept. Below
+/// that the refit's last try would be of about as many rows as
+/// coefficients, which the ridge, not the rows, decides. No feature count
+/// turns it off: the room bounds both its bytes and its cost.
+pub fn default_adaptive_refit(
+    n_features: usize,
+    n_targets: usize,
+    fit_intercept: bool,
+    mad: bool,
+    cap: u64,
+) -> bool {
+    let k = (n_features + usize::from(fit_intercept)).max(1) as u64;
+    u64::from(adaptive_refit_cap_rows(n_features, n_targets, mad, cap)) >= 2 * k
+}
+
+/// Whether an adaptive try of the refit hands its fit to the stream
+/// ([`crate::refit_rule`]): the leverages of its rows at their decayed
+/// weights `v_i`, read at the fit's own variance per row of information,
+/// `rho` ([`m_rho`]), settle it; or the rows of the last try, `learned / 2`
+/// of them where the first try was at `first` rows, keep at most
+/// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight. `cols` names
+/// the features the fit reads (all where `None`), and `pen` each one's
+/// penalty, read only where the rows cannot determine its slope.
+pub(crate) fn try_settled(
+    rows: &Rows<'_>,
+    rho: f64,
+    intercept: bool,
+    cols: Option<&[usize]>,
+    pen: &[f64],
+    first: u32,
+) -> bool {
+    let n = rows.len();
+    if n == 0 || !(rho > 0.0 && rho.is_finite()) {
+        return false;
     }
-    DEFAULT_REFIT_ROWS.max(10 * n_features as u32)
+    let v = rows.decayed_weights();
+    let learned = n as u32;
+    if learned > first {
+        let last = (learned / 2) as usize;
+        let kept = v[last - 1] / rows.w(last - 1);
+        if kept <= crate::refit_rule::DECAY_PLATEAU_KEPT {
+            return true;
+        }
+    }
+    let z: Vec<f64> = match cols {
+        Some(idx) => (0..n)
+            .flat_map(|i| idx.iter().map(move |&t| rows.x(i)[t]))
+            .collect(),
+        None => (0..n).flat_map(|i| rows.x(i).iter().copied()).collect(),
+    };
+    let q = cols.map_or(rows.x(0).len(), <[usize]>::len);
+    crate::refit_rule::leverage(n, q, intercept, |i| &z[i * q..(i + 1) * q], &v, pen, rho)
+        .is_some_and(|lev| lev.settled(n))
+}
+
+/// An M-estimate's variance per row of information in units of its scale
+/// `s`, Huber's (1981, §7.6) `κ = E[ψ²] / (s E[ψ'])²`, the expectations over
+/// the rows at their weights `v`: each row's `(ψ_i, ψ'_i)` from `psi`. For
+/// least squares it is the residuals' mean square over `s²`, near 1; the
+/// Huber estimate at a cut of 1.345 on normal noise reads 1.05, its 95%
+/// efficiency; a share of wild rows, which `ψ` clips at the cut and `ψ'`
+/// counts as 0, raises it -- at 20% of them about 2.3 -- so the fit waits
+/// for that many more rows. Infinite where no row's `ψ'` is above 0, 1
+/// without a scale (every residual 0: the rows fit exactly).
+pub(crate) fn m_rho(r: &[f64], v: &[f64], s: Option<f64>, psi: impl Fn(f64) -> (f64, f64)) -> f64 {
+    let Some(s) = s else {
+        return 1.0;
+    };
+    let (mut sv, mut s2, mut s1) = (0.0, 0.0, 0.0);
+    for (&ri, &vi) in r.iter().zip(v) {
+        let (p, dp) = psi(ri);
+        sv += vi;
+        s2 += vi * p * p;
+        s1 += vi * dp;
+    }
+    if s1.is_nan() || s1 <= 0.0 {
+        return f64::INFINITY;
+    }
+    (s2 / sv) / (s * s1 / sv).powi(2)
 }
 
 /// The rows a bin's refit wants per bin of its widest feature
@@ -182,6 +290,11 @@ pub struct RefitStatus {
     /// Given up before it began, past its spec's `refit_budget`
     /// ([`refit_reservation`]).
     pub over_budget: bool,
+}
+
+/// Whether a refit that took `passes` passes ran to [`REFIT_PASSES`].
+pub(crate) fn status_ran_to_cap(passes: u32) -> bool {
+    passes as usize >= REFIT_PASSES
 }
 
 impl RefitStatus {
@@ -571,7 +684,14 @@ impl RefitBuf {
         // first row after a restore or a copy, whose vectors hold only their
         // rows (task 335, F6). A flag a row on every other.
         if !self.reserved.0 && cap != OPEN {
-            self.reserve_full(x.len(), cap as usize);
+            // Under the adaptive refit, to its next try's rows: the room
+            // grows with the tries, never ahead of them.
+            let room = if self.next_try > 0 {
+                self.next_try
+            } else {
+                cap
+            };
+            self.reserve_full(x.len(), room as usize);
         }
         self.rows.extend_from_slice(x);
         self.rows.extend_from_slice(&[y, w, lam, lam_s]);
@@ -588,6 +708,16 @@ impl RefitBuf {
         }
         self.learned += 1;
         self.learned >= cap || (self.next_try > 0 && self.learned == self.next_try)
+    }
+
+    /// The refit tried at `first` learned rows and at each doubling after,
+    /// up to the count it fills at ([`crate::refit_rule`]): set on a buffer
+    /// that has learned nothing, its next try being then at `first`. A
+    /// `first` at or past the count leaves the count's single refit.
+    pub(crate) fn adapt(&mut self, first: u32, cap: u32) {
+        if !self.done && self.learned == 0 && first < cap {
+            self.next_try = first;
+        }
     }
 
     /// Whether the refit tries again at a later count, its span having run
@@ -1999,18 +2129,39 @@ mod tests {
         assert_eq!(a[4], 0.5, "an entry above the diagonal's blocks");
     }
 
-    /// The default count: 500 rows, ten a feature past 50 features, none
-    /// above 100. And the reservation: the rows and their four runs each,
-    /// `8 * rows * (features + 20)` bytes.
+    /// The default's room: the rows whose reservation `max_state_bytes`
+    /// holds, every target's together, on wherever it holds two rows a
+    /// coefficient, at any feature count (task 751). And the reservation:
+    /// the rows and their four runs each, `8 * rows * (features + 20)`
+    /// bytes.
     #[test]
-    fn the_default_count_scales_with_the_features_and_stops_past_100() {
-        assert_eq!(default_refit_rows(0), 500);
-        assert_eq!(default_refit_rows(1), 500);
-        assert_eq!(default_refit_rows(50), 500);
-        assert_eq!(default_refit_rows(51), 510);
-        assert_eq!(default_refit_rows(99), 990);
-        assert_eq!(default_refit_rows(100), 1000);
-        assert_eq!(default_refit_rows(101), 0);
+    fn the_default_room_is_the_cap_over_a_rows_reservation() {
+        let cap = crate::clock_span::DEFAULT_STATE_BYTES;
+        assert_eq!(
+            adaptive_refit_cap_rows(1, 1, true, cap),
+            (cap / (8 * 27)) as u32
+        );
+        assert_eq!(
+            adaptive_refit_cap_rows(1, 2, false, cap),
+            (cap / (2 * 8 * 21)) as u32
+        );
+        assert_eq!(
+            adaptive_refit_cap_rows(1, 1, true, u64::MAX),
+            MAX_REFIT_ROWS
+        );
+        // 2 * 8 * (k + 4 + 6 + 16) rows' bytes a coefficient: 100 features
+        // fit 256 KiB (2 * 101 rows of 1,008 bytes), 127 do not.
+        assert!(default_adaptive_refit(100, 1, true, true, cap));
+        assert!(!default_adaptive_refit(127, 1, true, true, cap));
+        assert!(default_adaptive_refit(127, 1, true, true, 4 * cap));
+        assert!(!default_adaptive_refit(
+            1,
+            1,
+            true,
+            true,
+            2 * 2 * 8 * 27 - 1
+        ));
+        assert!(default_adaptive_refit(1, 1, true, true, 2 * 2 * 8 * 27));
         assert_eq!(refit_reservation(20, 500, false), 160_000);
         assert_eq!(refit_reservation(20, 500, true), 184_000);
         assert_eq!(refit_reservation(1, 50, false), 8 * 50 * 21);

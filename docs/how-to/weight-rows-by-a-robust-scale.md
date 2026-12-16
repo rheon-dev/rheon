@@ -123,7 +123,7 @@ rows skipped for a null weight: 5
 
 ## Use a model's own scale of its residuals
 
-**To weight by residual volatility instead of raw target volatility, enable `emit_huber_scale=True` on `rp.spec.huber` and read `huber_scale_<target>`.** The emitted scale is read strictly before the current row and folds in each residual only when that row is learned, so spec `embargo` delays it automatically. All residuals entering it are [out-of-sample](../GLOSSARY.md#fitting-a-model) except during the initial refit (`huber_refit_rows`, default 500 rows, scaling to 10 rows per feature past 50 features and disabled past 100 features). See [The robust scale and the refit of the first rows](../explanation/robust-scale.md).
+**To weight by residual volatility instead of raw target volatility, enable `emit_huber_scale=True` on `rp.spec.huber` and read `huber_scale_<target>`.** The emitted scale is read strictly before the current row and folds in each residual only when that row is learned, so spec `embargo` delays it automatically. All residuals entering it are [out-of-sample](../GLOSSARY.md#fitting-a-model) except during the initial refit (`huber_refit_rows`; by default the first rows until their leverages settle the fit, within `max_state_bytes`). See [The robust scale and the refit of the first rows](../explanation/robust-scale.md).
 
 This recipe reads `huber_scale_y` from `huber` on `ticks.parquet` ([Example data](../EXAMPLE-DATA.md), noise spread `0.5`) to weight a second model by `1 / huber_scale_y²`:
 

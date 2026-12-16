@@ -224,37 +224,36 @@ pub const EXPECTILE_REFIT_PASSES: u32 = 50;
 /// The least of [`default_expectile_refit_rows`], kept for direct Rust callers.
 pub const DEFAULT_EXPECTILE_REFIT_ROWS: u32 = 200;
 
-/// Adaptive refit leverage ceiling (`h_max ≤ 1/16`, equivalently leave-one-out
-/// variance inflation `1 / (1 − h_i) ≤ 16/15` and Kish count `n_kish ≥ 16 · edf`,
-/// the cut `glm` reads), on the rows' own information ([`leverage_check`]).
-/// Under a ridge every leverage at the penalized fit is small because the
-/// penalty holds the fit. `glm` waits while its ridge holds more than 1/16
-/// of a coefficient, since its ridge is a fixed number of pseudo-rows that
-/// the rows outgrow. This ridge is `r W`, a share of the rows' weight, and
-/// holds the fit as much at every later row as at the check, so that wait
-/// would last to `max_state_bytes` (a ridge of 1 holds 0.75 to 0.81 of a
-/// slope at every doubling); and a check that read the penalized leverages
-/// handed over at a quarter to half the rows a ridge of 0 waits for, after
-/// which the one pass stood 0.054 of the batch fit's sampling error from it
-/// 1,500 rows on (mean of six streams at `τ = 0.9`, ridge 1; the penalized
-/// minimiser by scipy, `test_second_opinion_expectile.py`). Read from the
-/// rows alone, the check hands over where it would with no ridge, and the
-/// gap is 0.018, against 0.0064 for the buffer kept to the doubling before
-/// the state's cap. `glm`'s other wait, while the rows under half the cut
-/// determine less than half the fit's `edf`, is not taken: those rows'
-/// weights differ by the sides' ratio `τ/(1 − τ)` alone, which the Kish
-/// count reads, not by the orders of magnitude a Fisher weight can take that
-/// let a few rows own a `glm` fit; beside the penalized leverages it moved
-/// no handover on twelve streams (levels 0.1 to 0.99, ridges 0 to 1).
-const ADAPTIVE_H_CUT: f64 = 0.0625;
-/// Smallest initial row count before the first adaptive refit check.
-const ADAPTIVE_MIN_INIT: u32 = 16;
+// The adaptive refit's leverage ceiling, `crate::refit_rule::H_CUT`
+// (`h_max ≤ 1/16`, equivalently leave-one-out variance inflation
+// `1 / (1 − h_i) ≤ 16/15` and Kish count `n_kish ≥ 16 · edf`, the cut `glm`
+// and `huber` read), here on the rows' own information (`leverage_check`).
+// Under a ridge every leverage at the penalized fit is small because the
+// penalty holds the fit. `glm` waits while its ridge holds more than 1/16
+// of a coefficient, since its ridge is a fixed number of pseudo-rows that
+// the rows outgrow. This ridge is `r W`, a share of the rows' weight, and
+// holds the fit as much at every later row as at the check, so that wait
+// would last to `max_state_bytes` (a ridge of 1 holds 0.75 to 0.81 of a
+// slope at every doubling); and a check that read the penalized leverages
+// handed over at a quarter to half the rows a ridge of 0 waits for, after
+// which the one pass stood 0.054 of the batch fit's sampling error from it
+// 1,500 rows on (mean of six streams at `τ = 0.9`, ridge 1; the penalized
+// minimiser by scipy, `test_second_opinion_expectile.py`). Read from the
+// rows alone, the check hands over where it would with no ridge, and the
+// gap is 0.018, against 0.0064 for the buffer kept to the doubling before
+// the state's cap. `glm`'s other wait, while the rows under half the cut
+// determine less than half the fit's `edf`, is not taken: those rows'
+// weights differ by the sides' ratio `τ/(1 − τ)` alone, which the Kish
+// count reads, not by the orders of magnitude a Fisher weight can take that
+// let a few rows own a `glm` fit; beside the penalized leverages it moved
+// no handover on twelve streams (levels 0.1 to 0.99, ridges 0 to 1).
+
 /// The share of their weight the rows held at the last check keep, at or
 /// under which the buffer has plateaued: read from the decay itself, which
 /// no weight moves (`glm`'s rule: a doubling of rows of the same weight
 /// raises the Kish count by `(1 + D)²/(1 + D²)` where the older half keeps
 /// `D`, and the 15% growth this was first written as is `D ≤ 0.075`).
-const DECAY_PLATEAU_KEPT: f64 = 0.075;
+const DECAY_PLATEAU_KEPT: f64 = crate::refit_rule::DECAY_PLATEAU_KEPT;
 
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
@@ -1036,7 +1035,7 @@ fn chol_solve(a: &[f64], b: &[f64], k: usize, l: &mut Vec<f64>, x: &mut Vec<f64>
 /// Factor `A = L Lᵀ` into `l` with relative pivot floor [`PIVOT_FLOOR`]
 /// (against each pivot's own diagonal when `OWN`, else `A`'s largest
 /// diagonal). Returns `false` if any pivot fails or is non-finite.
-fn chol_factor_floor<const OWN: bool>(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
+pub(crate) fn chol_factor_floor<const OWN: bool>(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
     let top = (0..k).fold(0.0_f64, |m, i| m.max(a[at(i, i)]));
     if !(top > 0.0 && top.is_finite()) {
         return false;
@@ -1451,16 +1450,6 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     s
 }
 
-/// What an adaptive check reads of a fit: its largest leverage, its
-/// effective degrees of freedom (the leverages' sum), the rows above half
-/// the cut, and the Kish count of the weights the fit uses.
-struct Leverage {
-    h_max: f64,
-    edf: f64,
-    hi_count: usize,
-    n_kish: f64,
-}
-
 /// The leverages of the rows held at the fit `beta`, at the weights it
 /// uses, `c = v a` (each row's weight times its side's), from the rows' own
 /// information: `h = c (1/S + d'C⁻¹d)` about the weighted means beside an
@@ -1471,98 +1460,31 @@ struct Leverage {
 /// (features collinear over them), on all of them, `C + P`. Elsewhere it
 /// holds each slope at every later row as at the check, so leverages small
 /// for its sake alone say nothing of how settled the rows' sides are
-/// ([`ADAPTIVE_H_CUT`]). `n_kish = (Σ c)²/Σ c²`: at a tail level the
+/// ([`crate::refit_rule::H_CUT`]). `n_kish = (Σ c)²/Σ c²`: at a tail level the
 /// rows on the heavy side weigh `τ/(1 − τ)` times the rest and are what
 /// the fit is made of, so the count of the raw weights would count the
 /// light side's rows as if they determined it. `None` where the system has
 /// no factor.
-fn leverage_check(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> Option<Leverage> {
+fn leverage_check(
+    fit: &Fit,
+    beta: &[f64],
+    p: usize,
+    tau: f64,
+) -> Option<crate::refit_rule::Leverage> {
     let n = fit.n();
-    let icpt = fit.icpt;
+    let off = usize::from(fit.icpt);
     let cw: Vec<f64> = (0..n)
         .map(|i| fit.v[i] * side_weight(fit.y[i] - dot(&fit.z[i * p..(i + 1) * p], beta), tau))
         .collect();
-    let s: f64 = cw.iter().sum();
-    let s2: f64 = cw.iter().map(|c| c * c).sum();
-    if !(s > 0.0 && s.is_finite()) {
-        return None;
-    }
-    let off = usize::from(icpt);
-    let q = p - off;
-    let mut m = vec![0.0; q];
-    if icpt {
-        for (i, &c) in cw.iter().enumerate() {
-            let z = &fit.z[i * p + 1..(i + 1) * p];
-            for (mt, zt) in m.iter_mut().zip(z) {
-                *mt += c * zt;
-            }
-        }
-        m.iter_mut().for_each(|v| *v /= s);
-    }
-    let mut a = vec![0.0; q * (q + 1) / 2];
-    let mut d = vec![0.0; q];
-    for (i, &c) in cw.iter().enumerate() {
-        if c == 0.0 {
-            continue;
-        }
-        let z = &fit.z[i * p + off..(i + 1) * p];
-        for ((dt, zt), mt) in d.iter_mut().zip(z).zip(&m) {
-            *dt = zt - mt;
-        }
-        for t in 0..q {
-            let cd = c * d[t];
-            for (u, du) in d.iter().enumerate().take(t + 1) {
-                a[at(t, u)] += cd * du;
-            }
-        }
-    }
-    // The rows' own information: the penalty is kept only for a slope no
-    // row moves (its feature constant over the rows), which it holds
-    // whatever rows come; and where the rows alone do not factor (features
-    // collinear over them), the penalty holds that direction for good, and
-    // the check reads the penalized system.
-    let mut l = Vec::new();
-    let moved: Vec<bool> = (0..q).map(|t| a[at(t, t)] > 0.0).collect();
-    for t in (0..q).filter(|&t| !moved[t]) {
-        a[at(t, t)] += fit.pen[t + off];
-    }
-    if q > 0 && !chol_factor_floor::<true>(&a, q, &mut l) {
-        for t in (0..q).filter(|&t| moved[t]) {
-            a[at(t, t)] += fit.pen[t + off];
-        }
-        if !chol_factor_floor::<true>(&a, q, &mut l) {
-            return None;
-        }
-    }
-    let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
-    let mut u = vec![0.0; q];
-    for (i, &c) in cw.iter().enumerate() {
-        if c <= 0.0 {
-            continue;
-        }
-        let z = &fit.z[i * p + off..(i + 1) * p];
-        for t in 0..q {
-            let mut acc = z[t] - m[t];
-            for w in 0..t {
-                acc -= l[at(t, w)] * u[w];
-            }
-            u[t] = acc / l[at(t, t)];
-        }
-        let quad: f64 = u.iter().map(|t| t * t).sum();
-        let level = if icpt { 1.0 / s } else { 0.0 };
-        let h = (c * (level + quad)).min(1.0);
-        h_max = h_max.max(h);
-        edf += h;
-        if h > 0.5 * ADAPTIVE_H_CUT {
-            hi_count += 1;
-        }
-    }
-    Some(Leverage {
-        h_max,
-        edf,
-        hi_count,
-        n_kish: if s2 > 0.0 { s * s / s2 } else { 0.0 },
-    })
+    crate::refit_rule::leverage(
+        n,
+        p - off,
+        fit.icpt,
+        |i| &fit.z[i * p + off..(i + 1) * p],
+        &cw,
+        &fit.pen[off..],
+        1.0,
+    )
 }
 
 /// The one pass's sums rebuilt at the fit `beta`'s sides, in the model's
@@ -2187,10 +2109,7 @@ impl Expectile {
             let Some(check) = leverage_check(fit, &got.beta, p, tau) else {
                 return;
             };
-            let primary =
-                check.h_max <= ADAPTIVE_H_CUT && check.n_kish >= (1.0 / ADAPTIVE_H_CUT) * check.edf;
-            let bulk_settled = 20 * check.hi_count <= fit.n()
-                && check.n_kish >= (1.0 / ADAPTIVE_H_CUT) * check.edf;
+            let settled = check.settled(fit.n());
             let decay_plateau = had_check && plateau_kept;
             let (s_sum, g, c) = sums_at(fit, &got.beta, p, tau);
             // The check's fit and sums, whether or not it commits.
@@ -2202,7 +2121,7 @@ impl Expectile {
             }
             self.beta[j] = got.beta;
             self.fitted[j] = true;
-            if primary || bulk_settled || decay_plateau {
+            if settled || decay_plateau {
                 let r = &mut self.refit[j];
                 r.rows = Vec::new();
                 r.done = true;
@@ -2550,11 +2469,9 @@ impl Expectile {
                 let (due, adaptive_check) = if self.cfg.adaptive_refit {
                     let cap_rows = self.cfg.adaptive_cap_rows();
                     let next_due = if r.tried == 0 {
-                        (2u32.saturating_mul(p.max(1) as u32))
-                            .max(ADAPTIVE_MIN_INIT)
-                            .min(cap_rows)
+                        crate::refit_rule::first_check(p, cap_rows)
                     } else {
-                        r.tried.saturating_mul(2).min(cap_rows)
+                        crate::refit_rule::next_check(r.tried, cap_rows)
                     };
                     (r.learned >= next_due, true)
                 } else {
