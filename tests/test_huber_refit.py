@@ -67,7 +67,7 @@ def test_the_refit_is_statsmodels_converged_fit_on_the_buffer(kind, share):
 
 @pytest.mark.parametrize(
     ("kind", "rows", "seed", "share", "before", "after"),
-    [("huber", 20_000, 110, 0.25, 0.4261, 0.0025), ("sgd", 2_000, 100, 0.4, 2.9794, 0.0347)],
+    [("huber", 20_000, 110, 0.25, 0.4261, 0.0027), ("sgd", 2_000, 100, 0.4, 2.9794, 0.0109)],
 )
 def test_the_refit_frees_a_captured_stream(kind, rows, seed, share, before, after):
     """The capture the refit is there for (the module doc of
@@ -90,7 +90,9 @@ def test_the_refit_frees_a_captured_stream(kind, rows, seed, share, before, afte
     0.4261 and 2.9756 once more; the refitted ones do not move. With
     ``sgd``'s warm-up switching once its scale is known, its level's gains
     compared as gains and its rate capped (review 584), its one-pass gap
-    reads 2.9794; the refitted one does not move."""
+    reads 2.9794; the refitted one does not move. Refit by default when
+    the rows settle the fit rather than at 500 rows (task 751), the
+    refitted gaps read 0.0027 and 0.0109, from 0.0025 and 0.0347."""
     df = stream(rows, share, seed, level=1000.0)
     X = sm.add_constant(df["x"].to_numpy())
     oracle = sm.RLM(df["y"].to_numpy(), X, M=HuberT(1.345)).fit(scale_est="mad").params
@@ -152,6 +154,36 @@ def test_a_bank_saved_before_at_or_after_the_refit_resumes_to_the_bit(spec):
         assert pl.concat([head, tail]).equals(whole, null_equal=True), cut
 
 
+@pytest.mark.parametrize("spec", _specs(), ids=IDS)
+def test_the_adaptive_default_is_chunk_invariant_and_resumes_to_the_bit(spec):
+    """The default refit, tried at each doubling of the buffer, tries and
+    commits on counts of learned rows: chunks of 1, 7 and 600 rows give the
+    one chunk's output, and a bank saved between tries goes on to the bit.
+    ``quantile`` likewise."""
+    df = _frame()
+    q = dict(
+        targets=["y0", "y1"],
+        features=["x"],
+        clock="t",
+        gap_cap=50.0,
+        coef_every=1,
+        weight="w",
+        half_life=INF,
+    )
+    for s in (_without_refit(spec, None), rp.spec.quantile("m", quantile=0.7, **q)):
+        whole = rp.ModelBank([s]).fit_predict(df)
+        for rows in (1, 7, 600):
+            bank = rp.ModelBank([s])
+            parts = [bank.fit_predict(df.slice(i, rows)) for i in range(0, df.height, rows)]
+            assert pl.concat(parts).equals(whole, null_equal=True), rows
+        for cut in (16, 17, 40, 70, 130, 300, 600):
+            bank = rp.ModelBank([s])
+            head = bank.fit_predict(df.slice(0, cut))
+            loaded = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[s])
+            tail = loaded.fit_predict(df.slice(cut))
+            assert pl.concat([head, tail]).equals(whole, null_equal=True), cut
+
+
 def _without_refit(spec: dict, rows: int | None) -> dict:
     model = {k: v for k, v in spec["model"].items() if k != "huber_refit_rows"}
     if rows is not None:
@@ -165,17 +197,17 @@ def test_the_refit_moves_the_fit_after_its_row_and_not_the_weight(spec):
     those of a run whose refit waits past the data -- its scale read from
     the same buffered ``|e|`` -- only after a target's buffer fills, here
     its 200th learned row, and the weight the bank reports and gates on is
-    the run without a refit's (hard rule 8). The default at one feature is
-    500 rows, so a spec that does not name it is the spec at 500."""
+    the run without a refit's (hard rule 8). A spec that names no count
+    refits too, adaptively, at the weight of the run without one."""
     df = _frame()
     on = rp.ModelBank([spec]).fit_predict(df)["m"]
     off = rp.ModelBank([_without_refit(spec, 0)]).fit_predict(df)["m"]
     waits = rp.ModelBank([_without_refit(spec, df.height)]).fit_predict(df)["m"]
     default = rp.ModelBank([_without_refit(spec, None)]).fit_predict(df)["m"]
-    at_500 = rp.ModelBank([_without_refit(spec, 500)]).fit_predict(df)["m"]
-    assert default.equals(at_500, null_equal=True)
-    assert not default.equals(on, null_equal=True), "500 rows refit after 200"
+    assert not default.equals(off, null_equal=True)
+    assert not default.equals(on, null_equal=True)
     assert on.struct.field("weight_sum").equals(off.struct.field("weight_sum"))
+    assert default.struct.field("weight_sum").equals(off.struct.field("weight_sum"))
     learned = df.with_row_index("i").filter(
         pl.col("y0").is_not_null() & pl.col("y0").is_finite() & (pl.col("w") > 0)
     )
@@ -250,34 +282,38 @@ def test_the_largest_feature_set_is_the_refit_huber_on_its_features():
     assert not off.fit_predict(df)["m"].struct.field("pred_y").equals(b, null_equal=True)
 
 
-def test_the_default_count_grows_with_the_features_and_stops_above_100():
-    """The default count is ``max(500, 10 * features)`` up to 100 features
-    and none above: at 60 features the spec that does not name it is the
-    spec at 600, which parts from the one at 500; at 101 it is the spec with
-    the refit off, to the bit. A count given is taken at any width."""
-    rng = np.random.default_rng(5)
+def _wide(k: int, n: int, seed: int = 5) -> tuple[pl.DataFrame, list[str]]:
+    rng = np.random.default_rng(seed)
+    X = rng.standard_normal((n, k))
+    y = 1000.0 + X @ np.linspace(1.0, 2.0, k) + 0.5 * rng.standard_normal(n)
+    y[(rng.random(n) < 0.25) & (X[:, 0] > 0)] += 50.0
+    names = [f"x{i}" for i in range(k)]
+    return pl.DataFrame({**{c: X[:, i] for i, c in enumerate(names)}, "y": y}), names
 
-    def frame(k: int, n: int) -> tuple[pl.DataFrame, list[str]]:
-        X = rng.standard_normal((n, k))
-        y = 1000.0 + X @ np.linspace(1.0, 2.0, k) + 0.5 * rng.standard_normal(n)
-        y[(rng.random(n) < 0.25) & (X[:, 0] > 0)] += 50.0
-        names = [f"x{i}" for i in range(k)]
-        return pl.DataFrame({**{c: X[:, i] for i, c in enumerate(names)}, "y": y}), names
 
-    def preds(df: pl.DataFrame, names: list[str], **kw) -> pl.Series:
-        spec = rp.spec.huber("m", targets=["y"], features=names, half_life=INF, **kw)
-        return rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y")
+def _wide_preds(df: pl.DataFrame, names: list[str], **kw) -> pl.Series:
+    spec = rp.spec.huber("m", targets=["y"], features=names, half_life=INF, **kw)
+    return rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y")
 
-    df, names = frame(60, 700)
-    default = preds(df, names)
-    assert default.equals(preds(df, names, huber_refit_rows=600), null_equal=True)
-    assert not default.equals(preds(df, names, huber_refit_rows=500), null_equal=True)
-    assert not default.equals(preds(df, names, huber_refit_rows=0), null_equal=True)
-    df, names = frame(101, 260)
-    default = preds(df, names)
-    assert default.equals(preds(df, names, huber_refit_rows=0), null_equal=True)
-    given = preds(df, names, huber_refit_rows=200)
-    assert not given.equals(default, null_equal=True), "a count given is taken above 100"
+
+def test_the_default_refit_is_bounded_by_the_state_cap_not_the_features():
+    """A spec that names no count refits its first rows adaptively, within
+    the rows ``max_state_bytes`` holds at ``(features + 26) * 8`` bytes a
+    row (256 KiB a group by default), and on wherever those are at least
+    two rows a coefficient, whatever the width: at 60 features it refits;
+    at 120 the default room is 224 rows, under 242, and the spec is the
+    spec with the refit off, to the bit, until ``max_state_bytes`` makes
+    room. A count given is taken at any width."""
+    df, names = _wide(60, 700)
+    default = _wide_preds(df, names)
+    assert not default.equals(_wide_preds(df, names, huber_refit_rows=0), null_equal=True)
+    df, names = _wide(120, 400)
+    default = _wide_preds(df, names)
+    assert default.equals(_wide_preds(df, names, huber_refit_rows=0), null_equal=True)
+    roomy = _wide_preds(df, names, max_state_bytes=1 << 20)
+    assert not roomy.equals(default, null_equal=True), "room for the refit at 1 MiB"
+    given = _wide_preds(df, names, huber_refit_rows=300)
+    assert not given.equals(default, null_equal=True), "a count given is taken at 120"
 
 
 @pytest.mark.parametrize("kind", ["huber", "sgd"])
@@ -335,10 +371,11 @@ def test_the_refit_budget_is_refused_beside_another_loss():
 
 
 @pytest.mark.parametrize("kind", ["huber", "sgd"])
-def test_a_refit_off_by_its_default_past_100_features_is_said(kind):
-    """Past 100 features the default turns the refit of the first rows off
-    (a refit of 10 rows a feature runs for seconds a target there): the bank
-    says so once, and not at 100 features or where a count is given."""
+def test_a_refit_off_for_want_of_room_is_said(kind):
+    """Where ``max_state_bytes`` holds fewer than two rows a coefficient of
+    the first rows (from 116 features at the default 256 KiB), the default
+    leaves the refit off: the bank says so once, and not at 115 features,
+    where a count is given, or where ``max_state_bytes`` makes room."""
     rng = np.random.default_rng(584)
     build = rp.spec.huber if kind == "huber" else rp.spec.sgd
     loss = {} if kind == "huber" else {"loss": "huber"}
@@ -352,7 +389,8 @@ def test_a_refit_off_by_its_default_past_100_features_is_said(kind):
             b.fit(df)
         return [str(w.message) for w in caught if "refit" in str(w.message)]
 
-    notices = said(101)
-    assert len(notices) == 1 and "past the 100" in notices[0], notices
-    assert said(100) == []
-    assert said(101, huber_refit_rows=40) == []
+    notices = said(116)
+    assert len(notices) == 1 and "fewer than two rows a coefficient" in notices[0], notices
+    assert said(115) == []
+    assert said(116, huber_refit_rows=40) == []
+    assert said(116, max_state_bytes=1 << 20) == []

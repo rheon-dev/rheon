@@ -73,7 +73,7 @@ fn m8_5_a_tail_levels_count_is_the_heavy_sides() {
         }
         let got = fit.refit(3, tau, None).unwrap();
         let check = leverage_check(&fit, &got.beta, 3, tau).unwrap();
-        let need = check.edf / ADAPTIVE_H_CUT;
+        let need = check.edf / crate::refit_rule::H_CUT;
         assert_eq!(
             check.n_kish >= need,
             passes,

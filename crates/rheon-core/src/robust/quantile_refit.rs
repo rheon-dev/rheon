@@ -186,10 +186,18 @@ impl Robust {
         let kf = k as f64;
         // The rows counted one each, decayed: the stream's `nobs`.
         let count: f64 = (0..n).map(|i| v[i] / rows.w(i)).sum();
+        let trying = self.adaptive_try(n);
         if count.is_nan() || count < WARM_ROWS * kf {
             // Still the warm-up's least squares: the stream's sums are the
-            // batch fit's, and the refit leaves them, its scale the sketch
-            // from the one-pass `|e|` held.
+            // batch fit's. An adaptive try waits for the next; a refit's
+            // last leaves them, its scale the sketch from the one-pass `|e|`
+            // held.
+            if trying {
+                let e = held.resid.clone().unwrap_or_default();
+                let cap = self.refit_cap();
+                self.refit[j].reopen(held, &e, nf, cap);
+                return;
+            }
             self.scale_from_held(j, &held);
             return;
         }
@@ -423,14 +431,21 @@ impl Robust {
         self.solve_failures = failures;
         self.refit[j].ran(passes);
         let Some(b) = beta.filter(|_| solved) else {
+            if trying {
+                let e = held.resid.clone().unwrap_or_default();
+                let cap = self.refit_cap();
+                self.refit[j].reopen(held, &e, nf, cap);
+                return;
+            }
             self.refit[j].fail();
             self.solve_failures += 1;
             self.scale_from_held(j, &held);
             return;
         };
         // A refit that took every pass is counted, as `huber`'s is: its fit
-        // stands, the last pass's.
-        if self.refit[j].status().ran_to_cap() {
+        // stands, the last pass's. An adaptive try's is not: it waits.
+        let ran_to_cap = self.refit[j].status().ran_to_cap();
+        if ran_to_cap && !trying {
             self.solve_failures += 1;
         }
         // The sums as the stream takes each row scored by the converged fit
@@ -482,6 +497,15 @@ impl Robust {
         // replay: the next solve or nudge builds it again.
         *self.systems.slot(self.cfg.n_targets, j) = None;
         self.resolve_target(j, fitted_before);
+        // An adaptive try whose fit its rows do not settle hands them back,
+        // its fit and scale standing for the rows until the next try.
+        if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {
+            for (a, i) in absr.iter_mut().zip(0..n) {
+                *a = (rows.y(i) - fitted(&b, rows.x(i), intercept)).abs();
+            }
+            let cap = self.refit_cap();
+            self.refit[j].reopen(held, &absr, nf, cap);
+        }
     }
 
     /// Whether the refit stops after a pass of kind `kind` from `before` to

@@ -385,3 +385,27 @@ def test_refit_converges_against_lp_oracle_on_sparse_zero_inflated_and_binary_st
         loss_g = _weighted_check_loss(yg - yhat_g, wg, tau)
         oracle_g = _exact_weighted_qr_loss(Xg, yg, wg, tau)
         assert loss_g <= 1.25 * oracle_g + 0.05, (tau, loss_g, oracle_g)
+
+
+def test_a_refit_off_past_100_features_is_said():
+    """``quantile``'s default refit, ``max(500, 10 * features)`` rows, is off
+    past 100 features: the bank says so once, and not at 100 features or
+    where a count is given."""
+    rng = np.random.default_rng(751)
+
+    def said(k: int, **kw) -> list[str]:
+        cols = [f"x{i}" for i in range(k)]
+        df = pl.DataFrame({c: rng.standard_normal(30) for c in cols + ["y"]})
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=cols, quantile=0.5, half_life=INF, **kw
+        )
+        b = rp.ModelBank([spec])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            b.fit(df)
+        return [str(w.message) for w in caught if "refit" in str(w.message)]
+
+    notices = said(101)
+    assert len(notices) == 1 and "off past 100 features" in notices[0], notices
+    assert said(100) == []
+    assert said(101, quantile_refit_rows=400) == []

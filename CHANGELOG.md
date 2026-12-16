@@ -172,6 +172,97 @@ functions or window operators, outside the `Moves:` grammar.
   clock column mixes with any of them, as its `age` is null. Outputs and
   states are unchanged.
 
+
+- **`huber` and `sgd(loss="huber")` refit their first rows when the rows
+  determine the fit, not at a fixed count** (PLAN 751, the audit of fixed
+  row counts, PLAN 744). A spec that names no `huber_refit_rows` no longer
+  refits at `max(500, 10k)` rows with the refit off past 100 features. The
+  refit is tried at `max(2k, 16)` learned rows (`k` coefficients) and at
+  each doubling, each try converged and handed to the stream, and the
+  buffer is closed at the first try whose rows settle the fit by `glm`'s
+  and `expectile`'s rule, now shared (`refit_rule.rs`): every row's
+  leverage at most 1/16 (or at most one row in 20 above 1/32) and a Kish
+  count of 16 rows a degree of freedom, each read at the estimate's own
+  variance per row of information in units of its scale, Huber's
+  `E[ψ²]/(s E[ψ'])²`, so a share of outliers waits for more rows -- and
+  whose rows agree with themselves: the rows before the last try and the
+  rows since are fit apart (each from unit weights, with its own scale and
+  variance per row) and the try is kept only where
+  `T = (b_A − b_B)' [ρ_A s_A² H_A⁻¹ + ρ_B s_B² H_B⁻¹]⁻¹ (b_A − b_B)` is
+  within chi-square's 95% point on `k` degrees of freedom, a half that does
+  not converge or factor not agreeing; or once the last try's rows keep
+  under 7.5% of their weight; or at the most rows the group's
+  `max_state_bytes` holds (256 KiB by default: 1,213 rows at one feature
+  under the MAD), which bounds the buffer where the count did not (1,000
+  rows at 100 features held 1 MB). The leverage rule alone could not see a
+  share of outliers in the first rows only: with outliers in the first 500
+  of 8,000 rows and no decay (150 seeds, statsmodels' `RLM` on every row
+  as the oracle), the final coefficients' worst distance is 0.021 with the
+  agreement (0.72 without it, 0.058 at the count of 500) for `huber`, and
+  0.033 (0.29, 0.070) for `sgd(loss="huber")`. Where that room is under
+  two rows a coefficient (from 116 features at the default) the default
+  leaves the refit off, and the bank says so; there is no feature cliff. A
+  count given is taken as before. Measured on `y = 1000 + x'β + 0.5ε` with
+  +50 on a share of the rows with `x > 0`, no decay, 40 seeds, against
+  `RLM` (Huber 1.345, MAD) on all the rows: on clean streams of 2,000 rows
+  the mean row a refit is kept at is 221 at one feature and 474 at five.
+  The tries free the rows before it: at 20% outliers and one feature, the
+  mean distance of a prediction from the oracle's fit over rows 128 to 256
+  falls from 3.75 to 0.20 (`huber`) and 2.28 to 0.20 (`sgd`), and on clean
+  streams it does not move. The final slopes over 2,000 rows, streams past
+  0.05 from the oracle against the count of 500: `huber` at one feature 0
+  against 0 at 12% outliers (the worst 0.023 against 0.013) and 5 against
+  7 at 20%; at five features and 20% 10 against 16 (the worst 0.13 against
+  0.42); `sgd` 18 against 21 at one feature and 20%. Past Huber's
+  breakdown the gate can be wrong: at one feature and 20% over 120 seeds,
+  two streams end 6.87 and 6.68 from `RLM` at 2,000 rows, where the count
+  of 500 left them 0.023 and 0.032. Their buffers are past breakdown at
+  two tries running, so the rows before a try and the rows since agree,
+  off alike, and the stream never recovers from a fit kept there. On clean streams the two defaults are
+  the same fit for the rows after 500: against the true coefficients, in
+  standard errors of the batch fit (100 seeds), their errors differ by at
+  most 0.7% of a standard error at 150 to 8,000 rows, and before row 500
+  the new default is the closer to the batch fit (0.06 to 0.12 of a
+  standard error, where the one pass waiting for row 500 is 0.17 to
+  0.18). The oracle ledger's row-500 cell, `consistency_at_500`, measured
+  the count's own refit, which lands on that row to its tolerance; it now
+  reads the one pass the refit kept before it, and moves from 0.0002 to
+  0.007 (`huber`) and 0.025 (`sgd(loss="huber")`), with the cells after
+  it moving by 5% to 30%: raised. Withheld rows do not move. `quantile`
+  keeps its count, `max(500, 10k)` rows, off past 100 features: a try the
+  stream keeps stays in it for good, and the smoothed check loss's passes
+  over an early try's few dozen rows stop inside their tolerance at a
+  different pass when a constant is added to the target, so an early
+  commit moved the fit by hundreds to thousands of units in the last place
+  of the target's level, past what a refit of 500 rows moves it (a few),
+  and the level-shift and affine-feature equivariance cells failed. Kept
+  to a try that converged on a Newton pass with its band unfrozen, the
+  same try ended on its line search's floor at one level and converged at
+  another, a discrete outcome at the rounding.
+  `refit_budget` now reserves a default refit's room, as it does a span's
+  and `glm`'s: 256 KiB a group by default, where 500 rows at one feature
+  reserved 108 KB. The default 320 MiB therefore holds about 1,280 such
+  groups' refits pending at once, where it held about 3,100. A
+  reservation is returned when its refit runs, unless the spec rebuilds
+  a group's model mid-stream; in that case it is kept for the bank's life.
+  *State*: schema 75 (unreleased, shared with the window group close)
+  pins the rule a saved bank resolved, a key `refit_rule` (`"adaptive"`,
+  or `"fixed"` for a bank saved by 2.2.0 or before, which keeps its count
+  of `max(500, 10k)` for every group, those it meets after the load
+  included). No other layout change: the tries' places are the buffers'
+  existing next-try field, the room is the configuration's count, and the
+  agreement keeps nothing (a check over more tries in a row reads each
+  again from the buffer). A saved state continues under the definition it
+  holds (rule 5 tier (c)), to the bit. The kept fixture of the saved bank
+  whose `huber` spec takes the default (`bank_robust_se_warming`, v73 and
+  v74) no longer converts to the current fixture's bytes, which are built
+  under the adaptive rule; it is held to load, re-save stably and pin
+  `"fixed"`, and its frames continue to the bit (rule 5's seventy-seventh
+  exception, granted by the user). `glm` and `expectile` are
+  unchanged to the bit (their rule moved to `refit_rule.rs`). The current
+  fixture of that bank is regenerated. Moves: `huber.*`, `sgd.*` under
+  `loss="huber"`.
+
 ### Performance
 
 - **A window run under `group_close` pays for its index** (PLAN 718):

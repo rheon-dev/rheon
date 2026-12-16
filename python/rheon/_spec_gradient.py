@@ -93,9 +93,12 @@ def sgd(
         abruptly. Refused outside ``loss = "huber"``.
     ``huber_refit_rows``
         Number of learned rows after which each target's initial rows are
-        refit once to their converged Huber solution. Default
-        ``max(500, 10 * features)`` up to 100 features, and ``0`` (off) above
-        100 features with a one-time warning. Must be in ``[0, 2 ** 20]``;
+        refit once to their converged Huber solution. Unset, the refit is
+        adaptive, as ``huber``'s: tried at each doubling from ``max(2k, 16)``
+        rows and kept once its rows determine the fit and its rows before
+        and since the last try, fit apart, agree, or at the most rows
+        ``max_state_bytes`` holds; off, with a one-time warning, where that
+        is under two rows a coefficient. Must be in ``[0, 2 ** 20]``;
         ``0`` keeps the pure one-pass fit. Refused when ``huber_delta = inf``
         (if above 0), beside ``huber_refit_span``, or outside
         ``loss = "huber"``.

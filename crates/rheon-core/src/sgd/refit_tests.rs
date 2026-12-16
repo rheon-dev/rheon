@@ -641,3 +641,44 @@ fn the_refits_ridge_is_relative_to_each_columns_spread() {
         }
     }
 }
+
+#[test]
+fn the_adaptive_refit_tries_commits_and_saves_between_tries_to_the_bit() {
+    // The adaptive refit (`Sgd::adapt_refit`): each target commits at a try
+    // (a doubling from 16), the tries move the fit before the commit, and
+    // a save and a load between tries goes on to the bit, zero weights and
+    // null targets included.
+    let data = rows(900, true);
+    let make = |adapt: bool| {
+        let mut m = Sgd::new(cfg(600, false, LearningRate::AdaGrad, Decay::Lam(1.0))).unwrap();
+        if adapt {
+            m.adapt_refit();
+        }
+        m
+    };
+    let mut m = make(true);
+    let whole = run(&mut m, &data);
+    let status = m.refit_status();
+    for st in &status {
+        assert!(st.done, "{status:?}");
+        assert!(
+            st.learned.is_power_of_two() || st.learned == 600,
+            "{status:?}"
+        );
+    }
+    let waits = run(&mut make(false), &data);
+    assert_ne!(
+        bits(&whole[..300]),
+        bits(&waits[..300]),
+        "the tries move the fit"
+    );
+    for cut in [16, 17, 33, 100, 250] {
+        let mut m = make(true);
+        let mut parts = run(&mut m, &data[..cut]);
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut back = Sgd::restore(&rmp_serde::from_slice(&bytes).unwrap())
+            .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+        parts.extend(run(&mut back, &data[cut..]));
+        assert_eq!(bits(&whole), bits(&parts), "cut {cut}");
+    }
+}

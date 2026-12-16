@@ -443,9 +443,10 @@ pub struct SgdCfg {
     /// Each target's first `refit_rows` learned rows refit to the converged
     /// Huber fit, once ([`crate::huber_refit`]): the coefficients set to it
     /// and the residual scale rebuilt from its residuals, a spec's
-    /// `huber_refit_rows`, by default `max(500, 10 · features)` under the
-    /// Huber loss up to 100 features and off above
-    /// ([`crate::default_refit_rows`]); 0 is off.
+    /// `huber_refit_rows`; 0 is off. A spec that names no count runs the
+    /// adaptive refit under the Huber loss ([`Sgd::adapt_refit`]), its count
+    /// then the rows `max_state_bytes` holds
+    /// ([`crate::adaptive_refit_cap_rows`]).
     /// Huber only. A state written before schema 64 has no such field and
     /// was fitted without a refit, so it loads as 0 and goes on as it was.
     #[serde(default)]
@@ -1720,6 +1721,21 @@ impl Sgd {
             .count() as u64
     }
 
+    /// Refit each target's first rows adaptively, as `huber` does
+    /// ([`crate::Robust::adapt_refit`]): tried at `max(2k, 16)` learned rows
+    /// and at each doubling, handed to the stream at the first try whose fit
+    /// its rows settle, and at the latest at [`SgdCfg::refit_rows`]. Set on
+    /// a model that has learned no row.
+    pub fn adapt_refit(&mut self) {
+        if self.cfg.refit_clock.is_some() || self.cfg.refit_rows == 0 {
+            return;
+        }
+        let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
+        for b in &mut self.refit {
+            b.adapt(first, self.cfg.refit_rows);
+        }
+    }
+
     /// Give every target's refit up before it begins, past the spec's
     /// `refit_budget` ([`SgdCfg::refit_rows`]): a bank does this to a
     /// group whose reservation the budget cannot take, and to the models
@@ -2176,9 +2192,20 @@ impl Sgd {
         } else {
             vec![REFIT_RIDGE; self.cfg.n_features]
         };
+        // An adaptive try before the last ([`Self::adapt_refit`]): one that
+        // no pass solves, that takes every pass, or whose fit its rows do
+        // not settle hands its rows back and waits for the next.
+        let trying =
+            self.cfg.refit_clock.is_none() && (rows.len() as u64) < u64::from(self.cfg.refit_rows);
         let Some((fit, passes)) =
             huber_refit::irls(&rows, intercept, delta, self.cfg.huber_scale, &ridge, &l2)
         else {
+            if trying {
+                let e = held.resid.clone().unwrap_or_default();
+                let cap = self.cfg.refit_cap();
+                self.refit[j].reopen(held, &e, self.cfg.n_features, cap);
+                return;
+            }
             // No pass solved: the one-pass fit stands, and the refit says
             // so; its scale the sketch from the one-pass `|e|` held.
             self.refit[j].fail();
@@ -2195,11 +2222,55 @@ impl Sgd {
         let absr: Vec<f64> = (0..rows.len())
             .map(|i| (rows.y(i) - huber_refit::fitted(&fit, rows.x(i), intercept)).abs())
             .collect();
-        let again = self.cfg.refit_clock.is_some() && {
-            let s_try = huber_refit::scale_of(self.cfg.huber_scale, &absr, &rows.scale_weights());
+        let s_try = huber_refit::scale_of(self.cfg.huber_scale, &absr, &rows.scale_weights());
+        let again = if self.cfg.refit_clock.is_some() {
             !s_try.is_some_and(|sc| {
                 sc > huber_refit::REFIT_ROUNDING * huber_refit::fitted_terms(&rows, &fit, intercept)
             })
+        } else if trying {
+            // The M-estimate's variance per row of information, as
+            // `huber`'s tries read it (`Robust::try_settled`).
+            let r: Vec<f64> = (0..rows.len())
+                .map(|i| rows.y(i) - huber_refit::fitted(&fit, rows.x(i), intercept))
+                .collect();
+            let cut = delta * s_try.unwrap_or(1.0);
+            let rho = huber_refit::m_rho(&r, &rows.decayed_weights(), s_try, |ri| {
+                (ri.clamp(-cut, cut), f64::from(u8::from(ri.abs() < cut)))
+            });
+            let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
+            let pen: Vec<f64> = ridge
+                .iter()
+                .map(|r| if *r > 0.0 { *r } else { 1.0 })
+                .collect();
+            huber_refit::status_ran_to_cap(passes)
+                || !huber_refit::try_settled(
+                    &rows,
+                    rho,
+                    intercept,
+                    None,
+                    &pen,
+                    first,
+                    |h, v, vs| {
+                        // Each half under `irls`'s loss: its `l2` at the half's
+                        // rows, counted one each.
+                        let count: f64 = (0..h.len())
+                            .filter(|&i| v[i] > 0.0)
+                            .map(|i| v[i] / h.w(i))
+                            .sum();
+                        let penalty: Vec<f64> = l2.iter().map(|l| l * count).collect();
+                        crate::refit_agree::huber_half(
+                            h,
+                            v,
+                            vs,
+                            intercept,
+                            delta,
+                            self.cfg.huber_scale,
+                            &penalty,
+                        )
+                    },
+                )
+        } else {
+            false
         };
         match &self.scaler {
             Some(sc) if !self.warmup.switched() => {

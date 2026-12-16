@@ -80,8 +80,8 @@ CASES: dict[str, tuple[Any, dict[str, Any], bool]] = {
     "kalman": (rp.spec.kalman, {"coef_half_life": 100.0}, True),
     "lasso": (rp.spec.lasso, {"penalties": [0.01]}, False),
     "huber": (rp.spec.huber, {}, False),
-    # sgd's Huber loss: its refit of the first rows (default 500) runs again
-    # on the rebuilt model, 500 learned rows after the reset.
+    # sgd's Huber loss: its refit of the first rows runs again on the
+    # rebuilt model, from the reset's row on.
     "sgd huber": (rp.spec.sgd, {"loss": "huber", "learning_rate": 0.02}, False),
     "quantile": (rp.spec.quantile, {"quantile": 0.5}, False),
     "pa": (rp.spec.pa, {}, False),
@@ -253,12 +253,13 @@ def test_chunking_and_save_load_across_the_reset(name, df, tmp_path):
 @pytest.mark.parametrize("name", ["huber", "sgd huber"])
 def test_the_refit_starts_over_after_a_reset(name, df, tmp_path):
     """A reset rebuilds the model as a fresh bank would, its refit buffer
-    empty: the refit of the first 500 learned rows runs before the break and
-    again 500 rows after the reset, each moving the fit (a run whose refit
-    waits past the rows, its scale read from the same buffered residuals,
-    parts there and not before). A save and a load between the reset and
-    the second refit, and after it, go on to the bit."""
+    empty: a refit of the first 500 learned rows, a count given, runs before
+    the break and again 500 rows after the reset, each moving the fit (a run
+    whose refit waits past the rows, its scale read from the same buffered
+    residuals, parts there and not before). A save and a load between the
+    reset and the second refit, and after it, go on to the bit."""
     s = spec(name)
+    s = {**s, "model": {**s["model"], "huber_refit_rows": 500}}
     off = {**s, "model": {**s["model"], "huber_refit_rows": 100_000}}
     one = run(rp.ModelBank([s], threads=1), df)
     t = first_fire(one)

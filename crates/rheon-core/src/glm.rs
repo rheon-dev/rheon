@@ -697,9 +697,7 @@ pub const DEFAULT_GLM_REFIT_ROWS: u32 = 200;
 /// Adaptive refit leverage ceiling (`h_max ≤ 1/16`, equivalently linear-
 /// predictor Fisher SE `SE(η̂_i) ≤ σ_i / 4`, leave-one-out variance inflation
 /// `1 / (1 − h_i) ≤ 16/15`, and Kish count `n_kish ≥ 16 · edf`).
-const ADAPTIVE_H_CUT: f64 = 0.0625;
-/// Smallest initial row count before the first adaptive refit check.
-const ADAPTIVE_MIN_INIT: u32 = 16;
+const ADAPTIVE_H_CUT: f64 = crate::refit_rule::H_CUT;
 
 /// The adaptive refit's rule for a fit whose largest leverage is past
 /// [`ADAPTIVE_H_CUT`], the bulk's: at most one row in 20 above half the
@@ -771,7 +769,7 @@ fn ridge_share(g: &[f64], l: &[f64], pen: &[f64], k: usize, v: &mut Vec<f64>) ->
 /// 15% growth this was first written as is `D ≤ 0.075`. It is read from
 /// the decay itself, which no weight moves: with no decay it is 1 and the
 /// buffer never plateaus, whatever the weights.
-const DECAY_PLATEAU_KEPT: f64 = 0.075;
+const DECAY_PLATEAU_KEPT: f64 = crate::refit_rule::DECAY_PLATEAU_KEPT;
 
 /// The most bytes one group's refit buffers may hold, all its targets
 /// together: 256 KB. The buffers are the one part of the state whose size
@@ -4726,11 +4724,9 @@ impl OnlineModel for Glm {
                     let (due, adaptive_check) = if self.cfg.adaptive_refit {
                         let cap_rows = self.cfg.adaptive_cap_rows();
                         let next_due = if r.tried == 0 {
-                            (2u32.saturating_mul(p.max(1) as u32))
-                                .max(ADAPTIVE_MIN_INIT)
-                                .min(cap_rows)
+                            crate::refit_rule::first_check(p, cap_rows)
                         } else {
-                            r.tried.saturating_mul(2).min(cap_rows)
+                            crate::refit_rule::next_check(r.tried, cap_rows)
                         };
                         (r.learned >= next_due, true)
                     } else {

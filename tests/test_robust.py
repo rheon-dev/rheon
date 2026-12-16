@@ -186,7 +186,10 @@ def test_quantile_coverage_is_the_level_asked_for():
     # holds a ninth of them -- so the whole stream reads a little under the
     # level and its second half reads the level: 0.858 and 0.893 measured,
     # where the frozen IRLS weights this replaced read 0.777 and 0.855 (N9).
-    assert 0.84 < below < 0.90, below
+    # The refit of the first rows by default once they settle the fit
+    # (task 751) frees the warm-up's rows early: 0.9010 and 0.9008, where
+    # the refit at 500 rows read 0.8980 and 0.9008 and none 0.8934 and 0.8995.
+    assert 0.84 < below < 0.91, below
     assert 0.87 < after < 0.92, after
 
 
@@ -1015,7 +1018,9 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
     n = 60
     x = rng.standard_normal(n)
     df = pl.DataFrame({"x0": x, "x1": rng.standard_normal(n), "y0": 2.0 * x})
-    extra = {"huber_refit_rows": 0} if loss == "huber" else {"quantile": 0.5}
+    extra = (
+        {"huber_refit_rows": 0} if loss == "huber" else {"quantile": 0.5, "quantile_refit_rows": 0}
+    )
 
     def run(**kw):
         spec = getattr(rp.spec, loss)(

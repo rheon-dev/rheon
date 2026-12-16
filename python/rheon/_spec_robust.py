@@ -112,11 +112,17 @@ def huber(
         skipped rows. Defaults to ``False``.
     ``huber_refit_rows``
         Positive-weight learned rows per target buffered for a one-time exact
-        IRLS refit before continuing online. Defaults to
-        ``max(500, 10 * features)`` up to 100 features and off above 100 (with
-        one readiness warning). Maximum ``2**20``; set ``0`` to disable. Refused
-        beside ``huber_refit_span``, ``ridge_scale="sum"``, or
-        ``huber_delta=float("inf")``.
+        IRLS refit before continuing online. Unset, the refit is adaptive: it
+        runs at ``max(2k, 16)`` rows (``k`` coefficients) and at each doubling,
+        and the first run whose rows determine the fit is kept -- every row's
+        leverage, times the M-estimate's variance in units of ``s``, at most
+        1/16 (or all but one row in 20 at most 1/32), with an effective count
+        of at least 16 rows a coefficient, and the rows before and since the
+        last run, fit apart, agreeing within a chi-square test at 5% -- or
+        the last the group's ``max_state_bytes`` holds. Off, with one readiness warning, where that
+        is under two rows a coefficient. Maximum ``2**20``; set ``0`` to
+        disable. Refused beside ``huber_refit_span``, ``ridge_scale="sum"``,
+        or ``huber_delta=float("inf")``.
     ``huber_refit_span``
         Clock-span counterpart to ``huber_refit_rows``, in clock units (finite
         and positive). Buffers rows from each target's first learned row through
@@ -138,9 +144,9 @@ def huber(
         ``half_life`` or ``huber_scale_half_life`` if the level can shift.
     ``max_state_bytes``
         Maximum refit-buffer memory per group in bytes under
-        ``huber_refit_span`` (default ``262_144``, 256 KB; bounded by the bank's
-        ``max_total_bytes``). Emits a readiness warning past half the cap and
-        raises an error past the cap.
+        ``huber_refit_span`` or the adaptive default (default ``262_144``, 256
+        KB; bounded by the bank's ``max_total_bytes``). Under the span, emits a
+        readiness warning past half the cap and raises an error past the cap.
 
     .. rubric:: Output
 

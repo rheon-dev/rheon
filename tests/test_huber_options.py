@@ -629,10 +629,10 @@ class TestHuberSolveEvery:
     and the coefficients hold in between, ``coef`` on every row showing each
     solve. (Until then the fit was first solved on the row its target had
     been present on a row per coefficient, the third, and the cadence
-    counted from it.) The refit of
-    the first rows solves the target once more, on the row its 500th learned
-    row arrives, and leaves the schedule as it stood (``robust.rs``,
-    ``refit_target``). Under the Huber loss a cadence moves the trajectory
+    counted from it.) A refit of the first rows solves the target once
+    more, on the row its 500th learned row arrives (each try of the
+    default's, on its row), and leaves the schedule as it stood
+    (``robust.rs``, ``refit_target``). Under the Huber loss a cadence moves the trajectory
     (the weights read the fit), so a scheduled run is not the every-row run
     held between solves; the schedule and the predictions read from the
     coefficients reported are what is pinned."""
@@ -682,7 +682,9 @@ class TestHuberSolveEvery:
                 last = i
         return want
 
-    @pytest.mark.parametrize("refit", [None, 0], ids=["the default refit", "no refit"])
+    @pytest.mark.parametrize(
+        "refit", [None, 500, 0], ids=["the default refit", "a refit of 500", "no refit"]
+    )
     def test_the_fit_moves_on_the_scheduled_rows_and_holds_between(self, refit):
         df = self.frame()
         kw = {} if refit is None else {"huber_refit_rows": refit}
@@ -695,11 +697,19 @@ class TestHuberSolveEvery:
         on_the_edge = sum(t[b] - t[a] == self.EVERY for a, b in zip(want, want[1:], strict=False))
         assert on_the_edge > 10, on_the_edge
         # Every row has weight, so the 500th learned row is row 499, off
-        # the schedule: the refit's one solve, and no other row more.
+        # the schedule: the refit's one solve, and no other row more. The
+        # default refit's tries solve on the rows its 16th, 32nd, ... learned
+        # rows arrive, and no other row more.
         refit_row = 499
         assert refit_row not in want
-        extra = [] if refit == 0 else [refit_row]
-        assert moved == sorted(want + extra)
+        if refit is None:
+            tries = {16 * 2**j - 1 for j in range(8)}
+            extra = [i for i in moved if i not in want]
+            assert extra and set(extra) <= tries, extra
+            assert set(want) <= set(moved)
+        else:
+            extra = [] if refit == 0 else [refit_row]
+            assert moved == sorted(want + extra)
         # Each prediction is the coefficients the row before reported:
         # `b0 + x0*b1 + x1*b2`, added left to right with each product
         # rounded, as the library adds it (Rust fuses no multiply into an

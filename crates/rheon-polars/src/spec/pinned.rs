@@ -490,10 +490,18 @@ pub struct Pinned {
     /// kernel pilot); 2.1.0 read raw `iv_sparse` (`1.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iv_floor: Option<IvFloorPin>,
+    /// The refit of the first rows a `huber` or `sgd(loss = "huber")` spec
+    /// that gives no count takes: `"adaptive"` (tried at
+    /// each doubling, handed over once its rows settle the fit); 2.1.0 and
+    /// 2.2.0 read `"fixed"` (`max(500, 10 · features)` rows, off past 100
+    /// features). Schema 75's: a state of 74 holds every other pin and is
+    /// given this one at its load ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refit_rule: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 36] = [
+pub const PINNED_KEYS: [&str; 37] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -530,6 +538,7 @@ pub const PINNED_KEYS: [&str; 36] = [
     "selection_half_life",
     "radius",
     "iv_floor",
+    "refit_rule",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -647,6 +656,7 @@ macro_rules! plain_keys {
         );
         $m!(radius, ex_radius, put_radius, d_radius);
         $m!(iv_floor, ex_iv_floor, put_iv_floor, d_iv_floor);
+        $m!(refit_rule, ex_none, put_none, d_refit_rule);
     };
 }
 
@@ -841,6 +851,13 @@ fn without(mut o: DriftOptions, given: Option<&DriftOptions>) -> Option<DriftOpt
 /// left out, as the spec that wrote it left it.
 pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
     if schema >= PINNED_FROM_SCHEMA {
+        // 2.2.0's state (schema 74) holds every pin but those added since,
+        // which it resolved as 2.1.0 did.
+        if schema < REFIT_PINNED_FROM_SCHEMA {
+            for s in specs {
+                s.pin_refit_rule(Era::Released);
+            }
+        }
         return;
     }
     for s in specs {
@@ -870,6 +887,12 @@ pub(crate) fn aligned(given: Vec<Spec>, file: &[Spec]) -> Vec<Spec> {
 /// The schema from which a saved spec holds its pins.
 pub(crate) const PINNED_FROM_SCHEMA: u32 = 74;
 
+/// The schema from which a saved spec holds its `refit_rule` pin: a state
+/// of 74 (2.2.0) resolved the refit of the first rows as 2.1.0 did.
+pub(crate) const REFIT_PINNED_FROM_SCHEMA: u32 = 75;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= REFIT_PINNED_FROM_SCHEMA);
+
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
 impl Spec {
@@ -882,6 +905,25 @@ impl Spec {
     /// any pin it holds already. Part of [`Spec::fill_defaults`].
     pub fn pin_defaults(&mut self) {
         self.pin(Era::Current);
+    }
+
+    /// Pin `refit_rule` at `era`'s value where the spec leaves the refit's
+    /// count out and holds no pin of it.
+    pub(crate) fn pin_refit_rule(&mut self, era: Era) {
+        if self.pins().is_none_or(|p| p.refit_rule.is_none())
+            && let Some(v) = self.d_refit_rule(era)
+        {
+            self.pinned.get_or_insert_default().refit_rule = Some(v);
+        }
+    }
+
+    /// Whether the spec's default refit of the first rows is the fixed
+    /// count 2.1.0 and 2.2.0 resolved (its `refit_rule` pin), not the
+    /// adaptive rule.
+    pub(crate) fn refit_fixed(&self) -> bool {
+        self.pins()
+            .and_then(|p| p.refit_rule.as_deref())
+            .is_some_and(|r| r == "fixed")
     }
 
     pub(crate) fn pin(&mut self, era: Era) {
@@ -1780,6 +1822,37 @@ impl Spec {
         (!l.is_empty()).then_some(l)
     }
 
+    /// The refit of the first rows where a spec gives no count or span:
+    /// `"adaptive"` now, `"fixed"` in 2.1.0 and 2.2.0.
+    fn d_refit_rule(&self, era: Era) -> Option<String> {
+        let left_out = match &self.model {
+            ModelKind::Huber {
+                huber_refit_rows,
+                huber_refit_span,
+                ..
+            } => huber_refit_rows.is_none() && huber_refit_span.is_none(),
+            // `quantile` keeps its fixed count in every release so far.
+            ModelKind::Sgd {
+                loss,
+                huber_refit_rows,
+                huber_refit_span,
+                ..
+            } => {
+                loss.as_deref() == Some("huber")
+                    && huber_refit_rows.is_none()
+                    && huber_refit_span.is_none()
+            }
+            _ => false,
+        };
+        left_out.then(|| {
+            match era {
+                Era::Current => "adaptive",
+                Era::Released => "fixed",
+            }
+            .into()
+        })
+    }
+
     fn d_split_test(&self, era: Era) -> Option<String> {
         match &self.model {
             ModelKind::HoeffdingTreeClassifier(t) if t.merit_preprune != Some(false) => {
@@ -2137,7 +2210,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 18] = [
+    const SPECS: [&str; 19] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -2156,6 +2229,7 @@ mod tests {
         r#"{"name": "p", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0"], "half_life": 50.0}"#,
         r#"{"name": "q", "model": {"type": "hoeffding_tree_regressor"}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "r", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
+        r#"{"name": "s", "model": {"type": "huber"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -2227,7 +2301,8 @@ mod tests {
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
     /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01);
     /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
-    const MOVED: [&str; 24] = [
+    /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
+    const MOVED: [&str; 25] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2245,6 +2320,7 @@ mod tests {
         "power",
         "prior_level",
         "radius",
+        "refit_rule",
         "reg_covar",
         "ridge",
         "schedule",
@@ -2273,7 +2349,37 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
 p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
 q: {"max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
+s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
 "#;
+
+    /// A state of schema 74 (2.2.0) holds every pin but `refit_rule`, and is
+    /// given 2.1.0's fixed count at its load; one of 75 holds its own; a
+    /// count given takes no pin.
+    #[test]
+    fn a_schema_74_spec_keeps_the_fixed_refit() {
+        let text = SPECS[18];
+        let mut s: Spec = serde_json::from_str(text).unwrap();
+        s.pin(Era::Current);
+        let mut old = s.clone();
+        old.pinned.as_mut().unwrap().refit_rule = None;
+        let mut specs = [old.clone()];
+        pin_released(&mut specs, PINNED_FROM_SCHEMA);
+        assert!(specs[0].refit_fixed());
+        let mut specs = [old];
+        pin_released(&mut specs, REFIT_PINNED_FROM_SCHEMA);
+        assert!(!specs[0].refit_fixed());
+        assert_eq!(
+            s.pins().unwrap().refit_rule.as_deref(),
+            Some("adaptive"),
+            "a new spec takes the adaptive rule"
+        );
+        let mut given: Spec = serde_json::from_str(
+            &text.replace(r#""huber"}"#, r#""huber", "huber_refit_rows": 500}"#),
+        )
+        .unwrap();
+        given.pin(Era::Released);
+        assert!(given.pins().is_none_or(|p| p.refit_rule.is_none()));
+    }
 
     #[test]
     fn every_key_is_listed() {
@@ -2314,6 +2420,7 @@ r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
             selection_half_life: Some(SelectionMemory::Own),
             radius: Some(RadiusPin::Auto),
             iv_floor: Some(IvFloorPin::Pilot),
+            refit_rule: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

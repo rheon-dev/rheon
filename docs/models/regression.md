@@ -488,7 +488,7 @@ Exponentially weighted Huber regression on running sums that down-weights rows w
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`, optional `huber_scale_<t>` (`emit_huber_scale=True`). |
 | **Cost & state** | $O(k^2)$ per-target weighted Gram update + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and MAD/RMS scale (or `huber_scale_half_life`); refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit at `huber_refit_rows` (default 500 up to 100 features). |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit of the first rows, by default once their leverages settle the fit (within `max_state_bytes`), or at `huber_refit_rows`. |
 
 Use `huber` instead of [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when heavy outliers would pull ordinary least squares off course. Use [`quantile`](#quantile--robust-regression) for conditional medians or tail quantiles, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="huber"` when `O(k)` per-row updates are required instead of `O(k²)`.
 

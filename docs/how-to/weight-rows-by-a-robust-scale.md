@@ -123,7 +123,7 @@ rows skipped for a null weight: 5
 
 ## Use a model's own scale of its residuals
 
-**To weight by residual volatility instead of raw target volatility, enable `emit_huber_scale=True` on `rp.spec.huber` and read `huber_scale_<target>`.** The emitted scale is read strictly before the current row and folds in each residual only when that row is learned, so spec `embargo` delays it automatically. All residuals entering it are [out-of-sample](../GLOSSARY.md#fitting-a-model) except during the initial refit (`huber_refit_rows`, default 500 rows, scaling to 10 rows per feature past 50 features and disabled past 100 features). See [The robust scale and the refit of the first rows](../explanation/robust-scale.md).
+**To weight by residual volatility instead of raw target volatility, enable `emit_huber_scale=True` on `rp.spec.huber` and read `huber_scale_<target>`.** The emitted scale is read strictly before the current row and folds in each residual only when that row is learned, so spec `embargo` delays it automatically. All residuals entering it are [out-of-sample](../GLOSSARY.md#fitting-a-model) except during the initial refit (`huber_refit_rows`; by default the first rows until their leverages settle the fit and its two halves agree, within `max_state_bytes`). See [The robust scale and the refit of the first rows](../explanation/robust-scale.md).
 
 This recipe reads `huber_scale_y` from `huber` on `ticks.parquet` ([Example data](../EXAMPLE-DATA.md), noise spread `0.5`) to weight a second model by `1 / huber_scale_y²`:
 
@@ -145,7 +145,7 @@ print(f"rows skipped for a null weight: {bank.summary()['rows_skipped'][0]}")
 ```
 
 ```text
-huber_scale_y on the last row: 0.506; the noise's spread is 0.5
+huber_scale_y on the last row: 0.499; the noise's spread is 0.5
 rows skipped for a null weight: 4
 ```
 
@@ -190,9 +190,9 @@ for name in ["least_squares", *norms]:
 ```text
 least_squares: intercept 2.028 (planted 1), mse on the good rows 1.2502 (noise 0.25)
         huber: intercept 1.103 (planted 1), mse on the good rows 0.2581 (noise 0.25), scale 0.563
-        tukey: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.546
-      andrews: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.547
-       hampel: intercept 1.003 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.549
+        tukey: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.550
+      andrews: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.550
+       hampel: intercept 1.003 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.552
        ramsay: intercept 1.012 (planted 1), mse on the good rows 0.2475 (noise 0.25), scale 0.547
 ```
 

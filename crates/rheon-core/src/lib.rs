@@ -158,6 +158,8 @@ pub mod qp;
 mod rcf;
 mod rcov;
 mod realized;
+mod refit_agree;
+mod refit_rule;
 mod refusals;
 mod rls;
 mod robust;
@@ -370,9 +372,9 @@ pub use hst::{
     HST_MAX_HEIGHT, HST_MAX_STATE_BYTES, HalfSpaceTrees, HalfSpaceTreesCfg, LimitsOutOfRange,
 };
 pub use huber_refit::{
-    BIN_REFIT_ROWS_PER_BIN, DEFAULT_REFIT_MAX_FEATURES, DEFAULT_REFIT_ROWS, MAX_REFIT_ROWS,
-    REFIT_PASSES, REFIT_RUNS_PER_ROW, RefitStatus, default_bin_refit_rows, default_refit_rows,
-    refit_reservation,
+    BIN_REFIT_ROWS_PER_BIN, DEFAULT_REFIT_ROWS, MAX_REFIT_ROWS, REFIT_PASSES, REFIT_RUNS_PER_ROW,
+    RefitStatus, adaptive_refit_cap_rows, default_adaptive_refit, default_bin_refit_rows,
+    refit_reservation, released_refit_rows,
 };
 pub use inflation::{InflationForm, bound_ratio};
 pub use influence::Influence;

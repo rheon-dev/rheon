@@ -1917,7 +1917,10 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             {
                 0
             } else {
-                rheon_core::default_refit_rows(spec.k())
+                default_refit_rows(
+                    spec,
+                    huber_scale_of(huber_scale.as_deref()) == HuberScale::Mad,
+                )
             },
         ),
         // Each MAD sketch in units of its first residual, so the scale
@@ -1936,9 +1939,70 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     if spec.min_weight.is_none() {
         m.set_min_weight_kish(true);
     }
+    // No count given: the refit is tried at each doubling, its count the
+    // room (`adaptive_refit_rows`).
+    if huber_refit_rows.is_none() && !spec.refit_fixed() {
+        m.adapt_refit();
+    }
     // Each target's own threshold, for its own first solve (S9b).
     m.set_target_min_weight(spec.min_periods_per_target())?;
     Ok(AnyModel::Robust(Box::new(m)))
+}
+
+/// Whether a `huber`, `quantile` or `sgd(loss = "huber")` spec's default
+/// refit has room to run ([`adaptive_refit_rows`] above 0): what the
+/// bank's notice of a refit off by its default reads.
+pub(crate) fn default_refit_has_room(spec: &Spec) -> bool {
+    let mad = match &spec.model {
+        ModelKind::Huber { huber_scale, .. } | ModelKind::Sgd { huber_scale, .. } => {
+            huber_scale_of(huber_scale.as_deref()) == HuberScale::Mad
+        }
+        _ => true,
+    };
+    default_refit_rows(spec, mad) > 0
+}
+
+/// The count a refit of the first rows that names none runs to: the room
+/// ([`adaptive_refit_rows`]), or the fixed count
+/// ([`rheon_core::released_refit_rows`]) for a spec that keeps a saved
+/// bank's (its `refit_rule` pin) and for `quantile` ([`refit_fixed_by_kind`]).
+fn default_refit_rows(spec: &Spec, mad: bool) -> u32 {
+    if spec.refit_fixed() || refit_fixed_by_kind(spec) {
+        rheon_core::released_refit_rows(spec.k())
+    } else {
+        adaptive_refit_rows(spec, mad)
+    }
+}
+
+/// Whether a spec's kind keeps the fixed count of the first rows' refit
+/// whatever its pin: `quantile`. An adaptive try is handed to the stream
+/// and may be the one that commits, so where the passes stop inside their
+/// tolerance stays in the stream for good. On the few rows of an early
+/// try the smoothed check loss's fit stops at a different pass at another
+/// level of the target, and one try stops on its line search's floor at one
+/// level and by its convergence rule at another: a level added to the
+/// target moved the fit by hundreds to thousands of units in the last place
+/// of the level, where the fixed count's single refit of its rows moves it
+/// by a few (PLAN 751 (d)).
+fn refit_fixed_by_kind(spec: &Spec) -> bool {
+    matches!(spec.model, ModelKind::Quantile { .. })
+}
+
+/// The count a refit of the first rows that names none runs to: the rows
+/// `max_state_bytes` (256 KiB a group by default) holds a target, where they
+/// are at least two a coefficient, else 0, off
+/// ([`rheon_core::default_adaptive_refit`]). It is tried before, at each
+/// doubling from `max(2k, 16)` rows, and handed over at the first try its
+/// rows settle (`adapt_refit`). `mad`: the buffer keeps each row's `|e|`.
+fn adaptive_refit_rows(spec: &Spec, mad: bool) -> u32 {
+    let cap = spec
+        .model_state_cap()
+        .unwrap_or(rheon_core::DEFAULT_STATE_BYTES);
+    if rheon_core::default_adaptive_refit(spec.k(), spec.m(), spec.fit_intercept, mad, cap) {
+        rheon_core::adaptive_refit_cap_rows(spec.k(), spec.m(), mad, cap)
+    } else {
+        0
+    }
 }
 
 /// A `huber` spec's feature sets as the model takes them: each set's
@@ -2030,7 +2094,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             if quantile_refit_span.is_some() {
                 0
             } else {
-                rheon_core::default_refit_rows(spec.k())
+                default_refit_rows(spec, true)
             }
         }),
         // No sketch under the RMS band; anchored once a sketch is kept.
@@ -2190,7 +2254,10 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
                     if huber_refit_span.is_some() {
                         0
                     } else {
-                        rheon_core::default_refit_rows(spec.k())
+                        default_refit_rows(
+                            spec,
+                            huber_scale_of(huber_scale.as_deref()) == HuberScale::Mad,
+                        )
                     }
                 })
             }
@@ -2212,7 +2279,11 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         average: *average,
         invariant: *invariant,
     };
-    Ok(AnyModel::Sgd(Box::new(Sgd::new(cfg)?)))
+    let mut m = Sgd::new(cfg)?;
+    if huber_refit_rows.is_none() && !spec.refit_fixed() {
+        m.adapt_refit();
+    }
+    Ok(AnyModel::Sgd(Box::new(m)))
 }
 
 /// The floor a model is read at on a row its `min_weight` may withhold
@@ -2470,10 +2541,11 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
 
 #[cfg(test)]
 mod refit_tests {
-    //! The refit's default (docs/PLAN.md task 277): on at
-    //! `default_refit_rows(k)` for `huber` and `sgd(loss = "huber")`, off
-    //! where the refit does not apply -- the sum-scale prior, an infinite
-    //! cut, another loss -- and as given where given, refused there.
+    //! The refit's default (docs/PLAN.md tasks 277 and 751): adaptive, its
+    //! room the rows `max_state_bytes` holds, for `huber`, `quantile` and
+    //! `sgd(loss = "huber")`, off where the refit does not apply -- the
+    //! sum-scale prior, an infinite cut, another loss -- and as given where
+    //! given, refused there.
     use super::*;
 
     fn spec(model: &str) -> Spec {
@@ -2505,8 +2577,15 @@ mod refit_tests {
 
     #[test]
     fn the_refit_is_on_by_default_where_it_applies() {
-        let on = rheon_core::default_refit_rows(1);
+        // The room at one feature, one target and the MAD's bytes a row:
+        // 256 KiB over `(1 + 4 + 6 + 16) · 8` bytes (`(1 + 4 + 16) · 8` without).
+        let on = rheon_core::adaptive_refit_cap_rows(1, 1, true, rheon_core::DEFAULT_STATE_BYTES);
+        assert_eq!(on, 1213);
         assert_eq!(huber(""), Ok(on));
+        assert_eq!(huber("huber_scale = \"rms\""), Ok(1560));
+        assert_eq!(huber("max_state_bytes = 4096"), Ok(18));
+        // Under two rows a coefficient of room, the default is off.
+        assert_eq!(huber("max_state_bytes = 512"), Ok(0));
         assert_eq!(huber("huber_refit_rows = 7"), Ok(7));
         assert_eq!(huber("huber_refit_rows = 0"), Ok(0));
         assert_eq!(huber("ridge_scale = \"sum\""), Ok(0));
@@ -2519,10 +2598,11 @@ mod refit_tests {
         assert!(sgd("loss = \"huber\"\nhuber_delta = inf\nhuber_refit_rows = 7").is_err());
         assert_eq!(sgd(""), Ok(0));
         assert_eq!(sgd("loss = \"quantile\"\nquantile = 0.5"), Ok(0));
-        // `quantile`'s (task 278, D-Q2): on at the same count, as given
-        // where given, and refused inside the warm-up's three rows a
-        // coefficient (6 here, with the intercept).
-        assert_eq!(quantile(""), Ok(on));
+        // `quantile`'s (task 278, D-Q2): its fixed count, `max(500, 10k)`
+        // (task 751 (d)), as given where given, and refused inside the
+        // warm-up's three rows a coefficient (6 here, with the intercept).
+        assert_eq!(quantile(""), Ok(500));
+        assert_eq!(quantile(""), Ok(rheon_core::released_refit_rows(1)));
         assert_eq!(quantile("quantile_refit_rows = 0"), Ok(0));
         assert_eq!(quantile("quantile_refit_rows = 6"), Ok(6));
         assert!(quantile("quantile_refit_rows = 5").is_err());

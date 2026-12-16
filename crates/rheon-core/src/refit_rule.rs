@@ -1,0 +1,318 @@
+//! The adaptive refit's rule: when a refit of a target's first rows, tried at
+//! each doubling of its buffer, is determined by its rows and may be handed
+//! to the stream. One rule for every model that refits its first rows by
+//! default: `glm`, `expectile`, `huber`, `quantile` and `sgd(loss =
+//! "huber")` (docs/PLAN.md tasks 587 and 751).
+//!
+//! **Where it is tried.** A target's buffer is first tried at `max(2k, 16)`
+//! learned rows ([`first_check`]), `k` the fit's coefficients, then at each
+//! doubling ([`next_check`]), and last at the rows the state's
+//! `max_state_bytes` holds, where it is handed over whatever it reads. The
+//! first try's place only bounds the cost of the tries: no try commits on
+//! fewer rows than the rule below allows, and the doubling moves the try
+//! that does by at most a factor of 2. Sixteen is `1 / H_CUT`, the fewest
+//! rows whose leverages can all be at the cut.
+//!
+//! **What it reads.** At the try's converged fit, with `c_i` the weight row
+//! `i` carries in it (its decayed weight times the fit's own weight of it)
+//! and `X̃` the rows' features about their `c`-weighted means beside an
+//! intercept:
+//!
+//! ```text
+//! h_i    = c_i (1/Σc + d_i'(Σ c d d')⁻¹ d_i)    each row's leverage, d_i = x_i − x̄
+//! edf    = Σ h_i                                  the fit's degrees of freedom
+//! n_kish = (Σ c)² / Σ c²                          the rows' Kish count
+//! ```
+//!
+//! and commits where every leverage is at most [`H_CUT`] (1/16), or at most
+//! one row in 20 is above half of it, and `n_kish ≥ edf / H_CUT`. A leverage
+//! of 1/16 is a standard error of the row's fitted value a quarter of its
+//! noise, and a leave-one-out variance inflation `1/(1 − h)` of at most
+//! 16/15: no row decides the fit, and the rows are 16 a degree of freedom.
+//! The ridge is read only where the rows cannot determine a slope (a
+//! feature constant over them, or features collinear over them): elsewhere
+//! it holds each slope as much at every later row as at the try, so a
+//! leverage small for its sake says nothing of the rows.
+//!
+//! **For an M-estimate** (`huber`, `quantile`, `sgd(loss = "huber")`) the
+//! weights are the rows' decayed weights alone, and each leverage is read
+//! at the estimate's variance per row of information in units of its
+//! noise, `ρ`, the Kish count at `1/ρ` of itself ([`leverage`]'s `rho`;
+//! [`crate::huber_refit::try_settled`] says what `ρ` is for each loss). A
+//! least-squares fit has `ρ = 1`; an M-estimate's is above 1 by its
+//! efficiency loss and by its outliers, which it reads as rows of no
+//! information: the rule then asks the standard error of the estimate's own
+//! fitted value to be a quarter of the noise, as it asks of a likelihood's.
+//! The IRLS weights in place of `ρ` (a row's information at its
+//! M-weight, the outliers' near 0) give the leverages of the inliers alone,
+//! which a share of outliers raises by only its inverse: measured at 20%
+//! one-sided outliers, five features, 2,000 rows and 40 seeds, they settled
+//! earlier and left 15 streams more than 0.05 in slope from statsmodels'
+//! `RLM`, the worst by 0.35, where `ρ` leaves 13, the worst by 0.13. An
+//! M-estimate's try passes a second test too, which `glm` and `expectile`
+//! do not take: its rows before and since the last try, fit apart, agree
+//! ([`crate::refit_agree`]).
+//!
+//! **Under decay** the rows held fade as new ones come, and the Kish count
+//! stops growing: a try commits too where the rows held at the last try
+//! keep at most [`DECAY_PLATEAU_KEPT`] of their weight.
+
+/// The leverage cut (`h ≤ 1/16`; equivalently a standard error of the
+/// fitted value of a quarter of the row's noise, a leave-one-out variance
+/// inflation of at most 16/15, and the Kish count at least 16 a degree of
+/// freedom).
+pub(crate) const H_CUT: f64 = 0.0625;
+
+/// The fewest learned rows of a first try: `1 / H_CUT`, the fewest whose
+/// leverages, summing to the coefficients, can all be at the cut beside
+/// one coefficient.
+pub(crate) const MIN_INIT: u32 = 16;
+
+/// The share of their weight the rows held at the last try keep, at or
+/// under which the buffer has plateaued: more rows add little to what it
+/// holds, since the rows already in it fade as fast as new ones come. A
+/// doubling of rows of the same weight raises the Kish count by
+/// `(1 + D)²/(1 + D²)` where the older half keeps `D` of its weight; the
+/// 15% growth this was first written as is `D ≤ 0.075`. It is read from the
+/// decay itself, which no weight moves: with no decay it is 1 and the
+/// buffer never plateaus, whatever the weights.
+pub(crate) const DECAY_PLATEAU_KEPT: f64 = 0.075;
+
+/// The learned rows of a target's first try, for `k` coefficients and room
+/// for `cap_rows` rows: `max(2k, 16)`, held to the room.
+pub(crate) fn first_check(k: usize, cap_rows: u32) -> u32 {
+    let k = u32::try_from(k.max(1)).unwrap_or(u32::MAX);
+    2u32.saturating_mul(k).max(MIN_INIT).min(cap_rows)
+}
+
+/// The learned rows of the try after one at `tried`: twice them, held to
+/// the room for `cap_rows`.
+pub(crate) fn next_check(tried: u32, cap_rows: u32) -> u32 {
+    tried.saturating_mul(2).min(cap_rows)
+}
+
+/// What a try reads of its fit ([`leverage`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Leverage {
+    /// The largest leverage.
+    pub h_max: f64,
+    /// The leverages' sum, the fit's degrees of freedom.
+    pub edf: f64,
+    /// The rows of leverage above half the cut.
+    pub hi_count: usize,
+    /// The Kish count of the weights the fit uses, `(Σ c)²/Σ c²`.
+    pub n_kish: f64,
+}
+
+impl Leverage {
+    /// Every leverage at most the cut, and the rows 16 a degree of freedom.
+    pub(crate) fn primary(&self) -> bool {
+        self.h_max <= H_CUT && self.n_kish >= (1.0 / H_CUT) * self.edf
+    }
+
+    /// At most one row in 20 of `n_rows` above half the cut, and the rows 16
+    /// a degree of freedom: a few rows of high leverage may pin a direction
+    /// the bulk also determines.
+    pub(crate) fn bulk(&self, n_rows: usize) -> bool {
+        20 * self.hi_count <= n_rows && self.n_kish >= (1.0 / H_CUT) * self.edf
+    }
+
+    /// Whether the fit is determined by its rows: [`Self::primary`] or
+    /// [`Self::bulk`].
+    pub(crate) fn settled(&self, n_rows: usize) -> bool {
+        self.primary() || self.bulk(n_rows)
+    }
+}
+
+/// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
+#[inline]
+fn at(i: usize, j: usize) -> usize {
+    i * (i + 1) / 2 + j
+}
+
+/// The leverages of `n` rows at the weights `c` a fit uses (the module
+/// docs), each read at `rho` times itself, and the Kish count at `1/rho`
+/// times itself: `rho` is the fit's variance per row of information in
+/// units of its noise, 1 for a likelihood's own weights and
+/// `E[ψ²]/(s E[ψ'])²` for an M-estimator ([`crate::huber_refit::try_settled`]),
+/// so the rule reads the fit's own standard error. From the rows' own
+/// information: `h = c (1/S + d'C⁻¹d)` about the
+/// `c`-weighted means beside an intercept (`S = Σ c`, `d` the row's `q`
+/// slopes' features less their means, `slopes(i)`), `h = c x'G⁻¹x` without
+/// one, and `edf = Σ h`. The penalty `pen` (one a slope) is read only where
+/// the rows cannot determine the fit and it holds the fit for good: on a
+/// slope whose feature no row moves and, where the rows alone have no
+/// factor (features collinear over them), on all of them. `None` where the
+/// weights sum to no positive finite number, or the system has no factor.
+pub(crate) fn leverage<'a>(
+    n: usize,
+    q: usize,
+    icpt: bool,
+    slopes: impl Fn(usize) -> &'a [f64],
+    c: &[f64],
+    pen: &[f64],
+    rho: f64,
+) -> Option<Leverage> {
+    let s: f64 = c.iter().sum();
+    let s2: f64 = c.iter().map(|c| c * c).sum();
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let mut m = vec![0.0; q];
+    if icpt {
+        for (i, &ci) in c.iter().enumerate().take(n) {
+            for (mt, zt) in m.iter_mut().zip(slopes(i)) {
+                *mt += ci * zt;
+            }
+        }
+        m.iter_mut().for_each(|v| *v /= s);
+    }
+    let mut a = vec![0.0; q * (q + 1) / 2];
+    let mut d = vec![0.0; q];
+    for (i, &ci) in c.iter().enumerate().take(n) {
+        if ci == 0.0 {
+            continue;
+        }
+        for ((dt, zt), mt) in d.iter_mut().zip(slopes(i)).zip(&m) {
+            *dt = zt - mt;
+        }
+        for t in 0..q {
+            let cd = ci * d[t];
+            for (u, du) in d.iter().enumerate().take(t + 1) {
+                a[at(t, u)] += cd * du;
+            }
+        }
+    }
+    // The rows' own information: the penalty is kept only for a slope no
+    // row moves (its feature constant over the rows), which it holds
+    // whatever rows come; and where the rows alone do not factor (features
+    // collinear over them), the penalty holds that direction for good, and
+    // the try reads the penalized system.
+    let mut l = Vec::new();
+    let moved: Vec<bool> = (0..q).map(|t| a[at(t, t)] > 0.0).collect();
+    for t in (0..q).filter(|&t| !moved[t]) {
+        a[at(t, t)] += pen[t];
+    }
+    if q > 0 && !crate::expectile::chol_factor_floor::<true>(&a, q, &mut l) {
+        for t in (0..q).filter(|&t| moved[t]) {
+            a[at(t, t)] += pen[t];
+        }
+        if !crate::expectile::chol_factor_floor::<true>(&a, q, &mut l) {
+            return None;
+        }
+    }
+    let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
+    let mut u = vec![0.0; q];
+    let level = if icpt { 1.0 / s } else { 0.0 };
+    for (i, &ci) in c.iter().enumerate().take(n) {
+        if ci <= 0.0 {
+            continue;
+        }
+        let z = slopes(i);
+        for t in 0..q {
+            let mut acc = z[t] - m[t];
+            for w in 0..t {
+                acc -= l[at(t, w)] * u[w];
+            }
+            u[t] = acc / l[at(t, t)];
+        }
+        let quad: f64 = u.iter().map(|t| t * t).sum();
+        let h = (ci * (level + quad)).min(1.0);
+        h_max = h_max.max(rho * h);
+        edf += h;
+        if rho * h > 0.5 * H_CUT {
+            hi_count += 1;
+        }
+    }
+    Some(Leverage {
+        h_max,
+        edf,
+        hi_count,
+        n_kish: if s2 > 0.0 { s * s / s2 / rho } else { 0.0 },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first try at `max(2k, 16)` held to the room, each next at twice
+    /// the last held to it.
+    #[test]
+    fn tries_double_from_the_first_within_the_room() {
+        assert_eq!(first_check(1, 1000), 16);
+        assert_eq!(first_check(0, 1000), 16);
+        assert_eq!(first_check(8, 1000), 16);
+        assert_eq!(first_check(9, 1000), 18);
+        assert_eq!(first_check(9, 10), 10);
+        assert_eq!(next_check(16, 1000), 32);
+        assert_eq!(next_check(600, 1000), 1000);
+        assert_eq!(next_check(u32::MAX, u32::MAX), u32::MAX);
+    }
+
+    /// Against faer's LU on the weighted design about its means: each
+    /// leverage `c_i x̃_i'(X̃'CX̃)⁻¹x̃_i` with the intercept's column, and
+    /// the rule's two branches on either side of their lines.
+    #[test]
+    fn leverages_are_the_weighted_hat_matrix_diagonal() {
+        let n = 40;
+        let xs: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let t = i as f64;
+                [(t * 0.37).sin() * 2.0, (t * 0.11).cos() + 0.1 * t]
+            })
+            .collect();
+        let c: Vec<f64> = (0..n).map(|i| 0.5 + (i % 3) as f64 * 0.25).collect();
+        let got = leverage(n, 2, true, |i| &xs[i][..], &c, &[0.0, 0.0], 1.0).unwrap();
+        // The full system [1, x1, x2] weighted by c, by an LU solve.
+        let mut g = vec![0.0; 9];
+        for i in 0..n {
+            let z = [1.0, xs[i][0], xs[i][1]];
+            for a in 0..3 {
+                for b in 0..3 {
+                    g[3 * a + b] += c[i] * z[a] * z[b];
+                }
+            }
+        }
+        let (mut h_max, mut edf) = (0.0_f64, 0.0);
+        for i in 0..n {
+            let z = [1.0, xs[i][0], xs[i][1]];
+            let sol = crate::oracle::solve(&g, &z);
+            let h = c[i] * z.iter().zip(&sol).map(|(a, b)| a * b).sum::<f64>();
+            h_max = h_max.max(h);
+            edf += h;
+        }
+        assert!((got.edf - edf).abs() < 1e-12, "{} {edf}", got.edf);
+        assert!((got.h_max - h_max).abs() < 1e-12, "{} {h_max}", got.h_max);
+        assert!((got.edf - 3.0).abs() < 1e-12);
+        let s: f64 = c.iter().sum();
+        let s2: f64 = c.iter().map(|v| v * v).sum();
+        assert_eq!(got.n_kish, s * s / s2);
+        // 40 rows at Kish 36.4 for 3 degrees of freedom: under 48, unsettled.
+        assert!(!got.settled(n));
+        let lev = |h_max, hi_count, n_kish| Leverage {
+            h_max,
+            edf: 3.0,
+            hi_count,
+            n_kish,
+        };
+        assert!(lev(H_CUT, 5, 48.0).primary());
+        assert!(!lev(H_CUT * 1.001, 5, 48.0).primary());
+        assert!(!lev(H_CUT, 0, 47.9).primary());
+        assert!(lev(0.5, 5, 48.0).bulk(100));
+        assert!(!lev(0.5, 6, 48.0).bulk(100));
+        assert!(!lev(0.5, 5, 47.9).bulk(100));
+    }
+
+    /// A weight sum of 0 or not finite reads nothing; a feature no row
+    /// moves takes the penalty and adds no leverage.
+    #[test]
+    fn degenerate_rows_read_nothing_or_the_penalty() {
+        let xs = [[1.0], [1.0], [1.0]];
+        assert!(leverage(3, 1, true, |i| &xs[i][..], &[0.0; 3], &[1.0], 1.0).is_none());
+        assert!(leverage(3, 1, true, |i| &xs[i][..], &[f64::NAN; 3], &[1.0], 1.0).is_none());
+        let got = leverage(3, 1, true, |i| &xs[i][..], &[1.0; 3], &[1.0], 1.0).unwrap();
+        assert!((got.edf - 1.0).abs() < 1e-15, "{got:?}");
+        assert!(leverage(3, 1, true, |i| &xs[i][..], &[1.0; 3], &[0.0], 1.0).is_none());
+    }
+}
