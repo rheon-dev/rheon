@@ -1626,7 +1626,7 @@
     model.n_features = 1
     model.n_targets = 1
     model.quantile_eps = 0.001
-    model.refit_rows = 500
+    model.refit_rows = 1213
     model.ridge = 1e-06
     model.ridge_scale = false
     model.solve_every = 1.0
@@ -1927,7 +1927,7 @@
     model.n_features = 1
     model.n_targets = 1
     model.quantile_eps = 0.2
-    model.refit_rows = 500
+    model.refit_rows = 1213
     model.ridge = 1e-06
     model.ridge_scale = false
     model.solve_every = 1.0
@@ -2202,7 +2202,7 @@
   sgd(features=['x0'], half_life=50.0, loss='huber', targets=['y']), the lines that differ from sgd's:
     model.huber_scale = "mad"
     model.loss.huber.delta = 1.345
-    model.refit_rows = 500
+    model.refit_rows = 1213
   sgd(features=['x0'], half_life=50.0, loss='epsilon_insensitive', targets=['y']), the lines that differ from sgd's:
     model.loss.epsilon_insensitive.eps = 0.01
   sgd(features=['x0'], half_life=50.0, schedule='inv_scaling', targets=['y']), the lines that differ from sgd's:

@@ -11,7 +11,8 @@
 //! statsmodels' `RLM` on the stream as the oracle), committing on the
 //! leverage rule alone left the final coefficients 0.72 from the oracle at
 //! worst, and 2 streams past 0.1; with this gate, 0.021 at worst and none
-//! past 0.05.
+//! past 0.05 (`huber`; `sgd(loss = "huber")` 0.29 to 0.033; `quantile`
+//! 0.008 either way).
 //!
 //! **What.** At a try of `n` learned rows whose last try was at `m = n/2`,
 //! the rows `[0, m)` and `[m, n)` are fit apart, each by the model's own
@@ -29,9 +30,10 @@
 //! independent, so under one fit for every row `T` is chi-square on `k`;
 //! the try commits only where `T ≤ χ²_{k, 0.95}` ([`AGREE_LEVEL`]), so on
 //! a stream of one fit about one try in twenty that the leverages settle
-//! waits for the next doubling. In the model above, on clean streams of
-//! 2,000 rows (60 seeds), the mean commit row moved from 482 to 482 at
-//! `k = 6` and from 235 to 260 at `k = 2`.
+//! waits for the next doubling. On clean streams of 2,000 rows (`y = 1000 +
+//! x'β + 0.5ε`, 40 seeds) the mean row a refit commits at moved from 211 to
+//! 221 at one feature and stayed at 474 at five (`huber`), and moved from
+//! 277 to 318 and from 710 to 715 (`quantile(0.5)`).
 //! A half whose fit does not converge, or whose information does
 //! not factor, does not agree. The first try has no last try to split at
 //! and never commits by this rule; the room's last try commits whatever
@@ -105,14 +107,21 @@ where
     if k == 0 || b.b.len() != k {
         return false;
     }
+    // `T` is the same in any coordinates `z ↦ M z`: read it with the
+    // features centred at the try's mean, where a level in a feature leaves
+    // `H` as well conditioned as at 0.
+    let c = centre(rows, &v, intercept);
     let (Some(ca), Some(cb)) = (
-        covariance(rows, &va, intercept, k, a.rho * a.s * a.s),
-        covariance(rows, &vb, intercept, k, b.rho * b.s * b.s),
+        covariance(rows, &va, intercept, &c, k, a.rho * a.s * a.s),
+        covariance(rows, &vb, intercept, &c, k, b.rho * b.s * b.s),
     ) else {
         return false;
     };
     let sum: Vec<f64> = ca.iter().zip(&cb).map(|(p, q)| p + q).collect();
-    let d: Vec<f64> = a.b.iter().zip(&b.b).map(|(p, q)| p - q).collect();
+    let mut d: Vec<f64> = a.b.iter().zip(&b.b).map(|(p, q)| p - q).collect();
+    if intercept {
+        d[0] += c.iter().zip(&d[1..]).map(|(m, s)| m * s).sum::<f64>();
+    }
     let (mut l, mut x) = (Vec::new(), Vec::new());
     if !crate::expectile::chol_solve_floor::<true>(&sum, &d, k, &mut l, &mut x) {
         return false;
@@ -121,12 +130,44 @@ where
     t.is_finite() && t <= crate::special::chi2_isf(AGREE_LEVEL, k as f64)
 }
 
+/// The features' mean at the weights `v` where the fit has an intercept
+/// (0 for each without one, or without weight): the point the solves
+/// centre at.
+fn centre(rows: &Rows<'_>, v: &[f64], intercept: bool) -> Vec<f64> {
+    let nf = rows.x(0).len();
+    let mut c = vec![0.0; nf];
+    let total: f64 = v.iter().sum();
+    if !intercept || !(total > 0.0 && total.is_finite()) {
+        return c;
+    }
+    for (i, &w) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {
+        for (m, &x) in c.iter_mut().zip(rows.x(i)) {
+            *m += w * x;
+        }
+    }
+    c.iter_mut().for_each(|m| *m /= total);
+    c
+}
+
+/// `z` = the row's features less `c` after an intercept's 1, the row's
+/// features as they are without one.
+fn centred(x: &[f64], intercept: bool, c: &[f64], z: &mut [f64]) {
+    augmented(x, intercept, z);
+    if intercept {
+        for (zj, m) in z[1..].iter_mut().zip(c) {
+            *zj -= m;
+        }
+    }
+}
+
 /// `scale · H⁻¹`, packed lower, `H = Σ v_i z_i z_i'` over the rows (an
-/// intercept's 1 first in `z_i`); `None` where `H` does not factor.
+/// intercept's 1 first in `z_i`, the features less `c`); `None` where `H`
+/// does not factor.
 fn covariance(
     rows: &Rows<'_>,
     v: &[f64],
     intercept: bool,
+    c: &[f64],
     k: usize,
     scale: f64,
 ) -> Option<Vec<f64>> {
@@ -139,7 +180,7 @@ fn covariance(
         if vi == 0.0 {
             continue;
         }
-        augmented(rows.x(i), intercept, &mut z);
+        centred(rows.x(i), intercept, c, &mut z);
         for p in 0..k {
             let vz = vi * z[p];
             for q in 0..=p {
@@ -329,7 +370,8 @@ pub(crate) fn huber_half(
 }
 
 /// `A⁻¹ Σ v_i z_i t_i`, `A = Σ v_i z_i z_i'` over the rows `inside` takes
-/// of weight above 0; `None` where `A` does not factor.
+/// of weight above 0, solved with the features centred at their mean at
+/// `v` and the intercept carried back; `None` where `A` does not factor.
 fn normal_solve(
     rows: &Rows<'_>,
     v: &[f64],
@@ -338,6 +380,7 @@ fn normal_solve(
     inside: impl Fn(usize) -> bool,
     t: impl Fn(usize) -> f64,
 ) -> Option<Vec<f64>> {
+    let c = centre(rows, v, intercept);
     let mut a = vec![0.0; k * (k + 1) / 2];
     let mut g = vec![0.0; k];
     let mut z = vec![0.0; k];
@@ -345,7 +388,7 @@ fn normal_solve(
         if vi == 0.0 {
             continue;
         }
-        augmented(rows.x(i), intercept, &mut z);
+        centred(rows.x(i), intercept, &c, &mut z);
         let ti = t(i);
         for p in 0..k {
             let vz = vi * z[p];
@@ -358,7 +401,13 @@ fn normal_solve(
         }
     }
     let (mut l, mut x) = (Vec::new(), Vec::new());
-    crate::expectile::chol_solve_floor::<true>(&a, &g, k, &mut l, &mut x).then_some(x)
+    if !crate::expectile::chol_solve_floor::<true>(&a, &g, k, &mut l, &mut x) {
+        return None;
+    }
+    if intercept {
+        x[0] -= c.iter().zip(&x[1..]).map(|(m, s)| m * s).sum::<f64>();
+    }
+    Some(x)
 }
 
 /// A half's quantile fit at `tau`: the smoothed check loss's minimum at the
@@ -446,6 +495,12 @@ pub(crate) fn quantile_half(
         let mut t = 1.0;
         let next = loop {
             let cand: Vec<f64> = b.iter().zip(&step).map(|(p, d)| p + t * d).collect();
+            // A step too short to move a coefficient's last bit: none is
+            // left to take (one a level makes long, `b₀ + t·d₀` rounding
+            // back to `b₀`, would otherwise be taken, and taken again).
+            if cand == b {
+                break None;
+            }
             if loss(&cand, h) <= f0 {
                 break Some(cand);
             }
@@ -507,6 +562,43 @@ mod tests {
         assert!(agree(&buffer(256, 0, 0, 0.0)));
         assert!(!agree(&buffer(256, 0, 128, 30.0)));
         assert!(!agree(&buffer(16, 0, 0, 0.0)));
+    }
+
+    /// A quantile half's fit at a level in the target is the fit at 0
+    /// moved by the level: a level whose last bit swallows the last steps
+    /// ends the descent rather than taking a step that moves nothing, pass
+    /// after pass, until the passes run out.
+    #[test]
+    fn a_quantile_halfs_fit_carries_a_level() {
+        let fit = |buf: &[f64], lo: usize, hi: usize, tau: f64| {
+            let rows = Rows::new(buf, &[], 1);
+            let v: Vec<f64> = (0..rows.len())
+                .map(|i| if (lo..hi).contains(&i) { 1.0 } else { 0.0 })
+                .collect();
+            quantile_half(&rows, &v, &v, true, tau, 1e-3, HuberScale::Mad)
+        };
+        for n in [64, 128, 256] {
+            for tau in [0.25, 0.5, 0.75] {
+                for (lo, hi) in [(0, n / 2), (n / 2, n)] {
+                    let at_zero = buffer(n, 0, 0, 0.0);
+                    let want = fit(&at_zero, lo, hi, tau).expect("the fit at 0");
+                    for level in [1e3, -1e3, 1e8] {
+                        let mut buf = at_zero.clone();
+                        buf.chunks_mut(5).for_each(|r| r[1] += level);
+                        let got = fit(&buf, lo, hi, tau)
+                            .unwrap_or_else(|| panic!("n {n} tau {tau} [{lo}, {hi}) at {level}"));
+                        // The stop reads a move against the fitted values'
+                        // size, which the level sets: 1e-12 of it.
+                        let tol = 1e-6 + 1e-12 * level.abs();
+                        let off = [got[0] - level - want[0], got[1] - want[1]];
+                        assert!(
+                            off.iter().all(|d| d.abs() <= tol),
+                            "{n} {tau} {level} {got:?} {want:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// A half whose rows cannot determine a slope (its feature constant)

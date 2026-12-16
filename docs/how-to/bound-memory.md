@@ -89,7 +89,7 @@ Robust models (`huber`, `sgd(loss="huber")`, `quantile`, and `marginal`'s Huber 
 
 **Each group reserves its worst-case refit footprint on arrival, and new groups past `refit_budget` keep their one-pass fit.** Reservations are `(features + 26) · 8` bytes per target per refit row under MAD and `(features + 20) · 8` under `"rms"` (see [`huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)). A single [readiness warning](../GLOSSARY.md#warm-up-and-readiness) fires when the budget binds. Once a group completes its refit, it frees its buffer and returns its reservation for newer groups. Under specs that can reset models (`restart_after_step_back`, `session_gap="reset"`, `group_close="session"`, `drift_action="reset"`), reservations stay held for the bank's lifetime. Because reservations are granted strictly in row order, the decision is invariant to chunking, execution order, and save/load boundaries.
 
-Peak resident memory and saved state sizes for `huber` over 150-row groups (2 targets, 20 features, median of three Parquet runs with up to `120 MiB` spread). Because 150 rows is shorter than 500, no group releases its reservation:
+Peak resident memory and saved state sizes for `huber` over 150-row groups with a count of 500 rows (`huber_refit_rows=500`; 2 targets, 20 features, median of three Parquet runs with up to `120 MiB` spread). Because 150 rows is shorter than 500, no group releases its reservation:
 
 | groups | `huber_refit_rows=0`: peak; state | default `320 MiB`: peak; state; targets given up | `refit_budget=inf`: peak; state |
 |---|---|---|---|
@@ -98,7 +98,7 @@ Peak resident memory and saved state sizes for `huber` over 150-row groups (2 ta
 
 Actual buffers held less than the full 500-row reservation because each group stopped at 150 rows.
 
-This example fits `huber` over 20 groups of 150 rows under a `1 MiB` refit budget (`(1 + 26) · 8` bytes per row across 500 rows, leaving room for 9 groups):
+This example fits `huber` over 20 groups of 150 rows under a `1 MiB` refit budget. Naming no count, each group reserves what `max_state_bytes` holds, `256 KiB` by default, which leaves room for 4 groups:
 
 ```python
 import textwrap
@@ -122,16 +122,16 @@ with warnings.catch_warnings(record=True) as caught:
     bank.fit(pl.scan_parquet("many.parquet"))                      # fit without materializing outputs
 print(textwrap.fill(str(caught[0].message).split(". ")[0] + ".", 100))   # first sentence of readiness warning
 # Compare groups that refit against the budget's theoretical capacity.
-reserved = (1 + 26) * 8 * 500                                      # bytes reserved per group under MAD scale
+reserved = 256 * 1024                                              # bytes reserved per group: max_state_bytes
 given_up = bank.summary()["refit_given_up"].sum()
 print(f"groups that refit: {20 - given_up} of 20; the bound holds {2**20 // reserved}")
 ```
 
 ```text
-spec "robust": at group "9", its groups' refits would hold more than refit_budget = 1 MiB at once,
-each group reserving 106 KiB until its refit has run, so that group gives up the refit and keeps the
+spec "robust": at group "4", its groups' refits would hold more than refit_budget = 1 MiB at once,
+each group reserving 256 KiB until its refit has run, so that group gives up the refit and keeps the
 fit made in one pass, as does each new group that arrives while the reservations fill the budget.
-groups that refit: 9 of 20; the bound holds 9
+groups that refit: 4 of 20; the bound holds 4
 ```
 
 ## Cap total bank and per-group state
