@@ -604,13 +604,10 @@ class TestRobustOracles:
                 ref_kw["huber_scale_half_life"] = scale_half_life
                 spec_kw["huber_scale_half_life"] = scale_half_life
         else:
-            # The quantile refit's count, 500 rows given where a case names
-            # none (none of these streams reaches it): while it waits the MAD
-            # is read exactly from the buffered |e| (task 323). The default's
-            # adaptive tries are held to statsmodels in
-            # `test_second_opinion.py` and to the oracle ledger's grids.
-            spec_kw = {"quantile_refit_rows": 500, **spec_kw}
-            ref_kw = {"refit_rows": spec_kw["quantile_refit_rows"], **(ref_kw or {})}
+            # The quantile refit's count, the spec's default of 500 rows
+            # (none of these streams reaches it): while it waits the MAD is
+            # read exactly from the buffered |e| (task 323).
+            ref_kw = {"refit_rows": spec_kw.get("quantile_refit_rows", 500), **(ref_kw or {})}
         x, dc, w = _arrays(df, k)
         y = np.column_stack([counted(df)[t].to_numpy() for t in targets])
         ref = robust_ref(

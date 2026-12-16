@@ -79,8 +79,8 @@ def test_the_refit_lands_near_quantreg_on_the_buffer(seed):
 
 def test_the_refit_frees_the_stream_its_first_rows_held():
     """Without decay, after 4,000 rows: five wild first rows leave the one
-    pass well off ``QuantReg`` on every row, and the default refit of the
-    first rows leaves it where a clean start would be."""
+    pass well off ``QuantReg`` on every row, and the refit of the first 500
+    rows leaves it where a clean start would be."""
     df = _stream(4000, 3, wild=5)
     oracle = _quantreg(df)
     on = np.max(np.abs(_coef(_spec(), df) - oracle))
@@ -164,17 +164,17 @@ def test_the_refit_moves_the_fit_after_its_row_and_not_the_weight(spec):
     the same buffered ``|e|`` -- only after a target's buffer fills, its
     200th learned row, a row of weight above 0 with its target, and the
     weight the bank reports and gates on is the run without a refit's (hard
-    rule 8). A spec that does not name the count refits too, adaptively,
-    at the weight of the run without one."""
+    rule 8). A spec that does not name the count is the spec at 500, the
+    default at one feature."""
     df = _frame()
     on = rp.ModelBank([spec]).fit_predict(df)["m"]
     off = rp.ModelBank([_with_rows(spec, 0)]).fit_predict(df)["m"]
     waits = rp.ModelBank([_with_rows(spec, df.height)]).fit_predict(df)["m"]
     default = rp.ModelBank([_with_rows(spec, None)]).fit_predict(df)["m"]
-    assert not default.equals(off, null_equal=True)
-    assert not default.equals(on, null_equal=True)
+    at_500 = rp.ModelBank([_with_rows(spec, 500)]).fit_predict(df)["m"]
+    assert default.equals(at_500, null_equal=True)
+    assert not default.equals(on, null_equal=True), "500 rows refit after 200"
     assert on.struct.field("weight_sum").equals(off.struct.field("weight_sum"))
-    assert default.struct.field("weight_sum").equals(off.struct.field("weight_sum"))
     learned = df.with_row_index("i").filter(pl.col("y0").is_not_null() & (pl.col("w") > 0))
     fills = int(learned["i"][199])
     a = on.struct.field("pred_y0").to_numpy()
@@ -385,3 +385,25 @@ def test_refit_converges_against_lp_oracle_on_sparse_zero_inflated_and_binary_st
         loss_g = _weighted_check_loss(yg - yhat_g, wg, tau)
         oracle_g = _exact_weighted_qr_loss(Xg, yg, wg, tau)
         assert loss_g <= 1.25 * oracle_g + 0.05, (tau, loss_g, oracle_g)
+
+
+def test_a_refit_off_past_100_features_is_said():
+    """``quantile``'s default refit, ``max(500, 10 * features)`` rows, is off
+    past 100 features: the bank says so once, and not at 100 features or
+    where a count is given."""
+    rng = np.random.default_rng(751)
+
+    def said(k: int, **kw) -> list[str]:
+        cols = [f"x{i}" for i in range(k)]
+        df = pl.DataFrame({c: rng.standard_normal(30) for c in cols + ["y"]})
+        spec = rp.spec.quantile("m", targets=["y"], features=cols, half_life=INF, **kw)
+        b = rp.ModelBank([spec])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            b.fit(df)
+        return [str(w.message) for w in caught if "refit" in str(w.message)]
+
+    notices = said(101)
+    assert len(notices) == 1 and "off past 100 features" in notices[0], notices
+    assert said(100) == []
+    assert said(101, quantile_refit_rows=400) == []

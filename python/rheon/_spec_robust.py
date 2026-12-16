@@ -394,13 +394,11 @@ def quantile(
         mean.
     ``quantile_refit_rows``
         Positive-weight learned rows per target buffered for a one-time exact
-        smoothed check-loss refit before continuing online. Unset, the refit
-        is adaptive, as ``huber``'s, its variance ``tau (1 - tau) / f**2``
-        (``f`` the residuals' density at the quantile) in units of their
-        spread, and off where ``max_state_bytes`` holds under two rows a
-        coefficient. Explicit positive counts must be at least three rows per
-        coefficient and at most ``2**20``; set ``0`` to disable. Refused
-        beside ``quantile_refit_span``.
+        smoothed check-loss refit before continuing online. Defaults to
+        ``max(500, 10 * features)`` up to 100 features and off above 100.
+        Explicit positive counts must be at least three rows per coefficient and
+        at most ``2**20``; set ``0`` to disable. Refused beside
+        ``quantile_refit_span``.
     ``quantile_refit_span``
         Clock-span counterpart to ``quantile_refit_rows``, in clock units
         (finite and positive). Buffers rows from each target's first learned row
@@ -414,10 +412,9 @@ def quantile(
         ``refit_given_up`` with one readiness warning).
     ``max_state_bytes``
         Maximum refit-buffer memory per group in bytes under
-        ``quantile_refit_span`` or the adaptive default (default ``262_144``,
-        256 KB; bounded by the bank's ``max_total_bytes``). Under the span,
-        emits a readiness warning past half the cap and raises an error past
-        the cap.
+        ``quantile_refit_span`` (default ``262_144``, 256 KB; bounded by the
+        bank's ``max_total_bytes``). Emits a readiness warning past half the cap
+        and raises an error past the cap.
 
     .. rubric:: Output
 

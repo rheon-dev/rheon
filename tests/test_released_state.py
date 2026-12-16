@@ -751,16 +751,16 @@ DECLARED.update(
     }
 )
 
-#: PLAN 751 (the next release, Changed): `huber`, `quantile` and
-#: `sgd(loss="huber")` refit their first rows when the rows settle the fit,
-#: where a spec names no count. A file of any release pins the fixed count
+#: PLAN 751 (the next release, Changed): `huber` and `sgd(loss="huber")`
+#: refit their first rows when the rows settle the fit, where a spec names
+#: no count (`quantile` keeps its fixed count). A file of any release pins the fixed count
 #: it resolved (`refit_rule = "fixed"`) and goes on under it, held to its
 #: release's own continuation; this build's own run of the spec takes the
 #: adaptive rule.
 DEFAULT_REFIT: frozenset[str] = frozenset(
     name
     for name, kind, kw, _ in probe.WORKLOAD
-    if (kind in ("huber", "quantile") or (kind == "sgd" and kw.get("loss") == "huber"))
+    if (kind == "huber" or (kind == "sgd" and kw.get("loss") == "huber"))
     and not any("refit" in key for key in kw)
 )
 #: Keyed by the newest release listed; a 2.2.0 file goes on the same way.

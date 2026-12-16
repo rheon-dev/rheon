@@ -1927,7 +1927,7 @@
     model.n_features = 1
     model.n_targets = 1
     model.quantile_eps = 0.2
-    model.refit_rows = 1213
+    model.refit_rows = 500
     model.ridge = 1e-06
     model.ridge_scale = false
     model.solve_every = 1.0

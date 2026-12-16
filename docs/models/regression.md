@@ -592,7 +592,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and MAD scale; refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit of the first rows, by default once their leverages settle the fit (within `max_state_bytes`), or at `quantile_refit_rows`. |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
 

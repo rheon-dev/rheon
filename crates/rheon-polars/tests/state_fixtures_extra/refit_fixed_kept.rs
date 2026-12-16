@@ -1,6 +1,7 @@
-//! Kept bank fixtures whose `huber` or `quantile` specs left the refit of
-//! the first rows to its default (PLAN 751; rule 5's seventy-sixth
-//! exception). A state saved before schema 75 refit at a fixed count, and a
+//! Kept bank fixtures whose `huber` specs left the refit of the first rows
+//! to its default (PLAN 751; rule 5's seventy-sixth exception). `quantile`
+//! keeps its fixed count, so the banks whose defaulted specs are all
+//! `quantile` convert as before. A state saved before schema 75 refit at a fixed count, and a
 //! bank keeps the defaults it resolved: its existing groups' models hold
 //! that count, and its specs load pinned to it (`refit_rule = "fixed"`), so
 //! a group met after the load takes it too. The current fixture of the same
@@ -12,13 +13,7 @@
 use super::*;
 
 /// The fixtures, each of every kept schema before 75 that holds it.
-pub(crate) const KEPT: &[&str] = &[
-    "bank_breaks_factor",
-    "bank_calibration_clock_embargo",
-    "bank_diagnosed",
-    "bank_robust_se_types",
-    "bank_robust_se_warming",
-];
+pub(crate) const KEPT: &[&str] = &["bank_robust_se_warming"];
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
     schema < 75 && KEPT.contains(&name)
@@ -48,14 +43,7 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
 }
 
 /// The kept cases' specs that leave the refit to its default.
-const DEFAULTED: &[&str] = &[
-    "quantiled",
-    "robust_se_quantile",
-    "qs_clock",
-    "cov_num",
-    "warm_quantile",
-    "warm_huber",
-];
+const DEFAULTED: &[&str] = &["warm_huber"];
 
 /// The frame a [`kept`] state's fields moved since its schema are read
 /// from: `now`, the current fixture's, but for the specs that keep their

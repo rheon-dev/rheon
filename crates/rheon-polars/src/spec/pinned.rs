@@ -490,8 +490,8 @@ pub struct Pinned {
     /// kernel pilot); 2.1.0 read raw `iv_sparse` (`1.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iv_floor: Option<IvFloorPin>,
-    /// The refit of the first rows a `huber`, `quantile` or `sgd(loss =
-    /// "huber")` spec that gives no count takes: `"adaptive"` (tried at
+    /// The refit of the first rows a `huber` or `sgd(loss = "huber")` spec
+    /// that gives no count takes: `"adaptive"` (tried at
     /// each doubling, handed over once its rows settle the fit); 2.1.0 and
     /// 2.2.0 read `"fixed"` (`max(500, 10 · features)` rows, off past 100
     /// features). Schema 75's: a state of 74 holds every other pin and is
@@ -1831,11 +1831,7 @@ impl Spec {
                 huber_refit_span,
                 ..
             } => huber_refit_rows.is_none() && huber_refit_span.is_none(),
-            ModelKind::Quantile {
-                quantile_refit_rows,
-                quantile_refit_span,
-                ..
-            } => quantile_refit_rows.is_none() && quantile_refit_span.is_none(),
+            // `quantile` keeps its fixed count in every release so far.
             ModelKind::Sgd {
                 loss,
                 huber_refit_rows,
@@ -2305,7 +2301,7 @@ mod tests {
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
     /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01);
     /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
-    /// - `refit_rule`: `huber`, `quantile` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
+    /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
     const MOVED: [&str; 25] = [
         "alpha",
         "average_eta",

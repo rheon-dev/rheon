@@ -311,6 +311,17 @@ pub(super) fn refit_off_by_default(spec: &Spec, noticed: &mut bool, notices: &mu
     }
     *noticed = true;
     let k = spec.k();
+    if matches!(spec.model, K::Quantile { .. }) {
+        // `quantile`'s fixed count, `max(500, 10 · features)`, off past 100.
+        notices.push(format!(
+            "spec {:?}: the refit of each target's first rows, on by default, is off past \
+             100 features, so at its {k} features the spec fits in one pass alone, and a \
+             share of outliers among its first rows can pull the fit and its residual scale \
+             for good. To refit them, give {key} (at least the coefficients).",
+            spec.name,
+        ));
+        return;
+    }
     if spec.refit_fixed() {
         // A saved bank's fixed count, off past 100 features.
         notices.push(format!(

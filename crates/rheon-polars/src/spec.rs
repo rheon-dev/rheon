@@ -576,8 +576,9 @@ pub enum ModelKind {
         quantile_eps: Option<f64>,
         /// Each target's first rows refit to the converged smoothed
         /// check-loss fit, once (`RobustCfg::refit_rows`, docs/PLAN.md task
-        /// 278, D-Q2): absent is the adaptive refit, as `huber`'s (task 751),
-        /// 0 is off. Skipped when absent, so a spec written before it
+        /// 278, D-Q2): absent is `max(500, 10 · features)` rows, off past
+        /// 100 features (not `huber`'s adaptive refit: task 751 (d)), 0 is
+        /// off. Skipped when absent, so a spec written before it
         /// serializes as it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quantile_refit_rows: Option<u32>,
