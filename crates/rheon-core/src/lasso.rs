@@ -1053,12 +1053,21 @@ impl Lasso {
             Some((w, wj)) => (*w, wj.as_slice()),
             None => (self.acc.cross.w, self.acc.wj.as_slice()),
         };
+        // Under the default floor each target's Kish size, as the stream
+        // reads it (`target_kish_into`), not the weight: the two gates must
+        // agree, or a row the stream serves is null with no reason (review
+        // 2.2 A, B1).
+        let mut kish = Vec::new();
+        let by_kish = gated && self.min_weight_kish && self.target_kish_into(&mut kish);
+        let open = !gated || by_kish || n_eff >= self.cfg.min_weight;
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(m * np, f64::NAN);
-        if let (true, Some(beta)) = (!gated || n_eff >= self.cfg.min_weight, &self.beta) {
+        if let (true, Some(beta)) = (open, &self.beta) {
             for j in 0..m {
-                if wj[j] > 0.0 {
+                if wj[j] > 0.0
+                    && (!by_kish || crate::sqsum::kish_meets(kish[j], self.cfg.min_weight))
+                {
                     for li in 0..np {
                         // A `β·x` that overflows is no prediction: withheld,
                         // as `kalman` withholds one. Finite coefficients
@@ -1927,7 +1936,18 @@ impl OnlineModel for Lasso {
         let holds = self.cfg.min_weight_holds_learning;
         let weights = self.window_weights();
         self.predict_with_into(x, weights.as_ref(), holds, out);
-        let withheld = out.n_eff < self.cfg.min_weight;
+        // Under the default floor, each target short of it by its Kish size
+        // before the row (review 2.2 A, B1); otherwise every target, by the
+        // weight.
+        let mut kish_short = Vec::new();
+        let withheld = if self.min_weight_kish && self.target_kish_into(&mut kish_short) {
+            kish_short
+                .iter()
+                .any(|&n| !crate::sqsum::kish_meets(n, self.cfg.min_weight))
+        } else {
+            kish_short.clear();
+            out.n_eff < self.cfg.min_weight
+        };
         // The predictions the selection scores: the ones the row was served,
         // where the caller held it for its label and hands them
         // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else
@@ -2106,8 +2126,14 @@ impl OnlineModel for Lasso {
         // on the zero-weight row, before the next row's data, and the fit
         // read until the next solve moved 4.2e-2).
         // `min_weight` withholds the output; the selection scored it.
-        if withheld {
+        if withheld && kish_short.is_empty() {
             out.pred.fill(f64::NAN);
+        } else if withheld {
+            for (j, &n) in kish_short.iter().enumerate() {
+                if !crate::sqsum::kish_meets(n, self.cfg.min_weight) {
+                    out.pred[j * np..(j + 1) * np].fill(f64::NAN);
+                }
+            }
         }
         if weight <= 0.0 {
             return;

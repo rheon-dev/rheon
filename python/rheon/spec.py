@@ -128,9 +128,13 @@ for guided examples.
     with Kish's effective size ``(Σw)² / Σw²`` of the same rows (decayed,
     inside the window under one, each target's own where the model keeps
     one), not with ``weight_sum``. Multiplying every weight by a constant
-    then moves no gate, and with unit weights and no decay the size is the
-    row count, so the gate opens on the row the weight opens it on. Under
-    decay with unit weights the size is at least ``weight_sum``. A
+    then moves no ``min_weight`` gate (another gate may read the weights'
+    unit: ``glm``'s identification reads them as precisions), and with unit
+    weights and no decay the size is the row count, so the gate opens on the
+    row the weight opens it on. Under decay with unit weights the size is at
+    least ``weight_sum`` (``quantile``'s is the smaller of Kish's size and
+    the decayed count, so the weight). Under weights with a heavy tail, one
+    row far heavier than the rest holds the size near 1 while it lasts. A
     ``min_weight`` that is given is compared with ``weight_sum``, in its
     units, and ``weight_sum`` reports the weight either way.
 

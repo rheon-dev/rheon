@@ -1385,6 +1385,12 @@ pub struct Bocpd {
     warning: Option<u64>,
     #[serde(skip)]
     cap_for_test: Option<u64>,
+    /// `Σw²` of the rows `n_eff` counts: kept while the default `min_weight`
+    /// floor reads Kish's size `n_eff² / Σw²`
+    /// ([`crate::OnlineModel::min_weight_kish`]), and empty, and not
+    /// written, while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 /// The Student-t predictive's gamma terms, `ln Γ((ν+a)/2) − ln Γ(ν/2)`:
@@ -1418,6 +1424,7 @@ impl Bocpd {
             data_prior: None,
             warm: Vec::new(),
             warm_gap: 0.0,
+            kish: Default::default(),
             place: cfg.warm_clock.map(|_| Place::default()),
             warm_first: None,
             over: None,
@@ -1529,6 +1536,9 @@ impl Bocpd {
         });
         self.warm_gap = 0.0;
         self.n_eff += weight;
+        if self.kish.is_on() {
+            self.kish.add_to(0, 1.0, weight);
+        }
         let due = match span {
             Some((d, now)) => start_due(&mut self.warm_first, now, d, self.warm.len(), 2),
             // Held until the scale is set to its precision, or until one
@@ -1554,6 +1564,9 @@ impl Bocpd {
             // What the rows learn is counted as they are read, failures
             // left out, as on any row.
             self.n_eff = 0.0;
+            if self.kish.is_on() {
+                self.kish = crate::sqsum::Squares::as_counts(&[0.0]);
+            }
             // What the replayed rows report is not reported.
             let mut replayed = crate::Step::default();
             for r in &rows {
@@ -1593,6 +1606,12 @@ impl Bocpd {
 
     pub fn n_eff(&self) -> f64 {
         self.n_eff
+    }
+
+    /// Whether the rows learned meet `min_weight`: by Kish's size where the
+    /// default floor reads it, else by the weight (hard rule 8).
+    pub(crate) fn floor_met(&self) -> bool {
+        self.kish.meets(0, self.n_eff, self.cfg.min_weight)
     }
 
     /// The normalised run-length posterior as it stands, shortest run first.
@@ -2262,7 +2281,7 @@ impl Bocpd {
             }
             Some(z)
         };
-        if self.n_eff < self.cfg.min_weight {
+        if !self.floor_met() {
             nan(out);
         }
         Some(update)
@@ -2387,6 +2406,18 @@ impl Bocpd {
 }
 
 impl crate::OnlineModel for Bocpd {
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &[self.n_eff]);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&[self.n_eff], out)
+    }
+
     fn grown_bytes(&self) -> Option<u64> {
         Some(self.grown())
     }
@@ -2545,6 +2576,7 @@ impl crate::OnlineModel for Bocpd {
                             m.warm.len() >= m.cfg.warm_rows_or_default()
                         })
                     || m.place.is_some() != m.cfg.warm_clock.is_some()
+                    || !m.kish.fits(1)
                 {
                     return Err(crate::model::damaged(
                         "bocpd",
@@ -2653,6 +2685,9 @@ impl Bocpd {
             return;
         };
         self.n_eff += weight;
+        if self.kish.is_on() {
+            self.kish.add_to(0, 1.0, weight);
+        }
         (self.w_mean, self.w_rows) = (w_mean, w_rows);
         let full = self.full();
         let d = self.cfg.n_features;

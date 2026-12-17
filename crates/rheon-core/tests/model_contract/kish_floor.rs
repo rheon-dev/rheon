@@ -147,9 +147,21 @@ fn kish_floor_holds<M: OnlineModel>(
         }
     }
     // Kish's size does not move when every weight is multiplied by one
-    // constant, so the floor opens on the same rows.
+    // constant, so the floor opens on the same rows: the model withholds
+    // (a NaN) on the same rows and slots at every scale, where its own
+    // step reads the floor.
+    let (_, preds) = kish_run(&mut on(decay()), &rows);
     for scale in [1e-3, 1e3] {
-        let (scaled, _) = kish_run(&mut on(decay()), &kish_stream(targets, y_of, scale));
+        let (scaled, scaled_preds) =
+            kish_run(&mut on(decay()), &kish_stream(targets, y_of, scale));
+        // `glm`'s identification gate reads the weights as precisions, so
+        // its unit still moves that gate (not the floor).
+        for (i, (a, b)) in preds.iter().zip(&scaled_preds).enumerate() {
+            let nan = |p: &[f64]| p.iter().map(|v| v.is_nan()).collect::<Vec<_>>();
+            if kind != "glm" {
+                assert_eq!(nan(a), nan(b), "{kind}: row {i}: weights times {scale} withhold otherwise");
+            }
+        }
         for (i, (a, b)) in sizes.iter().zip(&scaled).enumerate() {
             for (a, b) in a.iter().zip(b) {
                 assert!(
@@ -208,7 +220,9 @@ fn kish_floor_holds<M: OnlineModel>(
         assert!(same(w, e), "{kind}: row {i}: turned on midway, {e:?}, not {w:?}");
     }
     assert!(
-        want.iter().flatten().any(|v| v.is_nan()) && want.iter().flatten().any(|v| !v.is_nan()),
+        want.iter().all(Vec::is_empty)
+            || (want.iter().flatten().any(|v| v.is_nan())
+                && want.iter().flatten().any(|v| !v.is_nan())),
         "{kind}: the stream crosses the floor"
     );
 }
@@ -276,6 +290,109 @@ fn the_default_floor_reads_kish_size_lasso() {
     kish_floor_holds(build, 1, kish_line, Some(KishRows::PerTarget));
 }
 
+/// Two targets, each present on its own rows: each target's prediction is
+/// gated on its own Kish size, in the model's step as in the bank's gate,
+/// so the row the floor passes is served, at every scale of the weights.
+/// It gated on the weight inside the model, so at small weights a target
+/// the floor passed was nulled with no reason.
+#[test]
+fn the_default_floor_reads_kish_size_lasso_on_two_targets() {
+    let build = |decay| {
+        // The default floor, one row a coefficient, which is also the
+        // first solve's floor on each target's Kish size.
+        Lasso::new(LassoCfg {
+            decay,
+            n_targets: 2,
+            min_weight: (K + 1) as f64,
+            ..lasso_cfg()
+        })
+        .unwrap()
+    };
+    // Not `kish_floor_holds`: under the weight's floor `lasso` gates on the
+    // shared weight inside the model and leaves each target's own to the
+    // bank's gate, so the model's own output under the two floors is not
+    // one at unit weights; the bank's is.
+    let on = |scale: f64| {
+        let mut m = build(decay());
+        m.set_min_weight_kish(true);
+        kish_run(&mut m, &kish_stream(2, kish_line, scale))
+    };
+    let (sizes, preds) = on(1.0);
+    let want = kish_reference(&kish_stream(2, kish_line, 1.0), 2, KishRows::PerTarget);
+    for (i, (got, want)) in sizes.iter().zip(&want).enumerate() {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-12 * w.max(1.0), "row {i}: {g} against {w}");
+        }
+    }
+    let nan = |p: &[Vec<f64>]| p.iter().map(|r| r.iter().map(|v| v.is_nan()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    for scale in [1e-3, 1e3] {
+        assert_eq!(nan(&on(scale).1), nan(&preds), "weights times {scale}");
+    }
+    // Served exactly where the size meets the floor.
+    let (sizes, preds) = on(1e-3);
+    let mut served = 0;
+    for (i, (size, pred)) in sizes.iter().zip(&preds).enumerate() {
+        // Each target's predictions, one a penalty of the path.
+        let np = pred.len() / size.len();
+        for (j, (&n, p)) in size.iter().zip(pred.chunks(np)).enumerate() {
+            let meets = rheon_core::kish_meets(n, (K + 1) as f64);
+            for v in p {
+                assert_eq!(v.is_nan(), !meets, "row {i} target {j}: size {n}, pred {p:?}");
+            }
+            served += usize::from(meets);
+        }
+    }
+    assert!(served > 100, "{served}");
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_marginal() {
+    // `marginal` predicts nothing a row; its pairs are read from the state,
+    // each withheld below the floor (`corr` NaN) by the target's own size.
+    let build = |decay| Marginal::new(MarginalCfg { decay, ..marginal_cfg() }).unwrap();
+    kish_floor_holds(build, 2, kish_line, Some(KishRows::PerTarget));
+    let corr_pattern = |scale: f64| {
+        let mut m = build(decay());
+        m.set_min_weight_kish(true);
+        let mut t = 0.0;
+        kish_stream(2, kish_line, scale)
+            .iter()
+            .map(|(x, y, d, w)| {
+                t += d;
+                m.stamp_next(Stamp::Raw(t, 0.0));
+                m.step(x, y, *d, *w);
+                (0..2).map(|j| m.pair(j, 0).corr.is_nan()).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let base = corr_pattern(1.0);
+    assert!(base.iter().flatten().any(|&v| v) && base.iter().flatten().any(|&v| !v));
+    for scale in [1e-3, 1e3] {
+        assert_eq!(corr_pattern(scale), base, "weights times {scale}");
+    }
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_deco() {
+    // Its standardiser's size, aged as its weight is: free of the weights'
+    // scale; no reference recursion here (a value's rows are its own).
+    let build = |decay| Deco::new(DecoCfg { decay, ..deco_cfg() }).unwrap();
+    kish_floor_holds(build, 0, kish_line, None);
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_bocpd() {
+    // `bocpd` does not decay: its size is the run's `(Σw)² / Σw²`.
+    let build = |_decay| {
+        Bocpd::new(BocpdCfg {
+            min_weight: 3.0,
+            ..bocpd_cfg()
+        })
+        .unwrap()
+    };
+    kish_floor_holds(build, 0, kish_line, None);
+}
+
 #[test]
 fn the_default_floor_reads_kish_size_ew_cov() {
     let build = |decay| EwCovModel::new(EwCovCfg { decay, ..ew_cov_model_cfg() }).unwrap();
@@ -313,3 +430,4 @@ fn the_default_floor_reads_kish_size_quantile() {
     // free of the weights' scale too.
     kish_floor_holds(build, 2, kish_line, None);
 }
+

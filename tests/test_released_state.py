@@ -565,6 +565,9 @@ KISH_FLOOR_KINDS = frozenset(
         "micro",
         "ew_class",
         "holt",
+        "marginal",
+        "deco",
+        "bocpd",
     }
 )
 
@@ -2189,6 +2192,18 @@ def _kish_floor_masked(
             for i in rows
             if u[i].tobytes() != v[i].tobytes()
         ]
+    # Each side serves its fit where its reason is None and withholds it
+    # where the floor does: a row the floor passes and the model then nulls
+    # with no reason is a parting of its own (`lasso`'s targets once were).
+    for side, frame, reasons in (("this build's", got, a), ("the release's", want, b)):
+        for c in (c for c in frame.columns if c.startswith(f"{name}.pred")):
+            nulls = frame[c].is_null().to_list()
+            out += [
+                f"{c} at row {i}: {side} row is {'null' if nulls[i] else 'served'} "
+                f"with reason {reasons[i]!r}"
+                for i in rows
+                if nulls[i] != (reasons[i] == "below_min_weight")
+            ]
     mask = pl.Series(np.isin(np.arange(got.height), rows))
     shared = [c for c in got.columns if c in want.columns and got[c].dtype == want[c].dtype]
     got = got.with_columns(
