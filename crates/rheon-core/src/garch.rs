@@ -215,22 +215,60 @@
 //! target is absent, is read and learned from not at all: it does not step
 //! the recursion, so the next row's lags are the last learned row's, as if
 //! the row were not there (hard rule 9). `weight_sum` is the weight learned
-//! before the row, and each target's own weight gates it (hard rule 8);
-//! there is no decay.
+//! before the row and before its own decay, and each target's own weight
+//! gates it (hard rule 8).
+//!
+//! **A decay** (`half_life` or `lam`, on rows or on the clock; none by
+//! default) decays the evidence the parameters are fitted from, as every
+//! other model's: the process, its filter and its forecasts stay GARCH, and
+//! the weight each running mean divides by is decayed (`garch::decay`), with
+//! `d_t` the factor of row `t`'s step:
+//!
+//! ```text
+//! W_t = d_t W_{t−1} + w_t,   V_t = d_t² V_{t−1} + w_t²,   n_t = W_t² / V_t   (Kish's count)
+//! a_t = w_t / W_t            every running mean, H and the step as above
+//! ```
+//!
+//! With unit weights on a row clock `a_t` tends to `1 − λ` and `n_t` to
+//! `(1 + λ)/(1 − λ)`, about `2.885 h` rows at a half-life of `h`: the
+//! estimate's stationary covariance `c H⁻¹/n` is the decay-weighted QML's
+//! own at Kish's count. The recursion is the weighted QML to first order,
+//! not its exact maximum, which filters every row at one `θ` and is no one
+//! pass. The start fits its buffered rows at their decayed weights (each
+//! buffered at `w g`, `g ← g/d_t`, so their ratios are the decayed
+//! weights'; the fit, its tests and Kish's count read only ratios), and
+//! holds every start to the explicit start's one-level cuts: a constant gain
+//! forgets a short start at the half-life, and the default's tighter cuts
+//! are not met at steady weights below a half-life of about 1,000 rows. As
+//! the evidence can now shrink, two conditions are read on every row: before
+//! each report the start's localization cuts at the information `H`, Kish's
+//! `n_t` and the kurtosis factor of the running mean of `z⁴`, a fit they
+//! fail withheld (`not_identified`) while its steps go on; and a row the
+//! weight held would not outweigh `n_free` times, `W_t < n_free w_t` (after a
+//! gap of many half-lives, or a row far heavier than the rest), takes the
+//! series back to its start, that row its first. A half-life of under about
+//! 100 learned rows never identifies a GARCH: at steady weights the share
+//! of decay-weighted fits that pass the start's tests is 0 at half-lives of
+//! 25 and 50 rows, 0.1 at 100, 0.8 at 250 and 1 at 500, so such a series
+//! withholds for good; `ew_cov` is the exponentially weighted variance for
+//! a short memory. `window_size` is refused: a row cannot be taken out of a
+//! likelihood whose every later variance it entered.
 //!
 //! **The same numbers on every platform.** `ln`, `exp` and `ln_1p` are the
 //! `libm` crate's, compiled from source, not the platform's math library,
 //! whose last bits differ between macOS, glibc and Windows: the start's
 //! optimizer, on a short start whose likelihood is flat along a ridge,
 //! ends where its comparisons at the rounding left it, so those bits chose
-//! the fit (`garch::math`). Every other operation is IEEE arithmetic in a
-//! fixed order, so a row's outputs and the state are the same bits
+//! the fit (`garch::math`). A decay's factor is the `libm` crate's `exp2`
+//! and `pow` too, as the start's weights. Every other operation is IEEE
+//! arithmetic in a fixed order, so a row's outputs and the state are the same bits
 //! everywhere.
 //!
 //! **State**, per target, in bytes: `8 (2k + q + m + n(n + 1)/2 + 9)` for
 //! `k` parameters in the variance equation, `q` of them inputs' (their
 //! running mean `x̄` the `q`), `m` shape parameters and `n` stepped
-//! coordinates,
+//! coordinates, 16 more under a decay (`V` and the mean of `z⁴`, or the
+//! forward scale while starting; 184 for `garch`),
 //! EGARCH's 64 bins of `z` (512) beside them, plus the larger of the start's
 //! buffer, `16 + 8q` bytes a row until it is fitted, and FIGARCH's ring, `8 M`: 168
 //! for `garch` (144 targeted), 216 for `gjr`, 728 for `egarch`, 208 and 256
@@ -250,9 +288,10 @@ use std::cell::RefCell;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Stamp;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::{Decay, Stamp};
 
+mod decay;
 mod dist;
 mod filter;
 mod fit;
@@ -433,12 +472,25 @@ pub struct GarchCfg {
     /// true, so a state of an explicit start keeps its positions.
     #[serde(default)]
     pub adaptive_start: bool,
+    /// The decay of the evidence the parameters are fitted from, on the
+    /// model's clock: `Halflife(inf)`, none, by default. Written only when it
+    /// decays, so an undecayed state keeps its bytes.
+    #[serde(default = "no_decay")]
+    pub decay: Decay,
+}
+
+/// No decay: a `half_life` of `inf`, the default.
+fn no_decay() -> Decay {
+    Decay::Halflife(f64::INFINITY)
 }
 
 impl Serialize for GarchCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let len = if self.adaptive_start {
+        let decays = self.decay.decays();
+        let len = if decays {
+            14
+        } else if self.adaptive_start {
             13
         } else if self.n_inputs > 0 {
             12
@@ -462,6 +514,9 @@ impl Serialize for GarchCfg {
         }
         if len >= 13 {
             s.serialize_field("adaptive_start", &self.adaptive_start)?;
+        }
+        if decays {
+            s.serialize_field("decay", &self.decay)?;
         }
         s.end()
     }
@@ -529,7 +584,24 @@ impl GarchCfg {
         self.max_state_bytes.unwrap_or(GARCH_MAX_STATE_BYTES)
     }
 
+    /// Whether the evidence decays ([`Self::decay`]).
+    #[inline]
+    pub fn decays(&self) -> bool {
+        self.decay.decays()
+    }
+
+    /// Whether the start's handoff is held to the default start's tighter
+    /// cuts: the default start, undecayed. Under a decay the one-level cuts
+    /// hold for every start, since the steps' constant gain forgets a short
+    /// start at the half-life, where gains of `1/n` never do, and the
+    /// tighter cuts are not met at steady weights below a half-life near
+    /// 1,000 rows.
+    pub(crate) fn adaptive_cuts(&self) -> bool {
+        self.adaptive_start && !self.decays()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
+        self.decay.check().map_err(|e| format!("garch: {e}"))?;
         if self.n_targets == 0 {
             return Err(
                 "garch: it needs at least one target, a series of returns whose variance it \
@@ -729,8 +801,12 @@ pub struct Garch {
 }
 
 impl Garch {
-    pub fn new(cfg: GarchCfg) -> Result<Self, String> {
+    pub fn new(mut cfg: GarchCfg) -> Result<Self, String> {
         cfg.validate()?;
+        // a decay that does not decay (`lam` of 1) is none, and saved as none
+        if !cfg.decays() {
+            cfg.decay = no_decay();
+        }
         Ok(Self {
             series: (0..cfg.n_targets).map(|_| Series::new(&cfg)).collect(),
             w_sum: 0.0,
@@ -747,7 +823,8 @@ impl Garch {
         &self.cfg
     }
 
-    /// The weight learned, every row's, before the next row (hard rule 8).
+    /// The weight learned, every row's, before the next row (hard rule 8),
+    /// decayed under a decay.
     pub fn n_eff(&self) -> f64 {
         self.w_sum
     }
@@ -764,7 +841,10 @@ impl Garch {
         } else {
             0
         };
-        let fixed = 8 * (2 * k + q + m + n * (n + 1) / 2 + 9 + bins) as u64;
+        // under a decay, `V` and the mean of `z⁴` once started, the forward
+        // scale while starting ([`decay`]): two numbers at most
+        let decayed = if cfg.decays() { 2 } else { 0 };
+        let fixed = 8 * (2 * k + q + m + n * (n + 1) / 2 + 9 + bins + decayed) as u64;
         // Saturating (review 584, X3-4): a row count or a ring whose bytes
         // pass `u64` is past every cap, where a wrap read it as a few bytes.
         let buffer = (16 + 8 * q as u64).saturating_mul(rows as u64);
@@ -796,7 +876,16 @@ impl Garch {
     /// is buffering this row; `None` otherwise. Read-only, so both [`Garch`]
     /// and [`crate::Dcc`] can check the whole row against the cap before
     /// mutating any target or clock field.
-    pub(crate) fn span_cap_check(&self, x: &[f64], y: &[Option<f64>], weight: f64) -> Option<u64> {
+    /// `d` is the row's decay factor (1 without a decay): a series it takes
+    /// back to its start ([`series::Series::restarts`], or a factor of 0)
+    /// buffers the row as its first.
+    pub(crate) fn span_cap_check(
+        &self,
+        x: &[f64],
+        y: &[Option<f64>],
+        weight: f64,
+        d: f64,
+    ) -> Option<u64> {
         if !(weight > 0.0 && self.cfg.warm_span.is_some()) || self.cfg.refuses_inputs(x) {
             return None;
         }
@@ -805,7 +894,16 @@ impl Garch {
         let cap = self.cfg.cap();
         let b = bound(&self.cfg);
         for (j, series) in self.series.iter().enumerate() {
-            if y.get(j).copied().flatten().is_none() || series.started {
+            if y.get(j).copied().flatten().is_none() {
+                continue;
+            }
+            if d == 0.0 || series.restarts(&self.cfg, d, weight) {
+                total += Self::series_bytes(&self.cfg, 1);
+                total -= series.bytes(&self.cfg);
+                checks = true;
+                continue;
+            }
+            if series.started {
                 continue;
             }
             let rows = series.buffer.len();
@@ -948,8 +1046,10 @@ impl Garch {
     }
 
     /// Write the row's report for target `j` into `out` at its slots, the
-    /// variance `s` given; `e` the row's residual where there is one.
-    fn report(&self, j: usize, s: f64, e: Option<f64>, out: &mut [f64]) {
+    /// variance `s` given; `e` the row's residual where there is one. True
+    /// where a decay's running gate withholds it ([`decay`]): the fit is
+    /// not localized by the evidence it holds now.
+    fn report(&self, j: usize, s: f64, e: Option<f64>, out: &mut [f64]) -> bool {
         let series = &self.series[j];
         // `s` is in the series' own units ([`series::Series::unit`]); the
         // report in the returns'
@@ -957,6 +1057,8 @@ impl Garch {
         // a variance that is not a positive number is withheld (review
         // 2026-11-23, GARCH-12)
         let open = series.w_sum >= self.cfg.min_weight && s > 0.0 && s.is_finite();
+        let gated = open && self.cfg.decays() && !series.localized(&self.cfg);
+        let open = open && !gated;
         let base = j * self.cfg.slots();
         out[base] = if open { s * back } else { f64::NAN };
         out[base + 1] = match e {
@@ -982,6 +1084,7 @@ impl Garch {
                 at.fill(f64::NAN);
             }
         }
+        gated
     }
 
     /// The row's report, the state untouched, `x` the row's inputs; `y`
@@ -1000,7 +1103,9 @@ impl Garch {
         for j in 0..self.cfg.n_targets {
             let s = self.series[j].variance(&self.cfg, x);
             let e = y.and_then(|y| y.get(j).copied().flatten());
-            self.report(j, s, e, &mut out.pred);
+            if self.report(j, s, e, &mut out.pred) {
+                out.withhold(crate::Reason::NotIdentified);
+            }
         }
     }
 }
@@ -1059,9 +1164,15 @@ impl OnlineModel for Garch {
             return;
         }
         let handed = self.next.take();
+        // The row's decay factor, 1 without a decay ([`decay`]).
+        let d = if self.cfg.decays() {
+            self.cfg.decay.portable_factor(d_clock)
+        } else {
+            1.0
+        };
         // Check total post-row bytes across all targets before advancing `own`,
         // `w_sum`, or mutating any target's series.
-        let span_total = self.span_cap_check(x, y, weight);
+        let span_total = self.span_cap_check(x, y, weight, d);
         if let Some(total) = span_total {
             let cap = self.cfg.cap();
             let mut held = self.held_cap();
@@ -1081,6 +1192,9 @@ impl OnlineModel for Garch {
         out.n_eff = self.w_sum;
         out.extra = None;
         let learns = weight > 0.0;
+        if d != 1.0 {
+            self.w_sum *= d;
+        }
         if learns {
             self.w_sum += weight;
         }
@@ -1088,14 +1202,25 @@ impl OnlineModel for Garch {
         for j in 0..n {
             let e = y.get(j).copied().flatten();
             let s = self.series[j].read(&self.cfg, x, &mut dl[..k]);
-            self.report(j, s, e, &mut out.pred);
+            if self.report(j, s, e, &mut out.pred) {
+                out.withhold(crate::Reason::NotIdentified);
+            }
             // A row of weight 0, or with no residual for this target, is
             // not learned: the recursion does not step, so the next row
             // reads this target's lags as the last learned row left them.
+            // Under a decay its weight still decays with the row's step.
             let Some(e) = e.filter(|_| learns) else {
+                self.series[j].decay_by(&self.cfg, d);
                 continue;
             };
+            // Under a decay, a fit the weight it holds no longer determines
+            // goes back to its start, this row its first ([`decay`]).
+            let restarts = self.series[j].restarts(&self.cfg, d, weight);
             let series = &mut self.series[j];
+            series.decay_by(&self.cfg, d);
+            if restarts {
+                *series = series::Series::new(&self.cfg);
+            }
             if series.started {
                 // A variance that is not a positive number has no score: the
                 // row is not learned, as an absent residual is not (the
@@ -1267,6 +1392,8 @@ impl OnlineModel for Garch {
     }
 }
 
+#[cfg(test)]
+mod decay_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]

@@ -1472,6 +1472,7 @@ fn garch_signature(vol: GarchVol, dist: GarchDist, targeting: bool) -> Vec<f64> 
         min_weight: 0.0,
         max_state_bytes: Some(if fig { 40_000 } else { 1700 }),
         adaptive_start: false,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
     })
     .unwrap();
     let rows = stream();
@@ -2123,6 +2124,7 @@ fn garch_realistic(vol: GarchVol, dist: GarchDist, targeting: bool, ys: &[f64]) 
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
     })
     .unwrap();
     let mut got = Vec::new();
@@ -2312,6 +2314,7 @@ fn dcc_signature(
             max_state_bytes: None,
             n_inputs: 0,
             adaptive_start: false,
+            decay: rheon_core::Decay::Halflife(f64::INFINITY),
         }),
         params,
         decay,

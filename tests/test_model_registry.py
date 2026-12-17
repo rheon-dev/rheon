@@ -83,6 +83,8 @@ MINIMAL: dict[str, dict[str, object]] = {
     },
     "audit": {"targets": None, "features": None, "half_life": None, "columns": ["x0", "x1"]},
     "hawkes": {"features": None, "kernel_decays": [1.0, 5.0]},
+    # Undecayed: a half-life of the sweeps' length never identifies a GARCH
+    # fit, which withholds `not_identified` for good below about 100 rows.
     "garch": {"features": None, "half_life": None, "warm_rows": 50, "forecast_rows": [5]},
     "dist_fit": {"features": None},
     # The parameters given and no margins: these frames hold no correlation

@@ -540,7 +540,8 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
     } else if matches!(spec.model, crate::ModelKind::Garch { .. }) {
         // The process's parameters, each input's `π` as `pi_<feature>`,
         // then the shape: `Garch::coefficients`.
-        let cfg = crate::stream::garch_cfg(spec).expect("validated");
+        let cfg = crate::stream::garch_cfg(spec, rheon_core::Decay::Halflife(f64::INFINITY))
+            .expect("validated");
         cfg.vol
             .names()
             .iter()

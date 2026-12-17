@@ -1390,7 +1390,7 @@ impl OnlineModel for Dcc {
         }
         if learns
             && let Some(g) = &self.margins
-            && let Some(g_total) = g.span_cap_check(&[], y, weight)
+            && let Some(g_total) = g.span_cap_check(&[], y, weight, 1.0)
             && g_total > g.cfg().cap()
         {
             let with = g_total

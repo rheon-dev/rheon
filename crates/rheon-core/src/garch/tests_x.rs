@@ -129,6 +129,7 @@ fn cfg_x(vol: GarchVol, q: usize) -> GarchCfg {
         max_state_bytes: None,
         n_inputs: q,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 

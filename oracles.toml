@@ -9389,6 +9389,39 @@ n = 3
 worst = 0.04460092
 p95 = 0.04460092
 
+[group."second_opinion_garch_decay.decay_grids"]
+tests = [
+    "tests/test_second_opinion_garch_decay.py::test_the_decayed_recursion_is_the_exact_weighted_fit_to_first_order[1000.0]",
+    "tests/test_second_opinion_garch_decay.py::test_the_decayed_recursion_is_the_exact_weighted_fit_to_first_order[250.0]",
+    "tests/test_second_opinion_garch_decay.py::test_the_decayed_recursion_is_the_exact_weighted_fit_to_first_order[4000.0]",
+]
+oracles = { "arch" = "9.0.0", "scipy" = "1.18.1" }
+dataset = ""
+
+[case."second_opinion_garch_decay.decay_grids.h1000_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_garch_decay.decay_grids.h1000_gap_sd"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_garch_decay.decay_grids.h250_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_garch_decay.decay_grids.h250_gap_sd"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_garch_decay.decay_grids.h4000_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_garch_decay.decay_grids.h4000_gap_sd"]
+ideal = 0.0
+n = 40
+
 # --- raises
 
 [[raised]]

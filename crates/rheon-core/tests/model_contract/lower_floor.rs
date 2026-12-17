@@ -832,6 +832,7 @@ fn garch_cfg() -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: Some(1700),
         adaptive_start: false,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
     }
 }
 
@@ -951,6 +952,24 @@ fn garch_predict_is_the_step() {
         },
         1,
         false,
+    );
+    // decayed (PLAN 768): `predict` reads the running gate before the row
+    // and its decay, as the step does; a gap past the decay's underflow
+    // takes the series back to its start, as the history aged to nothing does
+    predict_is_the_step_naming_waits(
+        || {
+            Garch::new(GarchCfg {
+                max_state_bytes: None,
+                decay: rheon_core::Decay::Halflife(2000.0),
+                ..garch_cfg()
+            })
+            .unwrap()
+        },
+        1,
+        false,
+        None,
+        None,
+        2000.0,
     );
     predict_is_the_step_without_the_step(
         || {
