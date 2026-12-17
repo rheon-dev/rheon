@@ -171,9 +171,13 @@ COPIES: dict[str, dict[str, Any]] = {
         "max_error_inflation": math.inf,
         "solve_every": 0,
     },
-    "rls": {},
+    # The default ``min_weight`` floor reads Kish's size, (Σw)²/Σw², on which
+    # a row of weight 2 is fewer rows than its two copies by design; a floor
+    # that is given reads ``weight_sum``, on which they are the same. The
+    # default's count, given: the two features and the intercept.
+    "rls": {"min_weight": 3.0},
     "marginal": {},
-    "kalman": {"obs_var": 1.0},
+    "kalman": {"obs_var": 1.0, "min_weight": 3.0},
 }
 #: The columns of a state's table that report how the decay was spelled
 #: (``marginal``'s table names its ``half_life`` or its ``lam``).
