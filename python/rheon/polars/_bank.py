@@ -737,9 +737,9 @@ class ModelBank:
             The clock to read ``ready`` and ``age`` at, of the type of the
             spec's clock column: a number, an integer, a ``datetime``
             (timezone-aware only where the column has a time zone), a ``date``
-            or a ``timedelta``. Default ``None`` reads each group at its own
-            ``clock_last``. A spec with no clock column has no ``at``: it is
-            read at its next row.
+            or a ``timedelta``. Given, the frame gains ``ready`` and ``age``.
+            Default ``None`` reads no clock and adds neither. A spec with no
+            clock column has no ``at``: it is read at its next row.
 
         .. rubric:: Returns
 
@@ -757,8 +757,10 @@ class ModelBank:
             Most recent clock value in the clock column's exact dtype
             (``Datetime``, ``Date``, ``Duration``, integer width, or
             ``Float64``), null before the first row or on unclocked specs.
+            It is the clock the group's next row is measured from, which
+            :meth:`drain_to` moves.
         ``ready``
-            ``Boolean``: whether a row of the group at clock ``at`` would be
+            With ``at`` only. ``Boolean``: whether a row of the group at clock ``at`` would be
             predicted by every gate that reads no feature (``min_weight``,
             ``min_settled_frac`` and a model's own waits), read from the weight
             the group holds. It is the ``withheld_reason`` that a row of weight 0
@@ -767,11 +769,12 @@ class ModelBank:
             :meth:`last_row` for what it judges and what it leaves to
             :meth:`predict`.
         ``age``
-            ``at`` less ``clock_last``: ``Float64`` for a number clock,
-            ``Int64`` for an integer one, a ``Duration`` for ``Date``,
-            ``Datetime`` and ``Duration`` clocks. Null on a spec with no clock
-            column and for a group with no ``clock_last``. It is 0 for every
-            group where ``at`` is left out.
+            With ``at`` only. ``at`` less the clock of the group's last row,
+            which :meth:`drain_to` does not move (a drain is no row of the
+            group): ``Float64`` for a number clock, ``Int64`` for an integer
+            one, a ``Duration`` for ``Date``, ``Datetime`` and ``Duration``
+            clocks. Null on a spec with no clock column and for a group with
+            no last row.
 
         .. rubric:: Raises
 
@@ -808,17 +811,17 @@ class ModelBank:
 
         .. code-block:: text
 
-            shape: (4, 6)
-            ┌───────┬───────┬──────────┬─────────────────────┬───────┬──────────────┐
-            │ spec  ┆ group ┆ rows_fed ┆ clock_last          ┆ ready ┆ age          │
-            │ ---   ┆ ---   ┆ ---      ┆ ---                 ┆ ---   ┆ ---          │
-            │ str   ┆ str   ┆ i64      ┆ datetime[μs]        ┆ bool  ┆ duration[μs] │
-            ╞═══════╪═══════╪══════════╪═════════════════════╪═══════╪══════════════╡
-            │ ridge ┆ b0    ┆ 100      ┆ 2024-01-02 16:06:00 ┆ true  ┆ 0µs          │
-            │ ridge ┆ b1    ┆ 100      ┆ 2024-01-02 16:07:00 ┆ true  ┆ 0µs          │
-            │ ridge ┆ b2    ┆ 100      ┆ 2024-01-02 16:08:00 ┆ true  ┆ 0µs          │
-            │ ridge ┆ b3    ┆ 100      ┆ 2024-01-02 16:09:00 ┆ true  ┆ 0µs          │
-            └───────┴───────┴──────────┴─────────────────────┴───────┴──────────────┘
+            shape: (4, 4)
+            ┌───────┬───────┬──────────┬─────────────────────┐
+            │ spec  ┆ group ┆ rows_fed ┆ clock_last          │
+            │ ---   ┆ ---   ┆ ---      ┆ ---                 │
+            │ str   ┆ str   ┆ i64      ┆ datetime[μs]        │
+            ╞═══════╪═══════╪══════════╪═════════════════════╡
+            │ ridge ┆ b0    ┆ 100      ┆ 2024-01-02 16:06:00 │
+            │ ridge ┆ b1    ┆ 100      ┆ 2024-01-02 16:07:00 │
+            │ ridge ┆ b2    ┆ 100      ┆ 2024-01-02 16:08:00 │
+            │ ridge ┆ b3    ┆ 100      ┆ 2024-01-02 16:09:00 │
+            └───────┴───────┴──────────┴─────────────────────┘
             1
 
         Read at the stream's newest clock, ``age`` is how long each group has
@@ -877,17 +880,19 @@ class ModelBank:
         ``before``
             A clock value of the type of the spec's clock column: a number, an
             integer, a ``datetime`` (timezone-aware only where the column has a
-            time zone), a ``date`` or a ``timedelta``. Drops every group whose
-            ``clock_last`` in :meth:`groups` is before it, which is what
-            ``drop_groups(keys)`` does for the keys of
-            ``groups().filter(pl.col("clock_last") < before)``: the bank
-            afterwards is the same to the bit. A group whose last clock is
-            exactly ``before`` is kept. ``clock_last`` is the clock the group's
-            next row is measured from. A row of weight 0 moves it nowhere, so
-            such a row does not keep a group alive; a row with a missing
-            feature does move it. A group with no ``clock_last`` yet, because
-            every row routed to it had weight 0, has no clock to be before
-            ``before`` and is kept; ``keys`` removes it. A temporal clock is
+            time zone), a ``date`` or a ``timedelta``. Drops, spec by spec,
+            every group whose last row is before it, as
+            ``drop_groups(keys, spec=s)`` drops the keys of those groups from
+            spec ``s``. A group whose last row is exactly at ``before`` is
+            kept. A row of weight 0 moves the clock nowhere, so such a row
+            does not keep a group alive; a row with a missing feature does.
+            :meth:`drain_to` moves the clock the next row is measured from
+            (``clock_last`` in :meth:`groups`), but a drain is no row of the
+            group, so it keeps no group alive: a loop that drains each cycle
+            and then sweeps drops the groups quiet for longer than its
+            cut-off. A group with no row yet, because every row routed to it
+            had weight 0, has no clock to be before ``before`` and is kept;
+            ``keys`` removes it. A temporal clock is
             compared in the integer nanoseconds the stream keeps, so two
             stamps a nanosecond apart are told apart.
 
@@ -2226,19 +2231,20 @@ class ModelBank:
             The clock to read readiness at, of the type of the spec's clock
             column: a number, an integer, a ``datetime`` (timezone-aware only
             where the column has a time zone), a ``date`` or a ``timedelta``.
-            Default ``None`` reads each group at its own ``clock_last``. A spec
-            with no clock column has no ``at``: it is read at its next row.
+            Given, the frame gains ``ready`` and ``age``. Default ``None``
+            reads no clock and adds neither. A spec with no clock column has
+            no ``at``: it is read at its next row.
 
         .. rubric:: Returns
 
-        ``DataFrame`` with ``spec``, ``group``, ``ready``, ``age``, and every
-        output field unnested in spec order and :meth:`groups` order (fields
-        absent from a spec are null; ``withheld_reason`` is ``Categorical``).
-        The output fields are those of the last predicted row, even if it had
-        zero weight or a null target; groups whose rows were all skipped appear
-        as all-null records. ``coef`` is populated only if that last row
-        emitted ``coef`` under the active cadence. ``ready`` and ``age`` are
-        read at ``at``, whatever that last row said:
+        ``DataFrame`` with ``spec``, ``group``, and every output field
+        unnested in spec order and :meth:`groups` order (fields absent from a
+        spec are null; ``withheld_reason`` is ``Categorical``). The output
+        fields are those of the last predicted row, even if it had zero weight
+        or a null target; groups whose rows were all skipped appear as
+        all-null records. ``coef`` is populated only if that last row emitted
+        ``coef`` under the active cadence. With ``at``, ``ready`` and ``age``
+        follow ``group``, read at ``at`` whatever that last row said:
 
         ``ready``
             ``Boolean``. ``True`` where a row of the group at clock ``at``
@@ -2248,29 +2254,37 @@ class ModelBank:
             identified). It is the ``withheld_reason`` that a row of weight 0
             at ``at`` would carry, found by scoring such a row as
             :meth:`predict` does. The weight a gate reads is the weight the
-            group holds, as it stood before its last row's own decay: it is
-            not decayed to ``at``, because the next row's gate reads the same
-            stored weight whatever its clock, so after a long gap a decayed
-            model is as ready as before it. ``at`` matters where the fit is a
-            hard window in clock units (``window_size``), whose rows are cut
-            at ``at``, and where a gap past ``gap_cap`` or a session change
-            would break the group's rows. An ``at`` before ``clock_last``
-            reads as ``clock_last`` does. Under several half-lives or targets
-            the group is ready where every one is. A gate that reads the row's
-            own feature values is not judged, since there is no row to read:
-            the noise gate under ``error_inflation_form="in_sample"`` and
-            under ``kalman``, a ``garch`` input below zero, and a ``glm``
-            link's range. A row that only one of them withholds is ``True``
-            here; call :meth:`predict` with the real row for those.
+            group holds after its last row's update: it is not decayed to
+            ``at``, because the next row's gate reads the same stored weight
+            whatever its clock, so after a long gap a decayed model is as
+            ready as before it. ``at`` matters where the fit is a hard window
+            in clock units (``window_size``), whose rows are cut at ``at``
+            (each step of their age at most ``gap_cap``), and where a gap past
+            ``gap_cap`` would break the group's rows. An ``at`` before
+            ``clock_last`` reads as ``clock_last`` does. Under several
+            half-lives or targets the group is ready where every one is. A
+            gate that reads the row's own feature values is not judged, since
+            there is no row to read: the noise gate under
+            ``error_inflation_form="in_sample"`` and under ``kalman``,
+            ``rls``, ``lasso`` and ``glm``, a ``garch`` input below zero, and a
+            ``glm`` link's range. A row that only one of them withholds is ``True`` here; call
+            :meth:`predict` with the real row for those. Three things a real
+            row brings are not read either: held rows (``embargo``,
+            ``label_clock``) are released by a real row and not by this read,
+            so a group can read ``False`` where its next row is predicted; no
+            session is passed, so a session change is not read; and a
+            ``prior_from`` spec is read without its parent's prior.
         ``age``
-            ``at`` less ``clock_last``, in the clock column's difference type:
-            ``Float64`` for a number clock, ``Int64`` for an integer one, a
-            ``Duration`` for ``Date``, ``Datetime`` and ``Duration`` clocks
-            (in the column's unit, microseconds for ``Date``, as Polars takes
-            the difference of two of them). Null on a spec with no clock
-            column and for a group with no ``clock_last``. It is negative for
-            an ``at`` before ``clock_last``, and 0 for every group where ``at``
-            is left out. A snapshot of warmed, fresh groups is
+            ``at`` less the clock of the group's last row, in the clock
+            column's difference type: ``Float64`` for a number clock,
+            ``Int64`` for an integer one, a ``Duration`` for ``Date``,
+            ``Datetime`` and ``Duration`` clocks (in the column's unit,
+            microseconds for ``Date``, as Polars takes the difference of two
+            of them). Null on a spec with no clock
+            column and for a group with no last row. It is read from the
+            group's last row, which :meth:`drain_to` does not move: a drain is
+            no row of the group. It is negative for an ``at`` before that
+            row. A snapshot of warmed, fresh groups is
             ``bank.last_row(at=now).filter(pl.col("ready") & (pl.col("age") <= bound))``.
 
         .. rubric:: Raises
@@ -2370,6 +2384,12 @@ class ModelBank:
                     "Leave at out; a spec with no clock column is read at its next row."
                 )
                 raise ValueError(msg)
+        if at is None:
+            # Without `at`, the frame of releases before 2.2.0: no `ready` or
+            # `age`, and specs of clocks of two types stack.
+            return pl.concat(
+                [self._last_row_fields(i, group) for i in picked], how="diagonal_relaxed"
+            )
         frames: list[pl.DataFrame] = []
         for i in picked:
             keys, struct = self._native.last_row(i, wanted)

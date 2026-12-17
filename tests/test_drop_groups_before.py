@@ -284,3 +284,35 @@ def test_a_dropped_group_starts_cold_and_the_others_are_untouched() -> None:
     plt.assert_frame_equal(out.filter(pl.col("g") != "a"), expected.filter(pl.col("g") != "a"))
     fresh = rp.ModelBank([_spec()]).fit_predict(second.filter(pl.col("g") == "a"))
     plt.assert_series_equal(out.filter(pl.col("g") == "a")["m"], fresh["m"])
+
+
+# --- a drain, an unsigned clock -------------------------------------------------------------
+
+
+def test_a_drain_before_a_sweep_keeps_each_groups_last_row() -> None:
+    """A loop that drains each cycle and then sweeps: ``drain_to`` moves the
+    clock the next row is measured from (``clock_last``) and is no row of a
+    group, so the sweep still reads each group's last row and drops the
+    groups quiet past its cut-off, as the same sweep without the drain does,
+    and as it does after a save and load."""
+    df = _frame()
+    drained, plain = _fed(df), _fed(df)
+    drained.drain_to(20.0)
+    assert drained.groups()["clock_last"].to_list() == [20.0] * 4
+    back = rp.ModelBank.load(io.BytesIO(_saved(drained)))
+    assert drained.drop_groups(before=6.5) == 2
+    assert back.drop_groups(before=6.5) == 2
+    assert plain.drop_groups(before=6.5) == 2
+    for bank in (drained, back):
+        assert bank.groups()["group"].to_list() == ["c", "d"]
+
+
+def test_a_before_outside_an_unsigned_clocks_range_drops_nothing_or_all() -> None:
+    """A cut-off is compared with the clock, not written to it: one below 0 on
+    an unsigned clock drops nothing, and one past its width drops every
+    group, where only ``drain_to`` needs the column's range."""
+    df = _frame().with_columns(t=pl.col("t").cast(pl.UInt8))
+    bank = rp.ModelBank([_spec(gap_cap=1000.0)])
+    bank.fit_predict(df)
+    assert bank.drop_groups(before=-600) == 0
+    assert bank.drop_groups(before=1000) == 4

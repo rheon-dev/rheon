@@ -26,11 +26,12 @@ fn spec(extra: serde_json::Value) -> Spec {
 /// (`restart_fold`, `label_learned`) boxed and the spec's configuration
 /// shared since. A group's stream sits in the bank's map, which holds room
 /// for about one more in seven, so every byte here is paid about 1.15 times
-/// a group.
+/// a group. 2,376 since its clock keeps the last row's clock where a
+/// `drain_to` moved the clock past it, boxed (8 bytes; 16 inline).
 #[test]
 fn a_stream_keeps_its_cold_parts_out_of_line() {
     assert!(
-        size_of::<Stream>() <= 2368,
+        size_of::<Stream>() <= 2376,
         "Stream: {} B",
         size_of::<Stream>()
     );

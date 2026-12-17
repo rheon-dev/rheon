@@ -184,7 +184,7 @@ impl Closes {
         }
         if spec.closes_idle() {
             for (key, stream) in streams {
-                if let Some(last) = stream.persisted.clock.last_clock() {
+                if let Some(last) = stream.persisted.clock.last_row_clock() {
                     c.silent.insert((OrdClock(last), key.clone()));
                 }
             }
@@ -194,7 +194,7 @@ impl Closes {
 
     /// A group leaves the bank between calls (`drop_groups`).
     pub(crate) fn forget(&mut self, key: &GroupKey, stream: &Stream) {
-        if let Some(last) = stream.persisted.clock.last_clock() {
+        if let Some(last) = stream.persisted.clock.last_row_clock() {
             self.silent.remove(&(OrdClock(last), key.clone()));
         }
     }
@@ -421,7 +421,7 @@ pub(crate) fn plan(
         .map(|g| {
             streams
                 .get_index(places[g])
-                .and_then(|(_, s)| s.persisted.clock.last_clock())
+                .and_then(|(_, s)| s.persisted.clock.last_row_clock())
         })
         .collect();
     let moved = (0..n_g).map(|g| local[g] != Local::Untouched).collect();

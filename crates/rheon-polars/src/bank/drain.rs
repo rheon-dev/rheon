@@ -42,12 +42,16 @@ fn check_int_width(who: &str, spec: &Spec, width: IntWidth, v: i64) -> PolarsRes
 
 /// Validate that `clock` matches `spec`'s clock dtype (or its declared spans
 /// when the spec has not yet seen any chunk). `who` names the call in a
-/// refusal: `drain_to`, or `drop_groups(before=)`.
+/// refusal: `drain_to`, `drop_groups(before=)` or a read `at=`. Only a call
+/// that `moves` the clock there holds an integer value to the column's
+/// width: a comparison needs no bound, and a cut-off below an unsigned
+/// clock's 0 drops nothing.
 pub(super) fn check_clock_dtype(
     who: &str,
     spec: &Spec,
     dtype: Option<&ClockDtype>,
     clock: ClockValue,
+    moves: bool,
 ) -> PolarsResult<()> {
     if spec.clock.is_none() {
         return match clock {
@@ -75,7 +79,8 @@ pub(super) fn check_clock_dtype(
             ))),
         },
         Some(ClockDtype::Int(w)) => match clock {
-            ClockValue::I64(v) => check_int_width(who, spec, *w, v),
+            ClockValue::I64(v) if moves => check_int_width(who, spec, *w, v),
+            ClockValue::I64(_) => Ok(()),
             ClockValue::F64(_) => Err(crate::wrong_type(format!(
                 "spec {:?}: clock column {col:?} is an integer clock, but {who} received a \
                  floating-point clock. Pass an integer clock value.",
@@ -246,7 +251,7 @@ impl Bank {
                 continue;
             }
             let s = &self.specs[si];
-            check_clock_dtype("drain_to", s, self.clock_dtypes[si].as_ref(), clock)?;
+            check_clock_dtype("drain_to", s, self.clock_dtypes[si].as_ref(), clock, true)?;
             for (at, (key, stream)) in self.states[si].iter().enumerate() {
                 if let Some(filter) = &key_set
                     && !filter.contains(key)

@@ -5,17 +5,18 @@ use super::drain::check_clock_dtype;
 use super::*;
 
 impl Bank {
-    /// Forget every group whose last clock is before `before` -- in every
-    /// spec that reads a clock, or in spec `spec` -- and return how many
-    /// streams were dropped. A group is dropped exactly as
-    /// [`Self::drop_groups`] drops it, with the keys of the groups
-    /// [`Self::groups`] reports a clock before `before` for, so the bank
-    /// afterwards is the bank that call leaves.
+    /// Forget every group whose last row's clock is before `before` -- in
+    /// every spec that reads a clock, or in spec `spec` -- and return how
+    /// many streams were dropped. A group is dropped exactly as
+    /// [`Self::drop_groups`] drops it with `spec` given, spec by spec.
     ///
-    /// The comparison is strict: a group whose last clock is `before` is
-    /// kept. The last clock is the one the next row is measured from. A row
-    /// of weight 0 moves it nowhere, so such a row does not keep a group
-    /// alive; a row the null policy skipped does move it. A group that has
+    /// The comparison is strict: a group whose last row is at `before` is
+    /// kept. A drain ([`Self::drain_to`]) moves the clock the next row is
+    /// measured from, but it is no row of the group, so it keeps no group
+    /// alive: a loop that drains each cycle and then sweeps drops the groups
+    /// silent for longer than its cut-off. A row of weight 0 moves the clock
+    /// nowhere, so such a row does not keep a group alive either; a row the
+    /// null policy skipped does move it. A group that has
     /// no last clock yet, every row it was routed having weighed 0, has
     /// nothing to be before `before` and is kept; [`Self::drop_groups`] by
     /// key removes it. A temporal clock is compared in the integer
@@ -70,7 +71,13 @@ impl Bank {
             );
         }
         for &si in &selected {
-            check_clock_dtype(WHO, &self.specs[si], self.clock_dtypes[si].as_ref(), before)?;
+            check_clock_dtype(
+                WHO,
+                &self.specs[si],
+                self.clock_dtypes[si].as_ref(),
+                before,
+                false,
+            )?;
         }
         let mut dropped = 0;
         for si in selected {
@@ -80,7 +87,7 @@ impl Bank {
                     stream
                         .persisted
                         .clock
-                        .last_clock()
+                        .last_row_clock()
                         .is_some_and(|last| last.is_before(before))
                 })
                 .map(|(key, _)| key.clone())

@@ -1845,8 +1845,20 @@ impl Stream {
             None => None,
         };
         let skips = cfg.on_clock_reset.skips();
+        // A close of the bank's rules (`group_close`) starts a fresh stream
+        // at its row: the steps from there are a fresh clock's, as the run
+        // takes them.
+        let closes: &[crate::bank::CloseBound] =
+            self.close_bounds.as_deref().map_or(&[], Vec::as_slice);
+        let mut next_close = 0;
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
+            while closes.get(next_close).is_some_and(|b| b.pos == ri) {
+                next_close += 1;
+                prev = None;
+                prev_session = None;
+                bound = 0.0;
+            }
             let now = values[at];
             let now_session = session.map(|s| s[at]);
             let zero = weight.is_some_and(|w| w[at] == 0.0);
@@ -1935,8 +1947,18 @@ impl Stream {
             return Ok(());
         }
         let mut state = self.persisted.clock.clone();
+        // A close of the bank's rules (`group_close`) starts a fresh stream
+        // at its row, whose clock holds no row to step back from: a step
+        // back across a flag is no step back, in one chunk as across two.
+        let closes: &[crate::bank::CloseBound] =
+            self.close_bounds.as_deref().map_or(&[], Vec::as_slice);
+        let mut next_close = 0;
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
+            while closes.get(next_close).is_some_and(|b| b.pos == ri) {
+                next_close += 1;
+                state = rheon_core::ClockState::new();
+            }
             // A row of weight 0 is in no step-back rule (hard rule 9): the
             // schedule never steps the clock on it.
             if weight.is_some_and(|w| w[at] == 0.0) {
@@ -4322,11 +4344,15 @@ fn run_instance(
                     inst.model.get().target_kish_into(&mut sc.target_kish);
                     sc.target_kish.iter().any(|&k| k < top)
                 })
-                || if inst.model.get().target_n_eff_into(&mut sc.tn) {
-                    sc.tn.iter().any(|&w| w < top)
-                } else {
-                    inst.model.get().n_eff() < top
-                };
+                // The weight is the floor's read only where Kish's size is
+                // not: under it, small weights would take the read below
+                // the floor on every row.
+                || (!kish_min_weight
+                    && if inst.model.get().target_n_eff_into(&mut sc.tn) {
+                        sc.tn.iter().any(|&w| w < top)
+                    } else {
+                        inst.model.get().n_eff() < top
+                    });
             if short {
                 let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
                 if let Some(m) = inst.model.learning() {
