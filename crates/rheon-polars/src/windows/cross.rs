@@ -678,8 +678,14 @@ impl Cross {
         gap_cap: f64,
     ) {
         if reset {
+            // The stamp before the restart is discarded and the restart row
+            // opens its own: a return here left the row in no open stamp,
+            // so it read null, shifted its stamp's ranks by one, held every
+            // later row until the input ended, and saved a state its load
+            // refused.
             self.end(rows, seq, false, stale, zero_weight);
             self.forget_prev();
+            self.open = Some((now, seq));
             return;
         }
         let new_stamp = match self.open {
@@ -730,7 +736,7 @@ impl Cross {
                     // only once its stamp closes.
                     CrossClosed::Left => {
                         rows.values[slot] = if def.stat == CrossStat::Rank {
-                            c.read(def, x, false)
+                            c.rank_in_place(def, x, row.group)
                         } else {
                             c.left_value(def)
                         };

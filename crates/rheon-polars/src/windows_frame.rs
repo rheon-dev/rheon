@@ -1773,6 +1773,17 @@ impl WindowsRun {
             }
         }
         core.set_grouped(config.group.is_some());
+        if config.group.is_none() && core.cross_defs().iter().any(|d| d.carry) {
+            // Without a group column every row is one group, so a carried
+            // cross-section never holds two values and every row read null.
+            return Err(format!(
+                "{WHO}: a cross-group operator is given carry=True, but group is not set: a \
+                 carried cross-section holds each group's latest row, and without a group \
+                 column every row belongs to one group, so it never holds two and reads null \
+                 on every row. Set group, or leave out carry."
+            )
+            .into());
+        }
         let idle = closes::check(&config, input, !core.cross_defs().is_empty())?;
         if config.group_close.is_some() {
             core.enable_closing(idle);
