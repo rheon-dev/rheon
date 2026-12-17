@@ -125,7 +125,7 @@ fn ewridge_drops_the_count_floor_and_the_others_keep_theirs() {
 /// What a spec written in TOML, as the CLI reads one, resolves to.
 fn resolved(text: &str) -> Value {
     let spec: Spec = toml::from_str(text).unwrap_or_else(|e| panic!("did not parse: {e}\n{text}"));
-    rheon_polars::resolved_defaults(&spec).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    rheon_codec::resolved_defaults(&spec).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
 /// A spec over two features and one target with a half-life of 10, `top`
@@ -388,7 +388,7 @@ fn a_spec_the_bank_refuses_resolves_to_its_refusal() {
         "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\"]\n[model]\ntype = \"ewridge\"\n",
     )
     .unwrap();
-    let err = rheon_polars::resolved_defaults(&spec).unwrap_err();
+    let err = rheon_codec::resolved_defaults(&spec).unwrap_err();
     assert_eq!(
         err,
         "spec \"m\": this model needs a half_life, and none is given. Set half_life to a value \
@@ -405,7 +405,7 @@ fn a_window_with_no_half_life_is_told_to_use_inf_for_a_flat_window() {
          window_size = 100.0\n",
     )
     .unwrap();
-    let err = rheon_polars::resolved_defaults(&spec).unwrap_err();
+    let err = rheon_codec::resolved_defaults(&spec).unwrap_err();
     assert_eq!(
         err,
         "spec \"w\": a hard window (window_size) needs half_life, but half_life is not set. Set \
@@ -418,7 +418,7 @@ fn a_window_with_no_half_life_is_told_to_use_inf_for_a_flat_window() {
          [model]\ntype = \"ewridge\"\nwindow_size = 100.0\n",
     )
     .unwrap();
-    rheon_polars::resolved_defaults(&flat).unwrap();
+    rheon_codec::resolved_defaults(&flat).unwrap();
 }
 
 /// `emit_conformal_p`'s default window is never what refuses a spec (review

@@ -16,6 +16,7 @@
 //! WB_SESSKEY=int|str|cat (the session column's), WB_RUN=n (the group stays the same for n rows at a time),
 //! WB_CAPSEC=seconds (the gap_cap, default 300: with 10,000 keys at 0.5 s a row each key is silent
 //! for 5,000 s on average, so every row of it is past the cap; a longer cap keeps the groups alive).
+use rheon_codec::WindowsFiles;
 use std::time::Instant;
 
 use polars::prelude::*;

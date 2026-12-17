@@ -20,6 +20,8 @@ publish = false
 
 [dependencies]
 rheon-polars.workspace = true
+# The bank's state files and the runner's save and load (`rheon-codec`).
+rheon-codec.workspace = true
 # The frame a batch is held in, and the Arrow arrays the bank reads and
 # returns: the same pinned crates `rheon-polars` links, so nothing new is
 # linked (CLAUDE.md rule 12).

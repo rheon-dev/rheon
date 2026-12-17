@@ -7,6 +7,7 @@
 //! chunking (hard rule 3).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// Groups `0..groups`, interleaved, `rows` rows each, one feature, two

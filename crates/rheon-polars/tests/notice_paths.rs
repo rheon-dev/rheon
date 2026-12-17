@@ -33,6 +33,7 @@
 
 use polars::prelude::*;
 use proptest::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// The row a group's notice is raised on (0-based): its 20th.

@@ -20,6 +20,7 @@
 //! releases the row that fired and the one after it (S7-2).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 const N: usize = 1200;

@@ -9,6 +9,7 @@
 //! bank's total, `max_total_bytes` (P5-4).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::Hawkes;
 use rheon_polars::{Bank, ModelKind, Spec, Stream};
 

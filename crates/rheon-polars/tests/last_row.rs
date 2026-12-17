@@ -5,6 +5,7 @@
 //! skipped rows a chunk may end in.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, GroupKey, Spec, Stream};
 
 /// A group key, as a reader is narrowed to it.

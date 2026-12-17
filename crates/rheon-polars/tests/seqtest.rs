@@ -6,6 +6,7 @@
 //! phases, the layouts, the rollback and the refusals.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{OnlineModel, SeqTest, SeqTestCfg};
 use rheon_polars::{Bank, Spec, output_fields, output_index};
 

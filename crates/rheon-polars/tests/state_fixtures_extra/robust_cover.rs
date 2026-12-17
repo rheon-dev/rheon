@@ -8,6 +8,7 @@
 //! it. A kept bank of schema 72 with a robust sandwich is held to rule 5's
 //! forty-seventh exception ([`rule`]).
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The specs of `bank_robust_se_warming` (schema 73, PLAN 622): each fit's
 /// robust sandwich saved before readiness, its bread folded from the

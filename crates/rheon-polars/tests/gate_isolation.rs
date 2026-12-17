@@ -22,6 +22,7 @@
 //! reports, and there a gate after a restart hides the next break.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::rheon_core::EwAutoCorr;
 use rheon_polars::{Bank, Spec};
 

@@ -5,6 +5,7 @@
 //! to the bit. Each threshold is tested on both sides.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, GroupKey, Spec};
 
 /// A grouped ridge, `close` and `extra` spliced in as JSON.

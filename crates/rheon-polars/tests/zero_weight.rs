@@ -18,6 +18,7 @@
 //! the frame is a row of their window (docs/records/ZERO-WEIGHT-AUDIT.md).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 use rmpv::Value;
 

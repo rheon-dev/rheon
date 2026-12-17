@@ -11,6 +11,7 @@ use rheon_bench::{
     rheon_budget_bank_rows, rheon_budget_bars_rows, rheon_budget_clock_rows,
     rheon_budget_model_rows, rheon_budget_windows_rows, spec, windows_setup,
 };
+use rheon_codec::BankFiles;
 use rheon_polars::{AnyModel, ChunkOut, PAR_MIN_ROWS, Stream};
 
 /// The bench names every case, and names nothing else: a case missing from

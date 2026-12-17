@@ -59,6 +59,7 @@ mod frozen {
     include!(concat!(env!("OUT_DIR"), "/state_fixtures_index.rs"));
 }
 
+use rheon_codec::{BankFiles, WindowsFiles};
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};

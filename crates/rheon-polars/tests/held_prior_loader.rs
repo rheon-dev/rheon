@@ -10,6 +10,7 @@
 //! its version set to 72, the one difference between the two layouts.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 fn specs() -> Vec<Spec> {

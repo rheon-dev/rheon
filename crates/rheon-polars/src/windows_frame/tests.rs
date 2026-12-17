@@ -2340,7 +2340,7 @@ fn a_state_saved_to_a_file_resumes() {
     let dir = std::env::temp_dir().join(format!("rheon-windows-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("state.msgpack");
-    first.save(&path).unwrap();
+    first.save_in::<crate::codec::TestCodec>(&path).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(bytes, first.save_bytes().unwrap());

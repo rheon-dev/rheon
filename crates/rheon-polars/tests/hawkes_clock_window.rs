@@ -7,6 +7,7 @@
 //! then refuses at `max_state_bytes`, naming the group and the bytes.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{Hawkes, HawkesCfg, OnlineModel, WindowClosed};
 use rheon_polars::{Bank, Spec};
 

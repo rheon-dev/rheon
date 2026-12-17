@@ -502,6 +502,33 @@ functions or window operators, outside the `Moves:` grammar.
   solve; from that solve on it continues as a run on this build does.
   Moves: `*.support_coef`, `*.error_inflation_*`.
 
+- **The release wheel builds on a 7 GB machine** (PLAN 773). Building the
+  macOS arm64 wheel (`maturin build --release`, three jobs, thin LTO) took
+  8.6 GB in its link and 7.6 GB in `rheon-polars`' compile, more than
+  GitHub's macOS arm64 runner has; now no compiler process passes 5.4 GB
+  (the link 5.3 GB, `rheon-core` 3.3 GB, `rheon-polars` 3.0 GB in 67 s
+  where it took 301 s). Three-quarters of `rheon-polars`' generated code
+  was serde's: the state files' and the JSON export's encodings, cold code
+  instantiated beside the per-row code in one codegen unit. They are
+  compiled in two new crates, `rheon-codec` (the encodings and the runner's
+  save and load, sixteen units) and `rheon-load` (the decodings, sixteen
+  units, optimized for size), and Polars' crates take sixteen units too;
+  `rheon-core`, `rheon-polars`, faer's kernels, `libm` and rayon keep one.
+  In Rust, `Bank::save_bytes`, `load_bytes` and the rest, `WindowsRun`'s
+  save and load, `RunConfig::open_bank` and `dry_run`, `run_config*` and
+  `resolved_defaults` now come from `rheon-codec` (its `BankFiles`,
+  `WindowsFiles` and `RunFiles` traits, and free functions); Python's API
+  is unchanged, and no state byte or output moves. Time, against the build
+  with every crate at one unit, interleaved on macOS arm64: the 90
+  per-row cases of `rheon-bench` and `benchmark.py`'s 44 cases each within
+  1% in geometric mean, and `wide_benchmark.py` level; no `benchmark.py`
+  case is slower in a 64-byte-aligned layout as well as the default one.
+  A few cases are slower in nearly every round: loading a bank of 5,000
+  group states (23 MB) by 3%, which is the decoding's size optimization
+  (1% without it, but a 6.7 GB link), its JSON export by 2%, and two
+  windowed operators (`ewm_mean` and `ewm_sum` over a window of 12,500
+  clock units) by about 1.3% in both layouts.
+
 ## [2.2.0] — 2026-12-14
 
 ### Changed

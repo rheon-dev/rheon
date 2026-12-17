@@ -3,6 +3,7 @@
 //! persisted form held non-empty in its fixture).
 
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The specs of `bank_group_idle` (schema 75, PLAN 707): groups closed by
 /// `group_close = ["idle"]` on an integer clock in order across groups,

@@ -12,6 +12,7 @@
 //! every chunking, on one thread and on many, with the pre-pass and without.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// A stream on a clock `t` of `n` rows: steps of a third to two units, a

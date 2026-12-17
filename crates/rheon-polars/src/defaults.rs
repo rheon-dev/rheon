@@ -4,7 +4,7 @@
 //!
 //! About fifty defaults are chosen on this side rather than in the Python
 //! builders, which pass `None` for them, so a builder's signature cannot
-//! show them. [`resolved_defaults`] reads them off the bank's own build of a
+//! show them. [`resolved_defaults_in`] reads them off the bank's own build of a
 //! spec: [`Spec::check`], the door every spec comes in by, then
 //! [`Stream::new`], the constructor every group's stream comes from. Nothing
 //! here chooses a value. `tests/api_surface.txt` renders the result for
@@ -33,7 +33,7 @@ use crate::stream::{AnyModel, Stream, marginal_shards};
 /// A non-finite number is written as `"inf"`, `"-inf"` or `"nan"`, the
 /// spelling a spec takes. Refused with the spec's own refusal for a spec
 /// the bank would refuse.
-pub fn resolved_defaults(spec: &Spec) -> Result<Value, String> {
+pub fn resolved_defaults_in<C: crate::Codec>(spec: &Spec) -> Result<Value, String> {
     let mut spec = spec.clone();
     spec.check()?;
     let stream = Stream::new(&spec)?;
@@ -45,7 +45,7 @@ pub fn resolved_defaults(spec: &Spec) -> Result<Value, String> {
         )
     })?;
     let mut out = Map::new();
-    out.insert("model".into(), model.cfg_json()?);
+    out.insert("model".into(), model.cfg_json::<C>()?);
     if let Some(d) = derived(model) {
         out.insert("derived".into(), d);
     }
@@ -59,7 +59,13 @@ pub fn resolved_defaults(spec: &Spec) -> Result<Value, String> {
 /// configuration field without `rheon_core::humanfloat` would pass on as
 /// a value no spec can give. Compared as msgpack, as
 /// `Bank::save_json_string` compares a state, so a NaN matches itself.
-pub(crate) fn faithful_json<T: Serialize + DeserializeOwned>(v: &T) -> Result<Value, String> {
+#[expect(
+    clippy::extra_unused_type_parameters,
+    reason = "`C` says which crate compiles the encoding (src/codec.rs)"
+)]
+pub(crate) fn faithful_json<C: crate::Codec, T: Serialize + DeserializeOwned>(
+    v: &T,
+) -> Result<Value, String> {
     let json = serde_json::to_value(v).map_err(|e| e.to_string())?;
     let back: T = serde_json::from_value(json.clone()).map_err(|e| {
         format!(
@@ -322,7 +328,13 @@ fn clock(c: &ClockCfg) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{faithful_json, number};
+    use super::number;
+
+    fn faithful_json<T: serde::Serialize + serde::de::DeserializeOwned>(
+        v: &T,
+    ) -> Result<serde_json::Value, String> {
+        super::faithful_json::<crate::codec::TestCodec, T>(v)
+    }
     use serde::{Deserialize, Serialize};
     use serde_json::json;
 

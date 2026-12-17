@@ -106,7 +106,7 @@ from schema `N` to `N + 1` in these steps, in both crates:
 2. Set `SCHEMA_VERSION` (`crates/rheon-core/src/lib.rs`) to `N + 1`.
 3. Write the loader the change needs where the moved layout is read. A
    model's state is read in its `Deserialize` implementation, as
-   `check_schema`'s doc describes. A bank file is read by `Bank::load_bytes`
+   `check_schema`'s doc describes. A bank file is read by `Bank::load_bytes_in`
    in `crates/rheon-polars/src/bank.rs`. A `with_windows` state is read by
    `WindowsRun::load_bytes` (`src/windows_frame.rs`), and a `refresh_time`
    state by `RefreshTime::load_bytes` (`src/refresh.rs`). The bank crate's

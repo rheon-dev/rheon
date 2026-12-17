@@ -1,6 +1,7 @@
 //! The regressor's leaf forms in the bank fixture (PLAN 621).
 
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The specs of `bank_hoeffding_tree_leaves` (schema 73, PLAN 621): the
 /// regressor's leaf models and leaf intervals. `adaptive` reads a

@@ -8,6 +8,7 @@
 //! is allowed, and the outputs are the same bits however the stream is
 //! chunked and whichever thread resolves a group.
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, PAR_MIN_ROWS, Spec, WindowsConfig, WindowsRun};
 use serde_json::json;
 

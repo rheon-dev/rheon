@@ -6,6 +6,7 @@
 //! ignore `predict`, and that a file whose summary is not its spec's is
 //! refused rather than reported.
 
+use rheon_codec::BankFiles;
 use rheon_polars::rheon_core::ClockValue;
 use rheon_polars::{Bank, GroupKey, ModelKind, Spec, Stream};
 
