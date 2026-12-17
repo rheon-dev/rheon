@@ -160,7 +160,7 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/clock.rs",
         case: Case::BytesCompared,
         fns: &["exp2", "pow"],
-        note: "Decay::portable_factor only, for values serialized verbatim in held Arrow bytes",
+        note: "Decay::portable_factor only: for values serialized verbatim in held Arrow bytes (bytes compared), and for tdigest_model's decay factor, a weight that decides a merge (a discrete outcome at the rounding, named in that module's docs)",
     },
     Entry {
         path: "rheon-core/src/cluster/gmm.rs",

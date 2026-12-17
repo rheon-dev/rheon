@@ -73,12 +73,17 @@
 //! and every read take only ratios of weights, so a common factor changes
 //! no centroid and no read.
 //!
-//! **Flat ends.** [`TDigest::each_quantile_and_tail_flat_ends`] reads a
-//! level whose rank falls in the outer half of an end centroid as that
-//! centroid's mean, where the plain read runs a line to the smallest or
-//! largest row seen. Under a decay those extremes may be rows whose weight
-//! has all but gone, and a line to them reads mass the rows no longer
-//! carry. An end centroid that is one row reads that row, as the exact
+//! **Flat ends, bounded lines.** [`TDigest::each_quantile_and_tail_flat_ends`]
+//! reads a level whose rank falls in the outer half of an end centroid as
+//! that centroid's mean, where the plain read runs a line to the smallest or
+//! largest row seen, and runs the line between two neighbours only within
+//! the lighter one's half-weight of the boundary between them, reading each
+//! centroid's mean elsewhere. Under a decay the extremes, and any centroid
+//! of old rows, may hold weight that has all but gone, and a line to them
+//! reads mass the rows no longer carry: a 0.95 quantile of 193 where the
+//! weighted quantile of the rows is 1.0, a row at 1,000 thirty half-lives
+//! old being the last centroid. Neighbours of equal weight read the plain
+//! line. An end centroid that is one row reads that row, as the exact
 //! weighted quantile does; one that holds several is at most
 //! `sin^2(pi / delta)` of the weight, past every level the compression
 //! resolves ([`TDigest::resolved_from`]), so a level the model takes reads
@@ -115,6 +120,15 @@ thread_local! {
     static READ_SCRATCH: std::cell::RefCell<ReadScratch> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
+
+/// How far a decayed read's line between two centroids runs to each side of
+/// the boundary between them, in the lighter one's weight
+/// ([`TDigest::each_quantile_and_tail_flat_ends`]): a half, so a centroid
+/// moves the read toward its mean over as much rank as it holds, and two
+/// equal weights read the plain line from centre to centre. A larger
+/// reach keeps more of the plain line between neighbours of unequal weight
+/// and moves the read toward a lighter one over more rank than it holds.
+pub const LINE_REACH: f64 = 0.5;
 
 /// A merging t-digest at one compression (the module's equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -479,9 +493,10 @@ impl TDigest {
 
     /// [`Self::each_quantile_and_tail`] with the end pieces flat: a rank in
     /// the outer half of an end centroid reads that centroid's mean, not a
-    /// line to the smallest or largest row seen (the module's flat ends),
-    /// and a centroid whose weight the total cannot hold read past: the
-    /// read a decayed digest takes.
+    /// line to the smallest or largest row seen, a line between neighbours
+    /// runs only within the lighter one's half-weight of their boundary
+    /// (the module's flat ends, bounded lines), and a centroid whose weight
+    /// the total cannot hold is read past: the read a decayed digest takes.
     pub fn each_quantile_and_tail_flat_ends(
         &self,
         levels: &[f64],
@@ -511,16 +526,18 @@ impl TDigest {
         });
     }
 
-    /// The flat-ended read: the line runs to the outer centroids' own means.
+    /// The flat-ended read: the line runs to the outer centroids' own means,
+    /// and between two centroids only within the lighter one's half-weight
+    /// of the boundary between them ([`Self::read_bounded`]).
     fn read_flat(
         held: &[(f64, f64)],
         levels: &[f64],
         f: &mut impl FnMut(usize, Option<(f64, f64)>),
     ) {
-        if let (Some(first), Some(last)) = (held.first(), held.last()) {
-            Self::read_levels(held, first.0, last.0, levels, f);
-        } else {
-            levels.iter().enumerate().for_each(|(i, _)| f(i, None));
+        for (i, &p) in levels.iter().enumerate() {
+            let r =
+                Self::read_bounded(held, p).and_then(|q| Some((q, Self::tail_mean(held, p, q)?)));
+            f(i, r);
         }
     }
 
@@ -612,6 +629,70 @@ impl TDigest {
             let next = centre + w0 / 2.0 + w1 / 2.0;
             if t < next {
                 let f = (t - centre) / (next - centre);
+                return Some(c0 + f * (c1 - c0));
+            }
+            centre = next;
+        }
+        Some(last)
+    }
+
+    /// The decayed read at `p`: each centroid's mean over its own weight,
+    /// and a line between two neighbours only within `min(w_i, w_{i+1}) / 2`
+    /// of the boundary between them, `B = C_i + w_i / 2` with `C_i` the
+    /// centroid's centre of rank. Two neighbours of equal weight give the
+    /// plain read's line from centre to centre, the same bits; a neighbour
+    /// far lighter than the other is a step, as the weighted quantile of
+    /// the rows is between two values one of which holds next to no weight.
+    /// So no read runs a line to a centroid whose rows have all but decayed
+    /// away (a row 30 half-lives old beside new ones), at the ends or
+    /// inside, and the outer half of an end centroid reads its mean. It
+    /// generalises the reference digest's treatment of a centroid of one
+    /// row, read as a point, to the lighter neighbour's weight
+    /// ([`LINE_REACH`]).
+    fn read_bounded(centroids: &[(f64, f64)], p: f64) -> Option<f64> {
+        let (&(first, w_first), &(last, w_last)) = (centroids.first()?, centroids.last()?);
+        if centroids.len() == 1 {
+            return Some(first);
+        }
+        let total: f64 = centroids.iter().map(|c| c.1).sum();
+        let t = p * total;
+        if t <= w_first / 2.0 {
+            return Some(first);
+        }
+        if t >= total - w_last / 2.0 {
+            return Some(last);
+        }
+        let mut centre = w_first / 2.0;
+        for pair in centroids.windows(2) {
+            let ((c0, w0), (c1, w1)) = (pair[0], pair[1]);
+            let next = centre + w0 / 2.0 + w1 / 2.0;
+            if t < next {
+                // The line's ends: from the lighter one's side of the
+                // boundary, `w0 <= w1` keeps the plain read's start and
+                // `w1 <= w0` its end, so equal weights are its line.
+                // The line's ends: `LINE_REACH` of the lighter weight to
+                // each side of the boundary, or the centre where that is
+                // past it, so two equal weights are the plain read's line
+                // from centre to centre, the same bits.
+                let reach = LINE_REACH * w0.min(w1);
+                let boundary = centre + w0 / 2.0;
+                let from = if 2.0 * reach >= w0 {
+                    centre
+                } else {
+                    boundary - reach
+                };
+                let to = if 2.0 * reach >= w1 {
+                    next
+                } else {
+                    boundary + reach
+                };
+                if t <= from {
+                    return Some(c0);
+                }
+                if t >= to {
+                    return Some(c1);
+                }
+                let f = (t - from) / (to - from);
                 return Some(c0 + f * (c1 - c0));
             }
             centre = next;

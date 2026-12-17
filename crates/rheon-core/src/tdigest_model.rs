@@ -67,10 +67,11 @@
 //! which centroids merge, a discrete outcome, so the digests are the same
 //! bits on every OS.
 //!
-//! A decayed read keeps its end pieces flat
+//! A decayed read keeps its end pieces flat and runs a line between two
+//! centroids only within the lighter one's half-weight of their boundary
 //! ([`crate::TDigest::each_quantile_and_tail_flat_ends`]): the smallest and
-//! largest rows seen do not decay, and a line to an extreme whose weight
-//! has gone reads mass no row carries. Kish's `n_t` is the decayed sums'
+//! largest rows seen do not decay, nor does a centroid's mean, and a line to
+//! a centroid whose weight has gone reads mass no row carries. Kish's `n_t` is the decayed sums'
 //! (`W_t^2 / S_t`), so the rule above withholds a level the decayed rows do
 //! not identify: under a row half-life `h`, `n_t` tends to
 //! `(1 + lam) / (1 - lam)`, about `2.885 h`.
@@ -124,6 +125,25 @@ fn is_no_decay(d: &Decay) -> bool {
 /// power of two: `2^64`, so a row's forward weight, at most `1e100` times
 /// it, stays far within a double's range.
 const FORWARD_CEILING: f64 = 18_446_744_073_709_551_616.0;
+
+#[cfg(test)]
+thread_local! {
+    /// A test's ceiling in place of [`FORWARD_CEILING`], to run a stream
+    /// with no rescaling beside the same stream rescaled.
+    static TEST_CEILING: std::cell::Cell<f64> = const { std::cell::Cell::new(FORWARD_CEILING) };
+}
+
+/// The forward scale's ceiling: [`FORWARD_CEILING`], or a test's own.
+fn ceiling() -> f64 {
+    #[cfg(test)]
+    {
+        TEST_CEILING.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        FORWARD_CEILING
+    }
+}
 
 fn is_one(g: &f64) -> bool {
     *g == 1.0
@@ -316,7 +336,7 @@ impl TDigestModel {
             return;
         }
         let g = self.forward / f;
-        if g < FORWARD_CEILING {
+        if g < ceiling() {
             self.forward = g;
             return;
         }
