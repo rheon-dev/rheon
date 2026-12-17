@@ -406,13 +406,13 @@ fn the_factor_is_bessels_for_unit_rows_and_undefined_for_one() {
 
 /// A window of light rows after heavy ones: where the subtraction keeps
 /// digits of the window's squared weights, the eleven equal rows inside it
-/// read `c = 11 / 10`, the biased twin's variance times Bessel's factor;
-/// where it keeps none (rows of `1e-7` after rows of 1), the factor is
-/// undefined and the variance null, as Kish's size is `None` there
-/// ([`EwCov::n_kish`]), where the twin still reads the window's weighted
-/// mean.
+/// read `c = 11 / 10`, the biased twin's variance times Bessel's factor,
+/// to the digits kept; where it keeps none (rows of `1e-7` after rows of
+/// 1), Kish's size is the window's count of rows ([`EwCov::n_kish`];
+/// PLAN 778), and the factor `11 / 10` to the rounding. It was undefined
+/// there, and the variance null.
 #[test]
-fn a_window_whose_squared_weights_kept_no_digit_reads_undefined() {
+fn a_window_whose_squared_weights_kept_no_digit_reads_the_count() {
     for (light, digits) in [(1e-3, true), (1e-7, false)] {
         let model = |bias: bool| {
             // Eleven rows one unit apart at ages 1 to 11 from the row read
@@ -443,7 +443,11 @@ fn a_window_whose_squared_weights_kept_no_digit_reads_undefined() {
                 "{light}: {got:?} {want}"
             );
         } else {
-            assert!(got[0].is_nan(), "{light}: {got:?}");
+            let want = 11.0 / 10.0 * twin[0];
+            assert!(
+                (got[0] - want).abs() <= 1e-14 * want,
+                "{light}: {got:?} {want}"
+            );
         }
     }
 }

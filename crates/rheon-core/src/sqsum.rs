@@ -148,6 +148,68 @@ pub(crate) fn count(w: f64, q: f64, s: i32) -> Option<f64> {
     }
 }
 
+/// Whether a window's sum of squared weights `q = Q − f²·Q_u`, taken from
+/// the live sum `q_now = Q` less the boundary snapshot's decayed forward,
+/// keeps a digit of the window's own `Q_R`: more than `64 ε` of the sum it
+/// was taken from.
+///
+/// **Why that bound.** The live sum and the snapshot share every row up to
+/// the snapshot, so `q`'s error is the rounding since: each row's add onto
+/// the running sum (at most half an ulp of `Q`, `u·Q` with `u = ε/2`), the
+/// product `f·f·Q_u` and the subtraction (a few `u·Q`). Those are all
+/// measured against `Q`, not against `Q_R`, so a remainder of at most
+/// `64 ε·Q = 128 u·Q` cannot be told from them: a row of weight `1e8`
+/// gone from a window of 40 unit rows leaves `Q = 1e16 + 39`, which is
+/// `1e16` in doubles, and `q` reads 0 (or a few ulps of `1e16`).
+///
+/// **What is read where it keeps none** ([`window_rows`]). The window's
+/// weight `W_R = W − f·W_u` loses its digits only at the square root of the
+/// ratio at which `Q_R` does (`Q_R / Q ≈ (W_R / W)²` beside a heavy row
+/// gone), so where `q` keeps none `W_R` can still be a weight the window
+/// holds. Its Kish size is then read from the count of rows learned since
+/// the snapshot, which the state holds exactly.
+#[inline]
+pub(crate) fn window_keeps_digit(q: f64, q_now: f64) -> bool {
+    q > 64.0 * f64::EPSILON * q_now
+}
+
+/// Kish's size of a window whose sum of squares keeps no digit
+/// ([`window_keeps_digit`]) while its weight does: the count of rows of
+/// weight above 0 learned since the boundary snapshot, `rows_now −
+/// rows_then`, exact in the state. `None` where the snapshot holds no count
+/// (a state saved before the counts were kept), which keeps no size.
+///
+/// The count is Kish's size `(Σw)² / Σw²` of those rows where they weigh
+/// alike, and never below it (Cauchy-Schwarz: `(Σw)² ≤ n·Σw²`). That is
+/// the case a window without decay keeps for good: the gone row's square
+/// stays in `Q` on every later row. Under decay the gone row's square fades
+/// from `Q` and the subtraction's digits come back. Where the window's
+/// rows weigh unevenly the count overstates the size; the exact size needs
+/// the window's sum of squares kept with its rounding (a compensated pair),
+/// a layout change of every windowed snapshot.
+#[inline]
+pub(crate) fn window_rows(rows_now: u64, rows_then: Option<u64>) -> Option<f64> {
+    rows_then.map(|r| rows_now.saturating_sub(r) as f64)
+}
+
+/// The window's sum of squared weights for a view of its moments to carry:
+/// `q = Q − f²·Q_u` where it keeps a digit ([`window_keeps_digit`]), else
+/// `W_R² / n` with `n` the window's count of rows ([`window_rows`]), the sum
+/// whose Kish size is that count, and 0 (no size) where there is no count
+/// or no row. `w` is the window's weight, `W_R`, which the caller has found
+/// to hold rows.
+#[inline]
+pub(crate) fn window_sum(w: f64, q: f64, q_now: f64, rows_now: u64, rows_then: Option<u64>) -> f64 {
+    if window_keeps_digit(q, q_now) {
+        q
+    } else {
+        match window_rows(rows_now, rows_then) {
+            Some(n) if n > 0.0 => w * w / n,
+            _ => 0.0,
+        }
+    }
+}
+
 /// `Q / W`, the weight of a row in Kish's sense; `None` where either is not
 /// above 0, or `W` is a subnormal double.
 #[inline]

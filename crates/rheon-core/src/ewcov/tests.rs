@@ -2636,10 +2636,11 @@ fn learned_rows_count_for_the_runs_and_rows_of_no_weight_do_not() {
 /// `crate::truncated`'s remainders: where `Q_R` keeps digits, the rows
 /// inside the window's, to the digits kept; where the subtraction of the
 /// Kish sums leaves none -- `Q_R` within `64 ε` of the sum it came from
-/// -- no size, as `marginal`'s and the regressions' Grams read it. It
-/// read 10.75 against 11 with the window's rows at 1e-6 (review
-/// 2026-10-05, CE6b). A thousand unit rows, then twelve light ones, a
-/// window of 10 clock units and no decay.
+/// -- the window's count of rows, as `marginal`'s and the regressions'
+/// Grams read it (PLAN 778), not a size made of rounding: it read 10.75
+/// against 11 with the window's rows at 1e-6 (review 2026-10-05, CE6b).
+/// A thousand unit rows, then twelve light ones, a window of 10 clock
+/// units and no decay.
 #[test]
 fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
     for (light, digits) in [
@@ -2668,7 +2669,12 @@ fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
             let got = got.unwrap_or_else(|| panic!("{light}: no size"));
             assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}");
         } else {
-            assert_eq!(got, None, "{light}");
+            // The count, read where the squares keep no digit.
+            let got = got.unwrap_or_else(|| panic!("{light}: no size"));
+            assert!(
+                (got - 11.0).abs() <= 4.0 * f64::EPSILON * 11.0,
+                "{light}: {got}"
+            );
         }
     }
 }

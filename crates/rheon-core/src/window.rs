@@ -2125,19 +2125,20 @@ fn truncated_parts(
     }
     // Kish's sum inside the window, `Q − f²·Q_u`, a remainder that keeps no
     // digit once the window's squared weights are within a rounding of the
-    // history's -- a window of light rows. There it is 0, so `EwCov::n_kish`
-    // reports no size rather than one made of rounding: 10.75 against 11
-    // with the window's rows at 1e-6 (review 2026-10-05, CE6b; CE6's rule
-    // in `marginal`).
+    // history's -- a window of light rows, or a row far heavier than the
+    // window's gone from it. It read 10.75 against 11 with the window's rows
+    // at 1e-6 (review 2026-10-05, CE6b; CE6's rule in `marginal`). There the
+    // view carries the sum whose Kish size is the window's count of rows,
+    // which the weight's subtraction keeps its digits for, and 0 (no size)
+    // in a snapshot with no count (`crate::sqsum::window_sum`; PLAN 778).
     let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => {
-            let q = q_now - f * f * q_then;
-            Some(if q > 64.0 * f64::EPSILON * q_now {
-                q
-            } else {
-                0.0
-            })
-        }
+        (Some(q_now), Some(q_then)) => Some(crate::sqsum::window_sum(
+            w,
+            q_now - f * f * q_then,
+            q_now,
+            cov.rows_learned(),
+            old.rows,
+        )),
         _ => None,
     };
     Some((w, q))
@@ -2496,15 +2497,15 @@ fn truncated_diag_parts(
             }
         }
     }
+    // As [`truncated_parts`]' Kish sum.
     let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => {
-            let q = q_now - f * f * q_then;
-            Some(if q > 64.0 * f64::EPSILON * q_now {
-                q
-            } else {
-                0.0
-            })
-        }
+        (Some(q_now), Some(q_then)) => Some(crate::sqsum::window_sum(
+            w,
+            q_now - f * f * q_then,
+            q_now,
+            cov.rows_learned(),
+            old.rows,
+        )),
         _ => None,
     };
     Some((w, q))
@@ -4674,7 +4675,9 @@ mod tests {
 
     /// The windowed Kish sum's floor is `64 eps` of the live sum, and
     /// exclusive, as `TargetMoments::truncated`'s is: a remainder of exactly
-    /// that keeps no digit and is 0, and one of twice that is kept. Two unit
+    /// that keeps no digit and is the sum whose Kish size is the window's
+    /// count of rows, `W_R² / n = 1` for its one unit row (PLAN 778), or 0
+    /// in a snapshot with no count; one of twice that is kept. Two unit
     /// rows put the live sum at 2 and the floor at `2^-45`; the snapshot's
     /// sum is set by hand, so both subtractions are exact.
     #[test]
@@ -4683,15 +4686,23 @@ mod tests {
         cov.update(&[1.0], 1.0, 1.0);
         cov.update(&[3.0], 1.0, 1.0);
         assert_eq!(cov.q_sum(), Some(2.0), "the fixture");
-        for (left, kept) in [(2f64.powi(-45), false), (2f64.powi(-44), true)] {
+        for (left, kept, rows) in [
+            (2f64.powi(-45), false, Some(1)),
+            (2f64.powi(-45), false, None),
+            (2f64.powi(-44), true, Some(1)),
+        ] {
             let mut old = Moments::of(&cov, 1.0);
             old.w = 1.0;
             old.q = Some(2.0 - left);
             // The snapshot precedes the second row, which the window holds.
-            old.rows = Some(1);
+            old.rows = rows;
             let cut = truncated(&cov, &old, 1.0).expect("the window holds weight");
             diag_agrees(&cov, &old, 1.0);
-            let want = if kept { left } else { 0.0 };
+            let want = match (kept, rows) {
+                (true, _) => left,
+                (false, Some(_)) => 1.0,
+                (false, None) => 0.0,
+            };
             assert_eq!(
                 cut.q_sum().map(f64::to_bits),
                 Some(want.to_bits()),

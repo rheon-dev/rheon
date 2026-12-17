@@ -947,10 +947,13 @@ impl EwClass {
     /// Kish's size `(Σ_c W_c)² / Σ_c Q_c` of the labelled rows, every class's
     /// weight `W_c` and sum of squares `Q_c` together, inside the window
     /// under one as the label's weight is read
-    /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight, or
-    /// where the window's subtraction leaves no digit of the sum of squares
-    /// (`crate::truncated`). A class with no sum of squares kept reads its
-    /// weight as a count of rows.
+    /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight.
+    /// Where the window's subtraction leaves no digit of the sum of squares
+    /// (`crate::truncated`) and the weight keeps its digits, the window's
+    /// count of labelled rows, every class's together
+    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
+    /// count. A class with no sum of squares kept reads its weight as a
+    /// count of rows.
     fn label_kish(&self) -> f64 {
         let (mut w, mut q, mut q_scale) = (0.0, 0.0, 0.0);
         let mut add = |wc: f64, qc: Option<f64>| {
@@ -970,6 +973,10 @@ impl EwClass {
             .as_ref()
             .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
         let total = w;
+        // The window's count of labelled rows, read only where the squares'
+        // subtraction keeps no digit: `None` with no window, or a snapshot
+        // with no count.
+        let mut rows = None;
         if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {
             for m in &old.classes {
                 w -= f * m.w;
@@ -982,12 +989,35 @@ impl EwClass {
             if w <= crate::window::EMPTY_FRACTION * total || !w.is_finite() {
                 return 0.0;
             }
+            rows = Some(old);
         }
-        if w > 0.0 && q > 64.0 * f64::EPSILON * q_scale {
+        if w > 0.0 && crate::sqsum::window_keeps_digit(q, q_scale) {
             w * (w / q)
+        } else if w > 0.0 {
+            rows.and_then(|old| self.window_rows(old)).unwrap_or(0.0)
         } else {
             0.0
         }
+    }
+
+    /// The rows of weight above 0 learned since the snapshot `old`, every
+    /// class's together ([`Self::label_kish`]'s count): the live classes'
+    /// counts less the snapshot's, `None` where a snapshot class holds no
+    /// count.
+    fn window_rows(&self, old: &ClassMoments) -> Option<f64> {
+        let live: u64 = self.classes.iter().map(EwCov::rows_learned).sum::<u64>()
+            + self
+                .diag_classes
+                .iter()
+                .map(EwCovDiag::rows_learned)
+                .sum::<u64>();
+        let then = old
+            .classes
+            .iter()
+            .map(|m| m.rows)
+            .chain(old.diag_classes.iter().map(|m| m.rows))
+            .sum::<Option<u64>>();
+        crate::sqsum::window_rows(live, Some(then?))
     }
 
     /// EW weight of the rows labelled with each class, in label order.

@@ -3054,6 +3054,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A very heavy row leaving a window no longer withholds every later row**
+  (new in this release's Kish floor). Under `window_size`, Kish's size of
+  the window was read as `(Σw)² / Σw²` with the window's `Σw²` taken as a
+  difference: the live sum of squared weights less the window's boundary
+  snapshot of it. A row far heavier than the window's others leaves its
+  square in both, and the difference loses the window's digits at the
+  square root of the weight ratio at which `Σw`'s own difference does:
+  with no half-life and a row of weight 1e8 among unit rows, the live
+  `Σw²` of `1e16 + 39` is `1e16` in doubles. The size then read 0, and
+  `lasso`, `ew_cov`, `ew_class` and `marginal` withheld every later row
+  with `below_min_weight` while `weight_sum` read 39; `ewridge` and
+  `lasso`'s `max_error_inflation` statistic read infinite, and `ew_cov`'s
+  unbiased variance null. Where that difference keeps no digit (it is at
+  most `64 ε` of the sum it was taken from, the rounding the sum takes
+  since the boundary) and the weight's difference keeps its digits, the
+  size is now the window's count of rows of weight above 0, which the
+  state holds exactly: Kish's size of those rows where they weigh alike,
+  and never below it. Where the window's rows weigh unevenly it overstates
+  the size (39 rows of weights 1 and 2 by turns read 39 where their size
+  is 35.2), until the heavy row's square has decayed from the sum under a
+  half-life; with no half-life it stays. The same read fixes a window of
+  rows far lighter than the history (eleven rows of `1e-7` after rows of
+  1, which read no size: now 11). Moves: only reads whose sum of squares
+  kept no digit, which were 0, null or infinite; every other output and
+  every state byte is as before, and the state's layout is unchanged.
+
 - **A clock restart under a cross operator opens the restart row's stamp**
   (also in 2.1.0). Under `restart_after_step_back` (or `on_step_back=
   "reset"`), the row that restarts the clock ended the open stamp and

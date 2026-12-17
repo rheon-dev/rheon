@@ -1678,8 +1678,11 @@ impl Marginal {
 
     /// Kish's size `W_t² / Q_t` of target `t`'s rows, inside the window
     /// under one, as [`Self::pair`] reads it: 0 where the window holds none
-    /// of them or the squares' subtraction keeps no digit, and where the
-    /// squared weights have faded below the doubles.
+    /// of them, and where the squared weights have faded below the doubles.
+    /// Where the squares' subtraction keeps no digit and the weight keeps
+    /// its digits, the window's count of the target's rows
+    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
+    /// count.
     pub fn target_kish(&self, t: usize) -> f64 {
         match self.boundary() {
             None if self.qt[t] > 0.0 => self.wt[t] * self.wt[t] / self.qt[t],
@@ -1687,8 +1690,11 @@ impl Marginal {
             Some((old, f)) => {
                 let w = self.target_weight(t);
                 let q = self.qt[t] - f * f * old.qt[t];
-                if w > 0.0 && q > 64.0 * f64::EPSILON * self.qt[t] {
+                if w > 0.0 && crate::sqsum::window_keeps_digit(q, self.qt[t]) {
                     w * w / q
+                } else if w > 0.0 {
+                    let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
+                    crate::sqsum::window_rows(self.rows_t[t], then).unwrap_or(0.0)
                 } else {
                     0.0
                 }
@@ -1791,17 +1797,25 @@ impl Marginal {
                         // Kish's size from `Q_R = Q − f²·Q_u`, a remainder
                         // that keeps no digit once the window's squared
                         // weights are within a rounding of the history's:
-                        // a window of light rows. There it is no size, not
-                        // `W²/0 = inf` or a ratio of rounding (review
-                        // 2026-10-05, CE6: 2% off with the window at 1e-8 of
-                        // the history, `inf` at 1e-11). The compensated sums
-                        // the means keep would hold the digits, at a layout
-                        // change of the state and of every snapshot.
+                        // a window of light rows, or a row far heavier than
+                        // the window's gone from it. Not `W²/0 = inf` or a
+                        // ratio of rounding (review 2026-10-05, CE6: 2% off
+                        // with the window at 1e-8 of the history, `inf` at
+                        // 1e-11), but the window's count of the target's
+                        // rows, which the state holds exactly, and no size
+                        // in a snapshot with no count
+                        // (`crate::sqsum::window_rows`; PLAN 778). The
+                        // compensated sums the means keep would hold the
+                        // digits, at a layout change of the state and of
+                        // every snapshot.
                         let q = self.qt[t] - f * f * old.qt[t];
-                        let n_kish = if q > 64.0 * f64::EPSILON * self.qt[t] {
+                        let n_kish = if crate::sqsum::window_keeps_digit(q, self.qt[t]) {
                             w * w / q
                         } else {
-                            f64::NAN
+                            let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
+                            crate::sqsum::window_rows(self.rows_t[t], then)
+                                .filter(|&n| n > 0.0)
+                                .unwrap_or(f64::NAN)
                         };
                         let (mut mx, mut my, mut sxx, mut syy, mut sxy) =
                             (mx, my, sxx.max(0.0), syy.max(0.0), sxy);

@@ -3879,7 +3879,15 @@ impl EwRidge {
                 }
                 let live = tm.q_value(t);
                 let q = live - f * f * told.q_value(t);
-                (q > 64.0 * f64::EPSILON * live).then(|| wj[t] * wj[t] / q)
+                // No digit left of the squares, where the weight keeps
+                // its digits: the window's count of the target's rows
+                // (`crate::sqsum::window_rows`; PLAN 778).
+                if crate::sqsum::window_keeps_digit(q, live) {
+                    Some(wj[t] * wj[t] / q)
+                } else {
+                    let n = self.acc.window_rows_of(&old.acc, t);
+                    Some(n as f64).filter(|&n| n > 0.0)
+                }
             }));
             return;
         }

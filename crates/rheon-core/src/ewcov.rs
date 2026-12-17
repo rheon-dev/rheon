@@ -2245,8 +2245,11 @@ impl TargetMoments {
     /// (`crate::window::rounding_floor`; docs/PLAN.md task 273). The
     /// Grams' other guard, a run that says a slot held one value since a
     /// row inside the window, has no target-side twin: the targets keep no
-    /// runs. A `Q_R` within `64 ε` of `Q` keeps no digit and is 0, so no
-    /// Kish size is read from it (review 2026-10-05, CE6b).
+    /// runs. A `Q_R` within `64 ε` of `Q` keeps no digit (review
+    /// 2026-10-05, CE6b): there `counts(t)`, the window's weight of the
+    /// target and its count of rows where the caller keeps one, gives the
+    /// sum whose Kish size is that count, and with none it is 0, so no Kish
+    /// size is read from it (`crate::sqsum::window_sum`; PLAN 778).
     #[cfg(test)]
     pub(crate) fn truncated(&self, old: &Self, f: f64, per: &[Option<(f64, f64)>]) -> Self {
         let mut out = Self {
@@ -2256,7 +2259,7 @@ impl TargetMoments {
             mean_lo: Vec::new(),
             q_scale: Vec::new(),
         };
-        self.truncated_into(old, f, per, &mut out);
+        self.truncated_into(old, f, per, |_| None, &mut out);
         out
     }
 
@@ -2282,6 +2285,7 @@ impl TargetMoments {
         old: &Self,
         f: f64,
         per: &[Option<(f64, f64)>],
+        counts: impl Fn(usize) -> Option<(f64, f64)>,
         out: &mut Self,
     ) {
         Self::empty_into(out, self.mean.len());
@@ -2301,15 +2305,19 @@ impl TargetMoments {
             } else {
                 var
             };
-            // And a Kish sum the subtraction leaves no digit of is 0, so
-            // `Self::n_kish` reports no size (`crate::truncated`; review
-            // 2026-10-05, CE6b).
+            // And a Kish sum the subtraction leaves no digit of is the sum
+            // whose size is the window's count of the target's rows, or 0,
+            // so `Self::n_kish` reports no size, where there is no count
+            // (`crate::truncated`; review 2026-10-05, CE6b; PLAN 778).
             let live = self.q_value(t);
             let q = live - f * f * old.q_value(t);
-            out.q[t] = if q > 64.0 * f64::EPSILON * live {
+            out.q[t] = if crate::sqsum::window_keeps_digit(q, live) {
                 q
             } else {
-                0.0
+                match counts(t) {
+                    Some((w, n)) if n > 0.0 => w * w / n,
+                    _ => 0.0,
+                }
             };
         }
     }
@@ -3698,8 +3706,11 @@ impl EwCovModel {
     /// Kish's size `W² / Σw²` of the rows the statistics are read from,
     /// inside the window under one, as [`Self::window_n_eff`] reads their
     /// weight: 0 where they hold none, or where the sum of squares is
-    /// unknown (a state saved before it was kept) or the window's
-    /// subtraction leaves no digit of it (`crate::truncated`).
+    /// unknown (a state saved before it was kept). Where the window's
+    /// subtraction leaves no digit of it (`crate::truncated`) and the
+    /// weight keeps its digits, the window's count of rows
+    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
+    /// count.
     fn window_kish(&self) -> f64 {
         let live = self.cov.n_kish();
         let Some(win) = self.win.as_ref() else {
@@ -3716,8 +3727,10 @@ impl EwCovModel {
             return 0.0;
         };
         let q = q_now - f * f * q_old;
-        if w > 0.0 && q > 64.0 * f64::EPSILON * q_now {
+        if w > 0.0 && crate::sqsum::window_keeps_digit(q, q_now) {
             w * (w / q)
+        } else if w > 0.0 {
+            crate::sqsum::window_rows(self.cov.rows_learned(), old.rows).unwrap_or(0.0)
         } else {
             0.0
         }
