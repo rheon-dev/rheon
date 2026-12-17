@@ -41,7 +41,7 @@ pub(super) fn case() -> Case {
                 HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
                     alternates: Some(AlternateCfg {
                         share: 0.4,
-                        drift_delta: 0.05,
+                        delta: 0.05,
                         switch_significance: 0.2,
                     }),
                     ..hoeffding_tree_classifier_cfg(None)

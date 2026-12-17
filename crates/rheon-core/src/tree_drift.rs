@@ -31,7 +31,12 @@
 //! `[0, 1]`: the second line is that inequality for the difference of the
 //! two parts' means, two independent sets of rows, so under a constant error
 //! rate one test flags with probability at most `delta` at every size. A
-//! flag starts the watch again.
+//! flag does not start the watch again: it stands while the later part's
+//! error stays above the earlier part's, so an alternate pruned while the
+//! branch's error is still risen grows again (a young alternate is pruned
+//! for what it was then, and the change it was grown for is still there).
+//! Once the error comes back down, the cut's rule folds the later part into
+//! the earlier and the flag falls.
 //!
 //! **The swap ([`AltRace`]).** From its first row, an alternate predicts
 //! every row that passes its branch beside the main subtree, each before
@@ -62,7 +67,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hoeffding_tree_regressor::qo::kish_n;
 
-/// Default confidence of the drift flag (`drift_delta`).
+/// Default confidence of the drift flag (`alternate_delta`).
 pub const DEFAULT_DRIFT_DELTA: f64 = 0.002;
 /// Default level of the swap and prune test over an alternate's life
 /// (`switch_significance`).
@@ -86,7 +91,7 @@ pub struct AlternateCfg {
     pub share: f64,
     /// The drift flag's confidence, in `(0, 1)` (default
     /// [`DEFAULT_DRIFT_DELTA`]).
-    pub drift_delta: f64,
+    pub delta: f64,
     /// The swap and prune test's level over an alternate's life, in `(0, 1)`
     /// (default [`DEFAULT_SWITCH_SIGNIFICANCE`]).
     pub switch_significance: f64,
@@ -97,7 +102,7 @@ impl AlternateCfg {
     pub fn with_share(share: f64) -> Self {
         Self {
             share,
-            drift_delta: DEFAULT_DRIFT_DELTA,
+            delta: DEFAULT_DRIFT_DELTA,
             switch_significance: DEFAULT_SWITCH_SIGNIFICANCE,
         }
     }
@@ -109,10 +114,10 @@ impl AlternateCfg {
         if b >= 0.0 { b as u64 } else { 0 }
     }
 
-    /// `ln(1 / drift_delta)`.
+    /// `ln(1 / alternate_delta)`.
     #[inline]
     pub(crate) fn ln_inv_delta(&self) -> f64 {
-        -libm::log(self.drift_delta)
+        -libm::log(self.delta)
     }
 
     /// Refusals of out-of-range settings, `k_name` the model's name.
@@ -126,11 +131,11 @@ impl AlternateCfg {
                 self.share
             ));
         }
-        if !open(self.drift_delta) {
+        if !open(self.delta) {
             no.refuse(format!(
-                "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
-                 drift_delta to the drift flag's confidence, such as 0.002.",
-                self.drift_delta
+                "{k_name}: alternate_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 alternate_delta to the drift flag's confidence, such as 0.002.",
+                self.delta
             ));
         }
         if !open(self.switch_significance) {
@@ -157,8 +162,7 @@ pub(crate) struct ErrorRise {
 
 impl ErrorRise {
     /// Add a row's error `e` in `[0, 1]` at weight `w > 0` (squared-weight
-    /// sum `w2`); `true` where the error has risen, after which the watch
-    /// starts again.
+    /// sum `w2`); `true` while the error stands risen.
     pub(crate) fn add(&mut self, e: f64, w: f64, w2: f64, ln_inv_delta: f64) -> bool {
         self.sw += w;
         self.sw2 += w2;
@@ -187,11 +191,7 @@ impl ErrorRise {
             return false;
         }
         let rise = self.ss / self.sw - self.ps / self.pw;
-        if rise > 0.0 && rise * rise >= half * (1.0 / n_pre + 1.0 / n_post) {
-            *self = Self::default();
-            return true;
-        }
-        false
+        rise > 0.0 && rise * rise >= half * (1.0 / n_pre + 1.0 / n_post)
     }
 
     /// Every sum finite and at least 0, each part's error sum within its

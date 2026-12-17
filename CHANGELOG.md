@@ -32,6 +32,57 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`hoeffding_tree_classifier` adapts to a change of concept by capped
+  alternate subtrees (`alternate_share`, `alternate_delta`,
+  `switch_significance`)** (PLAN 735). The tree never forgets: after a
+  change its splits and leaves keep the old concept. With `alternate_share`
+  (a share of `max_state_bytes` in `(0, 1)`), each branch, and the root while
+  it is a leaf, watches its rows' errors. A rise, tested by Hoeffding's
+  inequality for the difference of the weighted error before and after a
+  cut (HDDM-A's test, at `alternate_delta`, default `0.002`, each part counted by
+  its Kish size), grows an alternate subtree beside the branch. The flag
+  stands while the error stays risen, so an alternate pruned meanwhile grows
+  again. The alternate is swapped in, or pruned, by a sign test on the rows
+  where exactly one of the two is right (McNemar's discordant rows), its
+  level spent as `alpha / (t (t + 1))` over the `t`-th such row, so where
+  the two err alike a swap or prune happens with probability at most
+  `switch_significance` (default `0.05`) over the alternate's life, with no
+  count of rows waited for. The alternates hold at most
+  `alternate_share * max_state_bytes` together and their observers come out
+  of the main tree's budget, so the tree stays within `max_state_bytes`;
+  predictions come from the main tree alone. Against river's
+  `HoeffdingAdaptiveTreeClassifier`, mean accuracy over the 5,000 rows after
+  the change (five seeds, `alternate_share=0.25`): STAGGER abrupt 0.994
+  (river 0.949, the plain tree 0.261), STAGGER gradual 0.997 (0.996),
+  SEA abrupt 0.892 (0.874), SEA gradual 0.910 (0.903), random RBF abrupt
+  0.780 (0.770), gradual 0.841 (0.823), Agrawal gradual 0.939 (0.943), and
+  Agrawal abrupt 0.818 (0.876, the one cell behind: on two seeds a young
+  alternate at the root is swapped in and the tree grown from it stalls
+  where a fresh tree does). Off by default: a tree without
+  `alternate_share` writes no new field and steps as before, to the bit.
+  `SCHEMA_VERSION` stays `75`: the new fields are written only when set, and
+  the fixture `hoeffding_tree_classifier_alternates` freezes them (every
+  branch's watch, a live alternate and its race, the counters).
+
+### Performance
+
+- **`alternate_share` costs a watch a branch, and an alternate's learning
+  while it lives** (PLAN 735; arm64 instruction counts, 200,000 rows, two
+  classes, the default `max_state_bytes`). The watches alone add 49 bytes a
+  branch and 24 for the counters, and about 740 instructions a row (16% at
+  four features, 7% at sixteen); each live alternate adds 36 bytes beside
+  its nodes, which `alternate_share * max_state_bytes` bounds, and its own
+  leaf's learning on the rows that pass its branch. With the default
+  `alternate_delta` a stationary stream grows a few alternates by chance (9 over
+  200,000 rows, six of them pruned), so a row costs 7,050 instructions
+  against 4,560 at four features and 16,400 to 20,900 against 10,300 at
+  sixteen; after an abrupt change the tree that results is smaller than the
+  plain one (35 leaves against 87) and right on 0.89 of the rows after it
+  against 0.71. A tree without `alternate_share` costs what it did (4,561
+  against 4,562 instructions a row).
+
 ## [2.2.0] — 2026-12-17
 
 ### Changed

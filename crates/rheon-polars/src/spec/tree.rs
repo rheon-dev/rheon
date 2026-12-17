@@ -78,7 +78,7 @@ pub struct HoeffdingTreeClassifierSpec {
     pub alternate_share: Option<f64>,
     /// The drift flag's confidence under `alternate_share` (default `0.002`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drift_delta: Option<f64>,
+    pub alternate_delta: Option<f64>,
     /// The swap test's level over an alternate's life under
     /// `alternate_share` (default `0.05`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -315,30 +315,30 @@ pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassif
         nb_prior: nb_prior_of(t.nb_prior.as_deref())?,
         nb_prior_odds: t.nb_prior_odds,
         split_test,
-        alternates: alternates_of(t.alternate_share, t.drift_delta, t.switch_significance)?,
+        alternates: alternates_of(t.alternate_share, t.alternate_delta, t.switch_significance)?,
     };
     cfg.validate()?;
     Ok(cfg)
 }
 
-/// The drift adaptation `alternate_share`, `drift_delta` and
+/// The drift adaptation `alternate_share`, `alternate_delta` and
 /// `switch_significance` ask for: none without `alternate_share`, which the
 /// other two then refuse.
 pub fn alternates_of(
     share: Option<f64>,
-    drift_delta: Option<f64>,
+    alternate_delta: Option<f64>,
     switch_significance: Option<f64>,
 ) -> Result<Option<AlternateCfg>, String> {
     match share {
         Some(share) => Ok(Some(AlternateCfg {
             share,
-            drift_delta: drift_delta.unwrap_or(DEFAULT_DRIFT_DELTA),
+            delta: alternate_delta.unwrap_or(DEFAULT_DRIFT_DELTA),
             switch_significance: switch_significance.unwrap_or(DEFAULT_SWITCH_SIGNIFICANCE),
         })),
-        None if drift_delta.is_some() || switch_significance.is_some() => Err(
-            "hoeffding_tree_classifier: drift_delta and switch_significance set the alternate \
-             subtrees' tests, which grow only under alternate_share. Set alternate_share, or leave drift_delta and \
-             switch_significance out."
+        None if alternate_delta.is_some() || switch_significance.is_some() => Err(
+            "hoeffding_tree_classifier: alternate_delta and switch_significance set the \
+             alternate subtrees' tests, which grow only under alternate_share. Set \
+             alternate_share, or leave alternate_delta and switch_significance out."
                 .into(),
         ),
         None => Ok(None),

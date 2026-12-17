@@ -2010,7 +2010,7 @@ mod generated {
             let cfg = HoeffdingTreeClassifierCfg {
                 alternates: alternates.then_some(AlternateCfg {
                     share: 0.3,
-                    drift_delta: 0.05,
+                    delta: 0.05,
                     switch_significance: 0.2,
                 }),
                 ..hoeffding_tree_classifier_cfg()

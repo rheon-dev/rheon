@@ -283,8 +283,25 @@ impl HoeffdingTreeClassifier {
         let mut link = Link::Root;
         let mut depth = 0u16;
         let mut moved = false;
+        // One logarithm a row, not one a watch.
+        let ln_inv_delta = self
+            .cfg
+            .alternates
+            .expect("alternates are on")
+            .ln_inv_delta();
         if let NodeRef::Leaf(_) = node {
-            match self.watch_step(None, link, depth, x, c, w, w2, main_right, out) {
+            match self.watch_step(
+                None,
+                link,
+                depth,
+                x,
+                c,
+                w,
+                w2,
+                main_right,
+                ln_inv_delta,
+                out,
+            ) {
                 Watched::Swapped(n, l) => {
                     node = n;
                     link = l;
@@ -296,7 +313,18 @@ impl HoeffdingTreeClassifier {
         }
         while let NodeRef::Branch(b) = node {
             let mut bi = b as usize;
-            match self.watch_step(Some(bi), link, depth, x, c, w, w2, main_right, out) {
+            match self.watch_step(
+                Some(bi),
+                link,
+                depth,
+                x,
+                c,
+                w,
+                w2,
+                main_right,
+                ln_inv_delta,
+                out,
+            ) {
                 Watched::Swapped(n, l) => {
                     node = n;
                     link = l;
@@ -323,7 +351,8 @@ impl HoeffdingTreeClassifier {
     }
 
     /// One watch on the path: the root's (`at = None`, the root a leaf) or
-    /// branch `at`'s, its node hung at `link` at `depth`.
+    /// branch `at`'s, its node hung at `link` at `depth`; `ln_inv_delta` is
+    /// the drift flag's `ln(1 / alternate_delta)`.
     #[allow(clippy::too_many_arguments)]
     fn watch_step(
         &mut self,
@@ -335,12 +364,12 @@ impl HoeffdingTreeClassifier {
         w: f64,
         w2: f64,
         main_right: Option<bool>,
+        ln_inv_delta: f64,
         out: &mut Step,
     ) -> Watched {
         let alt_cfg = self.cfg.alternates.expect("alternates are on");
         if let Some(right) = main_right {
             let e = if right { 0.0 } else { 1.0 };
-            let ln_inv_delta = alt_cfg.ln_inv_delta();
             let watch = self.watch_mut(at);
             if watch.rise.add(e, w, w2, ln_inv_delta) && watch.alt.is_none() {
                 self.spawn_alt(at, depth);

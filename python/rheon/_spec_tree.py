@@ -36,7 +36,7 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
         "nb_prior_odds",
         "split_test",
         "alternate_share",
-        "drift_delta",
+        "alternate_delta",
         "switch_significance",
     }
 )
@@ -90,7 +90,7 @@ def hoeffding_tree_classifier(
     nb_prior_odds: float | None = None,
     split_test: Literal["class_means", "hoeffding"] | None = None,
     alternate_share: float | None = None,
-    drift_delta: float | None = None,
+    alternate_delta: float | None = None,
     switch_significance: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
@@ -197,7 +197,7 @@ def hoeffding_tree_classifier(
         grows an alternate beside it, which takes the branch's place once it
         is better on the same rows. Default ``None`` (no alternates: a tree
         that never forgets).
-    ``drift_delta``
+    ``alternate_delta``
         Confidence of the drift flag on a branch's error, in ``(0, 1)``.
         Default ``None`` (``0.002``). Refused without ``alternate_share``.
     ``switch_significance``
@@ -243,7 +243,7 @@ def hoeffding_tree_classifier(
         ``split_criterion="hellinger"`` with more than two classes,
         ``half_life``, ``lam``, or ``min_settled_frac``, ``label`` listed in
         ``features``, incompatible ``nb_prior`` / ``nb_prior_odds`` /
-        ``split_test`` combinations, ``drift_delta`` or
+        ``split_test`` combinations, ``alternate_delta`` or
         ``switch_significance`` without ``alternate_share``, an
         ``alternate_share`` too small for one alternate leaf, out-of-range
         hyperparameters, or
@@ -358,8 +358,10 @@ def hoeffding_tree_classifier(
     earlier part's error plus its Hoeffding radius is lowest, and the later
     part's error is compared with the earlier part's by Hoeffding's
     inequality for the difference of two weighted means at confidence
-    ``drift_delta``, each part counted by its Kish size. A rise grows an
-    alternate subtree beside the branch, from one empty leaf. Both read
+    ``alternate_delta``, each part counted by its Kish size. A rise grows an
+    alternate subtree beside the branch, from one empty leaf. The flag stands
+    while the error stays risen, so an alternate pruned meanwhile grows
+    again. Both read
     each later row before learning it. On the rows where exactly one is right
     (McNemar's discordant rows), the alternate is right half the time when
     the two err alike, so it is swapped in once its share ``q`` of them
@@ -400,7 +402,7 @@ def hoeffding_tree_classifier(
         "nb_prior_odds": nb_prior_odds,
         "split_test": split_test,
         "alternate_share": alternate_share,
-        "drift_delta": drift_delta,
+        "alternate_delta": alternate_delta,
         "switch_significance": switch_significance,
     }
     model = {k: v for k, v in model.items() if v is not None}

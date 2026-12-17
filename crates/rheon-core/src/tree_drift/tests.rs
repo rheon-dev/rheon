@@ -10,7 +10,7 @@ use crate::cluster::SplitMix64;
 fn flags_longhand(rows: &[(f64, f64)], delta: f64) -> Vec<bool> {
     let half = 0.5 * -libm::log(delta);
     let mut out = Vec::new();
-    let mut start = 0usize;
+    let start = 0usize;
     let mut cut = 0usize; // rows start..cut are the prefix
     let mut best = f64::INFINITY;
     for t in 0..rows.len() {
@@ -37,11 +37,6 @@ fn flags_longhand(rows: &[(f64, f64)], delta: f64) -> Vec<bool> {
         let rise = ss / sw - ps / pw;
         let flag = rise > 0.0 && rise * rise >= half * (1.0 / np + 1.0 / ns);
         out.push(flag);
-        if flag {
-            start = t + 1;
-            cut = start;
-            best = f64::INFINITY;
-        }
     }
     out
 }
@@ -90,9 +85,12 @@ fn the_flag_is_rare_under_the_null_and_quick_on_a_rise() {
     for seed in 0..200u64 {
         let mut rng = SplitMix64::new(1_000 + seed);
         let mut m = ErrorRise::default();
+        let mut up = false;
         for _ in 0..2_000 {
             let e = f64::from(u8::from(rng.uniform() < 0.1));
-            false_flags += usize::from(m.add(e, 1.0, 1.0, ln));
+            let flag = m.add(e, 1.0, 1.0, ln);
+            false_flags += usize::from(flag && !up);
+            up = flag;
         }
         let mut delay = None;
         for i in 0..2_000 {
@@ -215,7 +213,7 @@ fn settings_out_of_range_are_refused() {
             let mut c = AlternateCfg::with_share(0.25);
             match which {
                 0 => c.share = bad,
-                1 => c.drift_delta = bad,
+                1 => c.delta = bad,
                 _ => c.switch_significance = bad,
             }
             let mut no = crate::Refusals::new();

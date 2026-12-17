@@ -372,7 +372,7 @@ Incremental decision tree classifier (Domingos and Hulten's Very Fast Decision T
 | **Use when** | Supervised class boundaries are nonlinear or piecewise (such as checkerboards or thresholds); use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes or exponential forgetting. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
 | **Cost & state** | $O(\text{depth} + k)$ routing and Gaussian observer update; active leaf observers capped by `max_state_bytes` (default 256 KB). |
-| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (a weight is an importance: Kish's $W^2/\sum w^2$ is a split's evidence). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (a weight is an importance: Kish's $W^2/\sum w^2$ is a split's evidence); `alternate_share` adapts to a change of concept by replacing a subtree whose error rose. |
 | **Warm-up & gates** | Default `min_weight=0`; splits every `grace_period` effective rows ($W^2 / \sum w^2$) under Hoeffding bound (`info_gain`, `gini`, or `hellinger`). |
 
 Use `hoeffding_tree_classifier` on a `label` column with declared `classes` when decision boundaries are nonlinear or piecewise. Use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) when classes are well modeled by Gaussian moments or require exponential forgetting.
@@ -441,6 +441,20 @@ classed right, out-of-sample: 0.991
 ```
 
 #### Notes
+
+**Drift adaptation by capped alternate subtrees.** The tree never forgets: after the concept changes, its leaves keep the old rows' class weights and its splits stay where the old concept put them. With `alternate_share` set (a share of `max_state_bytes` in $(0, 1)$; default none), each branch, and the root while it is a leaf, watches the error $e \in \{0, 1\}$ of the rows that pass it. The watch keeps two weighted means: of the rows before a cut, and of the rows since. The cut moves to the newest row whenever that lowers the earlier part's upper Hoeffding bound. A rise is flagged when
+
+```math
+\bar e_{\text{after}} - \bar e_{\text{before}} > 0 \quad\text{and}\quad (\bar e_{\text{after}} - \bar e_{\text{before}})^2 \ \ge\ \tfrac12 \ln\tfrac{1}{\delta_d} \left(\frac{1}{n_{\text{before}}} + \frac{1}{n_{\text{after}}}\right),
+```
+
+with each part counted by its Kish size $n = W^2/\sum w^2$ and $\delta_d$ = `alternate_delta` (default `0.002`); this is Hoeffding's inequality for the difference of two independent bounded means, the test of the HDDM-A drift detector (Frías-Blanco et al., 2015). A flag grows an alternate subtree beside the branch, from one empty leaf; it stands while the later rows' error stays above the earlier rows', so an alternate pruned meanwhile grows again. The alternate learns from the rows that pass the branch while the main subtree keeps predicting. The two race on the rows where exactly one is right (McNemar's discordant rows): where the two err alike the alternate is right on half of them, so with $q$ its weighted share of them, $n$ their Kish size and $t$ their count,
+
+```math
+\varepsilon_t = \sqrt{\frac{\ln\bigl(2 t (t + 1) / \alpha\bigr)}{2 n}}, \qquad q - \tfrac12 \ge \varepsilon_t \Rightarrow \text{swap in}, \qquad \tfrac12 - q \ge \varepsilon_t \Rightarrow \text{prune},
+```
+
+at $\alpha$ = `switch_significance` (default `0.05`). The levels $\alpha / (t (t+1))$ sum to $\alpha$, so where the two err alike an alternate is swapped in or pruned with probability at most $\alpha$ over its whole life, and no count of rows is waited for. The alternates together hold at most `alternate_share * max_state_bytes` bytes, and their leaves' observers come out of the main tree's budget, so the tree stays within `max_state_bytes`; an alternate that would pass its share does not grow. Each branch's watch adds 49 bytes, each live alternate 36 bytes beside its own nodes, and the three counters (`grown`, `swapped`, `pruned`) 24. A tree without `alternate_share` writes none of this and steps as before, to the bit.
 
 **Memory cap and leaf observer management.** `max_state_bytes` defaults to `256 KiB` (at most `max_total_bytes`). Splits pause whenever the tree structure alone would exceed the cap. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—eligible leaves rank by majority-class error weight (`total - max(counts)`). Only the highest-promise leaves keep Gaussian observers within the remaining budget. Leaves past `max_share_to_split` or failing the null split test skip that attempt and retry after their next grace period. Cap-deactivated leaves keep stepping class counts and reactivate with fresh observers if their promise rises back into budget.
 
