@@ -3110,14 +3110,36 @@ functions or window operators, outside the `Moves:` grammar.
   since the boundary) and the weight's difference keeps its digits, the
   size is now the window's count of rows of weight above 0, which the
   state holds exactly: Kish's size of those rows where they weigh alike,
-  and never below it. Where the window's rows weigh unevenly it overstates
-  the size (39 rows of weights 1 and 2 by turns read 39 where their size
-  is 35.2), until the heavy row's square has decayed from the sum under a
-  half-life; with no half-life it stays. The same read fixes a window of
-  rows far lighter than the history (eleven rows of `1e-7` after rows of
-  1, which read no size: now 11). Moves: only reads whose sum of squares
-  kept no digit, which were 0, null or infinite; every other output and
-  every state byte is as before, and the state's layout is unchanged.
+  and never below it. With no half-life (`half_life=float("inf")`) that
+  count is now a last resort: each windowed sum of squared weights is kept
+  beside what its additions rounded off (a compensated pair, Knuth's
+  TwoSum), live and in every snapshot, so the window's `Σw²` is the
+  difference of two exact sums and keeps its digits past the heavy row.
+  39 rows of weights 1 and 2 by turns read their size, 35.16, where the
+  count read 39; held to the exact integer sums at heavy weights from
+  `7.5e7` to `1e13`, and on a stream whose sums of squares are past the
+  doubles' integers to within 3 units in the last place (the plain
+  difference was up to 6 off there, and drifts further on a longer
+  history). The count is read only where the pair's own error bound is not
+  under a hundredth of the window's sum (a history some `1/(k²ε)` times
+  the window's `k` rows), where the window's weight keeps its digits.
+  Under a half-life the snapshot's sum is decayed forward at the live
+  sum's scale, which no pair recovers, and the count overstates the size
+  of uneven rows (39 against 35.2) until the heavy row's square has
+  decayed. The same read fixes a window of rows far lighter than the
+  history (eleven rows of `1e-7` after rows of 1, which read no size: now
+  11). Moves: reads whose sum of squares kept no digit, which were 0, null
+  or infinite; and, with no half-life under a window, every read of the
+  window's Kish size (the `min_weight` floor's, `ew_cov`'s unbiased
+  variance, `marginal`'s `n_kish`, `ewridge`'s and `lasso`'s
+  `max_error_inflation` and `pairwise` error sizes) by the rounding the
+  plain difference carried, toward the exact sums. A state saved before
+  this release has no low parts: it loads, keeps them from its next row
+  on, and reads each snapshot it already held as before (the plain
+  difference, and the count where that keeps no digit) until the snapshot
+  leaves the window. The state grows by 8 bytes a windowed sum of squares
+  and 8 a snapshot a sum, with no half-life only (a few hundred bytes on a
+  window of 20 snapshots); no time a row was measurable (under 2%).
 
 - **A clock restart under a cross operator opens the restart row's stamp**
   (also in 2.1.0). Under `restart_after_step_back` (or `on_step_back=

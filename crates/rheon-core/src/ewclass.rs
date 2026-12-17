@@ -977,7 +977,11 @@ impl EwClass {
         // subtraction keeps no digit: `None` with no window, or a snapshot
         // with no count.
         let mut rows = None;
+        // Without decay, the window's sum from each class's pairs (PLAN
+        // 778): every class's, or none.
+        let mut pair = None;
         if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {
+            pair = self.label_pair(old, f);
             for m in &old.classes {
                 w -= f * m.w;
                 q -= f * f * m.q.unwrap_or(m.w);
@@ -991,13 +995,60 @@ impl EwClass {
             }
             rows = Some(old);
         }
-        if w > 0.0 && crate::sqsum::window_keeps_digit(q, q_scale) {
+        let keeps = match pair {
+            Some((qp, bound)) => {
+                q = qp;
+                crate::sqsum::pair_keeps_digit(qp, bound)
+            }
+            None => crate::sqsum::window_keeps_digit(q, q_scale),
+        };
+        if w > 0.0 && keeps {
             w * (w / q)
         } else if w > 0.0 {
             rows.and_then(|old| self.window_rows(old)).unwrap_or(0.0)
         } else {
             0.0
         }
+    }
+
+    /// The labelled rows' sum of squared weights inside the window from
+    /// each class's pairs ([`crate::sqsum::window_pair`]) and the bound on
+    /// its error, every class's together: `None` unless every class keeps
+    /// one, a snapshot class's count included. A class that came after the
+    /// snapshot is inside the window whole.
+    fn label_pair(&self, old: &ClassMoments, f: f64) -> Option<(f64, f64)> {
+        let (mut q, mut bound) = (0.0, 0.0);
+        let mut add = |part: Option<(f64, f64)>| -> Option<()> {
+            let (qc, bc) = part?;
+            q += qc;
+            bound += bc;
+            Some(())
+        };
+        for (i, c) in self.classes.iter().enumerate() {
+            let (q_now, lo) = (c.q_sum()?, c.q_lo());
+            add(match old.classes.get(i) {
+                Some(m) => {
+                    let rows = m.rows.map(|r| c.rows_learned().saturating_sub(r));
+                    crate::sqsum::window_pair(q_now, lo, m.q?, m.ql, f, rows)
+                }
+                None => {
+                    crate::sqsum::window_pair(q_now, lo, 0.0, Some(0.0), f, Some(c.rows_learned()))
+                }
+            })?;
+        }
+        for (i, c) in self.diag_classes.iter().enumerate() {
+            let (q_now, lo) = (c.q_sum()?, c.q_lo());
+            add(match old.diag_classes.get(i) {
+                Some(m) => {
+                    let rows = m.rows.map(|r| c.rows_learned().saturating_sub(r));
+                    crate::sqsum::window_pair(q_now, lo, m.q?, m.ql, f, rows)
+                }
+                None => {
+                    crate::sqsum::window_pair(q_now, lo, 0.0, Some(0.0), f, Some(c.rows_learned()))
+                }
+            })?;
+        }
+        Some((q, bound))
     }
 
     /// The rows of weight above 0 learned since the snapshot `old`, every
@@ -1868,6 +1919,15 @@ impl OnlineModel for EwClass {
         }
         let learn = valid && weight > 0.0 && weight.is_finite();
         let label = if learn { self.label(y) } else { None };
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded, for every class.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.classes.iter_mut().for_each(EwCov::keep_square_lo);
+            self.diag_classes
+                .iter_mut()
+                .for_each(EwCovDiag::keep_square_lo);
+        }
         // The snapshot is every class's moments as they stand *before* this
         // row, decayed to this row's clock, so subtracting it later retains
         // this row and everything after; keyed by the row's stamp (task 175).
@@ -2114,6 +2174,12 @@ impl OnlineModel for EwClass {
                         && other == 0
                         && s.classes.iter().all(|c| c.has_shape(k))
                         && s.diag_classes.iter().all(|c| c.has_shape(k))
+                        && s.classes.iter().enumerate().all(|(i, c)| {
+                            c.low_part_follows(m.classes.get(i).and_then(EwCov::q_lo))
+                        })
+                        && s.diag_classes.iter().enumerate().all(|(i, c)| {
+                            c.low_part_follows(m.diag_classes.get(i).and_then(EwCovDiag::q_lo))
+                        })
                         && s.n_eff.is_finite()
                         && s.n_eff >= 0.0
                 };

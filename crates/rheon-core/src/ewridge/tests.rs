@@ -4573,18 +4573,27 @@ fn windowed_target_moments_are_the_rows_inside(closed: crate::WindowClosed) {
 /// doubles, the mean, variance and `Q` of each target and what its mean
 /// leaves out, beside the Gram's `k_total²` and the cross-moments. The
 /// fourth since review 2026-10-05, CB2: the truncation reads the two
-/// means' difference as the pairs'. The shares are printed for PLAN.
+/// means' difference as the pairs'. A fifth under a window without decay,
+/// what `Q`'s adds left out (PLAN 778). The shares are printed for PLAN.
 #[test]
 fn the_target_moments_add_four_doubles_a_target_to_a_snapshot() {
-    for (k, targets) in [
+    for ((k, targets), (decay, doubles)) in [
         (1usize, 1usize),
         (5, 1),
         (10, 1),
         (10, 5),
         (50, 1),
         (50, 10),
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|kt| {
+        [
+            (kt, (Decay::Halflife(1e12), 4)),
+            (kt, (Decay::Halflife(f64::INFINITY), 5)),
+        ]
+    }) {
         let mut c = cfg(k, targets);
+        c.decay = decay;
         c.window = Some(1e9);
         c.min_weight = 0.0;
         c.target_gaps = crate::TargetGaps::Pairwise;
@@ -4600,7 +4609,11 @@ fn the_target_moments_add_four_doubles_a_target_to_a_snapshot() {
         let mut bare = snap.clone();
         bare.tm = None;
         let without = crate::Footprint::footprint(&bare);
-        assert_eq!(with - without, 4 * targets * 8, "k = {k}, T = {targets}");
+        assert_eq!(
+            with - without,
+            doubles * targets * 8,
+            "k = {k}, T = {targets}"
+        );
         println!(
             "k = {k}, T = {targets}: {without} -> {with} bytes, +{:.1} %",
             100.0 * (with - without) as f64 / without as f64

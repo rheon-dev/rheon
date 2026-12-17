@@ -2288,6 +2288,79 @@ fixed-count bytes). `crates/rheon-polars/tests/state_fixtures_extra/refit_fixed_
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec::pinned`'s `a_schema_74_spec_keeps_the_fixed_refit` holds the pin.
 
+A seventy-eighth, **granted by the user** (2026-12-17, in chat, relayed by
+the coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0;
+PLAN 778's exact form). Without decay (`Decay::decays()` false: a half-life
+of infinity, or `lam` 1) a windowed model keeps each Kish sum `Σw²` the
+window subtracts as a compensated pair: the plain sum, to the bit as
+before, and beside it what each add rounded off (`sqsum::add_pair`,
+Knuth's TwoSum), live and in each snapshot, so the window's sum is
+`(Q − Q_u) + (lo − lo_u)`, the window's own rows' squares to a rounding of
+the low parts (`sqsum::window_q`, with its error bound). It replaces the
+plain difference wherever both pairs and the snapshot's row count are
+there, and the count of rows (`sqsum::window_rows`, PLAN 778's fallback)
+stays the last resort, read where the pair's bound is not under a
+hundredth of the window's sum (a history some `1/(k²u)` times the window's
+`k` rows) or no pair is kept. Under a decay no pair is kept: the snapshot's
+`f²·Q_u` is rounded at the live sum's scale, which no low part recovers. A
+change of no definition (tier (b)) and a layout change inside schema 75
+(unreleased, so no bump): `EwCov` and `EwCovDiag` gain `q_lo`
+(`Option<f64>`, last, skipped while `None`), `TargetMoments` and the
+regressions' snapshots `q_lo` (one a target, skipped while empty),
+`window::Moments` and `DiagMoments` `ql` (skipped while `None`), `marginal`
+`qt_lo` beside `win` and its snapshots `qt_lo` (both skipped while empty).
+Every state with a decay, or with no window, writes the bytes it wrote.
+The checks refuse a low part that is not finite or of the wrong length,
+and a snapshot's beside a live sum that keeps none (`Moments::low_part_follows`,
+`AccSnap::lows_follow`, `marginal`'s snapshot check); a snapshot's left out
+is one taken before the load, and loads (`state_repairs`'s
+`a_low_part_of_the_wrong_length_is_refused` holds both).
+Pairs are switched on by the model on each row (`keep_square_lo`), so a
+state saved before them loads with none, keeps them from its next row at a
+low part of 0, and snapshots taken from then hold them; a snapshot it held
+at the load has none, and the window reads it as before (the plain
+difference, the count where that keeps no digit) until it leaves. What
+continues: every output of a decayed or unwindowed state to the bit, and of
+a flat window's state to the bit while it reads the snapshots it held. What
+moves: once a snapshot taken after the load is the window's boundary, every
+read of the window's Kish size -- the `min_weight` floor's, `ew_cov`'s
+unbiased variance (Bessel's factor at Kish's size), `marginal`'s `n_kish`,
+`max_error_inflation` and the `pairwise` error sizes -- by the rounding
+the plain difference carried, toward the exact sums: within 3 units in
+the last place of the exact integer sums on a stream whose sums of squares
+are past the doubles' integers, where the plain difference was up to 6
+off (`the_window_kish_size_is_exact_where_the_squares_round`), and from the
+count to the size past a heavy row (35.16 against 39,
+`the_window_kish_size_is_exact_past_a_heavy_row`, heavy weights `7.5e7` to
+`1e13`). The relaxation: none of a kept fixture's checks. No kept fixture's
+state takes the new forms (the windowed cases decay, at half-life 10, and
+no bank fixture's spec is a window without one: regenerating either
+crate's current set rewrote none), so each kept set converts, continues
+and re-saves as before; the layout is frozen by six
+new current fixtures, `lasso_window_flat`, `ewridge_window_flat`,
+`ew_cov_window_flat`, `ew_class_window_flat` (full), `_flat_diag` and
+`marginal_window_flat` (weights 0.7 of the cases' so the squares round:
+every low part present and some not 0, live and in a snapshot, held by
+`a_flat_windows_low_parts_are_written_by_a_fixture`, which holds too that
+the decayed windows write none). Cost, measured on a dev-wheel build
+(200,000 rows, 5 features, window 200 with a snapshot every 10, uneven
+weights, best of 5, load 4 to 14): the state 249 bytes more (`ew_cov`), 520
+(`marginal`, two targets), 569 (`lasso`), 757 (`ew_class`, three classes)
+and 758 (`ewridge`, two targets), 8 bytes a sum and 8 a snapshot a sum
+and the keys' names; no time a row was measurable (`ewridge` 1,280 against
+1,282 ns, `lasso` 1,090 against 1,094, against the same build with the
+pairs switched off; `ew_cov` 222 against 220, `ew_class` 941 against 931,
+`marginal` 174 against 178, against a half-life of `1e300`, whose factors
+are 1 to the bit and which keeps no pair); a decayed model
+pays a test of an `Option` a Kish add. `EwRidge` grows 32 bytes inline (912
+to 944, `Acc` 440 to 456; the footprint test's caps raised). Tests:
+`sqsum`'s `a_pair_is_the_plain_sum_and_its_rounding` (the high part `add`'s
+to the bit, the pair the exact integer sum), `a_windows_sum_from_the_pairs_and_both_sides_of_its_bound`,
+`a_pair_is_kept_at_the_sums_scale`; `kish_window.rs` in `model_contract`
+(above, and `under_decay_a_heavy_rows_window_reads_the_count`); the CE6b
+tests of `ew_cov` and `marginal` now hold the size from the pairs without
+decay and the count under one.
+
 A seventy-ninth, **granted by the user** (2026-12-17, in chat, relayed by
 the coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0;
 PLAN 779, the second half of the user's decision 1 of 2026-12-16). The

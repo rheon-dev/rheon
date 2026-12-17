@@ -3877,15 +3877,22 @@ impl EwRidge {
                 if wj[t] <= 0.0 {
                     return None;
                 }
-                let live = tm.q_value(t);
-                let q = live - f * f * told.q_value(t);
-                // No digit left of the squares, where the weight keeps
-                // its digits: the window's count of the target's rows
-                // (`crate::sqsum::window_rows`; PLAN 778).
-                if crate::sqsum::window_keeps_digit(q, live) {
+                let n = self.acc.window_rows_of(&old.acc, t);
+                let (q, keeps) = crate::sqsum::window_q(
+                    tm.q_value(t),
+                    tm.q_lo_value(t),
+                    told.q_value(t),
+                    told.q_lo_value(t),
+                    f,
+                    Some(n),
+                );
+                // Without decay the pairs keep the squares to their last
+                // bits (PLAN 778). No digit left of them even so, where the
+                // weight keeps its digits: the window's count of the
+                // target's rows (`crate::sqsum::window_rows`).
+                if keeps {
                     Some(wj[t] * wj[t] / q)
                 } else {
-                    let n = self.acc.window_rows_of(&old.acc, t);
                     Some(n as f64).filter(|&n| n > 0.0)
                 }
             }));
@@ -6040,6 +6047,12 @@ impl OnlineModel for EwRidge {
         // A row older than the newest snapshot, learned when its label came
         // (PLAN 670): taken into the snapshots below, once its residual is
         // known.
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.acc.keep_square_lo();
+        }
         let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
         if let Some(win) = self.win.as_mut().filter(|_| !late) {
             // Built inside the closure, so the O(k²) snapshot is only formed
@@ -6348,7 +6361,10 @@ impl OnlineModel for EwRidge {
                 // boundary's per-target vectors and Grams (review
                 // 2026-10-06, CA2).
                 if let Some(win) = &m.win
-                    && !win.snaps.iter().all(|s| s.has_shape(n, k))
+                    && !win
+                        .snaps
+                        .iter()
+                        .all(|s| s.has_shape(n, k) && s.acc.lows_follow(&m.acc))
                 {
                     return Err(crate::model::damaged(
                         "ewridge",

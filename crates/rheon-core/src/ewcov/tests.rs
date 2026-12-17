@@ -1096,6 +1096,7 @@ fn the_target_floor_is_sixty_four_epsilons_of_the_terms_it_subtracts() {
         q: vec![1.0],
         mean_lo: vec![0.0],
         q_scale: Vec::new(),
+        q_lo: Vec::new(),
     };
     let old = moments(1e6);
     let threshold = 64.0 * f64::EPSILON * 1e6;
@@ -1127,6 +1128,7 @@ fn the_target_kish_floor_is_sixty_four_epsilons_of_the_live_sum() {
         q: vec![q],
         mean_lo: vec![0.0],
         q_scale: Vec::new(),
+        q_lo: Vec::new(),
     };
     for (left, kept) in [(2f64.powi(-45), false), (2f64.powi(-44), true)] {
         let out = moments(2.0).truncated(&moments(2.0 - left), 1.0, &[Some((0.5, 2.0))]);
@@ -1153,6 +1155,7 @@ fn a_target_variance_that_is_not_a_number_stays_one_in_the_window() {
         q: vec![1.0],
         mean_lo: vec![0.0],
         q_scale: Vec::new(),
+        q_lo: Vec::new(),
     };
     for (live, then) in [(f64::NAN, 1.0), (1.0, f64::NAN)] {
         let out = moments(live).truncated(&moments(then), 1.0, &[Some((0.5, 2.0))]);
@@ -2633,14 +2636,17 @@ fn learned_rows_count_for_the_runs_and_rows_of_no_weight_do_not() {
 /// eleven rows inside, to the digits a window of `1.1e-11` of the weight
 /// leaves the subtraction, about five.
 /// Kish's size inside `ew_cov`'s window, `W_R² / Q_R` from
-/// `crate::truncated`'s remainders: where `Q_R` keeps digits, the rows
-/// inside the window's, to the digits kept; where the subtraction of the
-/// Kish sums leaves none -- `Q_R` within `64 ε` of the sum it came from
-/// -- the window's count of rows, as `marginal`'s and the regressions'
-/// Grams read it (PLAN 778), not a size made of rounding: it read 10.75
-/// against 11 with the window's rows at 1e-6 (review 2026-10-05, CE6b).
-/// A thousand unit rows, then twelve light ones, a window of 10 clock
-/// units and no decay.
+/// `crate::truncated`'s remainders. Without decay the Kish sums are kept
+/// with what their adds left out, and `Q_R` is the difference of two exact
+/// sums: the rows inside the window's size at every light weight (PLAN
+/// 778). Under a decay the snapshot's sum is scaled and the pairs are not
+/// kept: where `Q_R` keeps digits, the rows inside the window's size, to
+/// the digits kept; where the subtraction leaves none -- `Q_R` within
+/// `64 ε` of the sum it came from -- the window's count of rows, as
+/// `marginal`'s and the regressions' Grams read it, not a size made of
+/// rounding: it read 10.75 against 11 with the window's rows at 1e-6
+/// (review 2026-10-05, CE6b). A thousand unit rows, then twelve light
+/// ones, a window of 10 clock units.
 #[test]
 fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
     for (light, digits) in [
@@ -2650,31 +2656,37 @@ fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
         (1e-7, false),
         (1e-9, false),
     ] {
-        let mut c = model_cfg(2, vec![EwCovStat::Mean]);
-        c.decay = crate::Decay::Halflife(f64::INFINITY);
-        c.window = Some(10.0);
-        let mut m = EwCovModel::new(c).unwrap();
-        // Eleven rows inside, the row exactly a window old among them.
-        crate::OnlineModel::set_window_closed(&mut m, crate::WindowClosed::Both);
-        let mut s = 5u64;
-        for i in 0..1012 {
-            let x = [lcg(&mut s), lcg(&mut s)];
-            let w = if i < 1000 { 1.0 } else { light };
-            let d = if i == 0 { 0.0 } else { 1.0 };
-            crate::OnlineModel::step(&mut m, &x, &[], d, w);
-        }
-        let got = m.windowed_cov().n_kish();
-        if digits {
-            // Eleven rows of one weight: `(11 w)² / (11 w²) = 11`.
-            let got = got.unwrap_or_else(|| panic!("{light}: no size"));
-            assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}");
-        } else {
-            // The count, read where the squares keep no digit.
-            let got = got.unwrap_or_else(|| panic!("{light}: no size"));
-            assert!(
-                (got - 11.0).abs() <= 4.0 * f64::EPSILON * 11.0,
-                "{light}: {got}"
-            );
+        for decays in [false, true] {
+            let mut c = model_cfg(2, vec![EwCovStat::Mean]);
+            c.decay = crate::Decay::Halflife(if decays { 1e12 } else { f64::INFINITY });
+            c.window = Some(10.0);
+            let mut m = EwCovModel::new(c).unwrap();
+            // Eleven rows inside, the row exactly a window old among them.
+            crate::OnlineModel::set_window_closed(&mut m, crate::WindowClosed::Both);
+            let mut s = 5u64;
+            for i in 0..1012 {
+                let x = [lcg(&mut s), lcg(&mut s)];
+                let w = if i < 1000 { 1.0 } else { light };
+                let d = if i == 0 { 0.0 } else { 1.0 };
+                crate::OnlineModel::step(&mut m, &x, &[], d, w);
+            }
+            let got = m.windowed_cov().n_kish();
+            let got = got.unwrap_or_else(|| panic!("{light}, {decays}: no size"));
+            if !decays {
+                // The pairs: eleven rows of one weight, `(11 w)² / (11 w²)`,
+                // to the digits the window's weight `W − W_u` keeps of
+                // its own, about `ε·W / W_R`, which `W_R²` doubles.
+                let tol = 4.0 * f64::EPSILON * 1000.0 / (11.0 * light);
+                assert!((got - 11.0).abs() <= tol * 11.0, "{light}: {got}");
+            } else if digits {
+                assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}");
+            } else {
+                // The count, read where the squares keep no digit.
+                assert!(
+                    (got - 11.0).abs() <= 4.0 * f64::EPSILON * 11.0,
+                    "{light}: {got}"
+                );
+            }
         }
     }
 }

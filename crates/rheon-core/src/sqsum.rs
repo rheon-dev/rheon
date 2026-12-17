@@ -118,6 +118,150 @@ fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
     *q = held + ws * ws;
 }
 
+/// [`add`], and the rounding it left out added to `lo`: the sum is then
+/// `q + lo` to a rounding of `lo` a row, where `q` alone is the plain sum,
+/// to the bit, that [`add`] keeps.
+///
+/// **Why.** A window without decay reads its own sum of squared weights as
+/// the live sum less the boundary snapshot's, `Q − Q_u`. Each is rounded
+/// to the live sum's scale, so the difference loses every digit of a window
+/// far lighter than the history (a row of weight `1e8` gone from a window of
+/// 40 unit rows leaves `1e16 + 39`, which is `1e16` in doubles). Kept as a
+/// pair, `(Q − Q_u) + (lo − lo_u)` is the window's own sum to a rounding of
+/// itself ([`window_q`]): the rows before the snapshot are in both pairs
+/// alike, each row's square with its own rounding, so they cancel exactly,
+/// and what is left is the window's rows' squares and the pair's error
+/// since the snapshot, about `u·|lo|` a row.
+///
+/// The error of each add is Knuth's TwoSum, exact in binary floating point
+/// whatever the order of the two terms. Under a decay (`lam` other than 1)
+/// the pair is decayed as the sum is and no window reads it ([`window_q`]
+/// reads it only at `f = 1`); where the scale moves, `lo` moves with it by
+/// the same power of two.
+#[inline]
+pub(crate) fn add_pair(q: &mut f64, s: &mut i32, lo: &mut f64, lam: f64, w: f64) {
+    let (q0, s0) = (*q, *s);
+    add(q, s, lam, w);
+    if lam == 1.0 && *s == 0 && s0 == 0 {
+        // `add`'s plain path: `q = q0 + w²`, or `q0` where the square adds
+        // nothing at all beside it.
+        let e = two_sum_err(q0, w * w, *q);
+        if e.is_finite() {
+            *lo += e;
+        }
+    } else {
+        pair_moved(q0, s0, *q, *s, lo, lam, w);
+    }
+}
+
+/// [`add_pair`] for a sum kept at no power of two of its own:
+/// `Q' = λ² Q + w²`, the plain operation to the bit, and its rounding
+/// added to `lo` (under a decay, `lo` decayed as the sum is).
+#[inline]
+pub(crate) fn add_pair_plain(q: &mut f64, lo: &mut f64, lam: f64, w: f64) {
+    let q0 = *q;
+    *q = lam * lam * q0 + w * w;
+    if lam == 1.0 {
+        let e = two_sum_err(q0, w * w, *q);
+        if e.is_finite() {
+            *lo += e;
+        }
+    } else {
+        *lo *= lam * lam;
+    }
+}
+
+/// The error of `a + b` rounded to `sum`: `a + b − sum`, exactly (Knuth).
+#[inline]
+pub(crate) fn two_sum_err(a: f64, b: f64, sum: f64) -> f64 {
+    let bb = sum - a;
+    (a - (sum - bb)) + (b - bb)
+}
+
+/// [`add_pair`]'s low part where the add decayed or moved the scale: rare,
+/// so out of line.
+#[cold]
+#[inline(never)]
+fn pair_moved(q0: f64, s0: i32, q: f64, s: i32, lo: &mut f64, lam: f64, w: f64) {
+    let to_new = -2 * (i64::from(s) - i64::from(s0));
+    if lam != 1.0 {
+        *lo = ldexp(*lo * lam * lam, to_new);
+        return;
+    }
+    // The sum held, and the row's square, at the new scale: exact powers of
+    // two of the old ones (a sum held at 0 starts afresh at any scale).
+    let held = ldexp(q0, to_new);
+    let ws = ldexp(w, -i64::from(s));
+    let e = two_sum_err(held, ws * ws, q);
+    *lo = ldexp(*lo, to_new) + if e.is_finite() { e } else { 0.0 };
+}
+
+/// A window's sum of squared weights from the live sum `q_now` (low part
+/// `lo_now`, [`add_pair`]) less the boundary snapshot's `q_then` (low part
+/// `lo_then`) decayed forward by `f`, `rows` the rows learned since, and
+/// whether it keeps a digit of the window's own sum.
+///
+/// **With the pairs, at `f = 1`:** `(Q − Q_u) + (lo − lo_u)`. Its error is
+/// the rounding of each low part's add since the snapshot, at most `u·|lo|`
+/// a row with `|lo|` growing by at most `u·Q` a row (`u = ε/2`), so at most
+/// `k·u·|lo_u| + k²·u²·Q` over `k` rows, and a rounding of each of the two
+/// differences and their sum. It keeps a digit where it is above `64 ε` of
+/// that bound over `u`, which puts its error under a hundredth of itself:
+/// the window's rows' size to the last bits wherever the history's sum is
+/// within about `1/(k² u)` of the window's (`1e26` beside a window of 40
+/// unit rows).
+///
+/// **Otherwise** (a decay since the snapshot, whose `f²·Q_u` is rounded at
+/// the live sum's scale, so no low part recovers the digits it lost; or a
+/// pair or a count missing, as in a state saved before them):
+/// `Q − f²·Q_u`, held to [`window_keeps_digit`]. Where neither keeps a
+/// digit, the caller reads the window's count of rows ([`window_rows`]),
+/// the last resort.
+#[inline]
+pub(crate) fn window_q(
+    q_now: f64,
+    lo_now: Option<f64>,
+    q_then: f64,
+    lo_then: Option<f64>,
+    f: f64,
+    rows: Option<u64>,
+) -> (f64, bool) {
+    if let Some((q, bound)) = window_pair(q_now, lo_now, q_then, lo_then, f, rows) {
+        return (q, pair_keeps_digit(q, bound));
+    }
+    let q = q_now - f * f * q_then;
+    (q, window_keeps_digit(q, q_now))
+}
+
+/// [`window_q`]'s sum from the pairs, and the bound its error is under
+/// over `u`: `None` where it does not apply (a decay since the snapshot, or
+/// a low part or the count missing). Sums of several accumulators (a
+/// classifier's classes) add each one's sums and bounds.
+#[inline]
+pub(crate) fn window_pair(
+    q_now: f64,
+    lo_now: Option<f64>,
+    q_then: f64,
+    lo_then: Option<f64>,
+    f: f64,
+    rows: Option<u64>,
+) -> Option<(f64, f64)> {
+    let (Some(a), Some(b), Some(k), true) = (lo_now, lo_then, rows, f == 1.0) else {
+        return None;
+    };
+    let (dh, dl) = (q_now - q_then, a - b);
+    let k = k as f64;
+    let bound = k * b.abs() + k * k * (f64::EPSILON / 2.0) * q_now + dh.abs() + dl.abs();
+    Some((dh + dl, bound))
+}
+
+/// Whether a window's sum from the pairs keeps a digit: above `64 ε` of the
+/// bound [`window_pair`] gives, so its error is under a hundredth of it.
+#[inline]
+pub(crate) fn pair_keeps_digit(q: f64, bound: f64) -> bool {
+    q > 64.0 * f64::EPSILON * bound
+}
+
 /// The least scale a decay takes the sum to ([`add_scaled`]): `4^-1022`,
 /// the square of the least normal double.
 const MIN_DECAYED_SCALE: i64 = -1022;
@@ -181,26 +325,31 @@ pub(crate) fn window_keeps_digit(q: f64, q_now: f64) -> bool {
 ///
 /// The count is Kish's size `(Σw)² / Σw²` of those rows where they weigh
 /// alike, and never below it (Cauchy-Schwarz: `(Σw)² ≤ n·Σw²`). That is
-/// the case a window without decay keeps for good: the gone row's square
-/// stays in `Q` on every later row. Under decay the gone row's square fades
-/// from `Q` and the subtraction's digits come back. Where the window's
-/// rows weigh unevenly the count overstates the size; the exact size needs
-/// the window's sum of squares kept with its rounding (a compensated pair),
-/// a layout change of every windowed snapshot.
+/// the last resort: without decay the pair of [`window_q`] keeps the
+/// window's digits, and the count is read only past what it keeps (a
+/// history's sum some `1/(k² u)` times the window's) or where a state saved
+/// before the pairs holds none. Under decay the gone row's square fades
+/// from `Q` and the subtraction's digits come back. Where the window's rows
+/// weigh unevenly the count overstates the size.
 #[inline]
 pub(crate) fn window_rows(rows_now: u64, rows_then: Option<u64>) -> Option<f64> {
     rows_then.map(|r| rows_now.saturating_sub(r) as f64)
 }
 
 /// The window's sum of squared weights for a view of its moments to carry:
-/// `q = Q − f²·Q_u` where it keeps a digit ([`window_keeps_digit`]), else
+/// `q`, [`window_q`]'s, where it keeps a digit, else
 /// `W_R² / n` with `n` the window's count of rows ([`window_rows`]), the sum
 /// whose Kish size is that count, and 0 (no size) where there is no count
 /// or no row. `w` is the window's weight, `W_R`, which the caller has found
 /// to hold rows.
 #[inline]
-pub(crate) fn window_sum(w: f64, q: f64, q_now: f64, rows_now: u64, rows_then: Option<u64>) -> f64 {
-    if window_keeps_digit(q, q_now) {
+pub(crate) fn window_sum(
+    w: f64,
+    (q, keeps): (f64, bool),
+    rows_now: u64,
+    rows_then: Option<u64>,
+) -> f64 {
+    if keeps {
         q
     } else {
         match window_rows(rows_now, rows_then) {
@@ -738,5 +887,84 @@ mod tests {
         let s0 = s;
         add(&mut q, &mut s, 0.5, 1e100);
         assert_eq!(s, s0);
+    }
+
+    /// The pair's high part is [`add`]'s sum to the bit, and with its low
+    /// part it is the exact sum: integer weights whose squares are doubles
+    /// and whose sum is not, against the sum in integers.
+    #[test]
+    fn a_pair_is_the_plain_sum_and_its_rounding() {
+        let mut state = 7u64;
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        let (mut plain, mut ps) = (0.0, 0);
+        let mut exact = 0u128;
+        for i in 0..5000 {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let w = ((state >> 38) + if i == 10 { 1 << 26 } else { 0 }) as f64;
+            add_pair(&mut q, &mut s, &mut lo, 1.0, w);
+            add(&mut plain, &mut ps, 1.0, w);
+            assert_eq!((q.to_bits(), s), (plain.to_bits(), ps), "row {i}");
+            exact += (w as u128) * (w as u128);
+            assert_eq!(q as u128 as i128 + lo as i128, exact as i128, "row {i}");
+            assert_eq!(lo.fract(), 0.0);
+        }
+        assert!(lo != 0.0, "no rounding to keep");
+    }
+
+    /// A window of `k` unit rows after a history of squares `H`, without
+    /// decay: from the pairs the window's sum is `k` exactly, and it keeps
+    /// a digit while the bound on the pair's rounding, `k²·u·H` and the
+    /// rest, is under a hundredth of it -- both sides, at `k = 1000` and
+    /// `H` of `1e20` (kept) and `1e30` (not; the caller reads the count).
+    /// The plain difference keeps no digit at either. Under decay (`f`
+    /// below 1) the pairs are not read.
+    #[test]
+    fn a_windows_sum_from_the_pairs_and_both_sides_of_its_bound() {
+        for (h, kept) in [(1e20f64, true), (1e30, false)] {
+            let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+            add_pair(&mut q, &mut s, &mut lo, 1.0, h.sqrt());
+            add_pair(&mut q, &mut s, &mut lo, 1.0, 3.0);
+            let (q_then, lo_then) = (value(q, s), value(lo, s));
+            for _ in 0..1000 {
+                add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+            }
+            let (q_now, lo_now) = (value(q, s), value(lo, s));
+            let (got, keeps) =
+                window_q(q_now, Some(lo_now), q_then, Some(lo_then), 1.0, Some(1000));
+            assert_eq!(keeps, kept, "{h:e}: {got}");
+            if kept {
+                assert_eq!(got, 1000.0, "{h:e}");
+            }
+            assert!(
+                !window_q(q_now, None, q_then, None, 1.0, Some(1000)).1,
+                "{h:e}"
+            );
+            let decayed = window_q(q_now, Some(lo_now), q_then, Some(lo_then), 0.5, Some(1000));
+            assert_eq!(decayed.0, q_now - 0.25 * q_then, "{h:e}");
+        }
+    }
+
+    /// Past the range a square is a double in, the pair is kept at the
+    /// sum's power of two: weights of `1e-200`, whose squares are below the
+    /// doubles, the window of the last 100 of them read from the pairs at
+    /// that scale to its last bits.
+    #[test]
+    fn a_pair_is_kept_at_the_sums_scale() {
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        for _ in 0..1000 {
+            add_pair(&mut q, &mut s, &mut lo, 1.0, 3e-200);
+        }
+        assert_ne!(s, 0);
+        let (q_then, lo_then, s_then) = (q, lo, s);
+        for _ in 0..100 {
+            add_pair(&mut q, &mut s, &mut lo, 1.0, 1e-200);
+        }
+        assert_eq!(s, s_then);
+        let ws = ldexp(1e-200, -i64::from(s));
+        let (got, keeps) = window_q(q, Some(lo), q_then, Some(lo_then), 1.0, Some(100));
+        assert!(keeps);
+        assert!((got / (100.0 * ws * ws) - 1.0).abs() < 1e-14, "{got}");
     }
 }

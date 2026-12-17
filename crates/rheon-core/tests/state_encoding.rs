@@ -202,6 +202,7 @@ fn a_snapshot_without_a_kish_sum_round_trips_by_name() {
     let snap = rheon_core::Moments {
         w: 3.0,
         q: None,
+        ql: None,
         m: vec![1.0, -2.0],
         c: vec![4.0, 0.5, 0.5, 9.0].into(),
         rows: Some(7),

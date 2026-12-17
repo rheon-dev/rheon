@@ -410,14 +410,15 @@ fn the_factor_is_bessels_for_unit_rows_and_undefined_for_one() {
 /// to the digits kept; where it keeps none (rows of `1e-7` after rows of
 /// 1), Kish's size is the window's count of rows ([`EwCov::n_kish`];
 /// PLAN 778), and the factor `11 / 10` to the rounding. It was undefined
-/// there, and the variance null.
+/// there, and the variance null. Under a decay, where the Kish sums keep
+/// no low part: without one they keep every digit (PLAN 778).
 #[test]
 fn a_window_whose_squared_weights_kept_no_digit_reads_the_count() {
     for (light, digits) in [(1e-3, true), (1e-7, false)] {
         let model = |bias: bool| {
             // Eleven rows one unit apart at ages 1 to 11 from the row read
             // (the window is cut there, PLAN 688).
-            let mut c = cfg(f64::INFINITY, Some(11.0), bias);
+            let mut c = cfg(1e12, Some(11.0), bias);
             c.stats = vec![EwCovStat::Var];
             c.precision_prior = None;
             c.pca = 0;
