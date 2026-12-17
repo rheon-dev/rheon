@@ -138,7 +138,13 @@ fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
 /// the pair is decayed as the sum is and no window reads it ([`window_q`]
 /// reads it only at `f = 1`); where the scale moves, `lo` moves with it by
 /// the same power of two.
-#[inline]
+///
+/// Out of line: only a window without decay keeps a pair, and inlined
+/// beside [`add`] at its callers it took [`add`]'s plain path out of line
+/// with it, a call on every row of every model that keeps no pair (21
+/// instructions a row of `ew_cov` on arm64).
+#[cold]
+#[inline(never)]
 pub(crate) fn add_pair(q: &mut f64, s: &mut i32, lo: &mut f64, lam: f64, w: f64) {
     let (q0, s0) = (*q, *s);
     add(q, s, lam, w);

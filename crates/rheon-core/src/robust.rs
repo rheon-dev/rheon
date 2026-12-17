@@ -2811,12 +2811,16 @@ impl Robust {
                 Event::Age { lam, count, .. } => {
                     let (cov, wj) = (&mut self.cov[j], &mut self.wj[j]);
                     let sum = &mut nudged;
-                    Event::age_by(lam, count, |l| {
-                        cov.decay(l);
-                        *wj *= l;
-                        if let Some((t, s)) = sum.as_mut() {
-                            *t *= l;
-                            s.iter_mut().for_each(|v| *v *= l);
+                    // Each sum takes the run's decays in order; the Gram
+                    // takes them as one run.
+                    Event::age_run(lam, count, |l, n| {
+                        cov.decay_run(l, n);
+                        for _ in 0..n {
+                            *wj *= l;
+                            if let Some((t, s)) = sum.as_mut() {
+                                *t *= l;
+                                s.iter_mut().for_each(|v| *v *= l);
+                            }
                         }
                     });
                     continue;

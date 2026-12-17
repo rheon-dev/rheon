@@ -1038,6 +1038,16 @@ impl Event {
             decay(pow_n(lam, count));
         }
     }
+
+    /// [`Self::age_by`] for a caller that takes a run whole: `run(l, n)`
+    /// stands for `n` decays by `l`, the same ones [`Self::age_by`] applies.
+    pub(crate) fn age_run(lam: f64, count: u64, mut run: impl FnMut(f64, u64)) {
+        if count <= EXACT_RUN {
+            run(lam, count);
+        } else {
+            run(pow_n(lam, count), 1);
+        }
+    }
 }
 
 /// [`Rows::events_iter`]: the next learned row, after every ageing run

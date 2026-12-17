@@ -3796,3 +3796,35 @@ fn a_window_reads_the_prior_its_own_rows_give() {
         }
     }
 }
+
+/// `decay_run(lam, n)` is `n` calls of `decay(lam)` to the bit, in every
+/// form the Kish sum takes: no low part, a low part, and a sum at a power
+/// of 4 of its own (a weight of `1e-200` puts it there), each with a block
+/// held to merge first.
+#[test]
+fn a_decay_run_is_its_decays_to_the_bit() {
+    for (pair, w) in [(false, 1.0), (true, 1.0), (false, 1e-200), (true, 1e-200)] {
+        for n in [0_u64, 1, 2, 7, 300] {
+            let mut a = EwCov::new(2);
+            a.set_block_rows(4);
+            if pair {
+                a.keep_square_lo();
+            }
+            for (i, lam) in [1.0, 0.99, 0.97, 0.995, 0.9].into_iter().enumerate() {
+                let x = [i as f64 * 0.3 - 1.0, (i * i) as f64 * 0.1];
+                a.update(&x, lam, w * (1.0 + i as f64 * 0.37));
+            }
+            let mut b = a.clone();
+            for _ in 0..n {
+                a.decay(0.93);
+            }
+            b.decay_run(0.93, n);
+            assert_eq!(
+                rmp_serde::to_vec(&a).unwrap(),
+                rmp_serde::to_vec(&b).unwrap(),
+                "pair {pair}, w {w}, n {n}"
+            );
+            assert_eq!(a.q_lo().map(f64::to_bits), b.q_lo().map(f64::to_bits));
+        }
+    }
+}
