@@ -36,18 +36,6 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
-- **`last_row()` over specs whose clock columns have different types now
-  raises `ValueError`.** It used to stack their rows. It now carries an `age`
-  column, which holds one dtype across all its rows (`Float64` for a number
-  clock, `Int64` for an integer one, a `Duration` for a temporal one), so a
-  bank with, say, a `Datetime` clock on one spec and a number clock on another
-  cannot give one `age` column. `groups()` and `summary()` already refused the
-  same bank for the same reason. The message names the two types. Read the
-  specs one at a time with `spec=`: `bank.last_row("name")`. A spec with no
-  clock column mixes with any of them, as its `age` is null. Outputs and
-  states are unchanged.
-
-
 - **`huber` and `sgd(loss="huber")` refit their first rows when the rows
   determine the fit, not at a fixed count** (PLAN 751, the audit of fixed
   row counts, PLAN 744). A spec that names no `huber_refit_rows` no longer
@@ -63,10 +51,26 @@ functions or window operators, outside the `Moves:` grammar.
   whose rows agree with themselves: the rows before the last try and the
   rows since are fit apart (each from unit weights, with its own scale and
   variance per row) and the try is kept only where
-  `T = (b_A − b_B)' [ρ_A s_A² H_A⁻¹ + ρ_B s_B² H_B⁻¹]⁻¹ (b_A − b_B)` is
-  within chi-square's 95% point on `k` degrees of freedom, a half that does
-  not converge or factor not agreeing; or once the last try's rows keep
-  under 7.5% of their weight; or at the most rows the group's
+  `T = (b_A − b_B)' [κ_A ρ_A s_A² H_A⁻¹ + κ_B ρ_B s_B² H_B⁻¹]⁻¹ (b_A − b_B)`
+  is within chi-square's 95% point on `k` degrees of freedom, a half that
+  does not converge or factor not agreeing. `κ = Σv²/Σv` over a half's
+  weights at the try (1 at unit weights without decay) makes each half's
+  variance the weighted fit's own, so the test reads the same at any unit
+  of the weights and under decay: without it, weights times 100 committed
+  every try and weights times 0.01 none, and a half-life deflated `T`. On
+  independent rows of one fit `T` is then chi-square on `k`; rows that
+  depend on each other make the variance too small, so the gate refuses
+  more often and the refit commits on more rows (at an AR(1) coefficient of
+  0.9 in features and noise, 39 of 40 five-feature streams held to the
+  room's last try): the safe direction, paid in the tries' cost. Or the try
+  is kept once the last try's rows keep under 7.5% of their weight, a fade
+  spread over the rows since that try (the row midway through them keeps
+  at most `√0.075` of its weight), not one gap in the clock: a gap of 20
+  half-lives 8 rows before a try had committed 14 of 20 streams on those 8
+  rows, and the rows after the gap now wait for the leverage rule and the
+  agreement as a fresh start's do (`glm` and `expectile`, whose buffers
+  keep no row's own decay, keep the plateau as it was); or at the most
+  rows the group's
   `max_state_bytes` holds (256 KiB by default: 1,213 rows at one feature
   under the MAD), which bounds the buffer where the count did not (1,000
   rows at 100 features held 1 MB). The leverage rule alone could not see a
@@ -145,21 +149,36 @@ functions or window operators, outside the `Moves:` grammar.
   decay and window and per target as `weight_sum`, not with `weight_sum`.
   Rows of weight `1e-3` no longer wait a thousand times as many rows, and
   rows of weight 100 no longer pass once a single row is learned;
-  multiplying every weight by a constant moves no gate. With unit weights
-  and no decay the size is the row count, and every output is the same to
-  the bit. With unit weights under decay the size is at least `weight_sum`,
-  so the gate opens on the same row or earlier, and a gap in the clock,
-  which scales every row alike, no longer withholds a default-gated fit that
-  was ready before it. On 4,000 rows of five features, lognormal weights
-  (median 1) and a 200-unit gap every 500 rows, the rows withheld by the
-  default floor go from 3 (no decay) and 9 (half-life 50) to 22 and 35 for
+  multiplying every weight by a constant moves no `min_weight` gate (other
+  gates may read the weights' unit: `glm`'s identification gate reads them
+  as precisions, so at weights times `1e-3` it still withholds with
+  `not_identified`). The models are `pa`, `ftrl`, `sgd`, `glm`, `rls`,
+  `lasso`, `expectile`, `kalman`, `ew_cov`, `ew_class`, `kmeans`, `micro`,
+  `marginal`, `deco` and `bocpd`, with `huber` and `quantile` as before;
+  `quantile`'s size is the smaller of Kish's size and the decayed count of
+  rows, so under decay it is the weight. With unit weights and no decay the
+  size is the row count, and every output is the same to the bit. With unit
+  weights under decay the size is at least `weight_sum`, so the gate opens
+  on the same row or earlier (but for `quantile`). A gap in the clock,
+  which scales every row alike, no longer withholds a default-gated fit
+  that was ready before it on the first row after it; once that row is
+  learned, the old rows' share is small and the size falls toward 1 (unit
+  weights, half-life 50, floor 6: a gap of 6 half-lives withholds 3 rows,
+  one of 8 withholds 5, as before). Under weights with a heavy tail the
+  floor withholds in steady state after a row far heavier than the rest,
+  where the weight never did (floor 6, lognormal σ = 2: 11% of rows at a
+  half-life of 50 and 47% in a window of 40; σ = 1: 0 to 0.5%); a
+  `min_weight` that is given reads the weight. On 4,000 rows of five
+  features, lognormal weights (median 1) and a 200-unit gap every 500
+  rows, the rows withheld with `below_min_weight` by the default floor go
+  from 3 (no decay) and 9 (half-life 50) to 22 and 35 for
   `pa`, `ftrl`, `sgd`, `expectile` and `kalman` on two targets, and to 8
   and 10 for `glm`, `rls`, `lasso`, `ew_cov`, `ew_class`, `kmeans` and
   `micro`; with the weights times `1e-3` they go from 3,701-4,000 to the
   same 22/35 and 8/10. With unit weights at a half-life of 50 they go from
   45 to 13 and from 14 to 7. A `min_weight` that is given is still
   compared with `weight_sum`, and `weight_sum` keeps its meaning. `huber`
-  and `quantile` read Kish's size already, and now, as every model, meet a
+  and `quantile` read Kish's size already, and now, as the others, meet a
   floor within the rounding a computed size carries (three rows of weight
   0.01 read `2.9999999999999996` and meet a floor of 3); `holt`'s default
   floor of one row is met by its first learned row either way.
@@ -172,8 +191,9 @@ functions or window operators, outside the `Moves:` grammar.
     they keep already. A state of 74 or earlier loads with the sums started
     from the weights held, read as counts of rows: exact at unit weights
     without decay, and otherwise an approximation of the history before the
-    load that the decay washes out; the sums of the rows after the load are
-    exact, and every other field goes on (rule 5's seventy-sixth
+    load, until the rows after the load outweigh that history; the sums of
+    the rows after the load are exact, and every other field goes on (rule
+    5's seventy-sixth
     exception). Every frozen bank state goes on to the bit.
   - *Performance*: a row under the default floor costs 0 to 8 ns more (0
     to 5%), measured through `fit_predict` on 400,000 rows of five features
@@ -182,9 +202,20 @@ functions or window operators, outside the `Moves:` grammar.
     176, `kalman` +6 of 240, `ew_cov` +3 of 129, `micro` +2 of 170, `kmeans`
     0 of 183): a sum of squares aged a target and Kish's size read before
     the row. A spec that gives `min_weight` pays nothing.
+  - `lasso` with two or more targets gates each target on its own Kish
+    size, in its prediction and its step, where it gated on the weight
+    inside the model: a target the floor passed was then nulled with no
+    reason (`withheld_reason` None, `pred` null). `marginal`, `deco` and
+    `bocpd`, whose default floors are above 0, read the weight before this
+    change (at weights times `1e-3`, `deco` withheld 1,500 of 1,500 rows
+    and `bocpd` 577). `marginal` reads the sums of squared weights it
+    keeps already, a state of any schema exactly; `deco` (one sum a value)
+    and `bocpd` (one) keep `Σw²` beside the weight their floor reads, under
+    the default floor only, started as counts of rows from a state of 74
+    or earlier, as above.
   - Moves: `pa.*`, `ftrl.*`, `sgd.*`, `glm.*`, `expectile.*`, `kalman.*`,
     `rls.*`, `lasso.*`, `ew_cov.*`, `ew_class.*`, `kmeans.*`, `micro.*`,
-    `huber.*`, `quantile.*`.
+    `huber.*`, `quantile.*`, `marginal.*`, `deco.*`, `bocpd.*`.
 
 - **`hoeffding_tree_regressor` parameter cleanup (`leaf_selector_decay`,
   `leaf_relative_accuracy=None`), band-bounded leaf DDSketch collapse, exact
@@ -2261,20 +2292,33 @@ functions or window operators, outside the `Moves:` grammar.
   a step (forward decay, Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009),
   so a centroid's share is its rows' decayed share and a row costs O(1)
   more, not a pass over the centroids; every held weight and `g` are halved
-  by a power of two when `g` reaches `2^64`, which is exact and moves no
-  read. The factor is `libm`'s, the same bits on every OS, because a weight
+  by a power of two when `g` reaches `2^64`, which is exact while the
+  weights are normal doubles and moves no read (a merge's share of a
+  weight more than about 1,000 half-lives old can round in the
+  subnormals, which no read sees). The factor is `libm`'s, the same bits on every OS, because a weight
   decides a merge. `weight_sum` is the decayed weight, before the row and
   its own decay, and Kish's size gates each level as before (about
   `2.885 h` effective rows under a half-life of `h` rows). Under a decay a
   read's end pieces are flat, ending at the outer centroids' means rather
-  than at the smallest and largest rows ever seen, and a centroid whose
-  weight the total cannot hold is read past. Against numpy's exact weighted
+  than at the smallest and largest rows ever seen, a centroid whose weight
+  the total cannot hold is read past, and the line between two neighbouring
+  centroids runs only within the lighter one's half-weight of the boundary
+  between them, each centroid's mean read elsewhere: a long-decayed row
+  stays an end centroid until its weight is about `1e-16` of the total,
+  and a line to it read a 0.95 quantile of 193 where numpy's weighted
+  quantile of the rows is 1.0 (a row at 1,000 thirty half-lives old, a
+  hundred in `[0, 0.5]`, then 0.8, 0.9 and 1.0), 1.0 now. Neighbours of
+  equal weight read the line as before. Against numpy's exact weighted
   quantile (`numpy.quantile(..., weights=, method="inverted_cdf")`) of the
   same rows at their decayed weights, on drifting normal, t(3) and
   volatility-cycling lognormal streams of 10 seeds, the rank error beyond
   the heaviest row's share was at most 7.1e-3 at compression 100 and 5.4e-3
   at 200, about an undecayed digest's at the same Kish size; the tests hold
-  1.1e-2. Windows stay refused, now naming `half_life` or `lam` as the way
+  1.1e-2 on such streams, and the decayed tests hold the read within the
+  range of the rows that keep all but `1e-6` of the weight. A stream whose
+  level jumps by many of its standard deviations reads a level between the
+  two regimes off a line across the gap, as an undecayed digest does (a
+  jump of 20 standard deviations: 1.8e-2 at level 0.75). Windows stay refused, now naming `half_life` or `lam` as the way
   to forget. No default moves: without `half_life` or `lam` nothing decays,
   and an undecayed state saves the same bytes (the new `forward` and
   `decay` fields are written only when the digest decays; schema 75 is
@@ -2289,21 +2333,29 @@ functions or window operators, outside the `Moves:` grammar.
   (`drop_groups_before`).** One call forgets every group whose last clock is
   before a given clock, for a chunk loop's sweep of the groups that have
   gone quiet, where it took a `groups()` read, a filter and a list of keys. It
-  does what `drop_groups(keys)` does for the keys of the groups `groups()`
-  reports a `clock_last` before `before` for, and the bank it leaves is
-  that call's to the bit. The comparison is strict (a group whose last
-  clock is `before` is kept) and exact: a temporal clock is compared in the
-  integer nanoseconds the stream keeps, an integer clock as integers. A row
-  of weight 0 moves no group's last clock, so it does not keep a group
-  alive; a group whose rows all weighed 0 has no last clock and is kept.
+  drops, spec by spec, what `drop_groups(keys, spec=s)` drops for the keys
+  of spec `s`'s groups whose last row is before `before`. The comparison is
+  strict (a group whose last row is at `before` is kept) and exact: a
+  temporal clock is compared in the integer nanoseconds the stream keeps,
+  an integer clock as integers, and a cut-off outside an integer clock
+  column's range (below 0 on an unsigned one) drops nothing rather than
+  being refused. A row of weight 0 moves no group's last row, so it does
+  not keep a group alive; a group whose rows all weighed 0 has none and is
+  kept. `drain_to` is no row of a group either: it moves the clock the next
+  row is measured from (`clock_last` in `groups()`) and not the last row a
+  sweep reads, so a loop that drains each cycle and then sweeps drops the
+  groups quiet for longer than its cut-off, which with the drained clock
+  it never did. A bank state saved after a drain by an earlier build of
+  this release reads its drained clock as the last row until the group's
+  next row.
   Without `spec=`, a spec with no clock column is left as it is; naming one,
   or a bank none of whose specs reads a clock column, is refused, as is a
   `before` of another type than the clock column's or one that is not
   finite, before any group is dropped. Outputs and states are unchanged.
 
 - **`last_row(at=)` and `groups(at=)` gain `ready` and `age`.** `ready` says
-  whether a row of the group at clock `at` (default each group's own
-  `clock_last`) would be predicted by every gate that reads no feature:
+  whether a row of the group at clock `at` would be predicted by every gate
+  that reads no feature:
   `min_weight`, `min_settled_frac` and a model's own waits. It is the
   `withheld_reason` that a row of weight 0 at `at` would carry, found by
   scoring such a row as `predict` does, over every half-life and target the
@@ -2313,10 +2365,19 @@ functions or window operators, outside the `Moves:` grammar.
   at `at`. A gate that reads the row's own features is not judged (the noise
   gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
   input below zero, a `glm` link's range); `predict` with the row answers for
-  them. `age` is `at` less `clock_last`, in the clock column's difference type
-  (`Float64`, `Int64`, or a `Duration`), null without a clock column and
-  before a group's first counted row, and 0 where `at` is left out. Both
-  columns follow `group` in `last_row()` and `clock_last` in `groups()`; no
+  them, as it does for held rows (`embargo`, `label_clock`), which a real row
+  releases and this read does not, for a session change and for a
+  `prior_from` parent's prior. `age` is `at` less the clock of the group's
+  last row, in the clock column's difference type (`Float64`, `Int64`, or a
+  `Duration`), null without a clock column and before a group's first
+  counted row; `drain_to` moves no group's last row. Both columns follow
+  `group` in `last_row()` and `clock_last` in `groups()`, and only where `at`
+  is given: without it, `groups()` and `last_row()` return the columns of
+  2.1.0, so code that unpacks their rows is unchanged, and `last_row()`
+  stacks specs of clocks of two types as it did. With `at`, `last_row()`
+  over specs whose clocks are of two types raises `ValueError`, naming the
+  two, since one `age` column holds one dtype (`groups()` and `summary()`
+  refuse such a bank either way); read them one at a time with `spec=`. No
   state changes, and no model output moves. Rust: `Bank::readiness` and
   `Bank::groups_table_at` in `rheon_polars`.
 
@@ -2385,10 +2446,13 @@ functions or window operators, outside the `Moves:` grammar.
   `group_close_on=`, or both, beside `group=` (a merge's `group_close` also
   keeps `"monotone"`, alone). A closed group's next row starts it as a key
   never seen: the output equals, to the bit and at any chunking, the run
-  over the stream with that key's later rows renamed. In a window run its
-  windows start empty, `increment`, `tick_sign`, `run_length` and
-  `ewm_profile` start over, and a window looking ahead ends at the close as
-  at a gap past `gap_cap`; in a merge its order check, its carried values
+  over the stream with that key's later rows renamed, but for a window
+  looking ahead. In a window run its windows start empty, `increment`,
+  `tick_sign`, `run_length` and `ewm_profile` start over, and a window
+  looking ahead ends at the close as at a gap past `gap_cap`, where the
+  renamed run leaves it open until the old key's own gap or the stream's
+  end (the two agree where `gap_cap` is at most `group_idle`, and differ
+  above it and under `"flag"`); in a merge its order check, its carried values
   and its count of skipped rows start over. The rules read as the bank's:
   a span is compared as a difference, in exact nanoseconds on a temporal
   clock (a row exactly `group_idle` past keeps the group); a row of weight
@@ -2432,10 +2496,21 @@ functions or window operators, outside the `Moves:` grammar.
 - **Carried cross-sections: `carry=True` and `max_age=` on `rp.ops.cross_mean`,
   `cross_std`, `cross_quantile` and `cross_rank`, and the new
   `rp.ops.cross_min` and `rp.ops.cross_max`.** A stamp's cross-section is each
-  group's latest row at or before it (`"right"`) or before it (`"left"`), the
-  forward fill of a pivot by group; a latest row with a null value or no
-  weight contributes nothing, and a value leaves at `max_age`, past
-  `gap_cap`, or at a clock break. The carried mean and standard deviation
+  group's latest row at or before it (`"right"`) or before it (`"left"`), as
+  an as-of join by group gives it; a latest row with a null value or no
+  weight contributes nothing (where a forward fill would carry the earlier
+  value), and a value leaves at `max_age`, past `gap_cap`, or at a clock
+  restart, which every group's rows share (a session change is a group's
+  own, and ends no other group's value). `carry` needs `group=`, and is
+  refused without it, as every row would be one group's and every output
+  null. A `"left"` rank reads the row in place of its own group's carried
+  value: ranked among the other groups' values, so groups A, B and C
+  holding 1, 2 and 3 at every stamp rank 1, 2 and 3, as under `"right"`,
+  where counting the group's own earlier value beside its row ranked A 1.5
+  when steady and 2 when every value rose a little, a time-series term in
+  a cross-sectional feature. The stamp form's `"left"` rank (no `carry`)
+  still ranks the row among the previous stamp's rows, its own group's
+  among them. The carried mean and standard deviation
   hold their sums exactly (integer products into a small superaccumulator)
   and round once, from the exact sums, at each read; the order statistics
   read an order tree. State: each group's latest row (about 104 bytes a group,
@@ -2960,6 +3035,63 @@ functions or window operators, outside the `Moves:` grammar.
   extra state bytes.
 
 ### Fixed
+
+- **A clock restart under a cross operator opens the restart row's stamp**
+  (also in 2.1.0). Under `restart_after_step_back` (or `on_step_back=
+  "reset"`), the row that restarts the clock ended the open stamp and
+  opened none, so it was read with no stamp of its own: under `"right"` it
+  read null while the other rows of its stamp read a value that held it
+  (rows 30, 10 and 20 read null, 20, 20 where each reads 20), a rank of
+  that stamp was shifted by one row (null, 3, 1 for ranks 3, 1, 2), the
+  row's wait was never released, so every later row was held to the end
+  of the input (batches of 27, 30, 6 and then 1,137 rows at a chunk size
+  of 30, the saved state growing from 3 KB to 74 KB over 1,200 rows), and
+  a state saved after it was refused at load as damaged. The restart row
+  now opens its stamp, read as any first row of a stamp. Moves: a cross
+  operator's rows at the stamp of each clock restart; a run with no restart
+  moves no bit, and a state saved before a restart loads as before.
+
+- **`rp.stream.merge` no longer panics at a second compaction of its group
+  ids while a long block is queued.** Under `group_close`, a block of an
+  input emitted a few rows a pull across two compactions (more than 64
+  closes between pulls) indexed its emitted rows' closed mark as a group
+  id. Under `on_step_back="skip"` with `"flag"`, a stale row after its
+  group's flag is counted among the closed groups' skipped rows at any
+  chunking (it was counted under the group when cut after the flag, and
+  the saved bytes differed), and a compaction keeps the counts of the
+  groups it drops. A merge state saved under `group_close=["idle"]` is
+  refused by a call without it, as a `"monotone"` one is, where it loaded
+  and closed no group again.
+
+- **A bank's `["flag"]` close starts the flagged group's clock over at any
+  chunking.** A row of a group after its flag starts a fresh stream, but
+  the chunk's clock check read the group's clock from the chunk's start:
+  `(G, t=5, flag)` then `(G, t=3)` was refused as a step back in one chunk
+  and taken when cut between them. It is taken in both, as an episode's
+  clock restarting after the flag at its end needs.
+
+- **`drop_groups(before=)` and `groups(at=)`/`last_row(at=)` compare a
+  cut-off outside an integer clock's range**, where they refused it: a
+  `before` below 0 on an unsigned clock drops nothing, one past the
+  column's width drops every group. `drain_to`, which moves the clock
+  there, still refuses one.
+
+- **A learned `half_space_trees` box waits for a first clock period that
+  identifies it.** Under learned limits (the default) the box is read from
+  the first period's weighted 5% and 95% points. A first period of two
+  rows froze a box from them for good, and ROC-AUC on standard normal rows
+  with 2% uniform anomalies fell from 0.952 to 0.757 (20 seeds). The clock
+  form's first period now stays open past its span until its rows identify
+  both points, Kish's size `n` with `p (n + 1) ≥ 1` and `p (n + 1) ≤ n` for
+  `p` of 0.05 and 0.95 (19 rows of equal weight), or the warm buffer is at
+  its `max_state_bytes` cap; its rows are withheld as the warm-up, as the
+  first period's always were. Held against the true quantiles: over 20
+  seeds of a thin first period of normal rows, each mark of the box is
+  within 4 standard errors of the normal's. The rows form closes at the
+  `window_rows` it is given, and explicit `limits` learn no box. Moves:
+  learned-limit clock specs whose first period holds rows of Kish's size
+  under 19; a state saved inside such a period continues under the new
+  rule (it holds every row of the period).
 
 - **Regression, HAC/LRV, diagonal shrinkage, and `rheon.gram.solve` accuracy
   and validation fixes** (review 2026-12-11 UPDATE-2: RDG-01, RDG-06, LRV-01,
