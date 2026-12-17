@@ -5029,6 +5029,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // compare with the current bytes, which a kept fixed refit
                 // cannot reach.
                 refit_fixed_kept::tier_a(&kind, &again, current, f, &what);
+            } else if cross_left_rank::kept(schema, f.name) {
+                cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
                 || old_form_kept(f.name, schema)
@@ -5157,6 +5159,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 };
                 let want = moved_since(&kept_frame, &since);
                 let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
+                let want = cross_left_rank::since(schema, f, want, &from_ipc(now));
                 let want = if seeded_lag0(schema, f.name) {
                     fallback_cells(&kept_frame, &want, got)
                 } else {
@@ -5806,6 +5809,8 @@ mod calibration_kept;
 mod conformal_rate_kept;
 #[path = "state_fixtures_extra/cross_carry.rs"]
 mod cross_carry;
+#[path = "state_fixtures_extra/cross_left_rank.rs"]
+mod cross_left_rank;
 #[path = "state_fixtures_extra/cut_at_read.rs"]
 mod cut_at_read;
 #[path = "state_fixtures_extra/envelope.rs"]
@@ -5992,6 +5997,8 @@ fn the_cross_fixture_freezes_every_form_of_its_state() {
     for part in [
         ".open_rows.",
         ".prev_rows.",
+        ".open_groups.",
+        ".prev_groups.",
         ".nb_open.",
         ".nb_prev.",
         ".refs.",

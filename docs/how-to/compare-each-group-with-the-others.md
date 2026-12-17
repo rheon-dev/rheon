@@ -123,7 +123,7 @@ Control timestamp causality, peer weighting, peer subsets, and per-stamp memory 
 
 | parameter | default | effect |
 |---|---|---|
-| `closed` | `"right"` | `"right"` reads the current timestamp (for descriptive spreads); `"left"` reads the previous timestamp so predictive features stay strictly causal. |
+| `closed` | `"right"` | `"right"` reads the current timestamp (for descriptive spreads); `"left"` reads the previous timestamp so predictive features stay strictly causal; `cross_rank` then ranks the row in its group's place among the other groups' values there, so ranks run from 1 to the groups. |
 | `weight` | `None` (unit weight) | Column or element-wise expression weighting each row in `cross_mean`, `cross_std`, or `cross_quantile` (`0` excludes a row from the aggregate while still emitting to it). |
 | `where` (`cross_ref`) | required | Boolean predicate selecting the single reference group at each timestamp whose value is broadcast across all rows. |
 | `carry` | `False` | `True` reads each group's latest row at (`"right"`) or before (`"left"`) the timestamp, so a group with no row there still counts with its last value; a null value or a weight of `0` in a group's latest row takes the group out. Not with `neighbors`. |

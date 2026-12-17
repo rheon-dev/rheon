@@ -2288,6 +2288,60 @@ fixed-count bytes). `crates/rheon-polars/tests/state_fixtures_extra/refit_fixed_
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec::pinned`'s `a_schema_74_spec_keeps_the_fixed_refit` holds the pin.
 
+A seventy-ninth, **granted by the user** (2026-12-17, in chat, relayed by
+the coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0;
+PLAN 779, the second half of the user's decision 1 of 2026-12-16). The
+stamp form (`carry=False`) of `cross_rank(closed="left")` in a grouped stream
+ranks a row in its group's place in the stamp before: among the other
+groups' members there and the row, null where no other group has one
+(`order::rank_in_place`), as the carried form already did. It ranked the row
+as though added to every member, its own group's among them. A change of
+definition (tier (c)) and a layout change inside schema 75 (unreleased, so
+no bump): `Cross` gains `open_groups` (per `"left"` rank, each open row's
+group, beside `open_rows`) and `prev_groups` (per `"left"` rank, the stamp
+before's members as `(group, value)` sorted by group and value), both
+`#[serde(default)]` and left out of the file where every operator's is
+empty (every state without a grouped `"left"` rank writes the bytes it
+wrote). A list is kept only while every row of the open stamp has its
+group, so a stamp a state saved before was inside closes with no
+`prev_groups`, and the stamp after it reads the old rule
+(`left_rank` falls back to `order::rank_of`); an ungrouped stream keeps
+none and reads the old rule always, where there is no place to take. The
+check (`Cross::groups_kept`) refuses lists that are not the rows' (a group
+not met, a member the table does not count, out of order, an open row's
+group missing). Cost: 8 bytes an open row and 16 a stamp-before member more
+in the state cap's count (`check_row`), and about 14 ns a row (+11%) on a
+grouped `"left"` rank of 50 groups a stamp (133 against 120 ns a row,
+dev-wheel build, the old rule timed on the same build by reading the stream
+as ungrouped; 1,000,000 rows, best of 5, load 6 to 10). A zero-weight row
+under `like=` is ranked in its group's place too, in both forms
+(`Cross::query_zero_weight` and `Carry::peek` take its group; the carried
+form's peek had read the row beside its group's carried value). What
+continues: every other operator of a kept window state, to the bit, and the
+rank's rows that the state held across the save (their values were read
+before it). What restarts: the rank reads the new rule from the second
+stamp after the load. The relaxation: a kept state's continuation of the
+rank is held to its frozen frame through the first stamp after the load and
+to the current fixture's from the next; and it re-saves bytes (tier (a):
+they load back the same) that lack the two lists and differ from the current
+fixture's, in a state of 74, only in the held rows' rank values (the old
+rule's, read before the save) and the checksum. Which states:
+`v72..v74/with_windows_cross` and `v73..v74/with_windows_like_weight`.
+Current fixtures regenerated: `with_windows_cross` and
+`with_windows_like_weight` (both lists non-empty, held by
+`the_cross_fixture_freezes_every_form_of_its_state`).
+`crates/rheon-polars/tests/state_fixtures_extra/cross_left_rank.rs`
+(`tier_a`, `since`) holds it; the rule by
+`a_row_in_its_groups_place_ranks_as_the_last_row_of_the_others_with_it`
+(`order.rs`, against `read` on the other groups' members and the row, every
+method and direction), `a_left_ranks_groups_are_its_rows_and_a_state_without_them_loads`
+(`cross.rs`), and in Python `test_left_ranks_the_row_in_its_groups_place`,
+`test_a_left_rank_replaces_its_groups_value_in_the_stamp_before` (the worked
+example), `test_a_left_rank_without_a_group_ranks_the_row_beside_the_stamp_before`
+and `test_a_zero_weight_row_reads_its_left_rank_in_its_groups_place`
+(`tests/test_cross.py`, SciPy's `rankdata` of the other groups' values and
+the row), and the carried zero-weight case in `tests/test_cross_carry.py`.
+
 An eightieth, **granted by the user** (2026-12-17, in chat, relayed by the
 coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0; PLAN
 780, `hst-window/FABLE.md` D1). `half_space_trees`' `n_eff` (emitted as

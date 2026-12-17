@@ -453,12 +453,72 @@ def test_the_rank_is_scipys_rankdata_per_stamp():
                 assert np.isnan(got[~have]).all()
 
 
-def test_left_ranks_the_row_among_the_stamp_before():
-    """Under ``"left"`` a row is ranked among the stamp before's values as
-    though it were added to them last: SciPy's ``rankdata`` of those values
-    and the row's, read at the row. The first stamp, and a stamp after one
-    of fewer than two values, read null."""
+def left_rank_oracle(
+    df: pl.DataFrame, method: str, descending: bool, member: str | None = None
+) -> list[float | None]:
+    """Under ``"left"``, each row's rank in the row's group's place: SciPy's
+    ``rankdata`` of the stamp before's values held by the other groups and
+    of the row's own, read at the row; null where the row's value is null or
+    no other group has a value there. The stamp before is the last earlier
+    stamp with a value among the rows ``member`` names (every row without
+    it)."""
+    keep = pl.col("x").is_not_null()
+    if member is not None:
+        keep = keep & (pl.col(member) > 0)
+    stamps: dict[float, list[tuple[str, float]]] = {}
+    for t, g, x in df.filter(keep).select("t", "g", "x").iter_rows():
+        stamps.setdefault(t, []).append((g, x))
+    order = sorted(stamps)
+    out: list[float | None] = []
+    for t, g, x in df.select("t", "g", "x").iter_rows():
+        before = [s for s in order if s < t]
+        others = [v for h, v in stamps[before[-1]] if h != g] if before else []
+        if x is None or not others:
+            out.append(None)
+            continue
+        out.append(float(scipy_rank(np.append(others, x), method, descending)[-1]))
+    return out
+
+
+def test_left_ranks_the_row_in_its_groups_place():
+    """Under ``"left"`` a row takes its group's place in the stamp before:
+    it is ranked among the other groups' values there and its own, SciPy's
+    ``rankdata`` of them read at the row, so ranks run from 1 to the groups.
+    A row with no other group's value before it reads null."""
     df = tied(150, 8, seed=13)
+    for method in RANK_METHODS:
+        for descending in (False, True):
+            out = run(
+                df, r=rp.ops.cross_rank("x", method=method, descending=descending, closed="left")
+            )
+            want = left_rank_oracle(df, method, descending)
+            assert out["r"].to_list() == want, (method, descending)
+
+
+def test_a_left_rank_replaces_its_groups_value_in_the_stamp_before():
+    """The worked example: groups A, B and C hold 1, 2 and 3 at every stamp,
+    steady or each rising a little. A row takes its group's place, so A
+    ranks 1, B 2 and C 3, as ``"right"`` ranks them. Ranked beside its own
+    earlier value, as before 2.2.0, A read 1.5 when steady and 2 when
+    rising, a time-series term in a cross-sectional feature."""
+    for rise in (0.0, 0.01):
+        rows = [
+            (float(t), g, v + rise * t) for t in range(4) for g, v in (("A", 1), ("B", 2), ("C", 3))
+        ]
+        df = pl.DataFrame(rows, schema=["t", "g", "x"], orient="row")
+        out = run(df, left=rp.ops.cross_rank("x", closed="left"), right=rp.ops.cross_rank("x"))
+        assert out["left"].to_list() == [None] * 3 + [1.0, 2.0, 3.0] * 3, rise
+        assert out["right"].to_list() == [1.0, 2.0, 3.0] * 4, rise
+
+
+def test_a_left_rank_without_a_group_ranks_the_row_beside_the_stamp_before():
+    """Without ``group`` every row is one group's, and there is no place to
+    take: the row is ranked as though added to the stamp before's values,
+    null after a stamp of fewer than two."""
+    df = tied(60, 5, seed=14).drop("g")
+    out = rp.stream.with_windows(
+        df.lazy(), r=rp.ops.cross_rank("x", closed="left"), clock="t", gap_cap=1e9
+    ).collect()
     stamps = [
         (t, part["x"].drop_nulls().to_numpy())
         for (t,), part in df.group_by("t", maintain_order=True)
@@ -469,18 +529,28 @@ def test_left_ranks_the_row_among_the_stamp_before():
         before[t] = last
         if len(values):
             last = values
-    for method in RANK_METHODS:
-        for descending in (False, True):
-            out = run(
-                df, r=rp.ops.cross_rank("x", method=method, descending=descending, closed="left")
-            )
-            for t, x, r in zip(out["t"], out["x"], out["r"], strict=True):
-                prev = before[t]
-                if x is None or prev is None or len(prev) < 2:
-                    assert r is None, (method, t)
-                    continue
-                want = scipy_rank(np.append(prev, x), method, descending)[-1]
-                assert r == want, (method, descending, t, x)
+    for t, x, r in zip(out["t"], out["x"], out["r"], strict=True):
+        prev = before[t]
+        if x is None or prev is None or len(prev) < 2:
+            assert r is None, t
+        else:
+            assert r == scipy_rank(np.append(prev, x), "average", False)[-1], (t, x)
+
+
+def test_a_zero_weight_row_reads_its_left_rank_in_its_groups_place():
+    """Under a spec's weight, a zero-weight row is ranked in its group's
+    place in the stamp before, as a row of weight above 0 is, and takes no
+    place itself: every row reads the oracle over the rows of weight above
+    0, the stamp before strictly earlier (at a stamp past the open one, the
+    open stamp)."""
+    df = tied(120, 6, seed=15).with_columns(y=pl.col("w"), sw=pl.col("w"))
+    spec = rp.spec.ewridge("m", targets=["y"], features=["w"], weight="sw", half_life=5.0, **CLOCK)
+    assert (df["sw"] == 0).sum() > 10
+    for method in ("average", "dense"):
+        out = rp.stream.with_windows(
+            df, r=rp.ops.cross_rank("x", method=method, closed="left"), like=spec
+        )
+        assert out["r"].to_list() == left_rank_oracle(df, method, False, member="sw"), method
 
 
 def test_the_quantile_is_polars_over_the_stamp():
@@ -564,8 +634,10 @@ def test_the_ordered_operators_bound_their_state():
     the held row: with one operator column a held row is 16 bytes, so 32 a
     row, and a cap of 160 holds a stamp of 5 rows. Under ``"left"`` a rank
     keeps 16 bytes a row of the open stamp and of each distinct value of
-    the stamp before: a cap of 160 holds stamps of 5 rows of distinct
-    values, and a quantile 10 rows."""
+    the stamp before, and with a group 8 bytes more a row of the open stamp
+    and 16 a member of the stamp before, which it keeps by group: a cap of
+    280 holds stamps of 5 rows of distinct values, 160 without a group, and
+    a quantile 10 rows."""
 
     def stamp(rows: int, t: float) -> pl.DataFrame:
         return pl.DataFrame(
@@ -586,11 +658,23 @@ def test_the_ordered_operators_bound_their_state():
             run(five, m=op)
         with pytest.raises(Exception, match=r"at row 10 .*past its max_state_bytes of 160"):
             run(six, m=op)
-    # "left": 5 rows of the stamp before and 5 of the open one.
+    # "left": 5 rows of the stamp before and 5 of the open one, by group or
+    # not.
     with pytest.warns(RheonWarning):
-        run(five, m=rp.ops.cross_rank("x", closed="left", max_state_bytes=160))
+        run(five, m=rp.ops.cross_rank("x", closed="left", max_state_bytes=280))
+    with pytest.raises(Exception, match=r"at row 10 .*past its max_state_bytes of 280"):
+        run(six, m=rp.ops.cross_rank("x", closed="left", max_state_bytes=280))
+    ungrouped = {"clock": "t", "gap_cap": CLOCK["gap_cap"]}
+    with pytest.warns(RheonWarning):
+        rp.stream.with_windows(
+            five.drop("g"),
+            m=rp.ops.cross_rank("x", closed="left", max_state_bytes=160),
+            **ungrouped,
+        )
     with pytest.raises(Exception, match=r"at row 10 .*past its max_state_bytes of 160"):
-        run(six, m=rp.ops.cross_rank("x", closed="left", max_state_bytes=160))
+        rp.stream.with_windows(
+            six.drop("g"), m=rp.ops.cross_rank("x", closed="left", max_state_bytes=160), **ungrouped
+        )
     ten = pl.concat([stamp(10, 0.0), stamp(10, 1.0)])
     with pytest.warns(RheonWarning):
         run(ten, m=rp.ops.cross_quantile("x", 0.5, closed="left", max_state_bytes=160))

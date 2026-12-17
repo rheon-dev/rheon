@@ -56,6 +56,25 @@ functions or window operators, outside the `Moves:` grammar.
   until that group's next row). Moves: `half_space_trees.weight_sum`,
   `half_space_trees.score`, `half_space_trees.withheld_reason`.
 
+- **`rp.ops.cross_rank(closed="left")` ranks a row in its group's place
+  in the stamp before.** The row was ranked as though added to every value
+  of the stamp before, its own group's earlier value among them, so ranks
+  ran from 1 to one more than the groups and carried a time-series term:
+  groups A, B and C holding 1, 2 and 3 at every stamp ranked A at 1.5
+  while its value held still and at 2 once it rose a little. The row now
+  takes its group's place, ranked among the other groups' values there and
+  its own, as `carry=True` already ranks it: A ranks 1, B 2 and C 3 either
+  way. A row with no other group's value in the stamp before reads null; a
+  row of weight 0 under `like=` is ranked in its group's place too, in both
+  forms. Without a `group` there is no place to take, and the rank is as
+  before. The state keeps each open row's group and the stamp before's
+  values by group: 8 bytes more a row of the open stamp and 16 a value of
+  the stamp before, counted in `max_state_bytes`. A state saved before
+  loads; the stamp open at its save closes without its groups, so the
+  stamp after it is ranked by the old rule, and every later stamp by the
+  new one. Helpers move: `rp.ops.cross_rank` under `closed="left"` with a
+  `group`.
+
 - **`huber` and `sgd(loss="huber")` refit their first rows when the rows
   determine the fit, not at a fixed count** (PLAN 751, the audit of fixed
   row counts, PLAN 744). A spec that names no `huber_refit_rows` no longer
