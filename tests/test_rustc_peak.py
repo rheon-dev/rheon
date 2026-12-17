@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+TIER = "essential"
+
 REPO = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location(
     "rustc_peak_report", REPO / "scripts" / "rustc_peak_report.py"
