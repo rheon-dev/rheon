@@ -1640,6 +1640,51 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                 "{name}: no correct weights under the pre-prune"
             );
         }
+        // Drift adaptation by capped alternate subtrees (PLAN 735): the
+        // settings, every branch's watch, a live alternate with its race,
+        // and the counters; none of them in a plain tree's file.
+        {
+            let v = model("hoeffding_tree_classifier_alternates");
+            let m = at(&v, &["model", "HoeffdingTreeClassifier"]).expect("alternates model");
+            let alt = at(m, &["cfg", "alternates"]).expect("cfg.alternates");
+            assert_eq!(at(alt, &["share"]).and_then(rmpv::Value::as_f64), Some(0.4));
+            let watches = at(m, &["watches"])
+                .and_then(rmpv::Value::as_array)
+                .expect("watches");
+            let branches = at(m, &["branches"])
+                .and_then(rmpv::Value::as_array)
+                .expect("branches");
+            assert_eq!(watches.len(), branches.len());
+            assert!(
+                watches
+                    .iter()
+                    .any(|w| at(w, &["alt", "race", "looks"]).is_some()),
+                "a live alternate with its race"
+            );
+            assert!(
+                watches.iter().any(|w| at(w, &["rise", "sw"]).is_some()),
+                "a watch's rows after its cut"
+            );
+            for (key, least) in [("grown", 1), ("swapped", 1), ("pruned", 0)] {
+                assert!(
+                    at(m, &["drift_counts", key])
+                        .and_then(rmpv::Value::as_u64)
+                        .is_some_and(|n| n >= least),
+                    "drift_counts.{key}"
+                );
+            }
+            for name in [
+                "hoeffding_tree_classifier",
+                "hoeffding_tree_classifier_sparse",
+            ] {
+                let p = model(name);
+                let m = at(&p, &["model", "HoeffdingTreeClassifier"]).expect(name);
+                for key in ["watches", "root_watch", "drift_counts"] {
+                    assert!(at(m, &[key]).is_none(), "{name}: {key} omitted");
+                }
+                assert!(at(m, &["cfg", "alternates"]).is_none(), "{name}");
+            }
+        }
         // Opt-in two-part (spike-and-slab) Bernoulli prior fixture (PLAN 697):
         // persists nb_prior and nb_prior_odds, and carries mixed/nz hurdle stats.
         {
