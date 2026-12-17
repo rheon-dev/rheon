@@ -515,8 +515,18 @@ def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memor
     assert report["if"] == "always() && runner.os == 'macOS'"
     assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
     assert steps.index(report) > steps.index(next(s for s in steps if s is cli))
+    # The executable bit as git records it: a Windows checkout's stat() never
+    # shows one, and the bit the Mac runner gets is the one in the index.
     for name in ("rustc_peak.sh", "rustc_peak_report.py"):
-        assert (REPO / "scripts" / name).stat().st_mode & 0o111, name
+        staged = subprocess.run(
+            ["git", "ls-files", "--stage", f"scripts/{name}"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout
+        assert staged.startswith("100755 "), (name, staged)
 
 
 def _wheel_smoke():
