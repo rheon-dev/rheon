@@ -4975,6 +4975,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **The default `min_weight` floor reads Kish's effective size, at 3 to 7%
+  of the smallest models' row** (PLAN 753, 777). Each model keeps a sum of
+  squared weights beside its weight and gates on `(Σw)²/Σw²` every row:
+  about 50 to 160 instructions a row, which is 3 to 7% of `holt`, `micro`,
+  `kmeans`, `deco` and `ew_cov` at five features, and 2 to 4% of `rls` and
+  `ftrl` through the floor's plumbing (CI's Linux counts on 130be13bc). A
+  spec that gives `min_weight` pays nothing.
+- **A window without decay keeps each Kish sum's rounding error beside it**
+  (rule 5's seventy-eighth exception), so its effective size keeps its
+  digits past a row far heavier than the window's. Every other model pays
+  one test a row per sum: 2 instructions a row of `ew_cov`, 8 of `hmm`,
+  about 17 of a ten-target `ewridge` (0.1% or less). The refits' replay
+  ages a run of rows in one step, so `quantile_refit` and
+  `huber_k20_refit` run no more than before it.
+- **`quantile` refits its first rows adaptively by default** (PLAN 751):
+  `quantile_refit`'s block, which holds the refit, is about 3% longer than
+  its budget, and 2.4% longer than 2.1.0's.
+- **The bank's group closes and drain checks add about 2% to a grouped
+  bank row** (`bank_seqtest_groups`, PLAN 718 and 777).
+
 - **The release wheels build within their runners' memory, at no runtime
   cost** (PLAN 773). The release build compiled `rheon-polars` in 7.6 GB
   and linked in 8.6 GB, more than GitHub's macOS arm64 runner (7 GB) has.

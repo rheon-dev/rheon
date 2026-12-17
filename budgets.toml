@@ -96,7 +96,7 @@ budget = 5858293
 
 [instructions.huber_k20_refit]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 52321390
+budget = 49949618
 
 [instructions.sgd]
 what = "sgd, 20 features, squared loss, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
@@ -139,11 +139,11 @@ budget = 9351544
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
-budget = 3358850
+budget = 3497570
 
 [instructions.micro]
 what = "micro, 4 features, eps 1: AnyModel::step_into, into one kept Step"
-budget = 1927950
+budget = 2041171
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
@@ -187,7 +187,7 @@ budget = 7994272
 
 [instructions.ew_cov_k5]
 what = "ew_cov, 5 features, mean, std and corr, no shrinkage (the shrinkage's control): AnyModel::step_into, into one kept Step"
-budget = 1885026
+budget = 1988336
 
 [instructions.ew_cov_lw_k5]
 what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
@@ -227,7 +227,7 @@ budget = 6214994
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 12065984
+budget = 12323620
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
@@ -253,7 +253,7 @@ budget = 60665442
 
 [instructions.rls]
 what = "rls, 20 features, delta 1, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 7194026
+budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -261,15 +261,15 @@ budget = 13318782
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 43547671
+budget = 44750317
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 2172272
+budget = 2251272
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 670026
+budget = 716026
 
 [instructions.marginal]
 what = "marginal, 20 features against one target, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -287,7 +287,7 @@ budget = 36955252
 
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
-budget = 3331278
+budget = 3539278
 
 [instructions.hmm]
 what = "hmm, 4 features, 2 states, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
@@ -435,7 +435,7 @@ budget = 2013733
 what = "WindowsRun::feed of one frame, ewm_mean of x0 with no window, half-life 1000: the running mean, the baseline of window_clock_step_running"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 632333
+budget = 612068
 [instructions.window_clock_step_running]
 what = "WindowsRun::feed of one frame, clock_step of the clock t with stat mean, half-life 1000, ungrouped: the decayed mean of the clock's steps, a row operator run before the empty clock-only window core; its difference from window_ewm_mean_running is a row of the clock step above a running mean"
 budget = 1536565
@@ -4595,3 +4595,85 @@ reason = "-24.1% since 2.1.0 (134.0625 -> 101.7188 MiB in release run 4944249712
 key = "rss.bars_5m.darwin"
 version = "2.2.0"
 reason = "+4.1% to +14.1% since 2.1.0 (94.8438 MiB), cause not named: macOS reads of 103.8 and 105.8 (CI, 2026-12-07), 98.6719 (release run 49442497128, e7f71053c) and 108.1719 (CI run 49515132263, fb85561fd, the same code), so the case's read-to-read spread on macOS is about 10% and their median, 104.8, is +10.5%. The same case fell on Linux (151.07 -> budget 118.55) and Windows (105.92 -> 94.32) over the span. The case had no darwin budget before; it is set from the lower read, 98.6719, which leaves the higher 9.6% over, inside the 30% tolerance"
+
+[[raised]]
+key = "instructions.holt"
+from = 670026
+to = 716026
+date = 2026-12-17
+reason = "PLAN 753's Kish floor: `step_into` fills the target's sum of squared weights and the floor reads (Σw)²/Σw² every row, about +46 instructions a row; CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 716,026 (+6.87%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.deco"
+from = 3331278
+to = 3539278
+date = 2026-12-17
+reason = "PLAN 777 extends the Kish floor to deco: one sum of squared weights a value, read by the default floor every row, about +158 instructions a row (arm64); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 3,539,278 (+6.24%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.micro"
+from = 1927950
+to = 2041171
+date = 2026-12-17
+reason = "PLAN 753's Kish floor: micro keeps Σw² beside its weight and gates on Kish's size every row, about +106 instructions a row (arm64); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 2,041,171 (+5.87%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.ew_cov_k5"
+from = 1885026
+to = 1988336
+date = 2026-12-17
+reason = "PLAN 753's Kish floor at five features (+66 a row on arm64) plus rule 5's exception 78, the low-part test of each Kish sum (+2 a row); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 1,988,336 (+5.48%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.kmeans"
+from = 3358850
+to = 3497570
+date = 2026-12-17
+reason = "PLAN 753's Kish floor: kmeans keeps Σw² and gates on Kish's size every row, about +116 instructions a row (arm64); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 3,497,570 (+4.13%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.ftrl"
+from = 2172272
+to = 2251272
+date = 2026-12-17
+reason = "PLAN 753's Kish floor plumbing: the per-target Kish read and the floor-mode tests, about +35 instructions a row on arm64, the rest on x86-64; CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 2,251,272 (+3.64%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.rls"
+from = 7194026
+to = 7342026
+date = 2026-12-17
+reason = "PLAN 753's Kish floor plumbing, about +10 instructions a row on arm64, the rest on x86-64; CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 7,342,026 (+2.06%)"
+changelog = "the default `min_weight` floor reads Kish's effective size"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 43547671
+to = 44750317
+date = 2026-12-17
+reason = "PLAN 751's default adaptive refit of the first rows; exception 78's replay cost is removed by EwCov::decay_run (budgets-cause-2.2c), leaving the case +0.1% of d3b896513; CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 44,750,317 (+2.76%)"
+changelog = "`quantile` refits its first rows adaptively by default"
+
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 12065984
+to = 12323620
+date = 2026-12-17
+reason = "PLAN 718's group closes and PLAN 777's drain, ready/age and flag-restart work per (spec, group); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 12,323,620 (+2.14%)"
+changelog = "The bank's group closes and drain checks"
+
+[[signoff]]
+key = "instructions.micro"
+version = "2.2.0"
+reason = "+10.9% since 2.1.0 (1,840,950 -> 2,041,171, CI's Linux count at 130be13bc, run 50078742658): PLAN 753's Kish floor, which keeps Σw² and reads (Σw)²/Σw² every row under the default floor, about +106 instructions a row; raised above with its CHANGELOG Performance entry. A spec that gives min_weight pays nothing"
+
+[[signoff]]
+key = "instructions.bank_seqtest_groups"
+version = "2.2.0"
+reason = "+11.1% since 2.1.0 (11,092,258 -> 12,323,620, CI's Linux count at 130be13bc, run 50078742658): PLAN 718's group closes and PLAN 777's per-(spec, group) drain, ready/age and flag restarts, each raised with its CHANGELOG Performance entry; single-threaded counts are at or below d3b896513, so none of it is from exceptions 78-80"
