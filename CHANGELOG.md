@@ -1597,7 +1597,7 @@ functions or window operators, outside the `Moves:` grammar.
   Measured on this Mac (Apple M4 Pro, arm64, dev-wheel build, one process at a time
   beside other workers at a load of 4 to 15), 10 trees, tail = last quarter of the rows,
   mean over 3 seeds (river at 200,000 rows of the 10-feature classifier: 2 seeds); streams
-  as DELEGATION-2026-12-11 §6.2 (regressor: smooth standardized target plus noise 0.1;
+  as docs/records/TREES-AND-ENSEMBLES-DESIGN.md §8.7 (regressor: smooth standardized target plus noise 0.1;
   classifier: disc or ball with 5% labels flipped). Tail error, then rheon minus river
   paired by seed:
 
@@ -5211,7 +5211,7 @@ functions or window operators, outside the `Moves:` grammar.
   `LLD`, both default and 64-byte-aligned text layouts verified `0` misaligned
   symbols via `nm -n`, pinned single-core interleaved ABBA with identical-binary
   control and 64-bit FNV-1a output parity; full tables in
-  `docs/records/DELEGATION-2026-12-11.md` §6.7.3 & §6.7.5):
+  the deleted delegation record of 2026-12-11 (git history, aa9b13d45) §6.7.3 & §6.7.5):
   - Six consecutive v2.1.0 entries (`6e30453c1 -> 5eed008cd`, all `SAME_BITS`):
     grouped bank `LastRow::take` `-1.7%` to `-4.7%` faster in both layouts;
     `ftrl` scaler warm-up `-1.2%` to `-1.4%` faster in both layouts; `hmm`

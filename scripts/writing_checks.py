@@ -42,8 +42,7 @@ committed count for each check, file and rule:
 - a file listed under ``[finished]`` for a check fails on any held finding,
   apart from those listed under ``[[accepted]]`` with the reason a reader
   accepted them. A file moves there when the stage that rewrites it has
-  finished (``docs/records/DOCS-REWRITE-MAP.md``, *When each check fails the
-  gate*).
+  finished.
 
 ``apply`` lowers each count to what is measured, records the files the
 ratchet has not seen, and drops the files no check reads any more. It never
@@ -1559,8 +1558,7 @@ HEADER = """\
 # apart in the vocabulary, as `x.py#docstrings` and `x.py#messages`, since
 # different stages rewrite them. A file under [finished] fails on any held
 # finding but those [[accepted]] with a reader's reason: it moves there when
-# the stage that rewrites it has finished (docs/records/DOCS-REWRITE-MAP.md,
-# "When each check fails the gate"). `scripts/writing_checks.py report`
+# the stage that rewrites it has finished. `scripts/writing_checks.py report`
 # prints every finding, the ones to read among them.
 """
 

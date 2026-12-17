@@ -154,7 +154,7 @@ Measured directly against installed `river 0.26.1` (`HoeffdingTreeClassifier` wi
    - **Regressor (`HoeffdingTreeRegressor`):** Add `decay: Decay` and `clock: f64` per tree; add `w2: f64` to `TargetVar` (`24 -> 32` B); add `last_clock: f64` to `QoSlot` (`40 -> 56` B); add `last_clock: f64` and `since_attempt: f64` to `RegLeaf` (`35 -> 51` B). On `QoObserver::update`, decay **only the single touched slot** (`O(1)` per feature per row); flush all `<= max_slots` slots only at `grace_period` split evaluation (`best_split`), dropping underflowed slots (`w < f64::MIN_POSITIVE`) and computing exact Chan parallel merge (`w2 = a.w2 + b.w2`). When full at `max_slots` under finite `half_life`, evict a decayed-dead slot (`w < 1e-12 * leaf.stats.w`) before falling back to nearest-slot merge.
    - **Cadence and thresholds under Kish/decay:** `grace_period` counts positive-weight rows since last split attempt (`since_attempt += 1.0`, avoiding steady-state stall when $W_{\infty} < \text{grace\_period}$); `min_child_weight` and `nb_threshold` test $n_{\text{kish}}$ instead of raw $W$; internal Poisson bagging in ARF/HAT/618 uses an internal `(weight, multiplicity)` update (`W += k*w`, `W2 += k*w^2`) so user weights remain scale-invariant while Poisson multiplicity `k` acts as true frequency.
    - **Exact `v72 -> v73` loader (`load_v72_task_606`):** Restores `decay = Decay::Halflife(f64::INFINITY)`, `clock = 0.0`, `last_clock = 0.0`, `since_attempt = leaf.total() - leaf.last_split_attempt`, and `w2 = w` (or sets a legacy frequency flag if Option A keeps `v72` states on frequency weights).
-2. **Two user decisions required before landing `v73` code (DELEGATION §4):**
+2. **Two user decisions required before landing `v73` code (the 2026-12-06 delegation's rules, deleted; see §8):**
    - **Undecayed weighted trees (`half_life = inf`):** **Option A (Recommended):** Switch `merit_preprune = True` (default) to Kish importance weights ($n_{\text{kish}} = W^2 / W_2$, removing both kinds from `test_weight_scale.py::EXCEPTIONS`, keeping unweighted streams bit-identical to `v2.1.0`/`river`, and keeping `merit_preprune = False` on `river`'s frequency-weight rule for parity; moves weighted `v2.1.0` streams + 5 `v72` fixtures, needing a Rule 5 choice on loaded `v72` states). **Option B (Conservative):** Keep frequency weights when `half_life = inf` (zero `v2.1.0`/`v72` moves) and activate Kish only when `half_life < inf` (or via an explicit `weight_kind` option).
    - **`SCHEMA_VERSION` `72 -> 73` freeze:** Adding persisted `decay`/`w2`/`last_clock` fields requires the coordinator's single `72 -> 73` bump on `macos-aarch64` (Section 6).
 
@@ -187,7 +187,7 @@ We benchmarked `river 0.26.1` (`HoeffdingTreeClassifier(leaf_prediction="nba")`,
 
    - **Why `h48` fails:** Recovering $S_+ = S - n_0 \mu \mu_+$ algebraically suffers catastrophic cancellation on binary `{0, 1}` and large-offset (`1e9`) sparse features, leaving tiny positive rounding noise that fires a degenerate Gaussian. Exact Welford `(nz_n, nz_mean, nz_s)` (`h64`, `+24` B/observer) has zero cancellation at any scale and reduces **bit-for-bit identically to `v2.1.0`** on every dense non-zero stream (`Bananas`, dense heteroscedastic `N(0, 1)` vs `N(0, 4)`, balanced Gaussian, and all `v72` fixtures).
    - **Adaptive switch rule (`acc_ge` vs `brier` vs `ll`):** Switching on raw log-loss (`nb_ll < mc_ll`) is unsafe (collapses `ImageSegments` from `80.4%` to `11.7%` accuracy and drops `Bananas` `66.5% -> 61.5%`). Bounded Brier score (`nb_brier < mc_brier`) never collapses on `ImageSegments` (`81.8%`) and beats `acc_ge` on `Phishing` (`90.6% / ll 0.268` vs `89.0% / ll 0.325`), `Shuttle`, and `zipf_onehot`, while `acc_ge` + `h64` preserves exact `v2.1.0` switching semantics on dense streams.
-   - **Exact `v72 -> v73` layout & decisions needed (DELEGATION §4):** Adding `(nz_n, nz_mean, nz_s)` to `GaussianObs` (`40 -> 64` B, or `72` B with Task `606`'s `w2`, shrinking max active leaves at `256 KiB` by `37.5%`) and choosing between automatic zero-inflated hurdle under `merit_preprune = True` vs opt-in flag, and between `acc_ge` vs `brier` adaptive switching, require user approval (state-cap / default change) and the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` fixture freeze (`load_v72_task_608` initializing `nz_n = obs.n, nz_mean = obs.mean, nz_s = obs.s`, preserving dense `v72` states bit-for-bit).
+   - **Exact `v72 -> v73` layout & decisions needed (the 2026-12-06 delegation's rules, deleted; see §8):** Adding `(nz_n, nz_mean, nz_s)` to `GaussianObs` (`40 -> 64` B, or `72` B with Task `606`'s `w2`, shrinking max active leaves at `256 KiB` by `37.5%`) and choosing between automatic zero-inflated hurdle under `merit_preprune = True` vs opt-in flag, and between `acc_ge` vs `brier` adaptive switching, require user approval (state-cap / default change) and the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` fixture freeze (`load_v72_task_608` initializing `nz_n = obs.n, nz_mean = obs.mean, nz_s = obs.s`, preserving dense `v72` states bit-for-bit).
 
 ---
 
@@ -286,7 +286,7 @@ Every randomized tree/ensemble (`ARF`, `HAT`, `AMF`, `618` bagging/boosting) fol
 
 ### 6.1 The host constraint
 
-- `v2.1.0` shipped `SCHEMA_VERSION = 72`. Per `CLAUDE.md` hard rule 5 and `DELEGATION-2026-12-06.md` §4 & §7, each new `ModelState` variant (Tasks `615–620`) and any struct-layout addition to existing Hoeffding trees (Tasks `606`, `621`) belongs to the branch's single `SCHEMA_VERSION` `72 -> 73` bump.
+- `v2.1.0` shipped `SCHEMA_VERSION = 72`. Per `CLAUDE.md` hard rule 5 and the 2026-12-06 delegation's rules (deleted; see §8), each new `ModelState` variant (Tasks `615–620`) and any struct-layout addition to existing Hoeffding trees (Tasks `606`, `621`) belongs to the branch's single `SCHEMA_VERSION` `72 -> 73` bump.
 - On this Linux (`x86_64`) host, bumping `SCHEMA_VERSION` `72 -> 73` requires regenerating all `28` existing `rheon-polars` current fixtures (`v73`), which stamps `writer = "linux-x86_64"`. However, `crates/rheon-polars/tests/state_fixtures.rs:4965` hard-asserts `assert_eq!(current.writer, f.writer)` against all archived `v61..=v72` fixtures (all written on `"macos-aarch64"`). Relaxing line 4965 or spoofing `writer` is forbidden by §4.
 - Meanwhile, pure `rheon-core` structs and modules (not yet adding a `ModelState` variant to `v72`, or using `#[serde(default, skip_serializing_if = ...)]` only when `v72` fixture bytes stay 100% unchanged and default specs emit identical bytes) keep `SCHEMA_VERSION = 72` and all `49` `rheon-core` + `28` `rheon-polars` fixtures completely green.
 
@@ -326,9 +326,274 @@ For **intervals (`621` part 2)**:
 | **9** | **620** (AMRules) | Reuses bounded QO splitter, `LeafLinear` (`621`), and per-rule `Adwin` with bounded rule count under `max_state_bytes`. | `621`, `qo`, `drift::Adwin`. |
 | **10** | **618** (Online Bagging & Boosting wrappers) | Broadest plumbing surface (wraps any arbitrary rheon classifier/regressor `Spec` / `OnlineModel`, nested `ModelState`, subdivided `max_state_bytes`); building last ensures every new tree kind is wrappable out of the box and implements corrected Oza/ADWIN/Leveraging algorithms. | `philox` (`LANE_ENSEMBLE_DRAW`), `drift::Adwin`, nested `Spec` / `AnyModel` architecture. |
 
-### 7.3 Open questions for the user / coordinator (logged in `DELEGATION-2026-12-06.md` §6)
+### 7.3 Open questions for the user / coordinator (the delegate's answers and status: §8)
 
 1. **Order of `621` vs `615`:** Confirm building `621`'s shared `LeafLinear` right before `615` (ARF) so `ARFRegressor` ships with `leaf_prediction = "adaptive"` from day one (matching `river`), rather than shipping mean-only ARF first and changing its default in `621`.
 2. **Default `hoeffding_tree_regressor` `leaf_prediction`:** Keep `"mean"` as default on `hoeffding_tree_regressor` (zero moves on `v2.1.0` specs) while defaulting `arf_regressor` / `hat_regressor` / `am_rules` to `"adaptive"`, or change `hoeffding_tree_regressor`'s default to `"adaptive"` (requires `Moves:` and user approval per §4). Recommendation: keep `"mean"` on `hoeffding_tree_regressor`, default `"adaptive"` on the new kinds.
 3. **Wrapper API shape for `618`:** Expose two explicit specs (`bagging` with `method="oza" | "adwin" | "leveraging"`, and `boosting` with `method="oza" | "adwin" | "bole"`) taking an inner `base: dict` spec, vs separate constructors (`bagging_classifier`, `bagging_regressor`, `adwin_bagging`, `leveraging_bagging`, `adaboost`, `adwin_boosting`). Recommendation: two polymorphic specs (`online_bagging` / `online_boosting`, or `bagging` / `boosting`) matching rheon's unified spec style where classifier vs regressor output schema is inferred from the wrapped spec.
 4. **SGT multi-class (`619`):** `river`'s `SGTClassifier` is binary-only (`BinaryCrossEntropyLoss`). Confirm whether `sgt_classifier` should support binary + one-vs-rest / softmax multi-class from the start (reusing `C` trees or vector leaf logits) or match `river`'s binary scope first. Recommendation: support arbitrary `C >= 2` (binary uses 1 logit tree; $C > 2$ uses $C$ per-class softmax logit trees sharing `cap / C`, matching `ew_class`/`hoeffding_tree_classifier`'s general `classes` contract).
+---
+
+## 8. Status of 615-620 (from the 2026-12-06 delegation)
+
+*Moved here from the delegation records of 2026-12-06 and 2026-12-11 when those were deleted (2026-12-17; they are in git history). It is what was built, what was left, and the oracle parity and cost figures, as the delegate wrote them, so each open task among 615-620 starts from it. Schema numbers, branch names and the "owed on `macos-aarch64`" checklists are as of that delegation; the code and `docs/records/PLAN.md` say what has landed since.*
+
+#### Task `615` — Adaptive Random Forest (`ArfClassifier`, `ArfRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, frozen Philox lanes `4..=8` + exact `libm` Poisson/exponential/subspace draws, `river 0.26.1` oracle parity & drift-recovery verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{ArfClassifier, ArfRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/philox.rs`: froze lanes `LANE_ARF_POISSON = 4`, `LANE_ARF_SUBSPACE = 5`, `LANE_HAT_BOOTSTRAP = 6`, `LANE_AMF_CUT = 7`, `LANE_ENSEMBLE_DRAW = 8`; added `LaneReader::{next_exponential, next_poisson, sample_without_replacement}` (exact Knuth for `lambda <= 30`, Hoermann PTRS for `lambda > 30`, pure integer + `libm::{exp, lgamma, log}` cross-OS bit-exact) plus Tier 1 distribution GOF tests (`poisson` chi-square across `0.5..100`, `exponential` KS, `sample_without_replacement` exact marginals & pairs).
+  - `crates/rheon-core/src/arf.rs`, `arf/classifier.rs`, `arf/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `ArfMaxFeatures` (`Sqrt`, `Log2`, `All`, `Count`, `Fraction`), `ArfAggregation` (`Median`, `Mean`), `DEFAULT_ARF_ADWIN_MAX_WIDTH = 2048`.
+    - `ArfClassifier` / `ArfClassifierCfg` (`Default`, Gomes et al. 2017): `n_models = 10`, `max_features = Sqrt`, `lambda = 6.0`, `weighted_vote = true`, `drift_delta = Some(0.001)`, `warning_delta = Some(0.01)` on `AdwinRange::Fixed(1.0)` 0/1 error, subspace leaves observing only `m = max_features.resolve(k)` features (`40 * m * C` B instead of `40 * k * C`), dynamic 50/50 (or headroom-bounded) background tree cap split guaranteeing `state_bytes() <= reserved_bytes() <= cap()` unconditionally, Task `608` cold `-inf` NB overflow fallback, `validate_restored()` + `sound()`.
+    - `ArfRegressor` / `ArfRegressorCfg` (`Default`, Gomes et al. 2018): multi-target (`n_targets >= 1`), `n_models = 10`, `max_features = Sqrt`, `lambda = 6.0`, `aggregation = Median`, `weighted_vote = false`, `leaf_prediction = Adaptive` reusing Task `621`'s `LeafLinear` + `QoObserver` subspaces, fixing all 3 verified `river 0.26.1` bugs (`sum_i w_i * y_i` weighted mean with no double division by `n_models`, honors `min_child_weight`, and feeds scale-free `|y - y_hat|` into `AdwinRange::Window` ADWIN — bit-identical drift counts under power-of-two target rescaling).
+  - Audits & tests: registered `ArfClassifierCfg` / `ArfRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `philox.rs`, `arf.rs`, `arf/classifier.rs`, `arf/regressor.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 6 unit tests in `arf/{classifier,regressor}.rs` + `crates/rheon-core/tests/arf_oracle.rs` (4 10-seed `river 0.26.1` benchmarks, seed/group/slot independence, validation refusals, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Stationary Clf** (`4` features, `1,500` rows, tail `500..1,500`, 5% label noise): `river 0.26.1` `acc = 0.9039, ll = 0.3312` vs `rheon-core` **`acc = 0.8999, ll = 0.3333`**.
+  - **S2 Abrupt Drift Clf** (`2,000` rows, reversal at `1,000`, tail `1,200..2,000`): `river 0.26.1` `ARF = 0.9451` (static HT `0.6531`) vs `rheon-core` **`ARF = 0.9356`** (static HT `0.6115`, `160` warnings, `136` drifts).
+  - **S3 Stationary Piecewise-Linear Reg** (`1,500` rows, tail `500..1,500`): `river 0.26.1` `adaptive = 0.2593, mean = 0.3592` vs `rheon-core` **`adaptive(Perceptron) = 0.2114`, `adaptive(Ridge) = 0.1688`, `mean = 0.3487`**.
+  - **S4 Abrupt Drift Reg** (`2,000` rows, symmetric ±3 sign flip at `1,000`, tail `1,300..2,000`): `river 0.26.1` `adaptive = 0.6120, mean = 2.5112` (empirical-rule normalizer misses symmetric flip) vs `rheon-core` **`adaptive = 0.1794` (`183` drifts), `mean = 0.1616` (`181` drifts)** (`3.4x` / `15.5x` lower MAE).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.57 -> 3.55`, `10k` rows with mid-stream flip, default `256 KiB` cap):**
+  - `arf_clf` (`M = 5`, `k = 5/10/20`): `2.78 / 3.43 / 5.23 us/row`, `state = 57.4 / 61.5 / 112.2 KiB` (`reserved <= 120.8 KiB`).
+  - `arf_clf` (`M = 10`, `k = 5/10/20`): `5.95 / 7.43 / 11.32 us/row`, `state = 99.2 / 133.8 / 199.6 KiB` (`reserved <= 213.0 KiB`).
+  - `arf_reg_mean` (`M = 10`, `k = 5/10/20`): `4.13 / 4.37 / 4.09 us/row`, `state = 105.5 / 101.9 / 94.4 KiB` (`reserved <= 242.1 KiB`).
+  - `arf_reg_adapt_perc` (`M = 10`, `k = 5/10/20`): `6.95 / 9.14 / 12.32 us/row`, `state = 163.4 / 129.9 / 124.6 KiB` (`reserved <= 242.3 KiB`).
+  - `arf_reg_adapt_ridge` (`M = 10`, `k = 5/10/20`): `7.10 / 13.39 / 35.73 us/row`, `state = 228.4 / 227.2 / 199.1 KiB` (`reserved <= 249.6 KiB`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Split `AnyModel` out of `crates/rheon-polars/src/stream.rs` into `stream/any_model.rs` (`MAX_SOURCE_BYTES` headroom, per `TREES-AND-ENSEMBLES-DESIGN.md` §4.3).
+  2. Add `ModelState::ArfClassifier(Box<ArfClassifier>)` and `ModelState::ArfRegressor(Box<ArfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating directly to the inherent `predict_into` / `step_into` / `validate_restored` / `set_state_cap` methods), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  3. Add `ArfClassifierSpec` / `ArfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs` (or `ensemble.rs`), bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_arf.py`.
+  4. Freeze `arf_classifier` and `arf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+#### Task `616` — Hoeffding Adaptive Tree (`HatClassifier`, `HatRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, per-node bounded ADWIN drift detection, alternate-subtree growth/swap/prune lifecycle with dead-subtree compaction, `river 0.26.1` oracle parity & drift-recovery verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{HatClassifier, HatRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/hat.rs`, `hat/classifier.rs`, `hat/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `DEFAULT_HAT_ADWIN_MAX_WIDTH = 2048`, `DEFAULT_HAT_ADWIN_MAX_BUCKETS = 5`, `MIN_HAT_ADWIN_MAX_WIDTH = 32`.
+    - `HatClassifier` / `HatClassifierCfg` (`Default`, Bifet & Gavaldà 2009): `grace_period = 200.0`, `delta = 1e-7`, `tau = 0.05`, `bootstrap_sampling = true` (MOA/river `Poisson(1)` leaf weight via frozen `LANE_HAT_BOOTSTRAP = 6`), `drift_window_threshold = 300`, `drift_delta = 0.002`, `adwin_max_width = 2048`, `switch_significance = 0.05`, per-node `AdwinRange::Fixed(1.0)` error tracking, pooled-variance Hoeffding/Bernstein swap/prune bound, monotone inverse-squared-error leaf voting (`1 / clamp(e, 1e-2, 1)^2`, fixing `river`'s `e == 0` inversion), Task `608` cold `-inf` NB overflow fallback, end-of-step dead-subtree `compact()`, exact `state_bytes() <= reserved_bytes() <= cap()`, and `validate_restored()` + `sound()`.
+    - `HatRegressor` / `HatRegressorCfg` (`Default`, Bifet & Gavaldà 2009): multi-target (`n_targets >= 1`, `cap / n_targets`), `leaf_prediction = Adaptive` reusing Task `621`'s `LeafLinear` + `QoObserver`, per-node scale-free `AdwinRange::Window` on `|y - y_hat|`, zero-variance-guarded two-sided Welch `z`-test (`2 * special::norm_cdf(-|z|)`) for swap/prune, end-of-step `compact()`.
+    - Fixes all 3 verified `river 0.26.1` HAT bugs: (1) splits inside an alternate subtree attach cleanly via `ParentLink::Alternate(bi)` rather than overwriting the main branch (`river` gets `switches = 0` on S4 because the alternate leaf's first split destroys the main branch prematurely); (2) flat recursive `collect_leaves` avoids `river`'s `.append()` nested-list bug; (3) zero-variance guard prevents `ZeroDivisionError` in Welch's `z`-test on noiseless piecewise-constant regimes.
+  - Audits & tests: registered `HatClassifierCfg` / `HatRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `hat/classifier.rs` and `hat/regressor.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 4 unit tests in `hat/{classifier,regressor}.rs` + `crates/rheon-core/tests/hat_oracle.rs` (4 10-seed `river 0.26.1` benchmarks, alternate split ownership & pruning tests, seed/group/slot independence, validation refusals, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Stationary Clf** (`4` features, `2,000` rows, tail `800..2,000`, 5% noise): `river 0.26.1` `acc = 0.8885, ll = 0.4897` vs `rheon-core` **`acc = 0.8942, ll = 0.4011`**.
+  - **S2 Abrupt Drift Clf** (`3,000` rows, tree-concept flip at `1,500`, tail `1,900..3,000`): `river 0.26.1` `acc = 0.8791` (`alts = 45, switches = 7`) vs `rheon-core` **`acc = 0.8805`** (static HT `0.6654`, `alts = 43, switches = 11`).
+  - **S3 Stationary Piecewise-Linear Reg** (`2,000` rows, tail `800..2,000`): `river 0.26.1` `adaptive = 0.3121, mean = 0.4137` vs `rheon-core` **`adaptive(Perceptron) = 0.1394` (`2.24x` lower MAE), `adaptive(Ridge) = 0.0957` (`3.26x` lower MAE), `mean = 0.3404`**.
+  - **S4 Abrupt Drift Reg** (`3,000` rows, ±3 sign flip at `1,500`, tail `1,900..3,000`): `river 0.26.1` `adaptive = 0.1915, mean = 0.1767` (`switches = 0` due to parent-overwrite bug) vs `rheon-core` **`adaptive = 0.1534` (`switches = 10/10`), `mean = 0.1428` (`switches = 10/10`)**.
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `0.57 -> 2.00`, `20k` rows with mid-stream flip, default `256 KiB` cap):**
+  - `hat_clf` (`k = 5/10/20`): `1.08 / 1.28 / 2.19 us/row`, `state = 51.3 / 53.1 / 73.3 KiB` (`reserved <= 73.3 KiB`, `sw = 1/1/2`).
+  - `hat_reg_mean` (`k = 5/10/20`): `730.1 / 786.2 / 916.4 ns/row`, `state = 255.3 / 236.5 / 171.8 KiB` (`reserved <= 260.7 KiB`, `sw = 1/1/2, pr = 5/5/2`).
+  - `hat_reg_adapt_perc` (`k = 5/10/20`): `1.18 / 1.61 / 2.45 us/row`, `state = 257.9 / 232.3 / 220.1 KiB` (`reserved <= 259.8 KiB`, `sw = 2/2/3, pr = 0/2/4`).
+  - `hat_reg_adapt_ridge` (`k = 5/10/20`): `1.06 / 1.69 / 4.26 us/row`, `state = 254.9 / 242.6 / 211.0 KiB` (`reserved <= 260.3 KiB`, `sw = 1/1/1`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::HatClassifier(Box<HatClassifier>)` and `ModelState::HatRegressor(Box<HatRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `HatClassifierSpec` / `HatRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_hat.py`.
+  3. Freeze `hat_classifier` and `hat_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+#### Task `617` — Aggregated Mondrian Forest (`AmfClassifier`, `AmfRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, exact Context Tree Weighting Bayesian averaging over all tree prunings, frozen Philox `LANE_AMF_CUT = 7` exponential/coordinate/threshold draws, closed-form `effective_max_nodes` + dynamic BFS cap pruning, `river 0.26.1` oracle parity/calibration verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{AmfClassifier, AmfRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/amf.rs`, `amf/classifier.rs`, `amf/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `AmfClassifier` / `AmfClassifierCfg` (`Default`, Mourtada, Gaïffas & Scornet 2021): `n_estimators = 10`, `step = 1.0`, `use_aggregation = true`, `dirichlet = 0.5`, `split_pure = false`, `max_nodes = None`, closed-form `effective_max_nodes()` from `max_state_bytes` (`56 + 16*k + 8*C` B/node), single-pass allocation-free top-down CTW prediction matching bottom-up aggregation to `4.4e-16`, fixes `river 0.26.1` bug #7 (evaluates prequential Dirichlet probability `(count_c + alpha) / (w_sum + alpha * C)` before incrementing node weight/counts), BFS `prune_to` on `set_state_cap`, full acyclic topology + box + numeric `sound()` & `validate_restored()`.
+    - `AmfRegressor` / `AmfRegressorCfg` (`Default`, Mourtada, Gaïffas & Scornet 2021): multi-target (`n_targets >= 1`, independent forests sharing `cap / (n_targets * n_estimators)` so missing targets leave unaffected forests untouched), `64 + 16*k` B/node, squared-loss CTW log-weights (`0.5 * (mean - y)^2`, floored safely at `-1e290` against overflow), weighted Welford node means, BFS `prune_to`, `sound()` & `validate_restored()`.
+  - Audits & tests: registered `AmfClassifierCfg` / `AmfRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `amf.rs` and `amf/classifier.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 6 unit tests in `amf/{classifier,regressor}.rs` + `crates/rheon-core/tests/amf_oracle.rs` (4 10-seed `river 0.26.1` benchmarks + noisy CTW shrinkage check, seed/group/slot independence, validation refusals, tight-cap & `max_nodes` checks, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Binary Nonlinear Clf** (`[0, 1]^3` circle, 5% noise, `1,500` rows, tail `500..1,500`): `river 0.26.1` `acc = 0.8599, ll = 0.3838, brier = 0.1146, ece = 0.0957` vs `rheon-core` **`acc = 0.8639, ll = 0.3799, brier = 0.1131, ece = 0.0918`** (beats `river` on all 4 metrics after fixing `river` bug #7).
+  - **S2 3-Class Clf** (`[0, 1]^3`, `dirichlet = 1/3`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `acc = 0.9464, ll = 0.2523` vs `rheon-core` **`acc = 0.9490, ll = 0.2507`**.
+  - **S3 Smooth Nonlinear Reg** (`sin(pi x0) + 1.5 (x1 - 0.5)^2`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `agg MAE = 0.1414, no-agg MAE = 0.0524` vs `rheon-core` **`agg MAE = 0.1368, no-agg MAE = 0.0514`**.
+  - **S4 XOR-Quadrant Reg** (`[0, 1]^2`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `agg MAE = 0.1024` vs `rheon-core` **`agg MAE = 0.1016`**.
+  - **Noisy Signal Reg (5 seeds, CTW vs unaggregated leaf MSE against true signal):** `agg = 0.2005` vs `no-agg = 0.3054` (`1.52x` lower MSE).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.86 -> 2.97`, `20k` rows, default `256 KiB` cap):**
+  - `amf_clf` (`M = 5`, `k = 5/10/20`): `4.47 / 4.64 / 4.73 us/row`, `state = 254.7 / 255.0 / 254.7 KiB` (`max_nodes = 344 / 225 / 133`).
+  - `amf_clf` (`M = 10`, `k = 5/10/20`): `7.37 / 7.70 / 7.88 us/row`, `state = 254.0 / 251.7 / 249.0 KiB` (`max_nodes = 172 / 112 / 66`).
+  - `amf_reg` (`M = 5`, `k = 5/10/20`): `3.77 / 3.69 / 3.86 us/row`, `state = 255.4 / 255.0 / 253.3 KiB` (`max_nodes = 363 / 233 / 136`).
+  - `amf_reg` (`M = 10`, `k = 5/10/20`): `5.97 / 6.40 / 6.26 us/row`, `state = 254.8 / 251.8 / 251.5 KiB` (`max_nodes = 181 / 116 / 68`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::AmfClassifier(Box<AmfClassifier>)` and `ModelState::AmfRegressor(Box<AmfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `AmfClassifierSpec` / `AmfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries (documenting coordinate-scale sensitivity of `eta(x)`), and `tests/test_amf.py`.
+  3. Freeze `amf_classifier` and `amf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+#### Task `619` — Stochastic Gradient Trees (`SgtClassifier`, `SgtRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, exact Chan-Pébay gradient/Hessian statistics, bounded dynamic QO quantizer, binary log-loss + multi-class softmax + multi-target squared-error Newton updates, one-sided `F_{1, W - 1}` split tests, promise-ranked observer deactivation under `max_state_bytes`, `river 0.26.1` oracle verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{SgtClassifier, SgtRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/sgt.rs`, `sgt/classifier.rs`, `sgt/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - Shared `GradHessStats` (exact weighted Welford + zero-subtraction Chan-Pébay parallel merge for `(W, g_mean, g_s, h_mean, h_s, gh_c)`), bounded `SgtQoObserver` (Mastelini & de Carvalho 2021 dynamic QO capped at `max_bins = 32` using exact upper bin edge `radius * (idx + 1)` with midpoint fallback and `std_prop` child-radius adaptation), `SgtTree` arena with promise-ranked observer deactivation (`promise = g_s`) keeping null-split Newton updates active after observer deactivation, and exact `crate::special::f_sf` one-sided `F_{1, W - 1}` test.
+    - Fixes all 5 verified `river 0.26.1` SGT bugs (plus zero-variance stall): (1) single sigmoid in binary cross-entropy (`g = p - y, h = p(1 - p)`, no double sigmoid); (2) fresh per-threshold `left_dl` (no `left_dlms +=` accumulation across cuts) with zero-subtraction prefix/suffix merges; (3) consistent `+ 2 * gamma / W` penalty applied before candidate ranking; (4) `last_split_attempt_at = 0.0` reset on null-split leaf updates (eliminating quadratic `gp, 2*gp, 3*gp` slowdown); (5) constant-feature safety without `ZeroDivisionError` and zero-variance `F = +inf -> p = 0` handling on noiseless constant targets.
+    - `SgtClassifier` / `SgtClassifierCfg` (`Default`, Gouk et al. 2019): binary (`C = 2`, 1 logit tree) and multi-class softmax (`C > 2`, `C` per-class logit trees sharing `cap / C`), `delta = 1e-7`, `grace_period = 200.0`, `lambda = 0.1`, `gamma = 1.0`, `radius = 0.5`, `std_prop = 0.25`, `max_bins = 32`, `sound()` & `validate_restored()`.
+    - `SgtRegressor` / `SgtRegressorCfg` (`Default`, Gouk et al. 2019): multi-target (`n_targets >= 1`, `cap / n_targets`), squared error (`g = f_hat - y, h = 1`), `sound()` & `validate_restored()`.
+  - Audits & tests: registered `SgtClassifierCfg` / `SgtRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `sgt/classifier.rs` (`exp`) in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 6 unit tests in `sgt/{classifier,regressor}.rs` + `crates/rheon-core/tests/sgt_oracle.rs` (exact `GradHessStats` & `delta_loss` parity `< 1e-12`, 4 multi-seed benchmarks vs `river 0.26.1`, validation refusals, tight-cap deactivation, 24-case proptests for clf & reg).
+- **Oracle metrics (identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Binary Clf** (`4` features, `2,000` rows, tail `500..2,000`, 5% noise, 10 seeds): `river 0.26.1` (bugged) `acc = 0.7418, ll = 0.9818` vs `rheon-core` **`acc = 0.9179, ll = 0.2807`** (`+17.6 pp` accuracy, `3.50x` lower log-loss).
+  - **S2 3-Class Softmax Clf** (`3` features, `2,500` rows, tail `800..2,500`, 10 seeds; unsupported in `river`): `rheon-core` **`acc = 0.9945, ll = 0.0289`**.
+  - **S3 Piecewise Reg** (`3` features, 4 regions, `2,000` rows, tail `500..2,000`, 10 seeds, Bayes floor `0.0500`): `river 0.26.1` `MAE = 0.0537` vs `rheon-core` **`MAE = 0.0508`**.
+  - **S4 Multi-Target Nonlinear Reg** (`2` features, `sin(pi x0)` & `1.5 x0^2 - x1 + 0.5 x0 x1`, `2,500` rows, tail `1,000..2,500`, 5 seeds): `river 0.26.1` `MAE0 = 0.0947, MAE1 = 0.1926` vs `rheon-core` **`MAE0 = 0.0663, MAE1 = 0.1836`**.
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `0.73 -> 1.41`, `20k` rows, default `256 KiB` cap):**
+  - `sgt_clf` (`C = 2`, `k = 5/10/20`): `290.4 / 381.6 / 489.5 ns/row`, `state = 81.1 / 98.6 / 85.7 KiB` (`reserved <= 250.1 KiB`, `active = 24/12/6`).
+  - `sgt_clf` (`C = 3` softmax, `k = 5/10/20`): `1.36 / 2.11 / 3.42 us/row`, `state = 40.0 / 98.6 / 88.6 KiB` (`reserved <= 247.4 KiB`).
+  - `sgt_reg` (`k = 5/10/20`): `270.1 / 300.1 / 305.5 ns/row`, `state = 108.8 / 100.4 / 108.4 KiB` (`reserved <= 251.6 KiB`, `active = 24/12/6`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::SgtClassifier(Box<SgtClassifier>)` and `ModelState::SgtRegressor(Box<SgtRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `SgtClassifierSpec` / `SgtRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_sgt.py`.
+  3. Freeze `sgt_classifier` (binary + multi-class) and `sgt_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+#### Task `620` — AMRules (`AmRules`, `AmRulesCfg`, `RuleLiteral`)
+
+- **Status:** `part` (`rheon-core` production implementation, Hoeffding variance-ratio rule spawning and expansion over bounded QO splitters, shared `LeafLinear` `Perceptron`/`Ridge` `Mean`/`Model`/`Adaptive` consequents, monotone Cantelli per-rule anomaly filter, bounded scale-free per-rule `Adwin` drift pruning, exact `state_bytes()` / `reserved_bytes() <= cap()` accounting with splitter deactivation and rule cap enforcement, `river 0.26.1` oracle verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::AmRules` variant, `OnlineModel` trait impl, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/amrules.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `AmRules` / `AmRulesCfg` / `RuleLiteral` (`Default`, Almeida et al. 2013; Duarte et al. 2016): multi-target (`n_targets >= 1`, independent rule sets sharing `cap / n_targets`), ordered (`ordered_rule_set = true`) and unordered rule-set modes, Hoeffding variance-ratio expansion (`n_min = 200`, `delta = 1e-7`, `tau = 0.05`, `min_samples_split = 5`) over bounded `QoObserver` (`radius = 0.25`, the code's default as in the Hoeffding tree regressor; corrected 2026-12-09 from `0.1`, `max_slots = 32`), reusing `crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction}` (`Adaptive` default with `Perceptron` or `Ridge` and `inherit()` across expansion), bounded scale-free `Adwin` (`AdwinRange::Window`, `drift_delta = Some(0.002)`, `adwin_max_width = 2048`) per rule, monotone Cantelli anomaly filter (`anomaly_threshold = Some(-0.75)`, `m_min = 30.0`, per-feature continuity across expansion), `rule_literals()`, `anomaly_score()`, `sound()`, and `validate_restored()`.
+    - Fixes four verified `river 0.26.1` AMRules issues: (1) fractional sample weights `w < 1.0` update linear consequents smoothly instead of truncating `int(w) == 0`; (2) anomaly scoring uses monotone non-positive Cantelli log-probability `mean_j log(min(1, 2*var / (var + d^2)))`, eliminating both MOA/`river`'s `+inf` pole as `p -> 1-` (which masked 30-sigma spikes whenever another feature sat near `1 * sd`) and `0 < proba < 1` underflow skipping of extreme outliers (`1e100`); (3) anomalous rows covered by an established rule never fall through to poison `default_rule`; (4) fresh `default_rule` after spawning preserves a finite `fallback_mean` instead of emitting `NaN` on uncovered rows.
+  - Audits & tests: registered `AmRulesCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `amrules.rs` (`log`) in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entry (`0` findings); added 3 unit tests in `amrules.rs` + `crates/rheon-core/tests/amrules_oracle.rs` (10-seed piecewise-linear & abrupt-drift benchmarks vs `river 0.26.1`, anomaly spike protection vs clean zero-spike reference and unguarded control, validation refusals, tight-cap deactivation & `set_state_cap` shrink, 24-case proptest).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Piecewise-Linear** (`4` features, `2,000` rows, tail `600..2,000`): `river 0.26.1` `ord = 0.5512, unord = 0.9036, mean = 0.8889` vs `rheon-core` **`ord(Perceptron) = 0.3781, ord(Ridge) = 0.2405, unord = 0.5929, mean = 0.6428`** (beats `river` across every mode).
+  - **S2 Abrupt Drift at row 1,500** (`4` features, `3,000` rows, tail `1,900..3,000`): `river 0.26.1` `ADWIN MAE = 0.7347 (drifts = 33)` vs `rheon-core` **`ADWIN MAE = 0.6678 (drifts = 19)`** (static no-drift control `MAE = 0.9286`).
+  - **Anomaly Spike Protection** (`26` extreme `x[2] = 30, y = -500` spikes over `1,500` rows, `Ridge` consequents): clean zero-spike reference `MAE = 0.0073` vs anomaly-guarded **`MAE = 0.0083`** (`489x` lower MAE than unguarded `MAE = 4.0579`).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `0.77 -> 0.77`, `20k` rows with mid-stream drift, default `256 KiB` cap):**
+  - `amrules_mean` (`k = 5/10/20`): `409.3 / 627.0 / 984.6 ns/row`, `state = 19.8 / 27.8 / 76.7 KiB` (`reserved <= 250.3 KiB`).
+  - `amrules_adapt_perc` (`k = 5/10/20`): `639.4 / 924.3 / 1,963.5 ns/row`, `state = 22.8 / 36.0 / 79.5 KiB` (`reserved <= 233.6 KiB`).
+  - `amrules_adapt_ridge` (`k = 5/10/20`): `864.9 / 1,488.0 / 4,545.9 ns/row`, `state = 35.9 / 29.5 / 93.6 KiB` (`reserved <= 253.3 KiB`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::AmRules(Box<AmRules>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on `AmRules` (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `AmRulesSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (target predictions + optional rule count / anomaly score), `python/rheon/_spec_tree.py` builder, `docs/MODELS.md` entry, and `tests/test_amrules.py`.
+  3. Freeze `amrules` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+#### Task `618` — Online Bagging & Boosting Wrappers (`OnlineBaggingClassifier`, `OnlineBaggingRegressor`, `OnlineBoostingClassifier`)
+
+- **Status:** `part` (`rheon-core` generic ensemble wrappers over any `rheon-core` learner via `EnsembleMember` + `OnlineModelMember`, frozen Philox `LANE_ENSEMBLE_DRAW = 8` Poisson/uniform draws, Oza–Russell bagging & AdaBoost, ADWIN bagging & boosting, Leveraging Bagging with all 5 resampling rules, BOLE error-ordered boosting, partitioned per-member `max_state_bytes` accounting & immediate `set_state_cap` shrink, `river 0.26.1` oracle parity and bug-fix verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState` wrapper variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` nested spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/ensemble.rs`, `ensemble/bagging.rs`, `ensemble/boosting.rs` (re-exported in `crates/rheon-core/src/lib.rs`) + `pub(crate)` `shrink_to_cap` / `is_sound` helpers on `HoeffdingTreeClassifier` & `HoeffdingTreeRegressor` (zero behavioral change to `OnlineModel`):
+    - `EnsembleMember` trait + zero-overhead `OnlineModelMember<M>` adapter + direct impls for `HoeffdingTree{Classifier,Regressor}`, `Hat{Classifier,Regressor}`, `Arf{Classifier,Regressor}`, `Amf{Classifier,Regressor}`, `Sgt{Classifier,Regressor}`, `AmRules`, `EwClass`, `Sgd`, `Pa`, `Ftrl`, `EwRidge`, `Rls`, `Lasso`, `Glm`, `Robust`, `Expectile`, `Krls`, and `Isotonic` (supporting both `1 + C` multi-class and `1`-output binary probability learners, and tracking per-member `pending_d_clock` so clock-decayed learners experience exact true elapsed clock time and bit-identical `predict == step` parity).
+    - `OnlineBaggingClassifier<M>` / `OnlineBaggingClassifierCfg` & `OnlineBaggingRegressor<M>` / `OnlineBaggingRegressorCfg` (`Default`, Oza & Russell 2001 / Oza 2005; Bifet et al. 2009; Bifet et al. 2010): `BaggingMethod::{Oza, Adwin, Leveraging(LeveragingRule)}` with all 5 Leveraging rules (`Bag`, `Me`, `Half`, `Wt`, `Subag`), multi-target `Mean`/`Median` regression aggregation, bounded per-member `Adwin` (`restart = false`, `max_width = 2048`, `Fixed(1.0)` clf / `Window` reg) monitoring **out-of-sample** error before learning and replacing `argmax(estimation)` on error-increase drift.
+    - `OnlineBoostingClassifier<M>` / `OnlineBoostingClassifierCfg` (`Default`, Oza & Russell 2001 / Oza 2005; Bifet et al. 2009; Barros et al. 2016): `BoostingMethod::{Oza, Adwin, Bole}`, exact `Poisson(lambda)` sequential boosting updates, SAMME-compatible `libm::log((1 - eps) / eps) + libm::log(C - 1)` vote weight with `0.0` floor for `eps >= error_bound`, and out-of-sample ADWIN replacement resetting both member and `(correct_weight, wrong_weight)`.
+    - Fixes all 4 verified `river 0.26.1` ensemble bugs: (1) `ADWINBaggingClassifier` feeding accuracy instead of error, evaluating in-sample, and resetting the best member; (2) `ADWINBoostingClassifier` hardcoding `poisson(1)` plus the same accuracy/best-member bug; (3) `LeveragingBaggingClassifier` crashing on `me` (`AttributeError`) and `half` (`TypeError`) and evaluating ADWIN in-sample after `k` updates; (4) `AdaBoostClassifier` assigning full vote weight `1.0` to worse-than-random (`eps > 0.5`) learners instead of `0.0`.
+  - Audits & tests: registered `OnlineBaggingClassifierCfg`, `OnlineBaggingRegressorCfg`, `OnlineBoostingClassifierCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `ensemble/boosting.rs` (`log`) in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 4 unit tests in `ensemble/{bagging,boosting}.rs` + `crates/rheon-core/tests/ensemble_oracle.rs` (Tier 1 seed/group/slot independence, Tier 2 exact `< 1e-13` Oza boosting equations + all 5 Leveraging rules + 7 base-learner types, Tier 3 10-seed E1–E4 benchmarks vs `river 0.26.1`, validation refusals, dynamic `set_state_cap` shrink, 24-case proptests).
+- **Oracle metrics (10-seed identical SplitMix64 streams over `HoeffdingTree*` vs `river 0.26.1`):**
+  - **E1 Stationary Nonlinear Clf** (`4` features, `2,000` rows, tail `500..2,000`, 5% noise):
+    - `oza_bag`: `river` `acc = 0.7661, ll = 0.4921` vs `rheon-core` **`acc = 0.7669, ll = 0.4903`**.
+    - `oza_boost`: `river` `acc = 0.7679, ll = 0.5859` vs `rheon-core` **`acc = 0.7724, ll = 0.5820`**.
+    - `bole`: `river` `acc = 0.7591, ll = 0.6101` vs `rheon-core` **`acc = 0.7627, ll = 0.6046`**.
+    - `lev_bag`: `rheon-core` **`acc = 0.8095, ll = 0.4388`** (`river` `0.8272, 0.4228`); all 5 Leveraging rules (`bag`, `me`, `half`, `wt`, `subag`) pass cleanly (whereas `river` crashes on `me`/`half`).
+  - **E2 Abrupt Drift Clf at row 1,500** (`4` features, `3,000` rows, tail `1,900..3,000`):
+    - **`adwin_bag`**: `river` (bugged) `acc = 0.5262, ll = 0.7132` vs `rheon-core` **`acc = 0.9128, ll = 0.3394`** (`+38.7 pp` accuracy, `2.10x` lower log-loss, `81` drift replacements).
+    - **`lev_bag`**: `river` `acc = 0.7891, ll = 0.5003` vs `rheon-core` **`acc = 0.8965, ll = 0.3937`** (`+10.7 pp` accuracy).
+    - **`adwin_boost`**: `river` (bugged) `acc = 0.5526, ll = 0.7074` vs `rheon-core` **`acc = 0.8970, ll = 0.4360`** (`+34.4 pp` accuracy, `1.62x` lower log-loss, `145` drift replacements).
+  - **E3 Stationary Nonlinear Reg** (`3` features, `2,000` rows, tail `500..2,000`): `river` `single_ht = 0.4259, bagging_reg = 0.3568` vs `rheon-core` **`mean MAE = 0.3602, median MAE = 0.3723`**.
+  - **E4 Abrupt Drift Reg at row 1,500** (`3` features, `3,000` rows, tail `1,900..3,000`): `river` `bagging_reg = 1.7243` (`rheon-core` static `1.4480`) vs `rheon-core` **`ADWIN MAE = 0.5558`** (`3.10x` lower MAE than `river`, `98` drift replacements).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.69 -> 1.79`, `20k` rows with mid-stream drift, default `256 KiB` cap, over `HoeffdingTree*`):**
+  - `adwin_bag_clf` (`M = 5`, `k = 5/10/20`): `3.91 / 5.97 / 10.32 us/row`, `res = 30.8 / 54.3 / 85.0 KiB`.
+  - `adwin_bag_clf` (`M = 10`, `k = 5/10/20`): `8.47 / 12.51 / 20.32 us/row`, `res = 66.8 / 112.7 / 207.3 KiB`.
+  - `lev_bag_clf` (`M = 5`, `k = 5/10/20`): `12.70 / 18.93 / 27.80 us/row`, `res = 143.8 / 244.1 / 253.2 KiB`.
+  - `lev_bag_clf` (`M = 10`, `k = 5/10/20`): `24.50 / 31.84 / 45.55 us/row`, `res = 250.9 / 251.6 / 248.6 KiB`.
+  - `adwin_boost_clf` (`M = 5`, `k = 5/10/20`): `5.52 / 7.76 / 15.13 us/row`, `res = 25.5 / 49.4 / 83.5 KiB`.
+  - `adwin_boost_clf` (`M = 10`, `k = 5/10/20`): `10.28 / 17.05 / 25.41 us/row`, `res = 62.5 / 152.8 / 171.8 KiB`.
+  - `adwin_bag_reg` (`M = 5`, `k = 5/10/20`): `1.56 / 1.61 / 1.63 us/row`, `state = 51.2 / 54.4 / 40.1 KiB` (`res <= 237.2 KiB`).
+  - `adwin_bag_reg` (`M = 10`, `k = 5/10`): `2.70 / 2.67 us/row`, `state = 62.1 / 52.6 KiB` (`res <= 220.9 KiB`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::{OnlineBaggingClassifier, OnlineBaggingRegressor, OnlineBoostingClassifier}` variants (wrapping boxed enum-dispatched `ModelState` base learners or concrete inner `AnyModel`) in `crates/rheon-core/src/model.rs`, implement `OnlineModel`, and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add nested-base-spec builders (`online_bagging_classifier`, `online_bagging_regressor`, `online_boosting_classifier`) in `crates/rheon-polars/src/spec/tree.rs` and `python/rheon/_spec_tree.py`, `docs/MODELS.md` entries, and `tests/test_ensemble.py`.
+  3. Freeze ensemble fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
+### 8.7 AMF (617): the cap, the load refusal, and the error-vs-cap curve (from the 2026-12-11 delegation, §6.2)
+
+*`crates/rheon-core/src/amf.rs` (`AMF_DEFAULT_STATE_BYTES`) and the CHANGELOG cite this measurement. The proposed `state_cap.rs` diff in item 5 and the golden-test note in item 6 are as the delegate wrote them; check the code for what landed.*
+
+
+**Implemented (interim defaults pending user decisions below):**
+- **Refuse load past cap (no silent pruning on load):** `OnlineModel::set_state_cap` on `AmfRegressor` and `AmfClassifier` now updates `cfg.max_state_bytes` without pruning existing nodes, and `OnlineModel::held_state` returns `Some((self.state_bytes(), self.cfg.cap()))`, so `stream/state_cap.rs:472`'s `hold_models_to_cap` refuses any load where `state_bytes() > cap` cleanly in the cap's words (`"above max_state_bytes of"` / `"above the default max_state_bytes of 262144"`, never `"damaged"`), with zero edits to forbidden `stream/`! Added `"its forest"` arm to `crates/rheon-polars/src/bank/refusals.rs:448` (`over_state_cap_message`). Relaxed `has_shape` per-tree check from `effective_max_nodes()` to user `max_nodes` while keeping `sound()`'s `reserved_bytes() <= cfg.cap()` check and adding a `forest_bytes + 2 * node_b <= cap` split guard in `learn_into`, so an uneven forest loaded at exact `state_bytes()` stays `sound()`, never exceeds `cap`, and re-saves/re-loads cleanly.
+- **Time-ordered `prune_to` (shared `time_prune_order` in `amf.rs`):** Replaced breadth-first pruning in `AmfRegTree::prune_to` and `AmfClfTree::prune_to` (used by explicit `try_set_state_cap`) with a split-time min-heap expanding retained branches in ascending child `time` order, preserving parent-before-child topological order so reverse iteration recomputes exact CTW `log_weight_tree` values. Verified in `crates/rheon-core/src/amf/cap_tests.rs` on hand-built 9-node **right-side-earlier** trees (where BFS and split-time order disagree at targets 5 and 7), on grown forests, and against a brute-force enumeration of every tree pruning (`|lwt - brute| < 1e-13`, `|pred - brute| < 1e-13`).
+- **One-time cap notice (`take_state_warning`):** Added `#[serde(default, skip_serializing_if = "std::ops::Not::not")] cap_warned: bool` and transient `#[serde(skip)] cap_warning: CapNotice` (excluded from `PartialEq`) on both `AmfRegressor` and `AmfClassifier`, firing once on the exact row where any learned tree first reaches `nodes.len() + 2 > budget_max_nodes` or `forest_bytes + 2 * node_b > cap` (never firing for explicit user `max_nodes` below the byte cap), and remaining silent across every subsequent row and save/reload under the same cap (resetting only if `set_state_cap` raises the cap with room to grow). Regenerated only the 3 unreleased `v73` fixtures that hit their byte cap (`amf_classifier`, `amf_regressor`, `amf_regressor_target`) and pinned `cap_warned` presence/omission in `layouts.rs`; zero `v72` changes, `SCHEMA_VERSION` stays `73`.
+- **Docs & docstrings:** Updated `python/rheon/_spec_amf.py`, `docs/models/forecasting-and-trees.md`, and `docs/models/clustering.md` to withdraw silent-pruning-on-load claims, document load refusal and the one-time cap notice, and state exact node counts and deepening rows at the default 256 KB cap (`k = 2, 10, 50`, multi-target, multi-class, 100 trees).
+
+**Error-vs-cap curve (Linux x86-64, single-core pinned `taskset -c 2 nice -n 10`, tail scored on last `500` / `5,000` / `50,000` rows; `rheon` `3` seeds at `1.5k`/`20k` and `2` seeds at `200k`, `river 0.26.1` uncapped `3`/`2`/`1` seeds in isolated subprocesses with a `5,000 MiB` RSS guard):**
+
+Streams:
+- Regressor: `k=2` `sin(4 x0) + cos(3 x1)` standardized + `0.1 N(0,1)` on `[0,1]^2`; `k=10` `sin(3 x0) + cos(3 x1) + 0.8 x2 x3 - 0.6 x4` standardized + `0.1 N(0,1)` (5 active + 5 noise features). `rheon` uses default `step_scale="residual"`; `abs` column shows `step_scale="absolute"` (river's exact loss) at `T=10` (`256K / 4M`).
+- Classifier: `k=2` disc `(x0-0.5)^2 + (x1-0.5)^2 < 0.16`, `k=10` ball in first 3 features `r^2 < 0.25` + 7 noise features, both with 5% label flip noise (`dirichlet=0.5`, `step=1.0`, `split_pure=False`).
+
+`amf_regressor` tail RMSE (`rheon` default `step_scale="residual"`, plus `abs` `256K/4M` and uncapped `river` with node count & peak RSS):
+
+| `k`, `N`, trees | `64 KB` | `256 KB` | `1 MB` | `4 MB` | `river` uncapped (nodes, peak RSS) |
+|---|---:|---:|---:|---:|---|
+| `k=2`, 1.5k, `T=10` | 0.2308 | 0.1341 | 0.1152 | 0.1155 | 0.1325 (29,990; 265 MiB; abs 0.1477 / 0.1342) |
+| `k=2`, 1.5k, `T=5` | 0.1942 | 0.1318 | 0.1218 | 0.1217 | 0.1400 (14,995; 252 MiB) |
+| `k=2`, 20k, `T=10` | 0.2287 | 0.1341 | 0.1072 | 0.1032 | 0.1060 (399,990; 587 MiB; abs 0.1343 / 0.1061) |
+| `k=2`, 20k, `T=5` | 0.1936 | 0.1243 | 0.1070 | 0.1048 | 0.1095 (199,995; 415 MiB) |
+| `k=2`, 200k, `T=10` | 0.2349 | 0.1362 | 0.1076 | 0.1017 | 0.1017 (3,999,990; 3,716 MiB; abs 0.1361 / 0.1020) |
+| `k=2`, 200k, `T=5` | 0.1961 | 0.1247 | 0.1061 | 0.1019 | 0.1031 (1,999,995; 1,998 MiB) |
+| `k=10`, 1.5k, `T=10` | 0.7529 | 0.6897 | 0.6316 | 0.5702 | 0.5923 (29,990; 275 MiB; abs 0.6931 / 0.5919) |
+| `k=10`, 1.5k, `T=5` | 0.7098 | 0.6525 | 0.6152 | 0.5959 | 0.6167 (14,995; 258 MiB) |
+| `k=10`, 20k, `T=10` | 0.7663 | 0.6911 | 0.6124 | 0.5422 | 0.4615 (399,990; 723 MiB; abs 0.6913 / 0.5474) |
+| `k=10`, 20k, `T=5` | 0.7158 | 0.6464 | 0.5838 | 0.5244 | 0.4877 (199,995; 489 MiB) |
+| `k=10`, 200k, `T=10` | 0.7535 | 0.6817 | 0.6083 | 0.5305 | aborted at 200k (3,999,990; >5,074 MiB RSS guard) |
+| `k=10`, 200k, `T=5` | 0.7156 | 0.6442 | 0.5742 | 0.5068 | 0.3985 (1,999,995; 2,743 MiB) |
+
+`amf_classifier` tail log-loss (accuracy in parentheses) vs uncapped `river`:
+
+| `k`, `N`, trees | `64 KB` | `256 KB` | `1 MB` | `4 MB` | `river` uncapped (nodes, peak RSS) |
+|---|---:|---:|---:|---:|---|
+| `k=2`, 1.5k, `T=10` | 0.3189 (91.7%) | 0.2753 (92.3%) | 0.2684 (92.9%) | 0.2684 (92.9%) | 0.2684 (92.5%; 4,586; 243 MiB) |
+| `k=2`, 1.5k, `T=5` | 0.2922 (91.7%) | 0.2706 (92.1%) | 0.2707 (92.1%) | 0.2707 (92.1%) | 0.2719 (91.9%; 2,360; 241 MiB) |
+| `k=2`, 20k, `T=10` | 0.3180 (91.0%) | 0.2657 (92.5%) | 0.2458 (93.4%) | 0.2427 (93.6%) | 0.2419 (93.7%; 26,620; 264 MiB) |
+| `k=2`, 20k, `T=5` | 0.2914 (91.4%) | 0.2572 (92.8%) | 0.2458 (93.4%) | 0.2459 (93.4%) | 0.2519 (93.1%; 12,833; 251 MiB) |
+| `k=2`, 200k, `T=10` | 0.3560 (89.6%) | 0.3017 (91.2%) | 0.2760 (92.2%) | 0.2681 (92.6%) | 0.2224 (94.6%; 138,760; 369 MiB) |
+| `k=2`, 200k, `T=5` | 0.3239 (90.4%) | 0.2865 (91.7%) | 0.2722 (92.4%) | 0.2679 (92.6%) | 0.2319 (94.6%; 68,411; 308 MiB) |
+| `k=10`, 1.5k, `T=10` | 0.6415 (69.2%) | 0.6103 (74.5%) | 0.5780 (76.5%) | 0.5641 (75.3%) | 0.5625 (74.7%; 16,545; 259 MiB) |
+| `k=10`, 1.5k, `T=5` | 0.6192 (70.7%) | 0.5879 (75.2%) | 0.5695 (72.6%) | 0.5726 (70.5%) | 0.5877 (70.1%; 8,291; 250 MiB) |
+| `k=10`, 20k, `T=10` | 0.6429 (69.8%) | 0.6068 (76.7%) | 0.5762 (79.3%) | 0.5493 (81.4%) | 0.5211 (79.9%; 204,597; 495 MiB) |
+| `k=10`, 20k, `T=5` | 0.6184 (70.6%) | 0.5918 (73.9%) | 0.5614 (77.0%) | 0.5388 (78.3%) | 0.5361 (75.7%; 102,848; 373 MiB) |
+| `k=10`, 200k, `T=10` | 0.6570 (69.0%) | 0.6234 (75.8%) | 0.5865 (79.7%) | 0.5515 (82.1%) | 0.4774 (83.4%; 1,885,464; 2,568 MiB) |
+| `k=10`, 200k, `T=5` | 0.6382 (70.2%) | 0.5985 (75.2%) | 0.5664 (78.0%) | 0.5355 (79.8%) | 0.4890 (79.5%; 938,869; 1,476 MiB) |
+
+**Key empirical takeaways from the curve:**
+- **1,500 rows hides the long-stream cap penalty (confirming Q9):** At default `256 KB` (`T=10`), `k=2` regressor RMSE is `+1.2%` vs uncapped `river` at `1.5k` (in `absolute` form `+11.5%`), `+26.5%` at `20k`, and `+33.9%` at `200k`; at `k=10`, it is `+16.4%` at `1.5k`, `+49.8%` at `20k`, and `+71.1%` above 5-tree `river` at `200k` (while `10`-tree `river` hits `>5.0 GiB` RSS at `200k`!). At `k=2`, `1 MB` closes most of the gap (`0.1076`, `+5.8%`) and `4 MB` ties `3.7 GiB` uncapped `river` (`0.1017` vs `0.1017`). Notice also that on `k=2` classification at `200k`, capped log-loss worsens from `20k` (`0.2657 -> 0.3017` at `256 KB`) because unbounded cumulative CTW evidence over 200k rows collapses posterior mass onto fixed coarse leaves.
+- **5 trees vs 10 trees at equal bytes:** Once capped, `5 trees` beats `10 trees` on regressor RMSE in `20/24` cells (by `2–9%` at `256 KB`, and at `k=10` even at `4 MB`: `0.5068` vs `0.5305` at `200k`) and on classifier log-loss in `21/24` cells, at `~1.6–1.8×` faster runtime (`200k` dev-wheel wall time `4–10 s` vs `7–16 s`); `10 trees` retains `+1.4–3.1 pp` higher classification accuracy at `k=10` (`82.1%` vs `79.8%` at `4 MB, 200k`).
+
+**User-owned decisions & escalations for `PLAN 694`:**
+1. **Default `max_state_bytes` (currently `256 KB`, unchanged) and default `n_estimators` (`10`, unchanged):** At `256 KB`, a 10-tree forest deepens for only `136` rows (`k=2`) or `58` rows (`k=10`), leaving a `+34%` (`k=2`) to `+71%` (`k=10`) long-stream RMSE gap vs uncapped `river`. Raising the AMF default to `1 MB` or `4 MB` would exceed `DEFAULT_STATE_BYTES` (`256 KB`), and changing `n_estimators` from `10` to `5` would depart from `river`'s default (trading `+2–9%` better capped RMSE and `1.7×` speed for `-1.4–3.1 pp` `k=10` classification accuracy). Confirm keeping `256 KB` / `10` trees or pick new defaults.
+2. **Opt-in runtime trimming (lifetime collapse at cap for drift):** Kept as "Extend Node" (stop cutting at cap, continue updating node stats and CTW weights). Adding an opt-in runtime time-ordered collapse strategy (finding and collapsing the latest split time whenever a new cut arrives earlier) is left for user sign-off; note that if adopted later, load-under-smaller-cap would naturally align with the same trimming rule.
+3. **Finite lifetime setting:** Not added (no `river` oracle; would require a standalone batch Mondrian sampler oracle). Confirm whether to schedule a `lifetime` parameter.
+4. **Public explicit prune API:** Kept internal (`AmfRegTree::prune_to` / `AmfClfTree::prune_to` and `rheon-core`'s existing `try_set_state_cap`, now split-time ordered). No new public Python or `ModelBank` prune method was added; confirm whether an explicit user-requested prune surface is wanted and its name.
+5. **Proposed arm diff in forbidden `crates/rheon-polars/src/stream/state_cap.rs:265` (§5):** Today `take_state_warning()` triggers `state_cap_notice`, whose fallback arm emits generic `"the state holds {bytes} bytes, past half of max_state_bytes ({cap}), and it grows with the events inside its window. At {cap} bytes the bank stops and refuses the run..."`. Apply the following AMF arm (mirroring `DdSketch` right above line 265; optionally also threading the stream's row count from `stream.rs:4547` if the row index is desired in the notice):
+```diff
+--- a/crates/rheon-polars/src/stream/state_cap.rs
++++ b/crates/rheon-polars/src/stream/state_cap.rs
+@@ -262,6 +262,32 @@ pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
+              {shorten}{raise}, to keep every level."
+         );
+     }
++    if matches!(
++        spec.model,
++        ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_)
++    ) {
++        let max_nodes = match &spec.model {
++            ModelKind::AmfClassifier(_) => crate::spec::amf_classifier_cfg(spec, 0, 0)
++                .ok()
++                .map(|mut c| {
++                    c.max_state_bytes = Some(cap);
++                    c.effective_max_nodes()
++                }),
++            ModelKind::AmfRegressor(_) => crate::spec::amf_regressor_cfg(spec, 0, 0)
++                .ok()
++                .map(|mut c| {
++                    c.max_state_bytes = Some(cap);
++                    c.effective_max_nodes()
++                }),
++            _ => None,
++        };
++        let nodes_word = max_nodes.map_or_else(
++            || "its node budget".to_string(),
++            |n| format!("its budget of {n} nodes a tree"),
++        );
++        return format!(
++            "a tree in the forest reached {nodes_word} ({bytes} of {cap} bytes under {called}) \
++             and stops cutting, going on learning in the nodes it has. Raise {called} (up to \
++             64 MiB) or reduce n_estimators so the forest keeps deepening."
++        );
++    }
+     format!(
+         "the state holds {bytes} bytes, past half of {called} ({cap}), and it grows with the \
+          {what} inside {window}. At {cap} bytes the bank stops and refuses the run. \
+```
+6. **Pre-existing Linux x86-64 `amf_regressor_golden` 1-ULP mismatch (`crates/rheon-core/tests/golden.rs:1748`, base `c9c190be0`):** `amf_regressor_golden` generates target `y0 = (2.0 * x[0]).sin() - x[1] + 0.1 * lcg(&mut s)` via platform `f64::sin` (the only `.sin()` in `golden.rs`) while asserting `check_bits` against macOS-generated `GOLDEN_AMF_REGRESSOR`. On Linux x86-64 glibc `sin`, row `109` (`2 * x[0] = 0.5274889713882667`) sits `0.4974` ULP from a midpoint, shifting `amf_regressor[8]` (`Target`, row `120`, target `0`) by 1 ULP (`4594865005625030524` vs `4594865005625030525`); all other `116/117` golden tests (including `amf_classifier_golden`) pass to the bit. Left untouched per §1/Rule 5; switching `golden.rs:1748` to `libm::sin(2.0 * x[0])` (or `check`) will make Linux CI green on `617`.

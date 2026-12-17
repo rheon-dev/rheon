@@ -1,7 +1,7 @@
 # Review 2026-09-12: progress
 
 Working status of `docs/REVIEW-2026-09-12.md` (passes 1–9) and
-`docs/records/REVIEW-2026-09-12-pass10.md` (pass 10: C24, S31, S32, D10, V24,
+the deleted REVIEW-2026-09-12-pass10 record (git history, aa9b13d45) (pass 10: C24, S31, S32, D10, V24,
 V25). The review documents themselves are left as the reviewer wrote them;
 this file says what has been done about each finding.
 
