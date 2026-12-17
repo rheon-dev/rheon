@@ -20,11 +20,13 @@
 //! are here. Measured on the release wheel's build (aarch64-apple-darwin,
 //! three jobs, thin LTO): this crate's optimized IR was 9.46M lines, 75% of
 //! them serde, and its compile took 7.6 GB and the link's thin LTO 8.6 GB,
-//! more than a 7 GB build machine has. Apart, this crate keeps one codegen
-//! unit, so its per-row code is optimized as one module as before, and
-//! `rheon-codec` and `rheon-load` take sixteen (`Cargo.toml`,
-//! `[profile.release.package]`): 3.0 GB for this crate's compile and
-//! 5.4 GB for the link.
+//! more than a 7 GB build machine has. Apart, this crate's per-row code is
+//! optimized as a module of its own, and each of the three crates is a
+//! quarter of the size; with `rheon-codec` and `rheon-load` at sixteen
+//! codegen units, `rheon-polars` took 3.0 GB for its compile and 5.4 GB for
+//! the link. The release build keeps one unit for every crate, as it did
+//! before the split (the apple-silicon wheel is built on a runner with the
+//! memory), so the split's effect on the build is a smaller IR for each.
 //!
 //! A new file format's save and load follow the same rule: the function
 //! that calls `rmp_serde` or `serde_json` with the file's type takes

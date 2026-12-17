@@ -1,22 +1,18 @@
 //! A bank's state file and a window run's, decoded: `rheon-polars`' load
-//! entry points, compiled here, for size.
+//! entry points, compiled here.
 //!
 //! The msgpack decoding of every type a state holds is generated where a
 //! load names its codec (`rheon_polars`' `codec` module has the
 //! mechanism), and it is most of that code: on the release wheel's build
 //! (aarch64-apple-darwin, three jobs, thin LTO) it was 2.8M of `rheon-codec`'s
 //! 9.4M lines of optimized IR, in one codegen unit however many the crate
-//! is given, since every instance is filed under `rmp_serde`'s decoder. In
-//! the wheel's link that unit was optimized beside `rheon-core`'s and
-//! `rheon-polars`' own, and the three took the link to 6.7 GB. Compiled for
-//! size here (the workspace manifest's `[profile.release.package]`), it
-//! inlines less, and the link peaks at 5.4 GB; at `opt-level` 2 it was
-//! still 6.7 GB. The saving's cost is a load's time: a bank of 5,000 group
-//! states (23 MB) loaded 3% slower than with every crate at one unit and
-//! full optimization, against 1% at full optimization here (the median of
-//! 12 interleaved rounds, each the best of nine loads). The encoding, which
-//! lost a third of a save's time at that setting, stays in `rheon-codec`,
-//! compiled for speed.
+//! is given, since every instance is filed under `rmp_serde`'s decoder.
+//! Splitting a build's units to fit a small runner (this crate at
+//! sixteen units and `opt-level = "s"`, the dependencies at sixteen)
+//! kept the link to 5.4 GB, at a bank load 3% slower, the JSON export 2% and
+//! the windowed `ewm_mean` 1.3%; the release build keeps one unit for every
+//! crate and builds the apple-silicon wheel where the memory is, so this
+//! crate is compiled for speed like the rest.
 //!
 //! `rheon_codec`'s traits call these; nothing else should need them.
 

@@ -120,6 +120,9 @@ def _steps(doc: dict):
 #: runners, which it exports as RUSTC_WRAPPER for that job only (the CLI's
 #: step clears it). It predates the local cache and does not read it.
 MATURIN_ACTION_CACHE = ("release.yml", "build the wheel")
+#: The same step on macOS, with the cache off and the memory guard's wrapper
+#: in its place (`scripts/rustc_peak.sh`, which records each rustc's peak).
+MATURIN_ACTION_MACOS = ("release.yml", "build the wheel (macOS, each rustc's memory recorded)")
 
 
 def test_no_workflow_turns_the_local_compiler_cache_on():
@@ -132,7 +135,7 @@ def test_no_workflow_turns_the_local_compiler_cache_on():
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         for env in _envs(doc):
             for key, value in env.items():
-                if key == "RUSTC_WRAPPER" and value != "":
+                if key == "RUSTC_WRAPPER" and value != "" and "scripts/rustc_peak.sh" not in value:
                     found.append(f"{path.name}: RUSTC_WRAPPER={value!r}")
                 if key.startswith("SCCACHE"):
                     found.append(f"{path.name}: {key}")
@@ -141,7 +144,10 @@ def test_no_workflow_turns_the_local_compiler_cache_on():
             if "sccache" in text:
                 found.append(f"{path.name}: {step.get('name')!r} runs or uses sccache")
             where = (path.name, step.get("name"))
-            if "sccache" in step.get("with", {}) and where != MATURIN_ACTION_CACHE:
+            if "sccache" in step.get("with", {}) and where not in (
+                MATURIN_ACTION_CACHE,
+                MATURIN_ACTION_MACOS,
+            ):
                 found.append(f"{path.name}: {step.get('name')!r} asks for sccache")
     assert not found, found
 
@@ -159,13 +165,9 @@ def test_the_dev_wheel_profile_is_release_without_its_slow_parts():
         "strip": "none",
     }
     # What the shipped wheel is built with does not move: thin LTO, one
-    # unit for the per-row crates (only the cold ones and dependencies are
-    # split, by package), symbols stripped.
+    # codegen unit for every crate (no per-package override), symbols stripped.
     release = dict(CARGO["profile"]["release"])
-    packages = release.pop("package")
     assert release == {"lto": "thin", "codegen-units": 1, "strip": "symbols"}
-    for crate in ("rheon-core", "rheon-polars", "rheon-py", "rheon-cli"):
-        assert crate not in packages, crate
 
 
 #: A build with the dev profile, as a command line or an argument list.

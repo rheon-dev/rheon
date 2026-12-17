@@ -424,8 +424,10 @@ def test_every_wheel_is_installed_and_run_where_it_belongs():
     runs = [s for s in steps if "scripts/wheel_smoke.py" in str(s.get("run", ""))]
     smoke = [s for s in runs if "--bare" not in s["run"]]
     bare = [s for s in runs if "--bare" in s["run"]]
+    # The Apple-silicon wheel is cross-built on an Intel runner, which cannot
+    # run it: `smoke-arm64` does, on an arm64 runner (below).
     assert [s["if"] for s in smoke] == [
-        "matrix.manylinux != 'musllinux_1_2'",
+        "matrix.manylinux != 'musllinux_1_2' && !matrix.cross",
         "matrix.manylinux == 'musllinux_1_2'",
     ]
     # The wheel alone, as `pip install rheon` leaves it, on the same two paths.
@@ -453,6 +455,68 @@ def test_every_wheel_is_installed_and_run_where_it_belongs():
     assert steps.index(native) > max(
         i for i, s in enumerate(steps) if "upload-artifact" in str(s.get("uses", ""))
     )
+
+
+def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
+    """With every crate at one codegen unit the arm64 wheel's link peaks at
+    8.6 GB, over the 7 GB of ``macos-latest``'s arm64 runner and under the
+    14 GB of the Intel one, which the x86-64 macOS wheel already builds on.
+    The Intel runner cannot run what it builds for arm64, so the smoke runs
+    on an arm64 runner, and ``publish`` waits for it."""
+    legs = JOBS["build"]["strategy"]["matrix"]["include"]
+    arm = next(leg for leg in legs if leg["target"] == "aarch64-apple-darwin")
+    intel = next(leg for leg in legs if leg["target"] == "x86_64-apple-darwin")
+    assert arm["os"] == intel["os"] == "macos-15-intel"
+    assert arm["cross"] is True and "cross" not in intel
+    assert arm["cli"] is True and "x86" not in arm  # no AVX2 flags for ARM
+    # Both variants, both jobs.
+    assert JOBS["build"]["strategy"]["matrix"]["variant"] == ["default", "compat"]
+    steps = JOBS["build"]["steps"]
+    toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
+    assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
+    # The CLI is built for the target, and its artifact is read from there.
+    cli = next(s for s in steps if s.get("name") == "build the CLI")
+    assert '--target "$CROSS_TARGET"' in cli["run"]
+    assert cli["env"]["CROSS_TARGET"] == "${{ matrix.cross && matrix.target || '' }}"
+    upload = next(s for s in steps if "cli-" in str(s.get("with", {}).get("name", "")))
+    assert "matrix.cross && format('{0}/', matrix.target)" in upload["with"]["path"]
+    # The smoke on arm64, per variant, from the artifact the build uploaded.
+    job = JOBS["smoke-arm64"]
+    assert job["runs-on"] == "macos-latest"
+    assert job["needs"] == ["version", "build"]
+    assert job["strategy"]["matrix"]["variant"] == ["default", "compat"]
+    download = next(s for s in job["steps"] if "download-artifact" in str(s.get("uses", "")))
+    assert download["with"]["name"] == "wheel-aarch64-apple-darwin-${{ matrix.variant }}"
+    runs = " ".join(str(s.get("run", "")) for s in job["steps"])
+    assert 'wheel_smoke.py --version "$VERSION"' in runs
+    assert 'wheel_smoke.py --bare --version "$VERSION"' in runs
+    assert "smoke-arm64" in _needs("publish")
+
+
+def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memory():
+    """Both macOS wheel jobs run every compile under ``scripts/rustc_peak.sh``
+    and end with the table and a failure when one came within 2 GiB of the
+    runner's memory (``scripts/rustc_peak_report.py``)."""
+    steps = JOBS["build"]["steps"]
+    wheel = next(s for s in steps if "build the wheel (macOS" in s.get("name", ""))
+    assert wheel["if"] == "runner.os == 'macOS'"
+    assert wheel["env"]["RUSTC_WRAPPER"] == "${{ github.workspace }}/scripts/rustc_peak.sh"
+    assert (
+        wheel["with"]["sccache"] == "false"
+    )  # a server would run rustc out of the wrapper's reach
+    other = next(s for s in steps if s.get("name") == "build the wheel")
+    assert other["if"] == "runner.os != 'macOS'"
+    assert other["with"]["sccache"] == "true"
+    cli = next(s for s in steps if s.get("name") == "build the CLI")
+    assert "rustc_peak.sh" in cli["env"]["RUSTC_WRAPPER"] and "macOS" in cli["env"]["RUSTC_WRAPPER"]
+    assert cli["env"]["RUSTC_PEAK_LOG"] == wheel["env"]["RUSTC_PEAK_LOG"]
+    assert "CARGO_BUILD_JOBS=3" in cli["run"]
+    report = next(s for s in steps if "peak memory" in s.get("name", ""))
+    assert report["if"] == "always() && runner.os == 'macOS'"
+    assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
+    assert steps.index(report) > steps.index(next(s for s in steps if s is cli))
+    for name in ("rustc_peak.sh", "rustc_peak_report.py"):
+        assert (REPO / "scripts" / name).stat().st_mode & 0o111, name
 
 
 def _wheel_smoke():
