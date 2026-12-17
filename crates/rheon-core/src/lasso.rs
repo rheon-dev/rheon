@@ -1056,15 +1056,15 @@ impl Lasso {
         };
         // Each target's Kish size under the default floor, as the stream
         // reads it (review 2.2 A, B1).
-        let mut kish = Vec::new();
-        let by_kish = gated && self.targets_kish(&mut kish);
-        let open = !gated || by_kish || n_eff >= self.cfg.min_weight;
+        let mut kish = if gated { self.kish_sizes() } else { None };
+        let open = !gated || kish.is_some() || n_eff >= self.cfg.min_weight;
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(m * np, f64::NAN);
         if let (true, Some(beta)) = (open, &self.beta) {
             for j in 0..m {
-                if wj[j] > 0.0 && self.kish_serves(by_kish, &kish, j) {
+                let size = kish.as_mut().and_then(Iterator::next);
+                if wj[j] > 0.0 && self.kish_serves(size) {
                     for li in 0..np {
                         // A `β·x` that overflows is no prediction: withheld,
                         // as `kalman` withholds one. Finite coefficients
@@ -1916,8 +1916,7 @@ impl OnlineModel for Lasso {
         let weights = self.window_weights();
         self.predict_with_into(x, weights.as_ref(), holds, out);
         // Each target by its Kish size before the row (review 2.2 A, B1).
-        let mut kish_short = Vec::new();
-        let withheld = self.floor_withholds(out.n_eff, &mut kish_short);
+        let withheld = self.floor_withholds(out.n_eff, &mut out.target_kish);
         // The predictions the selection scores: the ones the row was served,
         // where the caller held it for its label and hands them
         // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else
@@ -2097,7 +2096,7 @@ impl OnlineModel for Lasso {
         // read until the next solve moved 4.2e-2).
         // `min_weight` withholds the output; the selection scored it.
         if withheld {
-            self.withhold_short(&kish_short, &mut out.pred, np);
+            self.withhold_short(&out.target_kish, &mut out.pred, np);
         }
         if weight <= 0.0 {
             return;
