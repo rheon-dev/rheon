@@ -1047,7 +1047,10 @@ impl ClockState {
     /// drain's last row is kept. The box is freed out of line: a drain is
     /// rare, and a free on the row's own path made every accepted row of
     /// a float clock save and restore its registers around the call
-    /// (17 instructions of a row of 98 on arm64).
+    /// (17 instructions of a row of 98 on arm64). On x86-64 the call out of
+    /// line still did (11 of 113), so the stamped clocks' short cuts
+    /// (`step_forward`, `ns_forward`) do not call this: they decline the
+    /// row after a drain, and the general step forgets it.
     #[inline(always)]
     fn forget_last_row(&mut self) {
         if self.last_row.is_some() {
@@ -1564,6 +1567,12 @@ impl ClockState {
         if !(raw >= 0.0) || raw > 1e308 {
             return None;
         }
+        // The first row after a drain goes the general way, which forgets
+        // the drain's last row: a free here, even out of line, kept the
+        // short cut's registers saved and restored on every row on x86-64.
+        if self.last_row.is_some() {
+            return None;
+        }
         let ex = self.exact.as_mut()?;
         let capped = raw > cfg.gap_cap;
         // `raw.min(cap)`, taken on the comparison just made: the same double
@@ -1584,7 +1593,7 @@ impl ClockState {
         let stamp = Stamp::Raw(c, ex.removed);
         let elapsed_stamp = Stamp::Raw(c, ex.elapsed_removed);
         self.prev_clock = clock;
-        self.forget_last_row();
+        // No drain's last row to forget: declined above.
         self.prev_session = session;
         self.started = true;
         // The accepted row's arm, its fold of the skipped rows' time
@@ -1635,8 +1644,10 @@ impl ClockState {
         else {
             return None;
         };
+        // As `step_forward`: the first row after a drain goes the general way.
         if matches!((session, self.prev_session), (Some(s), Some(q)) if s != q)
             || !self.pending_int.is_zero()
+            || self.last_row.is_some()
         {
             return None;
         }
@@ -1661,7 +1672,7 @@ impl ClockState {
         let stamp = Stamp::Ns(ex.ns);
         let elapsed_stamp = Stamp::Ns(ex.elapsed_ns);
         self.prev_clock = Some(ClockValue::Ns(c));
-        self.forget_last_row();
+        // No drain's last row to forget: declined above.
         self.prev_session = session;
         self.started = true;
         let total = self.pending + d;
@@ -5185,6 +5196,9 @@ mod task_252_paths {
         assert_eq!(dr_adv.capped, d_adv.capped);
         assert_eq!(dr_adv.stamp, d_adv.stamp);
         assert_eq!(dr_adv.elapsed_stamp, d_adv.elapsed_stamp);
+        // The row after a drain is a row: the drain's last row (10) is
+        // forgotten, whichever way the step takes it.
+        assert_eq!(drained.last_row_clock(), Some(ClockValue::F64(70.0)));
 
         // Temporal ns clock: 0 -> 10s via drain at 6s matches direct 0 -> 10s.
         let sec = 1_000_000_000i64;
@@ -5200,6 +5214,7 @@ mod task_252_paths {
         assert_eq!(tr.d_clock, td.d_clock);
         assert_eq!(tr.stamp, td.stamp);
         assert_eq!(tr.elapsed_stamp, td.elapsed_stamp);
+        assert_eq!(t_dr.last_row_clock(), Some(ClockValue::Ns(10 * sec)));
 
         // Row-count clock: O(1) advance_rows_skipped matches step-by-step skipped rows.
         let mut r_step = ClockState::new();
