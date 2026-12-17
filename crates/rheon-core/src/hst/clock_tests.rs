@@ -280,7 +280,10 @@ fn a_clock_state_that_does_not_match_its_setting_is_refused() {
 
 #[test]
 fn learned_limits_row_clock_matches_window_rows_and_predict_at_boundary_to_the_bit() {
-    for w in [1usize, 5, 16] {
+    // From rows that identify the learned box's marks (19 of equal weight;
+    // these weigh 2 every fourth row, Kish's size 21.4 at 24): a shorter
+    // clock period holds open until they do (the next test).
+    for w in [24usize, 32, 40] {
         let mut rows_form = HalfSpaceTrees::new(HalfSpaceTreesCfg {
             limits: vec![None, None],
             ..cfg_with(None, Some(w))
@@ -311,4 +314,136 @@ fn learned_limits_row_clock_matches_window_rows_and_predict_at_boundary_to_the_b
             same(want.n_eff, got.n_eff, &format!("w={w} row={i} n_eff"));
         }
     }
+}
+
+/// The first clock period under learned limits stays open until its rows
+/// identify both marks the box is read from, whatever the clock: two rows
+/// a period apart do not close it, and the box is read from the rows that
+/// do. The rows form closes at the `window_rows` it was given.
+#[test]
+fn a_thin_first_period_waits_for_the_box_marks() {
+    let learned = |clock: Option<f64>, rows: Option<usize>| {
+        HalfSpaceTrees::new(HalfSpaceTreesCfg {
+            limits: vec![None, None],
+            ..cfg_with(clock, rows)
+        })
+        .unwrap()
+    };
+    let mut m = learned(Some(10.0), None);
+    m.stamp_next(Stamp::Raw(0.0, 0.0));
+    m.step(&row(0), &[], 1.0, 1.0);
+    // The second row is 40 periods on: the period is past its span.
+    m.stamp_next(Stamp::Raw(400.0, 0.0));
+    let s = m.step(&row(1), &[], 400.0, 1.0);
+    assert!(m.warming(), "two rows identify no 5% mark");
+    assert!(s.pred[0].is_nan());
+    let mut t = 400.0;
+    let mut closed_at = None;
+    for i in 2..60 {
+        t += 1.0;
+        m.stamp_next(Stamp::Raw(t, 0.0));
+        m.step(&row(i), &[], 1.0, 1.0);
+        if !m.warming() {
+            closed_at = Some(i);
+            break;
+        }
+    }
+    // 19 rows of equal weight identify the 5% and 95% marks; the 20th row
+    // finds the period closed.
+    assert_eq!(closed_at, Some(19));
+    assert!(crate::level_identified(0.05, 19.0) && !crate::level_identified(0.05, 18.0));
+    // Uneven weights: Kish's size, not the count, is what identifies.
+    let mut m = learned(Some(10.0), None);
+    let mut t = 0.0;
+    let mut opened = None;
+    for i in 0..400 {
+        m.stamp_next(Stamp::Raw(t, 0.0));
+        // One row a hundred times the rest: Kish's size of the first k rows
+        // is (100 + k - 1)² / (10⁴ + k - 1), under 19 until the 345th, each
+        // row two periods after the last.
+        m.step(&row(i), &[], 1.0, if i == 0 { 100.0 } else { 1.0 });
+        t += 20.0;
+        let k = (i + 1) as f64;
+        let kish = (99.0 + k).powi(2) / (9999.0 + k);
+        if kish < 19.0 {
+            assert!(m.warming(), "row {i}: Kish's size {kish}");
+        } else if opened.is_none() {
+            opened = Some(i);
+        }
+    }
+    assert!(!m.warming());
+    assert_eq!(opened, Some(344));
+    // The rows form closes at its count, the clock form on the row after
+    // 19 rows.
+    let mut rows_form = learned(None, Some(2));
+    let mut clock_form = learned(Some(2.0), None);
+    for i in 0..40 {
+        rows_form.step(&row(i), &[], 1.0, 1.0);
+        clock_form.stamp_next_on_rows(Stamp::Raw((i + 1) as f64, 0.0));
+        clock_form.step(&row(i), &[], 1.0, 1.0);
+        assert_eq!(rows_form.warming(), i < 1, "row {i}");
+        assert_eq!(clock_form.warming(), i < 19, "row {i}");
+    }
+}
+
+/// The box a thin first period learns, against the true quantiles: standard
+/// normal rows, the first two a period apart, then a row a unit. Each
+/// feature's 5% and 95% marks (read back from the box, whose centre is their
+/// midpoint and whose half-width is 1.7 times their spread) lie within four
+/// standard errors of `Φ⁻¹(0.05)` and `Φ⁻¹(0.95)` at the rows the box was
+/// read from, `√(p(1-p)/n) / φ(z)`, and those rows identify the marks. A
+/// box frozen from the first two rows, as the period's span alone closed
+/// it, is read from rows that identify neither.
+#[test]
+fn a_thin_first_periods_box_is_read_from_rows_that_identify_its_marks() {
+    // Φ⁻¹(0.95) and φ there, to the double (scipy.stats.norm.ppf / .pdf).
+    const Z95: f64 = 1.644_853_626_951_472_2;
+    const PHI95: f64 = 0.103_135_640_375_371_28;
+    let mut worst: f64 = 0.0;
+    for seed in 0..20u64 {
+        let mut m = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+            limits: vec![None, None],
+            ..cfg_with(Some(250.0), None)
+        })
+        .unwrap();
+        let mut word = 0x9E37_79B9_7F4A_7C15u64 ^ (seed << 32);
+        let mut draw = || {
+            word = word.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = word;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            crate::philox::normal(z ^ (z >> 31))
+        };
+        let stamps = [0.0, 100.0]
+            .into_iter()
+            .chain((0..400).map(|i| 250.0 + f64::from(i)));
+        let mut last = 0.0;
+        let mut rows_read = None;
+        for t in stamps {
+            let x = [draw(), draw()];
+            let learned = m.w_sum;
+            m.stamp_next(Stamp::Raw(t, 0.0));
+            m.step(&x, &[], t - last, 1.0);
+            last = t;
+            if !m.warming() {
+                rows_read = Some(learned);
+                break;
+            }
+        }
+        let n = rows_read.expect("the first period closes");
+        assert!(crate::level_identified(0.05, n), "seed {seed}: {n} rows");
+        let se = (0.05f64 * 0.95 / n).sqrt() / PHI95;
+        for &(a, b) in m.learned_limits.as_ref().unwrap() {
+            let (centre, spread) = (0.5 * (a + b), (b - a) / 3.4);
+            for (mark, truth) in [(centre - spread / 2.0, -Z95), (centre + spread / 2.0, Z95)] {
+                let z = (mark - truth) / se;
+                worst = worst.max(z.abs());
+                assert!(
+                    z.abs() <= 4.0,
+                    "seed {seed}: mark {mark} against {truth}, {z} SE at {n} rows"
+                );
+            }
+        }
+    }
+    assert!(worst > 0.5, "the marks are estimates: {worst}");
 }
