@@ -11,7 +11,7 @@
 
 **Zero models in `v2.1.0` (`47/47`) and zero Wave 3 core models (`12/12`) can grow without bound inside a group.** Every data-sized component — clock-span windows, event queues, warm-up/start/refit buffers, tree/forest/rule nodes, dictionary atoms, sketches, ADWIN buckets, held embargo/label rows, STL/MSTL embargo rings, conformal rings, clock-HAC rings, feature-KS rings, and HLL registers — is bounded by spec-time validation (`max_state_bytes`, default `256 KiB`, ceiling `64 MiB`), runtime `clock_span::HeldCap` (warn once at half, refuse row atomically at cap), fixed-capacity ring/eviction, or graceful observer deactivation/pruning, alongside `window_budget`, `refit_budget`, `bin_budget`, and bank-wide `max_total_bytes` (default `1 GiB` notice, settable with `inf` opt-out).
 
-The direct code audit surfaced **five concrete findings**: **three closed in this commit** (Wave 3 code/tests + `docs/EXTENDING.md`), and **two `v2.1.0` / `v73` architectural defects** documented below for the coordinator (untouched on `v2.1.0` `rheon-polars` per `DELEGATION-2026-12-06.md` §4):
+The direct code audit surfaced **five concrete findings**: **three closed in this commit** (Wave 3 code/tests + `docs/EXTENDING.md`), and **two `v2.1.0` / `v73` architectural defects** documented below for the coordinator (untouched on `v2.1.0` `rheon-polars` per the deleted delegation record of 2026-12-06 (git history, aa9b13d45) §4):
 
 | # | Area | Finding | Severity | Action in Task 537 |
 |---|---|---|---|---|

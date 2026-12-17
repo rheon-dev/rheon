@@ -284,7 +284,7 @@ def citations(text: str) -> list[str]:
         "the second review of 2026-09-15",
         "docs/REVIEW-2026-09-18.md",
         "docs/WARMUP-AND-CONVERGENCE.md",
-        "records/PHRASING.md",
+        "records/README-ITERATIONS.md",
         "docs/HUBER.md §8",
         "(E37)",
     ],
@@ -299,7 +299,7 @@ def test_every_record_is_held():
     held = set(records())
     by_hand = {
         "ENHANCEMENTS", "IMPROVEMENTS", "SIMPLIFICATION", "README-ITERATIONS",
-        "PHRASING", "BEYOND-O-STATE", "CLUSTERING", "BOOSTED-TREES",
+        "BEYOND-O-STATE", "CLUSTERING", "BOOSTED-TREES",
         "ARROW-SOURCES", "WARMUP-AND-CONVERGENCE", "MARGINAL-LAGS-AND-BINS",
         "MARGINAL-AT-WIDTH", "GBDT-ADAPTER", "ANSWERS-E54-E64", "HUBER",
     }  # fmt: skip

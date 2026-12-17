@@ -5,7 +5,7 @@ word for word, the ideas it applied, the counts before and after, and the
 verdict on the result. Read it to see which prompts produced a better
 document, and to choose the next ideas to apply. The rules the ideas became
 are in [WRITING.md](../WRITING.md), and the reports behind them in
-[PHRASING.md](PHRASING.md).
+the phrasing log (deleted 2026-12-17; in git history, aa9b13d45).
 
 | section | what it holds |
 |---|---|
@@ -993,7 +993,7 @@ every guide to have a readme section. The goal is to have one place to
 discover the full list of features."
 
 **Scope:** the whole README. The map's README rows, copied as WRITING §2
-asks (the full table is in `docs/records/DOCS-REWRITE-MAP.md`, *README.md*);
+asks (the full table is in the deleted DOCS-REWRITE-MAP record (git history, aa9b13d45), *README.md*);
 where each section went:
 
 | section | lands in |
