@@ -4972,7 +4972,10 @@ functions or window operators, outside the `Moves:` grammar.
   a `holt` row and 68 of the 70 it added to a sequential test's. The cases
   of 1,000 groups of one row each change by -0.3% and -1.0%: their cost is
   each group's setup, not its row. Every output, notice and saved state is
-  the same to the bit. Not measured on x86.
+  the same to the bit. Not measured on x86. Checks added later in this
+  release (the Kish floor's reads) take part of it back again: against
+  2.1.0, `scripts/benchmark.py` still reads a `holt` bank at 0.92 of its
+  speed.
 
 - **A wide `ewridge` reads a solve's data shares with a sixth of the
   arithmetic.** The shares behind `support_coef`, the effective degrees of
