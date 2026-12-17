@@ -13,11 +13,12 @@
 //!
 //! Why a crate of its own: the encodings are most of the code a build of
 //! `rheon-polars` would otherwise generate, and they run once a save or a
-//! load, never a row. Apart, `rheon-polars` keeps one codegen unit for its
-//! per-row code, and this crate takes sixteen (the workspace manifest's
-//! `[profile.release.package]`), which a build of the release wheel needs to
-//! stay inside a 7 GB build machine. The decoding is the larger half, and
-//! `rheon-load` compiles it for size (its crate docs have the measurement).
+//! load, never a row. Apart, `rheon-polars`' optimized IR is 2.75M lines
+//! where it was 9.46M, and a build of the release wheel peaks at 5.3 GB in
+//! its link where it was 8.6 GB (aarch64-apple-darwin, three jobs), with the
+//! codegen units of this crate and `rheon-load` split sixteen ways; the
+//! release build keeps one unit for each, and `rheon-load`'s crate docs have
+//! the account.
 //!
 //! ```
 //! use rheon_codec::BankFiles;

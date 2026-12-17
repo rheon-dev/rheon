@@ -124,83 +124,15 @@ codegen-units = 1
 # that names the bug is intact and only the frame list goes.
 strip = "symbols"
 
-# The bank's state files and JSON export (`rheon-codec`, whose crate docs say
-# why it is a crate of its own): cold code, most of what the workspace
-# generates, split sixteen ways so that no one module of it holds a build
-# machine's memory. The per-row crates keep one unit.
-[profile.release.package.rheon-codec]
-codegen-units = 16
-
-# The state files' decoding, compiled for size: its crate docs give the
-# measurement (the link's peak, and a load's time).
-[profile.release.package.rheon-load]
-codegen-units = 16
-opt-level = "s"
-
-# Every dependency sixteen ways too, but the dense kernels below: Polars'
-# crates at one unit were the rest of the release link's peak (with the
-# serde code out of the build, 6.9 GB on aarch64-apple-darwin with three
-# jobs, against 4.6 GB at sixteen), and the bank's per-row paths ran no
-# slower with them at sixteen (90 cases timed in 20 interleaved rounds:
-# geometric mean 1.000, no case outside its own round-to-round spread).
-# The faer and gemm crates and `pulp` keep one unit: they are the matrix
-# kernels a fit's time is spent in, and their inlining is what a split
-# would change. A named package wins over `"*"`.
-[profile.release.package."*"]
-codegen-units = 16
-
-[profile.release.package.faer]
-codegen-units = 1
-
-[profile.release.package.faer-traits]
-codegen-units = 1
-
-[profile.release.package.gemm]
-codegen-units = 1
-
-[profile.release.package.gemm-common]
-codegen-units = 1
-
-[profile.release.package.gemm-f64]
-codegen-units = 1
-
-[profile.release.package.nano-gemm]
-codegen-units = 1
-
-[profile.release.package.nano-gemm-core]
-codegen-units = 1
-
-[profile.release.package.nano-gemm-f64]
-codegen-units = 1
-
-[profile.release.package.private-gemm-x86]
-codegen-units = 1
-
-[profile.release.package.pulp]
-codegen-units = 1
-
-# `libm`, whose functions the models call per row, and rayon's crates, which
-# a grouped bank's chunk runs on, keep one unit as well: at sixteen the
-# wheel's `kmeans` ran 8% slower (4 features, K=8; 0 of 6 interleaved
-# rounds faster) and `pa` 3%, and at one both were level, the link's peak
-# unchanged (5.3 GB).
-[profile.release.package.libm]
-codegen-units = 1
-
-[profile.release.package.rayon]
-codegen-units = 1
-
-[profile.release.package.rayon-core]
-codegen-units = 1
-
-[profile.release.package.crossbeam-deque]
-codegen-units = 1
-
-[profile.release.package.crossbeam-epoch]
-codegen-units = 1
-
-[profile.release.package.crossbeam-utils]
-codegen-units = 1
+# Every crate keeps one codegen unit, as in 2.1.0. A split (`rheon-codec` and
+# the dependencies at sixteen, `rheon-load` at `opt-level = "s"`) took the
+# release link's peak from 8.6 to 5.3 GB on aarch64-apple-darwin with three jobs,
+# at the price of a bank load 3% slower, its JSON export 2% and the
+# 12,500-unit `ewm_mean`/`ewm_sum` about 1.3%; the Apple-silicon wheel is
+# instead built on the Intel runner, which has the memory (release.yml), and
+# `scripts/rustc_peak.sh` fails the job if a compile comes within 2 GB of the
+# machine's. docs/records/PLAN.md, tasks 773 and 774, have the numbers and the
+# way back to the split.
 
 # The instruction-count cases (crates/rheon-bench, budgets.toml): release's
 # code generation -- thin LTO, one codegen unit -- so a count is of the

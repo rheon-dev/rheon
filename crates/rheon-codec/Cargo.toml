@@ -16,7 +16,7 @@ unsafe_code = "forbid"
 
 [dependencies]
 rheon-polars.workspace = true
-# The decoding, compiled apart and for size (its crate docs say why).
+# The decoding, compiled apart (its crate docs say why).
 rheon-load.workspace = true
 polars.workspace = true
 serde_json.workspace = true
