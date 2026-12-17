@@ -1105,7 +1105,7 @@ def _coord_repo(tmp_path: Path) -> Path:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "claude md")
     remote = tmp_path / "rheon.git"
-    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     _git(repo, "remote", "add", "rheon", str(remote))
     _git(repo, "push", "-q", "rheon", "main")
     _git(repo, "fetch", "-q", "rheon")
