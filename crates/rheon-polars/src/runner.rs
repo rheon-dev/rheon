@@ -915,14 +915,13 @@ impl RunConfig {
         match &self.load_state {
             Some(p) => {
                 let bytes = std::fs::read(p).map_err(|e| io_err("loading state", p, e))?;
-                C::load_bank(&bytes, Some(&self.specs), self.max_total_bytes)
-                    .map_err(|e| {
-                        // The bank's refusal names the state file; this names
-                        // which one, in its place.
-                        let e = e.to_string();
-                        let body = e.strip_prefix("state file: ").unwrap_or(&e);
-                        polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
-                    })
+                C::load_bank(&bytes, Some(&self.specs), self.max_total_bytes).map_err(|e| {
+                    // The bank's refusal names the state file; this names
+                    // which one, in its place.
+                    let e = e.to_string();
+                    let body = e.strip_prefix("state file: ").unwrap_or(&e);
+                    polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
+                })
             }
             None => Bank::new_with_total(self.specs.clone(), self.max_total_bytes)
                 .map_err(|e| polars_err!(ComputeError: "{}", e)),
