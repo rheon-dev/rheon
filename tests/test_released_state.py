@@ -571,6 +571,10 @@ KISH_FLOOR_KINDS = frozenset(
     }
 )
 
+#: The reason a moved spec names a level of its own short of the default
+#: floor, beside `below_min_weight`: `deco`'s per-value levels.
+LEVEL_FLOOR = {"deco": "below_warm_rows"}
+
 #: The moved specs whose rows' `error_inflation` reads the row's own weight
 #: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
 #: U3, "switch"), by the releases whose files it covers, the first
@@ -2180,10 +2184,13 @@ def _kish_floor_masked(
     rows = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
     if not rows:
         return got, want, [], 0
+    # A floor's reasons: `deco` holds each value's level to the same floor
+    # and names a level short of it `below_warm_rows`.
+    floors = ({None, "below_min_weight"}, {None, LEVEL_FLOOR.get(name, "below_min_weight")})
     out = [
         f"{reason} at row {i}: {a[i]!r} against the release's {b[i]!r}"
         for i in rows
-        if {a[i], b[i]} != {None, "below_min_weight"}
+        if {a[i], b[i]} not in floors
     ]
     if weight in got.columns and weight in want.columns:
         u, v = got[weight].to_numpy(), want[weight].to_numpy()

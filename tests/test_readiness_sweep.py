@@ -189,7 +189,9 @@ GATE_KEYS = frozenset(
 #: state, which a ``min_weight`` given does not keep (PLAN 753). ``ew_cov``'s
 #: shrinkage keeps a ``kish`` of what it learned, so the key is left out of
 #: the comparison for these kinds alone.
-KISH_KINDS = frozenset({"pa", "ftrl", "sgd", "glm", "expectile", "kalman", "kmeans", "micro"})
+KISH_KINDS = frozenset(
+    {"pa", "ftrl", "sgd", "glm", "expectile", "kalman", "kmeans", "micro", "deco", "bocpd"}
+)
 
 #: The values each grid steps through, loosest first.
 MIN_WEIGHTS = (3.0, 10.0, 30.0)

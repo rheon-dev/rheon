@@ -22,7 +22,7 @@ import pytest
 
 from rheon import polars as rp
 from test_model_registry import MINIMAL
-from test_withheld_reason_every_kind import _SPARSE, _forms, _frame
+from test_withheld_reason_every_kind import _SPARSE, _forms, _frame, _spec
 
 TIER = "essential"
 
@@ -203,6 +203,20 @@ def test_a_window_emptied_by_a_halt_is_not_ready() -> None:
 _READS_THE_ROW = {"feature_negative", "outside_link_range"}
 
 
+def _clocked_forms(name: str) -> list[tuple[str, object]]:
+    """The kind on a clock column, decayed on it (with a weight column where
+    it takes one), and under a window of clock units where it takes one:
+    ``at`` is a clock, so a spec with no clock column has none."""
+    out: list[tuple[str, object]] = []
+    for more in ({"weight": "w"}, {}):
+        try:
+            out.append(("clock column", _spec(name, clock="t", gap_cap=1e9, **more)))
+            break
+        except (TypeError, ValueError):
+            continue
+    return out + [f for f in _forms(name) if f[0] == "clock window"]
+
+
 def _reasons(out: pl.DataFrame) -> list[str | None]:
     return [out[c][0] for c in out.columns if c.startswith("withheld_reason")]
 
@@ -211,22 +225,18 @@ def _reasons(out: pl.DataFrame) -> list[str | None]:
 def test_ready_is_the_probe_of_weight_zero_for_every_kind(name: str) -> None:
     """``ready`` equals "the probe row at ``at`` is withheld by no reason that
     reads its features", at the group's own clock, a little past it, a clock
-    step on and far beyond any window, on the row clock and under a window of
-    clock units."""
+    step on and far beyond any window, under a clock column with and without
+    a window of clock units. A spec with no clock column has no ``at``."""
     df = _frame(name)
-    forms = _forms(name)
-    assert forms
+    forms = _clocked_forms(name)
+    assert forms, f"{name}: no form on a clock column"
     for label, spec in forms:
         bank = rp.ModelBank([spec])
         bank.fit_predict(df)
         last_t = float(df["t"][-1])
-        clocked = spec.get("clock") is not None
-        for at in (
-            [None, last_t, last_t + 0.5, last_t + 3.0, last_t + 1000.0] if clocked else [None]
-        ):
-            probe = df.tail(1)
-            if at is not None:
-                probe = probe.with_columns(t=pl.lit(at))
+        assert "ready" not in bank.last_row().columns
+        for at in (last_t, last_t + 0.5, last_t + 3.0, last_t + 1000.0):
+            probe = df.tail(1).with_columns(t=pl.lit(at))
             out = bank.predict(probe)["m"].struct.unnest()
             reasons = _reasons(out)
             expect = all(r is None or r in _READS_THE_ROW for r in reasons)
@@ -442,14 +452,18 @@ def test_specs_with_clocks_of_two_types_are_read_one_at_a_time() -> None:
         ]
     )
     bank.fit_predict(df)
-    with pytest.raises(ValueError, match="clocks of different types"):
+    # One `at` is of one clock's type: the other spec's refuses it, naming
+    # itself.
+    with pytest.raises(TypeError, match='spec "m": clock column "s" is temporal'):
         bank.last_row(at=3.0)
     # Without `at` there is no `age`, and the specs stack as in 2.1.0.
     assert bank.last_row().height == 2
+    assert "age" not in bank.last_row().columns
     with pytest.raises(ValueError, match="one clock column of the result holds one type"):
         bank.groups()
-    assert bank.last_row("m")["age"].dtype == pl.Duration("us")
-    assert bank.last_row("n")["age"].dtype == pl.Float64
+    at = _ORIGIN + dt.timedelta(seconds=60)
+    assert bank.last_row("m", at=at)["age"].dtype == pl.Duration("us")
+    assert bank.last_row("n", at=60.0)["age"].dtype == pl.Float64
 
 
 # --- a drain, an unsigned clock, a fit with nothing learned ----------------------------------

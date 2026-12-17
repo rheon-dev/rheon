@@ -75,7 +75,11 @@ def scores(spec: dict, df: pl.DataFrame, chunk: int | None = None) -> list[float
 UNIT = np.full(300, 1000)
 
 
-@pytest.mark.parametrize("window", [1, 7, 40])
+# From windows whose rows identify the learned box's 5% and 95% marks (19
+# rows of equal weight; these weigh 2.5 on about 40% of rows, Kish's size
+# near 0.83 of the count): a shorter first clock period holds open until
+# they do (`test_a_thin_first_period_waits_for_rows_that_identify_the_learned_box`).
+@pytest.mark.parametrize("window", [24, 32, 40])
 def test_a_clock_of_one_unit_a_row_swaps_where_the_rows_form_does(window):
     # No clock column: a row of weight 0 is in no clock, as it is in no count.
     df = frame(UNIT, zero_every=9)

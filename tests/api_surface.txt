@@ -2495,8 +2495,6 @@
     group: String
     rows_fed: Int64
     clock_last: Float64
-    ready: Boolean
-    age: Float64
   ModelBank.summary():
     spec: String
     group: String
@@ -2560,8 +2558,6 @@
   ModelBank.last_row() of an ewridge spec:
     spec: String
     group: String
-    ready: Boolean
-    age: Null
     pred_y: Float64
     resid_y: Float64
     weight_sum: Float64
