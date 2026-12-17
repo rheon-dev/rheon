@@ -162,6 +162,11 @@ def test_the_default_x86_wheels_are_built_with_the_feature_list_and_no_other_is(
         "${{ matrix.x86 && matrix.variant == 'default' && "
         "format('-C target-feature={0}', env.X86_FEATURES) || '' }}"
     )
+    # The macOS step is the same build with each compile's memory recorded
+    # (scripts/rustc_peak.sh): the same flags, and no other rustflags.
+    mac = _step(BUILD, "build the wheel (macOS, each rustc's memory recorded)")["env"]
+    assert mac["RUSTFLAGS"] == expression
+    assert set(mac) == {"RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_PEAK_LOG", "CARGO_BUILD_JOBS"}
     assert RELEASE["env"]["X86_FEATURES"] == POLARS_FEATURES
 
     def rustflags(leg: dict) -> str:
@@ -180,7 +185,7 @@ def test_the_default_x86_wheels_are_built_with_the_feature_list_and_no_other_is(
     # Nothing else in the workflow sets rustflags or a target CPU: the wheel's
     # flags are this one expression, which build.rs then records.
     text = (REPO / ".github" / "workflows" / "release.yml").read_text("utf-8")
-    assert len(re.findall(r"^\s*RUSTFLAGS:", text, re.M)) == 1
+    assert len(re.findall(r"^\s*RUSTFLAGS:", text, re.M)) == 2
     assert "target-cpu" not in text.replace("`target-cpu`", "")
 
 
