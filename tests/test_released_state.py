@@ -791,7 +791,7 @@ DEFAULT_REFIT: frozenset[str] = frozenset(
     if (kind == "huber" or (kind == "sgd" and kw.get("loss") == "huber"))
     and not any("refit" in key for key in kw)
 )
-#: Keyed by the newest release listed; a 2.2.0 file goes on the same way.
+#: Keyed by 2.1.0, the last release before the adaptive refit.
 for _name in DEFAULT_REFIT:
     DECLARED.setdefault(
         (_name, "2.1.0"),

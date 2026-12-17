@@ -138,11 +138,11 @@ pub const REFIT_ROUNDING: f64 = 256.0 * f64::EPSILON;
 /// choice, 2026-10-25: "500").
 pub const DEFAULT_REFIT_ROWS: u32 = 500;
 
-/// The most features 2.1.0's and 2.2.0's default refit ran for
+/// The most features the default refit ran for before 2.2.0
 /// ([`released_refit_rows`]).
 pub const RELEASED_REFIT_MAX_FEATURES: usize = 100;
 
-/// The default refit count 2.1.0 and 2.2.0 resolved for `n_features`
+/// The default refit count releases before 2.2.0 resolved for `n_features`
 /// features, which a bank saved by them keeps for the groups it meets
 /// after its load: `max(500, 10 · n_features)` ([`DEFAULT_REFIT_ROWS`])
 /// up to [`RELEASED_REFIT_MAX_FEATURES`], and 0 -- off -- past it.

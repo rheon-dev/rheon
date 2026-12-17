@@ -851,8 +851,8 @@ fn without(mut o: DriftOptions, given: Option<&DriftOptions>) -> Option<DriftOpt
 /// left out, as the spec that wrote it left it.
 pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
     if schema >= PINNED_FROM_SCHEMA {
-        // 2.2.0's state (schema 74) holds every pin but those added since,
-        // which it resolved as 2.1.0 did.
+        // A state of schema 74 (a development build before 2.2.0) holds every
+        // pin but those added since, which it resolved as 2.1.0 did.
         if schema < REFIT_PINNED_FROM_SCHEMA {
             for s in specs {
                 s.pin_refit_rule(Era::Released);
@@ -918,7 +918,7 @@ impl Spec {
     }
 
     /// Whether the spec's default refit of the first rows is the fixed
-    /// count 2.1.0 and 2.2.0 resolved (its `refit_rule` pin), not the
+    /// count the releases before 2.2.0 resolved (its `refit_rule` pin), not the
     /// adaptive rule.
     pub(crate) fn refit_fixed(&self) -> bool {
         self.pins()
@@ -2352,7 +2352,7 @@ r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
 "#;
 
-    /// A state of schema 74 (2.2.0) holds every pin but `refit_rule`, and is
+    /// A state of schema 74 (a build before 2.2.0) holds every pin but `refit_rule`, and is
     /// given 2.1.0's fixed count at its load; one of 75 holds its own; a
     /// count given takes no pin.
     #[test]

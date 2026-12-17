@@ -32,208 +32,7 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
-### Added
-
-- **`tdigest` takes `half_life` or `lam` (PLAN 766).** The digest forgets:
-  each row weighs `weight * 0.5 ** (age / half_life)`, on rows or on the
-  clock, as every decayed model's rows do, and a list of half-lives builds
-  one digest per half-life. Rows enter at a forward weight `w g`, `g <- g / f`
-  a step (forward decay, Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009),
-  so a centroid's share is its rows' decayed share and a row costs O(1)
-  more, not a pass over the centroids; every held weight and `g` are halved
-  by a power of two when `g` reaches `2^64`, which is exact and moves no
-  read. The factor is `libm`'s, the same bits on every OS, because a weight
-  decides a merge. `weight_sum` is the decayed weight, before the row and
-  its own decay, and Kish's size gates each level as before (about
-  `2.885 h` effective rows under a half-life of `h` rows). Under a decay a
-  read's end pieces are flat, ending at the outer centroids' means rather
-  than at the smallest and largest rows ever seen, and a centroid whose
-  weight the total cannot hold is read past. Against numpy's exact weighted
-  quantile (`numpy.quantile(..., weights=, method="inverted_cdf")`) of the
-  same rows at their decayed weights, on drifting normal, t(3) and
-  volatility-cycling lognormal streams of 10 seeds, the rank error beyond
-  the heaviest row's share was at most 7.1e-3 at compression 100 and 5.4e-3
-  at 200, about an undecayed digest's at the same Kish size; the tests hold
-  1.1e-2. Windows stay refused, now naming `half_life` or `lam` as the way
-  to forget. No default moves: without `half_life` or `lam` nothing decays,
-  and an undecayed state saves the same bytes (the new `forward` and
-  `decay` fields are written only when the digest decays; schema 75 is
-  extended, not bumped). State: 24 bytes more per group in memory (the
-  forward weight and the decay), about 40 bytes more in a decayed saved
-  state, none in an undecayed one. Speed: the undecayed path is the wave's
-  (2.08 to 2.15 us a row on the wave's build, 2.09 to 2.10 on this one,
-  one column, compression 100, three levels, under a load of 9 to 12); the
-  decayed path 2.01 to 2.04 us.
-
-- **`drop_groups(before=clock)` on `ModelBank` and `rheon_bank::Bank`
-  (`drop_groups_before`).** One call forgets every group whose last clock is
-  before a given clock, for a chunk loop's sweep of the groups that have
-  gone quiet, where it took a `groups()` read, a filter and a list of keys. It
-  does what `drop_groups(keys)` does for the keys of the groups `groups()`
-  reports a `clock_last` before `before` for, and the bank it leaves is
-  that call's to the bit. The comparison is strict (a group whose last
-  clock is `before` is kept) and exact: a temporal clock is compared in the
-  integer nanoseconds the stream keeps, an integer clock as integers. A row
-  of weight 0 moves no group's last clock, so it does not keep a group
-  alive; a group whose rows all weighed 0 has no last clock and is kept.
-  Without `spec=`, a spec with no clock column is left as it is; naming one,
-  or a bank none of whose specs reads a clock column, is refused, as is a
-  `before` of another type than the clock column's or one that is not
-  finite, before any group is dropped. Outputs and states are unchanged.
-
-- **`last_row(at=)` and `groups(at=)` gain `ready` and `age`.** `ready` says
-  whether a row of the group at clock `at` (default each group's own
-  `clock_last`) would be predicted by every gate that reads no feature:
-  `min_weight`, `min_settled_frac` and a model's own waits. It is the
-  `withheld_reason` that a row of weight 0 at `at` would carry, found by
-  scoring such a row as `predict` does, over every half-life and target the
-  spec holds. The weight a gate reads is the stored one, as that row's own
-  gate would read it, so it is not decayed to `at`: after a long gap a decayed
-  model is as ready as before it. A fit that is a window of clock units is cut
-  at `at`. A gate that reads the row's own features is not judged (the noise
-  gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
-  input below zero, a `glm` link's range); `predict` with the row answers for
-  them. `age` is `at` less `clock_last`, in the clock column's difference type
-  (`Float64`, `Int64`, or a `Duration`), null without a clock column and
-  before a group's first counted row, and 0 where `at` is left out. Both
-  columns follow `group` in `last_row()` and `clock_last` in `groups()`; no
-  state changes, and no model output moves. Rust: `Bank::readiness` and
-  `Bank::groups_table_at` in `rheon_polars`.
-
-- **`group_close=["idle"]` with `group_idle=` closes a group the spec's clock
-  has left behind** (PLAN 707). A group closes at the first row of weight
-  above 0 of its spec, of any group, whose clock is more than `group_idle`
-  past the group's last such row: a difference of raw clocks, in exact
-  nanoseconds on a temporal clock, so a row exactly `group_idle` past does
-  not close it. The closed row takes that row's place in `closed_groups()`
-  (and in `--closed-groups` and `closed_groups=` files), the group's state is
-  freed, and every later row of it, weight 0 included, starts a fresh model:
-  the output is, to the bit, what `drop_groups` called just before that row
-  gives, at any chunking. The spec's rows of weight above 0 must be in clock
-  order across its groups, ties allowed; a row behind the newest clock the
-  spec has read is refused by row, the bank left as it was. A row of weight
-  0 is not held to the order, closes nothing and keeps no group alive; to
-  keep a quiet group alive, feed it a row with a null target. `group_close`
-  now takes a list (`["session", "idle"]`); one word is still written as the
-  word. Refused without a `clock`, beside `embargo`, `label_clock`,
-  `restart_after_step_back` or `on_step_back="skip"`, with `"monotone"` in a
-  list, and `group_idle` without `"idle"`. On the bank, the lazy plan and
-  the command line (TOML `group_close = ["idle"]`, `group_idle = 30`).
-  `summary()` gains `groups_closed_idle`, the spec's count of idle closes on
-  each of its rows (null on other specs). `skip_learned` (and
-  `--skip-learned`) drops every row before the spec's newest clock, a closed
-  group's included, and no longer asks for `clock_runs_on` beside `session`
-  under `"idle"`. Under a `refit_budget`, each new or restarted group is
-  admitted at its first row and gives its reservation back at its close, in
-  row order, so which groups refit is the same at any chunking.
-  State: the bank file (schema 75) keeps, per spec under `"idle"`, its newest
-  clock and its count of idle closes, about 30 to 50 bytes a spec and nothing a
-  group, each written only when there is something to keep; a file of schema
-  74 or earlier loads with none, and every other state loads, goes on and
-  re-saves to the bit (schema 74's fixtures, the set 2.2.0 released, are
-  kept). In memory, a spec under `"idle"` keeps an ordered index of its live
-  groups by last clock, about 80 bytes plus the key a group, rebuilt at a
-  load; every group's stream gains one word (8 bytes) for the spans a chunk
-  closes. A bank whose groups stop for good is then bounded by its live
-  groups, where it held every key it had ever read.
-
-- **`group_close=["flag"]` with `group_close_on=` closes a group at a row
-  the data marks** (PLAN 709). Name a `Boolean` column: a row of weight
-  above 0 that holds true there is predicted and learned, then its group
-  closes, with that row as the closed row's place in `closed_groups()`, and
-  the group's later rows start a fresh model. The output is, to the bit,
-  what `drop_groups` called just after that row gives, at any chunking.
-  False and null close nothing; a flag on a row of weight 0 learns nothing
-  and so closes nothing, counted in `summary()`'s new `close_flags_ignored`.
-  `groups_closed_flag` counts the closes. The flag reads each group's own
-  rows, so it asks no order across groups; `["idle", "flag"]` combines the
-  rules. A flag column of another dtype is refused by name. Refused beside
-  `embargo` and `label_clock`, with `"monotone"` in a list, and
-  `group_close_on` without `"flag"`. On the bank, the lazy plan and the
-  command line (TOML `group_close = ["flag"]`, `group_close_on = "filled"`).
-  `skip_learned` (and `--skip-learned`) is refused under `"flag"` without
-  `"idle"`, as a closed group is gone from the bank with its last clock;
-  beside `"idle"` it drops the rows a flag closed at the newest clock.
-  State (schema 75, with the entry above): per spec under `"flag"`, its
-  counts of flag closes and ignored flags, and under `["idle", "flag"]` the
-  keys a flag closed at the newest clock the spec has read, each written
-  only when there is something to keep: a few bytes a spec, and the key of
-  each group a flag closed at that one clock.
-
-- **`with_windows` and `merge` close groups by the same rules** (PLAN 718):
-  `group_close=["idle"]` with `group_idle=`, `["flag"]` with
-  `group_close_on=`, or both, beside `group=` (a merge's `group_close` also
-  keeps `"monotone"`, alone). A closed group's next row starts it as a key
-  never seen: the output equals, to the bit and at any chunking, the run
-  over the stream with that key's later rows renamed. In a window run its
-  windows start empty, `increment`, `tick_sign`, `run_length` and
-  `ewm_profile` start over, and a window looking ahead ends at the close as
-  at a gap past `gap_cap`; in a merge its order check, its carried values
-  and its count of skipped rows start over. The rules read as the bank's:
-  a span is compared as a difference, in exact nanoseconds on a temporal
-  clock (a row exactly `group_idle` past keeps the group); a row of weight
-  0 closes nothing and keeps nothing alive; a flag closes after its row; a
-  merge's flag column may be in some inputs alone. Refused: a rule without
-  `group`, an unknown or repeated word, a span not positive and finite or
-  not on the clock's scale, a flag column that is not `Boolean`, `"idle"`
-  beside `restart_after_step_back`, in a window run `group_close` beside
-  `on_step_back="skip"` or a cross-group operator, in a merge `"idle"`
-  beside `on_step_back="skip"` and a resumed row behind the newest merged
-  clock. Memory: a window run's state is bounded by its live keys, where it
-  held every key it had read (measured, 2 million rows of keys that run 8
-  rows each: 1.08 GB resident and a 37 MB saved state at 200,000 rows
-  without the rule, 236 MB and 12.8 KB with it); a merge's group ids by
-  twice its live keys and the ids its queued rows name. Each slot costs a
-  key (24 bytes and its text) and 9 bytes of list beside the window's
-  group; a merge's group id 10 bytes. State: each new setting, and a
-  merge's newest merged clock under `"idle"`, is written only when set, so
-  a run without the rules saves the bytes it did; a window run's vacant
-  slot is saved as an empty group until a new key takes it.
-
-- **`kmeans(emit_radius=True)` reads a row against its cluster's spread.**
-  Four fields, each read before the row is learned: `radius`, the root of
-  the row's cluster's weighted mean squared distance from its center;
-  `cluster_weight`, the weight of the rows that cluster was learned from,
-  before the row and its decay, as `weight_sum` is for the model;
-  `dist_scaled = dist / radius`, null where the cluster has no spread; and
-  `far`, whether the row is beyond the cut that keeps a row out of its
-  cluster, `1 + 4·sqrt(2/p)` times the typical cluster's squared radius,
-  null while there is no cut (and always under `split_merge=0`). For a
-  round Gaussian cluster `dist_scaled²` is close to an `F(p, p·m)` draw,
-  `m` the cluster's effective number of rows, so its tail probability
-  carries the uncertainty of a radius read from few rows (over a cluster's
-  first few rows, `F(p, p·(m − 1))` is the closer reference, since the row
-  that placed the center added no distance). Read from the radius and
-  weight the model already keeps: the saved state does not grow. The switch
-  is written in the state and the spec only when set, so a file without it
-  keeps its bytes; one with it is of the schema after 2.2.0's, which 2.2.0
-  does not load.
-
-- **Carried cross-sections: `carry=True` and `max_age=` on `rp.ops.cross_mean`,
-  `cross_std`, `cross_quantile` and `cross_rank`, and the new
-  `rp.ops.cross_min` and `rp.ops.cross_max`.** A stamp's cross-section is each
-  group's latest row at or before it (`"right"`) or before it (`"left"`), the
-  forward fill of a pivot by group; a latest row with a null value or no
-  weight contributes nothing, and a value leaves at `max_age`, past
-  `gap_cap`, or at a clock break. The carried mean and standard deviation
-  hold their sums exactly (integer products into a small superaccumulator)
-  and round once, from the exact sums, at each read; the order statistics
-  read an order tree. State: each group's latest row (about 104 bytes a group,
-  152 for an ordered statistic) and up to about 2 KB of exact sums for a
-  moment, counted against `max_state_bytes` (the default carries about
-  2,500 groups);
-  saved as the living entries only, the sums and the tree rebuilt at load.
-  Held to Polars' forward fill of a pivot, exact rationals, Polars'
-  `quantile`, NumPy's `inverted_cdf` and SciPy's `rankdata`.
-  `cross_min`/`cross_max` without `carry` match
-  `pl.col(x).min().over(clock)` and `.max()` at two or more values.
-
-- **Window state 16, within schema 75**: a window run's state may keep a
-  carried cross-section, so a bank file's schema moves with it (schema 75,
-  shared with the idle closes and the Kish floor's sums above). A
-  version-15 window state loads as it is and continues to the bit; a
-  bank's formula-target cores not yet reached by a chunk are re-saved as
-  version 16, the same bytes but for the version and the checksum.
+## [2.2.0] — 2026-12-14
 
 ### Changed
 
@@ -323,7 +122,7 @@ functions or window operators, outside the `Moves:` grammar.
   a group's model mid-stream; in that case it is kept for the bank's life.
   *State*: schema 75 (unreleased, shared with the window group close)
   pins the rule a saved bank resolved, a key `refit_rule` (`"adaptive"`,
-  or `"fixed"` for a bank saved by 2.2.0 or before, which keeps its count
+  or `"fixed"` for a bank saved by 2.1.0 or before, which keeps its count
   of `max(500, 10k)` for every group, those it meets after the load
   included). No other layout change: the tries' places are the buffers'
   existing next-try field, the room is the configuration's count, and the
@@ -386,125 +185,6 @@ functions or window operators, outside the `Moves:` grammar.
   - Moves: `pa.*`, `ftrl.*`, `sgd.*`, `glm.*`, `expectile.*`, `kalman.*`,
     `rls.*`, `lasso.*`, `ew_cov.*`, `ew_class.*`, `kmeans.*`, `micro.*`,
     `huber.*`, `quantile.*`.
-
-### Performance
-
-- **The adaptive refit's cost on short groups, and what is taken back of
-  it** (PLAN 761, 762). Where every group pays its refit (400 groups of
-  2,000 rows, no decay, `fit_predict` on one thread, the best of three
-  fits, two interleaved runs; macOS arm64, load 4-5), a default `huber` or
-  `sgd(loss="huber")` group refits at each doubling of its buffer and fits
-  each settled try's two halves apart, where 2.2.0 refit once at 500 rows.
-  Nanoseconds a row, 2.2.0 / the adaptive refit as first built / now: at
-  five features `huber` 570 / 893 / 849 (clean) and 590 / 986 / 925 (+50
-  on 10% of the rows), `sgd(loss="huber")` 292 / 586 / 501 and 314 / 711 /
-  586; at one feature `huber` 388 / 412 / 404 and 397 / 461 / 445, `sgd`
-  243 / 284 / 263 and 259 / 339 / 300. `quantile` keeps its count and is
-  level. What was taken back moves no number: each half is fit on its own
-  rows where it was fit over every row of the try with the other half's
-  weights at 0, which every sum skipped or added as an exact 0; the
-  weighted Gram the refit's passes solve is summed up to eight features in
-  one pass with every entry in registers, the same products in the same
-  order as the 4 × 4 blocks it replaces there, which took 16 products a
-  block over a width padded to a multiple of 4 (48 a row at five features
-  where 15 are needed; over 1,024 rows on an M-series core 3.5 ns a row
-  against 1.45, 1.7 against 0.54 at one feature); and a pass's stop reads
-  the fitted values' terms only where the move alone does not decide it,
-  by a bound that rounds to at least theirs. Every output of 1,020 streams
-  (`huber` and `sgd(loss="huber")` at one and five features, 0% to 40%
-  outliers and Student's t noise, 2,000 rows; and outliers in the first
-  500 of 8,000 rows, 150 seeds) is the same to the bit. The rest is the
-  tries' own passes and the halves' (at five features about 240 and 105
-  ns a row for `huber`, 205 and 112 for `sgd`), named as the cause; a
-  stop for the halves at `1e-6` of the scale, the one cheaper form
-  measured that keeps the halves' rule, moved the commit of 4 of those
-  1,020 streams, a half that does not meet the refit's own stop within
-  its passes there meeting the looser one.
-
-- **A window run under `group_close` pays for its index** (PLAN 718):
-  measured on 2 million rows over 10,000 keys round robin (macOS arm64,
-  `/usr/bin/time -l`), `"idle"` adds about 97 instructions a row (+2.1%,
-  +4% wall time) where no key closes and `"flag"` about 4; where every key
-  closes after 8 rows, `"idle"` adds about 610 instructions a row (each
-  close about 4,900) at the same wall time, and the resident memory falls
-  from 1.08 GB to 236 MB. A run without the rules is unchanged.
-
-- **A bank's cost a row does not grow with the length of the chunk it is
-  fed**, now held by a scaling cell, `bank.chunk_rows_long`: 8,192 rows of
-  `ewridge` as eight calls of 1,024, then as one call, past the 4,096 rows
-  from which a call's columns are read through the pool, with the row's
-  work declared constant and counted under Callgrind on CI. A measurement
-  had an `ewridge` bank of 20 features take 62 s over 8,000 rows as one
-  chunk, 6.9 s in chunks of 1,000 and 0.7 s in chunks of 97. The bank's own
-  part of those runs is 3 to 7 ms at every chunking, in 2.2.0 and in 2.1.0
-  alike (arm64, native: 0.38 to 0.42 µs a row in chunks of 1,000 to 64,000,
-  about 0.9 in chunks of 97, where a call's fixed cost is shared by fewer
-  rows). The rest was the measuring harness's digest of the output, which
-  formatted each row's struct value with Rust's `{:?}`; polars' `AnyValue`
-  derives `Debug`, so a struct value prints its whole array, and a chunk of
-  n rows formatted n² rows of output (11.7 GB at 8,000). No code changed and
-  no output moves.
-
-- **The bank's per-row path takes back most of what 2.2.0's checks added on
-  arm64.** `exp2` is taken once a row for the settled fraction where it was
-  taken twice (the held rows' clock is 0 without an `embargo`, so the two
-  values are the same to the bit), the residual diagnostics past the spread
-  are skipped with one test where each tested its own field, and the highest
-  `min_weight` floor, the late-label age and the audit and label-clock stamp
-  are read only where a spec uses them. Instructions a row on arm64
-  (`proc_pid_rusage`, minimum of five interleaved runs, one thread):
-  `holt` 2,663 to 2,510 (-5.8%, cycles -5.0%), the cheapest bank case, a
-  sequential test, 2,079 to 2,011 (-3.3%), and `ewridge` at 5 features
-  5,691 to 5,533 (-2.8%); over five groups `holt` -4.5%, a sequential test
-  -4.1%, `ewridge` -2.3%. That is 153 of the 222 instructions 2.2.0 added to
-  a `holt` row and 68 of the 70 it added to a sequential test's. The cases
-  of 1,000 groups of one row each change by -0.3% and -1.0%: their cost is
-  each group's setup, not its row. Every output, notice and saved state is
-  the same to the bit. Not measured on x86.
-
-- **A wide `ewridge` reads a solve's data shares with a sixth of the
-  arithmetic.** The shares behind `support_coef`, the effective degrees of
-  freedom and the noise gate's statistic are `1 - ridge * (A^-1)_jj`, with
-  `A = L L'` the system the solve factors. From 256 features the diagonal
-  of `A^-1` is now the squared norms of the columns of `L^-1`: one forward
-  substitution a column, begun at the column's own row, `k^3/6`
-  multiply-adds, where it was two full triangular solves of the identity,
-  `k^3`. At 1,000 features a read takes 2.2 ms where it took 7.7 (arm64,
-  native, 14 threads; 9.0 against 41 on one thread), at 256 features 0.12
-  against 0.48, and it is 2.8 to 6.3 times faster at every width from 256
-  to 1,500 on 1, 4 and 14 threads. The first 2,000 rows at 1,000 features
-  run at 4,549 rows a second where they ran at 3,666, with 38% fewer
-  instructions (6,000 rows: 3,660 against 3,258; 5,000 rows at 500
-  features: 10,577 against 9,142). x86 is not timed.
-
-  The numbers move in their last places, and are no farther from the exact
-  ones. Against the exact diagonal of the same factor (floats of 320 bits),
-  on independent, factor, lagged and collinear streams with 0.8 to 2 rows a
-  feature at 256 to 1,000 features, the full solve's root-mean-square error
-  is 1.9 to 2.9 last places of an entry and its largest 83; the columns'
-  1.3 to 1.6 and 30. In the outputs, measured from the first solve to twice
-  its rows: a share is within 3.1 roundings of 1.0 (`2^-53` each) of the
-  exact share (2.6 before; the root mean square 0.35 in both), and the two
-  forms differ in 622 of 17,072 shares, by 3 at most; the effective degrees
-  of freedom are within 11 of their last places of the exact sum in either
-  form, and 1 apart at most; the gate's statistic is the same double in 31
-  of 32 solves and 42 of its last places apart in the other, a first solve
-  where it divides by an `n - edf - 1` near 0 and one last place of `edf`
-  is worth that many of it. No verdict of the gate changed in any run.
-  Under 256 features, on a fit under a bound or a fixed sum, and in
-  `se_coef` and the influence fields, every number is the same to the bit,
-  as are the predictions and coefficients at every width, which read no
-  share.
-
-  A saved state written before this change holds the full solve's shares
-  of its last solve. It loads, re-saves the same bytes, and serves those
-  shares, within the distances above of the columns', until its next
-  solve; from that solve on it continues as a run on this build does.
-  Moves: `*.support_coef`, `*.error_inflation_*`.
-
-## [2.2.0] — 2026-12-14
-
-### Changed
 
 - **`hoeffding_tree_regressor` parameter cleanup (`leaf_selector_decay`,
   `leaf_relative_accuracy=None`), band-bounded leaf DDSketch collapse, exact
@@ -2573,6 +2253,207 @@ functions or window operators, outside the `Moves:` grammar.
   kept, its bits are as before.
 
 ### Added
+
+- **`tdigest` takes `half_life` or `lam` (PLAN 766).** The digest forgets:
+  each row weighs `weight * 0.5 ** (age / half_life)`, on rows or on the
+  clock, as every decayed model's rows do, and a list of half-lives builds
+  one digest per half-life. Rows enter at a forward weight `w g`, `g <- g / f`
+  a step (forward decay, Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009),
+  so a centroid's share is its rows' decayed share and a row costs O(1)
+  more, not a pass over the centroids; every held weight and `g` are halved
+  by a power of two when `g` reaches `2^64`, which is exact and moves no
+  read. The factor is `libm`'s, the same bits on every OS, because a weight
+  decides a merge. `weight_sum` is the decayed weight, before the row and
+  its own decay, and Kish's size gates each level as before (about
+  `2.885 h` effective rows under a half-life of `h` rows). Under a decay a
+  read's end pieces are flat, ending at the outer centroids' means rather
+  than at the smallest and largest rows ever seen, and a centroid whose
+  weight the total cannot hold is read past. Against numpy's exact weighted
+  quantile (`numpy.quantile(..., weights=, method="inverted_cdf")`) of the
+  same rows at their decayed weights, on drifting normal, t(3) and
+  volatility-cycling lognormal streams of 10 seeds, the rank error beyond
+  the heaviest row's share was at most 7.1e-3 at compression 100 and 5.4e-3
+  at 200, about an undecayed digest's at the same Kish size; the tests hold
+  1.1e-2. Windows stay refused, now naming `half_life` or `lam` as the way
+  to forget. No default moves: without `half_life` or `lam` nothing decays,
+  and an undecayed state saves the same bytes (the new `forward` and
+  `decay` fields are written only when the digest decays; schema 75 is
+  extended, not bumped). State: 24 bytes more per group in memory (the
+  forward weight and the decay), about 40 bytes more in a decayed saved
+  state, none in an undecayed one. Speed: the undecayed path is the wave's
+  (2.08 to 2.15 us a row on the wave's build, 2.09 to 2.10 on this one,
+  one column, compression 100, three levels, under a load of 9 to 12); the
+  decayed path 2.01 to 2.04 us.
+
+- **`drop_groups(before=clock)` on `ModelBank` and `rheon_bank::Bank`
+  (`drop_groups_before`).** One call forgets every group whose last clock is
+  before a given clock, for a chunk loop's sweep of the groups that have
+  gone quiet, where it took a `groups()` read, a filter and a list of keys. It
+  does what `drop_groups(keys)` does for the keys of the groups `groups()`
+  reports a `clock_last` before `before` for, and the bank it leaves is
+  that call's to the bit. The comparison is strict (a group whose last
+  clock is `before` is kept) and exact: a temporal clock is compared in the
+  integer nanoseconds the stream keeps, an integer clock as integers. A row
+  of weight 0 moves no group's last clock, so it does not keep a group
+  alive; a group whose rows all weighed 0 has no last clock and is kept.
+  Without `spec=`, a spec with no clock column is left as it is; naming one,
+  or a bank none of whose specs reads a clock column, is refused, as is a
+  `before` of another type than the clock column's or one that is not
+  finite, before any group is dropped. Outputs and states are unchanged.
+
+- **`last_row(at=)` and `groups(at=)` gain `ready` and `age`.** `ready` says
+  whether a row of the group at clock `at` (default each group's own
+  `clock_last`) would be predicted by every gate that reads no feature:
+  `min_weight`, `min_settled_frac` and a model's own waits. It is the
+  `withheld_reason` that a row of weight 0 at `at` would carry, found by
+  scoring such a row as `predict` does, over every half-life and target the
+  spec holds. The weight a gate reads is the stored one, as that row's own
+  gate would read it, so it is not decayed to `at`: after a long gap a decayed
+  model is as ready as before it. A fit that is a window of clock units is cut
+  at `at`. A gate that reads the row's own features is not judged (the noise
+  gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
+  input below zero, a `glm` link's range); `predict` with the row answers for
+  them. `age` is `at` less `clock_last`, in the clock column's difference type
+  (`Float64`, `Int64`, or a `Duration`), null without a clock column and
+  before a group's first counted row, and 0 where `at` is left out. Both
+  columns follow `group` in `last_row()` and `clock_last` in `groups()`; no
+  state changes, and no model output moves. Rust: `Bank::readiness` and
+  `Bank::groups_table_at` in `rheon_polars`.
+
+- **`group_close=["idle"]` with `group_idle=` closes a group the spec's clock
+  has left behind** (PLAN 707). A group closes at the first row of weight
+  above 0 of its spec, of any group, whose clock is more than `group_idle`
+  past the group's last such row: a difference of raw clocks, in exact
+  nanoseconds on a temporal clock, so a row exactly `group_idle` past does
+  not close it. The closed row takes that row's place in `closed_groups()`
+  (and in `--closed-groups` and `closed_groups=` files), the group's state is
+  freed, and every later row of it, weight 0 included, starts a fresh model:
+  the output is, to the bit, what `drop_groups` called just before that row
+  gives, at any chunking. The spec's rows of weight above 0 must be in clock
+  order across its groups, ties allowed; a row behind the newest clock the
+  spec has read is refused by row, the bank left as it was. A row of weight
+  0 is not held to the order, closes nothing and keeps no group alive; to
+  keep a quiet group alive, feed it a row with a null target. `group_close`
+  now takes a list (`["session", "idle"]`); one word is still written as the
+  word. Refused without a `clock`, beside `embargo`, `label_clock`,
+  `restart_after_step_back` or `on_step_back="skip"`, with `"monotone"` in a
+  list, and `group_idle` without `"idle"`. On the bank, the lazy plan and
+  the command line (TOML `group_close = ["idle"]`, `group_idle = 30`).
+  `summary()` gains `groups_closed_idle`, the spec's count of idle closes on
+  each of its rows (null on other specs). `skip_learned` (and
+  `--skip-learned`) drops every row before the spec's newest clock, a closed
+  group's included, and no longer asks for `clock_runs_on` beside `session`
+  under `"idle"`. Under a `refit_budget`, each new or restarted group is
+  admitted at its first row and gives its reservation back at its close, in
+  row order, so which groups refit is the same at any chunking.
+  State: the bank file (schema 75) keeps, per spec under `"idle"`, its newest
+  clock and its count of idle closes, about 30 to 50 bytes a spec and nothing a
+  group, each written only when there is something to keep; a file of schema
+  74 or earlier loads with none, and every other state loads, goes on and
+  re-saves to the bit (schema 74's fixtures, of the builds before 2.2.0,
+  are kept). In memory, a spec under `"idle"` keeps an ordered index of its live
+  groups by last clock, about 80 bytes plus the key a group, rebuilt at a
+  load; every group's stream gains one word (8 bytes) for the spans a chunk
+  closes. A bank whose groups stop for good is then bounded by its live
+  groups, where it held every key it had ever read.
+
+- **`group_close=["flag"]` with `group_close_on=` closes a group at a row
+  the data marks** (PLAN 709). Name a `Boolean` column: a row of weight
+  above 0 that holds true there is predicted and learned, then its group
+  closes, with that row as the closed row's place in `closed_groups()`, and
+  the group's later rows start a fresh model. The output is, to the bit,
+  what `drop_groups` called just after that row gives, at any chunking.
+  False and null close nothing; a flag on a row of weight 0 learns nothing
+  and so closes nothing, counted in `summary()`'s new `close_flags_ignored`.
+  `groups_closed_flag` counts the closes. The flag reads each group's own
+  rows, so it asks no order across groups; `["idle", "flag"]` combines the
+  rules. A flag column of another dtype is refused by name. Refused beside
+  `embargo` and `label_clock`, with `"monotone"` in a list, and
+  `group_close_on` without `"flag"`. On the bank, the lazy plan and the
+  command line (TOML `group_close = ["flag"]`, `group_close_on = "filled"`).
+  `skip_learned` (and `--skip-learned`) is refused under `"flag"` without
+  `"idle"`, as a closed group is gone from the bank with its last clock;
+  beside `"idle"` it drops the rows a flag closed at the newest clock.
+  State (schema 75, with the entry above): per spec under `"flag"`, its
+  counts of flag closes and ignored flags, and under `["idle", "flag"]` the
+  keys a flag closed at the newest clock the spec has read, each written
+  only when there is something to keep: a few bytes a spec, and the key of
+  each group a flag closed at that one clock.
+
+- **`with_windows` and `merge` close groups by the same rules** (PLAN 718):
+  `group_close=["idle"]` with `group_idle=`, `["flag"]` with
+  `group_close_on=`, or both, beside `group=` (a merge's `group_close` also
+  keeps `"monotone"`, alone). A closed group's next row starts it as a key
+  never seen: the output equals, to the bit and at any chunking, the run
+  over the stream with that key's later rows renamed. In a window run its
+  windows start empty, `increment`, `tick_sign`, `run_length` and
+  `ewm_profile` start over, and a window looking ahead ends at the close as
+  at a gap past `gap_cap`; in a merge its order check, its carried values
+  and its count of skipped rows start over. The rules read as the bank's:
+  a span is compared as a difference, in exact nanoseconds on a temporal
+  clock (a row exactly `group_idle` past keeps the group); a row of weight
+  0 closes nothing and keeps nothing alive; a flag closes after its row; a
+  merge's flag column may be in some inputs alone. Refused: a rule without
+  `group`, an unknown or repeated word, a span not positive and finite or
+  not on the clock's scale, a flag column that is not `Boolean`, `"idle"`
+  beside `restart_after_step_back`, in a window run `group_close` beside
+  `on_step_back="skip"` or a cross-group operator, in a merge `"idle"`
+  beside `on_step_back="skip"` and a resumed row behind the newest merged
+  clock. Memory: a window run's state is bounded by its live keys, where it
+  held every key it had read (measured, 2 million rows of keys that run 8
+  rows each: 1.08 GB resident and a 37 MB saved state at 200,000 rows
+  without the rule, 236 MB and 12.8 KB with it); a merge's group ids by
+  twice its live keys and the ids its queued rows name. Each slot costs a
+  key (24 bytes and its text) and 9 bytes of list beside the window's
+  group; a merge's group id 10 bytes. State: each new setting, and a
+  merge's newest merged clock under `"idle"`, is written only when set, so
+  a run without the rules saves the bytes it did; a window run's vacant
+  slot is saved as an empty group until a new key takes it.
+
+- **`kmeans(emit_radius=True)` reads a row against its cluster's spread.**
+  Four fields, each read before the row is learned: `radius`, the root of
+  the row's cluster's weighted mean squared distance from its center;
+  `cluster_weight`, the weight of the rows that cluster was learned from,
+  before the row and its decay, as `weight_sum` is for the model;
+  `dist_scaled = dist / radius`, null where the cluster has no spread; and
+  `far`, whether the row is beyond the cut that keeps a row out of its
+  cluster, `1 + 4·sqrt(2/p)` times the typical cluster's squared radius,
+  null while there is no cut (and always under `split_merge=0`). For a
+  round Gaussian cluster `dist_scaled²` is close to an `F(p, p·m)` draw,
+  `m` the cluster's effective number of rows, so its tail probability
+  carries the uncertainty of a radius read from few rows (over a cluster's
+  first few rows, `F(p, p·(m − 1))` is the closer reference, since the row
+  that placed the center added no distance). Read from the radius and
+  weight the model already keeps: the saved state does not grow. The switch
+  is written in the state and the spec only when set, so a file without it
+  keeps its bytes; one with it is of schema 75, which 2.1.0 does not
+  load.
+
+- **Carried cross-sections: `carry=True` and `max_age=` on `rp.ops.cross_mean`,
+  `cross_std`, `cross_quantile` and `cross_rank`, and the new
+  `rp.ops.cross_min` and `rp.ops.cross_max`.** A stamp's cross-section is each
+  group's latest row at or before it (`"right"`) or before it (`"left"`), the
+  forward fill of a pivot by group; a latest row with a null value or no
+  weight contributes nothing, and a value leaves at `max_age`, past
+  `gap_cap`, or at a clock break. The carried mean and standard deviation
+  hold their sums exactly (integer products into a small superaccumulator)
+  and round once, from the exact sums, at each read; the order statistics
+  read an order tree. State: each group's latest row (about 104 bytes a group,
+  152 for an ordered statistic) and up to about 2 KB of exact sums for a
+  moment, counted against `max_state_bytes` (the default carries about
+  2,500 groups);
+  saved as the living entries only, the sums and the tree rebuilt at load.
+  Held to Polars' forward fill of a pivot, exact rationals, Polars'
+  `quantile`, NumPy's `inverted_cdf` and SciPy's `rankdata`.
+  `cross_min`/`cross_max` without `carry` match
+  `pl.col(x).min().over(clock)` and `.max()` at two or more values.
+
+- **Window state 16, within schema 75**: a window run's state may keep a
+  carried cross-section, so a bank file's schema moves with it (schema 75,
+  shared with the idle closes and the Kish floor's sums above). A
+  version-15 window state loads as it is and continues to the bit; a
+  bank's formula-target cores not yet reached by a chunk are re-saved as
+  version 16, the same bytes but for the version and the checksum.
 
 - **A `ReadinessWarning` at the first learning call when a spec's own
   settings keep the noise gate shut on every row.** Under the default
@@ -4844,6 +4725,119 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The adaptive refit's cost on short groups, and what is taken back of
+  it** (PLAN 761, 762). Where every group pays its refit (400 groups of
+  2,000 rows, no decay, `fit_predict` on one thread, the best of three
+  fits, two interleaved runs; macOS arm64, load 4-5), a default `huber` or
+  `sgd(loss="huber")` group refits at each doubling of its buffer and fits
+  each settled try's two halves apart, where the fixed count refit once at
+  500 rows. Nanoseconds a row, the fixed count / the adaptive refit as first built / now: at
+  five features `huber` 570 / 893 / 849 (clean) and 590 / 986 / 925 (+50
+  on 10% of the rows), `sgd(loss="huber")` 292 / 586 / 501 and 314 / 711 /
+  586; at one feature `huber` 388 / 412 / 404 and 397 / 461 / 445, `sgd`
+  243 / 284 / 263 and 259 / 339 / 300. `quantile` keeps its count and is
+  level. What was taken back moves no number: each half is fit on its own
+  rows where it was fit over every row of the try with the other half's
+  weights at 0, which every sum skipped or added as an exact 0; the
+  weighted Gram the refit's passes solve is summed up to eight features in
+  one pass with every entry in registers, the same products in the same
+  order as the 4 × 4 blocks it replaces there, which took 16 products a
+  block over a width padded to a multiple of 4 (48 a row at five features
+  where 15 are needed; over 1,024 rows on an M-series core 3.5 ns a row
+  against 1.45, 1.7 against 0.54 at one feature); and a pass's stop reads
+  the fitted values' terms only where the move alone does not decide it,
+  by a bound that rounds to at least theirs. Every output of 1,020 streams
+  (`huber` and `sgd(loss="huber")` at one and five features, 0% to 40%
+  outliers and Student's t noise, 2,000 rows; and outliers in the first
+  500 of 8,000 rows, 150 seeds) is the same to the bit. The rest is the
+  tries' own passes and the halves' (at five features about 240 and 105
+  ns a row for `huber`, 205 and 112 for `sgd`), named as the cause; a
+  stop for the halves at `1e-6` of the scale, the one cheaper form
+  measured that keeps the halves' rule, moved the commit of 4 of those
+  1,020 streams, a half that does not meet the refit's own stop within
+  its passes there meeting the looser one.
+
+- **A window run under `group_close` pays for its index** (PLAN 718):
+  measured on 2 million rows over 10,000 keys round robin (macOS arm64,
+  `/usr/bin/time -l`), `"idle"` adds about 97 instructions a row (+2.1%,
+  +4% wall time) where no key closes and `"flag"` about 4; where every key
+  closes after 8 rows, `"idle"` adds about 610 instructions a row (each
+  close about 4,900) at the same wall time, and the resident memory falls
+  from 1.08 GB to 236 MB. A run without the rules is unchanged.
+
+- **A bank's cost a row does not grow with the length of the chunk it is
+  fed**, now held by a scaling cell, `bank.chunk_rows_long`: 8,192 rows of
+  `ewridge` as eight calls of 1,024, then as one call, past the 4,096 rows
+  from which a call's columns are read through the pool, with the row's
+  work declared constant and counted under Callgrind on CI. A measurement
+  had an `ewridge` bank of 20 features take 62 s over 8,000 rows as one
+  chunk, 6.9 s in chunks of 1,000 and 0.7 s in chunks of 97. The bank's own
+  part of those runs is 3 to 7 ms at every chunking, before this change and
+  in 2.1.0 alike (arm64, native: 0.38 to 0.42 µs a row in chunks of 1,000 to 64,000,
+  about 0.9 in chunks of 97, where a call's fixed cost is shared by fewer
+  rows). The rest was the measuring harness's digest of the output, which
+  formatted each row's struct value with Rust's `{:?}`; polars' `AnyValue`
+  derives `Debug`, so a struct value prints its whole array, and a chunk of
+  n rows formatted n² rows of output (11.7 GB at 8,000). No code changed and
+  no output moves.
+
+- **The bank's per-row path takes back most of what 2.2.0's checks added on
+  arm64.** `exp2` is taken once a row for the settled fraction where it was
+  taken twice (the held rows' clock is 0 without an `embargo`, so the two
+  values are the same to the bit), the residual diagnostics past the spread
+  are skipped with one test where each tested its own field, and the highest
+  `min_weight` floor, the late-label age and the audit and label-clock stamp
+  are read only where a spec uses them. Instructions a row on arm64
+  (`proc_pid_rusage`, minimum of five interleaved runs, one thread):
+  `holt` 2,663 to 2,510 (-5.8%, cycles -5.0%), the cheapest bank case, a
+  sequential test, 2,079 to 2,011 (-3.3%), and `ewridge` at 5 features
+  5,691 to 5,533 (-2.8%); over five groups `holt` -4.5%, a sequential test
+  -4.1%, `ewridge` -2.3%. That is 153 of the 222 instructions 2.2.0 added to
+  a `holt` row and 68 of the 70 it added to a sequential test's. The cases
+  of 1,000 groups of one row each change by -0.3% and -1.0%: their cost is
+  each group's setup, not its row. Every output, notice and saved state is
+  the same to the bit. Not measured on x86.
+
+- **A wide `ewridge` reads a solve's data shares with a sixth of the
+  arithmetic.** The shares behind `support_coef`, the effective degrees of
+  freedom and the noise gate's statistic are `1 - ridge * (A^-1)_jj`, with
+  `A = L L'` the system the solve factors. From 256 features the diagonal
+  of `A^-1` is now the squared norms of the columns of `L^-1`: one forward
+  substitution a column, begun at the column's own row, `k^3/6`
+  multiply-adds, where it was two full triangular solves of the identity,
+  `k^3`. At 1,000 features a read takes 2.2 ms where it took 7.7 (arm64,
+  native, 14 threads; 9.0 against 41 on one thread), at 256 features 0.12
+  against 0.48, and it is 2.8 to 6.3 times faster at every width from 256
+  to 1,500 on 1, 4 and 14 threads. The first 2,000 rows at 1,000 features
+  run at 4,549 rows a second where they ran at 3,666, with 38% fewer
+  instructions (6,000 rows: 3,660 against 3,258; 5,000 rows at 500
+  features: 10,577 against 9,142). x86 is not timed.
+
+  The numbers move in their last places, and are no farther from the exact
+  ones. Against the exact diagonal of the same factor (floats of 320 bits),
+  on independent, factor, lagged and collinear streams with 0.8 to 2 rows a
+  feature at 256 to 1,000 features, the full solve's root-mean-square error
+  is 1.9 to 2.9 last places of an entry and its largest 83; the columns'
+  1.3 to 1.6 and 30. In the outputs, measured from the first solve to twice
+  its rows: a share is within 3.1 roundings of 1.0 (`2^-53` each) of the
+  exact share (2.6 before; the root mean square 0.35 in both), and the two
+  forms differ in 622 of 17,072 shares, by 3 at most; the effective degrees
+  of freedom are within 11 of their last places of the exact sum in either
+  form, and 1 apart at most; the gate's statistic is the same double in 31
+  of 32 solves and 42 of its last places apart in the other, a first solve
+  where it divides by an `n - edf - 1` near 0 and one last place of `edf`
+  is worth that many of it. No verdict of the gate changed in any run.
+  Under 256 features, on a fit under a bound or a fixed sum, and in
+  `se_coef` and the influence fields, every number is the same to the bit,
+  as are the predictions and coefficients at every width, which read no
+  share.
+
+  A saved state written before this change holds the full solve's shares
+  of its last solve. It loads, re-saves the same bytes, and serves those
+  shares, within the distances above of the columns', until its next
+  solve; from that solve on it continues as a run on this build does.
+  Moves: `*.support_coef`, `*.error_inflation_*`.
 
 - **The wheels grew again with 2.2.0's models**: 37 to 45 MB to download and
   103 to 146 MB installed across the platforms' wheels (release run

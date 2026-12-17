@@ -3,7 +3,7 @@
 
 Restore an earlier rheon release's behavior when comparing models across an upgrade or auditing historical outputs, using the compatibility settings documented in the [CHANGELOG](../../CHANGELOG.md).
 
-Most numerical fixes between releases have no opt-out setting, while changed defaults and several semantic changes provide explicit compatibility settings. Starting in 2.2.0 (schema 74), every saved bank records its resolved defaults inside the saved [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). Loading a state saved by 1.0.0 through 2.1.0 automatically pins 2.1.0's defaults so saved banks keep running under their original settings ([Resume from a saved state](resume-from-a-saved-state.md)). States from 0.13.0 or earlier are refused and must be refitted using the compatibility settings in this guide.
+Most numerical fixes between releases have no opt-out setting, while changed defaults and several semantic changes provide explicit compatibility settings. Starting in 2.2.0 (schema 75), every saved bank records its resolved defaults inside the saved [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). Loading a state saved by 1.0.0 through 2.1.0 automatically pins 2.1.0's defaults so saved banks keep running under their original settings ([Resume from a saved state](resume-from-a-saved-state.md)). States from 0.13.0 or earlier are refused and must be refitted using the compatibility settings in this guide.
 
 ## Prerequisites
 
@@ -57,7 +57,7 @@ Only changes that the CHANGELOG explicitly pairs with a restoration setting can 
 
 3. **Run the spec normally.** No other pipeline code needs to change.
 
-**Saved states automatically pin the defaults they were created under (schema 74).** Starting in 2.2.0, `ModelBank.save` writes every resolved default into the saved spec so future default changes affect only new banks. Loading a state saved by 1.0.0 through 2.1.0 (schemas 61–73) automatically pins 2.1.0's defaults, including settings with no keyword on new specs (`bandit`'s `"absolute"` scale and `hoeffding_tree_classifier`'s 2.1.0 split rules). If your caller spec omits a setting whose current default differs from the file's pinned value, `ModelBank.load` continues with the file's pinned value and notes the difference.
+**Saved states automatically pin the defaults they were created under (schema 75).** Starting in 2.2.0, `ModelBank.save` writes every resolved default into the saved spec so future default changes affect only new banks. Loading a state saved by 1.0.0 through 2.1.0 (schemas 61–72) automatically pins 2.1.0's defaults, including settings with no keyword on new specs (`bandit`'s `"absolute"` scale and `hoeffding_tree_classifier`'s 2.1.0 split rules). If your caller spec omits a setting whose current default differs from the file's pinned value, `ModelBank.load` continues with the file's pinned value and notes the difference.
 
 **Each parameter reverts only one release's change, and subsequent fixes can still move outputs.** For instance, under `huber_scale="rms"` with default `min_weight` and unit weights, `huber_refit_rows=0` reproduced 1.3.0 to the bit on the test stream, whereas custom weights or `min_weight` still differ on early rows. Likewise, `sgd(loss="huber")` cannot reproduce releases before 1.4.0 because `sgd`'s step rule changed independently. Passing `huber_refit_rows=0` yields the current one-pass step rule.
 

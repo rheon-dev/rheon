@@ -361,7 +361,7 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 ///
 /// 73 kept since 74 (the bank's breaks): no model moved, each to the bit.
 ///
-/// 74 kept since 75 (idle closes, Kish sums, carried cross-sections; 2.2.0's set): each to the bit.
+/// 74 kept since 75 (idle closes, Kish sums, carried cross-sections; 74 was never released): each to the bit.
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {

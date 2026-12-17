@@ -2257,7 +2257,8 @@ Proposed by PLAN 751's worker; not covered by the grant for review
 one try that passes ("gate once", `AGREEING_TRIES = 1`); the short-group cost
 and the default `refit_budget`'s capacity of about 1,280 pending groups are
 accepted for now, `huber_refit_rows=500` the escape (PLAN 759-762 follow);
-the version label 2.3.0 stands. `huber` and
+the version label 2.3.0 stands (superseded the same day: the user decided
+that the whole of wave-2026-12-16 ships as 2.2.0, so the label is 2.2.0). `huber` and
 `sgd(loss="huber")` specs that give no refit count now refit their first
 rows adaptively (tries at `max(2k, 16)` learned rows and each doubling,
 committed by the leverage rule and the split-sample agreement gate), where

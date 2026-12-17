@@ -1400,8 +1400,8 @@ pub use window::{
 ///   reads them they start from the weights held, read as counts of rows
 ///   (exact at unit weights without decay); every other sum goes on. A
 ///   state whose floor reads the weight has no new field, and loads, goes
-///   on and re-saves to the bit. Schema 74's fixtures, the set 2.2.0
-///   released, are kept (`tests/state_fixtures/v74/`).
+///   on and re-saves to the bit. Schema 74's fixtures (a development
+///   schema, never released) are kept (`tests/state_fixtures/v74/`).
 ///   Also at 75 (2026-12-16, task 712): a window run's state is version 16,
 ///   which may keep a cross operator's carried cross-section (each group's
 ///   latest row, `carry`) and writes a cross operator's `carry` and
