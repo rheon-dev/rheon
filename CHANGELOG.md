@@ -2364,8 +2364,9 @@ functions or window operators, outside the `Moves:` grammar.
   model is as ready as before it. A fit that is a window of clock units is cut
   at `at`. A gate that reads the row's own features is not judged (the noise
   gate under `error_inflation_form="in_sample"` and under `kalman`, a `garch`
-  input below zero, a `glm` link's range); `predict` with the row answers for
-  them, as it does for held rows (`embargo`, `label_clock`), which a real row
+  input below zero, a `glm` link's range), but where the noise gate's ratio is
+  infinite, as it is at any row of a fit with nothing learned; `predict` with
+  the row answers for them, as it does for held rows (`embargo`, `label_clock`), which a real row
   releases and this read does not, for a session change and for a
   `prior_from` parent's prior. `age` is `at` less the clock of the group's
   last row, in the clock column's difference type (`Float64`, `Int64`, or a
@@ -2374,11 +2375,11 @@ functions or window operators, outside the `Moves:` grammar.
   `group` in `last_row()` and `clock_last` in `groups()`, and only where `at`
   is given: without it, `groups()` and `last_row()` return the columns of
   2.1.0, so code that unpacks their rows is unchanged, and `last_row()`
-  stacks specs of clocks of two types as it did. With `at`, `last_row()`
-  over specs whose clocks are of two types raises `ValueError`, naming the
-  two, since one `age` column holds one dtype (`groups()` and `summary()`
-  refuse such a bank either way); read them one at a time with `spec=`. No
-  state changes, and no model output moves. Rust: `Bank::readiness` and
+  stacks specs of clocks of two types as it did. With `at`, a spec whose
+  clock is of another type than `at` refuses it with a `TypeError` naming
+  the spec, since one `age` column holds one dtype (`groups()` and
+  `summary()` refuse such a bank either way); read them one at a time with
+  `spec=`. No state changes, and no model output moves. Rust: `Bank::readiness` and
   `Bank::groups_table_at` in `rheon_polars`.
 
 - **`group_close=["idle"]` with `group_idle=` closes a group the spec's clock

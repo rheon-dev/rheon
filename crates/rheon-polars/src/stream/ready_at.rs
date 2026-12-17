@@ -6,7 +6,8 @@ use super::*;
 
 /// Whether the reason a row's predictions were withheld, as
 /// [`WITHHELD_REASONS`] numbers it, is one that reads the row's own feature
-/// values, which a read with no row cannot judge. `bound` says the noise
+/// values, which a read with no row cannot judge (but for a noise gate whose
+/// ratio is infinite, [`Stream::inflation_unsolved`]). `bound` says the noise
 /// gate reads the bound statistic, which is a function of the state alone.
 fn reads_the_row(code: u8, bound: bool) -> bool {
     match code {
@@ -75,8 +76,24 @@ impl Stream {
             &mut out,
         );
         let bound = self.persisted.bound_warmup;
-        out.reason
-            .iter()
-            .all(|&code| code == 0 || reads_the_row(code, bound))
+        out.reason.iter().all(|&code| {
+            code == 0
+                || (reads_the_row(code, bound)
+                    && !(code == REASON_INFLATION && self.inflation_unsolved(spec)))
+        })
+    }
+
+    /// Whether the noise gate's ratio is infinite at the probe row: a fit
+    /// with nothing to read (nothing learned, or no solve), whose rows the
+    /// gate withholds whatever their features. The ratio is read as the
+    /// probe reads it, at a row of zeros and with no prior.
+    fn inflation_unsolved(&self, spec: &Spec) -> bool {
+        let xs = vec![0.0; spec.k()];
+        let limit = spec.max_error_inflation_or_default();
+        let mut infl = Vec::new();
+        self.models.iter().any(|(_, m)| {
+            m.error_inflation_gate_with_prior_into(&xs, (0.0, 1.0), None, &mut infl, limit)
+                && infl.iter().any(|r| r.is_infinite())
+        })
     }
 }

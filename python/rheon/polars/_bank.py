@@ -2268,7 +2268,9 @@ class ModelBank:
             ``error_inflation_form="in_sample"`` and under ``kalman``,
             ``rls``, ``lasso`` and ``glm``, a ``garch`` input below zero, and a
             ``glm`` link's range. A row that only one of them withholds is ``True`` here; call
-            :meth:`predict` with the real row for those. Three things a real
+            :meth:`predict` with the real row for those. The noise gate is
+            judged where its ratio is infinite, as it is at any row of a fit
+            with nothing learned. Three things a real
             row brings are not read either: held rows (``embargo``,
             ``label_clock``) are released by a real row and not by this read,
             so a group can read ``False`` where its next row is predicted; no
