@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 438] = [
+    const FORMS: [(&str, &[&str]); 440] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -370,6 +370,12 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
         ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
         ("glm_adaptive", &["model", "Glm", "x_square"]),
+        // Past the row midway to the next check (PLAN 781): the share that
+        // row keeps since, which the plateau reads beside the check's.
+        (
+            "glm_adaptive_midway",
+            &["model", "Glm", "refit", "0", "kept_mid"],
+        ),
         // The second-order term's decayed squared weights, under a Poisson
         // and a binomial fit after their refits (review 584).
         ("glm_poisson", &["model", "Glm", "w_target_d2"]),
@@ -418,6 +424,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "expectile_adaptive",
             &["model", "Expectile", "refit", "0", "kept"],
+        ),
+        (
+            "expectile_adaptive_midway",
+            &["model", "Expectile", "refit", "0", "kept_mid"],
         ),
         ("expectile_refit_done", &["model", "Expectile", "refit"]),
         ("expectile_window", &["model", "Expectile", "window", "x"]),

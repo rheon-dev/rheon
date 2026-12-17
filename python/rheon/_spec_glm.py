@@ -274,7 +274,9 @@ def glm(
     ``max_i h_i <= 1/16`` (or 95% at ``<= 1/32``), penalty shares are at most
     ``1/16``, and link-scale errors are within ``0.25`` (plus Pregibon
     leave-one-out stability ``<= 0.25`` on ``"inverse"``/``"power"`` links), or
-    until decay drops prior weight below 7.5% or ``max_state_bytes`` fills.
+    until decay drops prior weight below 7.5%, a fade spread over the rows since
+    the last check rather than one gap in the clock, or ``max_state_bytes``
+    fills.
 
     **Batch agreement and second-order correction.** Without decay, Poisson and
     binomial subtract the second-order curvature correction

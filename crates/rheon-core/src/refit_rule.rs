@@ -55,7 +55,8 @@
 //!
 //! **Under decay** the rows held fade as new ones come, and the Kish count
 //! stops growing: a try commits too where the rows held at the last try
-//! keep at most [`DECAY_PLATEAU_KEPT`] of their weight.
+//! keep at most [`DECAY_PLATEAU_KEPT`] of their weight, the fade spread
+//! over the rows since that try ([`plateaued`]).
 
 /// The leverage cut (`h ≤ 1/16`; equivalently a standard error of the
 /// fitted value of a quarter of the row's noise, a leave-one-out variance
@@ -77,6 +78,32 @@ pub(crate) const MIN_INIT: u32 = 16;
 /// decay itself, which no weight moves: with no decay it is 1 and the
 /// buffer never plateaus, whatever the weights.
 pub(crate) const DECAY_PLATEAU_KEPT: f64 = 0.075;
+
+/// Whether the buffer has plateaued under its decay: the rows held at the
+/// last try keep `kept` of their weight, at most [`DECAY_PLATEAU_KEPT`],
+/// and the fade is spread over the rows since that try, as a steady decay
+/// spreads it: the row midway through them keeps `kept_mid`, at least the
+/// square root of `kept` (under a steady decay a little more, since fewer
+/// than half of the rows since the try come after it). A gap of a few
+/// half-lives just before a try fades every earlier row at once, and the
+/// try would commit on the few rows after it, whatever they were (review
+/// 2.2 A, B4: `huber`, a gap of 20 half-lives eight rows before the try at
+/// 256, committed in 14 streams of 20 on 8 effective rows, the slope 0.217
+/// off at row 2,048 against 0.042). There the try reads its other rules.
+pub(crate) fn plateaued(kept: f64, kept_mid: f64) -> bool {
+    kept <= DECAY_PLATEAU_KEPT && kept_mid >= kept.sqrt()
+}
+
+/// The learned row, counted from 0, midway through the rows from a try at
+/// `tried` learned rows to the next, at `2 tried`: `tried + tried / 2`,
+/// [`plateaued`]'s `kept_mid` row. Only where the next try is held to the
+/// room is it at fewer rows, and that try commits whatever the plateau
+/// says. A model that keeps the share as a running number (`glm`,
+/// `expectile`) ages its `kept_mid` once its buffer holds more rows than
+/// this.
+pub(crate) fn midway(tried: u32) -> u32 {
+    tried.saturating_add(tried / 2)
+}
 
 /// The learned rows of a target's first try, for `k` coefficients and room
 /// for `cap_rows` rows: `max(2k, 16)`, held to the room.

@@ -125,7 +125,10 @@
 //!   rare-event stream committed at 16 rows of zeros and stayed 5 to 7
 //!   standard errors off). It commits too where the rows held at the last
 //!   check have kept at most 7.5% of their weight under decay, more rows
-//!   adding little ([`DECAY_PLATEAU_KEPT`]), and at `max_state_bytes`. A
+//!   adding little ([`crate::refit_rule::DECAY_PLATEAU_KEPT`]), the fade
+//!   spread over the rows since that check (the row midway through them
+//!   keeps at least its square root, which a single clock gap fails;
+//!   [`crate::refit_rule::plateaued`]), and at `max_state_bytes`. A
 //!   check that does not commit installs its fit, so the rows until the
 //!   next check are the recursion's from it; the commit refits the buffer
 //!   from its own start, so it does not depend on that. The buffer's
@@ -761,16 +764,6 @@ fn ridge_share(g: &[f64], l: &[f64], pen: &[f64], k: usize, v: &mut Vec<f64>) ->
         .fold(0.0, f64::max)
 }
 
-/// The share of their weight the rows held at the last check keep, at or
-/// under which the buffer has plateaued: more rows add little to what it
-/// holds, since the rows already in it are fading as fast as new ones
-/// come. A doubling of rows of the same weight raises the Kish count by
-/// `(1 + D)²/(1 + D²)` where the older half keeps `D` of its weight; the
-/// 15% growth this was first written as is `D ≤ 0.075`. It is read from
-/// the decay itself, which no weight moves: with no decay it is 1 and the
-/// buffer never plateaus, whatever the weights.
-const DECAY_PLATEAU_KEPT: f64 = crate::refit_rule::DECAY_PLATEAU_KEPT;
-
 /// The most bytes one group's refit buffers may hold, all its targets
 /// together: 256 KB. The buffers are the one part of the state whose size
 /// is not the model's shape alone, and their size is known from the
@@ -1165,9 +1158,18 @@ struct GlmRefit {
     tried: u32,
     /// Under adaptive refit, the share of their weight the rows held at
     /// the previous check keep now: the product of the decay factors since
-    /// it, 1 with no decay ([`DECAY_PLATEAU_KEPT`]).
+    /// it, 1 with no decay ([`crate::refit_rule::DECAY_PLATEAU_KEPT`]).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     kept: f64,
+    /// Under adaptive refit, the share of its weight the row midway
+    /// through the rows since the previous check keeps now
+    /// ([`crate::refit_rule::midway`]): the product of the decay factors
+    /// since it, 1 before it comes. The plateau needs the fade spread over
+    /// those rows, this at least the square root of `kept`
+    /// ([`crate::refit_rule::plateaued`]). A state of schema 74 or earlier
+    /// has none, and reads 1: the decay since its load.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    kept_mid: f64,
     /// While the refit is pending (`!done`), whether the last learned step for
     /// this target was cut by [`WAITING_CAP`]: a cut step says the fit
     /// disagreed with the row by more than the gate allows, so the following
@@ -1199,6 +1201,17 @@ fn is_zero_u32(v: &u32) -> bool {
 }
 
 impl GlmRefit {
+    /// The plateau's shares age by a row's decay factor `lam`: the last
+    /// check's row's on every row, the midway row's once the buffer holds
+    /// it ([`crate::refit_rule::midway`]). Before the first check neither
+    /// is read, and the midway row's stays 1.
+    fn age_kept(&mut self, lam: f64) {
+        self.kept *= lam;
+        if self.tried > 0 && self.learned > crate::refit_rule::midway(self.tried) {
+            self.kept_mid *= lam;
+        }
+    }
+
     fn new() -> Self {
         Self {
             rows: Vec::new(),
@@ -1210,6 +1223,7 @@ impl GlmRefit {
             first: None,
             tried: 0,
             kept: 1.0,
+            kept_mid: 1.0,
             cut_step: false,
             fallback: false,
         }
@@ -1240,9 +1254,14 @@ impl GlmRefit {
             self.learned < cfg.refit_rows.max(1)
         };
         let adaptive_fields_ok = if adaptive {
-            self.tried <= self.learned && (0.0..=1.0).contains(&self.kept)
+            // The midway row came after the last check's, so it keeps at
+            // least as much: each keeps the product of the factors since it,
+            // and rounding is monotone factor by factor.
+            self.tried <= self.learned
+                && (0.0..=1.0).contains(&self.kept)
+                && (self.kept..=1.0).contains(&self.kept_mid)
         } else {
-            self.tried == 0 && self.kept == 1.0
+            self.tried == 0 && self.kept == 1.0 && self.kept_mid == 1.0
         };
         n.checked_mul(width) == Some(self.rows.len())
             && limit_ok
@@ -3527,7 +3546,7 @@ impl Glm {
         let cap_rows = self.cfg.adaptive_cap_rows();
         let at_cap = !adaptive_check || self.refit[j].learned >= cap_rows;
         // Read before the check starts the count again.
-        let plateau_kept = self.refit[j].kept <= DECAY_PLATEAU_KEPT;
+        let plateau_kept = crate::refit_rule::plateaued(self.refit[j].kept, self.refit[j].kept_mid);
         let fit = refit_fit(&self.cfg, &self.refit[j].rows, nf);
         if adaptive_check && !at_cap {
             // Every check starts the plateau's count again.
@@ -3535,6 +3554,7 @@ impl Glm {
             let had_check = r.tried > 0;
             r.tried = r.learned;
             r.kept = 1.0;
+            r.kept_mid = 1.0;
             let Some((b, passes, true)) = fit else {
                 return;
             };
@@ -4733,7 +4753,7 @@ impl OnlineModel for Glm {
                         row[nf + 1] *= lam;
                     }
                     if adaptive {
-                        r.kept *= lam;
+                        r.age_kept(lam);
                     }
                 }
                 if let Some(t) = teaching {

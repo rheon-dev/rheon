@@ -47,7 +47,8 @@
 //! not factor, does not agree. The first try has no last try to split at
 //! and never commits by this rule; the room's last try commits whatever
 //! the rows say, as does a decay that has left the last try's rows under
-//! [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight. Nothing is
+//! [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight, spread
+//! over the rows since ([`crate::refit_rule::plateaued`]). Nothing is
 //! kept for the gate: [`AGREEING_TRIES`] above 1 reads each earlier try
 //! again from the rows the buffer held then.
 

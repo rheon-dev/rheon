@@ -219,18 +219,12 @@ where
     if learned > first {
         let last = (learned / 2) as usize;
         let kept = v[last - 1] / rows.w(last - 1);
-        // The fade must be spread over the rows since the last try, as a
-        // steady decay spreads it: the row midway through them keeps at
-        // least the square root of what the last try's row keeps (under a
-        // steady decay it keeps a little more). A gap of a few half-lives
-        // just before the try fades every earlier row at once, and the try
-        // would commit on the few rows after it (review 2.2 A, B4: 14 of 20
-        // streams committed at 256 rows on 8 effective ones, the slope 0.217
-        // off at row 2,048 against 0.042). There the leverages and the
-        // halves decide, as on any try.
+        // The fade must be spread over the rows since the last try
+        // ([`crate::refit_rule::plateaued`]). After a gap the leverages and
+        // the halves decide, as on any try.
         let mid = last + (n - last) / 2;
         let kept_mid = v[mid] / rows.w(mid);
-        if kept <= crate::refit_rule::DECAY_PLATEAU_KEPT && kept_mid >= kept.sqrt() {
+        if crate::refit_rule::plateaued(kept, kept_mid) {
             return true;
         }
     }
