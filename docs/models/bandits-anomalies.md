@@ -88,7 +88,7 @@ Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 201
 | **Inputs & outputs** | `features` (no `targets`), optional `limits` (learned from the first window when omitted) → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
 | **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (`81,785` bytes at default `10` trees, height `8`) plus $2k$ learned-limit floats within `max_state_bytes`. |
 | **Decay & window** | Refuses `half_life` and `lam`; forgets via tumbling mass-profile swaps every `window_rows` learned rows, or every `window_size` of the clock. |
-| **Warm-up & gates** | Default `min_weight=0`; first tumbling window (`window_rows` learned rows, or `window_size` of the clock) withholds `below_warm_rows`. |
+| **Warm-up & gates** | Default `min_weight=0`; first tumbling window (`window_rows` learned rows, or `window_size` of the clock) withholds `below_warm_rows`. `weight_sum` and `min_weight` read the weight of the reference window the row is scored against, so a clock window that held few rows withholds the rows scored against it. |
 
 #### Update rule
 

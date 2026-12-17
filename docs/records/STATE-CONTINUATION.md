@@ -2287,3 +2287,51 @@ fixed-count bytes). `crates/rheon-polars/tests/state_fixtures_extra/refit_fixed_
 (`kept`, `tier_a`, `since`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec::pinned`'s `a_schema_74_spec_keeps_the_fixed_refit` holds the pin.
+
+An eightieth, **granted by the user** (2026-12-17, in chat, relayed by the
+coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0; PLAN
+780, `hst-window/FABLE.md` D1). `half_space_trees`' `n_eff` (emitted as
+`weight_sum`) and its `min_weight` floor read the weight of the profile a row
+is scored against (hard rule 8): the reference profile's root mass, on the
+row that finds a clock period closed the root mass of the working profile it
+swaps in, and in the first window, before any reference, the weight learned
+so far (`HalfSpaceTrees::reference_weight`). They read every learned row's
+weight since the start, so a clock period that held one row scored the 250
+rows after it against that row at a `weight_sum` past 600, which no floor
+withheld. A change of definition (tier (c)) for every `half_space_trees`
+state. No field changes: `w_sum` is kept (the first window's weight, the
+scale its sampled buffer is replayed at, the share its out-of-range notice
+reads), so no layout changes and no schema moves. What continues: every
+score to the bit, wherever the floor is not met or missed by the two
+readings alike (every kept fixture's case sets `min_weight = 0`, so every
+score); the state bytes, to the bit. What restarts: `weight_sum` reads the
+new definition from the first row after the load (16 of 16 rows in each kept
+core case past its first window, 6 of 16 in each warming case). The
+relaxation: a kept core state's frozen continuation holds the old
+`weight_sum` (row 0 after the save: 17 against the frozen 41.5 in
+`v72/half_space_trees`), so its `n_eff` is held to the current fixture's
+rather than its own frozen frame; and a kept bank's `last_row.n_eff` of a
+detector's group (the weight its last row reported, saved by the old build)
+keeps the old number until that group's next row, so the bank re-saves
+bytes that differ from the current fixture's there alone (and in the
+checksum, and in a bank of 74 in the `kish` sums the seventy-sixth starts
+from the weights). Which states: core `v72..v74/half_space_trees`,
+`half_space_trees_warming`, `v73..v74/half_space_trees_clock`,
+`v74/half_space_trees_learned` and `half_space_trees_learned_warming` (each
+loads, re-saves the current fixture's bytes, goes on to the bit in its
+scores and to the current fixture in `weight_sum`); bank
+`v72..v74/bank_bandit_anomaly` and `v74/bank_pinned` (each loads, saves
+bytes that load back the same (tier (a)), differs from the current
+fixture's bytes only as above, and goes on to the bit in every field but
+the detector spec `hst`'s `weight_sum`, held to the current fixture's).
+Current fixtures regenerated: the five `half_space_trees` core cases
+(`n_eff` alone; state bytes and scores unchanged) and `bank_bandit_anomaly`,
+`bank_pinned` (`weight_sum` of `hst` and its last row's record).
+`crates/rheon-core/tests/state_fixtures_parts/hst_reference_weight.rs` and
+`crates/rheon-polars/tests/state_fixtures_extra/hst_reference_weight.rs`
+(`since`, `tier_a`) hold it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`; the
+rule itself is held by `n_eff_and_min_weight_read_the_reference_periods_weight`
+(`hst/clock_tests.rs`, both sides of a floor of 20) and the contract's
+`half_space_trees` probes (`probe_windowed` past the first window; inside
+it, `probe_with` under `NO_DECAY`, the rows learned).

@@ -36,6 +36,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`half_space_trees` reports, and floors by, the weight of the window a
+  row is scored against.** A row's score is read from the reference
+  window's mass profile alone, but its `weight_sum`, and the `min_weight`
+  floor held to it, read every learned row's weight since the start. On a
+  clock window (`window_size`) that held one row, the rows after it were
+  scored against that one row at a `weight_sum` past 600, which no floor
+  could withhold. `weight_sum` is now the reference window's weight (its
+  root mass; on the row that closes a clock window, the weight of the
+  window it swaps in), and in the first window the weight learned so far,
+  as before; `min_weight` reads the same number, so a thin window
+  withholds the rows scored against it with `below_min_weight`. A score
+  moves only where a `min_weight` above 0 now withholds it (or serves one
+  the old reading withheld); with the default `min_weight=0` no score
+  moves. A saved state keeps the same
+  bytes and loads as before: its scores go on to the bit, and its
+  `weight_sum` goes on under the new reading from its next row (a
+  bank's record of a group's last reported weight keeps the old number
+  until that group's next row). Moves: `half_space_trees.weight_sum`,
+  `half_space_trees.score`, `half_space_trees.withheld_reason`.
+
 - **`huber` and `sgd(loss="huber")` refit their first rows when the rows
   determine the fit, not at a fixed count** (PLAN 751, the audit of fixed
   row counts, PLAN 744). A spec that names no `huber_refit_rows` no longer

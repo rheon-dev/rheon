@@ -5116,6 +5116,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_first_rows::tier_a(&kind, &again, current, f, &what);
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
+            } else if hst_reference_weight::kept(schema, f.name) {
+                // Rule 5's eightieth exception.
+                hst_reference_weight::tier_a(&kind, &again, current, f, &what);
             } else if kish_floor::only_the_sums(schema, &again, current, f) {
                 // Rule 5's seventy-sixth exception: Kish's sums start from
                 // the weights.
@@ -5153,6 +5156,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     refit_fixed_kept::since(schema, f.name, from_ipc(now), got)
                 };
                 let want = moved_since(&kept_frame, &since);
+                let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
                 let want = if seeded_lag0(schema, f.name) {
                     fallback_cells(&kept_frame, &want, got)
                 } else {
@@ -5816,6 +5820,8 @@ mod glm_first_rows;
 mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/hst_reference_weight.rs"]
+mod hst_reference_weight;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
 #[path = "state_fixtures_extra/kish_floor.rs"]

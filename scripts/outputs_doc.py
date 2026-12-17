@@ -697,6 +697,11 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "normalized anomaly score in `[0, 1]` from the previous tumbling reference window: "
         "values near 1 denote sparse (anomalous) regions, values near 0 dense regions"
     ),
+    ("half_space_trees", "weight_sum"): (
+        "the weight of the reference window the row is scored against, which `min_weight` reads "
+        "(in the first window, the weight learned so far), before the model learns this row "
+        f"{SHARED}"
+    ),
     ("random_cut_forest", "score"): (
         "mean collusive displacement (CoDisp) across the forest, non-negative and at most "
         "`tree_size` (larger values denote stronger anomalies; 0 before any point is inserted)"

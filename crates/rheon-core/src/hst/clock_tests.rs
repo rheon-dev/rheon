@@ -447,3 +447,74 @@ fn a_thin_first_periods_box_is_read_from_rows_that_identify_its_marks() {
     }
     assert!(worst > 0.5, "the marks are estimates: {worst}");
 }
+
+/// Rule 8 on the clock form: a row's `n_eff`, and the floor `min_weight`
+/// holds it to, are the weight of the period it is scored against, counted
+/// here from the stamps alone. The stream: 600 rows a unit apart, one row
+/// at 760 (it closes the period begun at 500), one at 1020 (it closes a
+/// period holding the row at 760 alone), then dense rows, each scored
+/// against that one row until 1270. `n_eff` read the weight of every row
+/// since the start (602 and up), and `min_weight = 20` withheld none of
+/// them.
+#[test]
+fn n_eff_and_min_weight_read_the_reference_periods_weight() {
+    let mut t: Vec<f64> = (0..600).map(f64::from).collect();
+    t.extend([760.0, 1020.0]);
+    t.extend((0..300).map(|i| 1021.0 + f64::from(i)));
+    let span = 250.0;
+    // The periods by the stamps: a learned row opens one where it finds the
+    // last at least `span` old.
+    let mut periods: Vec<usize> = Vec::new();
+    let mut start: Option<f64> = None;
+    let mut want = Vec::new();
+    for &ti in &t {
+        if start.is_none_or(|s| ti - s >= span) {
+            start = Some(ti);
+            periods.push(0);
+        }
+        let p = periods.len() - 1;
+        // The reference is the period before; in the first, the rows so far.
+        want.push(if p == 0 {
+            periods[0] as f64
+        } else {
+            periods[p - 1] as f64
+        });
+        periods[p] += 1;
+    }
+    for min_weight in [0.0, 20.0] {
+        let mut m = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+            min_weight,
+            ..cfg_with(Some(span), None)
+        })
+        .unwrap();
+        let mut last = 0.0;
+        let mut thin = 0;
+        for (i, &ti) in t.iter().enumerate() {
+            m.stamp_next(Stamp::Raw(ti, 0.0));
+            let before = m.predict_at(&row(i), ti - last, Stamp::Raw(ti, 0.0));
+            let s = m.step(&row(i), &[], ti - last, 1.0);
+            last = ti;
+            assert_eq!(s.n_eff, want[i], "row {i} at {ti}");
+            assert_eq!(
+                before.n_eff, want[i],
+                "row {i} at {ti}: the read before the step"
+            );
+            let first = i < 250;
+            let withheld = first || want[i] < min_weight;
+            assert_eq!(
+                s.pred[0].is_nan(),
+                withheld,
+                "row {i} at {ti}, floor {min_weight}"
+            );
+            if !first && want[i] == 1.0 {
+                thin += 1;
+            }
+            // Between rows the accessor reads the reference's weight.
+            if !m.warming() {
+                assert_eq!(m.n_eff(), m.r[0], "row {i}");
+            }
+        }
+        // The row at 1020, which closes the period, and the 249 after it.
+        assert_eq!(thin, 250, "the rows scored against the one row at 760");
+    }
+}

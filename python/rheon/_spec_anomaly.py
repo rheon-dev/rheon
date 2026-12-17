@@ -102,7 +102,8 @@ def half_space_trees(
         the first tumbling window (``below_warm_rows``) or below
         ``min_weight``.
     ``weight_sum``
-        Accumulated weight before learning this row.
+        Weight of the reference window the row is scored against, which
+        ``min_weight`` reads; in the first window, the weight learned so far.
     ``settled_frac``
         Always null because Half-Space Trees forgets by tumbling windows rather
         than exponential decay.
