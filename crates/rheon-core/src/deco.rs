@@ -1018,23 +1018,26 @@ impl Deco {
         } else {
             f64::NAN
         };
-        // A density read from a level that is withheld is withheld with it.
-        let gated = (0..self.rho_w.len()).any(|m| !self.level_met(m));
-        let loglik = if gated { f64::NAN } else { loglik };
         out.clear();
         out.extend_from_slice(u);
         // Each level gated on its own weight, the rows it has learned from
         // (rule 8's per-value form): since the warm-up and the restart a
         // level's weight is no longer the standardiser's, and a level whose
         // first rows came after it reported one row's `A/V` beside a
-        // `weight_sum` in the hundreds.
-        out.extend(
-            self.rho
-                .iter()
-                .enumerate()
-                .map(|(m, &r)| if self.level_met(m) { r } else { f64::NAN }),
-        );
-        out.push(loglik);
+        // `weight_sum` in the hundreds. Each level's gate is read once: under
+        // the default floor it is a Kish size, a division a value, which a
+        // second pass for the density's gate read again.
+        let mut gated = false;
+        out.extend(self.rho.iter().enumerate().map(|(m, &r)| {
+            if self.level_met(m) {
+                r
+            } else {
+                gated = true;
+                f64::NAN
+            }
+        }));
+        // A density read from a level that is withheld is withheld with it.
+        out.push(if gated { f64::NAN } else { loglik });
     }
 }
 

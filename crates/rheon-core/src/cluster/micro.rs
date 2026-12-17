@@ -874,7 +874,11 @@ impl OnlineModel for Micro {
         }
         let (lam, lam_long) = self.factors.of(self.cfg.decay, d_clock);
         let n_before = self.moments.w;
-        let ready = self.floor_met();
+        // The floor as `floor_met` reads it, from the Kish size the step
+        // holds of the state before the row (`OnlineModel::step_into`).
+        let ready =
+            self.kish
+                .meets_reported(&out.target_kish, 0, self.moments.w, self.cfg.min_weight);
         let valid = x.iter().all(|v| v.is_finite());
         let learn = weight > 0.0 && weight.is_finite() && valid;
 
