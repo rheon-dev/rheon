@@ -2403,18 +2403,18 @@ n = 50
 [case."convergence.huber.breakdown_0_15_5000_slope_gap"]
 ideal = 0.0
 worst = 0.00456571
-p95 = 0.00374263
+p95 = 0.0038517
 n = 50
 
 [case."convergence.huber.breakdown_0_15_inf_slope_gap"]
 ideal = 0.0
-worst = 0.0127172
+worst = 0.0111291
 p95 = 0.00800737
 n = 50
 
 [case."convergence.huber.breakdown_0_1_5000_slope_gap"]
 ideal = 0.0
-worst = 0.002096
+worst = 0.0021664
 p95 = 0.00182499
 n = 50
 
@@ -2426,14 +2426,14 @@ n = 50
 
 [case."convergence.huber.breakdown_0_2_5000_slope_gap"]
 ideal = 0.0
-worst = 0.58654
-p95 = 0.141647
+worst = 0.0782019
+p95 = 0.0476319
 n = 50
 
 [case."convergence.huber.breakdown_0_2_inf_slope_gap"]
 ideal = 0.0
-worst = 0.851052
-p95 = 0.249137
+worst = 0.150035
+p95 = 0.0750701
 n = 50
 
 [case."convergence.huber.cauchy_500_at_8000"]
@@ -2445,7 +2445,7 @@ n = 50
 [case."convergence.huber.cauchy_inf_at_8000"]
 ideal = 0.0
 worst = 0.00508824
-p95 = 0.00476015
+p95 = 0.00464904
 n = 50
 
 [case."convergence.huber.consistency_at_2000"]
@@ -2456,7 +2456,7 @@ n = 50
 
 [case."convergence.huber.consistency_at_32000"]
 ideal = 0.0
-worst = 0.00169859
+worst = 0.00162493
 p95 = 0.00136375
 n = 50
 
@@ -2474,13 +2474,13 @@ n = 50
 
 [case."convergence.huber.large_level_at_8000"]
 ideal = 0.0
-worst = 0.00343366
+worst = 0.00314497
 p95 = 0.00280878
 n = 50
 
 [case."convergence.huber.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.00343222
+worst = 0.00314353
 p95 = 0.00280953
 n = 50
 
@@ -2492,8 +2492,8 @@ n = 50
 
 [case."convergence.huber.outliers_inf_at_8000"]
 ideal = 0.0
-worst = 0.0576019
-p95 = 0.0405421
+worst = 0.0214185
+p95 = 0.0144942
 n = 50
 
 [case."convergence.huber.shift_500_at_8000"]
@@ -2558,7 +2558,7 @@ n = 50
 
 [case."convergence.huber.wild_inf_at_8000"]
 ideal = 0.0
-worst = 0.00367332
+worst = 0.00345379
 p95 = 0.00304873
 n = 50
 
@@ -3677,20 +3677,20 @@ n = 50
 
 [case."convergence.sgd_huber.breakdown_0_05_inf_slope_gap"]
 ideal = 0.0
-worst = 0.0048747
-p95 = 0.00395641
+worst = 0.00448577
+p95 = 0.00403996
 n = 50
 
 [case."convergence.sgd_huber.breakdown_0_15_5000_slope_gap"]
 ideal = 0.0
-worst = 0.00822744
+worst = 0.007098
 p95 = 0.00685206
 n = 50
 
 [case."convergence.sgd_huber.breakdown_0_15_inf_slope_gap"]
 ideal = 0.0
-worst = 0.0143554
-p95 = 0.00900358
+worst = 0.0110918
+p95 = 0.00929686
 n = 50
 
 [case."convergence.sgd_huber.breakdown_0_1_5000_slope_gap"]
@@ -3701,20 +3701,20 @@ n = 50
 
 [case."convergence.sgd_huber.breakdown_0_1_inf_slope_gap"]
 ideal = 0.0
-worst = 0.00608734
+worst = 0.00566158
 p95 = 0.00526804
 n = 50
 
 [case."convergence.sgd_huber.breakdown_0_2_5000_slope_gap"]
 ideal = 0.0
-worst = 0.532622
-p95 = 0.10927
+worst = 0.0777894
+p95 = 0.0400773
 n = 50
 
 [case."convergence.sgd_huber.breakdown_0_2_inf_slope_gap"]
 ideal = 0.0
-worst = 0.810095
-p95 = 0.206762
+worst = 0.149065
+p95 = 0.0626747
 n = 50
 
 [case."convergence.sgd_huber.cauchy_500_at_8000"]
@@ -3726,7 +3726,7 @@ n = 50
 [case."convergence.sgd_huber.cauchy_inf_at_8000"]
 ideal = 0.0
 worst = 0.00830754
-p95 = 0.00772714
+p95 = 0.00756127
 n = 50
 
 [case."convergence.sgd_huber.consistency_at_2000"]
@@ -3737,7 +3737,7 @@ n = 50
 
 [case."convergence.sgd_huber.consistency_at_32000"]
 ideal = 0.0
-worst = 0.00415817
+worst = 0.00391249
 p95 = 0.00330798
 n = 50
 
@@ -3750,18 +3750,18 @@ n = 50
 [case."convergence.sgd_huber.consistency_at_8000"]
 ideal = 0.0
 worst = 0.006981
-p95 = 0.00607191
+p95 = 0.00624185
 n = 50
 
 [case."convergence.sgd_huber.large_level_at_8000"]
 ideal = 0.0
-worst = 0.00672504
+worst = 0.0069076
 p95 = 0.00574572
 n = 50
 
 [case."convergence.sgd_huber.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.00672504
+worst = 0.0069076
 p95 = 0.00574572
 n = 50
 
@@ -3773,8 +3773,8 @@ n = 50
 
 [case."convergence.sgd_huber.outliers_inf_at_8000"]
 ideal = 0.0
-worst = 0.0698368
-p95 = 0.0363789
+worst = 0.0226383
+p95 = 0.0184908
 n = 50
 
 [case."convergence.sgd_huber.shift_500_at_8000"]
@@ -3839,7 +3839,7 @@ n = 50
 
 [case."convergence.sgd_huber.wild_inf_at_8000"]
 ideal = 0.0
-worst = 0.00689463
+worst = 0.00707756
 p95 = 0.00591923
 n = 50
 
@@ -4735,8 +4735,8 @@ n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_bias_at_8"]
 ideal = 0.0
-worst = 2.07596
-p95 = 0.539895
+worst = 1.6823
+p95 = 0.327273
 n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_bias_at_inf"]
@@ -4747,7 +4747,7 @@ n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_from_rlm_at_1"]
 ideal = 0.0
-worst = 0.00612531
+worst = 0.00448566
 p95 = 0.00417456
 n = 50
 
@@ -4759,8 +4759,8 @@ n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_from_rlm_at_2"]
 ideal = 0.0
-worst = 0.0021715
-p95 = 0.00152119
+worst = 0.00226879
+p95 = 0.0013678
 n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_25_bias_at_1"]
@@ -4802,12 +4802,12 @@ n = 50
 [case."huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_1"]
 ideal = 0.0
 worst = 0.00856205
-p95 = 0.00619169
+p95 = 0.00632089
 n = 50
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_1_345"]
 ideal = 0.0
-worst = 0.00852413
+worst = 0.00885815
 p95 = 0.00740933
 n = 50
 
@@ -4843,8 +4843,8 @@ n = 50
 
 [case."huber_scale.huber_sgd_cuts.sgd_share_0_1_bias_at_8"]
 ideal = 0.0
-worst = 1.05779
-p95 = 0.676087
+worst = 0.874601
+p95 = 0.465911
 n = 50
 
 [case."huber_scale.huber_sgd_cuts.sgd_share_0_1_bias_at_inf"]
@@ -12655,6 +12655,94 @@ to = 0.122669
 date = 2026-12-04
 reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, so the online limit sits another distance from Baum-Welch's fit (the means' and covariances' worst seeds were raised on the same cause; the change buys 0.93 of rows in their true state where 0.51 were). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
 changelog = "forgets each state toward the pooled within-state"
+
+[[raised]]
+key = "convergence.huber.breakdown_0_15_5000_slope_gap.p95"
+from = 0.00374263
+to = 0.0038517
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.9% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.huber.breakdown_0_1_5000_slope_gap.worst"
+from = 0.002096
+to = 0.0021664
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 3.4% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.breakdown_0_05_inf_slope_gap.p95"
+from = 0.00395641
+to = 0.00403996
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.1% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.breakdown_0_15_inf_slope_gap.p95"
+from = 0.00900358
+to = 0.00929686
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 3.3% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.consistency_at_8000.p95"
+from = 0.00607191
+to = 0.00624185
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.8% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.large_level_at_8000.worst"
+from = 0.00672504
+to = 0.0069076
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.7% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.level_zero_at_8000.worst"
+from = 0.00672504
+to = 0.0069076
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.7% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "convergence.sgd_huber.wild_inf_at_8000.worst"
+from = 0.00689463
+to = 0.00707756
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.7% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "huber_scale.huber_sgd_cuts.huber_share_0_1_from_rlm_at_2.worst"
+from = 0.0021715
+to = 0.00226879
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 4.5% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_1.p95"
+from = 0.00619169
+to = 0.00632089
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 2.1% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
+
+[[raised]]
+key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_1_345.worst"
+from = 0.00852413
+to = 0.00885815
+date = 2026-12-17
+reason = "PLAN 751's adaptive refit for huber and sgd(loss=\"huber\") hands the stream to the one pass at the first try whose rows settle the fit (most often 256 to 512 rows, not 500), so a few hundred more rows are the one pass's, and this cell's error against the batch fit reads 3.9% past the number measured without the refit. The change was measured on darwin-arm64, where a number up to 5% past the ledger passes as another platform's, so it was not raised then, and CI's linux-x86_64 run (50037167154) is the first to hold it to 2%. Nothing after the refit moves the cell: a darwin-arm64 build with the refit alone (PLAN 751 and 753) reads the same number to six digits as CI on 2.2.0's wave. The same refit takes 30 other numbers of these grids down, several by 3 to 7 times (the 20% wild-row cells' worst slope gap 0.85 to 0.15 for huber and 0.81 to 0.15 for sgd, the front-loaded outliers' error 0.058 to 0.021 and 0.070 to 0.023), applied in the same change"
+changelog = "moves eleven more cells of the `huber` and `sgd(loss=\"huber\")` grids 2% to 4.5% worse"
 
 [[signoff]]
 key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.p95"

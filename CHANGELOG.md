@@ -113,7 +113,19 @@ functions or window operators, outside the `Moves:` grammar.
   the count's own refit, which lands on that row to its tolerance; it now
   reads the one pass the refit kept before it, and moves from 0.0002 to
   0.007 (`huber`) and 0.025 (`sgd(loss="huber")`), with the cells after
-  it moving by 5% to 30%: raised. Withheld rows do not move. `quantile`
+  it moving by 5% to 30%: raised. The same hand-off moves eleven more
+  cells of the `huber` and `sgd(loss="huber")` grids 2% to 4.5% worse
+  (the final coefficients' distance from the batch fit at 8,000 rows, the
+  slope gap under 5% to 15% wild rows, and the slope's distance from
+  `RLM` at the narrow cuts, each under 0.01 in its own units), because a
+  few hundred more rows, those between the try that is kept and row 500,
+  are the one pass's: raised. It moves thirty others better, several by 3
+  to 7 times, and these are kept: at 20% wild rows over 20,000 rows the
+  worst slope gap falls from 0.85 to 0.15 (`huber`) and 0.81 to 0.15
+  (`sgd(loss="huber")`), and with outliers in the first rows the error at
+  8,000 rows from 0.058 to 0.021 and from 0.070 to 0.023, since the
+  agreement declines a try that those rows capture. Withheld rows do not
+  move. `quantile`
   keeps its count, `max(500, 10k)` rows, off past 100 features: a try the
   stream keeps stays in it for good, and the smoothed check loss's passes
   over an early try's few dozen rows stop inside their tolerance at a
