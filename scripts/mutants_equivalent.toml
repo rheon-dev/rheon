@@ -4642,7 +4642,7 @@ why = """at `plan.label == 0.0` the row takes `decay.factor(0.0)`, which is 1 ex
 
 [[equivalent]]
 file = "crates/rheon-polars/src/bank.rs"
-function = "Bank::load_bytes"
+function = "Bank::load_bytes_inner"
 mutation = "replace < with <="
 line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
 why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums (that is what the schema is), and `seed_cover` leaves a sandwich that has them as it is"""

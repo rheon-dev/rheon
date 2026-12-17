@@ -158,8 +158,14 @@ def test_the_dev_wheel_profile_is_release_without_its_slow_parts():
         "incremental": True,
         "strip": "none",
     }
-    # What the shipped wheel is built with does not move.
-    assert CARGO["profile"]["release"] == {"lto": "thin", "codegen-units": 1, "strip": "symbols"}
+    # What the shipped wheel is built with does not move: thin LTO, one
+    # unit for the per-row crates (only the cold ones and dependencies are
+    # split, by package), symbols stripped.
+    release = dict(CARGO["profile"]["release"])
+    packages = release.pop("package")
+    assert release == {"lto": "thin", "codegen-units": 1, "strip": "symbols"}
+    for crate in ("rheon-core", "rheon-polars", "rheon-py", "rheon-cli"):
+        assert crate not in packages, crate
 
 
 #: A build with the dev profile, as a command line or an argument list.
