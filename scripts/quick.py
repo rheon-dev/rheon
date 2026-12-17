@@ -110,12 +110,16 @@ RUST_TESTED = {
 }
 
 #: A crate whose change runs another crate's tests too: `rheon-testkit`,
-#: the state decoding of rheon-core's tests, and `rheon-codec`, the save and
-#: load that rheon-polars' integration tests call.
-TESTS_OF = {"rheon-testkit": "rheon-core", "rheon-codec": "rheon-polars"}
+#: the state decoding of rheon-core's tests, and `rheon-codec` and
+#: `rheon-load`, the save and load that rheon-polars' integration tests call.
+TESTS_OF = {
+    "rheon-testkit": "rheon-core",
+    "rheon-codec": "rheon-polars",
+    "rheon-load": "rheon-polars",
+}
 
 #: The crates the extension links, so a source change there rebuilds it.
-IN_THE_EXTENSION = {"rheon-core", "rheon-polars", "rheon-codec", "rheon-py"}
+IN_THE_EXTENSION = {"rheon-core", "rheon-polars", "rheon-codec", "rheon-load", "rheon-py"}
 
 #: A Rust or Python module whose test files carry another word.
 ALIASES = {

@@ -1060,7 +1060,15 @@ def rust_messages(src: str, path: str) -> list[Message]:
 
 #: The Rust sources whose messages reach a reader, and the crate whose
 #: strings are bodies its callers name.
-RUST_CRATES = ("rheon-core", "rheon-polars", "rheon-codec", "rheon-cli", "rheon-py", "rheon-bank")
+RUST_CRATES = (
+    "rheon-core",
+    "rheon-polars",
+    "rheon-codec",
+    "rheon-load",
+    "rheon-cli",
+    "rheon-py",
+    "rheon-bank",
+)
 
 
 @cache

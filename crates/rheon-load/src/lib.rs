@@ -10,10 +10,13 @@
 //! the wheel's link that unit was optimized beside `rheon-core`'s and
 //! `rheon-polars`' own, and the three took the link to 6.7 GB. Compiled for
 //! size here (the workspace manifest's `[profile.release.package]`), it
-//! inlines less, and the link stays under 5.4 GB. The saving's cost is a
-//! load's time: a bank of 5,000 group states (23 MB) loaded about 4%
-//! slower, measured best of nine; the encoding, whose loss at that setting
-//! was a third of a save's time, stays in `rheon-codec`, compiled for speed.
+//! inlines less, and the link peaks at 5.4 GB; at `opt-level` 2 it was
+//! still 6.7 GB. The saving's cost is a load's time: a bank of 5,000 group
+//! states (23 MB) loaded 3% slower than with every crate at one unit and
+//! full optimization, against 1% at full optimization here (the median of
+//! 12 interleaved rounds, each the best of nine loads). The encoding, which
+//! lost a third of a save's time at that setting, stays in `rheon-codec`,
+//! compiled for speed.
 //!
 //! `rheon_codec`'s traits call these; nothing else should need them.
 

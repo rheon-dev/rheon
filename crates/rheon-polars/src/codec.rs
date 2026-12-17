@@ -10,7 +10,8 @@
 //! encoder, and a generic function is generated only in a crate that names
 //! all of its type parameters. This crate has no `Codec` outside its tests,
 //! so none of the files' encodings is generated in it: `rheon-codec` names
-//! its own and generates all of them there, and its methods
+//! its own and generates them there (and `rheon-load` the decodings), and
+//! its methods
 //! (`rheon_codec::BankFiles` and the rest) are what the wheel, the command
 //! line and `rheon-bank` call.
 //!
@@ -21,7 +22,9 @@
 //! them serde, and its compile took 7.6 GB and the link's thin LTO 8.6 GB,
 //! more than a 7 GB build machine has. Apart, this crate keeps one codegen
 //! unit, so its per-row code is optimized as one module as before, and
-//! `rheon-codec` takes sixteen (`Cargo.toml`, `[profile.release.package]`).
+//! `rheon-codec` and `rheon-load` take sixteen (`Cargo.toml`,
+//! `[profile.release.package]`): 3.0 GB for this crate's compile and
+//! 5.4 GB for the link.
 //!
 //! A new file format's save and load follow the same rule: the function
 //! that calls `rmp_serde` or `serde_json` with the file's type takes

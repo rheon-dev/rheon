@@ -5,7 +5,8 @@
 //! `rheon-polars` writes each of these as a function generic over a type
 //! parameter `C: rheon_polars::Codec` that it never names, so none of their
 //! encodings is generated in that crate; [`Codec`] names it, and every
-//! encoding is generated here (`rheon_polars`' `codec` module has the
+//! encoding is generated here, and every decoding in `rheon-load`, which
+//! [`Codec`]'s loads call (`rheon_polars`' `codec` module has the
 //! mechanism). The traits below give the entry points back their plain
 //! names: with [`BankFiles`] in scope, `bank.save_bytes()` and
 //! `Bank::load_bytes(..)` read as they did.
@@ -15,7 +16,8 @@
 //! load, never a row. Apart, `rheon-polars` keeps one codegen unit for its
 //! per-row code, and this crate takes sixteen (the workspace manifest's
 //! `[profile.release.package]`), which a build of the release wheel needs to
-//! stay inside a 7 GB build machine.
+//! stay inside a 7 GB build machine. The decoding is the larger half, and
+//! `rheon-load` compiles it for size (its crate docs have the measurement).
 //!
 //! ```
 //! use rheon_codec::BankFiles;
