@@ -318,7 +318,9 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// would not be one if it forgot; `garch`, whose recursion is per
 /// observation and whose estimator weighs every row it learned; `tdigest`
 /// as probed, its plain form (its decayed form's recursion is held in
-/// `tdigest/decay_tests.rs`); `ddsketch` as
+/// `tdigest/decay_tests.rs`); `half_space_trees` inside its first window,
+/// where its weight is the rows learned (past it, the reference window's,
+/// held by `probe_windowed`); `ddsketch` as
 /// probed, its plain form (its windowed and decayed forms are held in
 /// `recovery_since_2_0.rs`); `sarima`,
 /// whose filter at fixed parameters weighs no row (decay is a weighted

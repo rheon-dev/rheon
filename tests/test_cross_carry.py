@@ -302,6 +302,34 @@ def test_zero_weight_rows_take_no_place():
     assert full.filter(pl.col("sw") != 0).equals(kept)
 
 
+def test_a_zero_weight_row_reads_its_left_rank_in_its_groups_place():
+    """Under a spec's weight, a zero-weight row is ranked under ``"left"`` in
+    its group's place among the values carried to the stamp before, as a
+    row of weight above 0 is: each other group's latest row of weight above
+    0 strictly before the row's stamp, within the clock's ``gap_cap``."""
+    df = frame(150, 7, seed=10).with_columns(y=pl.col("w"), sw=pl.col("w"))
+    spec = rp.spec.ewridge("m", targets=["y"], features=["w"], weight="sw", half_life=5.0, **CLOCK)
+    out = rp.stream.with_windows(df, r=rp.ops.cross_rank("x", carry=True, closed="left"), like=spec)
+    rows = df.select("t", "g", "x", "sw").rows()
+    want: list[float | None] = []
+    for t, g, x, _ in rows:
+        latest: dict[str, tuple[float, float | None]] = {}
+        for s, h, v, sw in rows:
+            if s < t and sw > 0:
+                latest[h] = (s, v)
+        others = [
+            v for h, (s, v) in latest.items() if h != g and v is not None and t - s <= GAP_CAP
+        ]
+        want.append(
+            float(rankdata([*others, x], method="average")[-1])
+            if x is not None and others
+            else None
+        )
+    zero = (df["sw"] == 0).to_list()
+    assert sum(zero) > 5
+    assert out["r"].to_list() == want
+
+
 def test_a_stamps_left_value_moves_with_no_later_row():
     """Under ``"left"``, a stamp's value is read from rows before it: every
     row at or after a stamp changed, the stamp's rows read what they did."""

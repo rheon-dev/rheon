@@ -1924,23 +1924,28 @@ def cross_rank(
     ``closed``
         ``"right"`` (default) ranks within the row's own stamp (matching
         ``pl.col(input).rank(method, descending=descending).over(clock)``);
-        ``"left"`` ranks the row as if appended to the previous stamp.
+        ``"left"`` ranks the row in its group's place in the previous stamp:
+        among the other groups' values there and the row, so ranks run from
+        1 to the groups, and null where no other group has a value there.
+        Ranked beside its group's earlier value instead, a group holding 1
+        among groups holding 2 and 3 would rank 1.5 while its value held
+        still and 2 once it rose a little: a time-series term inside a
+        cross-sectional rank. Without a ``group`` there is no place to take,
+        and the row is ranked as if appended to the previous stamp.
     ``neighbors``, ``max_state_bytes``
         As in :func:`cross_mean` (ranks store 16 bytes per row of the open
-        stamp, or 16 bytes per distinct prior-stamp value under ``"left"``).
+        stamp, or under ``"left"`` 16 bytes per distinct prior-stamp value,
+        and with a ``group`` 8 bytes more per row of the open stamp and 16
+        per prior-stamp row, kept by group).
     ``carry``, ``max_age``
         As in :func:`cross_mean`. Under ``"right"`` the row is ranked among
         the groups' latest values, its own among them; under ``"left"`` it is
         ranked among the values carried to the stamp before with its own
         group's earlier value replaced by the row, as a later row takes its
-        group's place everywhere in a carried cross-section, so ranks run
-        from 1 to the groups. Ranked beside its group's earlier value
-        instead, a group holding 1 among groups holding 2 and 3 would rank
-        1.5 while its value held still and 2 once it rose a little: a
-        time-series term inside a cross-sectional rank. Null where no other
-        group carries a value. Not with ``method="ordinal"``: a carried
-        cross-section keeps each group's value, not the order its tied
-        values came in.
+        group's place everywhere in a carried cross-section. Null where no
+        other group carries a value. Not with ``method="ordinal"``: a
+        carried cross-section keeps each group's value, not the order its
+        tied values came in.
 
     .. rubric:: Returns
 

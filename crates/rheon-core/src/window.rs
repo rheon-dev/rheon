@@ -1711,9 +1711,22 @@ pub struct Moments {
     /// `Some(0)`). A state is read by name, so where it sits does not matter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<f64>,
+    /// What the Kish sum's adds left out ([`EwCov::q_lo`]), where the
+    /// accumulator keeps it and the snapshot is not decayed: with it a
+    /// window without decay reads its own sum exactly
+    /// ([`crate::sqsum::window_q`]). `None`, and not written, otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ql: Option<f64>,
 }
 
-crate::clone_fields!(Moments { w, m, c, rows, q });
+crate::clone_fields!(Moments {
+    w,
+    m,
+    c,
+    rows,
+    q,
+    ql
+});
 
 impl Moments {
     /// The accumulator as it stands, decayed by `lam` -- what the snapshot
@@ -1723,6 +1736,7 @@ impl Moments {
         Self {
             w: cov.n_eff() * lam,
             q: cov.q_sum().map(|q| q * lam * lam),
+            ql: if lam == 1.0 { cov.q_lo() } else { None },
             m: cov.means().to_vec(),
             c: cov.comoments().clone(),
             rows: Some(cov.rows_learned()),
@@ -1749,7 +1763,7 @@ impl Moments {
         }
         self.w = w_new;
         self.rows = self.rows.map(|r| r + 1);
-        self.q = self.q.map(|q| q + w * w);
+        absorb_square(&mut self.q, &mut self.ql, w);
     }
 
     /// Whether `cov` has learned a row of positive weight since this
@@ -1770,10 +1784,44 @@ impl Moments {
             && k.checked_mul(k) == Some(self.c.len())
             && self.w.is_finite()
             && self.w >= 0.0
+            && self.ql.is_none_or(f64::is_finite)
+    }
+
+    /// Whether the snapshot's low part of its Kish sum is one the live
+    /// accumulator's can be read against (PLAN 778): none, or one beside a
+    /// live sum that keeps its own. A low part is kept from the row the live
+    /// sum starts one, so a snapshot that holds one beside a live sum that
+    /// holds none was not written by a stream.
+    pub fn low_part_follows(&self, live: Option<f64>) -> bool {
+        self.ql.is_none() || live.is_some()
     }
 }
 
-crate::pack_fields!(Moments { w, m, c, rows, q });
+crate::pack_fields!(Moments {
+    w,
+    m,
+    c,
+    rows,
+    q,
+    ql
+});
+
+/// The bytes a snapshot's low part of its Kish sum takes, where it keeps
+/// one.
+#[inline]
+pub(crate) fn lo_bytes(kept: bool) -> usize {
+    if kept { std::mem::size_of::<f64>() } else { 0 }
+}
+
+/// A late row's square taken into a snapshot's Kish sum, with its low part
+/// where the snapshot keeps one ([`Moments::ql`]).
+fn absorb_square(q: &mut Option<f64>, ql: &mut Option<f64>, w: f64) {
+    match (q.as_mut(), ql.as_mut()) {
+        (Some(q), Some(lo)) => crate::sqsum::add_pair_plain(q, lo, 1.0, w),
+        (Some(q), None) => *q += w * w,
+        (None, _) => {}
+    }
+}
 
 /// [`Moments::of`] as a view: the words it writes, written straight from the
 /// accumulator, so a window's ring copies its co-moments once
@@ -1786,7 +1834,10 @@ pub struct MomentsOf<'a> {
 
 impl Offer<Moments> for MomentsOf<'_> {
     fn bytes(&self) -> usize {
-        3 * std::mem::size_of::<f64>() + floats(self.cov.means()) + matrix(self.cov.comoments())
+        3 * std::mem::size_of::<f64>()
+            + floats(self.cov.means())
+            + matrix(self.cov.comoments())
+            + lo_bytes(self.lam == 1.0 && self.cov.q_lo().is_some())
     }
 
     fn write(&self, out: &mut Packer) {
@@ -1798,6 +1849,7 @@ impl Offer<Moments> for MomentsOf<'_> {
         cov.comoments().pack(out);
         Some(cov.rows_learned()).pack(out);
         cov.q_sum().map(|q| q * lam * lam).pack(out);
+        (if lam == 1.0 { cov.q_lo() } else { None }).pack(out);
     }
 
     fn into_snapshot(self) -> Moments {
@@ -1809,7 +1861,10 @@ impl Footprint for Moments {
     fn footprint(&self) -> usize {
         // The weight, the row count and the second weight sum, and the two
         // vectors.
-        3 * std::mem::size_of::<f64>() + floats(&self.m) + matrix(&self.c)
+        3 * std::mem::size_of::<f64>()
+            + floats(&self.m)
+            + matrix(&self.c)
+            + lo_bytes(self.ql.is_some())
     }
 }
 
@@ -1881,6 +1936,7 @@ pub fn truncated(cov: &EwCov, old: &Moments, f: f64) -> Option<EwCov> {
     let (w, q) = truncated_parts(cov, old, f, &mut work)?;
     let mut out = cov.clone();
     out.set_moments_packed(&work.mean, &work.cen, w, q);
+    out.drop_square_lo();
     out.scale_prior_to_window_of(cov, Some(f));
     Some(out)
 }
@@ -2132,13 +2188,15 @@ fn truncated_parts(
     // which the weight's subtraction keeps its digits for, and 0 (no size)
     // in a snapshot with no count (`crate::sqsum::window_sum`; PLAN 778).
     let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => Some(crate::sqsum::window_sum(
-            w,
-            q_now - f * f * q_then,
-            q_now,
-            cov.rows_learned(),
-            old.rows,
-        )),
+        (Some(q_now), Some(q_then)) => {
+            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
+            Some(crate::sqsum::window_sum(
+                w,
+                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
+                cov.rows_learned(),
+                old.rows,
+            ))
+        }
         _ => None,
     };
     Some((w, q))
@@ -2312,6 +2370,9 @@ pub struct DiagMoments {
     pub rows: Option<u64>,
     /// The Kish sum, where the accumulator keeps one.
     pub q: Option<f64>,
+    /// Its low part, as [`Moments::ql`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ql: Option<f64>,
 }
 
 impl DiagMoments {
@@ -2320,6 +2381,7 @@ impl DiagMoments {
         Self {
             w: cov.n_eff() * lam,
             q: cov.q_sum().map(|q| q * lam * lam),
+            ql: if lam == 1.0 { cov.q_lo() } else { None },
             m: cov.means().to_vec(),
             v: cov.comoments().to_vec(),
             rows: Some(cov.rows_learned()),
@@ -2340,7 +2402,7 @@ impl DiagMoments {
         }
         self.w = w_new;
         self.rows = self.rows.map(|r| r + 1);
-        self.q = self.q.map(|q| q + w * w);
+        absorb_square(&mut self.q, &mut self.ql, w);
     }
 
     /// `old`'s diagonal: a snapshot taken when a diagonal owner kept whole
@@ -2353,6 +2415,7 @@ impl DiagMoments {
             v: (0..k).map(|i| old.c.get(k, i, i)).collect(),
             rows: old.rows,
             q: old.q,
+            ql: old.ql,
         }
     }
 
@@ -2363,11 +2426,27 @@ impl DiagMoments {
 
     /// [`Moments::has_shape`].
     pub fn has_shape(&self, k: usize) -> bool {
-        self.m.len() == k && self.v.len() == k && self.w.is_finite() && self.w >= 0.0
+        self.m.len() == k
+            && self.v.len() == k
+            && self.w.is_finite()
+            && self.w >= 0.0
+            && self.ql.is_none_or(f64::is_finite)
+    }
+
+    /// [`Moments::low_part_follows`].
+    pub fn low_part_follows(&self, live: Option<f64>) -> bool {
+        self.ql.is_none() || live.is_some()
     }
 }
 
-crate::pack_fields!(DiagMoments { w, m, v, rows, q });
+crate::pack_fields!(DiagMoments {
+    w,
+    m,
+    v,
+    rows,
+    q,
+    ql
+});
 
 /// [`DiagMoments::of`] as a view ([`Offer`]), as [`MomentsOf`] is
 /// [`Moments::of`]'s.
@@ -2379,7 +2458,10 @@ pub struct DiagMomentsOf<'a> {
 
 impl Offer<DiagMoments> for DiagMomentsOf<'_> {
     fn bytes(&self) -> usize {
-        3 * std::mem::size_of::<f64>() + floats(self.cov.means()) + floats(self.cov.comoments())
+        3 * std::mem::size_of::<f64>()
+            + floats(self.cov.means())
+            + floats(self.cov.comoments())
+            + lo_bytes(self.lam == 1.0 && self.cov.q_lo().is_some())
     }
 
     fn write(&self, out: &mut Packer) {
@@ -2392,6 +2474,7 @@ impl Offer<DiagMoments> for DiagMomentsOf<'_> {
         out.f64s(cov.comoments());
         Some(cov.rows_learned()).pack(out);
         cov.q_sum().map(|q| q * lam * lam).pack(out);
+        (if lam == 1.0 { cov.q_lo() } else { None }).pack(out);
     }
 
     fn into_snapshot(self) -> DiagMoments {
@@ -2401,7 +2484,10 @@ impl Offer<DiagMoments> for DiagMomentsOf<'_> {
 
 impl Footprint for DiagMoments {
     fn footprint(&self) -> usize {
-        3 * std::mem::size_of::<f64>() + floats(&self.m) + floats(&self.v)
+        3 * std::mem::size_of::<f64>()
+            + floats(&self.m)
+            + floats(&self.v)
+            + lo_bytes(self.ql.is_some())
     }
 }
 
@@ -2416,6 +2502,7 @@ pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCo
     let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
     let mut out = cov.clone();
     out.set_moments(&work.mean, &work.cen, w, q);
+    out.drop_square_lo();
     out.scale_prior_to_window_of(cov, Some(f));
     Some(out)
 }
@@ -2499,13 +2586,15 @@ fn truncated_diag_parts(
     }
     // As [`truncated_parts`]' Kish sum.
     let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => Some(crate::sqsum::window_sum(
-            w,
-            q_now - f * f * q_then,
-            q_now,
-            cov.rows_learned(),
-            old.rows,
-        )),
+        (Some(q_now), Some(q_then)) => {
+            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
+            Some(crate::sqsum::window_sum(
+                w,
+                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
+                cov.rows_learned(),
+                old.rows,
+            ))
+        }
         _ => None,
     };
     Some((w, q))
@@ -3254,6 +3343,7 @@ mod tests {
                 c: vec![3.0 - 3.0 * m * unit].into(),
                 rows: None,
                 q: None,
+                ql: None,
             };
             let cut = truncated(&cov, &old, 1.0).expect("a window");
             diag_agrees(&cov, &old, 1.0);
@@ -4592,6 +4682,7 @@ mod tests {
             c: vec![4.0, 0.5, 0.5, 9.0].into(),
             rows: Some(7),
             q: Some(2.5),
+            ql: None,
         };
         let held = numbers(&serde_json::to_value(&snap).unwrap());
         assert_eq!(held, 9, "the fixture");

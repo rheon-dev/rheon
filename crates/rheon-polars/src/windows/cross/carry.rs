@@ -417,16 +417,7 @@ impl Carry {
     /// rank. Null where no other group is carried.
     pub(super) fn rank_in_place(&mut self, def: &CrossDef, x: f64, group: usize) -> f64 {
         debug_assert!(self.built);
-        let own = match self.index.get(group) {
-            Some(&seq) if seq != NONE => {
-                let at = self
-                    .entries
-                    .binary_search_by_key(&seq, |e| e.seq)
-                    .expect("an indexed entry is held");
-                Some(self.entries[at].x)
-            }
-            _ => None,
-        };
+        let own = self.own_value(group);
         let others = self.live - usize::from(own.is_some());
         if others < 1 {
             return f64::NAN;
@@ -440,6 +431,39 @@ impl Carry {
             tree.insert(v);
         }
         r
+    }
+
+    /// The value `group` carries, if it carries one.
+    fn own_value(&self, group: usize) -> Option<f64> {
+        match self.index.get(group) {
+            Some(&seq) if seq != NONE => {
+                let at = self
+                    .entries
+                    .binary_search_by_key(&seq, |e| e.seq)
+                    .expect("an indexed entry is held");
+                Some(self.entries[at].x)
+            }
+            _ => None,
+        }
+    }
+
+    /// [`Self::rank_in_place`] without changing what is held, for a row
+    /// that takes no part (`group` `None` for a group never met).
+    fn rank_in_place_read(&self, def: &CrossDef, x: f64, group: Option<usize>) -> f64 {
+        debug_assert!(self.built);
+        let own = group.and_then(|g| self.own_value(g));
+        if self.live - usize::from(own.is_some()) < 1 {
+            return f64::NAN;
+        }
+        let tree = self.tree.as_ref().expect("a rank's tree");
+        match own {
+            None => tree.rank_among(x, def.rank, def.descending, false),
+            Some(v) => {
+                let mut t = tree.clone();
+                t.remove(v);
+                t.rank_among(x, def.rank, def.descending, false)
+            }
+        }
     }
 
     /// Under `"left"`, the open stamp's value (a rank's is the row's own).
@@ -462,7 +486,10 @@ impl Carry {
     /// What a row that takes no part reads at `now` (a zero-weight row
     /// under `like=spec`): the values carried with the open stamp's rows so
     /// far, where `with_pending`, each dropped that has left by `now`,
-    /// without changing what is held.
+    /// without changing what is held. A rank under `"left"` reads the row in
+    /// its `group`'s place, as a row of weight above 0 does
+    /// ([`Self::rank_in_place`]).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn peek(
         &self,
         def: &CrossDef,
@@ -471,10 +498,16 @@ impl Carry {
         open: Option<ClockValue>,
         with_pending: bool,
         x: f64,
+        group: Option<usize>,
     ) -> f64 {
+        let in_place = def.closed == CrossClosed::Left && def.stat == CrossStat::Rank;
         let pending = with_pending && !self.pending.is_empty();
         if self.built && !pending && !self.would_expire(def, gap_cap, now) {
-            return self.read(def, x, false);
+            return if in_place {
+                self.rank_in_place_read(def, x, group)
+            } else {
+                self.read(def, x, false)
+            };
         }
         let mut c = self.clone();
         c.ensure(def);
@@ -482,7 +515,11 @@ impl Carry {
             c.take_pending(open);
         }
         c.expire(def, gap_cap, now);
-        c.read(def, x, false)
+        if in_place {
+            c.rank_in_place_read(def, x, group)
+        } else {
+            c.read(def, x, false)
+        }
     }
 
     /// That the state is a carried cross-section of this operator: living

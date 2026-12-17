@@ -546,12 +546,21 @@ pub struct EwCov {
     /// sits does not move the file (`crates/rheon-core/tests/state_encoding.rs`).
     #[serde(default, skip_serializing_if = "Pending::is_off")]
     pending: Pending,
+    /// What `q_sum`'s adds left out, at its power of two
+    /// ([`crate::sqsum::add_pair`]), kept only where a window without decay
+    /// subtracts a snapshot of the sum ([`Self::keep_square_lo`]), whose
+    /// Kish size then keeps its digits past a row far heavier than the
+    /// window's. `None`, and not written, everywhere else.
+    /// Last, beside the other field skipped while empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    q_lo: Option<f64>,
 }
 
 crate::clone_fields!(EwCov {
     k,
     w_sum,
     q_sum,
+    q_lo,
     prior_scale,
     m,
     c,
@@ -568,12 +577,23 @@ crate::clone_fields!(EwCov {
     pending
 });
 
+/// The sum of squared weights' add, with its low part where one is kept
+/// ([`EwCov::keep_square_lo`]).
+#[inline]
+fn add_square(q: &mut f64, s: &mut i32, lo: &mut Option<f64>, lam: f64, w: f64) {
+    match lo {
+        None => crate::sqsum::add(q, s, lam, w),
+        Some(lo) => crate::sqsum::add_pair(q, s, lo, lam, w),
+    }
+}
+
 impl EwCov {
     pub fn new(k: usize) -> Self {
         Self {
             k,
             w_sum: 0.0,
             q_sum: crate::sqsum::KishSum::of(Some(0.0)),
+            q_lo: None,
             prior_scale: 1.0,
             m: vec![0.0; k],
             c: LowerTriangle::zeros(k),
@@ -746,6 +766,7 @@ impl EwCov {
             && non_neg(self.precision_prior)
             && non_neg(self.precision_scale)
             && self.q_sum.q.is_none_or(non_neg)
+            && self.q_lo.is_none_or(f64::is_finite)
             && crate::sqsum::scale_fits(self.q_sum.s)
             && (!self.has_pending()
                 || (non_neg(self.pending.w_open)
@@ -834,6 +855,38 @@ impl EwCov {
         } else {
             self.q_sum.q.map(|q| crate::sqsum::value(q, s))
         }
+    }
+
+    /// What [`Self::q_sum`]'s adds left out, at its scale: `None` where it
+    /// is not kept ([`Self::keep_square_lo`]) or there is no sum.
+    #[inline]
+    pub fn q_lo(&self) -> Option<f64> {
+        self.q_sum.q?;
+        let s = self.q_sum.s;
+        self.q_lo.map(|lo| {
+            if s == 0 {
+                lo
+            } else {
+                crate::sqsum::value(lo, s)
+            }
+        })
+    }
+
+    /// Keep what the sum of squared weights' adds leave out from here on
+    /// ([`crate::sqsum::add_pair`]): for a window without decay, which
+    /// subtracts a snapshot of the sum. A sum that kept none starts its low
+    /// part at 0, so a window whose boundary snapshot is taken from here on
+    /// reads its own sum exactly; one before it holds none, and reads the
+    /// plain difference.
+    pub fn keep_square_lo(&mut self) {
+        if self.q_lo.is_none() {
+            self.q_lo = Some(0.0);
+        }
+    }
+
+    /// Keep no low part: a window's view, of which no snapshot is taken.
+    pub(crate) fn drop_square_lo(&mut self) {
+        self.q_lo = None;
     }
 
     /// The factor that makes these moments' covariance unbiased,
@@ -1017,7 +1070,7 @@ impl EwCov {
             // `W` decays by `lam`, so its square decays by `lam^2`; the row
             // adds `w^2`, at the sum's own power of two. Kish's `n` is then
             // `W^2 / Q`.
-            crate::sqsum::add(q, s, lam, w);
+            add_square(q, s, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -1540,7 +1593,7 @@ impl EwCov {
         self.w_sum = w_new;
         let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
         if let Some(q) = q.as_mut() {
-            crate::sqsum::add(q, s, lam, w);
+            add_square(q, s, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -1767,6 +1820,7 @@ impl EwCov {
         self.merged.forget();
         self.w_sum = w_sum;
         self.q_sum = crate::sqsum::KishSum::of(q_sum);
+        self.q_lo = self.q_lo.map(|_| 0.0);
         // New moments stand for rows the runs never saw (a blend with the
         // slow twin, say), so no run is known to cover any of them: each
         // starts again from the next row. That can leave a window reading a
@@ -1805,6 +1859,7 @@ impl EwCov {
         self.merged.forget();
         self.w_sum = w_sum;
         self.q_sum = crate::sqsum::KishSum::of(q_sum);
+        self.q_lo = self.q_lo.map(|_| 0.0);
         self.runs.forget();
     }
 
@@ -1846,6 +1901,7 @@ impl EwCov {
         if held || !self.has_shape(src.k) || self.c.packed().len() != row_at(src.k) {
             *self = src.clone();
             self.set_moments_packed(mean, lower, w_sum, q_sum);
+            self.q_lo = None;
             self.scale_prior_to_window_of(src, f);
             return;
         }
@@ -1855,6 +1911,7 @@ impl EwCov {
             k: _,
             w_sum: _,
             q_sum: _,
+            q_lo: _,
             prior_scale,
             m: _,
             c: _,
@@ -1888,6 +1945,8 @@ impl EwCov {
         self.merged.forget();
         self.w_sum = w_sum;
         self.q_sum = crate::sqsum::KishSum::of(q_sum);
+        // A window's view: no snapshot is taken of it.
+        self.q_lo = None;
     }
 
     /// `self` with its co-moments shrunk, `(1 − s) C + s T`
@@ -1920,6 +1979,7 @@ impl EwCov {
                     k,
                     w_sum,
                     q_sum,
+                    q_lo,
                     prior_scale,
                     m,
                     c: _,
@@ -1938,6 +1998,7 @@ impl EwCov {
                 d.k = *k;
                 d.w_sum = *w_sum;
                 d.q_sum = *q_sum;
+                d.q_lo = *q_lo;
                 d.prior_scale = *prior_scale;
                 d.m.copy_from_slice(m);
                 d.precision_prior = *precision_prior;
@@ -1968,7 +2029,7 @@ impl EwCov {
         if let Some(q) = q.as_mut() {
             // `λ² Q`, at the sum's own power of two where `λ²` would take
             // it below the doubles (`crate::sqsum::add`).
-            crate::sqsum::add(q, s, lam, 0.0);
+            add_square(q, s, &mut self.q_lo, lam, 0.0);
         }
         self.prior_scale *= lam;
     }
@@ -2027,6 +2088,14 @@ pub struct TargetMoments {
     /// keeps its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     q_scale: Vec<i32>,
+    /// What each `q`'s adds left out, at its power of 4
+    /// ([`crate::sqsum::add_pair`]), kept only for a window without decay
+    /// ([`Self::keep_square_lo`]), whose targets' Kish sizes then keep their
+    /// digits past a row far heavier than the window's. In a snapshot, the
+    /// low parts at scale 0, kept where it was not decayed. Empty, and not
+    /// written, everywhere else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    q_lo: Vec<f64>,
 }
 
 crate::clone_fields!(TargetMoments {
@@ -2034,7 +2103,8 @@ crate::clone_fields!(TargetMoments {
     var,
     q,
     mean_lo,
-    q_scale
+    q_scale,
+    q_lo
 });
 
 /// A window's snapshot keeps each `Q_t` as a double ([`TargetMoments::decayed`]),
@@ -2051,12 +2121,14 @@ impl crate::Pack for TargetMoments {
         let var = crate::Pack::unpack(from);
         let q = crate::Pack::unpack(from);
         let mean_lo = crate::Pack::unpack(from);
+        let q_lo = crate::Pack::unpack(from);
         Self {
             mean,
             var,
             q,
             mean_lo,
             q_scale: Vec::new(),
+            q_lo,
         }
     }
 
@@ -2067,6 +2139,7 @@ impl crate::Pack for TargetMoments {
         crate::Pack::unpack_into(&mut self.q, from);
         crate::Pack::unpack_into(&mut self.mean_lo, from);
         self.q_scale.clear();
+        crate::Pack::unpack_into(&mut self.q_lo, from);
     }
 
     #[inline]
@@ -2076,6 +2149,7 @@ impl crate::Pack for TargetMoments {
         crate::Pack::refill(&mut self.q, from);
         crate::Pack::refill(&mut self.mean_lo, from);
         self.q_scale.clear();
+        crate::Pack::refill(&mut self.q_lo, from);
     }
 }
 
@@ -2087,7 +2161,34 @@ impl TargetMoments {
             q: vec![0.0; n_targets],
             mean_lo: vec![0.0; n_targets],
             q_scale: Vec::new(),
+            q_lo: Vec::new(),
         }
+    }
+
+    /// Keep what each target's sum of squared weights' adds leave out from
+    /// here on, as [`EwCov::keep_square_lo`].
+    pub fn keep_square_lo(&mut self) {
+        if self.q_lo.len() != self.q.len() {
+            self.q_lo = vec![0.0; self.q.len()];
+        }
+    }
+
+    /// What target `t`'s sum of squared weights' adds left out, at scale 0:
+    /// `None` where none is kept.
+    pub(crate) fn q_lo_value(&self, t: usize) -> Option<f64> {
+        let lo = *self.q_lo.get(t)?;
+        Some(crate::sqsum::value(lo, self.scale_of(t)))
+    }
+
+    /// Whether it keeps a low part of each target's sum of squares.
+    pub(crate) fn keeps_lo(&self) -> bool {
+        !self.q_lo.is_empty()
+    }
+
+    /// Whether the low parts are none, or one a target.
+    pub(crate) fn lo_fits(&self) -> bool {
+        (self.q_lo.is_empty() || self.q_lo.len() == self.q.len())
+            && self.q_lo.iter().all(|v| v.is_finite())
     }
 
     pub fn means(&self) -> &[f64] {
@@ -2157,7 +2258,10 @@ impl TargetMoments {
     #[inline(always)]
     fn add_square(&mut self, t: usize, lam: f64, w: f64) {
         let mut s = self.scale_of(t);
-        crate::sqsum::add(&mut self.q[t], &mut s, lam, w);
+        match self.q_lo.get_mut(t) {
+            None => crate::sqsum::add(&mut self.q[t], &mut s, lam, w),
+            Some(lo) => crate::sqsum::add_pair(&mut self.q[t], &mut s, lo, lam, w),
+        }
         if s != 0 && self.q_scale.is_empty() {
             self.q_scale = vec![0; self.q.len()];
         }
@@ -2201,6 +2305,13 @@ impl TargetMoments {
                 .collect(),
             mean_lo: self.mean_lo.clone(),
             q_scale: Vec::new(),
+            q_lo: if lam == 1.0 {
+                (0..self.q_lo.len())
+                    .filter_map(|t| self.q_lo_value(t))
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -2217,6 +2328,21 @@ impl TargetMoments {
         }
         out.dim(self.mean_lo.len());
         out.f64s(&self.mean_lo);
+        let n = if lam == 1.0 { self.q_lo.len() } else { 0 };
+        out.dim(n);
+        for t in 0..n {
+            out.f64(crate::sqsum::value(self.q_lo[t], self.scale_of(t)));
+        }
+    }
+
+    /// The bytes [`Self::write_decayed`]'s low parts take, as a snapshot's
+    /// footprint counts them.
+    pub(crate) fn lo_bytes(&self, lam: f64) -> usize {
+        if lam == 1.0 {
+            std::mem::size_of_val(self.q_lo.as_slice())
+        } else {
+            0
+        }
     }
 
     /// What each mean leaves out ([`crate::comp`]), one per target. For a
@@ -2258,6 +2384,7 @@ impl TargetMoments {
             q: Vec::new(),
             mean_lo: Vec::new(),
             q_scale: Vec::new(),
+            q_lo: Vec::new(),
         };
         self.truncated_into(old, f, per, |_| None, &mut out);
         out
@@ -2277,6 +2404,7 @@ impl TargetMoments {
             v.resize(n, x);
         }
         out.q_scale.clear();
+        out.q_lo.clear();
     }
 
     /// [`Self::truncated`] into `out`, written over in place.
@@ -2305,13 +2433,22 @@ impl TargetMoments {
             } else {
                 var
             };
-            // And a Kish sum the subtraction leaves no digit of is the sum
-            // whose size is the window's count of the target's rows, or 0,
-            // so `Self::n_kish` reports no size, where there is no count
-            // (`crate::truncated`; review 2026-10-05, CE6b; PLAN 778).
+            // And a Kish sum, from the pairs without decay, that keeps no
+            // digit is the sum whose size is the window's count of the
+            // target's rows, or 0, so `Self::n_kish` reports no size, where
+            // there is no count (`crate::truncated`; review 2026-10-05,
+            // CE6b; PLAN 778).
             let live = self.q_value(t);
-            let q = live - f * f * old.q_value(t);
-            out.q[t] = if crate::sqsum::window_keeps_digit(q, live) {
+            let rows = counts(t).map(|(_, n)| n as u64);
+            let (q, keeps) = crate::sqsum::window_q(
+                live,
+                self.q_lo_value(t),
+                old.q_value(t),
+                old.q_lo_value(t),
+                f,
+                rows,
+            );
+            out.q[t] = if keeps {
                 q
             } else {
                 match counts(t) {
@@ -3706,11 +3843,12 @@ impl EwCovModel {
     /// Kish's size `W² / Σw²` of the rows the statistics are read from,
     /// inside the window under one, as [`Self::window_n_eff`] reads their
     /// weight: 0 where they hold none, or where the sum of squares is
-    /// unknown (a state saved before it was kept). Where the window's
-    /// subtraction leaves no digit of it (`crate::truncated`) and the
-    /// weight keeps its digits, the window's count of rows
-    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
-    /// count.
+    /// unknown (a state saved before it was kept). Without decay the
+    /// window's sum is read from the pair of the live sum and the snapshot
+    /// (`crate::sqsum::window_q`; PLAN 778). Where it keeps no digit of
+    /// the window's sum (`crate::truncated`) and the weight keeps its
+    /// digits, the window's count of rows (`crate::sqsum::window_rows`), 0
+    /// in a snapshot with no count.
     fn window_kish(&self) -> f64 {
         let live = self.cov.n_kish();
         let Some(win) = self.win.as_ref() else {
@@ -3726,8 +3864,9 @@ impl EwCovModel {
         let (Some(q_now), Some(q_old)) = (self.cov.q_sum(), old.q) else {
             return 0.0;
         };
-        let q = q_now - f * f * q_old;
-        if w > 0.0 && crate::sqsum::window_keeps_digit(q, q_now) {
+        let rows = old.rows.map(|r| self.cov.rows_learned().saturating_sub(r));
+        let (q, keeps) = crate::sqsum::window_q(q_now, self.cov.q_lo(), q_old, old.ql, f, rows);
+        if w > 0.0 && keeps {
             w * (w / q)
         } else if w > 0.0 {
             crate::sqsum::window_rows(self.cov.rows_learned(), old.rows).unwrap_or(0.0)
@@ -4575,6 +4714,12 @@ impl crate::OnlineModel for EwCovModel {
         // (task 175) beside the clock the model accumulates itself, so the
         // cadence is counted in the stream and the boundary cannot depend on
         // how the data was chunked (hard rule 3).
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.cov.keep_square_lo();
+        }
         let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
         if let Some(win) = self.win.as_mut().filter(|_| late) {
             // A row older than the newest snapshot, learned when its label
@@ -4737,9 +4882,11 @@ impl crate::OnlineModel for EwCovModel {
                 // And inside the sketch and the window's snapshots, which
                 // a row indexes (review 2026-10-06, CB2).
                 let parts = m.mahal_q.as_ref().is_none_or(crate::EwQuantile::has_shape)
-                    && m.win
-                        .as_ref()
-                        .is_none_or(|w| w.snaps.iter().all(|s| s.has_shape(k)));
+                    && m.win.as_ref().is_none_or(|w| {
+                        w.snaps
+                            .iter()
+                            .all(|s| s.has_shape(k) && s.low_part_follows(m.cov.q_lo()))
+                    });
                 if !m.cov.has_shape(k)
                     || !parts
                     || m.mahal_q.as_ref().map_or(&[][..], |q| q.levels())

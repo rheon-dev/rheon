@@ -752,7 +752,12 @@ impl AccSnapOf<'_> {
             .grams
             .grams
             .iter()
-            .map(|g| crate::Offer::<Moments>::bytes(&crate::window::MomentsOf { cov: g, lam: 1.0 }))
+            .map(|g| {
+                crate::Offer::<Moments>::bytes(&crate::window::MomentsOf {
+                    cov: g,
+                    lam: self.lam,
+                })
+            })
             .sum::<usize>()
             + std::mem::size_of_val(acc.grams.of.as_slice());
         // The cross accumulator as the snapshot holds it, its low parts
@@ -764,7 +769,14 @@ impl AccSnapOf<'_> {
             + f(&c.my)
             + c.mj.iter().chain(&c.c).map(|v| f(v)).sum::<usize>();
         let tm = &acc.tm;
-        grams + f(&acc.wj) + cross + f(tm.means()) + f(tm.vars()) + f(tm.q()) + f(tm.means_lo())
+        grams
+            + f(&acc.wj)
+            + cross
+            + f(tm.means())
+            + f(tm.vars())
+            + f(tm.q())
+            + f(tm.means_lo())
+            + tm.lo_bytes(self.lam)
     }
 
     /// The words [`crate::Pack`] writes of the [`AccSnap`] this forms.
@@ -865,6 +877,7 @@ impl crate::Footprint for AccSnap {
                     + crate::window::floats(t.vars())
                     + crate::window::floats(t.q())
                     + crate::window::floats(t.means_lo())
+                    + t.lo_bytes(1.0)
             })
     }
 }
@@ -902,6 +915,17 @@ crate::clone_fields!(Acc {
 });
 
 impl Acc {
+    /// Keep the low parts of every Kish sum from here on (each Gram's and
+    /// each target's; [`EwCov::keep_square_lo`]): for a window without
+    /// decay, whose snapshots then hold them, so its Kish sizes keep their
+    /// digits past a row far heavier than the window's (PLAN 778).
+    pub(crate) fn keep_square_lo(&mut self) {
+        for g in &mut self.grams.grams {
+            g.keep_square_lo();
+        }
+        self.tm.keep_square_lo();
+    }
+
     pub(crate) fn new(n_targets: usize, k: usize, block_rows: usize, windowed: bool) -> Self {
         Self {
             grams: Grams::new(n_targets, k, block_rows, windowed),
@@ -1305,17 +1329,19 @@ impl Acc {
         let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
         let w = live.n_eff() - f * then.w;
         let q_now = live.q_sum()?;
-        let q = q_now - f * f * then.q?;
+        let rows = then.rows.map(|r| live.rows_learned().saturating_sub(r));
+        let (q, keeps) = crate::sqsum::window_q(q_now, live.q_lo(), then.q?, then.ql, f, rows);
         // A Gram that has learned no row since holds none
         // (`Moments::holds_rows`; task 217).
         if !(w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && then.holds_rows(live)) {
             return None;
         }
-        // A Kish sum the subtraction leaves no digit of, where the weight
-        // keeps its digits, is read as the window's count of rows: a row
-        // far heavier than the window's gone from it (PLAN 778;
-        // `crate::sqsum::window_keeps_digit`).
-        if crate::sqsum::window_keeps_digit(q, q_now) {
+        // Without decay the pairs keep the window's sum to its last bits
+        // (PLAN 778); a Kish sum that keeps no digit even so, where the
+        // weight keeps its digits, is read as the window's count of rows: a
+        // row far heavier than the window's gone from it
+        // (`crate::sqsum::window_q`).
+        if keeps {
             Some(w * w / q)
         } else {
             crate::sqsum::window_rows(live.rows_learned(), then.rows)
@@ -1426,6 +1452,7 @@ impl Acc {
             && self.grams.grams.iter().all(EwCov::has_valid_weights)
             && self.tm.q().iter().copied().all(non_neg)
             && self.tm.scales_fit()
+            && self.tm.lo_fits()
             && self.held.has_valid_weights()
     }
 }
@@ -1438,6 +1465,7 @@ fn tm_has_shape(t: &TargetMoments, n_targets: usize) -> bool {
         && t.vars().len() == n_targets
         && t.q().len() == n_targets
         && t.means_lo().len() == n_targets
+        && t.lo_fits()
 }
 
 /// One target on one row, as [`Acc::learn_held`] took it: what the target's
@@ -2240,6 +2268,22 @@ impl AccSnap {
     /// index. A restored window held none of it, so a snapshot a target
     /// short loaded and the next row's window read past it (review
     /// 2026-10-06, CA2).
+    /// Whether every low part of a Kish sum the snapshot keeps is one the
+    /// live accumulators' can be read against ([`crate::Moments::low_part_follows`]):
+    /// a Gram's beside a live Gram that keeps one, the target moments'
+    /// beside live ones that keep theirs.
+    pub(crate) fn lows_follow(&self, live: &Acc) -> bool {
+        self.grams
+            .grams
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.low_part_follows(live.grams.grams.get(i).and_then(EwCov::q_lo)))
+            && self
+                .tm
+                .as_ref()
+                .is_none_or(|t| !t.keeps_lo() || live.tm.keeps_lo())
+    }
+
     pub(crate) fn has_shape(&self, n_targets: usize, k: usize) -> bool {
         let g = &self.grams;
         g.grams.iter().all(|m| m.has_shape(k))

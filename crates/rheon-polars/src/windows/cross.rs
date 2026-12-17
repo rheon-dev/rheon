@@ -317,6 +317,21 @@ pub struct Cross {
     /// them, each distinct value ascending with the count at or below it.
     #[serde(default)]
     prev_rows: Vec<Vec<(f64, f64)>>,
+    /// Per rank under `"left"` in a grouped stream: the group of each row of
+    /// the open stamp, beside `open_rows`, so the stamp before keeps its
+    /// members by group. Empty where the stream has no group, and in a stamp
+    /// a state saved before the groups were kept was inside. Not written
+    /// where every operator's is empty.
+    #[serde(default, skip_serializing_if = "all_empty")]
+    open_groups: Vec<Vec<usize>>,
+    /// Per rank under `"left"` in a grouped stream: the stamp before's
+    /// members by group, `(group, value)` sorted by group and then value
+    /// ([`order::by_group`]), from which a row takes its group's place
+    /// ([`order::rank_in_place`]). Empty where the stamp before kept no
+    /// groups: its rank reads the row beside every member, as without a
+    /// group. Not written where every operator's is empty.
+    #[serde(default, skip_serializing_if = "all_empty")]
+    prev_groups: Vec<Vec<(usize, f64)>>,
     /// Per operator over neighbors: the open stamp's rows, each with its
     /// group, value, weight and (under `"right"`) neighbor keys.
     #[serde(default)]
@@ -336,6 +351,28 @@ pub struct Cross {
     /// `None` for every other. Not written where no operator carries.
     #[serde(default, skip_serializing_if = "no_carry")]
     carry: Vec<Option<Box<carry::Carry>>>,
+}
+
+fn all_empty<T>(v: &[Vec<T>]) -> bool {
+    v.iter().all(Vec::is_empty)
+}
+
+/// Under `"left"`, the rank of `x` of `group` against the stamp before:
+/// in its group's place where the stamp before kept its members by group
+/// (`by_group` not empty), else as though added to its members.
+fn left_rank(
+    prev: &[(f64, f64)],
+    by_group: &[(usize, f64)],
+    group: Option<usize>,
+    x: f64,
+    def: &CrossDef,
+) -> f64 {
+    if by_group.is_empty() {
+        order::rank_of(prev, x, def)
+    } else {
+        let own = group.map_or(&[][..], |g| order::own_of(by_group, g));
+        order::rank_in_place(prev, own, x, def)
+    }
 }
 
 fn no_carry(c: &[Option<Box<carry::Carry>>]) -> bool {
@@ -387,6 +424,8 @@ impl Cross {
             warning: None,
             open_rows: vec![Vec::new(); n],
             prev_rows: vec![Vec::new(); n],
+            open_groups: vec![Vec::new(); n],
+            prev_groups: vec![Vec::new(); n],
             nb_open: vec![Vec::new(); n],
             nb_bytes: vec![0; n],
             nb_prev: vec![Vec::new(); n],
@@ -401,6 +440,10 @@ impl Cross {
     /// `Err` names the first operator the row would take past its cap.
     ///
     /// Also refused: a second reference row at one stamp.
+    ///
+    /// A rank under `"left"` in a `grouped` stream keeps each open row's
+    /// group (8 bytes) and the stamp before's members by group (16 bytes a
+    /// member) beside its values.
     pub(super) fn check_row(
         &self,
         row: &super::RowIn<'_>,
@@ -408,6 +451,7 @@ impl Cross {
         n_outputs: usize,
         stale: &std::collections::VecDeque<u64>,
         zero_weight: &std::collections::VecDeque<u64>,
+        grouped: bool,
     ) -> Result<HeldBytes, super::Refusal> {
         let now = row.clock;
         let open_first = match self.open {
@@ -480,20 +524,23 @@ impl Cross {
                 // distinct values, at most its members).
                 bytes += 16 * rows;
                 if def.closed == CrossClosed::Left && def.stat == CrossStat::Rank {
-                    let prev = if same {
-                        self.prev_rows[op].len()
+                    let members = if same {
+                        0
                     } else {
-                        let members = self.open_rows[op]
+                        self.open_rows[op]
                             .iter()
                             .filter(|&&(x, w)| !x.is_nan() && w > 0.0)
-                            .count();
-                        if members > 0 {
-                            members
-                        } else {
-                            self.prev_rows[op].len()
-                        }
+                            .count()
+                    };
+                    let (prev, by_group) = if members == 0 {
+                        (self.prev_rows[op].len(), self.prev_groups_of(op).len())
+                    } else {
+                        (members, if grouped { members } else { 0 })
                     };
                     bytes += 16 * prev as u64;
+                    if grouped {
+                        bytes += 8 * rows + 16 * by_group as u64;
+                    }
                 }
             }
             if bytes > def.cap {
@@ -536,6 +583,54 @@ impl Cross {
         &self.defs
     }
 
+    /// Operator `j`'s stamp before by group ([`Self::prev_groups`]): empty
+    /// in a state saved before the groups were kept.
+    fn prev_groups_of(&self, j: usize) -> &[(usize, f64)] {
+        self.prev_groups.get(j).map_or(&[], Vec::as_slice)
+    }
+
+    /// That operator `j`'s groups are its rows': one a row of the open stamp
+    /// or none, and the stamp before's members by group, where kept, the
+    /// members its table counts, sorted, each of a group the state has.
+    fn groups_kept(&self, j: usize, n_groups: usize) -> bool {
+        let (open, by) = (self.open_groups_of(j), self.prev_groups_of(j));
+        if !(open.is_empty() || open.len() == self.open_rows[j].len())
+            || open
+                .iter()
+                .chain(by.iter().map(|e| &e.0))
+                .any(|&g| g >= n_groups)
+            || by.iter().any(|e| e.1.is_nan())
+            || !by
+                .windows(2)
+                .all(|p| p[0].0 < p[1].0 || (p[0].0 == p[1].0 && p[0].1 <= p[1].1))
+        {
+            return false;
+        }
+        if by.is_empty() {
+            return true;
+        }
+        let mut values: Vec<(f64, f64)> = by.iter().map(|e| (e.1, 1.0)).collect();
+        values.sort_by(|a, b| a.0.partial_cmp(&b.0).expect("no NaN among members"));
+        order::table(&values) == self.prev_rows[j]
+    }
+
+    /// Operator `j`'s open rows' groups ([`Self::open_groups`]).
+    fn open_groups_of(&self, j: usize) -> &[usize] {
+        self.open_groups.get(j).map_or(&[], Vec::as_slice)
+    }
+
+    /// The groups' lists one an operator, as a state saved before they were
+    /// kept lacks them.
+    fn shape_groups(&mut self) {
+        let n = self.defs.len();
+        if self.open_groups.len() != n {
+            self.open_groups.resize(n, Vec::new());
+        }
+        if self.prev_groups.len() != n {
+            self.prev_groups.resize(n, Vec::new());
+        }
+    }
+
     /// Whether any operator reads its own stamp: then each row waits once.
     pub fn waits(&self) -> bool {
         self.defs.iter().any(|d| d.closed == CrossClosed::Right)
@@ -557,6 +652,8 @@ impl Cross {
             && self.prev.len() == n
             && self.open_rows.len() == n
             && self.prev_rows.len() == n
+            && (self.open_groups.is_empty() || self.open_groups.len() == n)
+            && (self.prev_groups.is_empty() || self.prev_groups.len() == n)
             && self.nb_open.len() == n
             && self.nb_bytes.len() == n
             && self.nb_prev.len() == n
@@ -565,7 +662,11 @@ impl Cross {
             && self.defs.iter().enumerate().all(|(j, d)| {
                 let carried = self.carry.get(j).is_some_and(Option::is_some);
                 let ordered = d.stat.orders() && d.neighbors.is_none() && !d.carry;
+                let left_rank =
+                    ordered && d.closed == CrossClosed::Left && d.stat == CrossStat::Rank;
                 (ordered || (self.open_rows[j].is_empty() && self.prev_rows[j].is_empty()))
+                    && (left_rank
+                        || (self.open_groups_of(j).is_empty() && self.prev_groups_of(j).is_empty()))
                     && (d.neighbors.is_some()
                         || (self.nb_open[j].is_empty() && self.nb_prev[j].is_empty()))
                     && (d.pick.is_some() == (d.stat == CrossStat::Ref))
@@ -652,7 +753,8 @@ impl Cross {
                 && self.refs[j].is_none_or(|(s, _)| s >= first && s < next_seq && !is_excluded(s))
                 && self.nb_prev[j]
                     .windows(2)
-                    .all(|p| (p[0].0, p[0].1) < (p[1].0, p[1].1));
+                    .all(|p| (p[0].0, p[0].1) < (p[1].0, p[1].1))
+                && self.groups_kept(j, n_groups);
             if !in_order {
                 return Err(format!(
                     "its cross-group operator {j}'s rows are not the stamps' rows in order"
@@ -713,7 +815,16 @@ impl Cross {
 
     /// The row `seq`, its slots pushed and its meta counting the wait: the
     /// `"left"` operators read the stamp before, and the row joins its own.
-    pub(super) fn row(&mut self, row: &super::RowIn<'_>, seq: u64, rows: &mut Rows<'_>) {
+    /// In a `grouped` stream a `"left"` rank keeps the row's group, so the
+    /// stamp's members are kept by group once it closes.
+    pub(super) fn row(
+        &mut self,
+        row: &super::RowIn<'_>,
+        seq: u64,
+        rows: &mut Rows<'_>,
+        grouped: bool,
+    ) {
+        self.shape_groups();
         let values = row.values;
         for (j, def) in self.defs.iter().enumerate() {
             let slot = rows.slot(seq, self.first_out + j);
@@ -788,9 +899,24 @@ impl Cross {
             }
             if def.closed == CrossClosed::Left {
                 rows.values[slot] = match def.stat {
-                    CrossStat::Rank => order::rank_of(&self.prev_rows[j], x, def),
+                    CrossStat::Rank => left_rank(
+                        &self.prev_rows[j],
+                        &self.prev_groups[j],
+                        Some(row.group),
+                        x,
+                        def,
+                    ),
                     _ => self.prev[j],
                 };
+                // The row's group, where every row of the stamp has its own
+                // (not in a stamp a state saved before they were kept was
+                // inside).
+                if grouped
+                    && def.stat == CrossStat::Rank
+                    && self.open_groups[j].len() == self.open_rows[j].len()
+                {
+                    self.open_groups[j].push(row.group);
+                }
             }
             if def.stat.orders() {
                 self.open_rows[j].push((x, w));
@@ -804,6 +930,9 @@ impl Cross {
     fn forget_prev(&mut self) {
         self.prev.fill(f64::NAN);
         for p in &mut self.prev_rows {
+            p.clear();
+        }
+        for p in &mut self.prev_groups {
             p.clear();
         }
         for p in &mut self.nb_prev {
@@ -831,9 +960,14 @@ impl Cross {
     /// carried, with the open stamp's rows so far under `"right"` (as the
     /// stamp's rows already in) and under `"left"` at a later stamp than
     /// the open one, each that has left by the row's clock dropped.
+    ///
+    /// A `"left"` rank reads the row in its group's place, `group` (`None`
+    /// for a group the stream has not met, which holds no place), as a row
+    /// of weight above 0 does.
     pub(super) fn query_zero_weight(
         &self,
         row: &super::ZeroRowIn<'_>,
+        group: Option<usize>,
         broke: bool,
         find: &dyn Fn(&str) -> Option<usize>,
         out_slice: &mut [f64],
@@ -850,7 +984,7 @@ impl Cross {
                     let x = if usable(x) { x } else { f64::NAN };
                     let at_open = open_stamp.is_some_and(|o| !super::is_after(now, o));
                     let with_pending = def.closed == CrossClosed::Left && !at_open;
-                    c.peek(def, gap_cap, now, open_stamp, with_pending, x)
+                    c.peek(def, gap_cap, now, open_stamp, with_pending, x, group)
                 }
                 _ => f64::NAN,
             };
@@ -924,9 +1058,22 @@ impl Cross {
                         match def.stat {
                             CrossStat::Rank => {
                                 if !open_m.is_empty() {
-                                    order::rank_of(&order::table(&open_m), x, def)
+                                    // The open stamp as the stamp before, by
+                                    // group where every row kept its own.
+                                    let groups = self.open_groups_of(j);
+                                    let mut by = Vec::new();
+                                    if groups.len() == self.open_rows[j].len() {
+                                        order::by_group_into(&self.open_rows[j], groups, &mut by);
+                                    }
+                                    left_rank(&order::table(&open_m), &by, group, x, def)
                                 } else {
-                                    order::rank_of(&self.prev_rows[j], x, def)
+                                    left_rank(
+                                        &self.prev_rows[j],
+                                        self.prev_groups_of(j),
+                                        group,
+                                        x,
+                                        def,
+                                    )
                                 }
                             }
                             _ => {
@@ -953,7 +1100,7 @@ impl Cross {
                         let groups = nb::resolve(&keys, find);
                         nb::value(&nb::gather(&self.nb_prev[j], &groups), x, None, def)
                     } else if def.stat == CrossStat::Rank {
-                        order::rank_of(&self.prev_rows[j], x, def)
+                        left_rank(&self.prev_rows[j], self.prev_groups_of(j), group, x, def)
                     } else {
                         self.prev[j]
                     }
@@ -990,6 +1137,7 @@ impl Cross {
         let Some((stamp, first)) = self.open.take() else {
             return;
         };
+        self.shape_groups();
         let no_excluded = stale.is_empty() && zero_weight.is_empty();
         let waits = self.waits();
         for (j, def) in self.defs.iter().enumerate() {
@@ -1082,6 +1230,7 @@ impl Cross {
             }
             if def.stat.orders() {
                 let stamp = std::mem::take(&mut self.open_rows[j]);
+                let mut groups = std::mem::take(&mut self.open_groups[j]);
                 let members = order::members(&stamp);
                 if def.closed == CrossClosed::Right {
                     let read = order::read(&stamp, &members, def);
@@ -1104,10 +1253,20 @@ impl Cross {
                 } else if close && !members.is_empty() {
                     if def.stat == CrossStat::Rank {
                         self.prev_rows[j] = order::table(&members);
+                        // By group where every row kept its own: else the
+                        // stamp's rank reads a row beside its members.
+                        let by = &mut self.prev_groups[j];
+                        by.clear();
+                        if groups.len() == stamp.len() {
+                            order::by_group_into(&stamp, &groups, by);
+                        }
                     } else {
                         self.prev[j] = order::stat_of(&members, def);
                     }
                 }
+                // Its allocation kept for the next stamp's groups.
+                groups.clear();
+                self.open_groups[j] = groups;
                 continue;
             }
             let acc = self.acc[j];
@@ -1805,5 +1964,83 @@ mod tests {
         for (i, v) in out[0].iter().enumerate() {
             assert!((v - want).abs() <= 1e-12, "row {i}: {v} {want}");
         }
+    }
+
+    /// A grouped `"left"` rank keeps the stamp before by group, and a state
+    /// whose lists are not its rows' is refused at its check: a group the
+    /// state has not met, a member its table does not count, members out of
+    /// order, an open row's group missing. Without its lists, as a state
+    /// saved before they were kept, it loads, and its next stamp reads the
+    /// row beside every member of the stamp before, the one after in the
+    /// group's place.
+    #[test]
+    fn a_left_ranks_groups_are_its_rows_and_a_state_without_them_loads() {
+        let d = CrossDef {
+            closed: CrossClosed::Left,
+            weight: None,
+            ..def(CrossStat::Rank, false)
+        };
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core = Windows::with_cross(Vec::new(), Vec::new(), vec![d], cfg).unwrap();
+        core.set_grouped(true);
+        let feed = |core: &mut Windows, t: f64| {
+            for (g, x) in [("a", 1.0), ("b", 2.0), ("c", 3.0)] {
+                let gi = core.group(Some(g));
+                core.push(&super::super::RowIn {
+                    group: gi,
+                    clock: Some(ClockValue::F64(t)),
+                    session: None,
+                    values: &[x + t / 100.0, 1.0],
+                    accept: true,
+                    lists: &[],
+                })
+                .unwrap();
+            }
+            core.check().unwrap();
+            core.drain().values[0].clone()
+        };
+        feed(&mut core, 0.0);
+        feed(&mut core, 1.0);
+        let c = core.cross.as_ref().unwrap();
+        assert_eq!(c.prev_groups[0], [(0, 1.0), (1, 2.0), (2, 3.0)]);
+        assert_eq!(c.open_groups[0], [0, 1, 2]);
+        let refused = |damage: &dyn Fn(&mut Cross), why: &str| {
+            let mut bad = core.clone();
+            damage(bad.cross.as_mut().unwrap());
+            assert!(bad.check().is_err(), "{why}");
+        };
+        refused(&|c| c.prev_groups[0][2].0 = 3, "a group not met");
+        refused(&|c| c.prev_groups[0][2].1 = 4.0, "a member not counted");
+        refused(&|c| c.prev_groups[0].swap(0, 1), "members out of order");
+        refused(&|c| c.prev_groups[0][1].1 = f64::NAN, "a missing member");
+        refused(
+            &|c| {
+                c.open_groups[0].pop();
+            },
+            "an open row's group missing",
+        );
+        refused(
+            &|c| c.open_groups[0][0] = 5,
+            "an open row of a group not met",
+        );
+        // A state without the lists: the stamp open at its save closes
+        // without them.
+        let mut old = core.clone();
+        {
+            let c = old.cross.as_mut().unwrap();
+            c.open_groups = Vec::new();
+            c.prev_groups = Vec::new();
+        }
+        let bytes = rmp_serde::to_vec_named(&old).unwrap();
+        let mut old: Windows = rmp_serde::from_slice(&bytes).unwrap();
+        old.check().unwrap();
+        // Beside every member of the stamp before, 1.01, 2.01 and 3.01.
+        assert_eq!(feed(&mut old, 2.0), [2.0, 3.0, 4.0]);
+        // In the group's place, as the current state reads at once.
+        assert_eq!(feed(&mut old, 3.0), [1.0, 2.0, 3.0]);
+        assert_eq!(feed(&mut core, 2.0), [1.0, 2.0, 3.0]);
     }
 }

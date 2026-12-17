@@ -956,7 +956,7 @@ The fields of `rp.spec.half_space_trees("m", features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `score` | `f64` | normalized anomaly score in `[0, 1]` from the previous tumbling reference window: values near 1 denote sparse (anomalous) regions, values near 0 dense regions | while withheld, including the first tumbling window of `window_rows` learned rows (`below_warm_rows`) | its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `weight_sum` | `f64` | the weight of the reference window the row is scored against, which `min_weight` reads (in the first window, the weight learned so far), before the model learns this row ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 

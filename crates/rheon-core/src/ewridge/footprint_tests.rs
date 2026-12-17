@@ -120,14 +120,16 @@ fn settled_plain_model_keeps_compact_footprint_and_reuses_thread_scratch() {
     // row-time window's late-row boundary, adds 16 B inline, and the
     // estimability rule's `identify_limit` (PLAN 538 Q6) 16 B more. The
     // window's ring boxed (PLAN 665's bank-side part): 1,792 -> 912 B, the
-    // ring's 848 B held only by a fit with a window.
+    // ring's 848 B held only by a fit with a window. The low part of each
+    // Kish sum a window without decay subtracts (PLAN 778): 16 B in each
+    // Gram's accumulator, 912 -> 944 B (`Acc`, 440 -> 456 B).
     assert!(
-        std::mem::size_of::<EwRidge>() <= 912,
+        std::mem::size_of::<EwRidge>() <= 944,
         "EwRidge grew past compact cap: {} B",
         std::mem::size_of::<EwRidge>()
     );
     assert!(
-        std::mem::size_of::<Acc>() <= 440,
+        std::mem::size_of::<Acc>() <= 456,
         "Acc grew past compact cap: {} B",
         std::mem::size_of::<Acc>()
     );

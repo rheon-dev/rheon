@@ -171,41 +171,85 @@ fn a_heavy_row_that_left_the_window_withholds_no_later_row() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Both sides of the digits test, `Q_R > 64ε·Q`, on uneven weights inside
-/// the window (1 and 2 by turns, `Q_R` about 97 over 39 rows), so the two
-/// reads differ. Below the threshold's heavy weight (`7.5e7`: `64ε·Q` is
-/// about 80) the subtraction keeps its digits, exact here, and the size is
-/// the rows' own. Above it (`9e7`: about 115) it keeps none that can be
-/// told from rounding, and the size is the window's count of rows, 39:
-/// what the state holds exactly, the rows' size where they weigh alike and
-/// never below it. Each model's first wrong row is reported.
+/// The window's Kish size is exact past a heavy row, on uneven weights
+/// inside the window (1 and 2 by turns, `Q_R` about 97 over 39 rows, where
+/// the count of rows, 39, overstates the size, about 35): the sum of the
+/// squares is kept with the rounding its adds left out (a compensated
+/// pair), so without decay the window's `Q − Q_u` is the difference of two
+/// exact sums. The plain subtraction kept no digit of `Q_R` past a heavy
+/// weight of about `8e7` (`64ε·Q` near 97), and the size read the count.
+/// Held against the exact integer sums at heavy weights from `7.5e7` to
+/// `1e13`, the most whose window weight `W − W_u` keeps its digits (past
+/// about `4e13` it is within `1e-12` of `W`, and the window reads as
+/// empty). The count stays the last resort where the pair's own bound
+/// fails (`sqsum`'s tests) or no pair is kept: under decay, below. Each
+/// model's first wrong row is reported.
 #[test]
-fn the_window_kish_size_reads_the_count_only_where_the_squares_keep_no_digit() {
+fn the_window_kish_size_is_exact_past_a_heavy_row() {
     let uneven = |i: usize| 1 + (i % 2) as u64;
-    let eps64 = 64.0 * f64::EPSILON;
     let mut wrong = Vec::new();
-    for (heavy, kept) in [(75_000_000u64, true), (90_000_000, false)] {
+    for heavy in [75_000_000u64, 90_000_000, 1_000_000_000_000, 10_000_000_000_000] {
         for (name, weights, run) in kw_models(heavy, uneven) {
             let first = run.iter().enumerate().skip(kw_after()).find_map(|(i, &(kish, _, served))| {
                 let (want, _, n) = kw_oracle(&weights, i);
-                let q_r: u128 = (0..i)
-                    .filter(|&j| ((i - j) as f64) < KW_WINDOW)
-                    .map(|j| u128::from(weights[j]).pow(2))
-                    .sum();
-                let q_all: u128 = weights[..i].iter().map(|&w| u128::from(w).pow(2)).sum();
-                // The side of the threshold this row is on, from the exact
-                // sums (both below 2^53 here, so the model's are exact too).
-                assert_eq!(q_r as f64 > eps64 * q_all as f64, kept, "{name}: row {i}");
-                let right = if kept {
-                    (kish - want).abs() <= 1e-12 * want
-                } else {
-                    kish == n as f64 && kish > want
-                };
-                (!right || !served).then(|| {
+                ((kish - want).abs() > 1e-12 * want || !served).then(|| {
                     format!("{name} at {heavy}: row {i}: Kish's size {kish}, the rows' {want}, {n} rows, served {served}")
                 })
             });
             wrong.extend(first);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// On a stream with no heavy row whose sums of squares are past the
+/// doubles' integers -- weights drawn from `[2^24, 2^25)`, squares near
+/// `2^49`, the live sum past `2^53` by the 30th row, so each add rounds --
+/// every row's window size is the exact sums' to a few roundings of the
+/// ratio, from the first row: without the low parts the window's `Q − Q_u`
+/// carried the history's rounding since the snapshot, some tens of units
+/// in the last place of the size here (PLAN 778). Against the exact integer
+/// sums.
+#[test]
+fn the_window_kish_size_is_exact_where_the_squares_round() {
+    fn drawn(i: usize) -> u64 {
+        let mut s = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5eed;
+        s ^= s >> 29;
+        s = s.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        s ^= s >> 32;
+        (1 << 24) + (s >> 40)
+    }
+    let mut wrong = Vec::new();
+    let mut worst = 0.0f64;
+    for (name, weights, run) in kw_models(drawn(KW_HEAVY), drawn) {
+        let first = run.iter().enumerate().skip(1).find_map(|(i, &(kish, _, served))| {
+            let (want, _, n) = kw_oracle(&weights, i);
+            let ulps = (kish - want).abs() / (f64::EPSILON * want);
+            worst = worst.max(ulps);
+            (ulps > 4.0 || !(served || n < 4)).then(|| {
+                format!("{name}: row {i}: Kish's size {kish}, the rows' {want}, {n} rows, served {served}")
+            })
+        });
+        wrong.extend(first);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    eprintln!("the window's Kish size within {worst:.2} ε of the exact sums'");
+}
+
+/// Under decay the snapshot's sum is decayed forward, `f²·Q_u`, whose
+/// rounding is the live sum's own scale, so no pair recovers the window's
+/// digits there: past a heavy row the size is the count of rows, as it was.
+/// A half-life of `1e7` clock units, the heavy row `1e8` (`f²` within a
+/// thousandth of 1 over the run, so the gone square stays near `1e16`).
+#[test]
+fn under_decay_a_heavy_rows_window_reads_the_count() {
+    let mut wrong = Vec::new();
+    let (rows, _) = kw_stream(1, kish_line, 100_000_000, |i| 1 + (i % 2) as u64);
+    let cfg = LassoCfg { decay: Decay::Halflife(1e7), window: Some(KW_WINDOW), ..lasso_cfg() };
+    let run = kw_run(Lasso::new(cfg).unwrap(), &rows, 1, kw_pred_served);
+    for (i, &(kish, _, served)) in run.iter().enumerate().skip(kw_after()) {
+        if !(kish == 39.0 && served) {
+            wrong.push(format!("row {i}: Kish's size {kish}, served {served}"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

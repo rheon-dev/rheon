@@ -13,7 +13,7 @@
 use super::*;
 
 /// How many `kish` sums `v` keeps.
-fn sums(v: &rmpv::Value) -> usize {
+pub(crate) fn sums(v: &rmpv::Value) -> usize {
     match v {
         rmpv::Value::Map(m) => m
             .iter()

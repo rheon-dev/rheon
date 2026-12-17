@@ -5029,6 +5029,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // compare with the current bytes, which a kept fixed refit
                 // cannot reach.
                 refit_fixed_kept::tier_a(&kind, &again, current, f, &what);
+            } else if cross_left_rank::kept(schema, f.name) {
+                cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
                 || old_form_kept(f.name, schema)
@@ -5116,6 +5118,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_first_rows::tier_a(&kind, &again, current, f, &what);
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
+            } else if hst_reference_weight::kept(schema, f.name) {
+                // Rule 5's eightieth exception.
+                hst_reference_weight::tier_a(&kind, &again, current, f, &what);
             } else if kish_floor::only_the_sums(schema, &again, current, f) {
                 // Rule 5's seventy-sixth exception: Kish's sums start from
                 // the weights.
@@ -5153,6 +5158,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     refit_fixed_kept::since(schema, f.name, from_ipc(now), got)
                 };
                 let want = moved_since(&kept_frame, &since);
+                let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
+                let want = cross_left_rank::since(schema, f, want, &from_ipc(now));
                 let want = if seeded_lag0(schema, f.name) {
                     fallback_cells(&kept_frame, &want, got)
                 } else {
@@ -5802,6 +5809,8 @@ mod calibration_kept;
 mod conformal_rate_kept;
 #[path = "state_fixtures_extra/cross_carry.rs"]
 mod cross_carry;
+#[path = "state_fixtures_extra/cross_left_rank.rs"]
+mod cross_left_rank;
 #[path = "state_fixtures_extra/cut_at_read.rs"]
 mod cut_at_read;
 #[path = "state_fixtures_extra/envelope.rs"]
@@ -5816,6 +5825,8 @@ mod glm_first_rows;
 mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/hst_reference_weight.rs"]
+mod hst_reference_weight;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
 #[path = "state_fixtures_extra/kish_floor.rs"]
@@ -5986,6 +5997,8 @@ fn the_cross_fixture_freezes_every_form_of_its_state() {
     for part in [
         ".open_rows.",
         ".prev_rows.",
+        ".open_groups.",
+        ".prev_groups.",
         ".nb_open.",
         ".nb_prev.",
         ".refs.",

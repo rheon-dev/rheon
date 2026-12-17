@@ -121,10 +121,10 @@ fn expected(def: &CrossDef, rows: &[Fed], i: usize) -> f64 {
             !f.x.is_nan() && w_of(&f) > 0.0 && age <= GAP_CAP && def.max_age.is_none_or(|a| age < a)
         })
         .collect();
-    // Under "left" a row is ranked in its group's place: the group's
-    // earlier value leaves the cross-section the row is ranked in, which
-    // then holds the row and the other groups.
-    let in_place = def.stat == CrossStat::Rank && def.closed == CrossClosed::Left && !r.zero;
+    // Under "left" a row is ranked in its group's place, a zero-weight row
+    // too: the group's earlier value leaves the cross-section the row is
+    // ranked in, which then holds the row and the other groups.
+    let in_place = def.stat == CrossStat::Rank && def.closed == CrossClosed::Left;
     let members: Vec<usize> = if in_place {
         members.into_iter().filter(|&j| rows[j].g != r.g).collect()
     } else {
@@ -455,11 +455,9 @@ fn a_clock_restart_opens_the_restart_rows_stamp() {
                 (CrossStat::Rank, CrossClosed::Right) => [3.0, 1.0, 2.0],
                 _ if first => [f64::NAN; 3],
                 (CrossStat::Mean, CrossClosed::Left) => [20.0; 3],
-                // Each row in its group's place among the stamp before's.
-                (CrossStat::Rank, CrossClosed::Left) if def.carry => [3.0, 1.0, 2.0],
-                // The stamp form ranks the row beside the stamp before's
-                // three values.
-                (CrossStat::Rank, CrossClosed::Left) => [3.5, 1.5, 2.5],
+                // Each row in its group's place among the stamp before's,
+                // carried or not.
+                (CrossStat::Rank, CrossClosed::Left) => [3.0, 1.0, 2.0],
                 _ => unreachable!(),
             };
             for (g, (&a, &b)) in got.iter().zip(&want).enumerate() {

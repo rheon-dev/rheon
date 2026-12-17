@@ -36,6 +36,45 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`half_space_trees` reports, and floors by, the weight of the window a
+  row is scored against.** A row's score is read from the reference
+  window's mass profile alone, but its `weight_sum`, and the `min_weight`
+  floor held to it, read every learned row's weight since the start. On a
+  clock window (`window_size`) that held one row, the rows after it were
+  scored against that one row at a `weight_sum` past 600, which no floor
+  could withhold. `weight_sum` is now the reference window's weight (its
+  root mass; on the row that closes a clock window, the weight of the
+  window it swaps in), and in the first window the weight learned so far,
+  as before; `min_weight` reads the same number, so a thin window
+  withholds the rows scored against it with `below_min_weight`. A score
+  moves only where a `min_weight` above 0 now withholds it (or serves one
+  the old reading withheld); with the default `min_weight=0` no score
+  moves. A saved state keeps the same
+  bytes and loads as before: its scores go on to the bit, and its
+  `weight_sum` goes on under the new reading from its next row (a
+  bank's record of a group's last reported weight keeps the old number
+  until that group's next row). Moves: `half_space_trees.weight_sum`,
+  `half_space_trees.score`, `half_space_trees.withheld_reason`.
+
+- **`rp.ops.cross_rank(closed="left")` ranks a row in its group's place
+  in the stamp before.** The row was ranked as though added to every value
+  of the stamp before, its own group's earlier value among them, so ranks
+  ran from 1 to one more than the groups and carried a time-series term:
+  groups A, B and C holding 1, 2 and 3 at every stamp ranked A at 1.5
+  while its value held still and at 2 once it rose a little. The row now
+  takes its group's place, ranked among the other groups' values there and
+  its own, as `carry=True` already ranks it: A ranks 1, B 2 and C 3 either
+  way. A row with no other group's value in the stamp before reads null; a
+  row of weight 0 under `like=` is ranked in its group's place too, in both
+  forms. Without a `group` there is no place to take, and the rank is as
+  before. The state keeps each open row's group and the stamp before's
+  values by group: 8 bytes more a row of the open stamp and 16 a value of
+  the stamp before, counted in `max_state_bytes`. A state saved before
+  loads; the stamp open at its save closes without its groups, so the
+  stamp after it is ranked by the old rule, and every later stamp by the
+  new one. Helpers move: `rp.ops.cross_rank` under `closed="left"` with a
+  `group`.
+
 - **`huber` and `sgd(loss="huber")` refit their first rows when the rows
   determine the fit, not at a fixed count** (PLAN 751, the audit of fixed
   row counts, PLAN 744). A spec that names no `huber_refit_rows` no longer
@@ -3083,14 +3122,36 @@ functions or window operators, outside the `Moves:` grammar.
   since the boundary) and the weight's difference keeps its digits, the
   size is now the window's count of rows of weight above 0, which the
   state holds exactly: Kish's size of those rows where they weigh alike,
-  and never below it. Where the window's rows weigh unevenly it overstates
-  the size (39 rows of weights 1 and 2 by turns read 39 where their size
-  is 35.2), until the heavy row's square has decayed from the sum under a
-  half-life; with no half-life it stays. The same read fixes a window of
-  rows far lighter than the history (eleven rows of `1e-7` after rows of
-  1, which read no size: now 11). Moves: only reads whose sum of squares
-  kept no digit, which were 0, null or infinite; every other output and
-  every state byte is as before, and the state's layout is unchanged.
+  and never below it. With no half-life (`half_life=float("inf")`) that
+  count is now a last resort: each windowed sum of squared weights is kept
+  beside what its additions rounded off (a compensated pair, Knuth's
+  TwoSum), live and in every snapshot, so the window's `Σw²` is the
+  difference of two exact sums and keeps its digits past the heavy row.
+  39 rows of weights 1 and 2 by turns read their size, 35.16, where the
+  count read 39; held to the exact integer sums at heavy weights from
+  `7.5e7` to `1e13`, and on a stream whose sums of squares are past the
+  doubles' integers to within 3 units in the last place (the plain
+  difference was up to 6 off there, and drifts further on a longer
+  history). The count is read only where the pair's own error bound is not
+  under a hundredth of the window's sum (a history some `1/(k²ε)` times
+  the window's `k` rows), where the window's weight keeps its digits.
+  Under a half-life the snapshot's sum is decayed forward at the live
+  sum's scale, which no pair recovers, and the count overstates the size
+  of uneven rows (39 against 35.2) until the heavy row's square has
+  decayed. The same read fixes a window of rows far lighter than the
+  history (eleven rows of `1e-7` after rows of 1, which read no size: now
+  11). Moves: reads whose sum of squares kept no digit, which were 0, null
+  or infinite; and, with no half-life under a window, every read of the
+  window's Kish size (the `min_weight` floor's, `ew_cov`'s unbiased
+  variance, `marginal`'s `n_kish`, `ewridge`'s and `lasso`'s
+  `max_error_inflation` and `pairwise` error sizes) by the rounding the
+  plain difference carried, toward the exact sums. A state saved before
+  this release has no low parts: it loads, keeps them from its next row
+  on, and reads each snapshot it already held as before (the plain
+  difference, and the count where that keeps no digit) until the snapshot
+  leaves the window. The state grows by 8 bytes a windowed sum of squares
+  and 8 a snapshot a sum, with no half-life only (a few hundred bytes on a
+  window of 20 snapshots); no time a row was measurable (under 2%).
 
 - **A clock restart under a cross operator opens the restart row's stamp**
   (also in 2.1.0). Under `restart_after_step_back` (or `on_step_back=

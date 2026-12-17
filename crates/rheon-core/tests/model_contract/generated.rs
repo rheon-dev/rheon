@@ -3260,11 +3260,23 @@ fn half_space_trees() {
     assert_eq!(m.n_features(), K);
     assert_eq!(m.n_targets(), 0);
     assert_eq!(m.n_outputs(), 1);
-    let r = probe_with(m, 0, Some(&HalfSpaceTrees::n_eff));
+    // Inside the first window, before any reference, the weight learned:
+    // every row's weight summed, with no decay (`NO_DECAY`).
+    let first = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+        window_rows: Some(1000),
+        ..half_space_trees_cfg()
+    })
+    .unwrap();
+    assert!(probe_with(first, 0, Some(&HalfSpaceTrees::n_eff)).roundtrips);
+    // A tumbling window's weight (hard rule 8): the rows learned in the
+    // first window, then the reference window's root mass, 20 rows; a gap
+    // moves no profile.
+    let r = probe_windowed(m, 0, Some(&HalfSpaceTrees::n_eff));
     assert_eq!(r.kind, "half_space_trees");
     assert_eq!(r.pred_len, 1);
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
-    assert_eq!(r.after_gap, r.before_gap + 1.0, "no decay over a gap");
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 20.0]);
+    assert_eq!(r.after_gap, r.before_gap, "the reference window's weight over a gap");
+    assert_eq!(r.after_gap, 20.0);
     assert!(r.roundtrips);
 }
 

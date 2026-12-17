@@ -70,10 +70,10 @@
 //! does, to the bit.
 //!
 //! Before the row is learned (out of sample), during the first tumbling window
-//! (`r_mass` empty) or while `weight_sum < min_weight`, the score is `NaN`
-//! (withheld). Otherwise, with `ref_mass = r_mass[tree 0, root]` (equal to
-//! `window_rows` at unit weights, and weight-scale invariant under arbitrary
-//! positive weights):
+//! (`r_mass` empty) or while the reference's weight is under `min_weight`,
+//! the score is `NaN` (withheld). Otherwise, with
+//! `ref_mass = r_mass[tree 0, root]` (equal to `window_rows` at unit
+//! weights, and weight-scale invariant under arbitrary positive weights):
 //!
 //! ```text
 //! per tree from root (depth 0):
@@ -84,6 +84,17 @@
 //!
 //! Higher scores (near 1) indicate anomalies; lower scores (near 0) indicate
 //! dense regions.
+//!
+//! ## The weight a row reports
+//!
+//! `n_eff` (emitted as `weight_sum`) and the `min_weight` floor read the
+//! weight of the profile the row is scored against, `ref_mass` (on the row
+//! that finds a clock period closed, the profile it swaps in), and in the
+//! first window the weight learned so far: the score is read from the
+//! reference alone, so the weight of every row since the start said
+//! nothing of it. A clock period that held one row scored the rows after
+//! it against that row at a `weight_sum` past 600, which no floor could
+//! withhold.
 
 use std::sync::OnceLock;
 
@@ -779,7 +790,9 @@ pub struct HalfSpaceTrees {
     counter: usize,
     /// Total positive-weight learned rows.
     n_learned: u64,
-    /// Total accumulated weight (`n_eff`).
+    /// Total accumulated weight: the first window's `n_eff`, the scale its
+    /// sampled buffer is replayed at, and the share its out-of-range notice
+    /// reads. After the first window `n_eff` is the reference's root mass.
     w_sum: f64,
     /// True until the first tumbling window pivots into `r`.
     first_window: bool,
@@ -876,8 +889,17 @@ impl HalfSpaceTrees {
         self.first_window
     }
 
+    /// The weight of the profile the next row is read against, the
+    /// reference's root mass (hard rule 8; `reference_weight`), and
+    /// in the first window the weight learned. Not the weight of every row
+    /// since the start: the score is read from the reference alone, and a
+    /// reference of one row scored 249 rows at a `weight_sum` past 600.
+    ///
+    /// After a stamp is handed for the next row, the profile that stamp
+    /// finds: the working one, where it closes the period.
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        let handed = self.clock.as_ref().and_then(|c| c.place.handed());
+        self.reference_weight(handed.is_some_and(|n| self.swap_due(n)))
     }
 
     /// The place of the last row stepped, once a stamp was handed: where a
@@ -887,12 +909,13 @@ impl HalfSpaceTrees {
     }
 
     fn read_at(&self, x: &[f64], now: Option<Stamp>) -> Step {
+        let swapped = now.is_some_and(|n| self.swap_due(n));
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
-            pred: vec![self.score_of(x, now.is_some_and(|n| self.swap_due(n)))],
-            n_eff: self.w_sum,
+            pred: vec![self.score_of(x, swapped)],
+            n_eff: self.reference_weight(swapped),
             extra: None,
         }
     }
@@ -949,6 +972,20 @@ impl HalfSpaceTrees {
         }
         let n = warm_kish(&self.warm_buf, stride);
         LEARNED_MARKS.iter().all(|&p| crate::level_identified(p, n))
+    }
+
+    /// The weight of the profile a row is read against (hard rule 8): the
+    /// reference's root mass, or the working one's where the row finds the
+    /// period closed (`swapped`), and in the first window, before any
+    /// reference, the weight learned, the profile being filled.
+    fn reference_weight(&self, swapped: bool) -> f64 {
+        if self.first_window {
+            self.w_sum
+        } else if swapped {
+            self.l[0]
+        } else {
+            self.r[0]
+        }
     }
 
     /// Whether the row `d_clock` on finds the working period closed.
@@ -1183,7 +1220,9 @@ impl HalfSpaceTrees {
     /// unless `first`, where none exists yet.
     #[inline(always)]
     fn score_against(&self, r: &[f64], first: bool, x: &[f64]) -> f64 {
-        if first || self.w_sum < self.cfg.min_weight {
+        // `min_weight` reads the weight of the profile the score is read
+        // from, its root mass (hard rule 8).
+        if first || r[0] < self.cfg.min_weight {
             return f64::NAN;
         }
         self.score_with(&self.feature, &self.split, r, x)
@@ -1252,7 +1291,7 @@ impl OnlineModel for HalfSpaceTrees {
         }
         let due = self.clock.is_some() && self.clock_due(d_clock);
         out.pred.clear();
-        out.n_eff = self.w_sum;
+        out.n_eff = self.reference_weight(due);
         out.extra = None;
 
         // Learned limits still inside the first window.

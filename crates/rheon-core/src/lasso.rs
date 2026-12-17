@@ -1894,6 +1894,12 @@ impl OnlineModel for Lasso {
         // in `gaps::Acc::learn` (task 217).
         let lam_decay =
             crate::gaps::decay_into(self.cfg.decay.factor(d_clock), self.acc.cross.w, weight);
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.acc.keep_square_lo();
+        }
         if self.zbuf.len() != self.cfg.k_total() {
             self.zbuf = vec![0.0; self.cfg.k_total()];
         }
@@ -2283,7 +2289,10 @@ impl OnlineModel for Lasso {
                 }
                 // Every snapshot of the window too (review 2026-10-06, CA2).
                 if let Some(win) = &m.win
-                    && !win.snaps.iter().all(|s| s.has_shape(n, k, np))
+                    && !win
+                        .snaps
+                        .iter()
+                        .all(|s| s.has_shape(n, k, np) && s.acc.lows_follow(&m.acc))
                 {
                     return Err(crate::model::damaged(
                         "lasso",
