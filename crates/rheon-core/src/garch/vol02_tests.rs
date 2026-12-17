@@ -79,6 +79,7 @@ fn base_cfg(vol: GarchVol, dist: GarchDist, warm_rows: Option<usize>, targeted: 
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: adaptive,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 

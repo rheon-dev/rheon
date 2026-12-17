@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 440] = [
+    const FORMS: [(&str, &[&str]); 452] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -658,6 +658,52 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // Its decayed form (PLAN 766): the decay and the forward scale.
         ("tdigest_decayed", &["model", "TDigest", "cfg", "decay"]),
         ("tdigest_decayed", &["model", "TDigest", "forward"]),
+        // A decaying `garch` (PLAN 768): the decay; while starting the
+        // forward scale; once started `V` and the mean of `z⁴`, on each
+        // form a fixture freezes (EGARCH's decayed bins, the targeted Huber
+        // means and a t's shape beside them).
+        ("garch_decayed_warming", &["model", "Garch", "cfg", "decay"]),
+        (
+            "garch_decayed_warming",
+            &["model", "Garch", "series", "0", "forward"],
+        ),
+        ("garch_decayed_started", &["model", "Garch", "cfg", "decay"]),
+        (
+            "garch_decayed_started",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_started",
+            &["model", "Garch", "series", "0", "mean_z4"],
+        ),
+        (
+            "garch_decayed_egarch",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_egarch",
+            &["model", "Garch", "series", "0", "zbins"],
+        ),
+        (
+            "garch_decayed_targeted",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_targeted",
+            &["model", "Garch", "series", "0", "kappa"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "0", "mean_z4"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "1", "mean_z4"],
+        ),
         // `ddsketch`'s sketches (PLAN 544, part 7): both stores, then a row
         // window's ring and counts, then a clock window's stamps and clock.
         (

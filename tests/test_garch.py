@@ -353,7 +353,7 @@ def test_names_match_the_realized_struct():
 @pytest.mark.parametrize(
     ("kw", "says"),
     [
-        ({"half_life": 50.0}, "half_life does not apply to garch"),
+        ({"half_life": 50.0, "lam": 0.99}, "half_life and lam cannot both be set"),
         ({"vol": "arch"}, "vol"),
         ({"dist": "ged"}, "dist"),
         ({"vol": "gjr", "dist": "skewt"}, 'does not take vol = "gjr"'),

@@ -708,6 +708,7 @@ fn a_save_and_load_continues_to_the_bit() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     });
     // a ring: a cap that holds 200 of the stage's rows, on a stream with no
     // correlation dynamics, so the start's buffer waits at its bound
@@ -799,6 +800,7 @@ fn the_margins_are_the_garch_models() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let mut c = cfg(k, false, None);
     c.margins = Some(gcfg.clone());
@@ -851,6 +853,7 @@ fn a_margin_with_no_fourth_moment_is_said_once() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let mut c = cfg(k, false, None);
     c.margins = Some(gcfg.clone());
@@ -1086,6 +1089,7 @@ fn with_margins_predict_is_the_step() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     });
     let mut m = Dcc::new(c).unwrap();
     let mut ready = 0;
@@ -1322,6 +1326,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let mut c = cfg(2, false, None);
     c.margins = Some(g_base);
@@ -1353,7 +1358,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         .margins
         .as_ref()
         .unwrap()
-        .span_cap_check(&[], &[Some(0.5), Some(-0.5)], 1.0)
+        .span_cap_check(&[], &[Some(0.5), Some(-0.5)], 1.0, 1.0)
         .unwrap();
     assert!(g_total > m_breach.margins.as_ref().unwrap().cfg().cap());
     let expected_with = g_total
@@ -1408,6 +1413,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     });
     c_ms.warm_span = Some(10_000.0);
     let mut m_ms = Dcc::new(c_ms).unwrap();
@@ -1460,6 +1466,7 @@ fn default_margins(k: usize) -> GarchCfg {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: true,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 
@@ -1783,6 +1790,7 @@ fn null_residuals_fast_path_edge_cases_match_predict_and_do_not_leak_scratch() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     });
     let mut m = Dcc::new(c).unwrap();
     for (t, r) in rows.iter().enumerate() {

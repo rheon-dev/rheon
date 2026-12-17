@@ -1618,13 +1618,17 @@ mod generated {
 
         /// `garch` across GARCH, GJR, EGARCH (with and without inputs),
         /// variance targeting, Normal/t/skew-t innovations, and row/span
-        /// starts, on a started return prefix followed by an adversarial tail.
+        /// starts, plain and decayed (PLAN 768: a half-life of 40 rows, which
+        /// the 50-row start's buffer, the running gate and the return to
+        /// the start all meet), on a started return prefix followed by an
+        /// adversarial tail.
         #[test]
         fn garch(
             rows in garch_started_stream(K, 1),
             split in 0usize..80,
             mode in 0usize..6,
             use_span in prop::bool::ANY,
+            decayed in prop::bool::ANY,
         ) {
             contract(|| {
                 let mut c = match mode {
@@ -1642,6 +1646,9 @@ mod generated {
                 };
                 if use_span {
                     c.warm_span = Some(50.0);
+                }
+                if decayed {
+                    c.decay = Decay::Halflife(40.0);
                 }
                 Garch::new(c).unwrap()
             }, &rows, split)?;

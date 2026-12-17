@@ -595,7 +595,9 @@ pub fn spectral_cfg(
     Ok(cfg)
 }
 
-pub fn garch_cfg(spec: &Spec) -> Result<rheon_core::GarchCfg, String> {
+/// A `garch` spec's [`rheon_core::GarchCfg`] under `decay`, the evidence's
+/// (none: `Halflife(inf)`).
+pub fn garch_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::GarchCfg, String> {
     use rheon_core::{GarchDist, GarchVol};
     let ModelKind::Garch {
         vol,
@@ -655,6 +657,7 @@ pub fn garch_cfg(spec: &Spec) -> Result<rheon_core::GarchCfg, String> {
         max_state_bytes: spec.model_state_cap(),
         n_inputs: spec.features.len(),
         adaptive_start: warm_rows.is_none() && warm_span.is_none(),
+        decay,
     };
     cfg.validate()?;
     let labels: Vec<String> = horizons
@@ -894,6 +897,9 @@ pub fn dcc_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DccCfg, String> 
             max_state_bytes: None,
             n_inputs: 0,
             adaptive_start: margin_warm_rows.is_none() && margin_warm_span.is_none(),
+            // the margins' fit forgets nothing: the decay is the
+            // correlation stage's
+            decay: rheon_core::Decay::Halflife(f64::INFINITY),
         }),
         params,
         decay,
