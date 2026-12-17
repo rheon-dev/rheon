@@ -5116,10 +5116,11 @@ functions or window operators, outside the `Moves:` grammar.
   solve; from that solve on it continues as a run on this build does.
   Moves: `*.support_coef`, `*.error_inflation_*`.
 
-- **The wheels grew again with 2.2.0's models**: 37 to 45 MB to download and
-  103 to 146 MB installed across the platforms' wheels (release run
-  49609208655's measurement), where the README's row for 2.1.0 said 33 to 40 MB
-  and 92 to 130 MB. The Windows wheel is still the largest on both counts.
+- **The wheels grew again with 2.2.0's models**: 36 to 44 MB to download and
+  102 to 143 MB installed across the platforms' wheels (release run
+  50006879525's measurement), where the README's row for 2.1.0 said 33 to 40 MB
+  and 92 to 130 MB. The Windows wheel is still the largest on both counts, and
+  the Apple-silicon wheel, now built on an Intel runner, the smallest.
 
 - **`tdigest`'s read no longer allocates.** The read merges the sorted
   buffer into scratch vectors the thread keeps, and reads the buffer or the
