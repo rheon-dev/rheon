@@ -183,6 +183,7 @@ impl EwCovModel {
         self.predict_into(
             x,
             d_clock,
+            None,
             out,
             &mut Vec::new(),
             &mut crate::window::Kept::default(),

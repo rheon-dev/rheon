@@ -3747,6 +3747,21 @@ impl EwCovModel {
         }
     }
 
+    /// [`Self::floor_met`], from the Kish size the row's step already holds
+    /// (`reported`, [`crate::OnlineModel::step_into`]'s read of the state
+    /// before the row) where that is the size the floor reads: with no
+    /// window, whose read the row's settle could move after the step's. The
+    /// same number without a second read of it.
+    #[inline]
+    fn floor_met_reported(&self, n_eff: f64, reported: Option<f64>) -> bool {
+        match reported {
+            Some(n) if self.min_weight_kish && self.win.is_none() => {
+                crate::sqsum::kish_meets(n, self.cfg.min_weight)
+            }
+            _ => self.floor_met(n_eff),
+        }
+    }
+
     /// The window's weight alone, as [`Self::view`]'s accumulator has it --
     /// one subtraction, with `crate::truncated`'s rule for an empty window --
     /// without the O(k²) copy the view is (review 2026-09-12, P3).
@@ -4300,12 +4315,16 @@ impl EwCovModel {
     }
 
     /// [`crate::OnlineModel::predict`], into the caller's buffer: what
-    /// `step` reports, read before the row (task 270, M-4).
+    /// `step` reports, read before the row (task 270, M-4). `reported` is
+    /// the Kish size the row's step holds of the state before it
+    /// ([`crate::Step::target_kish`]), `None` for a read with no step.
     /// `kept` holds the window's view between rows ([`Self::view_kept`]).
+    #[allow(clippy::too_many_arguments)]
     fn predict_into(
         &self,
         x: &[f64],
         d_clock: f64,
+        reported: Option<f64>,
         out: &mut crate::Step,
         std: &mut Vec<f64>,
         kept: &mut crate::window::Kept<crate::window::KeptView>,
@@ -4326,7 +4345,7 @@ impl EwCovModel {
         let n_eff = self.window_n_eff();
         if self.cfg.n_outputs() == 0 {
             out.pred.clear();
-        } else if self.floor_met(n_eff) {
+        } else if self.floor_met_reported(n_eff, reported) {
             let view = self.view_kept(kept);
             // One call of the read, so it is inlined as it was before
             // shrinkage. For diagonal shrinkage with elementwise stats alone,
@@ -4510,7 +4529,8 @@ impl crate::OnlineModel for EwCovModel {
         let mut std = std::mem::take(&mut self.std.0);
         let mut kept = self.view.take();
         let mut shrunk = self.shrunk.take();
-        self.predict_into(x, d_clock, out, &mut std, &mut kept, &mut shrunk);
+        let reported = out.target_kish.first().copied();
+        self.predict_into(x, d_clock, reported, out, &mut std, &mut kept, &mut shrunk);
         self.shrunk.put(shrunk);
         self.std.0 = std;
         self.view.put(kept);
@@ -4651,6 +4671,7 @@ impl crate::OnlineModel for EwCovModel {
         self.predict_into(
             x,
             d_clock,
+            None,
             &mut out,
             &mut Vec::new(),
             &mut crate::window::Kept::default(),

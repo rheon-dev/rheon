@@ -1043,6 +1043,24 @@ impl ClockState {
         self.last_row.as_deref().copied().or(self.prev_clock)
     }
 
+    /// A row stepped through: the clock is the last row's again, so no
+    /// drain's last row is kept. The box is freed out of line: a drain is
+    /// rare, and a free on the row's own path made every accepted row of
+    /// a float clock save and restore its registers around the call
+    /// (17 instructions of a row of 98 on arm64).
+    #[inline(always)]
+    fn forget_last_row(&mut self) {
+        if self.last_row.is_some() {
+            self.drop_last_row();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn drop_last_row(&mut self) {
+        self.last_row = None;
+    }
+
     /// A number clock's removed times through the last row: the decayed
     /// clock's and the elapsed clock's, each the raw time the caps and
     /// session steps took out; 0 before a stamped row, or on a clock of
@@ -1464,7 +1482,7 @@ impl ClockState {
         let capped = raw > cfg.gap_cap;
         let d = raw.min(cfg.gap_cap);
         self.prev_clock = clock;
-        self.last_row = None;
+        self.forget_last_row();
         self.prev_session = session;
         self.started = true;
         let total = self.pending + d;
@@ -1499,7 +1517,7 @@ impl ClockState {
     #[inline]
     pub fn take_plain_run(&mut self, clock: Option<ClockValue>, session: Option<u64>) {
         self.prev_clock = clock;
-        self.last_row = None;
+        self.forget_last_row();
         self.prev_session = session;
         self.started = true;
         self.pending = 0.0;
@@ -1566,7 +1584,7 @@ impl ClockState {
         let stamp = Stamp::Raw(c, ex.removed);
         let elapsed_stamp = Stamp::Raw(c, ex.elapsed_removed);
         self.prev_clock = clock;
-        self.last_row = None;
+        self.forget_last_row();
         self.prev_session = session;
         self.started = true;
         // The accepted row's arm, its fold of the skipped rows' time
@@ -1643,7 +1661,7 @@ impl ClockState {
         let stamp = Stamp::Ns(ex.ns);
         let elapsed_stamp = Stamp::Ns(ex.elapsed_ns);
         self.prev_clock = Some(ClockValue::Ns(c));
-        self.last_row = None;
+        self.forget_last_row();
         self.prev_session = session;
         self.started = true;
         let total = self.pending + d;
@@ -1860,7 +1878,7 @@ impl ClockState {
         let late_scored = scoring && !session_changed && raw.is_some_and(|r| r < 0.0);
         if !late_scored {
             self.prev_clock = clock;
-            self.last_row = None;
+            self.forget_last_row();
             self.prev_session = session;
             self.started = true;
         }

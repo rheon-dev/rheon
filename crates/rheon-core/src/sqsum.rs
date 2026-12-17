@@ -371,6 +371,20 @@ impl Squares {
         }
     }
 
+    /// [`Self::meets`], read from the size the row's step already holds:
+    /// `reported` is [`crate::Step::target_kish`], which
+    /// [`crate::OnlineModel::step_into`] fills from the state before the
+    /// row with [`Self::count`] of the same weight, so the gate takes the
+    /// same number without a second division. Where it holds none for `j`
+    /// the size is read here.
+    #[inline]
+    pub(crate) fn meets_reported(&self, reported: &[f64], j: usize, w: f64, floor: f64) -> bool {
+        match reported.get(j) {
+            Some(&n) if self.is_on() => kish_meets(n, floor),
+            _ => self.meets(j, w, floor),
+        }
+    }
+
     /// Each tracker's Kish size from its weight in `weights`, written over
     /// `out`, where the sums are kept; `false`, with `out` cleared, where
     /// they are not ([`crate::OnlineModel::target_kish_into`]).
