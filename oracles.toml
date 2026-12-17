@@ -13955,3 +13955,83 @@ reason = "0 -> 7.1e-11 since 2.1.0, the 1 raise below: a round-off floor derived
 key = "convergence.kalman.k1_level_at_12000.floor"
 version = "2.2.0"
 reason = "0 -> 7.1e-11 since 2.1.0, the 1 raise below: a round-off floor derived from the rounding of an intercept of the level's size, 64 u (|L| + max|y|), for a case that two kinds of CI runner read 7 to 16 ulps of that intercept apart on the same code; with [[raised]] for it"
+
+[[signoff]]
+key = "convergence.huber.breakdown_0_05_inf_slope_gap.p95"
+version = "2.2.0"
+reason = "0.00155292 -> 0.00179366 (+16%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00155292 -> 0.00179366): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.breakdown_0_1_5000_slope_gap.p95"
+version = "2.2.0"
+reason = "0.00163878 -> 0.00182499 (+11%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00163878 -> 0.00182499): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.breakdown_0_1_inf_slope_gap.worst"
+version = "2.2.0"
+reason = "0.00288426 -> 0.00348812 (+21%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00288426 -> 0.00348812): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.consistency_at_2000.p95"
+version = "2.2.0"
+reason = "0.00394018 -> 0.00504096 (+28%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00394018 -> 0.00504096): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.consistency_at_2000.worst"
+version = "2.2.0"
+reason = "0.00512308 -> 0.00575012 (+12%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00512308 -> 0.00575012): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.consistency_at_500.p95"
+version = "2.2.0"
+reason = "0.000183238 -> 0.00692919 (+3682%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.000183238 -> 0.00692919): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default. The cell at row 500 measured the count of 500's own refit, which lands on that row to its tolerance; it now reads the one pass after the try kept before it. On clean streams the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error, and before row 500 the new default is closer to the batch fit (0.06 to 0.12 of a standard error against 0.17 to 0.18)"
+
+[[signoff]]
+key = "convergence.huber.consistency_at_500.worst"
+version = "2.2.0"
+reason = "0.000293896 -> 0.010091 (+3334%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.000293896 -> 0.010091): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default. The cell at row 500 measured the count of 500's own refit, which lands on that row to its tolerance; it now reads the one pass after the try kept before it. On clean streams the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error, and before row 500 the new default is closer to the batch fit (0.06 to 0.12 of a standard error against 0.17 to 0.18)"
+
+[[signoff]]
+key = "convergence.huber.consistency_at_8000.p95"
+version = "2.2.0"
+reason = "0.00223272 -> 0.00247276 (+11%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00223272 -> 0.00247276): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.t2_inf_at_8000.worst"
+version = "2.2.0"
+reason = "0.00361817 -> 0.00404035 (+12%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00361817 -> 0.00404035): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.huber.wild_inf_at_8000.p95"
+version = "2.2.0"
+reason = "0.00274324 -> 0.00304873 (+11%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00274324 -> 0.00304873): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.sgd_huber.consistency_at_2000.p95"
+version = "2.2.0"
+reason = "0.0121035 -> 0.0135213 (+12%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.0121035 -> 0.0135213): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.sgd_huber.consistency_at_2000.worst"
+version = "2.2.0"
+reason = "0.0135281 -> 0.0155251 (+15%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.0135281 -> 0.0155251): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "convergence.sgd_huber.consistency_at_500.p95"
+version = "2.2.0"
+reason = "0.000183238 -> 0.0252747 (+13693%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.000183238 -> 0.0252747): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default. The cell at row 500 measured the count of 500's own refit, which lands on that row to its tolerance; it now reads the one pass after the try kept before it. On clean streams the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error, and before row 500 the new default is closer to the batch fit (0.06 to 0.12 of a standard error against 0.17 to 0.18)"
+
+[[signoff]]
+key = "convergence.sgd_huber.consistency_at_500.worst"
+version = "2.2.0"
+reason = "0.000293896 -> 0.0264644 (+8905%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.000293896 -> 0.0264644): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default. The cell at row 500 measured the count of 500's own refit, which lands on that row to its tolerance; it now reads the one pass after the try kept before it. On clean streams the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error, and before row 500 the new default is closer to the batch fit (0.06 to 0.12 of a standard error against 0.17 to 0.18)"
+
+[[signoff]]
+key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_1_345.p95"
+version = "2.2.0"
+reason = "0.00586479 -> 0.00740933 (+26%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.00586479 -> 0.00740933): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+[[signoff]]
+key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_2.p95"
+version = "2.2.0"
+reason = "0.0159832 -> 0.0203556 (+27%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.0159832 -> 0.0203556): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"

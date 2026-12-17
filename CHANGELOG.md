@@ -32,7 +32,7 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
-## [2.2.0] — 2026-12-14
+## [2.2.0] — 2026-12-17
 
 ### Changed
 
@@ -130,7 +130,7 @@ functions or window operators, outside the `Moves:` grammar.
   groups' refits pending at once, where it held about 3,100. A
   reservation is returned when its refit runs, unless the spec rebuilds
   a group's model mid-stream; in that case it is kept for the bank's life.
-  *State*: schema 75 (unreleased, shared with the window group close)
+  *State*: schema 75 (new in this release, shared with the window group close)
   pins the rule a saved bank resolved, a key `refit_rule` (`"adaptive"`,
   or `"fixed"` for a bank saved by 2.1.0 or before, which keeps its count
   of `max(500, 10k)` for every group, those it meets after the load
