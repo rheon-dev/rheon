@@ -27,7 +27,7 @@ from river.datasets import synth
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _flip_stream(seed: int, n: int, *, weighted: bool) -> pl.DataFrame:

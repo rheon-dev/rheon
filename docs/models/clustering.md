@@ -442,7 +442,7 @@ classed right, out-of-sample: 0.991
 
 #### Notes
 
-**Drift adaptation by capped alternate subtrees.** The tree never forgets: after the concept changes, its leaves keep the old rows' class weights and its splits stay where the old concept put them. With `alternate_share` set (a share of `max_state_bytes` in $(0, 1)$; default none), each branch, and the root while it is a leaf, watches the error $e \in \{0, 1\}$ of the rows that pass it. The watch keeps two weighted means: of the rows before a cut, and of the rows since. The cut moves to the newest row whenever that lowers the earlier part's upper Hoeffding bound. A rise is flagged when
+**Drift adaptation by capped alternate subtrees.** The tree never forgets: after the concept changes, its leaves keep the old rows' class weights and its splits stay where the old concept put them. With `alternate_share` set (a share of `max_state_bytes` in $(0, 1)$; default none), each branch, and the root while it is a leaf, watches the error $`e \in \{0, 1\}`$ of the rows that pass it. The watch keeps two weighted means: of the rows before a cut, and of the rows since. The cut moves to the newest row whenever that lowers the earlier part's upper Hoeffding bound. A rise is flagged when
 
 ```math
 \bar e_{\text{after}} - \bar e_{\text{before}} > 0 \quad\text{and}\quad (\bar e_{\text{after}} - \bar e_{\text{before}})^2 \ \ge\ \tfrac12 \ln\tfrac{1}{\delta_d} \left(\frac{1}{n_{\text{before}}} + \frac{1}{n_{\text{after}}}\right),
