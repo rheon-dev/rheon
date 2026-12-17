@@ -578,8 +578,10 @@ crate::clone_fields!(EwCov {
 });
 
 /// The sum of squared weights' add, with its low part where one is kept
-/// ([`EwCov::keep_square_lo`]).
-#[inline]
+/// ([`EwCov::keep_square_lo`]). Always inlined, so a sum that keeps no
+/// low part runs [`crate::sqsum::add`]'s plain path inline, as before the
+/// pairs.
+#[inline(always)]
 fn add_square(q: &mut f64, s: &mut i32, lo: &mut Option<f64>, lam: f64, w: f64) {
     match lo {
         None => crate::sqsum::add(q, s, lam, w),
@@ -2034,6 +2036,29 @@ impl EwCov {
         self.prior_scale *= lam;
     }
 
+    /// [`Self::decay`] `count` times by the same `lam`: each sum takes the
+    /// same products in the same order, but the block is merged once and the
+    /// Kish sum's low part is looked for once, not at every step (a refit's
+    /// replay of a run of ageing rows).
+    #[inline]
+    pub(crate) fn decay_run(&mut self, lam: f64, count: u64) {
+        if count == 0 {
+            return;
+        }
+        self.flush();
+        for _ in 0..count {
+            self.w_sum *= lam;
+            self.prior_scale *= lam;
+        }
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            match &mut self.q_lo {
+                None => (0..count).for_each(|_| crate::sqsum::add(q, s, lam, 0.0)),
+                Some(lo) => (0..count).for_each(|_| crate::sqsum::add_pair(q, s, lo, lam, 0.0)),
+            }
+        }
+    }
+
     /// Age the accumulator over a row it does not learn: [`Self::decay`],
     /// except that a blocked accumulator holds the row as a zero-weight one
     /// instead of flushing its block, so a Gram that skips rows often -- a
@@ -2258,9 +2283,10 @@ impl TargetMoments {
     #[inline(always)]
     fn add_square(&mut self, t: usize, lam: f64, w: f64) {
         let mut s = self.scale_of(t);
-        match self.q_lo.get_mut(t) {
-            None => crate::sqsum::add(&mut self.q[t], &mut s, lam, w),
-            Some(lo) => crate::sqsum::add_pair(&mut self.q[t], &mut s, lo, lam, w),
+        if self.q_lo.is_empty() {
+            crate::sqsum::add(&mut self.q[t], &mut s, lam, w);
+        } else {
+            s = self.add_square_pair(t, s, lam, w);
         }
         if s != 0 && self.q_scale.is_empty() {
             self.q_scale = vec![0; self.q.len()];
@@ -2268,6 +2294,19 @@ impl TargetMoments {
         if let Some(at) = self.q_scale.get_mut(t) {
             *at = s;
         }
+    }
+
+    /// [`Self::add_square`] where the sums keep their low parts: out of
+    /// line, with the power of 4 in and out by value, so the plain path keeps
+    /// it in a register.
+    #[cold]
+    #[inline(never)]
+    fn add_square_pair(&mut self, t: usize, mut s: i32, lam: f64, w: f64) -> i32 {
+        match self.q_lo.get_mut(t) {
+            None => crate::sqsum::add(&mut self.q[t], &mut s, lam, w),
+            Some(lo) => crate::sqsum::add_pair(&mut self.q[t], &mut s, lo, lam, w),
+        }
+        s
     }
 
     /// One present target, with the `a` and `b` its cross-moment update
