@@ -354,7 +354,9 @@ def test_the_groups_carried_are_held_to_the_cap():
     df = pl.DataFrame({"t": [float(i) for i in range(n)], "g": [f"g{i}" for i in range(n)]})
     df = df.with_columns(x=pl.col("t") * 0.5)
     op = rp.ops.cross_rank("x", carry=True, max_state_bytes=6000)
-    with pytest.raises(ValueError, match="for the groups it carries"):
+    # Raised inside the IO source: polars 1.x wraps the `ValueError` in a
+    # `ComputeError`, 2.x lets it through; both carry the message.
+    with pytest.raises((pl.exceptions.ComputeError, ValueError), match="for the groups it carries"):
         rp.stream.with_windows(df, r=op, **CLOCK | {"gap_cap": 1e9})
     with pytest.warns(Warning, match="for the groups it carries"):
         rp.stream.with_windows(df[:30], r=op, **CLOCK | {"gap_cap": 1e9})
