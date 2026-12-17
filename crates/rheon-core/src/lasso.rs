@@ -84,6 +84,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod kish;
 mod settle;
 mod split;
 use settle::{Served, SettleHeld};
@@ -1053,21 +1054,17 @@ impl Lasso {
             Some((w, wj)) => (*w, wj.as_slice()),
             None => (self.acc.cross.w, self.acc.wj.as_slice()),
         };
-        // Under the default floor each target's Kish size, as the stream
-        // reads it (`target_kish_into`), not the weight: the two gates must
-        // agree, or a row the stream serves is null with no reason (review
-        // 2.2 A, B1).
+        // Each target's Kish size under the default floor, as the stream
+        // reads it (review 2.2 A, B1).
         let mut kish = Vec::new();
-        let by_kish = gated && self.min_weight_kish && self.target_kish_into(&mut kish);
+        let by_kish = gated && self.targets_kish(&mut kish);
         let open = !gated || by_kish || n_eff >= self.cfg.min_weight;
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(m * np, f64::NAN);
         if let (true, Some(beta)) = (open, &self.beta) {
             for j in 0..m {
-                if wj[j] > 0.0
-                    && (!by_kish || crate::sqsum::kish_meets(kish[j], self.cfg.min_weight))
-                {
+                if wj[j] > 0.0 && self.kish_serves(by_kish, &kish, j) {
                     for li in 0..np {
                         // A `β·x` that overflows is no prediction: withheld,
                         // as `kalman` withholds one. Finite coefficients
@@ -1855,25 +1852,7 @@ impl OnlineModel for Lasso {
     /// Each target's Gram's Kish size, inside the window under one, as the
     /// target's weight is read ([`Self::gram_kish_into`]).
     fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        if !self.min_weight_kish {
-            return false;
-        }
-        // Each target's alone, so a row reads them with nothing allocated.
-        let cut = self.win.as_ref().and_then(|win| {
-            win.snaps
-                .cut(win.clock, self.cfg.decay, 0)
-                .filter(|(_, old)| !old.acc.is_empty())
-        });
-        out.extend((0..self.cfg.n_targets).map(|j| {
-            let g = self.acc.grams.of[j];
-            match &cut {
-                Some((f, old)) => self.acc.window_kish_of(&old.acc, *f, g),
-                None => EwCov::n_kish(&self.acc.grams.grams[g]),
-            }
-            .unwrap_or(0.0)
-        }));
-        true
+        self.targets_kish(out)
     }
 
     fn step_row_into(
@@ -1936,18 +1915,9 @@ impl OnlineModel for Lasso {
         let holds = self.cfg.min_weight_holds_learning;
         let weights = self.window_weights();
         self.predict_with_into(x, weights.as_ref(), holds, out);
-        // Under the default floor, each target short of it by its Kish size
-        // before the row (review 2.2 A, B1); otherwise every target, by the
-        // weight.
+        // Each target by its Kish size before the row (review 2.2 A, B1).
         let mut kish_short = Vec::new();
-        let withheld = if self.min_weight_kish && self.target_kish_into(&mut kish_short) {
-            kish_short
-                .iter()
-                .any(|&n| !crate::sqsum::kish_meets(n, self.cfg.min_weight))
-        } else {
-            kish_short.clear();
-            out.n_eff < self.cfg.min_weight
-        };
+        let withheld = self.floor_withholds(out.n_eff, &mut kish_short);
         // The predictions the selection scores: the ones the row was served,
         // where the caller held it for its label and hands them
         // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else
@@ -2126,14 +2096,8 @@ impl OnlineModel for Lasso {
         // on the zero-weight row, before the next row's data, and the fit
         // read until the next solve moved 4.2e-2).
         // `min_weight` withholds the output; the selection scored it.
-        if withheld && kish_short.is_empty() {
-            out.pred.fill(f64::NAN);
-        } else if withheld {
-            for (j, &n) in kish_short.iter().enumerate() {
-                if !crate::sqsum::kish_meets(n, self.cfg.min_weight) {
-                    out.pred[j * np..(j + 1) * np].fill(f64::NAN);
-                }
-            }
+        if withheld {
+            self.withhold_short(&kish_short, &mut out.pred, np);
         }
         if weight <= 0.0 {
             return;

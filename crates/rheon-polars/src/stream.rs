@@ -1129,7 +1129,7 @@ fn accepts(features: &FeatureRows, weight: Option<&[f64]>, i: usize) -> bool {
 }
 
 mod floor_gate;
-use floor_gate::{keep_ungated, kish_below, kish_of, step_n_eff_below};
+use floor_gate::{Closes, keep_ungated, kish_below, kish_of, read_below_floor, step_n_eff_below};
 
 mod any_restore;
 mod chunk_out;
@@ -1845,16 +1845,10 @@ impl Stream {
             None => None,
         };
         let skips = cfg.on_clock_reset.skips();
-        // A close of the bank's rules (`group_close`) starts a fresh stream
-        // at its row: the steps from there are a fresh clock's, as the run
-        // takes them.
-        let closes: &[crate::bank::CloseBound] =
-            self.close_bounds.as_deref().map_or(&[], Vec::as_slice);
-        let mut next_close = 0;
+        let mut closes = Closes::new(self.close_bounds.as_deref());
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
-            while closes.get(next_close).is_some_and(|b| b.pos == ri) {
-                next_close += 1;
+            if closes.at(ri) {
                 prev = None;
                 prev_session = None;
                 bound = 0.0;
@@ -1947,16 +1941,10 @@ impl Stream {
             return Ok(());
         }
         let mut state = self.persisted.clock.clone();
-        // A close of the bank's rules (`group_close`) starts a fresh stream
-        // at its row, whose clock holds no row to step back from: a step
-        // back across a flag is no step back, in one chunk as across two.
-        let closes: &[crate::bank::CloseBound] =
-            self.close_bounds.as_deref().map_or(&[], Vec::as_slice);
-        let mut next_close = 0;
+        let mut closes = Closes::new(self.close_bounds.as_deref());
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
-            while closes.get(next_close).is_some_and(|b| b.pos == ri) {
-                next_close += 1;
+            if closes.at(ri) {
                 state = rheon_core::ClockState::new();
             }
             // A row of weight 0 is in no step-back rule (hard rule 9): the
@@ -4340,19 +4328,13 @@ fn run_instance(
             // The state's Kish sizes before the row, read here alone:
             // the step reports them for its gate below.
             let short = (reads_at_stamp && !cuts)
-                || (kish_min_weight && {
-                    inst.model.get().target_kish_into(&mut sc.target_kish);
-                    sc.target_kish.iter().any(|&k| k < top)
-                })
-                // The weight is the floor's read only where Kish's size is
-                // not: under it, small weights would take the read below
-                // the floor on every row.
-                || (!kish_min_weight
-                    && if inst.model.get().target_n_eff_into(&mut sc.tn) {
-                        sc.tn.iter().any(|&w| w < top)
-                    } else {
-                        inst.model.get().n_eff() < top
-                    });
+                || read_below_floor(
+                    inst.model.get(),
+                    kish_min_weight,
+                    top,
+                    &mut sc.target_kish,
+                    &mut sc.tn,
+                );
             if short {
                 let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
                 if let Some(m) = inst.model.learning() {

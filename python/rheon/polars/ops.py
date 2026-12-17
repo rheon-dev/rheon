@@ -1695,7 +1695,7 @@ def cross_mean(
         nothing, where ``forward_fill`` on the values would fill it, so a
         value is never carried past a row of its group that says it is
         unknown. Every value leaves at a break of the stream's clock (a step
-        past ``gap_cap`` or a restart), and a value older than ``gap_cap`` at
+        past ``gap_cap`` or a reset), and a value older than ``gap_cap`` at
         the stamp leaves, as its group's own windows would start over. A
         session is a group's own: a group's new session replaces that
         group's value alone. Needs ``group`` on the call: without it every
