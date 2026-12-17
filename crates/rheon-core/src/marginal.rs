@@ -466,6 +466,12 @@ pub struct Marginal {
     /// ([`OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
     settle_held: bool,
+    /// Whether the default `min_weight` floor reads each target's Kish
+    /// size `W_t² / Q_t`, inside the window under one
+    /// ([`OnlineModel::min_weight_kish`]): set from the spec, and not part
+    /// of the state, which keeps `Q_t` whatever the floor.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 /// The window's clock and the snapshots it subtracts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1232,6 +1238,7 @@ impl Marginal {
             win,
             defer: Box::default(),
             settle_held: false,
+            min_weight_kish: false,
         })
     }
 
@@ -1669,6 +1676,26 @@ impl Marginal {
         }
     }
 
+    /// Kish's size `W_t² / Q_t` of target `t`'s rows, inside the window
+    /// under one, as [`Self::pair`] reads it: 0 where the window holds none
+    /// of them or the squares' subtraction keeps no digit, and where the
+    /// squared weights have faded below the doubles.
+    pub fn target_kish(&self, t: usize) -> f64 {
+        match self.boundary() {
+            None if self.qt[t] > 0.0 => self.wt[t] * self.wt[t] / self.qt[t],
+            None => 0.0,
+            Some((old, f)) => {
+                let w = self.target_weight(t);
+                let q = self.qt[t] - f * f * old.qt[t];
+                if w > 0.0 && q > 64.0 * f64::EPSILON * self.qt[t] {
+                    w * w / q
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
     /// `W_t`, the weight behind target `t`'s pairs.
     pub fn target_weight(&self, t: usize) -> f64 {
         match self.boundary() {
@@ -1822,8 +1849,15 @@ impl Marginal {
         };
         // `min_weight`'s gate: below it the statistics read off the pair --
         // the correlation, its slope and t, the lag correlations and the
-        // split -- are withheld, and the moments reported.
-        let enough = n_eff >= self.cfg.min_weight[t];
+        // split -- are withheld, and the moments reported. The default floor
+        // reads Kish's size, a count of rows whatever the weights' unit
+        // (hard rule 8); one given reads the weight.
+        let floor = self.cfg.min_weight[t];
+        let enough = if self.min_weight_kish {
+            floor <= 0.0 || crate::sqsum::kish_meets(n_kish, floor)
+        } else {
+            n_eff >= floor
+        };
         let (corr, beta, t_stat) = if enough {
             // The same product of the same two roots `ew_cov` takes, so the
             // correlations agree to the bit.
@@ -3354,6 +3388,25 @@ fn deal<'a, E>(
 }
 
 impl OnlineModel for Marginal {
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// `Q_t` is kept whatever the floor, so the floor reads it from the
+    /// first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.extend((0..self.cfg.n_targets).map(|t| self.target_kish(t)));
+        true
+    }
+
     fn settle(&mut self, stamp: crate::Stamp) {
         self.settle_at(stamp);
     }

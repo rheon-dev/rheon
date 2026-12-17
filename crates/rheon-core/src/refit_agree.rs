@@ -22,15 +22,24 @@
 //!
 //! ```text
 //! H_A  = Σ_{i < m} v_i z_i z_i'              each half's information
-//! V    = ρ_A s_A² H_A⁻¹ + ρ_B s_B² H_B⁻¹      the difference's variance
+//! κ_A  = Σ_{i < m} v_i² / Σ_{i < m} v_i       1 at unit weights, no decay
+//! V    = κ_A ρ_A s_A² H_A⁻¹ + κ_B ρ_B s_B² H_B⁻¹      the difference's variance
 //! T    = (β_A − β_B)' V⁻¹ (β_A − β_B)          χ² on k degrees of freedom
 //! ```
 //!
-//! `z_i` with its intercept, `k` the coefficients. The halves are
-//! independent, so under one fit for every row `T` is chi-square on `k`;
+//! `z_i` with its intercept, `k` the coefficients. `κ` makes `V` the
+//! weighted fit's own variance whatever the weights' unit, decay or spread
+//! (the sandwich `H⁻¹ Σ v² z z' H⁻¹` with the weights independent of `z`).
+//! For independent rows the halves are independent, so under one fit for
+//! every row `T` is chi-square on `k`;
 //! the try commits only where `T ≤ χ²_{k, 0.95}` ([`AGREE_LEVEL`]), so on
-//! a stream of one fit about one try in twenty that the leverages settle
-//! waits for the next doubling. On clean streams of 2,000 rows (`y = 1000 +
+//! a stream of one fit and independent rows about one try in twenty that
+//! the leverages settle waits for the next doubling. Rows that depend on
+//! each other (an autoregressive feature or noise) make `V` too small, so
+//! the gate refuses more often and the refit commits on more rows: at an
+//! AR(1) coefficient of 0.9 in features and noise, 39 of 40 five-feature
+//! streams waited for the room's last try. That is the safe direction,
+//! paid in the tries' cost and the buffer held. On clean streams of 2,000 rows (`y = 1000 +
 //! x'β + 0.5ε`, 40 seeds) the mean row a refit commits at moved from 211 to
 //! 221 at one feature and stayed at 474 at five (`huber`), and moved from
 //! 277 to 318 and from 710 to 715 (`quantile(0.5)`).
@@ -161,9 +170,21 @@ fn centred(x: &[f64], intercept: bool, c: &[f64], z: &mut [f64]) {
     }
 }
 
-/// `scale · H⁻¹`, packed lower, `H = Σ v_i z_i z_i'` over the rows (an
-/// intercept's 1 first in `z_i`, the features less `c`); `None` where `H`
-/// does not factor.
+/// `scale · (Σv²/Σv) · H⁻¹`, packed lower, `H = Σ v_i z_i z_i'` over the
+/// rows (an intercept's 1 first in `z_i`, the features less `c`); `None`
+/// where `H` does not factor.
+///
+/// `Σv²/Σv` makes the variance the weights' unit's alone: `H` grows with
+/// the weights' scale and the factor by the same, so multiplying every
+/// weight by a constant moves no `T`, and under a decay or uneven weights
+/// the rows count as Kish's size of them, not as their weight. It is the
+/// sandwich `H⁻¹ (Σ v² z z') H⁻¹` with `Σ v² z z'` read as `(Σv²/Σv) H`,
+/// exact where the weights do not vary with `z`, and exactly 1 at unit
+/// weights without a decay, so those tries' `T` is the same bits (review
+/// 2.2 A, B2: at weights x100, 34 of 40 clean streams never passed; at
+/// x0.01 the gate never refused; under a half-life of 128 rows the null
+/// rejection rate was 0.000 where 0.05 is meant, and 0.057 with the factor,
+/// numpy, 4,000 draws).
 fn covariance(
     rows: &Rows<'_>,
     v: &[f64],
@@ -177,10 +198,13 @@ fn covariance(
     }
     let mut h = vec![0.0; k * (k + 1) / 2];
     let mut z = vec![0.0; k];
+    let (mut sv, mut sv2) = (0.0, 0.0);
     for (i, &vi) in v.iter().enumerate() {
         if vi == 0.0 {
             continue;
         }
+        sv += vi;
+        sv2 += vi * vi;
         centred(rows.x(i), intercept, c, &mut z);
         for p in 0..k {
             let vz = vi * z[p];
@@ -188,6 +212,10 @@ fn covariance(
                 h[at(p, q)] += vz * z[q];
             }
         }
+    }
+    let scale = scale * (sv2 / sv);
+    if !(scale > 0.0 && scale.is_finite()) {
+        return None;
     }
     let (mut l, mut col) = (Vec::new(), Vec::new());
     let mut out = vec![0.0; k * (k + 1) / 2];
@@ -533,6 +561,48 @@ mod tests {
         halves_agree(&rows, true, 16, |r, v, vs| {
             huber_half(r, v, vs, true, 1.345, HuberScale::Mad, &[0.0])
         })
+    }
+
+    /// On rows of one fit, independent, the split's test refuses at about
+    /// its level whatever the weights: lognormal weights (`σ = 1`, a mean
+    /// square `e` times the square of the mean) under a half-life of 100
+    /// rows, and the same weights times 100. Without the factor `Σv²/Σv`
+    /// the uneven weights made each half's variance too small by about
+    /// that, so the halves of one fit were refused on most draws.
+    #[test]
+    fn halves_of_one_fit_are_refused_at_the_level_under_uneven_weights_and_decay() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut rnd = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let lam = 0.5f64.powf(1.0 / 100.0);
+        let draws = 400;
+        for unit in [1.0, 100.0] {
+            let mut refused = 0;
+            for _ in 0..draws {
+                let mut buf = Vec::new();
+                for _ in 0..256 {
+                    let x = rnd() * 2.0 - 1.0;
+                    let g = (0..12).map(|_| rnd()).sum::<f64>() - 6.0;
+                    let e = (0..12).map(|_| rnd()).sum::<f64>() - 6.0;
+                    let w = unit * g.exp();
+                    buf.extend([x, 1.0 + 2.0 * x + e, w, lam, lam]);
+                }
+                let rows = Rows::new(&buf, &[], 1);
+                let fit = |r: &Rows<'_>, v: &[f64], vs: &[f64]| {
+                    huber_half(r, v, vs, true, 1.345, HuberScale::Mad, &[0.0])
+                };
+                refused += usize::from(!split_agrees(&rows, 128, true, &fit));
+            }
+            let rate = refused as f64 / draws as f64;
+            assert!(
+                (0.01..=0.12).contains(&rate),
+                "weights times {unit}: refused {rate}"
+            );
+        }
     }
 
     /// Two halves of one line agree; outliers in the first half alone, on

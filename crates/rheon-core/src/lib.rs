@@ -1400,8 +1400,8 @@ pub use window::{
 ///   reads them they start from the weights held, read as counts of rows
 ///   (exact at unit weights without decay); every other sum goes on. A
 ///   state whose floor reads the weight has no new field, and loads, goes
-///   on and re-saves to the bit. Schema 74's fixtures, the set 2.2.0
-///   released, are kept (`tests/state_fixtures/v74/`).
+///   on and re-saves to the bit. Schema 74's fixtures (a development
+///   schema, never released) are kept (`tests/state_fixtures/v74/`).
 ///   Also at 75 (2026-12-16, task 712): a window run's state is version 16,
 ///   which may keep a cross operator's carried cross-section (each group's
 ///   latest row, `carry`) and writes a cross operator's `carry` and
@@ -1410,6 +1410,18 @@ pub use window::{
 ///   state's version, and a released build refuses a 75 by its number
 ///   rather than read a carried operator as one of the stamp's rows alone.
 ///   A window state of version 15 is a 16 without a carried operator.
+///   Also at 75, each written only in the form that uses it: a close mark
+///   keeps a flagged group's flag forms (`closed_flag`, `flags_ignored`,
+///   `flagged`; PLAN 709); a group close runs under windows and under a
+///   merge, whose state keeps its closed groups (718); a bank keeps the
+///   refit rule it resolved (`refit_rule`, `"adaptive"` or `"fixed"`, a
+///   bank of 74 or earlier reading `"fixed"`), and a refit buffer set by a
+///   count now carries its next try (`next_try > 0`) as the span form's
+///   did (751); `kmeans` keeps its `emit_radius` key (716); a decaying
+///   `tdigest` keeps its `decay` and the forward scale of its weights
+///   (`forward`), an undecayed one neither (766); a clock state keeps the
+///   clock of its last row (`last_row`) only where a `drain_to` has moved
+///   its clock past that row (777).
 pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

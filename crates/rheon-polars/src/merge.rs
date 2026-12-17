@@ -1072,6 +1072,19 @@ impl Merge {
         } else {
             let raw = self.raw_keys(i, &df)?;
             let all_gids = self.gids(&df)?;
+            // A stale row behind a flag of its group, in this chunk or one
+            // before, is counted with the closed groups' (`group_close =
+            // ["flag"]`), at any chunking: cut after the flag the group is
+            // already closed, and in one chunk its flag is a row before.
+            let row_flags = if self.closing.is_some() {
+                self.flags(&df)?
+            } else {
+                Vec::new()
+            };
+            let mut flagged_here: Vec<usize> = Vec::new();
+            // The closed groups a kept row of this chunk takes up again: a
+            // stale row after it is the group's, as in one chunk.
+            let mut taken_up: Vec<usize> = Vec::new();
             let mut keep = Vec::with_capacity(orig_height);
             let mut kept_keys = Vec::with_capacity(orig_height);
             let mut kept_gids = Vec::with_capacity(all_gids.len());
@@ -1087,10 +1100,32 @@ impl Merge {
                         keep.push(false);
                         any_dropped = true;
                         let gid = all_gids.get(row).map_or(0, |&g| g as usize);
-                        self.record_skipped(gid);
+                        let after_flag = flagged_here.contains(&gid)
+                            || (!taken_up.contains(&gid)
+                                && self.closing.as_ref().is_some_and(|c| c.is_closed(gid)));
+                        if after_flag {
+                            self.skipped_closed = self.skipped_closed.saturating_add(1);
+                            self.skipped_step_back_run =
+                                self.skipped_step_back_run.saturating_add(1);
+                        } else {
+                            self.record_skipped(gid);
+                        }
                         continue;
                     }
                     bumps.push(kept_keys.len());
+                }
+                // A kept row takes its group up again after a flag, and its
+                // own flag closes it.
+                if self.closing.is_some() {
+                    let gid = all_gids.get(row).map_or(0, |&g| g as usize);
+                    flagged_here.retain(|&g| g != gid);
+                    if row_flags.get(row) == Some(&true) {
+                        flagged_here.push(gid);
+                    } else if !taken_up.contains(&gid)
+                        && self.closing.as_ref().is_some_and(|c| c.is_closed(gid))
+                    {
+                        taken_up.push(gid);
+                    }
                 }
                 keep.push(true);
                 kept_keys.push(k);

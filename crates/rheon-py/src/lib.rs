@@ -1137,8 +1137,7 @@ impl PyModelBank {
 
     /// The groups these specs hold state for (`Bank::groups_table_at`), one
     /// row per (spec, group), the clock in the clock column's own dtype, and
-    /// `ready` and `age` read at the clock `kind` names (each group's own
-    /// last clock for `None`).
+    /// where `kind` names a clock, `ready` and `age` read at it.
     #[pyo3(signature = (specs, kind=None, f64_val=0.0, i64_val=0))]
     fn groups(
         slf: &Bound<'_, Self>,

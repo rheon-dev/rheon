@@ -565,8 +565,15 @@ KISH_FLOOR_KINDS = frozenset(
         "micro",
         "ew_class",
         "holt",
+        "marginal",
+        "deco",
+        "bocpd",
     }
 )
+
+#: The reason a moved spec names a level of its own short of the default
+#: floor, beside `below_min_weight`: `deco`'s per-value levels.
+LEVEL_FLOOR = {"deco": "below_warm_rows"}
 
 #: The moved specs whose rows' `error_inflation` reads the row's own weight
 #: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
@@ -791,7 +798,7 @@ DEFAULT_REFIT: frozenset[str] = frozenset(
     if (kind == "huber" or (kind == "sgd" and kw.get("loss") == "huber"))
     and not any("refit" in key for key in kw)
 )
-#: Keyed by the newest release listed; a 2.2.0 file goes on the same way.
+#: Keyed by 2.1.0, the last release before the adaptive refit.
 for _name in DEFAULT_REFIT:
     DECLARED.setdefault(
         (_name, "2.1.0"),
@@ -2177,10 +2184,13 @@ def _kish_floor_masked(
     rows = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
     if not rows:
         return got, want, [], 0
+    # A floor's reasons: `deco` holds each value's level to the same floor
+    # and names a level short of it `below_warm_rows`.
+    floors = ({None, "below_min_weight"}, {None, LEVEL_FLOOR.get(name, "below_min_weight")})
     out = [
         f"{reason} at row {i}: {a[i]!r} against the release's {b[i]!r}"
         for i in rows
-        if {a[i], b[i]} != {None, "below_min_weight"}
+        if {a[i], b[i]} not in floors
     ]
     if weight in got.columns and weight in want.columns:
         u, v = got[weight].to_numpy(), want[weight].to_numpy()
@@ -2189,6 +2199,18 @@ def _kish_floor_masked(
             for i in rows
             if u[i].tobytes() != v[i].tobytes()
         ]
+    # Each side serves its fit where its reason is None and withholds it
+    # where the floor does: a row the floor passes and the model then nulls
+    # with no reason is a parting of its own (`lasso`'s targets once were).
+    for side, frame, reasons in (("this build's", got, a), ("the release's", want, b)):
+        for c in (c for c in frame.columns if c.startswith(f"{name}.pred")):
+            nulls = frame[c].is_null().to_list()
+            out += [
+                f"{c} at row {i}: {side} row is {'null' if nulls[i] else 'served'} "
+                f"with reason {reasons[i]!r}"
+                for i in rows
+                if nulls[i] != (reasons[i] == "below_min_weight")
+            ]
     mask = pl.Series(np.isin(np.arange(got.height), rows))
     shared = [c for c in got.columns if c in want.columns and got[c].dtype == want[c].dtype]
     got = got.with_columns(

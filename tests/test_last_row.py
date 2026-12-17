@@ -38,7 +38,7 @@ def frame_row(out: pl.DataFrame, name: str, i: int) -> pl.DataFrame:
 def bank_row(table: pl.DataFrame, name: str, group: str, columns: list[str]) -> pl.DataFrame:
     return (
         table.filter((pl.col("spec") == name) & (pl.col("group") == group))
-        .drop("spec", "group", "ready", "age")
+        .drop("spec", "group")
         .select(columns)
     )
 
@@ -70,7 +70,7 @@ def fitted() -> tuple[pl.DataFrame, rp.ModelBank, pl.DataFrame]:
 def test_it_is_the_frame_s_last_learned_row_for_every_model(fitted):
     df, bank, out = fitted
     table = bank.last_row()
-    assert table.columns[:4] == ["spec", "group", "ready", "age"]
+    assert table.columns[:2] == ["spec", "group"]
     assert table.height == 2 * len(specs()), "one row per (spec, group)"
     for spec in specs():
         name = spec["name"]
@@ -84,7 +84,7 @@ def test_it_is_the_frame_s_last_learned_row_for_every_model(fitted):
     # Narrowed to one spec, by name or position, and to one group.
     ridge = bank.last_row("ridge")
     assert ridge.equals(table.filter(pl.col("spec") == "ridge").select(ridge.columns))
-    assert ridge.columns == ["spec", "group", "ready", "age", *rp.spec.output_fields(specs()[0])]
+    assert ridge.columns == ["spec", "group", *rp.spec.output_fields(specs()[0])]
     assert bank.last_row(0).equals(ridge)
     assert bank.last_row("ridge", group="b").equals(ridge.filter(pl.col("group") == "b"))
 
@@ -155,15 +155,11 @@ def test_a_group_with_no_learned_row_is_a_row_of_nulls():
     bank.fit_predict(df)
     table = bank.last_row()
     assert table["group"].to_list() == ["a", "b"]
-    # Every output field of a group with no learned row is null; `ready` and
-    # `age` are the read's own, and are not.
-    fields = table.drop("spec", "group", "ready", "age")
-    assert fields.null_count().sum_horizontal().item() == 2 * fields.width
-    assert table["ready"].to_list() == [False, False]
+    assert table.drop("spec", "group").null_count().sum_horizontal().item() == 2 * (table.width - 2)
     # And a bank that has seen nothing has the columns and no rows.
     empty = rp.ModelBank([spec]).last_row()
     assert empty.height == 0
-    assert empty.columns == ["spec", "group", "ready", "age", *rp.spec.output_fields(spec)]
+    assert empty.columns == ["spec", "group", *rp.spec.output_fields(spec)]
 
 
 def test_a_spec_the_bank_has_not_got_and_a_group_it_has_not_seen(fitted):
@@ -174,7 +170,7 @@ def test_a_spec_the_bank_has_not_got_and_a_group_it_has_not_seen(fitted):
         bank.last_row(len(specs()))
     none = bank.last_row("kalman", group="zzz")
     assert none.height == 0
-    assert none.columns == ["spec", "group", "ready", "age", *rp.spec.output_fields(specs()[2])]
+    assert none.columns == ["spec", "group", *rp.spec.output_fields(specs()[2])]
 
 
 def test_a_bank_with_a_gmm_stacks_every_specs_reasons_as_one_categorical():

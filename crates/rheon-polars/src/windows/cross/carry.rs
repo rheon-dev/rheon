@@ -407,6 +407,41 @@ impl Carry {
         }
     }
 
+    /// Under `"left"`, the rank of the row `x` of `group` in the cross-section
+    /// it would make: the values carried, its group's own in its place (a
+    /// later row takes its group's place, as everywhere in a carried
+    /// cross-section), so ranks run 1 to the groups. Counting the group's
+    /// earlier value beside the row ranked a row whose group held 1 among
+    /// groups holding 2 and 3 at 1.5 where its value did not move and at 2
+    /// where it rose a little, a time-series term in a cross-sectional
+    /// rank. Null where no other group is carried.
+    pub(super) fn rank_in_place(&mut self, def: &CrossDef, x: f64, group: usize) -> f64 {
+        debug_assert!(self.built);
+        let own = match self.index.get(group) {
+            Some(&seq) if seq != NONE => {
+                let at = self
+                    .entries
+                    .binary_search_by_key(&seq, |e| e.seq)
+                    .expect("an indexed entry is held");
+                Some(self.entries[at].x)
+            }
+            _ => None,
+        };
+        let others = self.live - usize::from(own.is_some());
+        if others < 1 {
+            return f64::NAN;
+        }
+        let tree = self.tree.as_mut().expect("a rank's tree");
+        if let Some(v) = own {
+            tree.remove(v);
+        }
+        let r = tree.rank_among(x, def.rank, def.descending, false);
+        if let Some(v) = own {
+            tree.insert(v);
+        }
+        r
+    }
+
     /// Under `"left"`, the open stamp's value (a rank's is the row's own).
     pub(super) fn left_value(&mut self, def: &CrossDef) -> f64 {
         match self.left {

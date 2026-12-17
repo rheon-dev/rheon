@@ -121,8 +121,17 @@ fn expected(def: &CrossDef, rows: &[Fed], i: usize) -> f64 {
             !f.x.is_nan() && w_of(&f) > 0.0 && age <= GAP_CAP && def.max_age.is_none_or(|a| age < a)
         })
         .collect();
+    // Under "left" a row is ranked in its group's place: the group's
+    // earlier value leaves the cross-section the row is ranked in, which
+    // then holds the row and the other groups.
+    let in_place = def.stat == CrossStat::Rank && def.closed == CrossClosed::Left && !r.zero;
+    let members: Vec<usize> = if in_place {
+        members.into_iter().filter(|&j| rows[j].g != r.g).collect()
+    } else {
+        members
+    };
     let n = members.len();
-    if n < 2 {
+    if n < 2 - usize::from(in_place) {
         return f64::NAN;
     }
     let xs: Vec<f64> = members.iter().map(|&j| rows[j].x).collect();
@@ -363,4 +372,105 @@ fn a_state_that_is_not_a_carried_cross_section_is_refused() {
     assert!(e.contains("order"), "{e}");
     let e = mutate(&|es| es[0].stamp = ClockValue::F64(-10.0));
     assert!(e.contains("does not read") || e.contains("order"), "{e}");
+}
+
+/// A clock restart under every cross form, `"right"` and `"left"`, carried
+/// and not: three groups a stamp holding 30, 10 and 20, the clock stepping
+/// back past `restart_after_step_back` once. The restart row opens its own
+/// stamp, so it reads what the other rows of its stamp read (the mean 20,
+/// the ranks 3, 1, 2), the stamp before it read nothing under `"left"`,
+/// every row is drained as its stamp closes, and the state checks and loads
+/// at every row. The restart row once opened no stamp: it read null, its
+/// stamp's ranks were shifted by a row, every later row waited for the end
+/// of the input, and every state saved after it was refused at its load.
+#[test]
+fn a_clock_restart_opens_the_restart_rows_stamp() {
+    let mut defs = Vec::new();
+    for carry in [false, true] {
+        for closed in [CrossClosed::Right, CrossClosed::Left] {
+            for stat in [CrossStat::Mean, CrossStat::Rank] {
+                defs.push(CrossDef {
+                    carry,
+                    max_age: None,
+                    ..carried(stat, closed, None)
+                });
+            }
+        }
+    }
+    let cfg = ClockCfg {
+        gap_cap: GAP_CAP,
+        on_clock_reset: rheon_core::OnClockReset::ResetState,
+        min_backwards_jump: 0.5,
+        ..ClockCfg::default()
+    };
+    let mut core = Windows::with_cross(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+    core.set_grouped(true);
+    let stamps: Vec<f64> = (0..6).map(f64::from).chain((0..6).map(f64::from)).collect();
+    let mut out: Vec<Vec<f64>> = vec![Vec::new(); defs.len()];
+    let mut fed = 0;
+    for &t in &stamps {
+        for (g, x) in [(0, 30.0), (1, 10.0), (2, 20.0)] {
+            let gi = core.group(Some(&format!("g{g}")));
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(t)),
+                session: None,
+                values: &[x, 1.0],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            fed += 1;
+            core.check().unwrap();
+            let bytes = rmp_serde::to_vec_named(&core).unwrap();
+            let back: Windows = rmp_serde::from_slice(&bytes).unwrap();
+            back.check().unwrap();
+            core = back;
+            let drained = core.drain();
+            for (o, col) in drained.values.iter().enumerate() {
+                out[o].extend(col);
+            }
+            // Nothing waits past its stamp: at most the open stamp's rows.
+            assert!(
+                fed - out[0].len() <= 3,
+                "{} rows held at {t}",
+                fed - out[0].len()
+            );
+        }
+    }
+    for (o, col) in core.finish().values.iter().enumerate() {
+        out[o].extend(col);
+    }
+    for (o, def) in defs.iter().enumerate() {
+        assert_eq!(out[o].len(), stamps.len() * 3);
+        for (s, &t) in stamps.iter().enumerate() {
+            // The first stamp of each run has no stamp before it, and the
+            // stamp open at the restart is discarded: its `"right"` values,
+            // read as it closes, are not read.
+            let first = s == 0 || s == 6;
+            let got = &out[o][3 * s..3 * s + 3];
+            let want: [f64; 3] = match (def.stat, def.closed) {
+                (_, CrossClosed::Right) if s == 5 => [f64::NAN; 3],
+                (CrossStat::Mean, CrossClosed::Right) => [20.0; 3],
+                (CrossStat::Rank, CrossClosed::Right) => [3.0, 1.0, 2.0],
+                _ if first => [f64::NAN; 3],
+                (CrossStat::Mean, CrossClosed::Left) => [20.0; 3],
+                // Each row in its group's place among the stamp before's.
+                (CrossStat::Rank, CrossClosed::Left) if def.carry => [3.0, 1.0, 2.0],
+                // The stamp form ranks the row beside the stamp before's
+                // three values.
+                (CrossStat::Rank, CrossClosed::Left) => [3.5, 1.5, 2.5],
+                _ => unreachable!(),
+            };
+            for (g, (&a, &b)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
+                    "operator {o} ({:?}, {:?}, carry {}) stamp {s} at {t} group {g}: {a} against {b}",
+                    def.stat,
+                    def.closed,
+                    def.carry
+                );
+            }
+        }
+    }
 }

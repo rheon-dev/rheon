@@ -5317,8 +5317,36 @@ class TestDecayedTdigestIsNumpysWeightedQuantile:
                 apart = abs(self._mid_rank(ys, cum, q) - self._mid_rank(ys, cum, exact))
                 worst = max(worst, apart - share)
                 checked += 1
+                # In value: within the rows that keep all but 1e-6 of the
+                # weight, never a line to a row whose weight is all but gone.
+                lo = ys[min(np.searchsorted(cum, 5e-7), i - 1)]
+                hi = ys[min(np.searchsorted(cum, 1.0 - 5e-7), i - 1)]
+                assert lo <= q <= hi, f"{clock} row {i} level {p}: {q} outside [{lo}, {hi}]"
         assert checked > 500, checked
         assert worst <= self.BOUND, f"{clock}: rank error {worst:.2e}"
+
+    def test_a_long_decayed_extreme_is_read_past_in_value(self):
+        """A row at 1,000 thirty half-lives old stays the digest's last
+        centroid (its weight, 1e-9 of the total, is above the doubles'
+        rounding of it), and a line to it read a 0.95 quantile of 193 where
+        numpy's weighted quantile of the rows is 1.0: a line between two
+        centroids runs only within the lighter one's half-weight of their
+        boundary."""
+        rng = np.random.default_rng(766_200)
+        t = np.concatenate([[0.0], np.full(100, 25.7), [30.0, 30.0, 30.0]])
+        y = np.concatenate([[1000.0], rng.uniform(0.0, 0.5, 100), [0.8, 0.9, 1.0]])
+        df = pl.DataFrame({"t": t, "y": y})
+        spec = rp.spec.tdigest(
+            "d", targets=["y"], quantiles=[0.95], compression=100.0, half_life=1.0,
+            clock="t", gap_cap=1e9,
+        )  # fmt: skip
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df)
+        q = bank.predict(pl.DataFrame({"t": [30.0], "y": [0.0]}))["d"].struct.field("q0.95_y")[0]
+        wt = 0.5 ** (30.0 - t)
+        exact = np.quantile(y, 0.95, weights=wt, method="inverted_cdf")
+        assert exact == 1.0
+        assert 0.8 <= q <= 1.0, q
 
     def test_a_half_life_as_a_duration_is_the_number_clocks_to_the_bit(self):
         """The same instants as seconds and as a ``Datetime``, the half-life

@@ -392,6 +392,13 @@ pub struct Deco {
     /// ([`level::Cache`]). Not state.
     #[serde(skip)]
     nodes: level::Cache,
+    /// Per value, `Σw²` of the rows behind `rho_w`, aged as `rho_w` by the
+    /// square of the decay: kept while the default `min_weight` floor
+    /// reads Kish's size `rho_w² / Σw²` ([`crate::OnlineModel::min_weight_kish`];
+    /// the standardiser's is `1 / w2_share`, kept whatever the floor), and
+    /// empty, and not written, while the floor reads the weight (schema 75).
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
 }
 
 /// A state as it is read: a state of schema 71 or earlier holds `rho_bar`
@@ -413,6 +420,8 @@ struct DecoWire {
     _rho_bar: Option<Vec<f64>>,
     #[serde(default, rename = "rho_bar_lo")]
     _rho_bar_lo: Option<Vec<f64>>,
+    #[serde(default)]
+    kish: crate::sqsum::Squares,
 }
 
 impl From<DecoWire> for Deco {
@@ -424,10 +433,11 @@ impl From<DecoWire> for Deco {
             rho,
             rho_w,
             ratio,
+            kish,
             ..
         } = w;
-        let (rho, rho_w, ratio) = match ratio {
-            Some(r) => (rho, rho_w, r),
+        let (rho, rho_w, ratio, kish) = match ratio {
+            Some(r) => (rho, rho_w, r, kish),
             None => {
                 // The level restarted: as many values as it had, each with
                 // no level, no weight and empty sums; `restore` holds the
@@ -438,6 +448,7 @@ impl From<DecoWire> for Deco {
                     vec![f64::NAN; values],
                     vec![0.0; values],
                     RatioSums::new(values, pairs, cfg.dynamics == DecoDynamics::Linear),
+                    crate::sqsum::Squares::default(),
                 )
             }
         };
@@ -450,6 +461,7 @@ impl From<DecoWire> for Deco {
             ratio,
             work: RowWork::default(),
             nodes: level::Cache::default(),
+            kish,
         }
     }
 }
@@ -586,6 +598,7 @@ impl std::fmt::Debug for Deco {
             ratio,
             work: _,
             nodes: _,
+            kish,
         } = self;
         f.debug_struct("Deco")
             .field("cfg", cfg)
@@ -594,6 +607,7 @@ impl std::fmt::Debug for Deco {
             .field("rho", rho)
             .field("rho_w", rho_w)
             .field("ratio", ratio)
+            .field("kish", kish)
             .finish()
     }
 }
@@ -653,6 +667,7 @@ impl Deco {
             ratio,
             work: RowWork::default(),
             nodes: level::Cache::default(),
+            kish: Default::default(),
         })
     }
 
@@ -683,8 +698,35 @@ impl Deco {
     /// `loglik` read from it) as null, the level's own warm-up, which a
     /// bank names (`below_warm_rows`).
     pub fn level_short(&self) -> bool {
-        self.diag.n_eff() >= self.cfg.min_weight
-            && self.rho_w.iter().any(|&w| w < self.cfg.min_weight)
+        self.standardiser_met() && (0..self.rho_w.len()).any(|m| !self.level_met(m))
+    }
+
+    /// Whether the standardiser's rows meet `min_weight`: by Kish's size,
+    /// `1 / w2_share`, where the default floor reads it (with weight left
+    /// to read), else by the weight (hard rule 8).
+    fn standardiser_met(&self) -> bool {
+        let n_eff = self.diag.n_eff();
+        if self.kish.is_on() {
+            n_eff > 0.0 && crate::sqsum::kish_meets(self.standardiser_kish(), self.cfg.min_weight)
+        } else {
+            n_eff >= self.cfg.min_weight
+        }
+    }
+
+    /// Kish's size of the standardiser's rows, `(Σw)²/Σw² = 1 / w2_share`;
+    /// 0 with no weight.
+    fn standardiser_kish(&self) -> f64 {
+        if self.diag.n_eff() > 0.0 && self.ratio.w2_share > 0.0 {
+            1.0 / self.ratio.w2_share
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether value `m`'s own rows meet `min_weight`, as
+    /// [`Self::standardiser_met`] reads the standardiser's.
+    fn level_met(&self, m: usize) -> bool {
+        self.kish.meets(m, self.rho_w[m], self.cfg.min_weight)
     }
 
     pub fn cfg(&self) -> &DecoCfg {
@@ -955,7 +997,7 @@ impl Deco {
     /// in `work`.
     fn step_of_into(&self, row: &Row, out: &mut crate::Step, work: &mut DecoWork) {
         let n_eff = self.diag.n_eff();
-        if n_eff >= self.cfg.min_weight {
+        if self.standardiser_met() {
             self.read_row(row, &mut out.pred, work);
         } else {
             out.pred.clear();
@@ -977,7 +1019,7 @@ impl Deco {
             f64::NAN
         };
         // A density read from a level that is withheld is withheld with it.
-        let gated = self.rho_w.iter().any(|&w| w < self.cfg.min_weight);
+        let gated = (0..self.rho_w.len()).any(|m| !self.level_met(m));
         let loglik = if gated { f64::NAN } else { loglik };
         out.clear();
         out.extend_from_slice(u);
@@ -986,13 +1028,12 @@ impl Deco {
         // level's weight is no longer the standardiser's, and a level whose
         // first rows came after it reported one row's `A/V` beside a
         // `weight_sum` in the hundreds.
-        out.extend(self.rho.iter().zip(&self.rho_w).map(|(&r, &w)| {
-            if w >= self.cfg.min_weight {
-                r
-            } else {
-                f64::NAN
-            }
-        }));
+        out.extend(
+            self.rho
+                .iter()
+                .enumerate()
+                .map(|(m, &r)| if self.level_met(m) { r } else { f64::NAN }),
+        );
         out.push(loglik);
     }
 }
@@ -1016,6 +1057,27 @@ fn n_values(k: usize) -> usize {
 }
 
 impl crate::OnlineModel for Deco {
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// The standardiser's share is kept whatever the floor; each value's
+    /// sums start from its weight, read as a count of rows.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &self.rho_w);
+    }
+
+    /// The row's gate, the standardiser's Kish size: the one entry the
+    /// stream reads for the row (each value's own is the model's to apply).
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.kish.is_on() {
+            return false;
+        }
+        out.push(self.standardiser_kish());
+        true
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): the rows before its standardiser is warm enough for its level to learn.
     #[inline]
     fn own_reason(&self) -> crate::Reason {
@@ -1110,6 +1172,7 @@ impl crate::OnlineModel for Deco {
                         .has_bounded_shape(k, linear, m.cfg.level == DecoLevel::Bounded)
                     || m.rho.len() != values
                     || m.rho_w.len() != values
+                    || !m.kish.fits(values)
                 {
                     return Err(crate::model::damaged(
                         "deco",
@@ -1170,6 +1233,11 @@ impl Deco {
             // values moved the levels after it (review 2026-11-23, DECO-1).
             for rw in &mut self.rho_w {
                 *rw *= lam;
+            }
+            if self.kish.is_on() {
+                for m in 0..self.rho_w.len() {
+                    self.kish.decay(m, lam);
+                }
             }
             return;
         }
@@ -1310,6 +1378,9 @@ impl Deco {
             }
         };
         self.rho_w[m] = w_new;
+        if self.kish.is_on() {
+            self.kish.add_to(m, lam, w);
+        }
     }
 }
 

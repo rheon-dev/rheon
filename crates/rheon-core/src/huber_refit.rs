@@ -69,8 +69,10 @@
 //! -- or where the rows of the last try keep
 //! under 7.5% of their weight (a decay has made the oldest rows' share
 //! small), or at the room's last try. `ρ` is what a share of outliers
-//! raises: at 20% of the rows at 20 scales it reads about 2.5, so the
-//! fit waits for that many more rows than a clean stream's. A try that
+//! raises: with a fifth of the rows shifted by 50 noise scales it reads
+//! about 1.4 at the converged fit (1.34 to 1.46 over 20 seeds of 2,000
+//! rows, statsmodels' `RLM` as the fit), so the fit waits for about 1.4
+//! times a clean stream's rows. A try that
 //! does not converge waits for the next. Where the room holds fewer than
 //! two rows a coefficient the default leaves the refit off (the bank says
 //! so), as a refit of about as many rows as coefficients is the ridge's.
@@ -138,11 +140,11 @@ pub const REFIT_ROUNDING: f64 = 256.0 * f64::EPSILON;
 /// choice, 2026-10-25: "500").
 pub const DEFAULT_REFIT_ROWS: u32 = 500;
 
-/// The most features 2.1.0's and 2.2.0's default refit ran for
+/// The most features the default refit ran for before 2.2.0
 /// ([`released_refit_rows`]).
 pub const RELEASED_REFIT_MAX_FEATURES: usize = 100;
 
-/// The default refit count 2.1.0 and 2.2.0 resolved for `n_features`
+/// The default refit count releases before 2.2.0 resolved for `n_features`
 /// features, which a bank saved by them keeps for the groups it meets
 /// after its load: `max(500, 10 · n_features)` ([`DEFAULT_REFIT_ROWS`])
 /// up to [`RELEASED_REFIT_MAX_FEATURES`], and 0 -- off -- past it.
@@ -188,7 +190,9 @@ pub fn default_adaptive_refit(
 /// weights `v_i`, read at the fit's own variance per row of information,
 /// `rho` ([`m_rho`]), settle it; or the rows of the last try, `learned / 2`
 /// of them where the first try was at `first` rows, keep at most
-/// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight. `cols` names
+/// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight, the fade
+/// spread over the rows since that try (the row midway through them keeps
+/// at least the square root of the last try's row's share). `cols` names
 /// the features the fit reads (all where `None`), and `pen` each one's
 /// penalty, read only where the rows cannot determine its slope. Where
 /// the leverages settle it, the try's rows split at the last try must
@@ -215,7 +219,18 @@ where
     if learned > first {
         let last = (learned / 2) as usize;
         let kept = v[last - 1] / rows.w(last - 1);
-        if kept <= crate::refit_rule::DECAY_PLATEAU_KEPT {
+        // The fade must be spread over the rows since the last try, as a
+        // steady decay spreads it: the row midway through them keeps at
+        // least the square root of what the last try's row keeps (under a
+        // steady decay it keeps a little more). A gap of a few half-lives
+        // just before the try fades every earlier row at once, and the try
+        // would commit on the few rows after it (review 2.2 A, B4: 14 of 20
+        // streams committed at 256 rows on 8 effective ones, the slope 0.217
+        // off at row 2,048 against 0.042). There the leverages and the
+        // halves decide, as on any try.
+        let mid = last + (n - last) / 2;
+        let kept_mid = v[mid] / rows.w(mid);
+        if kept <= crate::refit_rule::DECAY_PLATEAU_KEPT && kept_mid >= kept.sqrt() {
             return true;
         }
     }
@@ -248,8 +263,9 @@ where
 /// least squares it is the residuals' mean square over `s²`, near 1; the
 /// Huber estimate at a cut of 1.345 on normal noise reads 1.05, its 95%
 /// efficiency; a share of wild rows, which `ψ` clips at the cut and `ψ'`
-/// counts as 0, raises it -- at 20% of them about 2.3 -- so the fit waits
-/// for that many more rows. Infinite where no row's `ψ'` is above 0, 1
+/// counts as 0, raises it -- at a fifth of the rows shifted by 50 scales
+/// about 1.4 at the converged fit -- so the fit waits for that many times
+/// the rows. Infinite where no row's `ψ'` is above 0, 1
 /// without a scale (every residual 0: the rows fit exactly).
 pub(crate) fn m_rho(r: &[f64], v: &[f64], s: Option<f64>, psi: impl Fn(f64) -> (f64, f64)) -> f64 {
     let Some(s) = s else {

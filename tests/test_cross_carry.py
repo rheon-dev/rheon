@@ -5,7 +5,8 @@
 Held to the definition built in Polars: each stamp's latest row of each
 group, pivoted by group and forward-filled down the stamps (shifted one
 stamp under ``closed="left"``), each value of no use (null, weight not above
-0, ``max_age`` old or past ``gap_cap``) dropped. The mean and the standard
+0, ``max_age`` old or past ``gap_cap``) dropped; a ``closed="left"`` rank
+reads the row in place of its own group's carried value. The mean and the standard
 deviation against exact rational arithmetic (``fractions``), each rounded
 once, so equal to the bit; the quantile against Polars' ``quantile`` and
 NumPy's ``inverted_cdf``; the rank against SciPy's ``rankdata``; the
@@ -108,9 +109,21 @@ def oracle(df: pl.DataFrame, name: str, **kw: Any) -> list[float | None]:
     closed = kw.get("closed", "right")
     weighted = kw.get("weight") is not None
     stamps = by_stamp(members(df, closed=closed, max_age=kw.get("max_age"), weighted=weighted))
+    groups = df["g"].to_list()
     out: list[float | None] = []
     for i, (t, x) in enumerate(zip(df["t"].to_list(), df["x"].to_list(), strict=True)):
         idx, xs, ws = stamps.get(t, ([], [], []))
+        if name == "rank" and closed == "left":
+            # The row in place of its own group's carried value: ranked
+            # among the other groups' values, null with none of them.
+            others = [v for j, v in zip(idx, xs, strict=True) if groups[j] != groups[i]]
+            if x is None or not others:
+                out.append(None)
+                continue
+            sign = -1.0 if kw.get("descending") else 1.0
+            ranks = rankdata([sign * v for v in [*others, x]], method=kw.get("method", "average"))
+            out.append(float(ranks[-1]))
+            continue
         if len(xs) < 2 or (name == "rank" and x is None):
             out.append(None)
             continue
@@ -131,8 +144,8 @@ def oracle(df: pl.DataFrame, name: str, **kw: Any) -> list[float | None]:
         else:
             # The row among the values, as one of them where it is its
             # group's carried value, else as though added.
-            vals = xs if (closed == "right" and i in idx) else [*xs, x]
-            at = idx.index(i) if (closed == "right" and i in idx) else len(vals) - 1
+            vals = xs if i in idx else [*xs, x]
+            at = idx.index(i) if i in idx else len(vals) - 1
             sign = -1.0 if kw.get("descending") else 1.0
             ranks = rankdata([sign * v for v in vals], method=kw.get("method", "average"))
             out.append(float(ranks[at]))
@@ -349,3 +362,35 @@ def test_the_groups_carried_are_held_to_the_cap():
     aged = rp.ops.cross_rank("x", carry=True, max_age=10, max_state_bytes=6000)
     out = rp.stream.with_windows(df, r=aged, **CLOCK | {"gap_cap": 1e9})
     assert out["r"][-1] == 10.0
+
+
+def test_a_left_rank_replaces_its_groups_carried_value():
+    """The worked example: groups A, B and C hold 1, 2 and 3 at every stamp,
+    steady or each rising a little. Under ``closed="left"`` a row takes its
+    group's place among the carried values, so A ranks 1, B 2 and C 3, as
+    ``"right"`` ranks them; counted beside its own earlier value, A read 1.5
+    when steady and 2 when rising, a time-series term in a cross-sectional
+    feature."""
+    for rise in (0.0, 0.01):
+        rows = [
+            (float(t), g, v + rise * t) for t in range(4) for g, v in (("A", 1), ("B", 2), ("C", 3))
+        ]
+        df = pl.DataFrame(rows, schema=["t", "g", "x"], orient="row")
+        out = rp.stream.with_windows(
+            df,
+            left=rp.ops.cross_rank("x", carry=True, closed="left"),
+            right=rp.ops.cross_rank("x", carry=True),
+            clock="t",
+            gap_cap=10,
+            group="g",
+        )
+        assert out["left"].to_list() == [None] * 3 + [1.0, 2.0, 3.0] * 3, rise
+        assert out["right"].to_list() == [1.0, 2.0, 3.0] * 4, rise
+
+
+def test_carry_without_a_group_is_refused():
+    """Without ``group`` every row is one group, so a carried cross-section
+    never holds two values and every output would be null."""
+    df = pl.DataFrame({"t": [1.0, 1.0, 2.0], "x": [1.0, 2.0, 3.0]})
+    with pytest.raises(Exception, match="group"):
+        rp.stream.with_windows(df, m=rp.ops.cross_mean("x", carry=True), clock="t", gap_cap=10)

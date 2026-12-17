@@ -525,7 +525,7 @@ impl Bocpd {
             }
             Some(z)
         };
-        if self.n_eff < self.cfg.min_weight {
+        if !self.floor_met() {
             nan(out);
         }
         Some(update)

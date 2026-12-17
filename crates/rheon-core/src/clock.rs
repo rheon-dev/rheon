@@ -947,6 +947,14 @@ pub struct ClockState {
     /// state is the bytes it was.
     #[serde(default, skip_serializing_if = "Ticks::is_zero")]
     pending_int: Ticks,
+    /// The last row's clock, where a drain ([`Self::advance_clock_skipped`])
+    /// has moved `prev_clock` past it: a group's age and its time to live
+    /// are read from its last row, and a drain is no row of it. `None`
+    /// while `prev_clock` is the last row's, and not written then, so a
+    /// state never drained writes the bytes it did (schema 75). Boxed: a
+    /// drain is rare, and a group's stream pays 8 bytes for it, not 16.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_row: Option<Box<ClockValue>>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -971,6 +979,8 @@ struct ClockStateWire {
     exact: Option<Exact>,
     #[serde(default)]
     pending_int: Ticks,
+    #[serde(default)]
+    last_row: Option<Box<ClockValue>>,
 }
 
 impl TryFrom<ClockStateWire> for ClockState {
@@ -997,6 +1007,18 @@ impl TryFrom<ClockStateWire> for ClockState {
             skipped_elapsed: w.skipped_elapsed,
             exact: w.exact,
             pending_int: w.pending_int,
+            last_row: match (w.last_row, w.prev_clock) {
+                (Some(r), Some(p)) if !p.is_before(*r) && *r != p => Some(r),
+                (None, _) => None,
+                _ => {
+                    return Err(
+                        "a stream's clock holds a last row after the clock it was drained to, \
+                         which no stream writes: the state is damaged. Load an undamaged copy of \
+                         the state file, or rebuild it from its input."
+                            .to_string(),
+                    );
+                }
+            },
         })
     }
 }
@@ -1011,6 +1033,14 @@ impl ClockState {
     /// one; [`ClockValue::seconds`] is the number to report.
     pub fn last_clock(&self) -> Option<ClockValue> {
         self.prev_clock
+    }
+
+    /// The clock of the last row stepped through: [`Self::last_clock`],
+    /// but not moved by a drain ([`Self::advance_clock_skipped`]), which
+    /// moves the clock the next row is measured from and is no row. What a
+    /// group's age and its time to live are read from.
+    pub fn last_row_clock(&self) -> Option<ClockValue> {
+        self.last_row.as_deref().copied().or(self.prev_clock)
     }
 
     /// A number clock's removed times through the last row: the decayed
@@ -1209,10 +1239,14 @@ impl ClockState {
             );
         }
         let saved_rows = self.exact.as_ref().map(|e| e.rows);
+        let row = self.last_row_clock();
         let adv = self.advance_stamped(cfg, caps, Some(clock), session, false);
         if let (Some(ex), Some(rows)) = (self.exact.as_mut(), saved_rows) {
             ex.rows = rows;
         }
+        // The drain is no row: the last row's clock is kept where the
+        // clock moved past it.
+        self.last_row = row.filter(|&r| self.prev_clock != Some(r)).map(Box::new);
         (adv, probed.elapsed_stamp)
     }
 
@@ -1279,6 +1313,7 @@ impl ClockState {
         }
         let prev = std::mem::replace(&mut self.prev_clock, clock);
         let prev_session = std::mem::replace(&mut self.prev_session, session);
+        let last_row = self.last_row.take();
         let (Some(raw), Some(c), Some(p)) = (raw, clock, prev) else {
             return None;
         };
@@ -1296,6 +1331,7 @@ impl ClockState {
             StepBack::Skip => {
                 self.prev_clock = prev;
                 self.prev_session = prev_session;
+                self.last_row = last_row;
                 None
             }
         }
@@ -1428,6 +1464,7 @@ impl ClockState {
         let capped = raw > cfg.gap_cap;
         let d = raw.min(cfg.gap_cap);
         self.prev_clock = clock;
+        self.last_row = None;
         self.prev_session = session;
         self.started = true;
         let total = self.pending + d;
@@ -1462,6 +1499,7 @@ impl ClockState {
     #[inline]
     pub fn take_plain_run(&mut self, clock: Option<ClockValue>, session: Option<u64>) {
         self.prev_clock = clock;
+        self.last_row = None;
         self.prev_session = session;
         self.started = true;
         self.pending = 0.0;
@@ -1528,6 +1566,7 @@ impl ClockState {
         let stamp = Stamp::Raw(c, ex.removed);
         let elapsed_stamp = Stamp::Raw(c, ex.elapsed_removed);
         self.prev_clock = clock;
+        self.last_row = None;
         self.prev_session = session;
         self.started = true;
         // The accepted row's arm, its fold of the skipped rows' time
@@ -1604,6 +1643,7 @@ impl ClockState {
         let stamp = Stamp::Ns(ex.ns);
         let elapsed_stamp = Stamp::Ns(ex.elapsed_ns);
         self.prev_clock = Some(ClockValue::Ns(c));
+        self.last_row = None;
         self.prev_session = session;
         self.started = true;
         let total = self.pending + d;
@@ -1820,6 +1860,7 @@ impl ClockState {
         let late_scored = scoring && !session_changed && raw.is_some_and(|r| r < 0.0);
         if !late_scored {
             self.prev_clock = clock;
+            self.last_row = None;
             self.prev_session = session;
             self.started = true;
         }
@@ -5223,6 +5264,7 @@ mod wire_tests {
                 whole: 3,
                 frac: 0.75,
             },
+            last_row: None,
         }
     }
 

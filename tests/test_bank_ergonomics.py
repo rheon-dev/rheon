@@ -103,8 +103,6 @@ def test_groups_is_one_row_per_spec_and_group():
         "group": pl.String,
         "rows_fed": pl.Int64,
         "clock_last": pl.Float64,
-        "ready": pl.Boolean,
-        "age": pl.Float64,
     }
     bank.fit_predict(_df(60))
     expected = pl.DataFrame(
@@ -115,10 +113,6 @@ def test_groups_is_one_row_per_spec_and_group():
             "rows_fed": [20, 20, 20, 60],
             # The last clock value each group saw; null on a row-count clock.
             "clock_last": [57.0, 58.0, 59.0, None],
-            # Read at each group's own last clock, nothing is stale; the
-            # unclocked spec has no age (tests/test_ready_at_read.py).
-            "ready": [True, True, True, True],
-            "age": [0.0, 0.0, 0.0, None],
         },
         schema=bank.groups().schema,
     )

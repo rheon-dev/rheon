@@ -1129,7 +1129,7 @@ fn accepts(features: &FeatureRows, weight: Option<&[f64]>, i: usize) -> bool {
 }
 
 mod floor_gate;
-use floor_gate::{keep_ungated, kish_below, kish_of, step_n_eff_below};
+use floor_gate::{Closes, keep_ungated, kish_below, kish_of, read_below_floor, step_n_eff_below};
 
 mod any_restore;
 mod chunk_out;
@@ -1845,8 +1845,14 @@ impl Stream {
             None => None,
         };
         let skips = cfg.on_clock_reset.skips();
+        let mut closes = Closes::new(self.close_bounds.as_deref());
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
+            if closes.at(ri) {
+                prev = None;
+                prev_session = None;
+                bound = 0.0;
+            }
             let now = values[at];
             let now_session = session.map(|s| s[at]);
             let zero = weight.is_some_and(|w| w[at] == 0.0);
@@ -1935,8 +1941,12 @@ impl Stream {
             return Ok(());
         }
         let mut state = self.persisted.clock.clone();
+        let mut closes = Closes::new(self.close_bounds.as_deref());
         for (ri, &row) in rows.iter().enumerate() {
             let at = base + ri;
+            if closes.at(ri) {
+                state = rheon_core::ClockState::new();
+            }
             // A row of weight 0 is in no step-back rule (hard rule 9): the
             // schedule never steps the clock on it.
             if weight.is_some_and(|w| w[at] == 0.0) {
@@ -4318,15 +4328,13 @@ fn run_instance(
             // The state's Kish sizes before the row, read here alone:
             // the step reports them for its gate below.
             let short = (reads_at_stamp && !cuts)
-                || (kish_min_weight && {
-                    inst.model.get().target_kish_into(&mut sc.target_kish);
-                    sc.target_kish.iter().any(|&k| k < top)
-                })
-                || if inst.model.get().target_n_eff_into(&mut sc.tn) {
-                    sc.tn.iter().any(|&w| w < top)
-                } else {
-                    inst.model.get().n_eff() < top
-                };
+                || read_below_floor(
+                    inst.model.get(),
+                    kish_min_weight,
+                    top,
+                    &mut sc.target_kish,
+                    &mut sc.tn,
+                );
             if short {
                 let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
                 if let Some(m) = inst.model.learning() {

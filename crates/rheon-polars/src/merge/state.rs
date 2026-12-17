@@ -418,6 +418,18 @@ impl Merge {
                  was saved, or leave out load_state to start over."
             ));
         }
+        // The same for `"idle"`: a state that keeps the newest clock was
+        // saved under it, and loaded without it would close no group again.
+        // A state saved without it, loaded under it, takes its newest clock
+        // from its groups' last ones (`rebuild_closes`).
+        if newest.is_some() && self.cfg.close.idle.is_none() {
+            return Err(format!(
+                "{WHO}: the state was saved with group_close=[\"idle\"] (it keeps the newest \
+                 clock of the merged rows), but this call gives no group_idle, and without the \
+                 close no group would close again. Give group_close=[\"idle\"] and group_idle, \
+                 as the state was saved, or leave out load_state to start over."
+            ));
+        }
         if self.cfg.monotone && high_water.is_none() && file.groups.len() > 1 {
             return Err(format!(
                 "{WHO}: the state holds {} groups, so it was saved without \

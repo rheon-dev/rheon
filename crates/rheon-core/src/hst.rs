@@ -28,6 +28,19 @@
 //! equivariance), and replays the bounded first-window buffer into `r` before
 //! freeing it.
 //!
+//! The learned box is read from the buffer's weighted 5% and 95% quantiles,
+//! so the first window closes only once its rows identify both: Kish's size
+//! `n = (Σw)²/Σw²` of the rows buffered puts each mark within the plotting
+//! positions of the smallest and largest row, `1/(n+1) <= p <= n/(n+1)`
+//! (`n >= 19` at equal weights), or the buffer is at its cap, whose rows are
+//! then all the box can be read from. Until then the clock form's first
+//! period stays open past its span, its rows withheld as the warm-up: a
+//! first period of two rows froze a box from them for good, and ROC-AUC on
+//! standard normal rows with 2% uniform anomalies fell from 0.952 to 0.757
+//! (20 seeds). The rows form closes at `window_rows` rows, the count its
+//! user set, so on the row clock the two swap alike from a `window_rows`
+//! of 19 rows of equal weight. Explicit `limits` learn no box.
+//!
 //! Because construction depends solely on `(seed, group_hash, slot, limits,
 //! n_trees, height)` via pure IEEE arithmetic and integer comparisons, the
 //! splits are not stored in serialized state and are rebuilt bit-identically on
@@ -391,6 +404,27 @@ fn nondegenerate_bounds(lo: f64, hi: f64) -> (f64, f64) {
 /// non-dyadic constant weight scaling (e.g. `c = 0.1`).
 const LEARNED_Q_LO: f64 = 0.05 + 1.0e-9;
 const LEARNED_Q_HI: f64 = 0.95 - 1.0e-9;
+
+/// The two marks the learned box is read from, `q05` and `q95`, before
+/// their tie-breaking offsets: the first clock period stays open until the
+/// rows buffered identify both ([`HalfSpaceTrees::first_marks_identified`]).
+const LEARNED_MARKS: [f64; 2] = [0.05, 0.95];
+
+/// Kish's size `(Σw)²/Σw²` of the rows in a first-window buffer: the rows
+/// of equal weight its weighted quantiles are worth; 0 with none.
+fn warm_kish(warm_buf: &[f64], stride: usize) -> f64 {
+    let (mut w, mut q) = (0.0, 0.0);
+    for row in warm_buf.chunks_exact(stride) {
+        let v = row[stride - 1];
+        w += v;
+        q += v * v;
+    }
+    if q > 0.0 && w.is_finite() && q.is_finite() {
+        w * (w / q)
+    } else {
+        0.0
+    }
+}
 
 /// Half-width multiplier on `(q95 - q05)` for learned first-window workspaces:
 /// `centre = (q05 + q95) / 2`, `half_width = 1.7 * (q95 - q05)` (on 250
@@ -882,9 +916,39 @@ impl HalfSpaceTrees {
     #[inline]
     fn swap_due(&self, now: Stamp) -> bool {
         match (&self.clock, self.cfg.window_clock) {
-            (Some(c), Some(span)) => c.start.is_some_and(|s| span_reached(now, s, span)),
+            (Some(c), Some(span)) => {
+                c.start.is_some_and(|s| span_reached(now, s, span))
+                    && (!self.first_window
+                        || !self.cfg.has_learned_limits()
+                        || self.first_marks_identified())
+            }
             _ => false,
         }
+    }
+
+    /// Whether the first clock period's rows identify both marks the
+    /// learned box is read from: Kish's size `n` of the rows buffered puts
+    /// each mark `p` within the plotting positions of the smallest and
+    /// largest, `1/(n+1) <= p <= n/(n+1)` ([`crate::level_identified`],
+    /// the rule `tdigest` withholds a level by), so weight lies outside
+    /// each mark: `n >= 19` at rows of equal weight. Until then the period
+    /// stays open, whatever the clock, its rows withheld as the warm-up:
+    /// a period of the span that held two rows froze a box from them for
+    /// good, and the detector's ROC-AUC fell from 0.952 to 0.757 (20 seeds,
+    /// review 2.2 D2). The rows form closes at `window_rows` rows as before,
+    /// so the row clock swaps where it does only from `window_rows` rows
+    /// that identify the marks (19 at equal weights).
+    ///
+    /// A buffer at its cap (`max_state_bytes`) closes the window as before:
+    /// the rows it holds are all the box can be read from, and holding the
+    /// window open would withhold every row without end.
+    fn first_marks_identified(&self) -> bool {
+        let stride = self.cfg.n_features + 1;
+        if self.warm_buf.len() / stride >= self.cfg.warm_row_cap() {
+            return true;
+        }
+        let n = warm_kish(&self.warm_buf, stride);
+        LEARNED_MARKS.iter().all(|&p| crate::level_identified(p, n))
     }
 
     /// Whether the row `d_clock` on finds the working period closed.

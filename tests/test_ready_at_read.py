@@ -22,7 +22,7 @@ import pytest
 
 from rheon import polars as rp
 from test_model_registry import MINIMAL
-from test_withheld_reason_every_kind import _SPARSE, _forms, _frame
+from test_withheld_reason_every_kind import _SPARSE, _forms, _frame, _spec
 
 TIER = "essential"
 
@@ -56,6 +56,9 @@ def _probe_reason(bank: rp.ModelBank, group: str, at: float, last: pl.DataFrame)
 
 
 def _ready(bank: rp.ModelBank, group: str, at: float | None = None) -> bool:
+    """``ready`` at ``at``, by default the group's own last clock."""
+    if at is None:
+        at = bank.groups().filter(pl.col("group") == group)["clock_last"].item()
     got = bank.last_row(at=at).filter(pl.col("group") == group)["ready"]
     assert got.len() == 1
     from_groups = bank.groups(at=at).filter(pl.col("group") == group)["ready"]
@@ -200,6 +203,20 @@ def test_a_window_emptied_by_a_halt_is_not_ready() -> None:
 _READS_THE_ROW = {"feature_negative", "outside_link_range"}
 
 
+def _clocked_forms(name: str) -> list[tuple[str, object]]:
+    """The kind on a clock column, decayed on it (with a weight column where
+    it takes one), and under a window of clock units where it takes one:
+    ``at`` is a clock, so a spec with no clock column has none."""
+    out: list[tuple[str, object]] = []
+    for more in ({"weight": "w"}, {}):
+        try:
+            out.append(("clock column", _spec(name, clock="t", gap_cap=1e9, **more)))
+            break
+        except (TypeError, ValueError):
+            continue
+    return out + [f for f in _forms(name) if f[0] == "clock window"]
+
+
 def _reasons(out: pl.DataFrame) -> list[str | None]:
     return [out[c][0] for c in out.columns if c.startswith("withheld_reason")]
 
@@ -208,22 +225,18 @@ def _reasons(out: pl.DataFrame) -> list[str | None]:
 def test_ready_is_the_probe_of_weight_zero_for_every_kind(name: str) -> None:
     """``ready`` equals "the probe row at ``at`` is withheld by no reason that
     reads its features", at the group's own clock, a little past it, a clock
-    step on and far beyond any window, on the row clock and under a window of
-    clock units."""
+    step on and far beyond any window, under a clock column with and without
+    a window of clock units. A spec with no clock column has no ``at``."""
     df = _frame(name)
-    forms = _forms(name)
-    assert forms
+    forms = _clocked_forms(name)
+    assert forms, f"{name}: no form on a clock column"
     for label, spec in forms:
         bank = rp.ModelBank([spec])
         bank.fit_predict(df)
         last_t = float(df["t"][-1])
-        clocked = spec.get("clock") is not None
-        for at in (
-            [None, last_t, last_t + 0.5, last_t + 3.0, last_t + 1000.0] if clocked else [None]
-        ):
-            probe = df.tail(1)
-            if at is not None:
-                probe = probe.with_columns(t=pl.lit(at))
+        assert "ready" not in bank.last_row().columns
+        for at in (last_t, last_t + 0.5, last_t + 3.0, last_t + 1000.0):
+            probe = df.tail(1).with_columns(t=pl.lit(at))
             out = bank.predict(probe)["m"].struct.unnest()
             reasons = _reasons(out)
             expect = all(r is None or r in _READS_THE_ROW for r in reasons)
@@ -267,10 +280,9 @@ def _bank(frame: pl.DataFrame, **kw: object) -> rp.ModelBank:
 def test_age_is_the_clock_read_at_less_the_last_clock_and_zero_by_default() -> None:
     df = _stream(groups=("a", "b"))  # a last at 48, b at 49
     bank = _bank(df)
-    by_default = bank.groups()
-    assert by_default["age"].dtype == pl.Float64
-    assert by_default["age"].to_list() == [0.0, 0.0]
-    assert bank.last_row()["age"].to_list() == [0.0, 0.0]
+    # Without `at` neither column is there: the frames of 2.1.0.
+    assert bank.groups().columns == ["spec", "group", "rows_fed", "clock_last"]
+    assert "ready" not in bank.last_row().columns and "age" not in bank.last_row().columns
     got = bank.groups(at=60.0)
     assert got["clock_last"].to_list() == [48.0, 49.0]
     assert got["age"].to_list() == [12.0, 11.0]
@@ -278,7 +290,7 @@ def test_age_is_the_clock_read_at_less_the_last_clock_and_zero_by_default() -> N
     # Before a group's last clock the age is negative, and ready reads as at its own clock.
     early = bank.groups(at=40.0)
     assert early["age"].to_list() == [-8.0, -9.0]
-    assert early["ready"].to_list() == bank.groups()["ready"].to_list()
+    assert early["ready"].to_list() == [_ready(bank, "a"), _ready(bank, "b")]
     # An integer is a number on a number clock.
     assert bank.groups(at=60)["age"].to_list() == [12.0, 11.0]
 
@@ -323,7 +335,7 @@ def test_age_of_a_datetime_clock_is_a_duration_in_the_columns_unit(
     assert got["age"].dtype == pl.Duration(unit)
     assert got["age"].to_list() == [dt.timedelta(seconds=90)]
     assert bank.last_row(at=at)["age"].to_list() == [dt.timedelta(seconds=90)]
-    assert bank.groups()["age"].to_list() == [dt.timedelta(0)]
+    assert bank.groups(at=last)["age"].to_list() == [dt.timedelta(0)]
     assert bank.groups(at=last - dt.timedelta(seconds=1))["age"].to_list() == [
         dt.timedelta(seconds=-1)
     ]
@@ -425,7 +437,7 @@ def test_at_where_no_spec_reads_a_clock_is_refused() -> None:
         bank.groups(at=3.0)
     with pytest.raises(ValueError, match="no spec read has a clock column"):
         bank.last_row(at=3.0)
-    assert bank.groups()["ready"].to_list() == [bank.last_row()["ready"].item()]
+    assert "ready" not in bank.groups().columns and "ready" not in bank.last_row().columns
 
 
 def test_specs_with_clocks_of_two_types_are_read_one_at_a_time() -> None:
@@ -440,9 +452,72 @@ def test_specs_with_clocks_of_two_types_are_read_one_at_a_time() -> None:
         ]
     )
     bank.fit_predict(df)
-    with pytest.raises(ValueError, match="clocks of different types"):
-        bank.last_row()
+    # One `at` is of one clock's type: the other spec's refuses it, naming
+    # itself.
+    with pytest.raises(TypeError, match='spec "m": clock column "s" is temporal'):
+        bank.last_row(at=3.0)
+    # Without `at` there is no `age`, and the specs stack as in 2.1.0.
+    assert bank.last_row().height == 2
+    assert "age" not in bank.last_row().columns
     with pytest.raises(ValueError, match="one clock column of the result holds one type"):
         bank.groups()
-    assert bank.last_row("m")["age"].dtype == pl.Duration("us")
-    assert bank.last_row("n")["age"].dtype == pl.Float64
+    at = _ORIGIN + dt.timedelta(seconds=60)
+    assert bank.last_row("m", at=at)["age"].dtype == pl.Duration("us")
+    assert bank.last_row("n", at=60.0)["age"].dtype == pl.Float64
+
+
+# --- a drain, an unsigned clock, a fit with nothing learned ----------------------------------
+
+
+def test_a_drain_moves_no_groups_age() -> None:
+    """``drain_to`` moves the clock the next row is measured from, and is no
+    row of a group: ``age`` reads from the group's last row, so a drain each
+    cycle does not make a group that has gone quiet read as fresh. A saved
+    and loaded bank reads the same."""
+    df = _stream(groups=("a", "b"))  # a last at 48, b at 49
+    bank = _bank(df)
+    bank.drain_to(100.0)
+    got = bank.groups(at=120.0)
+    assert got["clock_last"].to_list() == [100.0, 100.0]
+    assert got["age"].to_list() == [72.0, 71.0]
+    back = rp.ModelBank.load(io.BytesIO(_saved(bank)))
+    assert back.groups(at=120.0)["age"].to_list() == [72.0, 71.0]
+    # A row after the drain is the group's last again.
+    bank.fit_predict(df.filter(pl.col("g") == "a").tail(1).with_columns(t=pl.lit(110.0)))
+    assert bank.groups(at=120.0)["age"].to_list() == [10.0, 71.0]
+
+
+def test_at_outside_an_unsigned_clocks_range_is_read_not_refused() -> None:
+    """``at`` is compared with the clock, not written to it: one below 0 on an
+    unsigned clock, or past its width, reads an age, where only ``drain_to``,
+    which moves the clock there, needs the column's range."""
+    df = _stream().with_columns(t=pl.col("t").cast(pl.UInt8))
+    bank = _bank(df, gap_cap=1000.0)
+    assert bank.groups(at=-5)["age"].to_list() == [-54]
+    assert bank.groups(at=1000)["age"].to_list() == [951]
+    with pytest.raises(ValueError, match="UInt8"):
+        bank.drain_to(1000)
+
+
+def test_ready_where_the_noise_gate_reads_the_row_and_nothing_is_learned() -> None:
+    """A group with no learned row is not ready, whatever gate reads the
+    row's own features: under the in-sample noise gate and no floor, the
+    probe of a group whose every row so far weighed 0 is withheld, and
+    ``ready`` says so."""
+    df = _stream(n=5).with_columns(w=pl.lit(0.0))
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x"],
+        half_life=5.0,
+        clock="t",
+        group="g",
+        gap_cap=1e9,
+        weight="w",
+        min_weight=0.0,
+        error_inflation_form="in_sample",
+    )
+    bank = rp.ModelBank([spec])
+    out = bank.fit_predict(df)["m"].struct.unnest()
+    assert out["withheld_reason"].null_count() == 0
+    assert _ready(bank, "a", 10.0) is False

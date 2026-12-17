@@ -350,6 +350,33 @@ fn a_row_behind_the_newest_merged_clock_is_refused_on_resume() {
     );
 }
 
+/// A state saved under `"idle"` keeps the newest merged clock; loaded
+/// without `"idle"` it would close no group again, and is refused, as a
+/// `"monotone"` one is. Loaded under `"idle"` it goes on, and a state saved
+/// without it loads under it.
+#[test]
+fn a_state_saved_under_idle_is_refused_without_it() {
+    let a = df!("t" => [1.0, 5.0], "k" => ["a", "a"], "x" => [1i64, 2]).unwrap();
+    let b = df!("t" => [2.0], "k" => ["b"], "x" => [3i64]).unwrap();
+    let ins = [a, b];
+    let schemas = || -> Vec<Schema> { ins.iter().map(|d| d.schema().as_ref().clone()).collect() };
+    let mut m = merge_of(&ins, cfg(Some(10.0), false));
+    let _ = run(&mut m, &ins, &[10], None, false).unwrap();
+    let state = m.save_bytes().unwrap();
+    let e = Merge::load_bytes(&state, names(2), schemas(), cfg(None, false))
+        .err()
+        .expect("refused");
+    assert!(
+        e.to_string().contains("saved with group_close=[\"idle\"]"),
+        "{e}"
+    );
+    assert!(Merge::load_bytes(&state, names(2), schemas(), cfg(Some(10.0), false)).is_ok());
+    let mut m = merge_of(&ins, cfg(None, false));
+    let _ = run(&mut m, &ins, &[10], None, false).unwrap();
+    let plain = m.save_bytes().unwrap();
+    assert!(Merge::load_bytes(&plain, names(2), schemas(), cfg(Some(10.0), false)).is_ok());
+}
+
 #[test]
 fn a_call_the_rules_cannot_keep_is_refused() {
     let d = streams(10, 20);
@@ -424,5 +451,73 @@ fn a_seeded_pool_stays_bounded_at_any_chunking() {
             m.group_keys.len()
         );
         assert!(body(&got).equals_missing(&want), "{sizes:?} {limit:?}");
+    }
+}
+
+/// One large block of short-lived keys, emitted a part at a time under a
+/// pull limit beside a dense stream of one key, through several compactions
+/// while the block is still queued: the rows already out name `CLOSED` from
+/// the first, which a later compaction must not read as an id. The rows are
+/// those of the oracle, and of the same merge pulled whole.
+#[test]
+fn a_block_queued_across_compactions_is_merged_as_one() {
+    let n = 2000;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let k: Vec<String> = (0..n).map(|i| format!("key{}", i / 4)).collect();
+    let x: Vec<i64> = (0..n as i64).collect();
+    let a = df!("t" => t, "k" => k, "x" => x.clone(), "id" => x).unwrap();
+    let m2 = 2 * n;
+    let t: Vec<f64> = (0..m2).map(|i| i as f64 * 0.5).collect();
+    let k: Vec<String> = vec!["b".into(); m2];
+    let x: Vec<i64> = (0..m2 as i64).map(|i| 100_000 + i).collect();
+    let b = df!("t" => t, "k" => k, "x" => x.clone(), "id" => x).unwrap();
+    let ins = [a, b];
+    let oracle = renamed(&ins, Some(2.0), false);
+    let mut o = merge_of(&oracle, cfg(None, false));
+    let want = body(&run(&mut o, &oracle, &[m2], None, false).unwrap());
+    for limit in [Some(7), Some(100), None] {
+        let mut m = merge_of(&ins, cfg(Some(2.0), false));
+        let got = run(&mut m, &ins, &[m2], limit, false).unwrap();
+        assert!(body(&got).equals_missing(&want), "limit {limit:?}");
+        assert!(m.group_keys.len() < 300, "{} ids", m.group_keys.len());
+    }
+}
+
+/// `["flag"]` beside `on_step_back = "skip"`: a stale row behind its
+/// group's flag is counted with the closed groups' at every chunking, the
+/// count and the saved bytes alike; one after the group is taken up again
+/// is the group's. Cut after the flag, it was the group's; in one chunk,
+/// the closed groups'.
+#[test]
+fn a_stale_row_after_a_flag_is_counted_alike_at_any_chunking() {
+    let t = [1.0, 2.0, 1.5, 3.0, 4.0, 3.5, 5.0, 6.0];
+    let k = ["g", "g", "g", "h", "g", "g", "h", "g"];
+    let end = [false, true, false, false, false, false, false, false];
+    let x: Vec<i64> = (0..t.len() as i64).collect();
+    let d = df!("t" => t, "k" => k, "x" => x.clone(), "id" => x, "end" => end).unwrap();
+    let ins = [d];
+    let cfg = MergeConfig {
+        skip_step_back: true,
+        ..cfg(None, true)
+    };
+    let mut state = None;
+    for sizes in [&[1000][..], &[1], &[2], &[3], &[2, 1]] {
+        let mut m = merge_of(&ins, cfg.clone());
+        let _ = run(&mut m, &ins, sizes, None, false).unwrap();
+        // Row 2 (1.5) is behind g's flag; row 5 (3.5) is behind g's row at
+        // 4, which took g up again.
+        assert_eq!(m.total_skipped_step_back(), 2, "{sizes:?}");
+        assert_eq!(m.skipped_closed, 1, "{sizes:?}");
+        assert_eq!(
+            m.skipped_step_back_by_group(),
+            vec![(Some("g".to_string()), 1)],
+            "{sizes:?}"
+        );
+        let bytes = m.save_bytes().unwrap();
+        assert_eq!(
+            *state.get_or_insert_with(|| bytes.clone()),
+            bytes,
+            "{sizes:?}"
+        );
     }
 }

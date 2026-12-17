@@ -178,3 +178,30 @@ def test_a_flag_column_that_is_not_a_boolean_is_refused():
 def test_group_close_on_is_refused_where_it_cannot_hold(kw, says):
     with pytest.raises(ValueError, match=says):
         spec(**kw)
+
+
+def test_a_clock_that_restarts_after_its_flag_is_taken_at_any_chunking():
+    """A flag closes its group after its row, so the group's next row starts
+    a fresh stream with a clock of its own: an episode's clock that restarts
+    lower after the flag at its end is no step back, in one chunk as when
+    cut between the two rows."""
+    df = pl.DataFrame(
+        {
+            "t": [1.0, 5.0, 3.0, 4.0],
+            "g": ["G"] * 4,
+            "x0": [0.1, 0.2, 0.3, 0.4],
+            "x1": [0.5, 0.6, 0.7, 0.8],
+            "y": [1.0, 2.0, 3.0, 4.0],
+            "w": 1.0,
+            "f": [False, True, False, False],
+        }
+    )
+    whole = rp.ModelBank([flag_spec()]).fit_predict(df)
+    for cut in (1, 2, 3):
+        bank = rp.ModelBank([flag_spec()])
+        parts = pl.concat([bank.fit_predict(df[:cut]), bank.fit_predict(df[cut:])])
+        assert parts.equals(whole), cut
+    # Without the flag the same rows step back, in one chunk or cut.
+    plain = df.with_columns(f=pl.lit(False))
+    with pytest.raises(Exception, match="step"):
+        rp.ModelBank([flag_spec()]).fit_predict(plain)
