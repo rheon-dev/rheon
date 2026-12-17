@@ -65,11 +65,17 @@ functions or window operators, outside the `Moves:` grammar.
   room's last try): the safe direction, paid in the tries' cost. Or the try
   is kept once the last try's rows keep under 7.5% of their weight, a fade
   spread over the rows since that try (the row midway through them keeps
-  at most `√0.075` of its weight), not one gap in the clock: a gap of 20
-  half-lives 8 rows before a try had committed 14 of 20 streams on those 8
-  rows, and the rows after the gap now wait for the leverage rule and the
-  agreement as a fresh start's do (`glm` and `expectile`, whose buffers
-  keep no row's own decay, keep the plateau as it was); or at the most
+  at least the square root of what the last try's row keeps, as it does
+  under a steady decay), not one gap in the clock: a gap of 20 half-lives
+  8 rows before a try had committed 14 of 20 streams on those 8 rows, and
+  the rows after the gap now wait for the leverage rule and the agreement
+  as a fresh start's do. `glm` and `expectile`, which commit on the same
+  plateau, take the same rule (PLAN 781): their buffers keep no row's own
+  decay, so each keeps the midway row's share as a second running number
+  beside the last try's, and a gap of 20 half-lives 8 rows before the try
+  at 256 rows no longer commits it (6 seeds of a stream whose leverage
+  does not settle on 8 rows, each of which committed before), while a
+  half-life of 20 rows still commits there; or at the most
   rows the group's
   `max_state_bytes` holds (256 KiB by default: 1,213 rows at one feature
   under the MAD), which bounds the buffer where the count did not (1,000
@@ -128,19 +134,30 @@ functions or window operators, outside the `Moves:` grammar.
   pins the rule a saved bank resolved, a key `refit_rule` (`"adaptive"`,
   or `"fixed"` for a bank saved by 2.1.0 or before, which keeps its count
   of `max(500, 10k)` for every group, those it meets after the load
-  included). No other layout change: the tries' places are the buffers'
-  existing next-try field, the room is the configuration's count, and the
-  agreement keeps nothing (a check over more tries in a row reads each
-  again from the buffer). A saved state continues under the definition it
+  included). No other layout change for the tries: their places are the
+  buffers' existing next-try field, the room is the configuration's count,
+  and the agreement keeps nothing (a check over more tries in a row reads
+  each again from the buffer). A saved state continues under the definition it
   holds (rule 5 tier (c)), to the bit. The kept fixture of the saved bank
   whose `huber` spec takes the default (`bank_robust_se_warming`, v73 and
   v74) no longer converts to the current fixture's bytes, which are built
   under the adaptive rule; it is held to load, re-save stably and pin
   `"fixed"`, and its frames continue to the bit (rule 5's seventy-seventh
-  exception, granted by the user). `glm` and `expectile` are
-  unchanged to the bit (their rule moved to `refit_rule.rs`). The current
-  fixture of that bank is regenerated. Moves: `huber.*`, `sgd.*` under
-  `loss="huber"`.
+  exception, granted by the user). The current fixture of that bank is
+  regenerated. `glm` and `expectile` keep, per target while the adaptive
+  refit buffers, the share the row midway since the last check keeps,
+  `kept_mid` (8 bytes a target in memory; in the file 18 a target, written
+  only once that row has come under a decay and while it is not 1). A
+  state of 74 or earlier has none and reads 1 (tier (c)): a buffer saved
+  before its midway row, as every kept fixture's is, continues to the bit;
+  one saved past it counts that row's fade from the load, so its next
+  check reads the fade before the load as spread (the former plateau, for
+  that check alone) and a gap after the load as a gap, and every later
+  check reads the new rule. The form with the share is the cases
+  `glm_adaptive_midway` and `expectile_adaptive_midway`. Moves: `huber.*`,
+  `sgd.*` under `loss="huber"`, `glm.*` and `expectile.*` under an
+  adaptive refit and a decay where a clock gap comes after the row midway
+  to a check.
 
 - **The default `min_weight` floor reads Kish's effective size** (PLAN 753,
   the user's decision of 2026-12-15). A default floor is a count of rows

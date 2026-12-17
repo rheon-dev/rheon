@@ -1422,6 +1422,19 @@ pub use window::{
 ///   (`forward`), an undecayed one neither (766); a clock state keeps the
 ///   clock of its last row (`last_row`) only where a `drain_to` has moved
 ///   its clock past that row (777).
+///   Also at 75 (2026-12-16, PLAN 781; review 2.2 A, B4): under the
+///   adaptive refit, `glm` and `expectile` keep beside the share the last
+///   check's rows keep (`kept`) the share the row midway since that check
+///   keeps (`kept_mid`), one number a target, written only once that row
+///   has come under a decay and while it is not 1. The decay's plateau
+///   commits a check only where the fade is spread over the rows since the
+///   last, the midway row keeping at least the square root of `kept`, as
+///   `huber`'s and `sgd`'s buffers read it from their rows' own decay. A
+///   state of 74 or earlier has none and reads 1: a buffer saved before its
+///   midway row continues to the bit, and one saved past it counts that
+///   row's fade from the load, its next check reading the fade before the
+///   load as spread. The form with the share is the cases
+///   `glm_adaptive_midway` and `expectile_adaptive_midway`.
 pub const SCHEMA_VERSION: u32 = 75;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

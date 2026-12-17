@@ -3046,6 +3046,22 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             24
         ),
+        // The adaptive refit saved past the row midway between its first
+        // check and its second (PLAN 781): the share that row keeps since,
+        // which the plateau reads beside the check's.
+        case!(
+            "glm_adaptive_midway",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                adaptive_refit: true,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            34
+        ),
         // Gamma amounts drawn from the family at a log-linear mean, saved
         // after each target's refit ran: a fit with a dispersion to learn.
         case!(
@@ -4840,6 +4856,21 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             24
+        ),
+        // The adaptive refit saved past the row midway between its first
+        // check and its second (PLAN 781): the share that row keeps since.
+        case!(
+            "expectile_adaptive_midway",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                adaptive_refit: true,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            34
         ),
         // Saved after each target's refit ran, its buffer freed.
         case!(

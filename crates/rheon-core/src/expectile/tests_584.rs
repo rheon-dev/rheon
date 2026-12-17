@@ -189,3 +189,60 @@ fn m8_4_the_plateau_is_the_decays_alone() {
         );
     }
 }
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+/// A stream whose leverage does not settle on a few rows (the feature 30
+/// on every eighth row and 0 on the rest), through the try at 256 learned
+/// rows, row `i` a clock step of `d(i)`: whether the try committed. No
+/// earlier try does.
+fn done_at_256(half: f64, d: impl Fn(usize) -> f64, seed: u64) -> bool {
+    let mut s = seed;
+    let mut m = Expectile::new(ExpectileCfg {
+        decay: Decay::Halflife(half),
+        ..adaptive(1, 0.5)
+    })
+    .unwrap();
+    for i in 0..256 {
+        let x = if i % 8 == 7 { 30.0 } else { 0.0 };
+        let y = (-(lcg(&mut s).ln())) * 2.0;
+        m.step(&[x], &[Some(y)], d(i), 1.0);
+        assert!(!m.refit[0].done || i == 255, "seed {seed}: done at {i}");
+    }
+    assert_eq!(m.refit[0].tried, 256, "seed {seed}: the try at 256");
+    m.refit[0].done
+}
+
+/// **A single clock gap is no plateau** (review 2.2 A, B4; PLAN 781). A
+/// gap of 20 half-lives eight rows before the try at 256 rows fades the
+/// rows of the try at 128 at once, under 7.5% of their weight, and the
+/// plateau committed on the eight rows after the gap, whatever they were.
+/// The fade must be spread over the rows since the last try: the row
+/// midway through them (the 193rd) keeps at least the square root of what
+/// the last try's row keeps. After the gap it keeps as little, and the try
+/// waits for the leverage rule, as a fresh start's does.
+#[test]
+fn a_gap_before_a_try_is_no_plateau() {
+    let half = 400.0;
+    for seed in 1..=6 {
+        let gap = |i: usize| if i == 247 { 20.0 * half } else { 1.0 };
+        assert!(!done_at_256(half, gap, seed), "seed {seed}");
+    }
+}
+
+/// **A steady fade is a plateau** (the other side of the gap's rule). A
+/// half-life of 20 rows, no gap: at the try of 256 rows the rows of the
+/// try at 128 keep `2^(−128/20)` of their weight and the midway row
+/// `2^(−63/20)`, more than its square root, so the plateau commits where
+/// the leverage rule, on a Kish count of about 58 rows, does not.
+#[test]
+fn a_steady_fade_is_a_plateau() {
+    for seed in 1..=6 {
+        assert!(done_at_256(20.0, |_| 1.0, seed), "seed {seed}");
+    }
+}

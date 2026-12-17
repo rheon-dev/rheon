@@ -229,8 +229,9 @@ def expectile(
     refit checks at ``max(16, 2 * k)`` rows and doubles until the weighted fit
     satisfies ``n_kish >= 16 * edf`` and ``max_i h_i <= 1/16`` (or at least 95%
     of rows have ``h_i <= 1/32``), or until decay cuts earlier rows below 7.5%
-    weight, or until ``max_state_bytes`` fills, then rebuilds the running sums
-    and frees the buffer. This cuts the 500-row no-decay gap fivefold.
+    weight, a fade spread over the rows since the last check rather than one gap
+    in the clock, or until ``max_state_bytes`` fills, then rebuilds the running
+    sums and frees the buffer. This cuts the 500-row no-decay gap fivefold.
 
     **State size, refit budget, and solve cadence.** Per-target running sums
     hold ``k(k + 1) / 2 + 2k + 4`` floats (about 0.4 KB at 5 features), centered
