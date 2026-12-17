@@ -915,7 +915,7 @@ impl RunConfig {
         match &self.load_state {
             Some(p) => {
                 let bytes = std::fs::read(p).map_err(|e| io_err("loading state", p, e))?;
-                Bank::load_bytes_with_total_in::<C>(&bytes, Some(&self.specs), self.max_total_bytes)
+                C::load_bank(&bytes, Some(&self.specs), self.max_total_bytes)
                     .map_err(|e| {
                         // The bank's refusal names the state file; this names
                         // which one, in its place.

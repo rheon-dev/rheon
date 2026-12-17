@@ -41,11 +41,19 @@ use polars::prelude::PolarsResult;
 use polars::prelude::Schema;
 use rheon_polars::{Bank, Input, Refused, RunConfig, RunStats, Spec, WindowsConfig, WindowsRun};
 
-/// The one `rheon_polars::Codec`: the type that makes the encodings this
-/// crate's (the crate docs).
+/// The `rheon_polars::Codec` that makes the encodings this crate's (the
+/// crate docs); its decodings are `rheon_load`'s, compiled for size there.
 pub enum Codec {}
 
-impl rheon_polars::Codec for Codec {}
+impl rheon_polars::Codec for Codec {
+    fn load_bank(
+        bytes: &[u8],
+        expected_specs: Option<&[Spec]>,
+        max_total_bytes: Option<f64>,
+    ) -> Result<Bank, String> {
+        rheon_load::bank_with_total(bytes, expected_specs, max_total_bytes)
+    }
+}
 
 /// A bank's state file and JSON export, under their plain names.
 pub trait BankFiles: Sized {
@@ -111,7 +119,7 @@ impl BankFiles for Bank {
     }
 
     fn load_bytes(bytes: &[u8], expected_specs: Option<&[Spec]>) -> Result<Self, String> {
-        Self::load_bytes_in::<Codec>(bytes, expected_specs)
+        rheon_load::bank(bytes, expected_specs)
     }
 
     fn load_bytes_with_total(
@@ -119,11 +127,11 @@ impl BankFiles for Bank {
         expected_specs: Option<&[Spec]>,
         max_total_bytes: Option<f64>,
     ) -> Result<Self, String> {
-        Self::load_bytes_with_total_in::<Codec>(bytes, expected_specs, max_total_bytes)
+        rheon_load::bank_with_total(bytes, expected_specs, max_total_bytes)
     }
 
     fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
-        Self::load_in::<Codec>(path, expected_specs)
+        rheon_load::bank_file(path, expected_specs)
     }
 }
 
@@ -193,7 +201,7 @@ impl WindowsFiles for WindowsRun {
     }
 
     fn load_bytes(bytes: &[u8], config: WindowsConfig, input: &Schema) -> Result<Self, Refused> {
-        Self::load_bytes_in::<Codec>(bytes, config, input)
+        rheon_load::windows(bytes, config, input)
     }
 }
 

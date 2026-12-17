@@ -32,9 +32,25 @@
 
 /// The crate a file's encoding is compiled in (the module docs): a type
 /// parameter of every function that encodes or decodes one, implemented by
-/// `rheon_codec::Codec` alone (and, for this crate's own tests, by a type
-/// of theirs).
-pub trait Codec: 'static {}
+/// `rheon_codec::Codec` and `rheon_load::Load` (and, for this crate's own
+/// tests, by a type of theirs).
+///
+/// A bank's file is decoded where `load_bank` is compiled, which need not
+/// be where the rest is: the runner, generic over `C`, opens its bank
+/// through it, so the decoding is not compiled again beside the runner.
+pub trait Codec: 'static {
+    /// [`crate::Bank::load_bytes_with_total_in`], compiled in the crate
+    /// that decodes.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Bank::load_bytes_with_total_in`]'s.
+    fn load_bank(
+        bytes: &[u8],
+        expected_specs: Option<&[crate::Spec]>,
+        max_total_bytes: Option<f64>,
+    ) -> Result<crate::Bank, String>;
+}
 
 /// The codec of this crate's own unit tests: their encodings are compiled
 /// into the test binary, as any test's are.
@@ -42,7 +58,15 @@ pub trait Codec: 'static {}
 pub(crate) enum TestCodec {}
 
 #[cfg(test)]
-impl Codec for TestCodec {}
+impl Codec for TestCodec {
+    fn load_bank(
+        bytes: &[u8],
+        expected_specs: Option<&[crate::Spec]>,
+        max_total_bytes: Option<f64>,
+    ) -> Result<crate::Bank, String> {
+        crate::Bank::load_bytes_with_total_in::<Self>(bytes, expected_specs, max_total_bytes)
+    }
+}
 
 #[cfg(test)]
 pub(crate) use test_names::run_config_on;

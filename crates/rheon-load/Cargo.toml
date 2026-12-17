@@ -1,0 +1,19 @@
+[package]
+name = "rheon-load"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The bank's and the window run's state files, decoded: compiled for size, apart from the rest of rheon-codec."
+
+# Ships inside the wheel and the command line, through rheon-codec, and is
+# published as little: see rheon-polars' manifest.
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+rheon-polars.workspace = true
+polars.workspace = true

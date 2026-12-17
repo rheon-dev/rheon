@@ -5,6 +5,7 @@ members = [
     "crates/rheon-polars",
     # The bank's state files and JSON export, compiled apart from its per-row code.
     "crates/rheon-codec",
+    "crates/rheon-load",
     "crates/rheon-cli",
     "crates/rheon-py",
     # The model bank for a Rust program: plain Rust columns, no Polars type.
@@ -26,6 +27,7 @@ repository = "https://github.com/rheon-dev/rheon"
 rheon-core = { path = "crates/rheon-core", version = "2.2.0" }
 rheon-polars = { path = "crates/rheon-polars", version = "2.2.0" }
 rheon-codec = { path = "crates/rheon-codec", version = "2.2.0" }
+rheon-load = { path = "crates/rheon-load", version = "2.2.0" }
 rheon-bank = { path = "crates/rheon-bank", version = "2.2.0" }
 rheon-testkit = { path = "crates/rheon-testkit", version = "2.2.0" }
 
@@ -128,6 +130,12 @@ strip = "symbols"
 # machine's memory. The per-row crates keep one unit.
 [profile.release.package.rheon-codec]
 codegen-units = 16
+
+# The state files' decoding, compiled for size: its crate docs give the
+# measurement (the link's peak, and a load's time).
+[profile.release.package.rheon-load]
+codegen-units = 16
+opt-level = "s"
 
 # Every dependency sixteen ways too, but the dense kernels below: Polars'
 # crates at one unit were the rest of the release link's peak (8.6 GB on
