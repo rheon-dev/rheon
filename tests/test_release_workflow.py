@@ -510,6 +510,7 @@ def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memor
     cli = next(s for s in steps if s.get("name") == "build the CLI")
     assert "rustc_peak.sh" in cli["env"]["RUSTC_WRAPPER"] and "macOS" in cli["env"]["RUSTC_WRAPPER"]
     assert cli["env"]["RUSTC_PEAK_LOG"] == wheel["env"]["RUSTC_PEAK_LOG"]
+    assert "CARGO_BUILD_JOBS=3" in cli["run"]
     report = next(s for s in steps if "peak memory" in s.get("name", ""))
     assert report["if"] == "always() && runner.os == 'macOS'"
     assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]

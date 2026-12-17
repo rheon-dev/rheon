@@ -366,6 +366,11 @@ jobs:
           RUSTFLAGS: ${{ matrix.x86 && matrix.variant == 'default' && format('-C target-feature={0}', env.X86_FEATURES) || '' }}
           RUSTC_WRAPPER: ${{ github.workspace }}/scripts/rustc_peak.sh
           RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
+          # Three jobs, not the runner's four: the link's thin LTO runs as
+          # many modules at once as there are jobs, and its peak was 10.0 GB
+          # at three and 11.5 GB at four (aarch64-apple-darwin; the guard's
+          # limit on a 14 GB runner is 12 GB).
+          CARGO_BUILD_JOBS: "3"
         with:
           target: ${{ matrix.target }}
           args: --release --locked --out dist -m crates/rheon-py/Cargo.toml
@@ -450,6 +455,8 @@ jobs:
           RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
           CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
         run: |
+          # As the wheel's build (above): three jobs keep the peak down.
+          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
           target=()
           if [ -n "$CROSS_TARGET" ]; then
             export JEMALLOC_SYS_WITH_LG_PAGE=14
