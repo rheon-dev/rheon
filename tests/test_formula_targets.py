@@ -1062,7 +1062,8 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     factor, which restarts at the load, so 73 loads too; 75 since the bank's
     record of the groups it closed at rows, the sums of squared weights
     the default ``min_weight`` floor reads, started from the weights at the
-    load, and a window run's carried cross-sections, so 74 loads too. A file
+    load, and a window run's carried cross-sections, so 74 loads too; 76
+    since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too. A file
     before 71 has no checksum
     entry and a file before 72 begins with the bank's old magic, so the files here
     drop the one and rewrite the other as well as naming an older number: a
@@ -1072,7 +1073,7 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     state = _before_the_envelope(_unsealed(bank.save_bytes()))
     key = b"\xaeschema_version"
     i = state.index(key) + len(key)
-    assert state[i] == 75, state[i]
+    assert state[i] == 76, state[i]
     for before in range(25, 61):
         old = state[:i] + bytes([before]) + state[i + 1 :]
         with pytest.raises(

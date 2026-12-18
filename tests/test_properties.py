@@ -707,13 +707,13 @@ class TestUniversalProperties:
         such a row. The count at the end says how many streams compared a
         prediction that was there, held to a third of the streams run.
 
-        `ewridge`'s error-inflation gate is switched off. On these short,
+        `ewridge`'s, `rls`'s and `kalman`'s error-inflation gate is switched off. On these short,
         mostly-null streams it withholds all but 13 in 100 of them, and the
         last warm row in about 4 draws in 5. The gate only withholds, and
         the comparison still fails if the perturbed run withholds a row the
         base run scored."""
         compared = []
-        kw = {"max_error_inflation": float("inf")} if model == "ewridge" else {}
+        kw = {"max_error_inflation": float("inf")} if model in ("ewridge", "rls", "kalman") else {}
         # `ar` learns from a row only once its lag is there, so its default
         # gate waits past the warm rows; its ridge defines the early fits.
         # Their noise gate is off, as `ewridge`'s, for the same reason.

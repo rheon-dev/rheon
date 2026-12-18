@@ -62,6 +62,12 @@ impl InflationForm {
     }
 }
 
+/// Serde's `skip_serializing_if` for a form: `InSample`, every state's
+/// default, is not written by a model whose state predates the field.
+pub(crate) fn is_in_sample(form: &InflationForm) -> bool {
+    *form == InflationForm::InSample
+}
+
 /// `sqrt(1 + p / (n - p - 1))`, infinite where `n - p - 1` is not positive
 /// (or `n` is not a number).
 #[inline]

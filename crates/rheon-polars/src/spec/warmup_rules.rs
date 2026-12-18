@@ -12,8 +12,14 @@ use super::pinned::Era;
 use super::{ArLags, ModelKind, Num, Spec};
 use crate::span::Span;
 
-/// The words `error_inflation_form` takes, the default first.
+/// The words `error_inflation_form` takes, the default first; `kalman`
+/// takes `"per_row"` in place of `"in_sample"` ([`KALMAN_INFLATION_FORMS`]).
 pub const ERROR_INFLATION_FORMS: [&str; 2] = ["bound", "in_sample"];
+
+/// The words `error_inflation_form` takes on a linear-Gaussian `kalman`, the
+/// default first: the bound on the filter's own Kish size, or each row's own
+/// `sqrt(1 + z' P⁻ z / R)`, the form a state saved before the bound reads.
+pub const KALMAN_INFLATION_FORMS: [&str; 2] = ["bound", "per_row"];
 
 /// A pinned `average_eta` default: a fixed sharpness (`1.0` in 2.1.0 and
 /// under `selection_half_life = "own"`), or `"auto"` (`R / 2`, half the
@@ -149,6 +155,74 @@ impl Spec {
         )
     }
 
+    /// Whether the spec takes `error_inflation_form`: the four whose
+    /// warm-up reads it ([`Self::reads_inflation_form`]), and `rls` and a
+    /// linear-Gaussian `kalman`, whose noise gate alone reads it.
+    pub fn takes_inflation_form(&self) -> bool {
+        self.reads_inflation_form()
+            || matches!(self.model, ModelKind::Rls { .. })
+            || self.kalman_is_gaussian_identity()
+    }
+
+    /// The words `error_inflation_form` takes on this spec's model.
+    pub fn inflation_form_words(&self) -> [&'static str; 2] {
+        if matches!(self.model, ModelKind::Kalman { .. }) {
+            KALMAN_INFLATION_FORMS
+        } else {
+            ERROR_INFLATION_FORMS
+        }
+    }
+
+    /// The form the spec's gate reads, as the spec writes it: `None` on a
+    /// model that takes none.
+    pub fn inflation_form_word(&self) -> Option<&'static str> {
+        let [bound, other] = self.inflation_form_words();
+        self.takes_inflation_form().then(|| {
+            if self.inflation_form().is_bound() {
+                bound
+            } else {
+                other
+            }
+        })
+    }
+
+    /// Whether the noise gate stands in for the default `min_weight` floor
+    /// of `rls` and `kalman`: it reads the bound and is on, so it withholds
+    /// while Kish's size is at most `2 k + 1` at `√2` (`k + 1` at any limit),
+    /// which the floor of `k` rows never adds to. Under the forms a state
+    /// saved before the bound reads, or with the gate off, the floor stays.
+    pub(crate) fn gate_replaces_floor(&self) -> bool {
+        matches!(self.model, ModelKind::Rls { .. } | ModelKind::Kalman { .. })
+            && self.takes_inflation_form()
+            && self.inflation_form().is_bound()
+            && self.max_error_inflation_or_default().is_finite()
+    }
+
+    /// Whether the noise gate reads a statistic of the fit alone, the same
+    /// for every row, rather than the row's own: `bound_warmup`, the
+    /// stream's, for the four that read it at warm-up; always for `rls`;
+    /// under the bound for `kalman`, whose per-row form reads the row.
+    pub(crate) fn gate_reads_fit(&self, bound_warmup: bool) -> bool {
+        match self.model {
+            ModelKind::Rls { .. } => true,
+            ModelKind::Kalman { .. } => self.inflation_form().is_bound(),
+            _ => bound_warmup,
+        }
+    }
+
+    /// Whether the noise gate reads the bound statistic, for the notice
+    /// that projects it: [`Self::gate_reads_fit`]'s `bound_warmup` for the
+    /// four, the spec's form for `rls` and `kalman`; under a dynamic prior
+    /// the in-sample form, which the fit given the prior reads.
+    pub(crate) fn gate_reads_bound(&self, bound_warmup: bool) -> bool {
+        let bound = if self.reads_inflation_form() {
+            bound_warmup
+        } else {
+            self.takes_inflation_form() && self.inflation_form().is_bound()
+        };
+        bound && !self.model.has_dynamic_prior()
+    }
+
     /// The parameters per target equation that the noise gate counts:
     /// `k + fit_intercept` for linear regressions, adding lags for `ar`
     /// (`k + lags.len() + fit_intercept`) and `vector_ar`
@@ -190,7 +264,7 @@ impl Spec {
             .as_deref()
             .or_else(|| self.pins().and_then(|p| p.error_inflation_form.as_deref()));
         match form {
-            Some("in_sample") => InflationForm::InSample,
+            Some("in_sample" | "per_row") => InflationForm::InSample,
             _ => InflationForm::Bound,
         }
     }
@@ -266,12 +340,13 @@ impl Spec {
         self.error_inflation_form = Some(v);
     }
 
-    /// `"bound"` now; 2.1.0 read `"in_sample"`.
+    /// `"bound"` now; 2.1.0 read `"in_sample"`, and on `rls` and `kalman`
+    /// 2.2.0 too (`"per_row"` on `kalman`).
     pub(super) fn d_error_inflation_form(&self, era: Era) -> Option<String> {
-        self.reads_inflation_form().then(|| {
+        self.takes_inflation_form().then(|| {
             match era {
                 Era::Current => "bound",
-                Era::Released => "in_sample",
+                Era::Released => self.inflation_form_words()[1],
             }
             .into()
         })
@@ -301,16 +376,23 @@ impl Spec {
     pub(super) fn check_warmup_rules(&self, no: &mut Refusals) {
         let name = &self.name;
         if let Some(form) = self.error_inflation_form.as_deref() {
-            if !ERROR_INFLATION_FORMS.contains(&form) {
-                no.refuse(format!(
-                    "spec {name:?}: error_inflation_form must be \"bound\" or \"in_sample\", but \
-                     it is {form:?}. Use one of those words."
-                ));
-            } else if !self.reads_inflation_form() {
+            let [bound, other] = self.inflation_form_words();
+            if !self.takes_inflation_form() {
                 no.refuse(format!(
                     "spec {name:?}: error_inflation_form chooses the noise gate's statistic of \
-                     ewridge, ar, vector_ar and hawkes, but {} reads none. Leave out \
-                     error_inflation_form.",
+                     ewridge, ar, vector_ar, hawkes, rls and a linear-Gaussian kalman, but {} \
+                     reads none. Leave out error_inflation_form.",
+                    self.model.kind_name()
+                ));
+            } else if !["bound", "in_sample", "per_row"].contains(&form) {
+                no.refuse(format!(
+                    "spec {name:?}: error_inflation_form must be \"bound\", \"in_sample\" or \
+                     \"per_row\", but it is {form:?}. Use one of those words."
+                ));
+            } else if form != bound && form != other {
+                no.refuse(format!(
+                    "spec {name:?}: error_inflation_form {form:?} is not a form {} reads: its \
+                     forms are {bound:?} and {other:?}. Use one of those.",
                     self.model.kind_name()
                 ));
             }

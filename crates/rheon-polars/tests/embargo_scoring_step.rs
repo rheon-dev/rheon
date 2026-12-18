@@ -202,7 +202,10 @@ fn a_held_holt_row_forecasts_from_the_last_learned_row() {
 fn a_held_kalman_row_reads_the_drift_since_the_last_learned_row() {
     // The noise gate on, at a limit that withholds rows: the gate reads the
     // step too, and a withheld row is a null the oracle must match.
-    let s = kalman(r#", "gap_cap": 1e9, "max_error_inflation": 2.0"#);
+    // The per-row form: the bound, the default, reads no row's step.
+    let s = kalman(
+        r#", "gap_cap": 1e9, "max_error_inflation": 2.0, "error_inflation_form": "per_row""#,
+    );
     let (df, _) = frame();
     let held = fit_predict(&delayed(&s), &df);
     let withheld = fields(&held)

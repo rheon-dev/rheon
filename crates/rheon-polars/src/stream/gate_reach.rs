@@ -53,6 +53,20 @@
 //! `evidence`, whose ridge is chosen from the data, so that taking the edf
 //! below `p` is not a setting the reader made.
 //!
+//! **`rls` and `kalman` count their coefficients, not an edf.** Their bound
+//! reads `p`, the intercept counted and `rls`'s equalities taken away,
+//! whatever their prior, so the need is exact and no ridge lowers it.
+//! `kalman`'s size ages by its filter's own retention, `tr(P)` before a
+//! row's ageing over `tr(P)` after it, which under a scalar
+//! `coef_half_life = h` and no reversion is `2^(-1/h)` a row: its ceiling
+//! is `(1 + λ)/(1 − λ)` at that `λ`, whatever the spec's own decay, and
+//! nothing is said under an explicit `q`, per-slot half-lives or a
+//! reversion, whose retention moves with the data. Where the prior's cap
+//! binds the retention is nearer 1 than the discount, so this ceiling is
+//! the one the sums reach while the filter has learned enough to leave
+//! the prior; a filter the cap holds at its prior learns nothing the bound
+//! would serve.
+//!
 //! **The remedies' figures are those an unbroken stream of rows of weight
 //! 1 reaches**: `n = (1 + λ)/(1 - λ) · (1 - λ^R)/(1 + λ^R)` over a window
 //! of `R` rows (`tanh(aR/2)/tanh(a/2)` with `λ = e^(-a)`, which rises with
@@ -84,9 +98,13 @@ const READY_LINK: &str =
 /// arrive (the module docs).
 pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
     let max = spec.max_error_inflation_or_default();
-    if !(spec.reads_inflation_form() && spec.inflation_form().is_bound() && max.is_finite())
+    if !(spec.takes_inflation_form() && spec.inflation_form().is_bound() && max.is_finite())
         || spec.clock.is_some()
     {
+        return Vec::new();
+    }
+    let memory = kalman_memory(spec);
+    if matches!(spec.model, ModelKind::Kalman { .. }) && memory.is_none() {
         return Vec::new();
     }
     let Some(fewest) = fewest_coefficients(spec) else {
@@ -105,7 +123,7 @@ pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
             let lam = if spec.weight.is_some() {
                 1.0
             } else {
-                decay.factor(1.0)
+                decay_of(decay, memory).factor(1.0)
             };
             let ceiling = rows.unwrap_or(f64::INFINITY).min(geometric_kish(lam));
             // At the ceiling itself the gate's ratio is the limit and the
@@ -115,6 +133,7 @@ pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
                 let at = Shut {
                     spec,
                     decay,
+                    memory,
                     lam,
                     rows,
                     max,
@@ -128,6 +147,34 @@ pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
         .collect()
 }
 
+/// `kalman`'s memory where its retention is certain before any row: a
+/// scalar finite `coef_half_life` (or one shared by every slot), no `q` and
+/// no reversion (the module docs).
+fn kalman_memory(spec: &Spec) -> Option<f64> {
+    let ModelKind::Kalman {
+        coef_half_life: Some(h),
+        q: None,
+        revert_half_life,
+        ..
+    } = &spec.model
+    else {
+        return None;
+    };
+    let hs = h.to_vec();
+    let first = *hs.first()?;
+    let reverts = revert_half_life
+        .as_ref()
+        .is_some_and(|r| r.to_vec().iter().any(|v| v.is_finite()));
+    (first.is_finite() && first > 0.0 && hs.iter().all(|&v| v == first) && !reverts)
+        .then_some(first)
+}
+
+/// The decay the ceiling is read at: `kalman`'s memory where it has one,
+/// the instance's otherwise.
+fn decay_of(decay: Decay, memory: Option<f64>) -> Decay {
+    memory.map_or(decay, Decay::Halflife)
+}
+
 /// The fewest coefficients a fit of the spec can carry -- the model's,
 /// its smallest feature set's, or its lowest order's under `select` -- and
 /// how to say what they are and how to have fewer.
@@ -137,6 +184,9 @@ struct Fewest {
     cut: &'static str,
     /// Whether a larger `ridge` can take the fit's edf below `p`.
     ridge: bool,
+    /// Whether the gate reads an edf, which a ridge or near copies take
+    /// below `p`, rather than the count `p` itself (`rls`, `kalman`).
+    edf: bool,
 }
 
 fn fewest_coefficients(spec: &Spec) -> Option<Fewest> {
@@ -179,10 +229,32 @@ fn fewest_coefficients(spec: &Spec) -> Option<Fewest> {
                 what,
                 cut: "fewer features",
                 ridge: true,
+                edf: true,
             })
         }
         ModelKind::Ar { select, .. } => Some(lagged(spec, select.is_some())),
         ModelKind::VectorAr(v) => Some(lagged(spec, v.select.is_some())),
+        ModelKind::Rls { constraints, .. } => {
+            let q = constraints.as_ref().map_or(0, |c| c.n_constraints());
+            let p = (spec.k() + intercept).saturating_sub(q);
+            Some(Fewest {
+                p: p as f64,
+                what: format!("the model's {}", coefficients(p)),
+                cut: "fewer features",
+                ridge: false,
+                edf: false,
+            })
+        }
+        ModelKind::Kalman { .. } => {
+            let p = spec.k() + intercept;
+            Some(Fewest {
+                p: p as f64,
+                what: format!("the model's {}", coefficients(p)),
+                cut: "fewer features",
+                ridge: false,
+                edf: false,
+            })
+        }
         _ => None,
     }
 }
@@ -206,6 +278,7 @@ fn lagged(spec: &Spec, select: bool) -> Fewest {
         what,
         cut: "fewer lags or features",
         ridge: !select,
+        edf: true,
     }
 }
 
@@ -248,6 +321,9 @@ pub(super) fn stream_kish(lam: f64, rows: Option<f64>) -> f64 {
 struct Shut<'a> {
     spec: &'a Spec,
     decay: Decay,
+    /// `kalman`'s `coef_half_life`, which sets its ceiling in place of
+    /// `decay`.
+    memory: Option<f64>,
     /// The decay a row the ceiling is read at: 1 under a weight column.
     lam: f64,
     rows: Option<f64>,
@@ -270,24 +346,33 @@ impl Shut<'_> {
                 num_label(self.ceiling)
             )
         } else {
+            let label = match self.memory {
+                Some(h) => format!("coef_half_life {}", num_label(h)),
+                None => decay_label(self.decay),
+            };
             format!(
-                "{} keeps the rows' effective number (Kish's size) below {}",
-                decay_label(self.decay),
+                "{label} keeps the rows' effective number (Kish's size) below {}",
                 three_figures(self.ceiling, Round::Up)
             )
         };
         let edf = (self.ceiling - 1.0) * (max * max - 1.0) / (max * max);
+        let below = if self.fewest.edf {
+            format!(
+                " A ridge, or features that nearly copy one another, would meet it only by \
+                 taking the fit's effective degrees of freedom below {}.",
+                three_figures(edf, Round::Down)
+            )
+        } else {
+            String::new()
+        };
         let remedies = self.remedies().join_or();
         format!(
             "{}max_error_inflation = {} can never be met, so every prediction stays withheld: {held}, \
-             and {} need more than {}. A ridge, or features that nearly copy one another, would \
-             meet it only by taking the fit's effective degrees of freedom below {}. {remedies}, \
-             as {READY_LINK} explains.",
+             and {} need more than {}.{below} {remedies}, as {READY_LINK} explains.",
             instance_name(spec, self.decay),
             max_label(spec, max),
             self.fewest.what,
             three_figures(self.need, Round::Up),
-            three_figures(edf, Round::Down),
         )
     }
 
@@ -297,12 +382,14 @@ impl Shut<'_> {
         let (p, max) = (self.fewest.p, self.max);
         let reach = stream_kish(self.lam, self.rows);
         let mut out = Vec::new();
+        let decay = decay_of(self.decay, self.memory);
         if let Some(h) = self.half_life_needed()
-            && let Some(v) = decay_above(self.spec, self.decay, h)
+            && let Some(v) = decay_above(self.spec, decay, h)
         {
-            let name = match self.decay {
-                Decay::Lam(_) => "lam",
-                Decay::Halflife(_) => "half_life",
+            let name = match (self.memory, decay) {
+                (Some(_), _) => "coef_half_life",
+                (None, Decay::Lam(_)) => "lam",
+                (None, Decay::Halflife(_)) => "half_life",
             };
             out.push(format!("increase {name} above {v}"));
         }
@@ -339,8 +426,12 @@ impl Shut<'_> {
             }
             (false, rows) => rows.unwrap_or(f64::INFINITY),
         };
-        if reach > p / (max * max - 1.0) && weight > solve_floor(self.spec) {
-            out.push("set error_inflation_form to \"in_sample\"".into());
+        // `kalman`'s per-row form reads each row's own variance.
+        if self.memory.is_some()
+            || (reach > p / (max * max - 1.0) && weight > solve_floor(self.spec))
+        {
+            let word = self.spec.inflation_form_words()[1];
+            out.push(format!("set error_inflation_form to \"{word}\""));
         }
         out
     }

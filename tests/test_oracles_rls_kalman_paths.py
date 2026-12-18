@@ -70,6 +70,8 @@ class TestRls:
             gap_cap=MAX_DCLOCK,
             weight="w",
             coef_every=0,
+            # The noise gate off: the reference serves every row past its floor.
+            max_error_inflation=float("inf"),
             **kw,
         )
         # A row of weight 0 counts in no clock (hard rule 9): the reference
@@ -166,6 +168,7 @@ class TestKalmanSeveralTargetsWithNulls:
             half_life=500.0,
             coef_half_life=100.0,
             min_weight=10.0,
+            max_error_inflation=float("inf"),
             coef_every=0,
             **kw,
         )

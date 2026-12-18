@@ -343,8 +343,9 @@ pub(super) fn build_one_for(
     // state, so a state written before it goes on as it was fitted.
     m.set_first_period_by_share(true);
     // The noise gate's statistic and the warm-up with it, which travel
-    // with the state: a state written before them goes on in-sample.
-    if spec.reads_inflation_form() {
+    // with the state: a state written before them goes on in-sample (on
+    // `kalman`, per row).
+    if spec.takes_inflation_form() {
         m.set_inflation_form(spec.inflation_form());
     }
     // The default `min_weight` floor, a count of the fit's unknowns, reads

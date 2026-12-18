@@ -230,15 +230,7 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
     );
     s.insert(
         "error_inflation_form".into(),
-        if spec.reads_inflation_form() {
-            json!(if spec.inflation_form().is_bound() {
-                "bound"
-            } else {
-                "in_sample"
-            })
-        } else {
-            Value::Null
-        },
+        spec.inflation_form_word().map_or(Value::Null, |w| json!(w)),
     );
     // The target's horizon in rows, and the lags the diagnostics read under
     // it (task 232 (3)).

@@ -81,7 +81,7 @@ print(f"kalman against ridge: dm {dm:.2f}; the betting evidence peaked at log_e_
 
 ```text
 ridge   59976 rows: R² 0.7900, IC 0.8890, hit rate 0.8256, mse 1.0337
-kalman  59988 rows: R² 0.7927, IC 0.8903, hit rate 0.8264, mse 1.0200
+kalman  59976 rows: R² 0.7928, IC 0.8904, hit rate 0.8265, mse 1.0197
 ridge on A: R² 0.8089
 ridge on B: R² 0.8527
 ridge on C: R² 0.5587
@@ -92,7 +92,7 @@ ridge from t =  15000: R² 0.8240
 kalman against ridge: dm 11.55; the betting evidence peaked at log_e_a 9.49 (ln 20 = 3.00)
 ```
 
-`kalman` lowers MSE from `1.0337` to `1.0200`. Over the 59,976 rows both predict, that margin yields `dm = 11.55` and peak `log_e_a = 9.49` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6809`) because it includes warm-up rows.
+`kalman` lowers MSE from `1.0337` to `1.0197`. Over the 59,976 rows both predict, that margin yields `dm = 11.55` and peak `log_e_a = 9.49` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6809`) because it includes warm-up rows.
 
 ## Score each row as the stream runs
 

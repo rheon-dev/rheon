@@ -2462,3 +2462,52 @@ rule itself is held by `n_eff_and_min_weight_read_the_reference_periods_weight`
 (`hst/clock_tests.rs`, both sides of a floor of 20) and the contract's
 `half_space_trees` probes (`probe_windowed` past the first window; inside
 it, `probe_with` under `NO_DECAY`, the rows learned).
+
+An eighty-first, **PENDING the user's grant** (drafted 2026-12-18 by PLAN
+763's worker; not counted in CLAUDE.md until granted). The user decided
+(2026-12-18, in chat, relayed by the coordinator) that `rls` and a
+linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
+(`max_error_inflation`, `error_inflation_form = "bound"`, no default
+`min_weight` floor beside it), `kalman`'s Kish sums aged by its filter's
+retention, and that released states keep their pinned default and continue
+to the bit, as 751's `refit_rule` did. A change of default and of layout
+(schema 76): `rls` keeps its gate's form, `kalman` the two sums of its own
+memory's weights a covariance, each written only under the bound. What
+continues: every saved state, to the bit. A bank of 74 or 75 holds its
+specs' `max_error_inflation = inf` pin already and loads with the form it
+read pinned beside it (`error_inflation_form = "in_sample"` on `rls`,
+`"per_row"` on `kalman`; `spec::pinned`, `pin_released`,
+`GATE_FORM_PINNED_FROM_SCHEMA`); one before 74 takes 2.1.0's pins, which
+now include `rls`'s form (2.1.0 read the in-sample form without a key).
+So the default floor stays, the gate stays off, an existing group's model
+(no `inflation_form`, no `gate`) reads what it read, and a group met after
+the load is built in the same form. A core state of 75 or earlier converts
+exactly: its model reads the in-sample or per-row form, which is the
+current fixture's of the same case (the bound's forms are new cases,
+`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`).
+The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
+`kalman` spec that leaves `error_inflation_form` to its default cannot save
+the current fixture's bytes of the same case, which was built under the
+bound's pins and gates those specs' rows otherwise. Which states (14 cases,
+69 files): `bank_reset`, `bank_reset_held` (v64..v75; spec `reset`);
+`bank_drift_kinds` (v71..v75; `cusum`, `adwin`, `ddm`, `eddm`, `kswin`);
+`bank_conformal_scores` (v72..v75; `p_clock`); `bank_constrained`
+(`rls_con`); `bank_drift_ranges` (`fixed`, `window`, `ddm_sigma`);
+`bank_kalman_extras` (`lin_extras`); `bank_label_clock` (`labelled_ts`);
+`bank_since_2_0` (`state`, a `kalman` with an explicit `q`);
+`bank_smoothed` (`smoothed`); `bank_smoothed_embargo` (`kalman_emb`), each
+v72..v75; `bank_robust_se_warming` (v75; `warm_rls`; v73..v74 stay under the
+seventy-seventh, which holds the same tier); `bank_smooth_span` (v73..v75;
+`kalman_span`, `kalman_span_emb`); `bank_pinned` (v74..v75; `clocked`). Each
+loads, saves bytes that load back the same (tier (a)), holds a released form
+in its pins, and continues its frozen frames to the bit on every field, the
+named specs' fields held to the kept frames rather than the current
+fixture's. It supersedes, for those files, the "current bytes but for"
+rules (`hac_review`, `robust_cover`, `kish_floor` and the like), which
+compare with bytes the kept state can no longer reach. Current schema-76
+fixtures regenerated: every bank case (the version); the cases above also
+move their specs' pins and, where the gate now withholds, `pred_*` and
+`withheld_reason`. `crates/rheon-polars/tests/state_fixtures_extra/gate_form_kept.rs`
+(`specs`, `kept`, `tier_a`, `since`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
+`spec/gate_form_tests.rs` holds the pins.

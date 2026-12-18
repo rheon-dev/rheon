@@ -407,6 +407,7 @@ impl Kalman {
             nl_work: None,
             revert_underflow: super::RevertUnderflow::default(),
             kish: self.kish.clone(),
+            gate: self.gate.clone(),
         }
     }
 }

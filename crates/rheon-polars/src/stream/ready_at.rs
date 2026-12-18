@@ -8,13 +8,15 @@ use super::*;
 /// [`WITHHELD_REASONS`] numbers it, is one that reads the row's own feature
 /// values, which a read with no row cannot judge (but for a noise gate whose
 /// ratio is infinite, [`Stream::inflation_unsolved`]). `bound` says the noise
-/// gate reads the bound statistic, which is a function of the state alone.
+/// gate reads a statistic of the state alone ([`Spec::gate_reads_fit`]): the
+/// bound, or `rls`'s in-sample form.
 fn reads_the_row(code: u8, bound: bool) -> bool {
     match code {
         // The noise gate withholds a row whose error inflation reaches the
         // ceiling: under the bound statistic that reads the weight and the
-        // degrees of freedom behind the fit; under the in-sample form, and
-        // for `kalman`, it reads the row's own leverage.
+        // degrees of freedom behind the fit, as `rls`'s in-sample form does;
+        // the others' in-sample form, and `kalman`'s per-row one, read the
+        // row's own leverage.
         REASON_INFLATION => !bound,
         // `feature_negative` and `outside_link_range` are the models' reasons
         // that name the row's features.
@@ -75,7 +77,7 @@ impl Stream {
             0,
             &mut out,
         );
-        let bound = self.persisted.bound_warmup;
+        let bound = spec.gate_reads_fit(self.persisted.bound_warmup);
         out.reason.iter().all(|&code| {
             code == 0
                 || (reads_the_row(code, bound)

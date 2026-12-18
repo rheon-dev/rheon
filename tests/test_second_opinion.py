@@ -1557,6 +1557,7 @@ class TestKalmanZeroWeightRow:
             weight="w",
             half_life=half_life,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         )
         got = rp.ModelBank([spec]).fit_predict(frame)["k"].struct.field("pred_y").to_numpy()
         Z = np.column_stack([np.ones(n), x])
@@ -1650,6 +1651,7 @@ class TestAStandardizedKalmanIsFilterpy:
             weight="w",
             half_life=half_life,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             coef_every=0,
         )
         out = rp.ModelBank([spec]).fit_predict(frame)["k"].struct.unnest()
@@ -1719,6 +1721,7 @@ class TestAStandardizedKalmanIsFilterpy:
                 coef_half_life=50.0,
                 half_life=30.0,
                 min_weight=0.0,
+                max_error_inflation=float("inf"),
             )
             frame = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
             out = rp.ModelBank([spec]).fit_predict(frame)["k"].struct.field("pred_y")
@@ -1881,6 +1884,7 @@ class TestASharedCovarianceIsFilterpy:
             weight="w",
             half_life=half_life,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(frame)["k"].struct.unnest()
         Z = np.column_stack([np.ones(n), x])
@@ -1931,6 +1935,7 @@ class TestASharedCovariancesStandardErrorsAreEachTargets:
             coef_half_life=h,
             half_life=500.0,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             standardize=False,
             share_p=True,
             emit_se_coef=True,
@@ -3211,6 +3216,7 @@ class TestAMeanRevertingKalmanIsFilterpy:
             half_life=half_life,
             gap_cap=1e9,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         )
         got = rp.ModelBank([spec]).fit_predict(frame)["k"].struct.field("pred_y").to_numpy()
 
@@ -3905,6 +3911,7 @@ class TestKalmanSettingsAreFilterpy:
             weight="w",
             half_life=30.0,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             **kw,
         )
         return rp.ModelBank([spec]).fit_predict(frame)["k"].struct.field("pred_y").to_numpy()
@@ -4256,6 +4263,7 @@ class TestRlsIsPadasips:
             half_life=half_life,
             delta=ridge,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         )
         frame = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
         got = rp.ModelBank([spec]).fit_predict(frame)["r"].struct.field("pred_y").to_numpy()
@@ -4352,6 +4360,7 @@ class TestKalmansErrorInflationIsFilterpysPrior:
             weight="w",
             half_life=30.0,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             coef_half_life=50.0,
             p0=case.get("p0", 1.0),
             obs_var=case.get("obs_var"),
@@ -4460,6 +4469,7 @@ class TestRlsErrorInflationIsPadasips:
             half_life=half_life,
             delta=ridge,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             emit_error_inflation=True,
             emit_sigma=True,
             coef_every=0,
@@ -5003,6 +5013,7 @@ def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filte
             weight="w",
             half_life=100.0,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             covariance_form=form,
             **drift_kw,
         )

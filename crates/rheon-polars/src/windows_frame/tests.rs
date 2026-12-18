@@ -1374,8 +1374,10 @@ fn a_windows_state_version_moves_the_banks_schema_with_it() {
     // unchanged. 75 for PLAN 707's idle closes, kept in the bank file
     // alone, and PLAN 753's Kish sums, whose loader starts them from the
     // weights; with it windows state 16 (task 712, carried cross-sections):
-    // a version-15 state loads as a 16 unchanged.
-    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (16, 75));
+    // a version-15 state loads as a 16 unchanged. 76 for PLAN 763's noise
+    // gate on `rls` and `kalman`, the model states alone: the windows
+    // state unchanged.
+    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (16, 76));
     assert_eq!(MIN_WINDOWS_VERSION, 9);
 }
 

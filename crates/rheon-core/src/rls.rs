@@ -103,11 +103,30 @@
 //! bounds the variance over `σ²` from above: one forward substitution
 //! against the kept factor, `O(k²)`, the opt-in row field. This is
 //! `ewridge`'s `x' Σ̂⁻¹ x / n_kish` in sum form: `Σ̂ = A / s₁`,
-//! `n_kish = s₁² / s₂`. The noise gate reads the stream's bound
-//! `sqrt(1 + k_total / n_kish)`, `O(1)`: the average of `h` over the design is
-//! `edf / n_kish`, and the effective degrees of freedom under `delta`'s
+//! `n_kish = s₁² / s₂`. The noise gate reads the stream's statistic, `O(1)`,
+//! at `edf = k_total`: the effective degrees of freedom under `delta`'s
 //! fading prior, `tr(G A⁻¹)`, are at most `k_total` -- conservative, and
-//! exact once the prior has faded.
+//! exact once the prior has faded. A spec's model reads `ewridge`'s bound
+//! ([`crate::InflationForm::Bound`]), a row the fit has not seen,
+//!
+//! ```text
+//! error_inflation = sqrt(1 + k_total / (n_kish - k_total - 1))
+//! ```
+//!
+//! infinite while `n_kish <= k_total + 1`: the mean of an inverse Wishart
+//! matrix at equal weights, which bounds every weight profile
+//! (`crate::inflation`), so the default gate at `√2` opens once
+//! `n_kish > 2 k_total + 1`. The rows already fitted average `h` to
+//! `edf / n_kish`, the form a state saved before schema 76 goes on reading
+//! ([`crate::InflationForm::InSample`]): at `√2` it opens at
+//! `n_kish > k_total`, where an unseen row's error is still well above the
+//! noise. Measured against a simulation's true mean (400 streams, unit
+//! weights, five features), the three rows the in-sample form served first
+//! carried an estimation error of 1.26 times the noise variance, the
+//! bound's first three 0.62; after a clock gap of 20 half-lives, with
+//! `delta`'s prior long faded, the in-sample form reopened at `k_total` new
+//! rows and served the next six at 1.6 to 6.5 times the noise, rows the
+//! bound withholds.
 //!
 //! **Coefficient standard errors** (`se_coef`). By the same collapse,
 //! `Cov(beta) = σ² (s₂ / s₁) A⁻¹`, also from above: [`OnlineModel::coef_variance`]
@@ -241,6 +260,12 @@ pub struct Rls {
     /// is the default, and not part of the state, whose sums say the same.
     #[serde(skip)]
     min_weight_kish: bool,
+    /// The noise gate's statistic ([`crate::InflationForm`]): `Bound`, a row
+    /// the fit has not seen, which a spec sets; `InSample`, the rows already
+    /// fitted, in a state saved before schema 76, which goes on reading it,
+    /// and not written (the module doc).
+    #[serde(default, skip_serializing_if = "crate::inflation::is_in_sample")]
+    inflation_form: crate::InflationForm,
 }
 
 /// Whether [`ProjCache`] holds the projection against the factor `r` as it
@@ -662,6 +687,7 @@ impl Rls {
             faded: Some(1.0),
             proj: ProjCache::default(),
             min_weight_kish: false,
+            inflation_form: crate::InflationForm::InSample,
             cfg,
         })
     }
@@ -699,6 +725,7 @@ impl Rls {
         out.s2_scale = 0;
         out.seen = seen;
         out.min_weight_kish = template.min_weight_kish;
+        out.inflation_form = template.inflation_form;
         out.solve();
         out
     }
@@ -969,10 +996,13 @@ impl OnlineModel for Rls {
         }
     }
 
-    /// The gate's bound, `sqrt(1 + k_total / n_kish)` with
+    /// The gate's statistic at `edf = k_total` (less the constraints) and
     /// `n_kish = s₁² / s₂` (the module doc), the same for every target, as
-    /// the fit learns every target on the same rows. Infinite before the
-    /// fit has learned a row.
+    /// the fit learns every target on the same rows: under
+    /// [`crate::InflationForm::Bound`] `sqrt(1 + edf / (n_kish - edf - 1))`,
+    /// a row the fit has not seen, infinite while `n_kish <= edf + 1`; under
+    /// [`crate::InflationForm::InSample`], a state's saved before schema 76,
+    /// `sqrt(1 + edf / n_kish)`. Infinite before the fit has learned a row.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
         let q = self
             .cfg
@@ -981,13 +1011,22 @@ impl OnlineModel for Rls {
             .map_or(0, LinearConstraints::n_constraints);
         let k = self.cfg.k_total().saturating_sub(q) as f64;
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
-        let ratio = match self.kish_ratio() {
-            Some(r) => (1.0 + k * r / s1).sqrt(),
-            None => f64::INFINITY,
+        let ratio = if self.inflation_form.is_bound() {
+            let n = crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0);
+            crate::bound_ratio(k, n)
+        } else {
+            match self.kish_ratio() {
+                Some(r) => (1.0 + k * r / s1).sqrt(),
+                None => f64::INFINITY,
+            }
         };
         out.clear();
         out.resize(self.cfg.n_targets, ratio);
         true
+    }
+
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        self.inflation_form = form;
     }
 
     /// `sqrt(1 + ‖R⁻ᵀ z‖² s₂ / s₁)`, the row's leverage against the kept
@@ -3147,5 +3186,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod gate_tests;
 #[cfg(test)]
 mod leverage_tests;

@@ -88,6 +88,7 @@ def test_kalmans_square_root_is_statsmodels_exact_diffuse_filter_at_any_scale(sc
         weight="w",
         half_life=100.0,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         covariance_form="square_root",
     )
     got = rp.ModelBank([spec], threads=1).fit_predict(frame).unnest("k")["pred_y"]

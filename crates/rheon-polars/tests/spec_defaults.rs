@@ -105,8 +105,27 @@ fn ewridge_drops_the_count_floor_and_the_others_keep_theirs() {
         parsed("", "type = \"lasso\"\npenalties = [0.1]").min_periods_per_target(),
         vec![3.0]
     );
+    // `rls` and `kalman` gate on the bound by default, which stands in for
+    // the floor (PLAN 763); with the gate off, or on another form, the
+    // floor of a row a coefficient stays.
     assert_eq!(
         parsed("", "type = \"rls\"").min_periods_per_target(),
+        vec![0.0]
+    );
+    assert_eq!(
+        parsed("", "type = \"kalman\"\ncoef_half_life = 20.0").min_periods_per_target(),
+        vec![0.0]
+    );
+    assert_eq!(
+        parsed("max_error_inflation = inf", "type = \"rls\"").min_periods_per_target(),
+        vec![3.0]
+    );
+    assert_eq!(
+        parsed(
+            "error_inflation_form = \"per_row\"",
+            "type = \"kalman\"\ncoef_half_life = 20.0"
+        )
+        .min_periods_per_target(),
         vec![3.0]
     );
     assert_eq!(
@@ -232,8 +251,10 @@ fn the_stream_settings_resolve_as_documented() {
 /// to 0 (the README's last row), in the model too: the floor of its first
 /// solve is Kish's size of a row per unknown, not a weight (under
 /// `error_inflation_form = "in_sample"`, the form a kept state goes on
-/// under, the model keeps a weight of a row per unknown). Every other
-/// regression gates on that count itself.
+/// under, the model keeps a weight of a row per unknown). `rls` and a
+/// linear-Gaussian `kalman` gate on the bound by default too, with no floor;
+/// every other regression, and those two with the gate off, gates on that
+/// count itself.
 #[test]
 fn the_ridge_keeps_its_count_floor_in_the_model_and_gates_at_zero() {
     let r = resolved_with("", "type = \"ewridge\"");
@@ -243,6 +264,10 @@ fn the_ridge_keeps_its_count_floor_in_the_model_and_gates_at_zero() {
     assert_eq!(r["stream"]["min_weight"], json!([0.0]));
     assert_eq!(r["model"]["min_weight"], 3.0);
     let r = resolved_with("", "type = \"rls\"");
+    assert_eq!(r["stream"]["min_weight"], json!([0.0]));
+    assert_eq!(r["model"]["min_weight"], 0.0);
+    assert_eq!(r["stream"]["error_inflation_form"], "bound");
+    let r = resolved_with("max_error_inflation = inf", "type = \"rls\"");
     assert_eq!(r["stream"]["min_weight"], json!([3.0]));
     assert_eq!(r["model"]["min_weight"], 3.0);
 }

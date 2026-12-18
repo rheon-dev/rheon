@@ -288,12 +288,12 @@ for spec in specs:
 ```
 
 ```text
-      no_prior: mse 0.942 on the first 50, 0.972 after (noise 1)
+      no_prior: mse 0.896 on the first 50, 0.972 after (noise 1)
        trusted: mse 0.810 on the first 50, 0.963 after (noise 1)
-barely_trusted: mse 0.951 on the first 50, 0.972 after (noise 1)
+barely_trusted: mse 0.889 on the first 50, 0.972 after (noise 1)
 ```
 
-The tight prior (`0.810`) cuts early error sharply over the first 50 rows, after which all three filters settle near `0.97` as data outweighs the prior.
+The tight prior (`0.810`) cuts early error sharply over the first 50 rows, after which all three filters settle near `0.97` as data outweighs the prior. Each filter withholds its first 8 rows by default, until more than `2k + 1 = 7` rows stand behind its 3 coefficients, and the trusted prior is withheld with the others. That noise gate counts rows, not a prior's confidence, so set `max_error_inflation=inf` on a spec whose prior you trust to serve it from the first row.
 
 ## Key parameters
 

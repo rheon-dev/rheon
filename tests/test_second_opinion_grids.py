@@ -562,8 +562,13 @@ def leverage_rows(seed: int, n: int = 300) -> tuple[np.ndarray, np.ndarray, pl.D
 
 def influence_spec(kind: str) -> dict:
     """``TestInfluenceIsDffitsAtTheNewestRow``'s specs: a vanishing prior."""
+    # The noise gate off, as in `TestInfluenceIsDffitsAtTheNewestRow`.
     common: dict[str, Any] = dict(
-        targets=["y"], features=["x0", "x1"], half_life=float("inf"), emit_influence=True
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=float("inf"),
+        emit_influence=True,
+        max_error_inflation=float("inf"),
     )
     if kind == "rls":
         return rp.spec.rls("m", delta=1e-10, min_weight=3.0, **common)

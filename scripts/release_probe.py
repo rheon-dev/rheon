@@ -932,11 +932,19 @@ REACH: list[tuple[str, str, dict, list[str]]] = [
     # `min_weight` of one row's weight lets the next row arrive before then,
     # which predicts nothing and withholds as `below_warm_rows` (1.2.0
     # predicted 0.0 there: review round 9, B-1). With an intercept the first
-    # row sizes the diffuse intercept, and no row waits (task 278).
+    # row sizes the diffuse intercept, and no row waits (task 278). The noise
+    # gate is off, or it would withhold that row first (PLAN 763).
     (
         "kalman_unsized",
         "kalman",
-        dict(FIT, coef_half_life=50.0, standardize=True, min_weight=1.0, fit_intercept=False),
+        dict(
+            FIT,
+            coef_half_life=50.0,
+            standardize=True,
+            min_weight=1.0,
+            fit_intercept=False,
+            max_error_inflation=float("inf"),
+        ),
         [],
     ),
     *[

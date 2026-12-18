@@ -78,6 +78,7 @@ class TestRlsSeCoefIsLeastSquares:
             half_life=float("inf"),
             delta=1e-10,
             min_weight=3.0,
+            max_error_inflation=float("inf"),
             emit_se_coef=True,
             emit_sigma=True,
             coef_every=1,
@@ -116,6 +117,7 @@ class TestRlsRobustStandardErrorsAreTheSandwich:
             features=["x0", "x1"],
             delta=1e-10,
             min_weight=10.0,
+            max_error_inflation=float("inf"),
             emit_robust_se=True,
             robust_se_lags=lags,
             coef_every=0,
@@ -171,7 +173,9 @@ class TestInfluenceIsDffitsAtTheNewestRow:
             targets=["y"], features=["x0", "x1"], half_life=float("inf"), emit_influence=True
         )
         if kind == "rls":
-            spec = rp.spec.rls("m", delta=1e-10, min_weight=3.0, **common)
+            spec = rp.spec.rls(
+                "m", delta=1e-10, min_weight=3.0, max_error_inflation=float("inf"), **common
+            )
         else:
             # No `min_weight`: how it meets kalman's learning is being
             # changed elsewhere; with the noise given, the first prediction
@@ -182,6 +186,7 @@ class TestInfluenceIsDffitsAtTheNewestRow:
                 p0=1e7,
                 obs_var=1.0,
                 standardize=False,
+                max_error_inflation=float("inf"),
                 **common,
             )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("m")

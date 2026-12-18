@@ -120,6 +120,10 @@ def test_a_short_history_learns_as_it_did(kind):
     kw = dict(group="g", half_life=float("inf"), min_weight=25.0)
     if kind == "sgd":
         kw["learning_rate"] = 0.01
+    if kind == "kalman":
+        # Its noise gate withholds these rows by default (21 coefficients
+        # need Kish's size past 43); off, the fit's own numbers are read.
+        kw["max_error_inflation"] = float("inf")
     out = rp.ModelBank([_spec(kind, True, features, **kw)]).fit_predict(df)
     pred = out["m"].struct.field("pred_y").to_numpy().astype(float)
     ok = (pos >= 25) & (pos < 50)

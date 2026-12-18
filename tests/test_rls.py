@@ -113,6 +113,7 @@ class TestRls:
             weight="w",
             delta=1.0,
             min_weight=5.0,
+            max_error_inflation=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(df)
         x = np.column_stack([df["x0"].to_numpy(), df["x1"].to_numpy()])
@@ -138,7 +139,14 @@ class TestRls:
                 "y0": [2.0, 4.0, 1.0, None, 5.0],
             }
         )
-        spec = rp.spec.rls("m", targets=["y0"], features=["x0"], half_life=100.0, min_weight=1.0)
+        spec = rp.spec.rls(
+            "m",
+            targets=["y0"],
+            features=["x0"],
+            half_life=100.0,
+            min_weight=1.0,
+            max_error_inflation=float("inf"),
+        )
         out = rp.ModelBank([spec]).fit_predict(df)
         row = out.row(3, named=True)["m"]
         assert row["pred_y0"] is not None
@@ -171,6 +179,7 @@ class TestDeltaLimits:
             weight="w",
             half_life=float("inf"),
             min_weight=10.0,
+            max_error_inflation=float("inf"),
             **kw,
         )
         bank = rp.ModelBank([spec], threads=1)

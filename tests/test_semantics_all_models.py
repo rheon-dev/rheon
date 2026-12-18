@@ -166,9 +166,15 @@ GIVEN = {
 #: in-sample warm-up, whose first solve waits on ``min_weight`` alone: the
 #: bound's waits too until Kish's size of the rows learned reaches a row per
 #: coefficient, and under decay three rows read a hair under three.
-NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar"})
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman"})
 #: The noise gate off, as `NOISE_GATED` says.
 OFF = {"max_error_inflation": float("inf"), "error_inflation_form": "in_sample"}
+
+
+def off(model: str) -> dict:
+    """`OFF` in `model`'s words: ``kalman``'s form before the bound is
+    ``"per_row"``."""
+    return {**OFF, "error_inflation_form": "per_row"} if model == "kalman" else OFF
 
 
 @pytest.mark.parametrize(("model", "extra"), WITH_FEATURES, ids=WITH_FEATURES_IDS)
@@ -301,7 +307,7 @@ class TestWarmup:
         y = df["y0"].to_list()
         y[:10] = [None] * 10
         df = df.with_columns(y0=pl.Series(y, dtype=pl.Float64))
-        gate = OFF if model in NOISE_GATED else {}
+        gate = off(model) if model in NOISE_GATED else {}
         out = run(model, GIVEN.get(model, extra), df, min_weight=2.5, **gate)
         preds = slot(out, "pred_", model)
         neff = slot(out, "weight_sum", model)
@@ -369,7 +375,7 @@ class TestWarmup:
         prediction is checked as well. The noise gate (`NOISE_GATED`) is off:
         two rows for three coefficients leave no residual degrees of freedom."""
         df = frame(binary=model in BINARY, model=model)
-        gate = OFF if model in NOISE_GATED else {}
+        gate = off(model) if model in NOISE_GATED else {}
         # A kind that decays nothing (`decays`) is held to the same gate on
         # its undecayed weight, 0, 1, 2 and 3 before rows 0 to 3.
         decay = {"half_life": 2.0} if decays(model) else {}

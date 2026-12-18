@@ -220,7 +220,7 @@ A model should withhold predictions until it has learned enough data to produce 
 |---|---|---|---|
 | `min_weight` | by model, as the table of defaults gives | `weight_sum` is below it, or under the default its Kish size `(Σw)²/Σw²` | the weight behind the state |
 | `min_settled_frac` | `0`, off | the model has progressed less than this fraction toward its steady state under decay | $`\text{settled\_frac} = 1 - 2^{-T / \text{half\_life}}`$, with $`T`$ the total decayed clock seen (`0.5` at one half-life, `0.75` at two, regardless of row rate) |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $`\text{error\_inflation} = \sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}`$ on the first four, the error of a row the fit has not seen; $`\sqrt{1 + \text{edf} / n_{\text{kish}}}`$ on the rest: effective degrees of freedom against Kish's effective count |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls` and a linear-Gaussian `kalman`; off on `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $`\text{error\_inflation} = \sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}`$ on the first six, the error of a row the fit has not seen; $`\sqrt{1 + \text{edf} / n_{\text{kish}}}`$ on the rest: effective degrees of freedom against Kish's effective count |
 
 **`weight_sum` has the same definition in every model, so one `min_weight` threshold behaves consistently across a bank.** It records the accumulated weight left by prior rows before the current row's decay or learning step. That count starts at `0` on row `1` and reflects the state behind each prediction ([`weight_sum`: the weight behind a prediction](explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)).
 
@@ -232,11 +232,13 @@ The default depends on the model:
 
 | default | models |
 |---|---|
-| one per unknown: the features, and the intercept when there is one | `lasso`, `kalman`, `huber`, `quantile`, `expectile`, `rls`, `sgd`, `pa`, `ftrl`, `glm` |
+| one per unknown: the features, and the intercept when there is one | `lasso`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm` |
 | the feature count plus one (1 for `holt`) | `ew_cov`, `ew_class`, `kmeans`, `micro`, `holt` |
 | 3 | `marginal`, `deco` |
 | 1 | `bocpd` |
-| 0, each having a gate of its own or nothing to gate | `ewridge`, `ewm_moments`, `seqtest`, `rcov`, `hmm`, `corrchange`, `audit`, `hawkes`, `garch`, `dcc`, `realized`, `pca`, `power_variation`, `tdigest`, `ddsketch`, `ar`, `spectral`, `sarima`, `gmm`, `isotonic`, `krls`, `vector_ar`, `dependence`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor`, `bandit`, `dist_fit`, `half_space_trees`, `random_cut_forest` |
+| 0, each having a gate of its own or nothing to gate | `ewridge`, `rls`, `kalman`, `ewm_moments`, `seqtest`, `rcov`, `hmm`, `corrchange`, `audit`, `hawkes`, `garch`, `dcc`, `realized`, `pca`, `power_variation`, `tdigest`, `ddsketch`, `ar`, `spectral`, `sarima`, `gmm`, `isotonic`, `krls`, `vector_ar`, `dependence`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor`, `bandit`, `dist_fit`, `half_space_trees`, `random_cut_forest` |
+
+`rls` and a linear-Gaussian `kalman` set no floor because their default noise gate stands in for it: it opens only past $2k + 1$ effective rows, beyond the floor of $k$. With that gate off (`max_error_inflation=inf`), on its earlier statistic (`error_inflation_form="in_sample"` on `rls`, `"per_row"` on `kalman`), or on a non-Gaussian `kalman`, which has no noise gate, they take the floor of one row per unknown.
 
 When `ewridge` constrains slopes with `coef_min`, `coef_max`, or `coef_sum`, it keeps its default `min_weight` of `0` and applies `max_error_inflation` from the unconstrained fit on the same moments. Because the constrained estimate projects onto a convex set containing the true coefficients, its estimation error cannot exceed the unconstrained error, making the unconstrained gate conservative.
 
@@ -247,9 +249,9 @@ When `ewridge` constrains slopes with `coef_min`, `coef_max`, or `coef_sum`, it 
 | model | `error_inflation` | default and behavior |
 |---|---|---|
 | `ewridge`, `ar`, `vector_ar`, `hawkes` | $\sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}$ under default `error_inflation_form="bound"`, or $\sqrt{1 + \text{edf} / n_{\text{kish}}}$ under `error_inflation_form="in_sample"` | on by default at $\sqrt{2}$ (first solve waits on Kish size under `"bound"`); under `coef_min`, `coef_max`, or `coef_sum` on `ewridge`, read from the unconstrained fit on the same moments |
-| `rls` | $\sqrt{1 + k / n_{\text{kish}}}$, where $k$ is the coefficient count (`edf` is bounded by $k$ under the fading prior) | off unless set |
+| `rls` | $\sqrt{1 + k / (n_{\text{kish}} - k - 1)}$ under default `error_inflation_form="bound"`, or $\sqrt{1 + k / n_{\text{kish}}}$ under `"in_sample"`, where $k$ is the coefficient count (`edf` is bounded by $k$ under the fading prior) | on by default at $\sqrt{2}$, with no `min_weight` floor beside it |
 | `lasso` | $\sqrt{1 + \text{df} / n_{\text{kish}}}$ per penalty, where $\text{df}$ counts active coefficients plus any intercept | off unless set |
-| `kalman` | $\sqrt{1 + z^\top P z / R}$ per row, using the posterior covariance propagated across the clock gap over the observation noise | off unless set; evaluated per row so out-of-support feature vectors can be withheld while typical rows pass |
+| `kalman` | $\sqrt{1 + k / (n_{\text{kish}} - k - 1)}$ under default `error_inflation_form="bound"`, $n_{\text{kish}}$ of the rows the filter remembers (each row's weight fading by the trace of $P$ before over after the step's ageing, $2^{-d/h}$ under a scalar `coef_half_life`); or $\sqrt{1 + z^\top P^- z / R}$ per row under `"per_row"`, the prior covariance over the observation noise, which counts the coefficients' drift too | on by default at $\sqrt{2}$ on a linear-Gaussian filter, with no `min_weight` floor beside it; a `coef_half_life` whose memory never passes $2k + 1$ rows is withheld throughout, told before the first row; off on nonlinear filters |
 | `glm` | $`\sqrt{1 + W(\hat{\eta}(x)) \rho\, \tilde{x}^\top (G + P)^{-1} \tilde{x}}`$ per row, using the row's Fisher weight, Kish decay variance share $`\rho`$, and inverse penalized Fisher information | off unless set; evaluated per row (the family's dispersion cancels; `summary()` reports the stream average $`\sqrt{1 + \text{edf} / n_{\text{kish}}}`$) |
 
 **Every output row reports model readiness and why any prediction was withheld.** Gates are checked in fixed precedence order, and `withheld_reason` records the first active reason (see [Three gates on one spec](#three-gates-on-one-spec) for a working example):

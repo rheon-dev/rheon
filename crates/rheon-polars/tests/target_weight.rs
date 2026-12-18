@@ -69,10 +69,14 @@ const OWN: [&str; 5] = [
     r#"{"type": "huber"}"#,
 ];
 
-/// `ewridge`'s noise gate is on by default; off, so `min_weight` is the
+/// `ewridge`'s, `rls`'s and `kalman`'s noise gate is on by default; off, so `min_weight` is the
 /// only gate a row meets.
 fn gates_off(model: &str) -> &'static str {
-    if model.contains("ewridge") {
+    // `rls` and `kalman` gate on the bound by default too (PLAN 763).
+    if ["ewridge", "rls", "kalman"]
+        .iter()
+        .any(|m| model.contains(m))
+    {
         r#", "max_error_inflation": "inf""#
     } else {
         ""

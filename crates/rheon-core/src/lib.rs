@@ -1437,7 +1437,21 @@ pub use window::{
 ///   row's fade from the load, its next check reading the fade before the
 ///   load as spread. The form with the share is the cases
 ///   `glm_adaptive_midway` and `expectile_adaptive_midway`.
-pub const SCHEMA_VERSION: u32 = 75;
+/// - 76 (2026-12-18, PLAN 763): the noise gate of `rls` and of a
+///   linear-Gaussian `kalman` reads the bound on Kish's size of the rows
+///   behind the fit, on by default at `√2`. `rls` keeps its gate's form
+///   (`inflation_form`, written only when it is the bound), and `kalman`
+///   keeps beside each covariance the two sums of its own memory's weights
+///   (`gate`: `s₁` a covariance and `Σw²` scaled, aged row by row by the
+///   filter's retention `tr(P)` before over after the row's ageing), written
+///   only under the bound. A state of 75 or earlier has neither, and its
+///   gate reads the in-sample form (`rls`) or each row's own variance
+///   (`kalman`), as it did; a bank pins the specs that left the form out to
+///   the form they read, with `max_error_inflation` already pinned to `inf`
+///   where it was left out. The forms with the sums are the cases
+///   `kalman_bound` and `rls_bound`; 75's fixtures are kept
+///   (`tests/state_fixtures/v75/`).
+pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

@@ -63,6 +63,7 @@ def test_irregular_clock_matches_statsmodels_wls_and_rls():
         obs_var=1.0,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
     )
     r_spec = rp.spec.rls(
         "r",
@@ -74,6 +75,7 @@ def test_irregular_clock_matches_statsmodels_wls_and_rls():
         half_life=h,
         delta=1.0 / p0,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
     )
     bank = rp.ModelBank([k_spec, r_spec], threads=1)
     bank.fit(df)
@@ -124,6 +126,7 @@ def test_information_kept_across_gap_and_fifty_half_lives_cap():
             p0=p0,
             standardize=False,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
             emit_se_coef=True,
         )
         bank = rp.ModelBank([spec], threads=1)
@@ -195,6 +198,7 @@ def test_null_target_run_equals_clock_gap_and_split_gap_invariance(n_nulls):
         p0=5.0,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
     )
     after_row = pl.DataFrame(
         {
@@ -265,6 +269,7 @@ def test_null_target_run_equals_clock_gap_and_split_gap_invariance(n_nulls):
         p0=100.0,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         emit_se_coef=True,
     )
     b_before = rp.ModelBank([info_spec], threads=1)
@@ -338,6 +343,7 @@ def test_explicit_q_matches_statsmodels_kalman_filter(revert):
         revert_half_life=revert,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
     )
     out = rp.ModelBank([spec], threads=1).fit_predict(df)["k"].struct.unnest()
     got_pred = out["pred_y"].to_numpy()
@@ -395,6 +401,7 @@ def test_smoother_and_horizons_match_numpy_discount_rts_and_correlated_per_slot(
         p0=p0,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         smooth_lag=lag,
         emit_smoothed_se=True,
         forecast_spans=spans,
@@ -522,6 +529,7 @@ def test_correlated_features_retain_half_life_silence_and_split_gap():
                     p0=1.0,
                     standardize=False,
                     min_weight=0.0,
+                    max_error_inflation=float("inf"),
                     coef_every=1,
                 ),
                 rp.spec.rls(
@@ -534,6 +542,7 @@ def test_correlated_features_retain_half_life_silence_and_split_gap():
                     half_life=h,
                     delta=1.0,
                     min_weight=0.0,
+                    max_error_inflation=float("inf"),
                     coef_every=1,
                 ),
             ]
@@ -583,6 +592,7 @@ def test_correlated_features_retain_half_life_silence_and_split_gap():
         p0=1.0,
         standardize=False,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         forecast_spans=[0.0],
     )
     t_end = float(n - 1)
@@ -674,6 +684,7 @@ def test_tiny_revert_half_life_warnings_and_withheld_reason_contracts():
         half_life=50.0,
         coef_half_life=20.0,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
     )
     df_null = pl.DataFrame(
         {"x": [1.0, 2.0, None, 3.0], "y": [1.0, 2.0, 3.0, 4.0]},
@@ -716,6 +727,7 @@ def test_pattern_c_information_kept_across_gap_matches_rls(gap):
             half_life=h,
             delta=1e-9,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         ),
         rp.spec.ewridge(
             "ewridge",
@@ -742,6 +754,7 @@ def test_pattern_c_information_kept_across_gap_matches_rls(gap):
             p0=1e6,
             standardize=False,
             min_weight=0.0,
+            max_error_inflation=float("inf"),
         ),
     ]
 

@@ -1404,6 +1404,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 310),
     (73, 347),
     (74, 368),
+    (75, 394),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -2640,6 +2641,8 @@ mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
+#[path = "state_fixtures_parts/gate_bound.rs"]
+mod gate_bound;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/realized_bv.rs"]
@@ -3516,7 +3519,11 @@ fn kalmans_square_root_is_written_as_its_factor() {
             && (0..k * k).any(|ij| ij / k > ij % k && l[ij] != 0.0)
     };
     // `kalman_calibrated` too, unstandardized (review 584, M1-2).
-    let roots = ["kalman_square_root", "kalman_calibrated"];
+    let roots = [
+        "kalman_square_root",
+        "kalman_calibrated",
+        "kalman_bound_root",
+    ];
     for name in roots {
         let f = frozen::ALL
             .iter()
@@ -5098,6 +5105,9 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
         "kalman_horizons",
         "kalman_prior_loglik_mahal",
         "kalman_tied",
+        "kalman_bound",
+        "kalman_bound_root",
+        "kalman_bound_shared",
     ];
     for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
