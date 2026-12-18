@@ -912,15 +912,18 @@ Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the t
 \min(c,\; \text{loss} / q), & \texttt{mode="pa1"} \\
 \text{loss} / (q + 1 / (2 c)), & \texttt{mode="pa2"}
 \end{cases} \\
-\beta &\leftarrow \beta + \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \cdot z
+u &= \frac{\sum \lambda^{a} w^2}{\sum \lambda^{a} w} \\
+\beta &\leftarrow \beta + \min(w / u, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \cdot z
 \end{aligned}
 ```
+
+`u` is the weights' own size: the rows' mean weight, each counted by its weight as the fit holds it (`λ^a` a row's decay), over the rows that carried the target, the current row in. It is 1 at weights of 0 and 1, so a row of that size takes its whole step, a lighter one the share `w / u`, and a heavier one counts as one of it; weights times any constant give the same fit.
 
 Under the default `standardize=True`, `sgd`'s scaler forms standardized vector `z̃` in place of `z`. After scaler warm-up, coefficients remain in caller units and each step maps back using the row's running means `mᵢ` and standard deviations `sᵢ`:
 
 ```math
 \begin{aligned}
-\text{step} &= \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \\
+\text{step} &= \min(w / u, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \\
 \beta_i &\leftarrow \beta_i + \frac{\text{step} \cdot \tilde{z}_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 + \text{step} - \sum_i \frac{m_i \cdot \text{step} \cdot \tilde{z}_i}{s_i}
 \end{aligned}
 ```

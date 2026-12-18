@@ -1605,6 +1605,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 hst_reference_weight::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
+            if own_size_788::kept(schema, f.name) {
+                own_size_788::check(&case, &mut m, f, &what);
+                continue;
+            }
             if glm_own_size::kept(schema, f.name) {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
                 continue;
@@ -2535,6 +2539,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/own_size_788.rs"]
+mod own_size_788;
 #[path = "state_fixtures_parts/per_node.rs"]
 mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
@@ -2984,6 +2990,40 @@ fn the_warm_ups_new_forms_are_written() {
         } else {
             assert_eq!(terms, None, "{name}: terms past the switch {w}");
         }
+    }
+}
+
+/// The weights' own size (PLAN 788): a case whose rows weigh other than 0
+/// and 1 keeps each target's `u`, one finite size above 0 a target, which a
+/// stream of weights 0 and 1 writes none of (`model_contract`'s
+/// `weights_of_zero_and_one_keep_no_unit`).
+#[test]
+fn the_weights_own_size_is_written() {
+    if regenerating() {
+        return;
+    }
+    for name in [
+        "pa",
+        "pa_average",
+        "pa_kish",
+        "pa_warming",
+        "ftrl",
+        "ftrl_kish",
+        "ftrl_standardized",
+        "ftrl_standardized_warming",
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let u = at(&v, &["model", f.variant, "own_size"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: no own_size"));
+        assert!(
+            !u.is_empty()
+                && u.iter().all(|u| u
+                    .as_f64()
+                    .is_some_and(|u| u.is_finite() && u > 0.0 && u != 1.0)),
+            "{name}: {u:?}"
+        );
     }
 }
 

@@ -174,6 +174,7 @@ mod seqtest;
 mod sgd;
 pub mod sgt;
 pub use gramfit::shard_merge;
+mod own_size;
 mod shrink;
 mod since;
 mod solve;

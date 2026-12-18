@@ -14,7 +14,8 @@
 //!   where `ewridge` is not.
 //!
 //! Per row (`z` includes the intercept when configured, `p` the predicted
-//! probability, `g_i = (p - y) * z_i * w` the gradient):
+//! probability, `g_i = (p - y) * z_i * w / u` the gradient, `u` the weights'
+//! own size, *Row weights* below):
 //!
 //! ```text
 //! predict: b_0 = -zz_0 / d_0                                               intercept, under a half_life
@@ -95,13 +96,27 @@
 //! the model with `fit_intercept = false` (or `l1 = l2 = 0`) is river's to
 //! the bit, and Vowpal Wabbit's to its single precision.
 //!
-//! **Row weights** (docs/PLAN.md task 151). The gradient is `(p − y)·z·w`,
-//! an importance weight as Vowpal Wabbit's, and `l1` and `l2` are a prior of
-//! fixed mass against evidence that grows with weight and density: under a
-//! half-life the effective slope penalty is `l1 / W` for the weight the
-//! window holds. The sum-scale family, beside `rls`'s ridge, `ridge_scale`
-//! and `kalman`'s observation precision; the mean-scale sparse fit, invariant
-//! to both, is `lasso`.
+//! **Row weights** (docs/PLAN.md tasks 151 and 788). The gradient is
+//! `(p − y)·z·w/u`, an importance weight as Vowpal Wabbit's read in the
+//! stream's own unit,
+//!
+//! ```text
+//! u = Σ λ^a w² / Σ λ^a w        over the rows that taught the target, the row in
+//! ```
+//!
+//! the rows' mean weight, each counted by its weight as the fit holds it
+//! ([`crate::own_size`]): 1 to the bit at weights of 0 and 1, `c` at weights
+//! all `c`. `beta/alpha`, `l1` and `l2` are a prior of fixed mass against
+//! evidence that grows with the rows, so they are worth the same number of
+//! rows at weights times any constant, and the fit is the same (times a
+//! power of two, to the bit). Read in the weight's own units, as it was,
+//! weights times `1e-3` made every gradient a thousandth, AdaGrad's
+//! normalised step much the same but the prior a thousand times the rows'
+//! worth. Under a half-life the effective slope penalty is `l1 / W` for the
+//! rows' weight `W` the window holds, in those rows. The first row is the
+//! stream's own size whatever its weight; a row far heavier than the rest
+//! makes the rest light beside it until it fades. The mean-scale sparse
+//! fit is `lasso`.
 //!
 //! **No centring without `standardize`** (docs/PLAN.md task 215). With
 //! `standardize = false`, a coefficient's error reaches the prediction
@@ -346,6 +361,12 @@ pub struct Ftrl {
     /// while the floor reads the weight (schema 75).
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
+    /// Per target, the weights' own size `u` ([`crate::own_size`]) over the
+    /// rows that taught it, aged as `w_target` is: the gradient reads a
+    /// row's weight over it, `(p − y)·z·w/u`. Empty, and not written, while
+    /// every one is 1, as at weights of 0 and 1.
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
 }
 
 fn no_warmup(w: &Warmup) -> bool {
@@ -402,6 +423,7 @@ impl Ftrl {
             y_spread,
             decay_cache: crate::shrink::ExpCache::default(),
             kish: Default::default(),
+            own_size: Vec::new(),
             cfg,
         })
     }
@@ -444,6 +466,12 @@ impl Ftrl {
 
     pub fn n_eff(&self) -> f64 {
         self.w_sum
+    }
+
+    /// Target `j`'s weights' own size `u` ([`crate::own_size`]): the
+    /// gradient reads a row's weight over it. 1 at weights of 0 and 1.
+    pub fn own_size(&self, j: usize) -> f64 {
+        crate::own_size::of(&self.own_size, j)
     }
 
     /// Per target, the weight of the rows that carried it: what its
@@ -611,7 +639,15 @@ impl Ftrl {
     /// are owed, so the fit does not move (the module docs). The overflow
     /// skip came after the owed decay, which had moved as though the row
     /// taught, and the next prediction moved 2.2% (review 2026-10-05, CC3).
-    fn teach(&mut self, j: usize, p: f64, y: Option<f64>, lam: f64, weight: f64) -> bool {
+    fn teach(
+        &mut self,
+        j: usize,
+        p: f64,
+        y: Option<f64>,
+        lam: f64,
+        weight: f64,
+        step_w: f64,
+    ) -> bool {
         let Some(yj) = y else { return false };
         if weight <= 0.0 {
             return false;
@@ -676,6 +712,10 @@ impl Ftrl {
         } else {
             p - yb
         };
+        // The gradient reads the row's weight in the stream's own unit,
+        // `w/u` (the module docs, *Row weights*); the target's spread above
+        // reads it as a share of the weights, free of their unit already.
+        let weight = step_w;
         // `n_i += ...` never decays an `inf` away, so a row whose increment
         // would overflow (a feature at the input bound with a comparable weight
         // or, under the squared loss, a comparable error) is skipped rather
@@ -1570,7 +1610,21 @@ impl OnlineModel for Ftrl {
             if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 pred[j] = p;
             }
-            let taught = self.teach(j, p, y[j], lam, weight);
+            // The weights' own size with the row in, kept where the row
+            // teaches: the gradient reads the row's weight over it.
+            let unit = if weight > 0.0 && y[j].is_some() {
+                crate::own_size::after(
+                    crate::own_size::of(&self.own_size, j),
+                    lam * self.w_target[j],
+                    weight,
+                )
+            } else {
+                1.0
+            };
+            let taught = self.teach(j, p, y[j], lam, weight, weight / unit);
+            if taught && weight > 0.0 {
+                crate::own_size::set(&mut self.own_size, m, j, unit);
+            }
             // The target's own weight, aged by the row and carrying it only
             // where it taught (`crate::model::age_target_weights`'
             // expression): read above, and in `teach`, as it stood before
@@ -1683,7 +1737,10 @@ impl OnlineModel for Ftrl {
                         "its running sums have the wrong shape",
                     ));
                 }
-                if m.w_target.len() != n || !m.kish.fits(n) {
+                if m.w_target.len() != n
+                    || !m.kish.fits(n)
+                    || !crate::own_size::fits(&m.own_size, n)
+                {
                     return Err(crate::model::damaged(
                         "ftrl",
                         "its saved target weights have the wrong shape",
@@ -1935,29 +1992,43 @@ mod tests {
     /// four times as far only on the first row, where the coefficient is
     /// still 0, and slows its coordinate's rate more than four light rows
     /// would (review 2026-09-12, D10).
+    ///
+    /// The weight is read over the stream's own size `u` (PLAN 788): the
+    /// first row is the stream's own size whatever its weight, and after a
+    /// row of weight 1 a row of weight 4 makes `u = 17/5` and its gradient
+    /// reads `4/u` of a unit row's.
     #[test]
     fn the_row_weight_scales_the_gradient() {
-        let run = |w: f64, reps: usize| {
+        let run = |w0: f64, w: f64, reps: usize| {
             let mut c = cfg(1, 1);
             c.loss = FtrlLoss::Squared;
             c.min_weight = 0.0;
             c.l1 = 0.0;
             c.l2 = 0.0;
+            c.beta = 1e300;
             let mut m = Ftrl::new(c).unwrap();
+            m.step(&[0.0], &[Some(0.0)], 0.0, w0);
             for _ in 0..reps {
                 m.step(&[1.0], &[Some(1.0)], 0.0, w);
             }
-            m.zz[0][0]
+            (m.zz[0][0], m.own_size(0))
         };
         // Zero weight is a no-op.
-        assert_eq!(run(0.0, 5), 0.0);
-        // A heavier row moves further than a lighter one, in the same direction.
-        let (light, heavy) = (run(1.0, 1), run(4.0, 1));
-        assert!(heavy.abs() > light.abs(), "{heavy} vs {light}");
+        assert_eq!(run(1.0, 0.0, 5).0, 0.0);
+        // A heavier row moves further than a lighter one, in the same
+        // direction: with `beta` that large the coefficient stays at 0, so the
+        // gradient is linear in the row's weight over `u`.
+        let (light, u1) = run(1.0, 1.0, 1);
+        let (heavy, u4) = run(1.0, 4.0, 1);
+        assert_eq!(u1, 1.0);
+        assert!((u4 - 3.4).abs() < 1e-15, "{u4}");
         assert_eq!(heavy.signum(), light.signum());
-        // And exactly four times as far on the first row, where the state is
-        // still zero so the gradient is linear in the weight.
-        assert!((heavy - 4.0 * light).abs() < 1e-12, "{heavy} vs {light}");
+        assert!(
+            (heavy - 4.0 / 3.4 * light).abs() < 1e-12,
+            "{heavy} vs {light}"
+        );
+        // Every weight times a constant moves no gradient.
+        assert_eq!(run(4.0, 16.0, 1).0.to_bits(), heavy.to_bits());
     }
 
     #[test]
@@ -2293,7 +2364,7 @@ mod tests {
         for (i, (x, y)) in rows[..100].iter().enumerate() {
             m1.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
-        let bytes = rmp_serde::to_vec(&m1.state()).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m1.state()).unwrap();
         let mut m2 = Ftrl::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         for (x, y) in &rows[100..] {
             assert_eq!(
@@ -2311,7 +2382,10 @@ mod tests {
     /// (intercept outside `l1`/`l2`, review 2026-12-11 GLM-01; with
     /// `fit_intercept = false`, `l1·|b| + l2/2·b²` applies). `d` starts at
     /// `β/α` and ages together with `zz` and `n` from the first row that
-    /// teaches the target. Every row here is `(clock, target, weight)`.
+    /// teaches the target. The gradient reads the row's weight over the
+    /// weights' own size `u = Σλ^a w² / Σλ^a w` of the rows that taught
+    /// it, the row in (PLAN 788), kept here as its two sums. Every row here
+    /// is `(clock, target, weight)`.
     fn decayed_longhand(
         c: &FtrlCfg,
         rows: &[(f64, Option<f64>, f64)],
@@ -2325,6 +2399,7 @@ mod tests {
         // The clock since the last row that taught the target.
         let mut since = 0.0f64;
         let mut taught_any = false;
+        let (mut u_num, mut u_den) = (0.0f64, 0.0f64);
         let mut preds = Vec::with_capacity(rows.len());
         for &(clock, y, weight) in rows {
             if taught_any {
@@ -2350,9 +2425,13 @@ mod tests {
                 zz *= lam;
                 n *= lam * lam;
                 d *= lam;
+                u_num *= lam;
+                u_den *= lam;
             }
             taught_any = true;
-            let g = (b - y) * weight;
+            u_num += weight * weight;
+            u_den += weight;
+            let g = (b - y) * weight / (u_num / u_den);
             let s = ((n + g * g).sqrt() - n.sqrt()) / c.alpha;
             zz += g - s * b;
             n += g * g;
@@ -2685,14 +2764,17 @@ mod tests {
         c.min_weight = 0.0;
         c.loss = FtrlLoss::Squared;
         let (mut light, mut without) = (Ftrl::new(c.clone()).unwrap(), Ftrl::new(c).unwrap());
+        // A row of weight 1 first: the stream's own size is then 1, and the
+        // light row is light beside it (a first row is the stream's own size
+        // whatever its weight, PLAN 788).
+        light.step(&[0.5], &[Some(2.0)], 0.0, 1.0);
+        without.step(&[0.5], &[Some(2.0)], 0.0, 1.0);
         light.step(&[0.5], &[Some(2.0)], 0.0, 1e-170);
         for i in 1..12 {
             let y = 2.0 + 0.1 * f64::from(i);
             let (a, b) = (
                 light.step(&[0.5], &[Some(y)], 1.0, 1.0).pred[0],
-                without
-                    .step(&[0.5], &[Some(y)], if i == 1 { 0.0 } else { 1.0 }, 1.0)
-                    .pred[0],
+                without.step(&[0.5], &[Some(y)], 1.0, 1.0).pred[0],
             );
             assert!(a.is_finite(), "row {i}: {a}");
             assert!(

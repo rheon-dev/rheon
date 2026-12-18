@@ -556,8 +556,8 @@ def ftrl(
 
     Reach for ``ftrl`` on 0/1 targets or wide linear streams when you want an
     L1 penalty that zeroes weak slopes in O(k) time per row. Use :func:`lasso`
-    for an L1 penalty on the mean scale that stays invariant to stream weight
-    and row density, and :func:`sgd` for other losses or slope constraints.
+    for an L1 penalty on the mean scale that stays invariant to row density,
+    and :func:`sgd` for other losses or slope constraints.
 
     .. rubric:: Parameters
 
@@ -679,8 +679,9 @@ def ftrl(
               = (beta + sqrt(n_i)) / alpha    (infinite half_life)
         p     = sigmoid(clamp(z . b, +/- 30))   (m_y + s_y * (z . b) for squared + standardize)
         n_i   <- λ^2 * n_i ;  zz_i <- λ * zz_i ;  d_i <- λ * d_i
-        g_i   = (p - y) * z_i * w               (divided by s_y for squared + standardize)
-        v_i   = p * (1 - p) * (z_i * w)^2       (decayed logistic: predictable Fisher)
+        u     = sum(λ^a w^2) / sum(λ^a w)       (the weights' own size, the row in)
+        g_i   = (p - y) * z_i * w / u           (divided by s_y for squared + standardize)
+        v_i   = p * (1 - p) * (z_i * w / u)^2   (decayed logistic: predictable Fisher)
               = g_i^2                           (otherwise: squared gradient)
         s_i   = (sqrt(n_i + v_i) - sqrt(n_i)) / alpha
         g_i   = clamp(g_i, +/- max_step * (r_i' + l2_i))       (when max_step is finite)
@@ -688,7 +689,12 @@ def ftrl(
 
     Here ``b`` holds the working coefficients, ``p`` is the out-of-sample
     prediction before learning, and ``r_i' = r_i + s_i`` is the updated rate
-    (with ``l2_0 = 0`` on the intercept).
+    (with ``l2_0 = 0`` on the intercept). ``u`` is the rows' mean weight, each
+    counted by its weight as the fit holds it (``λ^a`` a row's decay), over the
+    rows that taught the target: one row's weight of the stream, 1 at weights
+    of 0 and 1. A row's weight is read over it, so ``beta``, ``l1`` and ``l2``
+    are worth the same number of rows at weights times any constant, and the
+    fit is the same.
 
     .. rubric:: Examples
 
@@ -827,10 +833,10 @@ def pa(
     ``min_weight``, ``group``, and diagnostic switches) are documented in
     :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
     the target is present, while ``weight_sum`` counts all rows. In the
-    update, row weights below 1 scale the step proportionally and weights
-    above 1 are capped at 1 so a heavy row cannot overshoot the margin
-    constraint (``weight_sum``, the scaler, and ``sigma`` still use the full
-    weight).
+    update, a row's weight is read over the stream's own size ``u`` (below):
+    a lighter row scales the step by ``w / u`` and a heavier one is capped at
+    a whole step so it cannot overshoot the margin constraint
+    (``weight_sum``, the scaler, and ``sigma`` use the weight itself).
 
     ``mode``
         Passive-aggressive variant: ``"pa"`` (unbounded), ``"pa1"`` (default,
@@ -915,7 +921,15 @@ def pa(
         pa    tau = loss / q                 (unbounded)
         pa1   tau = min(c, loss / q)         (capped at c)
         pa2   tau = loss / (q + 1 / (2c))    (damped by c)
-        b    += min(w, 1) * tau * sign(y - p) * z
+        u     = sum(lam^a w^2) / sum(lam^a w)    (the weights' own size, the row in)
+        b    += min(w / u, 1) * tau * sign(y - p) * z
+
+    ``u`` is the rows' mean weight, each counted by its weight as the fit
+    holds it (``lam^a`` a row's decay), over the rows that carried the
+    target: one row's weight of the stream, 1 at weights of 0 and 1. A row
+    of that size takes its whole step, a lighter one its share ``w / u``,
+    and a heavier one counts as one of it, so weights times any constant
+    give the same fit.
 
     After moment warm-up under ``standardize = True``, coefficients live in
     raw feature units, ``p = [1, x] . b``, and the step maps back via the
@@ -923,7 +937,7 @@ def pa(
 
     .. code-block:: text
 
-        step = min(w, 1) * tau * sign(y - p)
+        step = min(w / u, 1) * tau * sign(y - p)
         b_i += step * z_i / s_i
         b_0 += step - sum_i m_i * step * z_i / s_i
 

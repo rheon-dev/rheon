@@ -263,6 +263,10 @@ struct Seen<'a> {
     z: &'a [f64],
     sc: &'a [f64],
     w: f64,
+    /// The weights' own size with the row in, `Σλ^a w² / Σλ^a w` over the
+    /// rows that carried the target (PLAN 788): `pa` reads its step's
+    /// weight over it.
+    u: f64,
     spread: f64,
 }
 
@@ -283,8 +287,16 @@ fn against_the_equations(
     let (mut stepped, mut moved) = (0, 0);
     // Kish's sums over the warm-up's rows, for the floor before the switch.
     let (mut kw, mut kw2) = (0.0f64, 0.0f64);
+    // Each target's two sums of the weights' own size.
+    let mut own = [(0.0f64, 0.0f64); 2];
     for (i, (x, y, w)) in rows(260).into_iter().enumerate() {
         let d = if i == 0 { 0.0 } else { 1.0 };
+        let lam = if i == 0 { 1.0 } else { LAM };
+        for (j, o) in own.iter_mut().enumerate() {
+            let carried = y[j].is_some_and(f64::is_finite) && w > 0.0;
+            let w = if carried { w } else { 0.0 };
+            *o = (lam * o.0 + w * w, lam * o.1 + w);
+        }
         let one = one_row(&history, &counts);
         if !model.switched() {
             let n = if kw2 > 0.0 { kw * kw / kw2 } else { 0.0 };
@@ -311,6 +323,7 @@ fn against_the_equations(
                 z: &z,
                 sc: &sc,
                 w,
+                u: own[j].0 / own[j].1,
                 spread: spread.get(j).copied().unwrap_or(f64::NAN),
             };
             let Some(dbeta) = step_of(&seen) else {
@@ -351,8 +364,8 @@ fn against_the_equations(
 
 /// `pa`'s step after the switch (the module doc): `p = x̃ᵀb`, the loss
 /// outside the tube `eps σ_y`, `σ_y²` the target's spread as the row
-/// arrives, `s = ‖z‖²`, `tau` by the mode, `Δβ = min(w, 1) tau sign(y − p)
-/// z`; then mapped and projected. Under each mode, each constraint, with
+/// arrives, `s = ‖z‖²`, `tau` by the mode, `Δβ = min(w/u, 1) tau sign(y −
+/// p) z` (`u` the weights' own size); then mapped and projected. Under each mode, each constraint, with
 /// and without an intercept.
 #[test]
 fn pa_past_the_switch_steps_and_projects_as_written() {
@@ -387,7 +400,7 @@ fn pa_past_the_switch_steps_and_projects_as_written() {
                     if loss == 0.0 || norm <= 0.0 {
                         return None;
                     }
-                    let tau = s.w.min(1.0)
+                    let tau = (s.w / s.u).min(1.0)
                         * match mode {
                             PaMode::Pa => loss / norm,
                             PaMode::Pa1 => (loss / norm).min(c),

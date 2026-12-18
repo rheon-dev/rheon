@@ -1407,9 +1407,13 @@ def pa_ref(
 
         p = z . b    loss = max(0, |y - p| - eps * sigma)    s = ||z||^2  (the intercept's 1 in)
         pa: tau = loss / s    pa1: tau = min(c, loss / s)    pa2: tau = loss / (s + 1 / (2c))
-        b += min(w, 1) * tau * sign(y - p) * z
+        u = sum(lam^a w^2) / sum(lam^a w)    (the rows that carried the target, the row in)
+        b += min(w / u, 1) * tau * sign(y - p) * z
 
-    per target, from zero. ``sigma`` is the target's own EW std as the row
+    per target, from zero. ``u`` is the weights' own size, the rows' mean
+    weight each counted by its weight as the fit holds it, so no factor on
+    every weight moves the fit (docs/PLAN.md task 788); kept here as its two
+    sums. ``sigma`` is the target's own EW std as the row
     arrives: ``sigma ** 2`` the EW variance of ``y`` around its EW mean over
     the rows with the target and a weight above 0, whatever the fit, each
     ``y`` joining after its own row is judged, every weight aged by every
@@ -1457,8 +1461,13 @@ def pa_ref(
     kish_w, kish_w2, held = 0.0, 0.0, False
     on: list[float] = []
     tm: list[np.ndarray] = []
+    u_num = np.zeros(m)
+    u_den = np.zeros(m)
     for i, d in _accepted_steps(X, dclock, gap_cap):
         lam = _decay(half_life, decay_lam, d)
+        carried = ~np.isnan(Y[i]) & (w[i] > 0.0)
+        u_num = lam * u_num + np.where(carried, w[i] ** 2, 0.0)
+        u_den = lam * u_den + np.where(carried, w[i], 0.0)
         xt = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
         z = xt
         if standardize:
@@ -1492,7 +1501,7 @@ def pa_ref(
                 "pa1": min(c, loss / s),
                 "pa2": loss / (s + 1.0 / (2.0 * c)),
             }[mode]
-            step = min(w[i], 1.0) * tau * np.sign(r) * z
+            step = min(w[i] / (u_num[j] / u_den[j]), 1.0) * tau * np.sign(r) * z
             if held:
                 b[j] += _mapped(step, mv, sv, fit_intercept)
                 if box is not None:

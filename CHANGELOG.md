@@ -353,6 +353,40 @@ functions or window operators, outside the `Moves:` grammar.
   reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
   `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
 
+- **`pa` and `ftrl` read a row's weight in the stream's own unit, so a
+  factor on every weight moves no fit (PLAN 788).** In both the weight
+  multiplied the step: `pa`'s `min(w, 1)` took a thousandth of every step at
+  weights times `1e-3` and a whole step on every row at weights times `1e3`
+  however the weights varied, and `ftrl`'s gradient `(p − y)·z·w` made
+  `beta/alpha`, `l1` and `l2`, a prior of fixed mass, a thousand times the
+  rows' worth at weights times `1e-3`. A weight says how much a row counts
+  against the others, so each now reads it over the weights' own size, one
+  row's weight of the stream: `u = Σλ^a w² / Σλ^a w` over the rows that
+  carried (`pa`) or taught (`ftrl`) the target, the row in, the rows' mean
+  weight each counted by its weight as the fit holds it. `pa` steps by
+  `min(w/u, 1)`: a row of the stream's own size takes its whole projection,
+  a lighter one `w/u` of it, a heavier one counts as one of it. `ftrl`'s
+  gradient is `(p − y)·z·w/u`. `u` leaves the decay out, so it is `c` at
+  weights all `c` under any half-life and 1 to the bit at weights of 0 and
+  1: such a stream keeps none and writes none, and every number it reports
+  is as before. It is kept as the weighted mean itself, `u ← u + (w/(λW +
+  w))(w − u)`, never as a sum of squares, so weights of `1e-200` read their
+  own size. Weights times `2^±10` now give the same predictions to the bit,
+  and times `1e-3` and `1e3` the same nulls and predictions within 1e-9
+  (every `pa` mode with and without `standardize` and `average`; `ftrl`'s
+  two losses, `l1` and `l2`, with and without `standardize` and a
+  half-life). The first row of a stream is its own size whatever its
+  weight, so it takes a whole step; and a row far heavier than the rest
+  makes the rest light beside it until it fades, as it is most of the
+  stream's weight. A comparison with scikit-learn's or river's weighted
+  steps, which read the weight in its own units, holds at weights of 1.
+  Saved states: a state saved before keeps no `u`; it loads with `u` at 1
+  for its history and goes on under the new reading from its fit as saved
+  (tier (c)). The frozen states, whose rows weigh 0, 0.5, 1 and 2.5, move:
+  pending the user's decision on rule 5's relaxation (or on keeping the old
+  reading for saved states). Moves: `pa.pred_*`, `pa.resid_*`, `pa.coef`,
+  `ftrl.pred_*`, `ftrl.resid_*`, `ftrl.coef`.
+
 ### Performance
 
 - **`rls` and a linear-Gaussian `kalman` under their new default noise

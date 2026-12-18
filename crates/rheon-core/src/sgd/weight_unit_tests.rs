@@ -187,11 +187,11 @@ fn the_read_is_the_same_bits_at_every_power_of_two_weight_scale() {
     }
 }
 
-/// `pa`'s step is capped at `C·min(w, 1)`, so it is not invariant to the
-/// weights' scale by design; at a constant weight of 1 or more the cap is
-/// the same, and the read in the stream's own unit makes the fit the same:
-/// every prediction of 3,000 rows at weights of 2 and 128 is the one at
-/// weights of 1, to the bit. On 6a594f88, which read every row at weight 1
+/// `pa`'s step reads a row's weight over the stream's own size, `min(w/u,
+/// 1)` (PLAN 788), and its scaler reads the rows in the same unit, so the fit
+/// is the same at any constant weight: every prediction of 3,000 rows at
+/// weights of 2 and 128 is the one at weights of 1, to the bit (uneven
+/// weights times a constant: `model_contract`'s `pa_is_free_of_the_weights_unit`). On 6a594f88, which read every row at weight 1
 /// against moments of rows of 2, row 2 already differs.
 #[test]
 fn pa_at_constant_weights_of_1_and_more_is_the_same_fit() {

@@ -2008,6 +2008,11 @@ def ftrl_ref(
     the target's own weight, the rows that carried it (a label
     ``strict_binary`` refuses does not), decayed, to reach ``min_weight``
     (hard rule 8, docs/PLAN.md task 115 (d)); ``weight_sum`` is every row's.
+
+    The gradient reads a row's weight over the weights' own size
+    ``u = sum(lam^a w^2) / sum(lam^a w)`` of the rows that taught the target,
+    the row in (docs/PLAN.md task 788), kept here as its two sums aged with
+    ``z``: ``g_i = (p - y) z_i w / u``.
     """
     n, k = X.shape
     m = Y.shape[1]
@@ -2033,6 +2038,8 @@ def ftrl_ref(
             "since": np.zeros(m),
             "taught_any": np.zeros(m, dtype=bool),
             "pending": 0.0,
+            "u_num": np.zeros(m),
+            "u_den": np.zeros(m),
         }
 
     def weights(st, j):
@@ -2099,13 +2106,18 @@ def ftrl_ref(
                 st["n"][j] *= owed * owed
                 st["z"][j] *= owed
                 st["d"][j] *= owed
+                st["u_num"][j] *= owed
+                st["u_den"][j] *= owed
             st["taught_any"][j] = True
+            st["u_num"][j] += w[i] ** 2
+            st["u_den"][j] += w[i]
+            w_rel = w[i] / (st["u_num"][j] / st["u_den"][j])
             err = p - yb
             use_fisher = loss == "logistic" and forgets
             eff_cap = (1.0 if use_fisher else math.inf) if max_step is None else max_step
             fisher_var = p * (1.0 - p)
             for ii in range(kt):
-                zw = z[ii] * w[i]
+                zw = z[ii] * w_rel
                 g_raw = err * zw
                 info = fisher_var * zw * zw if use_fisher else g_raw * g_raw
                 n_new = st["n"][j, ii] + info
