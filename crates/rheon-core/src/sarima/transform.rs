@@ -93,6 +93,16 @@ pub(crate) fn partials(u: &[f64]) -> impl Iterator<Item = f64> + '_ {
 /// autocorrelation is not inside `(-1, 1)`.
 #[cfg(test)]
 pub(crate) fn unconstrain(coef: &[f64], ar: bool) -> Option<Vec<f64>> {
+    let r = partials_of(coef, ar)?;
+    Some(r.iter().map(|r| r / (1.0 - r * r).sqrt()).collect())
+}
+
+/// The partial autocorrelations of a polynomial's coefficients, by the
+/// step-down recursion (the Durbin-Levinson recursion above run back).
+/// `None` where one is not inside `(-1, 1)` (or not a number): the
+/// polynomial is not stationary (not invertible), a root on or inside the
+/// unit circle.
+pub(crate) fn partials_of(coef: &[f64], ar: bool) -> Option<Vec<f64>> {
     let n = coef.len();
     let sign = if ar { -1.0 } else { 1.0 };
     let mut y: Vec<f64> = coef.iter().map(|c| sign * c).collect();
@@ -111,5 +121,5 @@ pub(crate) fn unconstrain(coef: &[f64], ar: bool) -> Option<Vec<f64>> {
         y.truncate(k);
         y.copy_from_slice(&next);
     }
-    Some(r.iter().map(|r| r / (1.0 - r * r).sqrt()).collect())
+    Some(r)
 }

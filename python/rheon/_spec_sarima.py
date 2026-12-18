@@ -64,7 +64,10 @@ def sarima(
         statsmodels' ``SARIMAX`` transform. Default ``True``.
     ``enforce_invertibility``
         Keep moving-average polynomials inside the invertible region via
-        statsmodels' ``SARIMAX`` transform. Default ``True``.
+        statsmodels' ``SARIMAX`` transform. Default ``True``. Off, a startup
+        fit whose moving-average part is not invertible is still withheld
+        (``on_bound``): the predictions filter by its inverse, which outside
+        the region grows without bound.
     ``max_se``
         Maximum coefficient standard error required to accept the initial
         startup fit, finite and above ``0``. Default ``0.1``; smaller values

@@ -117,6 +117,28 @@ functions or window operators, outside the `Moves:` grammar.
   (every node's watch with its rise and fall prefixes, live alternates on a
   branch and on a leaf with their races, a race all zero, the counters).
 
+### Fixed
+
+- **`sarima` with `enforce_invertibility=False` no longer starts from a
+  moving-average part that is not invertible** (PLAN 785). The start's
+  bound check read only the factors a transform held, so with the transform
+  off a fit whose `C(B)` has a root on or inside the unit circle could pass
+  the gate: outside that region the filters by `1 / C(B)` that each
+  prediction runs grow without bound, and the curvature they give reads as
+  a small standard error. On white noise fitted as `(0, 1, 1)` 4 of 8
+  starts landed outside (`theta` -2.90 at row 6, -1.15 at row 13), and
+  two of those streams' predictions ran to 1e151 and 1e93. Each
+  moving-average factor no transform holds is now read from its
+  coefficients (its partial autocorrelations, by the step-down recursion),
+  and a start with one at least `1 - 1e-3` in size is withheld as
+  `on_bound`, as with the transform on, and tried again as more rows come.
+  Outputs move only for `enforce_invertibility=False` streams whose start
+  was outside: they open later, from an invertible fit. The default
+  (`True`) is unchanged to the bit. A saved state whose target is still
+  buffering takes the new rule at its next try; one whose target has
+  already started continues as saved, to the bit, a start outside the
+  region included.
+
 ### Performance
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
