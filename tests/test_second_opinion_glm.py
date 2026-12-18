@@ -415,7 +415,8 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
       without.
     - At non-trivial ridges (``1.0`` and ``25.0``), the refit lands where
       statsmodels' penalized score vanishes: ``GLM.score(b, scale=1.0) ==
-      R * b`` within the refit's step tolerance and score rounding bound
+      R u * b`` (``u`` the weights' own size, of which the ridge counts
+      pseudo-rows) within the refit's step tolerance and score rounding bound
       (matching
       ``test_a_tweedie_refit_at_the_power_link_solves_statsmodels_score_equation``).
     """
@@ -458,7 +459,7 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
         mu = fam.link.inverse(X @ b)
         terms = np.abs(v * (y - mu))[:, None] * np.abs(X)
         info = -model.hessian(b, scale=1.0, observed=False)
-        pen = buffer_penalty(X, ridge, v)
+        pen = buffer_penalty(X, ridge * own_size(base_w, decay), v)
         top = float(np.linalg.eigvalsh(info + np.diag(pen)).max())
         bound = 2 * top * 1e-11 * (1 + np.abs(b).max()) + 8 * n * U * terms.sum(axis=0).max()
         gap = float(np.abs(score_val - pen * b).max())
@@ -669,6 +670,14 @@ def level_start(
     b[0] = float(fam.link(np.array([ybar]))[0])
     G = (X * W[:, None]).T @ X
     return b + np.linalg.solve(G + P, X.T @ (W * (y - mu) * fam.link.deriv(mu))), G
+
+
+def own_size(w: np.ndarray, decay: np.ndarray) -> float:
+    """The weights' own size, ``u = Σ λ^(2 age) w² / Σ λ^(2 age) w`` with
+    ``decay = λ^age``: the ridge is ``R u``, ``R`` pseudo-rows of it (1 at
+    weights of 0 and 1, whatever the decay)."""
+    f = decay * decay
+    return float((f * w * w).sum() / (f * w).sum())
 
 
 def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:

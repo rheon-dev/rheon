@@ -73,10 +73,11 @@ def sklearn_of(family: str, alpha: float):
 
 
 def batch(family: str, df: pl.DataFrame, standardize: bool | None) -> np.ndarray:
-    """The penalized fit ``Σ w d(y, μ)/2 + Σ R s_i β_i²/2`` by scikit-learn,
-    whose objective is ``Σ w d / (2 Σ w) + alpha |γ|²/2``: ``alpha = R / Σ
-    w`` on columns ``z_i = (x_i − c_i) / d_i`` with ``d_i² = s_i``, mapped
-    back to ``β_i = γ_i / d_i``."""
+    """The penalized fit ``Σ w d(y, μ)/2 + Σ R u s_i β_i²/2`` by scikit-learn,
+    ``u = Σ w² / Σ w`` the weights' own size (the ridge is ``R`` pseudo-rows
+    of it), whose objective is ``Σ w d / (2 Σ w) + alpha |γ|²/2``: ``alpha =
+    R u / Σ w`` on columns ``z_i = (x_i − c_i) / d_i`` with ``d_i² = s_i``,
+    mapped back to ``β_i = γ_i / d_i``."""
     X = df.select("x0", "x1").to_numpy()
     y, w = df["y"].to_numpy(), df["w"].to_numpy()
     if standardize is True:
@@ -86,7 +87,8 @@ def batch(family: str, df: pl.DataFrame, standardize: bool | None) -> np.ndarray
         c, d = np.zeros(2), np.ones(2)
     else:
         c, d = np.zeros(2), np.sqrt(np.average(X * X, axis=0, weights=w))
-    m = sklearn_of(family, R / w.sum()).fit((X - c) / d, y, sample_weight=w)
+    u = (w * w).sum() / w.sum()
+    m = sklearn_of(family, R * u / w.sum()).fit((X - c) / d, y, sample_weight=w)
     slopes = m.coef_ / d
     return np.concatenate([[m.intercept_ - slopes @ c], slopes])
 
@@ -134,9 +136,11 @@ def test_what_each_penalty_is_free_of(standardize):
 def test_the_one_pass_keeps_the_batch_fits_invariance_to_its_digits(standardize):
     """The one pass after the refit: scale-free under ``True`` to 1e-9, and
     shift-free at ``10⁴`` spreads to ``1e-7`` of a coefficient under both
-    ``True`` (measured 2.0e-8: the re-solve at a moved penalty leaves the
+    ``True`` (measured 2.1e-8: the re-solve at a moved penalty leaves the
     intercept unheld whenever ``G₀₀`` keeps normal precision) and ``False``
-    (3.8e-8, the uncentred Gram's digits)."""
+    (9.5e-9, the uncentred Gram's digits; its penalty moves with the
+    weights' own size, re-solved the same way: holding the intercept there
+    left 6.4e-6)."""
     n = 3000
 
     def fit(**kw: float) -> np.ndarray:

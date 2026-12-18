@@ -1,8 +1,8 @@
-//! A factor on every weight moves no reading of the rows (PLAN 782): the
-//! gate, the refit's checks, the dispersion and the second-order term read
-//! the rows at their weights over their own size `u = Q/d`, so weights times
-//! `c` beside a ridge times `c` (the same problem in other units) give the
-//! same predictions, nulls and `se_eta`. At weights times `1e-3` the gate
+//! A factor on every weight moves nothing (PLAN 782): the gate, the refit's
+//! checks, the dispersion and the second-order term read the rows at their
+//! weights over their own size `u = Q/d`, and the ridge is `R` pseudo-rows
+//! of that size, `R u`, so weights times `c` (the same rows in other units)
+//! give the same predictions, nulls and `se_eta`, the ridge as given. At weights times `1e-3` the gate
 //! read every row's error 1,000 times too large before (2,518 to 3,000 of
 //! 3,000 rows withheld at the bank, against 15 to 51 at weights of 1).
 
@@ -37,8 +37,8 @@ fn weight(i: usize) -> f64 {
 }
 
 /// Each row's `(pred, se_eta)` from a gated model of `family` (an intercept,
-/// `standardize`, the adaptive refit, `se_eta` emitted) at the weights and
-/// the ridge times `c`.
+/// `standardize`, the adaptive refit, `se_eta` emitted) at the weights
+/// times `c`, the ridge as given.
 fn run(family: GlmFamily, half_life: f64, c: f64, unit: bool) -> Vec<(f64, f64)> {
     let base = cfg_of(family, 3, 0);
     let cfg = GlmCfg {
@@ -50,7 +50,6 @@ fn run(family: GlmFamily, half_life: f64, c: f64, unit: bool) -> Vec<(f64, f64)>
         standardize: Some(true),
         adaptive_refit: true,
         emit_se_eta: true,
-        ridge: base.ridge * c,
         ..base
     };
     let mut m = Glm::new(cfg).unwrap();
@@ -80,12 +79,12 @@ const FAMILIES: [GlmFamily; 4] = [
     GlmFamily::Tweedie,
 ];
 
-/// **Weights and ridge times `2^±10` give the same doubles.** Every sum,
-/// solve and ratio then scales by an exact power of two, so each row's
-/// prediction, its null and its `se_eta` are those at a factor of 1 to the
-/// bit, under each family, with and without a half-life.
+/// **Weights times `2^±10` give the same doubles.** Every sum, `u` and so
+/// the ridge `R u`, every solve and ratio then scales by an exact power of
+/// two, so each row's prediction, its null and its `se_eta` are those at a
+/// factor of 1 to the bit, under each family, with and without a half-life.
 #[test]
-fn a_power_of_two_on_the_weights_and_ridge_moves_no_bit() {
+fn a_power_of_two_on_the_weights_moves_no_bit() {
     for family in FAMILIES {
         for half in [f64::INFINITY, 200.0] {
             let one = run(family, half, 1.0, false);
@@ -108,11 +107,14 @@ fn a_power_of_two_on_the_weights_and_ridge_moves_no_bit() {
     }
 }
 
-/// **Weights and ridge times `1e-3` or `1e3` withhold the same rows.** Not
-/// a power of two, so the doubles move by roundings, but no row's null
-/// does, and the predictions served agree to 1e-9.
+/// **Weights times `1e-3` or `1e3` withhold the same rows**, the ridge as
+/// given. Not a power of two, so the doubles move by roundings, but no
+/// row's null does, and the predictions served and their `se_eta` agree
+/// to 1e-9. With the ridge read in the weights' units (`R`, not `R u`) the
+/// weights times `1e-3` made it a thousand rows' worth: every row served at
+/// a coverage of 61% to 72%.
 #[test]
-fn a_factor_on_the_weights_and_ridge_withholds_the_same_rows() {
+fn a_factor_on_the_weights_withholds_the_same_rows() {
     for family in FAMILIES {
         for half in [f64::INFINITY, 200.0] {
             let one = run(family, half, 1.0, false);
@@ -125,7 +127,8 @@ fn a_factor_on_the_weights_and_ridge_withholds_the_same_rows() {
                     );
                     if a.0.is_finite() {
                         assert!(
-                            (a.0 - b.0).abs() <= 1e-9 * a.0.abs().max(1.0),
+                            (a.0 - b.0).abs() <= 1e-9 * a.0.abs().max(1.0)
+                                && (a.1 - b.1).abs() <= 1e-9 * a.1.abs().max(1.0),
                             "{family:?} half-life {half} x{c} row {i}: {a:?} vs {b:?}"
                         );
                     }

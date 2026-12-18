@@ -129,8 +129,8 @@ for guided examples.
     inside the window under one, each target's own where the model keeps
     one), not with ``weight_sum``. Multiplying every weight by a constant
     then moves no ``min_weight`` gate (nor ``glm``'s identification gate,
-    which reads the weights at their own mean; its ``ridge`` alone is in
-    the weights' units), and with unit
+    which reads the weights, and its ``ridge``, at their own mean), and with
+    unit
     weights and no decay the size is the row count, so the gate opens on the
     row the weight opens it on. Under decay with unit weights the size is at
     least ``weight_sum`` (``quantile``'s is the smaller of Kish's size and

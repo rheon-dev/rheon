@@ -381,6 +381,21 @@ pub(crate) fn per_weight(w: f64, q: f64, s: i32) -> Option<f64> {
     }
 }
 
+/// `Q / W` from the sum in parts `(q, s)` and `W`: [`Squares::share`].
+#[inline]
+fn share_of(q: f64, s: i32, w: f64) -> Option<f64> {
+    if !(q > 0.0 && w > 0.0) {
+        return None;
+    }
+    // `q 4^s / w = (q / (w 2^-s)) 2^s`, each a double where the ratio is.
+    let r = if s == 0 {
+        q / w
+    } else {
+        ldexp(q / ldexp(w, -i64::from(s)), i64::from(s))
+    };
+    (r > 0.0 && r.is_finite()).then_some(r)
+}
+
 /// Whether a loaded exponent is one a weight in the doubles makes: within
 /// the doubles' exponents, `2^±1100`, with room for the steps that move it.
 pub(crate) fn scale_fits(s: i32) -> bool {
@@ -588,17 +603,18 @@ impl Squares {
     /// positive double.
     #[inline]
     pub(crate) fn share(&self, j: usize, w: f64) -> Option<f64> {
-        let (q, s) = (self.q[j], self.s[j]);
-        if !(q > 0.0 && w > 0.0) {
-            return None;
-        }
-        // `q 4^s / w = (q / (w 2^-s)) 2^s`, each a double where the ratio is.
-        let r = if s == 0 {
-            q / w
-        } else {
-            ldexp(q / ldexp(w, -i64::from(s)), i64::from(s))
-        };
-        (r > 0.0 && r.is_finite()).then_some(r)
+        share_of(self.q[j], self.s[j], w)
+    }
+
+    /// [`Self::share`] as it will read after a row of `weight` that reaches
+    /// tracker `j`, aged by `lam`, with `w` the weight after it: the same
+    /// arithmetic [`Self::add_to`] and then [`Self::share`] run, to the bit,
+    /// with the sums left as they are.
+    #[inline]
+    pub(crate) fn share_after(&self, j: usize, lam: f64, weight: f64, w: f64) -> Option<f64> {
+        let (mut q, mut s) = (self.q[j], self.s[j]);
+        add(&mut q, &mut s, lam, weight);
+        share_of(q, s, w)
     }
 
     /// Whether every tracker's sum is `weights`' own, to the bit, at no

@@ -55,9 +55,9 @@ def glm(
     ``max_se`` gates on, ``se_eta``, the error inflation) are the weighted
     fit's own sampling error, which has ``sum(w**2)`` in it: the rows read at
     their weights over their own mean ``u = sum(w**2) / sum(w)`` (decayed),
-    so they sum to Kish's size, as in ``ewridge`` and ``rls``. Multiplying
-    every weight by a constant therefore moves no standard error and no gate;
-    only ``ridge``, ``R`` pseudo-rows of weight 1, is in the weights' units.
+    so they sum to Kish's size, as in ``ewridge`` and ``rls``, and ``ridge``
+    is ``R`` pseudo-rows of that same size. Multiplying every weight by a
+    constant therefore moves no fit, no standard error and no gate.
     Two limits follow. A row that stands for ``w`` observations (a proportion
     of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
     standard errors read about ``sqrt(u)`` too wide and the gate opens later.
@@ -89,7 +89,9 @@ def glm(
     ``ridge``
         Positive finite slope penalty ``R`` adding ``sum(R * s_i * beta_i^2 / 2)``
         to the half-deviance (intercept unpenalized), with ``s_i`` chosen by
-        ``standardize``. Defaults to ``1.0`` (one pseudo-row per feature). Under
+        ``standardize``, in rows of the weights' own mean size
+        ``sum(w**2) / sum(w)`` (decayed alike, so ``R`` itself at weights of
+        1). Defaults to ``1.0`` (one pseudo-row per feature). Under
         ``"inverse"`` and ``"power"`` links, ``beta`` scales with ``1 / mu`` or
         ``mu^(1 - p)``, so rescale targets near order 1 or lower ``ridge``.
     ``refit_rows``

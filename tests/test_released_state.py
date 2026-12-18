@@ -505,6 +505,14 @@ DECLARED: dict[tuple[str, str], str] = {
         "exploration widths by sigma_hat, and default linucb to alpha='auto'"
         for name in ("bandit", "bandit_lints", "bandit_eps_greedy")
     },
+    # PLAN 782 (the next release's Fixed; rule 5's eighty-first exception,
+    # the user's, 2026-12-18): `glm` reads its rows at their weights over
+    # their own size `u = Q/d`, and its ridge is `R u`. A 2.2.0 file keeps
+    # no `Q`: it loads with `Q` started from `d` (its history read at `u` =
+    # 1, as the release read it) and goes on under the new reading on the
+    # probe's weighted rows, not to the bit.
+    ("full_glm", "2.2.0"): "the next release, Fixed: `glm` reads its rows, and its ridge, "
+    "at the weights' own size",
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's

@@ -29,10 +29,11 @@ fn rows(flat: usize) -> Vec<(Vec<f64>, f64, f64)> {
         .collect()
 }
 
-/// After every row, each slope's penalty is `R` times its feature's
-/// spread about its weighted mean (`True`), its weighted mean square
-/// (`None`) or 1 (`False`), the moments decayed by `lam` a row, written
-/// longhand: within 1e-12. Under `True`, a feature constant so far has a
+/// After every row, each slope's penalty is `R u` (`R` pseudo-rows of the
+/// weights' own size `u = Σ λ^(2 age) w² / Σ λ^(2 age) w`) times its
+/// feature's spread about its weighted mean (`True`), its weighted mean
+/// square (`None`) or 1 (`False`), the moments decayed by `lam` a row,
+/// written longhand: within 1e-12. Under `True`, a feature constant so far has a
 /// spread of exactly 0 and takes `R` itself, to the row before it varies;
 /// from the row it varies on, its spread.
 #[test]
@@ -41,23 +42,27 @@ fn the_penalty_reads_the_moments_its_form_names() {
     for standardize in [Some(true), None, Some(false)] {
         let mut m = Glm::new(cfg(standardize)).unwrap();
         let (mut w, mut s1, mut s2) = (0.0, [0.0; 2], [0.0; 2]);
+        let (mut q, mut d) = (0.0, 0.0);
         for (t, (x, y, wt)) in rows(flat).iter().enumerate() {
             m.step(x, &[Some(*y)], 1.0, *wt);
             w = 0.99 * w + wt;
+            q = 0.99 * 0.99 * q + wt * wt;
+            d = 0.99 * 0.99 * d + wt;
+            let r = 1.5 * q / d;
             for i in 0..2 {
                 s1[i] = 0.99 * s1[i] + wt * x[i];
                 s2[i] = 0.99 * s2[i] + wt * x[i] * x[i];
             }
             let mut pen = Vec::new();
-            penalties_into(&m.cfg, &m.x_square[..2], &mut pen);
+            penalties_into(&m.cfg, m.ridge_now(0), &m.x_square[..2], &mut pen);
             for i in 0..2 {
                 let (mean, square) = (s1[i] / w, s2[i] / w);
                 let want = match standardize {
-                    Some(false) => 1.5,
-                    None => 1.5 * square,
+                    Some(false) => r,
+                    None => r * square,
                     Some(true) if i == 1 && t < flat => {
                         assert_eq!(m.x_square[1], 0.0, "row {t}: a constant's spread");
-                        1.5
+                        r
                     }
                     // A single row, or every row alike so far, has no
                     // spread: the unit penalty, the longhand's spread 0 to
@@ -65,9 +70,9 @@ fn the_penalty_reads_the_moments_its_form_names() {
                     Some(true) if m.x_square[i] == 0.0 => {
                         let spread = square - mean * mean;
                         assert!(spread.abs() <= 1e-12 * square, "row {t}: {spread}");
-                        1.5
+                        r
                     }
-                    Some(true) => 1.5 * (square - mean * mean),
+                    Some(true) => r * (square - mean * mean),
                 };
                 let got = pen[i + 1];
                 assert!(

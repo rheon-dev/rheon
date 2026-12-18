@@ -100,7 +100,7 @@ fn a_pull_of_no_finite_rows_is_the_quadratics() {
             m.work.quadratic_pull = quadratic;
             m.work.x = vec![1.0, 0.3, -0.2];
             let mut pen = Vec::new();
-            penalties_into(&m.cfg, &m.x_square, &mut pen);
+            penalties_into(&m.cfg, m.ridge_now(0), &m.x_square, &mut pen);
             m.work.pen = pen;
             let learned = m.prox_learn(0, 1.0, 2.0, eta, Some(0.0), true);
             (learned, m)
@@ -157,7 +157,7 @@ fn a_rare_categorys_row_where_the_fit_does_not_know_its_mean() {
         let m = after(&c, &rows);
         let b = m.beta[0].clone();
         let mut pen = Vec::new();
-        penalties_into(&c, &m.x_square, &mut pen);
+        penalties_into(&c, c.ridge, &m.x_square, &mut pen);
         let inv = oracle::inverse(&full(&m.gram[0], 3, &pen));
         let eta = |x1: f64| b[0] + b[1] * x1 + b[2];
         let se = |x1: f64| {

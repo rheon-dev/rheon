@@ -175,7 +175,8 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
                 e.learn_scales(0, x, lam, w);
                 let pen = e.work.pen.clone();
                 let g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
-                let hold = c.ridge * c.ridge / (c.ridge + g[0]);
+                let r = e.ridge_row(0);
+                let hold = r * r / (r + g[0]);
                 let held = |p: &[f64]| -> Vec<f64> {
                     let mut p = p.to_vec();
                     p[0] += hold;
@@ -383,5 +384,8 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
 }
 
 /// [`the_term_off_is_the_fisher_step_to_the_bit`]'s digest, from the build
-/// before the term (b6ebef9b4), the same body without the switch.
-const FIRST_ORDER_DIGEST: u64 = 0xac60_839d_9741_638b;
+/// before the term (b6ebef9b4), the same body without the switch; taken
+/// again when the ridge became `R` pseudo-rows of the weights' own size
+/// (PLAN 782), which moves this stream's uneven weights' fit: the switch's
+/// Fisher step at that ridge, the term's code otherwise as it was.
+const FIRST_ORDER_DIGEST: u64 = 0x10f1_f079_7c27_07b2;
