@@ -520,6 +520,20 @@ fn a_step_out_of_the_region_is_not_taken() {
     let c = decayed([0, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(40.0), true);
     let (hand, _) = against_the_hand(c, &ma, |_| 1.0);
     assert!(hand.refused > 0, "no step across the invertibility bound");
+    // With the transform off the start is read for invertibility all the
+    // same, so the run opens inside and the projection holds it there.
+    let c = SarimaCfg {
+        estimate: Some(SarimaEstimate {
+            enforce_invertibility: false,
+            ..SarimaEstimate::default()
+        }),
+        ..decayed([0, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(40.0), true)
+    };
+    let (hand, _) = against_the_hand(c, &ma, |_| 1.0);
+    assert!(
+        hand.refused > 0,
+        "no step across the bound with the transform off"
+    );
     let ar = arma(&[0.85], &[], n, 24);
     let c = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(25.0), true);
     let (hand, _) = against_the_hand(c, &ar, |_| 1.0);

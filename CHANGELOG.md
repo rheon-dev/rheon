@@ -126,6 +126,73 @@ functions or window operators, outside the `Moves:` grammar.
   17 while it buffers, and once started `V2`'s 12 and each feature's decayed
   mean and mean square, 4 + 18 bytes a feature.
 
+- **`hoeffding_tree_classifier` adapts to a change of concept by capped
+  alternate subtrees (`alternate_share`, `alternate_delta`,
+  `switch_significance`)** (PLAN 735). The tree never forgets: after a
+  change its splits and leaves keep the old concept. With `alternate_share`
+  (a share of `max_state_bytes` in `(0, 1)`), each node, branches and
+  leaves, watches the errors of the read from below it. A rise, tested by
+  Hoeffding's inequality for the difference of the weighted error before
+  and after a cut (HDDM-A's test, each part counted by its Kish size), grows
+  an alternate subtree beside the node, and the flag's fall drops it.
+  `alternate_delta` (default `0.002`) is the level of one look at a given
+  cut, not of a stream: the cut is looked at again every row, so a long
+  stationary stream flags now and then, and the race decides what that
+  costs. A mirror cut forgets the rows of a node's learning phase once the
+  error has fallen below them by the same bound, so that phase does not
+  hide a later rise. The alternate is swapped in, or pruned, by a sign test
+  on the rows where exactly one of it and the read from below its node is
+  right (McNemar's discordant rows), its level spent as
+  `alpha / (t (t + 1))` over the `t`-th such row: the swap's level,
+  `switch_significance` (default `0.05`), is held over the alternate's
+  whole life, with no count of rows waited for. A prune starts the node's
+  watch again; a swap starts again the races of the alternates above it,
+  which keep what they learned. The read follows each race's leader: a node
+  whose alternate is ahead on its discordant rows so far reads the
+  alternate, so the class emitted can come from a subtree not yet swapped
+  in; the read is taken again every row and moves nothing, so it needs no
+  significance. The alternates hold at most
+  `alternate_share * max_state_bytes` together and their observers come
+  out of the main tree's budget, so the tree stays within
+  `max_state_bytes`. Mean accuracy over the 5,000 rows after the change
+  (five seeds, `alternate_share=0.25`), against river's
+  `HoeffdingAdaptiveTreeClassifier` by default and with
+  `bootstrap_sampling=False`: STAGGER abrupt 0.998 (0.949 and 0.888; the
+  plain tree 0.261), STAGGER gradual 0.997 (0.996, 0.997), SEA abrupt
+  0.905 (0.874, 0.891), SEA gradual 0.923 (0.903, 0.895), random RBF
+  abrupt 0.807 (0.770, 0.754), gradual 0.840 (0.823, 0.809), Agrawal
+  abrupt 0.927 (0.876, 0.682), Agrawal gradual 0.952 (0.943, 0.920).
+  river's default teaches each node every row at a Poisson(1) weight; on
+  Agrawal's abrupt change that alone is its lead over its own plain tree
+  (0.682 without it, 0.677 for the plain tree). Off by default: a tree
+  without `alternate_share` writes no new field and steps as before, to the
+  bit. `SCHEMA_VERSION` stays `75`: the new fields are written only when
+  set, and the fixture `hoeffding_tree_classifier_alternates` freezes them
+  (every node's watch with its rise and fall prefixes, live alternates on a
+  branch and on a leaf with their races, a race all zero, the counters).
+
+### Fixed
+
+- **`sarima` with `enforce_invertibility=False` no longer starts from a
+  moving-average part that is not invertible** (PLAN 785). The start's
+  bound check read only the factors a transform held, so with the transform
+  off a fit whose `C(B)` has a root on or inside the unit circle could pass
+  the gate: outside that region the filters by `1 / C(B)` that each
+  prediction runs grow without bound, and the curvature they give reads as
+  a small standard error. On white noise fitted as `(0, 1, 1)` 4 of 8
+  starts landed outside (`theta` -2.90 at row 6, -1.15 at row 13), and
+  two of those streams' predictions ran to 1e151 and 1e93. Each
+  moving-average factor no transform holds is now read from its
+  coefficients (its partial autocorrelations, by the step-down recursion),
+  and a start with one at least `1 - 1e-3` in size is withheld as
+  `on_bound`, as with the transform on, and tried again as more rows come.
+  Outputs move only for `enforce_invertibility=False` streams whose start
+  was outside: they open later, from an invertible fit. The default
+  (`True`) is unchanged to the bit. A saved state whose target is still
+  buffering takes the new rule at its next try; one whose target has
+  already started continues as saved, to the bit, a start outside the
+  region included.
+
 ### Performance
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
@@ -142,6 +209,25 @@ functions or window operators, outside the `Moves:` grammar.
   the decayed weights, the region check of each candidate step and the
   running gate's Cholesky factor and inverse of `R`. The undecayed path
   adds a few branches a row.
+
+- **`alternate_share` costs a watch a node, and an alternate's learning
+  and read while it lives** (PLAN 735; arm64 instruction counts, 200,000
+  rows, two classes, the default `max_state_bytes`). The watches alone add
+  73 bytes a node and 24 for the counters, and about 1,660 instructions a
+  row (36% at four features, 16% at sixteen); each live alternate adds 36
+  bytes beside its nodes, which `alternate_share * max_state_bytes` bounds,
+  and its leaf's read and learning on the rows that pass its node. With the
+  default `alternate_delta` a stationary stream grows alternates by chance
+  (66 over 200,000 rows at four features, 75 at sixteen), each dropped when
+  its flag falls, none swapped in: a row costs 6,390 instructions against
+  4,610 at four features, and 12,200 against 10,370 at sixteen, where the
+  tree holds 74 KB against 67 KB. After an abrupt change the tree that
+  results is smaller than the plain one (27 leaves against 87) and right on
+  0.89 of the rows after it against 0.71, at 7,310 instructions a row. A
+  tree without `alternate_share` costs what it did, within the layout's
+  noise (4,607 against 4,559 instructions a row at four features, 10,371
+  against 10,458 at sixteen).
+
 
 ## [2.2.0] — 2026-12-17
 

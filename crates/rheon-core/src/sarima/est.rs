@@ -60,7 +60,12 @@
 //! accepted only when all three hold, read in this order: it sits on no
 //! bound (where a transform is on, every partial autocorrelation at most
 //! `1 - 1e-3` in size; a fit drifting to a bound has no optimum inside the
-//! region to converge to, so the bound is the reason it names); it
+//! region to converge to, so the bound is the reason it names; and every
+//! moving-average factor is invertible whatever the transforms, its
+//! partial autocorrelations read from its coefficients by the step-down
+//! recursion where its transform is off, since the prediction runs the
+//! filters `1 / C(B)`, which outside the region explode, and the curvature
+//! they give there reads as a small standard error); it
 //! converged (its Newton decrement at most `1e-6` at Kish's count of
 //! rows); and its information is conditioned (each standard error of a
 //! coefficient the prediction reads finite and at most the spec's
@@ -136,7 +141,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use super::poly::{lag_poly_into, polymul_into};
-use super::transform::{Constrain, constrain_into, partials};
+use super::transform::{Constrain, constrain_into, partials, partials_of};
 use crate::garch::linalg::{chol_solve_in, cholesky_into, forward_in_place, lu_solve};
 use crate::garch::optim::{Eval, maximize};
 use crate::tdigest_model::split;
@@ -370,6 +375,28 @@ impl Shape {
             at += len;
         }
         hit
+    }
+
+    /// Whether a moving-average factor held by no transform (`invertible`
+    /// off) is not invertible at `par`, or within the bound's margin of it:
+    /// a partial autocorrelation of its coefficients, by the step-down
+    /// recursion, at least `1 - BOUND_MARGIN` in size, or none inside the
+    /// unit interval. With the transform on, [`Shape::on_bound`] reads the
+    /// same partials from `x`. The predictor's filters are `1 / C(B)`, so
+    /// outside the region they explode whatever the setting, and the
+    /// curvature they give reads as a small standard error.
+    pub(crate) fn ma_outside(&self, par: &[f64]) -> bool {
+        if self.invertible {
+            return false;
+        }
+        let theta = self.k + self.p;
+        let stheta = theta + self.q + self.sp;
+        [(theta, self.q), (stheta, self.sq)]
+            .into_iter()
+            .any(|(at, len)| {
+                partials_of(&par[at..at + len], false)
+                    .is_none_or(|r| r.iter().any(|r| r.abs() >= 1.0 - BOUND_MARGIN))
+            })
     }
 }
 
@@ -1152,8 +1179,11 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
     let kish = sums.w * sums.w / sums.w2;
     let scale = kish / sums.w;
     // A fit drifting to a bound has no optimum inside the region to
-    // converge to: the bound is the reason it names.
-    if shape.on_bound(&x) {
+    // converge to: the bound is the reason it names. A moving-average
+    // factor no transform holds is read from its coefficients: a fit
+    // outside the invertible region explodes the filters `1 / C(B)` the
+    // prediction runs, whatever the setting (PLAN 785).
+    if shape.on_bound(&x) || shape.ma_outside(&par) {
         return Err(SarimaWait::OnBound);
     }
     let sound = found.decrement * scale <= SOUND_DECREMENT;

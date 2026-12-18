@@ -1717,6 +1717,67 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                 "{name}: no correct weights under the pre-prune"
             );
         }
+        // Drift adaptation by capped alternate subtrees (PLAN 735): the
+        // settings, every node's watch (branches and leaves), alternates
+        // live on a branch and on a leaf with their races, one race all
+        // zero (the form a swap below leaves), a fall side's prefix apart
+        // from the rise's, and the counters; none of them in a plain
+        // tree's file.
+        {
+            let v = model("hoeffding_tree_classifier_alternates");
+            let m = at(&v, &["model", "HoeffdingTreeClassifier"]).expect("alternates model");
+            let alt = at(m, &["cfg", "alternates"]).expect("cfg.alternates");
+            assert_eq!(at(alt, &["share"]).and_then(rmpv::Value::as_f64), Some(0.4));
+            let list = |key: &str| {
+                at(m, &[key])
+                    .and_then(rmpv::Value::as_array)
+                    .unwrap_or_else(|| panic!("{key}"))
+                    .clone()
+            };
+            let (watches, leaf_watches) = (list("watches"), list("leaf_watches"));
+            assert_eq!(watches.len(), list("branches").len());
+            assert_eq!(leaf_watches.len(), list("leaves").len());
+            let f = |w: &rmpv::Value, path: &[&str]| at(w, path).and_then(rmpv::Value::as_f64);
+            let racing = |w: &rmpv::Value| f(w, &["alt", "race", "w"]).is_some_and(|x| x > 0.0);
+            assert!(watches.iter().any(racing), "a branch's alternate racing");
+            assert!(leaf_watches.iter().any(racing), "a leaf's alternate racing");
+            assert!(
+                leaf_watches
+                    .iter()
+                    .any(|w| f(w, &["alt", "race", "looks"]) == Some(0.0)),
+                "a live alternate whose race is all zero"
+            );
+            assert!(
+                watches.iter().chain(&leaf_watches).any(|w| {
+                    let (a, p, q) = (
+                        f(w, &["rise", "a", "w"]).unwrap_or(0.0),
+                        f(w, &["rise", "p", "w"]).unwrap_or(0.0),
+                        f(w, &["rise", "q", "w"]).unwrap_or(0.0),
+                    );
+                    q > 0.0 && q < a && q != p && p < a
+                }),
+                "a watch whose rise and fall prefixes both stand apart"
+            );
+            for (key, least) in [("grown", 1), ("swapped", 1), ("pruned", 0)] {
+                assert!(
+                    at(m, &["drift_counts", key])
+                        .and_then(rmpv::Value::as_u64)
+                        .is_some_and(|n| n >= least),
+                    "drift_counts.{key}"
+                );
+            }
+            for name in [
+                "hoeffding_tree_classifier",
+                "hoeffding_tree_classifier_sparse",
+            ] {
+                let p = model(name);
+                let m = at(&p, &["model", "HoeffdingTreeClassifier"]).expect(name);
+                for key in ["watches", "leaf_watches", "drift_counts"] {
+                    assert!(at(m, &[key]).is_none(), "{name}: {key} omitted");
+                }
+                assert!(at(m, &["cfg", "alternates"]).is_none(), "{name}");
+            }
+        }
         // Opt-in two-part (spike-and-slab) Bernoulli prior fixture (PLAN 697):
         // persists nb_prior and nb_prior_odds, and carries mixed/nz hurdle stats.
         {

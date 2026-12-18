@@ -140,7 +140,9 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::model::{
     ModelState, OnlineModel, State, StateError, Step, check_min_weight, check_schema,
 };
+use crate::tree_drift::{AltRace, AlternateCfg, DriftCounts, ErrorRise};
 
+mod drift;
 mod nb_prior;
 pub(crate) mod observer;
 pub(crate) mod split;
@@ -300,6 +302,10 @@ pub struct HoeffdingTreeClassifierCfg {
     /// `Hoeffding`). Ignored when `merit_preprune = false`.
     #[serde(default)]
     pub split_test: SplitTest,
+    /// Drift adaptation by capped alternate subtrees (`None`, the default,
+    /// grows none): see [`AlternateCfg`] and the module documentation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternates: Option<AlternateCfg>,
 }
 
 impl Default for HoeffdingTreeClassifierCfg {
@@ -323,8 +329,15 @@ impl Default for HoeffdingTreeClassifierCfg {
             nb_prior: NbPrior::Laplace,
             nb_prior_odds: None,
             split_test: SplitTest::ClassMeans,
+            alternates: None,
         }
     }
+}
+
+/// Packed bytes of one leaf beside its observers.
+#[inline]
+fn clf_leaf_bytes(n_classes: usize) -> u64 {
+    CLF_LEAF_FIXED_BYTES.saturating_add(8u64.saturating_mul(n_classes as u64))
 }
 
 /// Packed structural bytes of a classifier tree (excluding active observers).
@@ -369,10 +382,25 @@ impl HoeffdingTreeClassifierCfg {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
     }
 
-    /// Minimum bytes needed for a single active root leaf with observers.
+    /// Minimum bytes needed for a single active root leaf with observers
+    /// (and, under `alternates`, its watch and the drift counters).
     pub fn min_state_bytes(&self) -> u64 {
-        clf_struct_bytes(self.n_classes, 1, 0)
+        let base = clf_struct_bytes(self.n_classes, 1, 0)
+            .saturating_add(clf_obs_reserve(self.n_features, self.n_classes));
+        if self.alternates.is_some() {
+            base.saturating_add(crate::tree_drift::COUNTER_BYTES + crate::tree_drift::WATCH_BYTES)
+        } else {
+            base
+        }
+    }
+
+    /// Packed bytes an alternate subtree's first leaf takes: the leaf, its
+    /// observers' reserve and the alternate's own fields.
+    pub fn alt_leaf_bytes(&self) -> u64 {
+        clf_leaf_bytes(self.n_classes)
             .saturating_add(clf_obs_reserve(self.n_features, self.n_classes))
+            .saturating_add(crate::tree_drift::ALT_BYTES)
+            .saturating_add(crate::tree_drift::WATCH_BYTES)
     }
 
     /// Effective prior odds `P(H_0) / P(H_1)` under [`NbPrior::TwoPart`]
@@ -510,6 +538,25 @@ impl HoeffdingTreeClassifierCfg {
         }
         no.take(check_min_weight(k_name, self.min_weight));
         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
+        if let Some(alt) = &self.alternates {
+            alt.check(k_name, &mut no);
+            if self.n_features >= 1 && self.n_classes >= 2 && self.max_state_bytes != Some(0) {
+                let need = self.alt_leaf_bytes();
+                let budget = alt.budget(self.cap());
+                if alt.share > 0.0 && alt.share < 1.0 && need > budget {
+                    no.refuse(format!(
+                        "{k_name}: an alternate subtree's first leaf with {} features and {} \
+                         classes needs {need} bytes, but alternate_share = {} of {} leaves {budget} \
+                         bytes. Raise alternate_share or max_state_bytes, or use fewer features \
+                         or classes.",
+                        self.n_features,
+                        self.n_classes,
+                        alt.share,
+                        crate::cap_words::cap_paren(self.cap()),
+                    ));
+                }
+            }
+        }
         if self.n_features >= 1 && self.n_classes >= 2 && self.max_state_bytes != Some(0) {
             let need = self.min_state_bytes();
             let cap = self.cap();
@@ -542,6 +589,34 @@ struct ClfBranch {
     threshold: f64,
     left: NodeRef,
     right: NodeRef,
+}
+
+/// A node's watch under `alternates`: its error flag, and its alternate
+/// subtree while one grows.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+struct ClfWatch {
+    rise: ErrorRise,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alt: Option<ClfAlt>,
+}
+
+/// An alternate subtree: its root and its race against the subtree it
+/// shadows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct ClfAlt {
+    root: NodeRef,
+    race: AltRace,
+}
+
+/// Where a node hangs: the root, a branch's child, or the alternate of a
+/// branch or of a leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Root,
+    Left(usize),
+    Right(usize),
+    Alt(usize),
+    LeafAlt(usize),
 }
 
 /// Leaf node in [`HoeffdingTreeClassifier`].
@@ -913,12 +988,27 @@ pub struct HoeffdingTreeClassifier {
     /// `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     legacy_v210_split_rules: bool,
+    /// Under `alternates`, each branch's watch (`len == branches.len()`):
+    /// its error flag and, on a branch of the main tree, its alternate.
+    /// Empty and unwritten without `alternates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    watches: Vec<ClfWatch>,
+    /// Under `alternates`, each leaf's watch (`len == leaves.len()`): its
+    /// error flag and, on a leaf of the main tree, its alternate. A leaf
+    /// that splits hands its watch to its branch. Empty and unwritten
+    /// without `alternates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leaf_watches: Vec<ClfWatch>,
+    /// Under `alternates`, the alternates grown, swapped in and pruned.
+    #[serde(default, skip_serializing_if = "DriftCounts::is_zero")]
+    drift_counts: DriftCounts,
 }
 
 impl HoeffdingTreeClassifier {
     pub fn new(cfg: HoeffdingTreeClassifierCfg) -> Result<Self, String> {
         cfg.validate()?;
         let root_leaf = ClfLeaf::new(0, vec![0.0; cfg.n_classes], cfg.merit_preprune);
+        let cfg_alt = cfg.alternates.is_some();
         Ok(Self {
             cfg,
             leaves: vec![root_leaf],
@@ -929,6 +1019,13 @@ impl HoeffdingTreeClassifier {
             rows_learned: 0,
             pending_w2: None,
             legacy_v210_split_rules: false,
+            watches: Vec::new(),
+            leaf_watches: if cfg_alt {
+                vec![ClfWatch::default()]
+            } else {
+                Vec::new()
+            },
+            drift_counts: DriftCounts::default(),
         })
     }
 
@@ -970,7 +1067,7 @@ impl HoeffdingTreeClassifier {
     /// Exact packed state bytes currently used by the tree.
     pub fn state_bytes(&self) -> u64 {
         let with_obs = self.leaves.iter().filter(|l| l.obs.is_some()).count() as u64;
-        clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len())
+        self.struct_bytes_with(0, 0, 0)
             + with_obs * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
             + self.hurdle_bytes()
     }
@@ -986,7 +1083,7 @@ impl HoeffdingTreeClassifier {
     /// Worst-case packed bytes reserved for all currently active leaves.
     pub fn reserved_bytes(&self) -> u64 {
         let active = self.n_active_leaves() as u64;
-        clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len())
+        self.struct_bytes_with(0, 0, 0)
             + active * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
             + self.hurdle_bytes()
     }
@@ -1012,6 +1109,7 @@ impl HoeffdingTreeClassifier {
 
     pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
         self.cfg.max_state_bytes = cap;
+        self.fit_alternates_to_cap();
         self.enforce_cap();
     }
 
@@ -1513,15 +1611,51 @@ impl HoeffdingTreeClassifier {
         out: &mut Step,
         y: Option<usize>,
     ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
+        self.score_path_into(x, out, y, None)
+    }
+
+    /// [`Self::score_into`], and under `alternates` the read along the path
+    /// that follows each race's leader, its parts in `pr` where given (a
+    /// step's, `y` then the row's class rather than the lean's).
+    fn score_path_into(
+        &self,
+        x: &[f64],
+        out: &mut Step,
+        y: Option<usize>,
+        pr: Option<&mut drift::PathRead>,
+    ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
         out.extra = None;
         out.pred.clear();
         if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
+            if let Some(pr) = pr {
+                pr.clear();
+            }
             return (None, None);
         }
-        let leaf = &self.leaves[self.leaf_of(x)];
+        if self.cfg.alternates.is_some() {
+            return match pr {
+                Some(pr) => self.path_read_into(x, out, y, pr),
+                None => {
+                    crate::scratch::lend(&drift::PATH, |pr| self.path_read_into(x, out, None, pr))
+                }
+            };
+        }
+        self.read_leaf_into(&self.leaves[self.leaf_of(x)], x, out, y)
+    }
+
+    /// [`Self::score_into`]'s read of one leaf, past the model's own
+    /// `min_weight`: `out.pred` cleared before, of length `1 + C` after.
+    fn read_leaf_into(
+        &self,
+        leaf: &ClfLeaf,
+        x: &[f64],
+        out: &mut Step,
+        y: Option<usize>,
+    ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
+        let nc = self.cfg.n_classes;
         let tot = leaf.total();
         if tot <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
@@ -1568,6 +1702,7 @@ impl HoeffdingTreeClassifier {
     ) -> bool {
         let nc = self.cfg.n_classes;
         if !(self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.alternates.is_none()
             && self.cfg.merit_preprune
             && pair.len() == 2 * nc
             && crate::model::all_usable(x))
@@ -1894,11 +2029,12 @@ impl HoeffdingTreeClassifier {
     }
 
     fn may_grow(&self) -> bool {
-        clf_struct_bytes(
-            self.cfg.n_classes,
-            self.leaves.len() + 1,
-            self.branches.len() + 1,
-        ) <= self.cfg.cap()
+        let grown = self.struct_bytes_with(1, 1, 0);
+        if self.cfg.alternates.is_some() {
+            grown.saturating_add(self.alt_bytes().1) <= self.cfg.cap()
+        } else {
+            grown <= self.cfg.cap()
+        }
     }
 
     /// `ceil(grace_period)` as a row count, at least 1: the factor every
@@ -1915,15 +2051,25 @@ impl HoeffdingTreeClassifier {
 
     fn enforce_cap(&mut self) {
         let cap = self.cfg.cap();
-        let sb = clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len());
+        let sb = self.struct_bytes_with(0, 0, 0);
         let reserve = clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes);
-        let budget = cap.saturating_sub(sb);
+        // Under `alternates` the alternates' leaves hold their observers
+        // within their own share, and the main tree's leaves compete for
+        // what is left.
+        let (in_alt, alt_obs) = if self.cfg.alternates.is_some() {
+            (self.alt_leaf_mask(), self.alt_bytes().1)
+        } else {
+            (Vec::new(), 0)
+        };
+        let budget = cap.saturating_sub(sb).saturating_sub(alt_obs);
         let nc = self.cfg.n_classes;
         let mut elig: Vec<usize> = self
             .leaves
             .iter()
             .enumerate()
-            .filter_map(|(i, l)| (l.active || l.capped).then_some(i))
+            .filter_map(|(i, l)| {
+                ((l.active || l.capped) && !in_alt.get(i).copied().unwrap_or(false)).then_some(i)
+            })
             .collect();
         // Stable sort by promise ascending; ties preserve leaf index order.
         elig.sort_by(|&a, &b| {
@@ -1974,7 +2120,7 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    fn attempt_split(&mut self, li: usize, parent: Option<usize>, went_right: bool) -> bool {
+    fn attempt_split(&mut self, li: usize, link: Link, in_alt: bool) -> bool {
         let nc = self.cfg.n_classes;
         let tot = self.leaves[li].total();
         if tot <= 0.0 {
@@ -2100,7 +2246,11 @@ impl HoeffdingTreeClassifier {
             return false;
         }
         let best = scored.pop().expect("one scored");
-        if !self.may_grow() {
+        if !(if in_alt {
+            self.may_grow_alt()
+        } else {
+            self.may_grow()
+        }) {
             return false;
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
@@ -2116,227 +2266,37 @@ impl HoeffdingTreeClassifier {
             left: NodeRef::Leaf(li as u32),
             right: NodeRef::Leaf(right_idx as u32),
         });
-        match parent {
-            None => self.root = NodeRef::Branch(bid),
-            Some(pi) if went_right => self.branches[pi].right = NodeRef::Branch(bid),
-            Some(pi) => self.branches[pi].left = NodeRef::Branch(bid),
+        if self.cfg.alternates.is_some() {
+            // The leaf's watch, and its alternate, go to its branch; its two
+            // children start their own.
+            let w = std::mem::take(&mut self.leaf_watches[li]);
+            self.watches.push(w);
+            self.leaf_watches.push(ClfWatch::default());
         }
+        self.set_link(link, NodeRef::Branch(bid));
         self.enforce_cap();
         true
     }
 
-    /// The adaptive leaf's sums and the nonzero statistics of a leaf: the
-    /// lean's sums under `merit_preprune` (finite, the denominator at least
-    /// 0) and the correct weights without it (finite and at least 0), the
-    /// other pair 0; mixed features
-    /// ascending and in range, held only by a leaf with observers under the
-    /// hurdle, each class's nonzero weight at most its observer's.
-    fn leaf_hurdle_has_shape(&self, lf: &ClfLeaf) -> bool {
-        let (k, nc) = (self.cfg.n_features, self.cfg.n_classes);
-        let ok = |v: f64| v.is_finite() && v >= 0.0;
-        let sums = if self.cfg.merit_preprune {
-            lf.mc_correct == 0.0 && lf.nb_correct == 0.0 && lf.mix_cov.is_finite() && ok(lf.mix_var)
-        } else {
-            lf.mix_cov == 0.0 && lf.mix_var == 0.0
-        };
-        if !sums {
-            return false;
-        }
-        if lf.plain_nb && (lf.obs.is_none() || !self.cfg.hurdle()) {
-            return false;
-        }
-        if lf.mixed.is_empty() {
-            return lf.nz.is_empty();
-        }
-        let Some(obs) = lf.obs.as_deref() else {
-            return false;
-        };
-        if !self.cfg.hurdle()
-            || lf.plain_nb
-            || lf.nz.len() != lf.mixed.len() * nc
-            || !lf.mixed.windows(2).all(|p| p[0] < p[1])
-            || lf.mixed[lf.mixed.len() - 1] as usize >= k
-        {
-            return false;
-        }
-        lf.mixed.iter().enumerate().all(|(j, &f)| {
-            (0..nc).all(|c| {
-                let z = &lf.nz[j * nc + c];
-                z.is_valid() && z.n <= obs[f as usize * nc + c].n
-            })
-        })
-    }
-
-    /// `STATE-3` structural invariant verification for restored states.
-    fn has_shape(&self) -> bool {
-        if !(self.w_sum.is_finite()
-            && self.w_sum >= 0.0
-            && self.labeled_weight.is_finite()
-            && self.labeled_weight >= 0.0)
-        {
-            return false;
-        }
-        let n_leaves = self.leaves.len();
-        let n_branches = self.branches.len();
-        if n_leaves == 0 || n_branches + 1 != n_leaves {
-            return false;
-        }
-        let k = self.cfg.n_features;
-        let nc = self.cfg.n_classes;
-        let max_d = self.cfg.effective_max_depth();
-        // Verify tree topology: connected, acyclic, every node visited exactly once.
-        let mut seen_branch = vec![false; n_branches];
-        let mut seen_leaf = vec![false; n_leaves];
-        let mut stack: Vec<(NodeRef, usize)> = Vec::with_capacity(n_leaves);
-        stack.push((self.root, 0));
-        while let Some((node, depth)) = stack.pop() {
-            if depth > max_d {
-                return false;
-            }
-            match node {
-                NodeRef::Branch(bi) => {
-                    let i = bi as usize;
-                    if i >= n_branches || seen_branch[i] {
-                        return false;
-                    }
-                    seen_branch[i] = true;
-                    let b = self.branches[i];
-                    if (b.feature as usize) >= k || !b.threshold.is_finite() {
-                        return false;
-                    }
-                    stack.push((b.right, depth + 1));
-                    stack.push((b.left, depth + 1));
-                }
-                NodeRef::Leaf(li) => {
-                    let i = li as usize;
-                    if i >= n_leaves || seen_leaf[i] {
-                        return false;
-                    }
-                    seen_leaf[i] = true;
-                    if self.leaves[i].depth as usize != depth {
-                        return false;
-                    }
-                }
-            }
-        }
-        if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {
-            return false;
-        }
-        // Validate every leaf's fields and observers.
-        for lf in &self.leaves {
-            if lf.counts.len() != nc
-                || !lf.counts.iter().all(|c| c.is_finite() && *c >= 0.0)
-                || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
-                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
-                || !(lf.mc_correct.is_finite() && lf.mc_correct >= 0.0)
-                || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
-                || (lf.active && lf.capped)
-            {
-                return false;
-            }
-            if !lf.active && lf.obs.is_some() {
-                return false;
-            }
-            if let Some(obs) = &lf.obs
-                && (obs.len() != k * nc
-                    || !obs.iter().all(GaussianObs::is_valid)
-                    || lf.w2.len() != nc
-                    || !(0..nc).all(|c| {
-                        let (w, w2) = (obs[c].n, lf.w2[c]);
-                        w2.is_finite() && if w > 0.0 { w2 > 0.0 } else { w2 == 0.0 }
-                    }))
-            {
-                return false;
-            }
-            if lf.obs.is_none() && !lf.w2.is_empty() {
-                return false;
-            }
-            if !self.leaf_hurdle_has_shape(lf) {
-                return false;
-            }
-        }
-        self.reserved_bytes() <= self.cfg.cap()
-    }
-}
-
-impl OnlineModel for HoeffdingTreeClassifier {
-    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a leaf its rows do not identify.
-    #[inline]
-    fn name_nulls(&self, out: &mut crate::Step) {
-        let reason = if out.n_eff > 0.0 {
-            crate::Reason::NotIdentified
-        } else {
-            crate::Reason::WarmRows
-        };
-        out.withhold_nan(reason);
-    }
-
-    fn step_row_into(
+    /// Learn the row of class `c` at leaf `li`, which hangs at `link`
+    /// (inside an alternate subtree where `in_alt`): the adaptive leaf's
+    /// lean sums, its class weights and observers, and a split attempt
+    /// once its grace period has passed. `read_nb` and `read_terms` are the
+    /// read's of this leaf where it scored it.
+    #[allow(clippy::too_many_arguments)]
+    fn learn_leaf(
         &mut self,
+        li: usize,
+        link: Link,
+        in_alt: bool,
         x: &[f64],
-        y: &[Option<f64>],
-        d_clock: f64,
+        c: usize,
         weight: f64,
+        w2_row: f64,
+        read_nb: Option<Option<usize>>,
+        read_terms: Option<(f64, f64)>,
         out: &mut Step,
     ) {
-        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
-        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
-            *out = refused;
-            return;
-        }
-        // Out-of-sample prediction before any update (hard rule 2).
-        // The adaptive leaf under the pre-prune reads its lean's terms for
-        // the row's class with the read (the cap below drops no observer of
-        // a leaf it leaves active).
-        let lean_y = if self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
-            && self.cfg.merit_preprune
-        {
-            self.parse_label(y)
-        } else {
-            None
-        };
-        let (mut read_nb, read_terms) = self.score_into(x, out, lean_y);
-        // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
-        if weight < f64::MIN_POSITIVE {
-            return;
-        }
-        self.w_sum += weight;
-        let Some(c) = self.parse_label(y) else {
-            return;
-        };
-        self.labeled_weight += weight;
-        self.rows_learned += 1;
-        // The interval is `grace * active` (saturating), so a row count it
-        // divides is a multiple of `grace`: that cheap test first, and the
-        // leaves read only on those rows, not on every one.
-        if self
-            .rows_learned
-            .is_multiple_of(Self::recheck_grace(&self.cfg))
-            && self.leaves.iter().any(|l| l.capped)
-            && self.rows_learned.is_multiple_of(self.recheck_interval())
-        {
-            self.enforce_cap();
-            // The cap may have changed the leaf the read scored.
-            read_nb = None;
-        }
-        let mut node = self.root;
-        let mut parent: Option<usize> = None;
-        let mut went_right = false;
-        while let NodeRef::Branch(bi) = node {
-            let b = self.branches[bi as usize];
-            parent = Some(bi as usize);
-            if x[b.feature as usize] <= b.threshold {
-                node = b.left;
-                went_right = false;
-            } else {
-                node = b.right;
-                went_right = true;
-            }
-        }
-        let li = match node {
-            NodeRef::Leaf(i) => i as usize,
-            NodeRef::Branch(_) => unreachable!(),
-        };
         let nc = self.cfg.n_classes;
         let k = self.cfg.n_features;
         if self.leaves[li].active
@@ -2440,6 +2400,9 @@ impl OnlineModel for HoeffdingTreeClassifier {
         // A feature's first mixed row grew the leaf by its nonzero
         // statistics: the cap is checked at that event, so the packed bytes
         // never pass it.
+        if grew && in_alt {
+            self.hold_alt_leaf(li);
+        }
         if grew && self.reserved_bytes() > self.cfg.cap() {
             self.enforce_cap();
         }
@@ -2462,17 +2425,313 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 if n_inc
                     >= self.cfg.grace_period
                         * crate::hoeffding_tree_regressor::qo::KISH_SCHEDULE_SLACK
-                    && !self.attempt_split(li, parent, went_right)
+                    && !self.attempt_split(li, link, in_alt)
                 {
                     self.leaves[li].last_split_attempt = w_obs;
                     self.leaves[li].last_split_attempt_w2 = w2_obs;
                 }
             } else if (self.leaves[li].total() - self.leaves[li].last_split_attempt)
                 >= self.cfg.grace_period
-                && !self.attempt_split(li, parent, went_right)
+                && !self.attempt_split(li, link, in_alt)
             {
                 self.leaves[li].last_split_attempt = self.leaves[li].total();
             }
+        }
+    }
+
+    /// The adaptive leaf's sums and the nonzero statistics of a leaf: the
+    /// lean's sums under `merit_preprune` (finite, the denominator at least
+    /// 0) and the correct weights without it (finite and at least 0), the
+    /// other pair 0; mixed features
+    /// ascending and in range, held only by a leaf with observers under the
+    /// hurdle, each class's nonzero weight at most its observer's.
+    fn leaf_hurdle_has_shape(&self, lf: &ClfLeaf) -> bool {
+        let (k, nc) = (self.cfg.n_features, self.cfg.n_classes);
+        let ok = |v: f64| v.is_finite() && v >= 0.0;
+        let sums = if self.cfg.merit_preprune {
+            lf.mc_correct == 0.0 && lf.nb_correct == 0.0 && lf.mix_cov.is_finite() && ok(lf.mix_var)
+        } else {
+            lf.mix_cov == 0.0 && lf.mix_var == 0.0
+        };
+        if !sums {
+            return false;
+        }
+        if lf.plain_nb && (lf.obs.is_none() || !self.cfg.hurdle()) {
+            return false;
+        }
+        if lf.mixed.is_empty() {
+            return lf.nz.is_empty();
+        }
+        let Some(obs) = lf.obs.as_deref() else {
+            return false;
+        };
+        if !self.cfg.hurdle()
+            || lf.plain_nb
+            || lf.nz.len() != lf.mixed.len() * nc
+            || !lf.mixed.windows(2).all(|p| p[0] < p[1])
+            || lf.mixed[lf.mixed.len() - 1] as usize >= k
+        {
+            return false;
+        }
+        lf.mixed.iter().enumerate().all(|(j, &f)| {
+            (0..nc).all(|c| {
+                let z = &lf.nz[j * nc + c];
+                z.is_valid() && z.n <= obs[f as usize * nc + c].n
+            })
+        })
+    }
+
+    /// `STATE-3` structural invariant verification for restored states.
+    fn has_shape(&self) -> bool {
+        if !(self.w_sum.is_finite()
+            && self.w_sum >= 0.0
+            && self.labeled_weight.is_finite()
+            && self.labeled_weight >= 0.0)
+        {
+            return false;
+        }
+        let n_leaves = self.leaves.len();
+        let n_branches = self.branches.len();
+        // Under `alternates` every node has a watch and every alternate
+        // subtree has one leaf more than it has branches; without, neither.
+        let n_alts = if self.cfg.alternates.is_some() {
+            if self.watches.len() != n_branches
+                || self.leaf_watches.len() != n_leaves
+                || !self
+                    .all_watches()
+                    .all(|w| w.rise.is_valid() && w.alt.is_none_or(|a| a.race.is_valid()))
+            {
+                return false;
+            }
+            self.n_live_alternates()
+        } else {
+            if !self.watches.is_empty()
+                || !self.leaf_watches.is_empty()
+                || !self.drift_counts.is_zero()
+            {
+                return false;
+            }
+            0
+        };
+        if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {
+            return false;
+        }
+        let k = self.cfg.n_features;
+        let nc = self.cfg.n_classes;
+        let max_d = self.cfg.effective_max_depth();
+        // Verify tree topology: connected, acyclic, every node visited exactly
+        // once, an alternate only on a node of the main tree.
+        let mut seen_branch = vec![false; n_branches];
+        let mut seen_leaf = vec![false; n_leaves];
+        let mut stack: Vec<(NodeRef, usize, bool)> = Vec::with_capacity(n_leaves);
+        stack.push((self.root, 0, false));
+        while let Some((node, depth, in_alt)) = stack.pop() {
+            if depth > max_d {
+                return false;
+            }
+            match node {
+                NodeRef::Branch(bi) => {
+                    let i = bi as usize;
+                    if i >= n_branches || seen_branch[i] {
+                        return false;
+                    }
+                    seen_branch[i] = true;
+                    let b = self.branches[i];
+                    if (b.feature as usize) >= k || !b.threshold.is_finite() {
+                        return false;
+                    }
+                    if let Some(alt) = self.watches.get(i).and_then(|w| w.alt) {
+                        if in_alt {
+                            return false;
+                        }
+                        stack.push((alt.root, depth, true));
+                    }
+                    stack.push((b.right, depth + 1, in_alt));
+                    stack.push((b.left, depth + 1, in_alt));
+                }
+                NodeRef::Leaf(li) => {
+                    let i = li as usize;
+                    if i >= n_leaves || seen_leaf[i] {
+                        return false;
+                    }
+                    seen_leaf[i] = true;
+                    if self.leaves[i].depth as usize != depth {
+                        return false;
+                    }
+                    if let Some(alt) = self.leaf_watches.get(i).and_then(|w| w.alt) {
+                        if in_alt {
+                            return false;
+                        }
+                        stack.push((alt.root, depth, true));
+                    }
+                }
+            }
+        }
+        if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {
+            return false;
+        }
+        // Validate every leaf's fields and observers.
+        for lf in &self.leaves {
+            if lf.counts.len() != nc
+                || !lf.counts.iter().all(|c| c.is_finite() && *c >= 0.0)
+                || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
+                || !(lf.last_split_attempt_w2.is_finite() && lf.last_split_attempt_w2 >= 0.0)
+                || !(lf.mc_correct.is_finite() && lf.mc_correct >= 0.0)
+                || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
+                || (lf.active && lf.capped)
+            {
+                return false;
+            }
+            if !lf.active && lf.obs.is_some() {
+                return false;
+            }
+            if let Some(obs) = &lf.obs
+                && (obs.len() != k * nc
+                    || !obs.iter().all(GaussianObs::is_valid)
+                    || lf.w2.len() != nc
+                    || !(0..nc).all(|c| {
+                        let (w, w2) = (obs[c].n, lf.w2[c]);
+                        w2.is_finite() && if w > 0.0 { w2 > 0.0 } else { w2 == 0.0 }
+                    }))
+            {
+                return false;
+            }
+            if lf.obs.is_none() && !lf.w2.is_empty() {
+                return false;
+            }
+            if !self.leaf_hurdle_has_shape(lf) {
+                return false;
+            }
+        }
+        if let Some(alt) = &self.cfg.alternates
+            && self.alt_bytes().0 > alt.budget(self.cfg.cap())
+        {
+            return false;
+        }
+        self.reserved_bytes() <= self.cfg.cap()
+    }
+
+    /// The step past the refusals: the read before the row, then the
+    /// update; `pr` the path's reads under `alternates`.
+    fn learn_row(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        weight: f64,
+        w2_row: f64,
+        out: &mut Step,
+        mut pr: Option<&mut drift::PathRead>,
+    ) {
+        // Out-of-sample prediction before any update (hard rule 2).
+        // The adaptive leaf under the pre-prune reads its lean's terms for
+        // the row's class with the read (the cap below drops no observer of
+        // a leaf it leaves active).
+        let lean_y = if self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.merit_preprune
+        {
+            self.parse_label(y)
+        } else {
+            None
+        };
+        let (mut read_nb, mut read_terms) = match pr.as_deref_mut() {
+            // Under `alternates`, the path's reads are taken for the row's
+            // class: the watches and races learn from each node's.
+            Some(pr) => self.score_path_into(x, out, self.parse_label(y), Some(pr)),
+            None => self.score_into(x, out, lean_y),
+        };
+        if let Some((nb, terms)) = pr.as_ref().and_then(|p| p.main) {
+            // The read followed an alternate: the main leaf's own reads,
+            // which its sums learn from, were taken aside.
+            read_nb = nb;
+            read_terms = terms;
+        }
+        // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
+        if weight < f64::MIN_POSITIVE {
+            return;
+        }
+        self.w_sum += weight;
+        let Some(c) = self.parse_label(y) else {
+            return;
+        };
+        self.labeled_weight += weight;
+        self.rows_learned += 1;
+        // The interval is `grace * active` (saturating), so a row count it
+        // divides is a multiple of `grace`: that cheap test first, and the
+        // leaves read only on those rows, not on every one.
+        if self
+            .rows_learned
+            .is_multiple_of(Self::recheck_grace(&self.cfg))
+            && self.leaves.iter().any(|l| l.capped)
+            && self.rows_learned.is_multiple_of(self.recheck_interval())
+        {
+            self.enforce_cap();
+            // The cap may have changed the leaf the read scored.
+            read_nb = None;
+        }
+        let (li, link) = if let Some(pr) = pr {
+            let (li, link, moved) = self.drift_walk(x, c, weight, w2_row, pr, out);
+            if moved {
+                // An alternate took the place of the subtree the read
+                // scored: this row's leaf is the alternate's.
+                read_nb = None;
+                read_terms = self.terms_of(li, x, c);
+            }
+            (li, link)
+        } else {
+            let mut node = self.root;
+            let mut link = Link::Root;
+            while let NodeRef::Branch(bi) = node {
+                let b = self.branches[bi as usize];
+                if x[b.feature as usize] <= b.threshold {
+                    node = b.left;
+                    link = Link::Left(bi as usize);
+                } else {
+                    node = b.right;
+                    link = Link::Right(bi as usize);
+                }
+            }
+            match node {
+                NodeRef::Leaf(i) => (i as usize, link),
+                NodeRef::Branch(_) => unreachable!(),
+            }
+        };
+        self.learn_leaf(
+            li, link, false, x, c, weight, w2_row, read_nb, read_terms, out,
+        );
+    }
+}
+
+impl OnlineModel for HoeffdingTreeClassifier {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a leaf its rows do not identify.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        let reason = if out.n_eff > 0.0 {
+            crate::Reason::NotIdentified
+        } else {
+            crate::Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        if self.cfg.alternates.is_some() {
+            crate::scratch::lend(&drift::PATH, |pr| {
+                self.learn_row(x, y, weight, w2_row, out, Some(pr));
+            });
+        } else {
+            self.learn_row(x, y, weight, w2_row, out, None);
         }
     }
 
@@ -2484,7 +2743,6 @@ impl OnlineModel for HoeffdingTreeClassifier {
         let _ = self.score_into(x, &mut out, None);
         out
     }
-
     fn predict_with_floor(
         &mut self,
         x: &[f64],
@@ -2637,6 +2895,10 @@ mod tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]
 mod kish_leftovers_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/drift_tests.rs"]
+mod drift_tests;
 
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/nb_prior_tests.rs"]

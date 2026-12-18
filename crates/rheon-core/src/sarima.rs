@@ -456,7 +456,10 @@ fn is_no_decay(d: &Decay) -> bool {
 /// are held stationary and the moving-average ones invertible, through
 /// `SARIMAX`'s transforms (`enforce_stationarity`,
 /// `enforce_invertibility`, both on by default there and here), and the
-/// largest standard error a start is accepted with (`max_se`).
+/// largest standard error a start is accepted with (`max_se`). With
+/// `enforce_invertibility` off a start whose moving-average part is not
+/// invertible is still withheld on the bound: the prediction filters by
+/// `1 / C(B)`, which outside the region grows without bound.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SarimaEstimate {
     pub enforce_stationarity: bool,

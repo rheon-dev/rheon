@@ -1,0 +1,283 @@
+//! The drift flag and the alternate's race against their definitions, and
+//! their error rates under the null on simulated streams (PLAN 735).
+
+use super::*;
+use crate::cluster::SplitMix64;
+
+/// The flag's definition written longhand over the row history: the rows
+/// kept start where the fall side last forgot; the fall's earlier part is
+/// the prefix of them whose lower bound is the running maximum, and once the
+/// rows after it are below it by the bound, the rows up to it are forgotten;
+/// the rise's earlier part is the prefix whose upper bound is the running
+/// minimum, and the flag compares the rows after it with those before.
+fn flags_longhand(rows: &[(f64, f64)], delta: f64) -> Vec<bool> {
+    let half = 0.5 * -libm::log(delta);
+    let sums = |a: usize, b: usize| {
+        let (mut w, mut w2, mut s) = (0.0, 0.0, 0.0);
+        for &(e, wt) in &rows[a..b] {
+            w += wt;
+            w2 += wt * wt;
+            s += wt * e;
+        }
+        (w, w2, s)
+    };
+    let mean_n = |(w, w2, s): (f64, f64, f64)| (s / w, w * w / w2);
+    let parted = |early: (f64, f64, f64), late: (f64, f64, f64), up: bool| {
+        let ((me, ne), (ml, nl)) = (mean_n(early), mean_n(late));
+        let d = if up { ml - me } else { me - ml };
+        d > 0.0 && d * d >= half * (1.0 / ne + 1.0 / nl)
+    };
+    let mut out = Vec::new();
+    let (mut start, mut p_cut, mut q_cut) = (0usize, 0usize, 0usize);
+    for t in 0..rows.len() {
+        let end = t + 1;
+        let (m, n) = mean_n(sums(start, end));
+        let eps = |n: f64| (half / n).sqrt();
+        let mut q_new = q_cut == start;
+        if !q_new {
+            let (mq, nq) = mean_n(sums(start, q_cut));
+            q_new = m - eps(n) >= mq - eps(nq);
+        }
+        if q_new {
+            q_cut = end;
+        } else if parted(sums(start, q_cut), sums(q_cut, end), false) {
+            if p_cut < q_cut {
+                p_cut = q_cut;
+            }
+            start = q_cut;
+        }
+        let (m, n) = mean_n(sums(start, end));
+        let mut p_new = p_cut == start;
+        if !p_new {
+            let (mp, np) = mean_n(sums(start, p_cut));
+            p_new = m + eps(n) <= mp + eps(np);
+        }
+        if p_new {
+            p_cut = end;
+            out.push(false);
+            continue;
+        }
+        out.push(parted(sums(start, p_cut), sums(p_cut, end), true));
+    }
+    out
+}
+
+#[test]
+fn the_flag_is_its_definition() {
+    for seed in 0..6u64 {
+        let mut rng = SplitMix64::new(seed);
+        let rows: Vec<(f64, f64)> = (0..4_000)
+            .map(|i| {
+                // A learning phase (the error falls), a level, then a rise.
+                let p = if i < 2_500 {
+                    0.1 + 0.4 * libm::exp(-f64::from(i) / 400.0)
+                } else {
+                    0.35
+                };
+                let e = if rng.uniform() < p { 1.0 } else { 0.0 };
+                let w = if seed % 2 == 0 {
+                    1.0
+                } else {
+                    0.25 + rng.uniform()
+                };
+                (e, w)
+            })
+            .collect();
+        let want = flags_longhand(&rows, 0.002);
+        let mut m = ErrorRise::default();
+        let ln = -libm::log(0.002);
+        let got: Vec<bool> = rows.iter().map(|&(e, w)| m.add(e, w, w * w, ln)).collect();
+        // Sums kept incrementally and longhand differ in their last bits
+        // only; the flags they decide are the same rows.
+        assert_eq!(got, want, "seed {seed}");
+        assert!(
+            got.iter().any(|&f| f),
+            "seed {seed}: the rise was not flagged"
+        );
+        assert!(m.is_valid());
+    }
+}
+
+/// A node's learning phase does not mask a later rise: the fall side
+/// forgets the rows of the phase once the error has fallen below them by
+/// the bound, so a rise from 0.1 to 0.2 after a phase from 0.5 down to 0.1
+/// is flagged against the level reached (here within 2,000 rows, where
+/// against the whole history it took more than 10,000).
+#[test]
+fn a_learning_phase_does_not_mask_a_later_rise() {
+    let ln = -libm::log(DEFAULT_DRIFT_DELTA);
+    let mut delays = Vec::new();
+    for seed in 0..10u64 {
+        let mut rng = SplitMix64::new(900 + seed);
+        let mut m = ErrorRise::default();
+        for i in 0..10_000 {
+            let p = 0.1 + 0.4 * libm::exp(-f64::from(i) / 2_000.0);
+            m.add(f64::from(u8::from(rng.uniform() < p)), 1.0, 1.0, ln);
+        }
+        let mut delay = 20_000;
+        for i in 0..20_000 {
+            if m.add(f64::from(u8::from(rng.uniform() < 0.2)), 1.0, 1.0, ln) {
+                delay = i;
+                break;
+            }
+        }
+        delays.push(delay);
+    }
+    delays.sort_unstable();
+    assert!(delays[5] < 2_000, "median delay {}: {delays:?}", delays[5]);
+}
+
+/// Under a constant error rate a watch over 2,000 rows flags rarely: each
+/// look is a test at `delta`, so the count of flags a stream is small (18
+/// over these 200 streams, about one stream in eleven), and a rise from 0.1
+/// to 0.3 is flagged within a few hundred rows. A false flag costs only an
+/// alternate, which the race, held to its level over its whole life, then
+/// prunes or leaves standing.
+#[test]
+fn the_flag_is_rare_under_the_null_and_quick_on_a_rise() {
+    let ln = -libm::log(DEFAULT_DRIFT_DELTA);
+    let (mut false_flags, mut delays) = (0usize, Vec::new());
+    for seed in 0..200u64 {
+        let mut rng = SplitMix64::new(1_000 + seed);
+        let mut m = ErrorRise::default();
+        let mut up = false;
+        for _ in 0..2_000 {
+            let e = f64::from(u8::from(rng.uniform() < 0.1));
+            let flag = m.add(e, 1.0, 1.0, ln);
+            false_flags += usize::from(flag && !up);
+            up = flag;
+        }
+        let mut delay = None;
+        for i in 0..2_000 {
+            let e = f64::from(u8::from(rng.uniform() < 0.3));
+            if m.add(e, 1.0, 1.0, ln) {
+                delay = Some(i);
+                break;
+            }
+        }
+        delays.push(delay.expect("a rise from 0.1 to 0.3 is flagged within 2,000 rows"));
+    }
+    assert!(
+        false_flags <= 30,
+        "{false_flags} flags over 200 null streams of 2,000 rows"
+    );
+    delays.sort_unstable();
+    assert!(delays[100] < 300, "median delay {}", delays[100]);
+}
+
+/// The flag reads weights as importances: every weight times a constant
+/// flags the same rows.
+#[test]
+fn the_flag_does_not_read_the_weights_scale() {
+    let ln = -libm::log(0.01);
+    let mut rng = SplitMix64::new(7);
+    let rows: Vec<(f64, f64)> = (0..2_000)
+        .map(|i| {
+            let e = f64::from(u8::from(rng.uniform() < if i < 1_000 { 0.2 } else { 0.5 }));
+            (e, 0.5 + rng.uniform())
+        })
+        .collect();
+    let run = |scale: f64| {
+        let mut m = ErrorRise::default();
+        rows.iter()
+            .map(|&(e, w)| m.add(e, w * scale, (w * scale) * (w * scale), ln))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run(1.0), run(1024.0));
+    assert_eq!(run(1.0), run(1.0 / 1024.0));
+}
+
+/// Where the two subtrees err alike, a race swaps or prunes with probability
+/// at most `alpha` over its whole life.
+#[test]
+fn the_race_errs_at_most_alpha_over_its_life_under_the_null() {
+    let mut decided = 0usize;
+    let streams = 2_000u64;
+    for seed in 0..streams {
+        let mut rng = SplitMix64::new(50_000 + seed);
+        let mut r = AltRace::default();
+        for _ in 0..5_000 {
+            let w = if seed % 2 == 0 {
+                1.0
+            } else {
+                0.5 + rng.uniform()
+            };
+            if r.add(rng.uniform() < 0.5, w, w * w, 0.05) != Verdict::Wait {
+                decided += 1;
+                break;
+            }
+        }
+    }
+    let rate = decided as f64 / streams as f64;
+    assert!(rate <= 0.05, "decided on {rate} of null races");
+}
+
+/// An alternate right on 70% of the discordant rows is swapped in, one
+/// right on 30% pruned, and neither on its first look.
+#[test]
+fn the_race_swaps_a_better_alternate_and_prunes_a_worse_one() {
+    for (p, want) in [(0.7, Verdict::Swap), (0.3, Verdict::Prune)] {
+        let mut rng = SplitMix64::new(3);
+        let mut r = AltRace::default();
+        assert_eq!(r.add(p > 0.5, 1.0, 1.0, 0.05), Verdict::Wait);
+        let mut got = Verdict::Wait;
+        for _ in 0..2_000 {
+            got = r.add(rng.uniform() < p, 1.0, 1.0, 0.05);
+            if got != Verdict::Wait {
+                break;
+            }
+        }
+        assert_eq!(got, want, "p = {p}");
+        assert!(r.is_valid());
+    }
+}
+
+/// The race's bound longhand: one look at `t` discordant rows of unit
+/// weight, `k` of them the alternate's.
+#[test]
+fn the_race_is_its_definition() {
+    for t in 1..200u32 {
+        for k in 0..=t {
+            let mut r = AltRace {
+                w: f64::from(t - 1),
+                w2: f64::from(t - 1),
+                wins: f64::from(k.min(t - 1)),
+                looks: f64::from(t - 1),
+            };
+            let right = k == t;
+            let got = r.add(right, 1.0, 1.0, 0.05);
+            let q = r.wins / f64::from(t);
+            let tf = f64::from(t);
+            let eps = (libm::log(2.0 * tf * (tf + 1.0) / 0.05) / (2.0 * tf)).sqrt();
+            let want = if q - 0.5 >= eps {
+                Verdict::Swap
+            } else if 0.5 - q >= eps {
+                Verdict::Prune
+            } else {
+                Verdict::Wait
+            };
+            assert_eq!(got, want, "t {t}, wins {}", r.wins);
+        }
+    }
+}
+
+#[test]
+fn settings_out_of_range_are_refused() {
+    for bad in [0.0, 1.0, -0.1, f64::NAN, f64::INFINITY] {
+        for which in 0..3 {
+            let mut c = AlternateCfg::with_share(0.25);
+            match which {
+                0 => c.share = bad,
+                1 => c.delta = bad,
+                _ => c.switch_significance = bad,
+            }
+            let mut no = crate::Refusals::new();
+            c.check("m", &mut no);
+            assert!(no.finish().is_err(), "{which} = {bad}");
+        }
+    }
+    let mut no = crate::Refusals::new();
+    AlternateCfg::with_share(0.25).check("m", &mut no);
+    assert!(no.finish().is_ok());
+    assert_eq!(AlternateCfg::with_share(0.25).budget(1_000), 250);
+}

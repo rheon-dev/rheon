@@ -35,6 +35,9 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
         "nb_prior",
         "nb_prior_odds",
         "split_test",
+        "alternate_share",
+        "alternate_delta",
+        "switch_significance",
     }
 )
 
@@ -86,6 +89,9 @@ def hoeffding_tree_classifier(
     nb_prior: Literal["laplace", "two_part"] = "laplace",
     nb_prior_odds: float | None = None,
     split_test: Literal["class_means", "hoeffding"] | None = None,
+    alternate_share: float | None = None,
+    alternate_delta: float | None = None,
+    switch_significance: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Incremental Hoeffding decision tree classifier with bounded per-group memory.
@@ -185,6 +191,19 @@ def hoeffding_tree_classifier(
         ``delta / k`` with Hoeffding fallback for spread-only splits) or
         ``"hoeffding"`` (Hoeffding bound ``best > eps`` alone). Refused when
         ``merit_preprune=False``.
+    ``alternate_share``
+        Drift adaptation: the share of ``max_state_bytes``, in ``(0, 1)``,
+        that alternate subtrees may hold together. A node whose error rises
+        grows an alternate beside it, which the read follows while it leads
+        and which takes the node's place once it is better on the same rows.
+        Default ``None`` (no alternates: a tree that never forgets).
+    ``alternate_delta``
+        Level of one look of the drift flag on a node's error, in ``(0, 1)``.
+        Default ``None`` (``0.002``). Refused without ``alternate_share``.
+    ``switch_significance``
+        Level, in ``(0, 1)``, of the test that swaps an alternate in or prunes
+        it, held over the alternate's whole life. Default ``None``
+        (``0.05``). Refused without ``alternate_share``.
     ``max_state_bytes``
         Per-group packed state cap in bytes, at least one active root leaf and
         at most the bank's ``max_total_bytes``. Default ``262144`` (256 KiB).
@@ -224,7 +243,10 @@ def hoeffding_tree_classifier(
         ``split_criterion="hellinger"`` with more than two classes,
         ``half_life``, ``lam``, or ``min_settled_frac``, ``label`` listed in
         ``features``, incompatible ``nb_prior`` / ``nb_prior_odds`` /
-        ``split_test`` combinations, out-of-range hyperparameters, or
+        ``split_test`` combinations, ``alternate_delta`` or
+        ``switch_significance`` without ``alternate_share``, an
+        ``alternate_share`` too small for one alternate leaf, out-of-range
+        hyperparameters, or
         ``max_state_bytes`` below one active root leaf or above
         ``max_total_bytes``.
 
@@ -327,6 +349,42 @@ def hoeffding_tree_classifier(
     new hurdle observer pushes state past the cap), reactivating leaves whose
     promise rises back into budget. All split transcendentals use portable
     ``libm`` so trees match across platforms.
+
+    **Drift adaptation by capped alternate subtrees.** A Hoeffding tree never
+    forgets: after a change of concept its leaves keep the old rows' weight,
+    and a split made under the old concept stays. With ``alternate_share``,
+    each node, branches and leaves, watches the error of the read from below
+    it on the rows that pass it. The rows it keeps are cut where the earlier
+    part's error plus its Hoeffding radius is lowest, and the later part's
+    error is compared with the earlier part's by Hoeffding's inequality for
+    the difference of two weighted means, each part counted by its Kish
+    size. ``alternate_delta`` is the level of one look at a given cut; the
+    cut is looked at again on every row, so a long stationary stream flags
+    now and then by chance. A mirror cut, where the earlier part's error
+    minus its radius is highest, forgets the rows up to it once the later
+    rows fall below it by the same bound, so a node's learning phase does
+    not hide a later rise. A rise grows an alternate subtree beside the
+    node, from one empty leaf, and the flag's fall drops it. Both read each
+    later row before learning it. On the rows where exactly one is right
+    (McNemar's discordant rows), the alternate is right half the time when
+    the two err alike, so it is swapped in once its share ``q`` of them
+    passes ``1/2 + eps_t`` and pruned below ``1/2 - eps_t``, with
+    ``eps_t = sqrt(ln(2 t (t + 1) / switch_significance) / (2 n))`` at the
+    ``t``-th discordant row of Kish size ``n``. The levels
+    ``switch_significance / (t (t + 1))`` sum to ``switch_significance``,
+    so where the two err alike a swap or prune happens with at most that
+    probability over the alternate's life, and no row count is waited for.
+    A prune starts the node's watch again; a swap starts again the races of
+    the alternates above it. The read follows each race's leader: along the
+    row's path, bottom-up, a node whose alternate is ahead (``q > 1/2`` so
+    far) reads the alternate in place of the read from below it, so the
+    class emitted can come from an alternate not yet swapped in. That read is
+    taken again on every row and moves nothing, so it needs no significance.
+    The alternates together hold at most
+    ``alternate_share * max_state_bytes`` bytes. Their leaves' observers come
+    out of the main tree's budget, so the tree stays within
+    ``max_state_bytes``. Each node's watch adds ``73`` bytes, each live
+    alternate ``36`` beside its nodes, and the counters ``24``.
     """
     if "targets" in common:
         msg = (
@@ -351,6 +409,9 @@ def hoeffding_tree_classifier(
         "nb_prior": None if nb_prior == "laplace" else nb_prior,
         "nb_prior_odds": nb_prior_odds,
         "split_test": split_test,
+        "alternate_share": alternate_share,
+        "alternate_delta": alternate_delta,
+        "switch_significance": switch_significance,
     }
     model = {k: v for k, v in model.items() if v is not None}
     return _common(name, model, targets=[label], features=list(features), **common)

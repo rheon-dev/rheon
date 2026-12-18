@@ -110,10 +110,17 @@ impl Series {
     /// `W` (and once started `V` and EGARCH's bins) by `d`, `V` by `d²`;
     /// while starting the forward scale by `1 / d`. A factor of 0 leaves no
     /// weight of any row: the series goes back to its start.
+    #[inline(always)]
     pub(super) fn decay_by(&mut self, cfg: &GarchCfg, d: f64) {
-        if d == 1.0 {
-            return;
+        if d != 1.0 {
+            self.decay_step(cfg, d);
         }
+    }
+
+    /// [`Self::decay_by`] for a factor other than 1, out of line: every
+    /// undecayed row's call is the compare alone.
+    #[inline(never)]
+    fn decay_step(&mut self, cfg: &GarchCfg, d: f64) {
         if d == 0.0 {
             *self = Series::new(cfg);
             return;
@@ -187,6 +194,11 @@ impl Series {
     /// parameter's standard error `√(c_z (H⁻¹)_ii / n)`. Under variance
     /// targeting the target's own long-run error, which the start reads
     /// from a pass over its rows, is not read.
+    ///
+    /// Out of line, as the report it is read from is the hot function of a
+    /// row: inlined there, its Cholesky factor's frame and registers were
+    /// paid by every row of an undecayed series.
+    #[inline(never)]
     pub(super) fn localized(&self, cfg: &GarchCfg) -> bool {
         let n = kish(self.w_sum, self.w2_sum);
         if !(n > 0.0 && n.is_finite()) {

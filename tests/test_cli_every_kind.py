@@ -1773,6 +1773,21 @@ CASES: list[Case] = [
             "nb_prior_odds": 1.5,
         },
     ),
+    # Drift adaptation by capped alternate subtrees, every key of it.
+    Case(
+        "hoeffding_tree_classifier_alternates",
+        "hoeffding_tree_classifier",
+        {
+            **NODECAY,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "grace_period": 25.0,
+            "alternate_share": 0.3,
+            "alternate_delta": 0.01,
+            "switch_significance": 0.1,
+        },
+    ),
     Case(
         "hoeffding_tree_classifier_close",
         "hoeffding_tree_classifier",

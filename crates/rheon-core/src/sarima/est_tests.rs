@@ -1301,3 +1301,119 @@ fn a_level_without_a_mean_is_withheld_as_a_unit_root() {
     let mut diffed = Sarima::new(estimated([1, 1, 0], [0, 0, 0, 0], 0)).unwrap();
     assert!(opened(&run(&mut diffed, &some(&ys), &[], &ones)).is_some());
 }
+
+/// Each row's prediction and its fitted moving-average coefficient (NaN
+/// before the start), through `step` with unit clock steps and weights.
+fn run_theta(m: &mut Sarima, ys: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let mut out = Step::default();
+    let (mut preds, mut theta) = (Vec::new(), Vec::new());
+    for y in ys {
+        m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+        preds.push(out.pred[0]);
+        theta.push(m.params(0).map_or(f64::NAN, |p| p.ma[0]));
+    }
+    (preds, theta)
+}
+
+/// PLAN 785: with `enforce_invertibility` off the start once accepted a fit
+/// whose `C(B)` is not invertible: outside the region the filters `1 /
+/// C(B)` explode, and the curvature they give reads as a small standard
+/// error. Before the fix, on these seeds: the MA(1) at -0.95 started at
+/// `theta = -1.185` at row 8 (seed 3), and white noise differenced once
+/// (`theta = -1` exactly) started outside on 4 of 8 seeds (`-2.90` at row
+/// 6, `-1.15` at row 13), two of which ran away (predictions to 1e151 and
+/// 1e93). A fit whose `C(B)` is not invertible is withheld on the bound
+/// whatever the transforms, so no start lands outside the region, and the
+/// predictions stay of the series' own size.
+#[test]
+fn a_start_whose_ma_is_not_invertible_is_withheld_whatever_the_transforms() {
+    let n = 20_000;
+    let free = |order: [usize; 3]| {
+        Sarima::new(SarimaCfg {
+            estimate: Some(SarimaEstimate {
+                enforce_stationarity: false,
+                enforce_invertibility: false,
+                ..SarimaEstimate::default()
+            }),
+            ..estimated(order, [0, 0, 0, 0], 0)
+        })
+        .unwrap()
+    };
+    for (order, ys_of) in [
+        (
+            [0, 0, 1],
+            Box::new(|seed| {
+                let truth = params(&[], &[-0.95], &[], &[], 1.0);
+                // `simulate` adds a level of 10, which no term here fits.
+                let ys = simulate([0, 0, 1], [0; 4], &truth, &[], n, seed);
+                ys.iter().map(|v| v - 10.0).collect()
+            }) as Box<dyn Fn(u64) -> Vec<f64>>,
+        ),
+        (
+            [0, 1, 1],
+            Box::new(|seed: u64| {
+                let mut rng = 300 + seed;
+                (0..n).map(|_| normal(&mut rng)).collect()
+            }),
+        ),
+    ] {
+        let mut started = 0;
+        for seed in 0..8 {
+            let ys = ys_of(seed);
+            let mut m = free(order);
+            let (preds, theta) = run_theta(&mut m, &ys);
+            let Some(open) = opened(&preds) else {
+                continue;
+            };
+            started += 1;
+            // The start's fit is invertible, with the bound's margin.
+            assert!(
+                theta[open].abs() < 1.0 - est::BOUND_MARGIN,
+                "{order:?} seed {seed}: started at theta {} at row {open}",
+                theta[open]
+            );
+            let worst = preds[open..].iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            assert!(
+                worst.is_finite() && worst < 100.0,
+                "{order:?} seed {seed}: predictions to {worst:e}"
+            );
+        }
+        assert!(started >= 4, "{order:?}: {started} of 8 started");
+    }
+}
+
+/// PLAN 785: with its transform off a moving-average factor is read from
+/// its coefficients by the step-down recursion, every factor, seasonal
+/// included, on both sides; with the transform on, `on_bound` reads `x`.
+#[test]
+fn the_ma_bound_reads_the_coefficients_where_no_transform_holds_them() {
+    // (beta, phi, theta_1, theta_2, Theta_1)
+    let shape = Shape {
+        k: 1,
+        p: 1,
+        q: 2,
+        sp: 0,
+        sq: 1,
+        s: 4,
+        stationary: false,
+        invertible: false,
+    };
+    // Invertible: an autoregressive or regressor coefficient past 1 is
+    // no matter of this test.
+    assert!(!shape.ma_outside(&[5.0, 1.5, 0.5, 0.3, -0.9]));
+    // (1 - 1.2 B)(1 + 0.6 B) = 1 - 0.6 B - 0.72 B^2: each coefficient under
+    // 1 in size, a root inside the circle.
+    assert!(shape.ma_outside(&[0.0, 0.0, -0.6, -0.72, 0.0]));
+    // The seasonal factor on its own, on both sides of the margin.
+    assert!(!shape.ma_outside(&[0.0, 0.0, 0.0, 0.0, -0.998]));
+    assert!(shape.ma_outside(&[0.0, 0.0, 0.0, 0.0, -(1.0 - est::BOUND_MARGIN)]));
+    assert!(shape.ma_outside(&[0.0, 0.0, 0.0, 0.0, 1.2]));
+    assert!(shape.ma_outside(&[0.0, 0.0, 0.0, 0.0, f64::NAN]));
+    // With the transform on the coefficients are inside by construction,
+    // and `on_bound` reads their partials from `x`.
+    let on = Shape {
+        invertible: true,
+        ..shape
+    };
+    assert!(!on.ma_outside(&[0.0, 0.0, -0.6, -0.72, 1.2]));
+}
