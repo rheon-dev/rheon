@@ -190,6 +190,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`glm` under `standardize=False` with weights other than 0 and 1**
+  re-solves its fit at each row's ridge, `R u`, which now moves with the
+  weights' own size `u` (PLAN 782): about 140 ns a row more through the
+  bank on arm64 (Poisson, five features, 200,000 rows, the dev-wheel build,
+  best of 5, load 9 to 15: 526 against 386 ns a row at unit weights, where
+  the ridge does not move). Under `standardize=True`, the default, the fit
+  was already re-solved each row at its features' moving spreads, and the
+  same timing reads 575 against 585 ns. The weights' sum of squares costs
+  8 bytes and a power of two a target where the floor does not keep it.
+
 - **`garch` under a decay** costs about 1,500 instructions more a row
   through the bank on arm64 (the dev-wheel build, one target, 200,000
   rows, counted by `/usr/bin/time -l`): 7,050 to 8,530 for GARCH(1,1),
