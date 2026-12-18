@@ -38,15 +38,6 @@ pytestmark = pytest.mark.filterwarnings("ignore::rheon.ReadinessWarning")
 EXCEPTIONS = {
     "rls": "A <- lam A + w z z' starts from delta * I: a sum-scale prior a heavier "
     "stream outweighs sooner (classic RLS regularization)",
-    "sgd": "the gradient is d * z * w: a weight is a step size",
-    "sgd_huber_mad": "sgd's: the gradient is d * z * w, a weight is a step size",
-    # Its refit reads the weights' ratios alone (weighted least squares and
-    # a weighted median), so `huber_refit` does not move; the steps around
-    # it are sgd's.
-    "sgd_huber_refit": "sgd's: the gradient is d * z * w, a weight is a step size",
-    "ftrl": "an importance weight, as Vowpal Wabbit's: the gradient carries it "
-    "against l1, l2 and beta in absolute weight (task 147 kept VW's semantics)",
-    "pa": "a weight below 1 scales tau, one above 1 counts as 1",
     "hmm": "A <- decay A + w xi against the Dirichlet pseudo-count tau",
     # Its measures are sums of the returns at their weights, and the tests'
     # count of returns is the returns' weight: a weight counts its return
@@ -67,6 +58,10 @@ EXCEPTIONS = {
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }
+
+#: ``sgd``, ``ftrl`` and ``pa`` are not among them since task 788: each reads
+#: a row's weight over the weights' own size ``u = sum(lam^a w^2) /
+#: sum(lam^a w)``, so a constant factor cancels in the step.
 
 #: ``kalman`` is not among them: a weight is a precision at the stream's own
 #: weight scale, the EW mean weight of its clock instants, which the drift

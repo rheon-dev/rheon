@@ -4002,7 +4002,13 @@ class TestSgdIsScikitLearnsSgd:
     M6-3, M6-5); on the first row that step alone. The rate's cap (M6-1)
     never binds on these rows, whose gain ``lr * w * |z|^2`` stays below 1.
     scikit-learn's ``partial_fit`` steps, then its intercept is set to the
-    one before plus that step (and its slopes put back, on the first row)."""
+    one before plus that step (and its slopes put back, on the first row).
+
+    Ours reads a row's weight over the weights' own size, ``w / u`` with
+    ``u = sum(w^2) / sum(w)`` over the rows so far, the row in (docs/PLAN.md
+    task 788), where scikit-learn reads ``sample_weight`` as it is given: so
+    scikit-learn is handed ``w / u`` row by row, and the level's comparison
+    reads ``lr * W / u < 1``."""
 
     TOL = 1e-12
     LR = 0.02
@@ -4048,12 +4054,15 @@ class TestSgdIsScikitLearnsSgd:
         classifier = hasattr(est, "predict_proba")
         pred = np.full(len(y), 0.5 if classifier else 0.0)
         lw = lw2 = 0.0
+        own_num = own_den = 0.0
         settled = False
         for i in range(len(y)):
             row = x[i : i + 1]
             if i:
                 pred[i] = est.predict_proba(row)[0, 1] if classifier else est.predict(row)[0]
-            kw: dict[str, Any] = {"sample_weight": [w[i]]} if weighted else {}
+            own_num, own_den = own_num + w[i] ** 2, own_den + w[i]
+            own = own_num / own_den if weighted else 1.0
+            kw: dict[str, Any] = {"sample_weight": [w[i] / own]} if weighted else {}
             if classifier:
                 kw["classes"] = [0.0, 1.0]
             wi = w[i] if weighted else 1.0
@@ -4070,7 +4079,7 @@ class TestSgdIsScikitLearnsSgd:
             if before is None:
                 est.coef_ = np.zeros_like(est.coef_)
                 est.intercept_ = np.array([step])
-            elif young or (level == "squared" and rate(i) * lw < 1.0):
+            elif young or (level == "squared" and rate(i) * (lw / own) < 1.0):
                 est.intercept_ = np.array([before[1] + step])
             else:
                 settled = True

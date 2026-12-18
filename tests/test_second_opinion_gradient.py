@@ -103,8 +103,10 @@ class TestSgdPoissonAndAdaGradAreRivers:
     intercept as a constant-1 feature: river's ``intercept_lr=0`` keeps its
     own at 0, and ours without ``fit_intercept`` takes no running-mean step
     for a level, which river does not have. Weighted rows too: river's
-    ``learn_one(x, y, w)`` scales the loss's gradient by ``w``, as ours
-    does.
+    ``learn_one(x, y, w)`` scales the loss's gradient by ``w``, and ours by
+    ``w / u``, the row's weight over the weights' own size ``u = sum(lam^a
+    w^2) / sum(lam^a w)`` (docs/PLAN.md task 788), so river is handed
+    ``w / u`` row by row.
 
     - **Poisson, a constant rate:** river's ``Poisson`` loss is ``exp(η) −
       y η``, its gradient ``exp(η) − y`` and its mean ``exp(η)``, ours
@@ -158,7 +160,12 @@ class TestSgdPoissonAndAdaGradAreRivers:
 
     @staticmethod
     def rivers(
-        frame: pl.DataFrame, target: str, weighted: bool, optimizer: Any, loss: Any
+        frame: pl.DataFrame,
+        target: str,
+        weighted: bool,
+        optimizer: Any,
+        loss: Any,
+        half_life: float = float("inf"),
     ) -> tuple[np.ndarray, np.ndarray]:
         from river import linear_model
 
@@ -169,10 +176,13 @@ class TestSgdPoissonAndAdaGradAreRivers:
         x = frame.select(names).to_numpy()
         y, w = frame[target].to_numpy(), frame["w"].to_numpy()
         pred, coef = np.zeros(len(y)), np.zeros((len(y), 3))
+        lam = 0.5 ** (1.0 / half_life)
+        own_num = own_den = 0.0
         for i in range(len(y)):
             row = dict(zip(names, x[i], strict=True))
             pred[i] = model.predict_one(row)
-            model.learn_one(row, y[i], w[i] if weighted else 1.0)
+            own_num, own_den = lam * own_num + w[i] ** 2, lam * own_den + w[i]
+            model.learn_one(row, y[i], w[i] / (own_num / own_den) if weighted else 1.0)
             coef[i] = [model.weights.get(k, 0.0) for k in names]
         return pred, coef
 
@@ -213,7 +223,7 @@ class TestSgdPoissonAndAdaGradAreRivers:
             lam = 0.5 ** (1.0 / half_life)
             opt = optim.RMSProp(self.LR * np.sqrt(1.0 - lam), rho=lam, eps=1e-300)
         river_loss = optim.losses.Poisson() if loss == "poisson" else optim.losses.Squared()
-        want_p, want_c = self.rivers(frame, target, weighted, opt, river_loss)
+        want_p, want_c = self.rivers(frame, target, weighted, opt, river_loss, half_life)
         np.testing.assert_allclose(got_p, want_p, rtol=1e-7, atol=1e-7)
         np.testing.assert_allclose(got_c, want_c, rtol=1e-7, atol=1e-7)
         # The control: the epsilon's placement is the whole gap. River at
@@ -223,7 +233,7 @@ class TestSgdPoissonAndAdaGradAreRivers:
             off = optim.AdaGrad(self.LR * slip, eps=1e-300)
         else:
             off = optim.RMSProp(self.LR * slip * np.sqrt(1.0 - lam), rho=lam, eps=1e-300)
-        far, _ = self.rivers(frame, target, weighted, off, river_loss)
+        far, _ = self.rivers(frame, target, weighted, off, river_loss, half_life)
         assert np.max(np.abs(far - got_p) / (1.0 + np.abs(far))) > 1e-6
 
 
@@ -301,7 +311,9 @@ class TestFtrlIsVowpalWabbits:
 
     The mapping: ``--ftrl_alpha``, ``--ftrl_beta``, ``--l1`` and ``--l2`` are
     ours by name. VW's constant feature is the intercept (``--noconstant``
-    without one). A row's weight is VW's importance, which scales the
+    without one). A row's weight over the weights' own size, ``w / u`` with
+    ``u = sum(w^2) / sum(w)`` over the rows that taught the target, the row
+    in (docs/PLAN.md task 788), is VW's importance, which scales the
     gradient as ours does. VW's squared loss is ``(p - y)²``, with derivative
     ``2(p - y)`` where ours is ``p - y``, so a row goes in at half its weight;
     and VW clips a squared-loss prediction to the labels seen so far unless
@@ -420,12 +432,16 @@ class TestFtrlIsVowpalWabbits:
         # Hashing could put two features on one weight; these do not.
         assert len({s % (1 << 18) for s in slots}) == len(slots)
         pred, coef = [], []
+        own_num = own_den = 0.0
         for row in frame.iter_rows(named=True):
             features = "| " + " ".join(f"{f}:{row[f]!r}" for f in self.FEATURES)
             pred.append(vw.predict(features))
             y = row[target]
             if y is not None:
-                importance = row["w"] if weighted else 1.0
+                if row["w"] > 0.0:
+                    own_num, own_den = own_num + row["w"] ** 2, own_den + row["w"]
+                own = own_num / own_den if own_den > 0.0 else 1.0
+                importance = row["w"] / own if weighted else 1.0
                 if loss == "logistic":
                     label = "1" if y == 1.0 else "-1"
                 else:

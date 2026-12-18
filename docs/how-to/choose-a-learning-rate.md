@@ -213,15 +213,15 @@ for spec in specs:
 ```
 
 ```text
-    lr_0.01_plain: mse 0.1099 (noise 0.09)
-lr_0.01_invariant: mse 0.1044 (noise 0.09)
-     lr_0.1_plain: mse 0.1504 (noise 0.09)
- lr_0.1_invariant: mse 0.1348 (noise 0.09)
-     lr_0.5_plain: mse 0.1822 (noise 0.09)
- lr_0.5_invariant: mse 0.1650 (noise 0.09)
+    lr_0.01_plain: mse 0.1029 (noise 0.09)
+lr_0.01_invariant: mse 0.1057 (noise 0.09)
+     lr_0.1_plain: mse 0.1026 (noise 0.09)
+ lr_0.1_invariant: mse 0.0994 (noise 0.09)
+     lr_0.5_plain: mse 0.1231 (noise 0.09)
+ lr_0.5_invariant: mse 0.1131 (noise 0.09)
 ```
 
-Importance-invariant steps cut error by 5% at `0.01` and by roughly 10% at `0.1` and `0.5`.
+Importance-invariant steps cut error by 3% at `0.1` and by 8% at `0.5`, where the heaviest rows' plain steps overshoot. At `0.01` no step overshoots, and the invariant step's shorter heavy steps cost 3%.
 
 ## Choose `ftrl`'s `alpha`
 
