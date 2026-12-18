@@ -4,7 +4,7 @@
 //! return to the start on both sides of its condition; no half-life is the
 //! undecayed model to the bit.
 
-use super::decay::{TEST_CEILING, kish};
+use super::decay::{MAX_N, TEST_CEILING, kish, split};
 use super::filter::Filter;
 use super::fit::{
     FEEDBACK_REL_SE_CUT, MEAN_REV_REL_SE_CUT, OMEGA_FLOOR_FRAC, OMEGA_REL_SE_CUT, PARAM_SE_CUT,
@@ -627,4 +627,181 @@ fn the_decayed_fit_finds_the_process() {
         (th[1] - 0.08).abs() < 0.03 && (th[2] - 0.90).abs() < 0.05,
         "{th:?}"
     );
+}
+
+/// `split` reads `x = m 2^e` with `m` in [1, 2) from the bits, a subnormal
+/// one scaled up by `2^64` first and its exponent taken back: the smallest
+/// normal number, the subnormals about it and the largest normal number
+/// each read exactly (PLAN 799).
+#[test]
+fn split_reads_every_range_of_a_double_exactly() {
+    let p = |e: i32| libm::exp2(f64::from(e));
+    assert_eq!(split(1.0), (1.0, 0));
+    assert_eq!(split(0.75), (1.5, -1));
+    // the smallest normal number, and each side of it
+    assert_eq!(split(f64::MIN_POSITIVE), (1.0, -1022));
+    assert_eq!(
+        split(f64::from_bits(f64::MIN_POSITIVE.to_bits() + 1)).1,
+        -1022
+    );
+    assert_eq!(
+        split(f64::from_bits(f64::MIN_POSITIVE.to_bits() - 1)).1,
+        -1023
+    );
+    // subnormals: a power of two, a mantissa of 1.5, the smallest
+    assert_eq!(split(f64::MIN_POSITIVE / 2.0), (1.0, -1023));
+    assert_eq!(split(p(-1030)), (1.0, -1030));
+    assert_eq!(split(f64::from_bits(3)), (1.5, -1073));
+    assert_eq!(split(f64::from_bits(1)), (1.0, -1074));
+    // the largest normal number, which no scaling by `2^64` may touch
+    let (m, e) = split(f64::MAX);
+    assert_eq!(e, 1023);
+    assert_eq!(m, f64::MAX / p(1023));
+    assert_eq!(split(p(1000)), (1.0, 1000));
+}
+
+/// A factor that is itself subnormal sends the forward scale past its
+/// ceiling at once, and the buffered weights are scaled by the exact power
+/// of two that keeps `weight / g` at the decayed weight's ratio, `2^-1030`
+/// for a factor of `2^-1030`.
+#[test]
+fn a_subnormal_factor_scales_the_buffer_by_its_exact_exponent() {
+    let c = cfg(GarchVol::Garch, GarchDist::Normal, 100.0);
+    for forward in [1.0, 1.5] {
+        let mut s = series::Series::new(&c);
+        s.buffer = vec![[0.3, 1.0], [-0.2, 2.0]];
+        s.w_sum = 3.0;
+        s.forward = forward;
+        let d = libm::exp2(-1030.0);
+        assert!(d > 0.0 && d < f64::MIN_POSITIVE);
+        s.decay_by(&c, d);
+        // `forward / 2^-1030` taken to its mantissa: the weights lose
+        // `2^-(e_g + 1030)`, `e_g` the exponent of `forward`
+        assert_eq!(s.forward, forward);
+        let (_, e_g) = split(forward);
+        let f = libm::exp2(f64::from(-(e_g + 1030)));
+        assert_eq!(s.buffer[0][1], f);
+        assert_eq!(s.buffer[1][1], 2.0 * f);
+        assert_eq!(s.w_sum, 3.0 * d);
+    }
+}
+
+/// A started EGARCH bin that falls below the smallest normal number is
+/// emptied, one that lands on it is not: the cut is the subnormal range.
+#[test]
+fn a_bin_is_emptied_only_below_the_smallest_normal_number() {
+    let c = cfg(GarchVol::Egarch, GarchDist::Normal, 100.0);
+    let mp = f64::MIN_POSITIVE;
+    let mut s = series::Series::new(&c);
+    s.started = true;
+    s.w_sum = 1.0;
+    s.w2_sum = 1.0;
+    // after `d = 1/2`: exactly the smallest normal number, the largest
+    // subnormal one (two ulps below `2 mp` halve to it exactly), one ulp
+    // above it, and a count of ordinary size
+    let just_below = f64::from_bits((2.0 * mp).to_bits() - 2);
+    let just_above = f64::from_bits((2.0 * mp).to_bits() + 1);
+    s.zbins[..4].copy_from_slice(&[2.0 * mp, just_below, just_above, 0.5]);
+    s.decay_by(&c, 0.5);
+    assert_eq!(s.zbins[0], mp, "on the smallest normal number it stays");
+    assert_eq!(s.zbins[1], 0.0, "below it, emptied");
+    assert!(just_below * 0.5 < mp && just_below * 0.5 > 0.0);
+    assert_eq!(s.zbins[2], just_above * 0.5);
+    assert_eq!(s.zbins[3], 0.25);
+    assert!(s.zbins[4..].iter().all(|b| *b == 0.0));
+}
+
+/// The return to the start is for a weight worth strictly fewer rows like
+/// the one coming than the fit has free parameters: `d W + w < n_free w`,
+/// at the tie it steps. (`n_free` is 3 for a plain GARCH.)
+#[test]
+fn restarts_is_strict_at_n_free_rows_of_weight() {
+    let c = cfg(GarchVol::Garch, GarchDist::Normal, 100.0);
+    assert_eq!(c.n_free(), 3);
+    let mut s = series::Series::new(&c);
+    s.started = true;
+    // `d W + w = 3 = n_free w`: exactly n_free rows of weight, no fewer
+    s.w_sum = 4.0;
+    assert!(!s.restarts(&c, 0.5, 1.0));
+    s.w_sum = 4.0 - 1e-9;
+    assert!(s.restarts(&c, 0.5, 1.0));
+    s.w_sum = 4.0 + 1e-9;
+    assert!(!s.restarts(&c, 0.5, 1.0));
+    // the same tie at a weight other than 1
+    s.w_sum = 8.0;
+    assert!(!s.restarts(&c, 0.5, 2.0));
+    // not started, or undecayed: never
+    s.w_sum = 1.0;
+    assert!(s.restarts(&c, 0.5, 1.0));
+    s.started = false;
+    assert!(!s.restarts(&c, 0.5, 1.0));
+    s.started = true;
+    let u = cfg(GarchVol::Garch, GarchDist::Normal, f64::INFINITY);
+    assert!(!s.restarts(&u, 0.5, 1.0));
+}
+
+/// A start of a clock span's cap check reads the row as the first of a
+/// series the decay takes back to its start: a factor of 0 on a series
+/// still buffering (which `restarts` does not see), and a started series
+/// whose weight no longer determines the fit.
+#[test]
+fn the_span_cap_check_counts_a_restarted_series_as_a_one_row_start() {
+    let c = GarchCfg {
+        warm_span: Some(100.0),
+        ..cfg(GarchVol::Garch, GarchDist::Normal, 100.0)
+    };
+    let one = Garch::series_bytes(&c, 1);
+    // buffering three rows: a factor of 0 leaves it one
+    let mut g = Garch::new(c.clone()).unwrap();
+    g.series[0].buffer = vec![[0.1, 1.0]; 3];
+    g.series[0].w_sum = 3.0;
+    let base = g.bytes();
+    let three = Garch::series_bytes(&c, 3);
+    assert_eq!(
+        g.span_cap_check(&[], &[Some(0.2)], 1.0, 0.0),
+        Some(base - (three - one))
+    );
+    // a factor that is not 0 reads the fourth row, as the first try's
+    assert_eq!(
+        g.span_cap_check(&[], &[Some(0.2)], 1.0, 0.5),
+        Some(base + (Garch::series_bytes(&c, 4) - three))
+    );
+    // started, its weight fewer than `n_free` rows after the row: one row;
+    // at weight enough, no start at all
+    let mut g = Garch::new(c.clone()).unwrap();
+    g.series[0].started = true;
+    g.series[0].w_sum = 1.0;
+    let base = g.bytes();
+    let none = Garch::series_bytes(&c, 0);
+    assert_eq!(
+        g.span_cap_check(&[], &[Some(0.2)], 1.0, 0.5),
+        Some(base + (one - none))
+    );
+    g.series[0].w_sum = 100.0;
+    assert_eq!(g.span_cap_check(&[], &[Some(0.2)], 1.0, 0.5), None);
+}
+
+/// The running gate's stack arrays are `MAX_N` coordinates wide, the most a
+/// step moves: the widest model, every input and a skewed t's two shape
+/// numbers, has exactly that many, and none has more.
+#[test]
+fn the_gates_stack_width_is_the_widest_models_coordinates() {
+    let mut widest = 0;
+    for vol in [
+        GarchVol::Garch,
+        GarchVol::Gjr,
+        GarchVol::Egarch,
+        GarchVol::Figarch,
+    ] {
+        for dist in [GarchDist::Normal, GarchDist::T, GarchDist::Skewt] {
+            for n_inputs in 0..=MAX_INPUTS {
+                let c = GarchCfg {
+                    n_inputs,
+                    ..cfg(vol, dist, 100.0)
+                };
+                widest = widest.max(c.n_free());
+            }
+        }
+    }
+    assert_eq!(widest, MAX_N);
 }

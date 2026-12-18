@@ -64,11 +64,11 @@ fn ceiling() -> f64 {
 }
 
 /// The most coordinates a step moves: [`MAX_K`] and a skewed t's two.
-const MAX_N: usize = MAX_K + 2;
+pub(super) const MAX_N: usize = MAX_K + 2;
 
 /// `x = m 2^e` with `m` in [1, 2), for a positive finite `x` (a subnormal
 /// one too).
-fn split(x: f64) -> (f64, i32) {
+pub(super) fn split(x: f64) -> (f64, i32) {
     let (x, shift) = if x < f64::MIN_POSITIVE {
         (x * FORWARD_CEILING, 64)
     } else {
