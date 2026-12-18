@@ -117,7 +117,6 @@ INTRODUCED = {
     "random_cut_forest": "2.1.0",
     "sarima": "2.1.0",
     "gmm": "2.1.0",
-    # Unreleased: the next minor release is the first that builds them.
     "amf_classifier": "2.2.0",
     "amf_regressor": "2.2.0",
 }
@@ -621,6 +620,22 @@ CONVERTED = ("lo_", "hi_", "coverage_")
 #: own files ran the harness before 1.0.0 was released and run beside them.
 THIS_BUILD = "this build"
 
+#: The first release whose file holds every default its specs resolved
+#: (schema 75, `REFIT_PINNED_FROM_SCHEMA` in `crates/rheon-polars/src/spec/
+#: pinned.rs`), so it loads with no pin added and goes on under the spec it
+#: was saved with, as this build's own does. A file of a release before it
+#: holds none, and loads with 2.1.0's defaults pinned (`pin_released`), so
+#: this build's own continuation it is held to is under the same pins
+#: (`_in_sample`). A later release whose defaults move keeps this: its own
+#: file holds its pins, and a default moved since it is a `DECLARED` entry.
+PINS_HELD = "2.2.0"
+
+
+def _holds_its_pins(version: str) -> bool:
+    """Whether `version`'s file holds its own pins (`PINS_HELD`)."""
+    return version == THIS_BUILD or _version(version) >= _version(PINS_HELD)
+
+
 #: Offline, the 1.x releases cannot be listed: one parameter stands for
 #: them and is skipped, as their downloads would be (hard rule 1).
 OFFLINE = pytest.param(
@@ -976,6 +991,19 @@ RESTARTED_NOTICE = "start from the load, empty, on the clock"
 #: The first release whose calibration read a clocked embargo as a horizon
 #: on the clock; a file from one before read none anywhere, and is pinned.
 CALIBRATION_ON_CLOCK = "2.1.0"
+
+#: The first release whose every reader of a `HORIZON_PINNED` spec read a
+#: clocked embargo as a horizon on the clock (schema above 73,
+#: `crates/rheon-polars/src/bank/old_horizon.rs`): its file holds the
+#: horizon, is not pinned at `horizon_span=0`, and says nothing, as this
+#: build's own.
+HORIZON_ON_CLOCK = "2.2.0"
+
+
+def _horizon_on_clock(version: str) -> bool:
+    """Whether `version`'s file holds the horizon on the clock in every
+    reader (`HORIZON_ON_CLOCK`)."""
+    return version == THIS_BUILD or _version(version) >= _version(HORIZON_ON_CLOCK)
 
 
 def _restarts(version: str) -> frozenset[str]:
@@ -1384,9 +1412,9 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             continue
         specs = [built[r] for r in reads] + [built[name]]
         file_bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
-        # A released file keeps the in-sample warm-up (review 1211, EWR-01),
-        # so this build's own is under it too.
-        own = rp.ModelBank(specs if version == THIS_BUILD else _in_sample(specs))
+        # A released file before `PINS_HELD` keeps the in-sample warm-up
+        # (review 1211, EWR-01), so this build's own is under it too.
+        own = rp.ModelBank(specs if _holds_its_pins(version) else _in_sample(specs))
         own.fit_predict(first)
         got_rows = file_bank.fit_predict(second).select(name)
         want_rows = own.fit_predict(second).select(name)
@@ -2366,8 +2394,9 @@ def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
     under the same spec to the same bytes; and goes on as a bank built with
     `horizon_span=0` from both halves (the release's own continuation, where
     a CHANGELOG entry moved the spec since, is
-    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file
-    holds the horizon on the clock and says nothing."""
+    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file,
+    and a file of `HORIZON_ON_CLOCK` or later, holds the horizon on the clock
+    and says nothing."""
     version, manifest, states = loaded
     names = sorted(_pinned(version) & set(manifest["saved"]))
     if version == THIS_BUILD or _version(version) >= _version("2.1.0"):
@@ -2387,8 +2416,8 @@ def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
         saved = bank.save_bytes()
         again = rp.ModelBank.load_bytes(saved, specs=[built[name]])
         assert again.save_bytes() == saved, (version, name)
-        if version == THIS_BUILD:
-            assert not pinned, (name, pinned)
+        if _horizon_on_clock(version):
+            assert not pinned, (version, name, pinned)
             continue
         assert len(pinned) == 1 and f'spec "{name}"' in pinned[0], (version, name, pinned)
         pin = {**built[name], "horizon_span": 0.0}

@@ -194,6 +194,19 @@ Nothing leaves your checkout before step 13.
     (`scripts/verify_release.py`). Then it installs the same project with no
     extra, and checks that `import rheon` runs without Polars and that
     `from rheon import polars` names the `polars` extra (`--bare`).
+17. **Hold the new release in `tests/test_released_state.py`.** From the
+    upload on, the test reads the release from PyPI, saves its files with
+    its wheel and holds each to this build's own continuation, with no
+    edit to list it. The release's code is this build's, so its files
+    must go on exactly as this build's own do. A check the test gives this
+    build alone, by `version == THIS_BUILD`, or a gate on a version before
+    the release, fails for it where the release ships the feature the
+    check is about. Gate each such check by a constant naming the first
+    release with the feature (`PINS_HELD`, `HORIZON_ON_CLOCK` and
+    `CALIBRATION_ON_CLOCK` are the pattern), never by the new version's
+    number alone, and drop any comment that calls the release
+    unreleased. Run `uv run pytest tests/test_released_state.py -k
+    <version>` in a slot on `main` and land the change with the next wave.
 
 ## Check the result
 

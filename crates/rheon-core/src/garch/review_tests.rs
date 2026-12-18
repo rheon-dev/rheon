@@ -90,6 +90,7 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 

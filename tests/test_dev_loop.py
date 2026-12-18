@@ -1329,8 +1329,25 @@ def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_p
     assert (
         res.returncode == 0 and "is on side, not main" in res.stdout and res.stdout.count("\n") == 1
     )
-    # A failed fetch never fails the session.
+    # An untracked file at a path rheon/main adds blocks the fast-forward: it is
+    # named, left alone, and the root moves once it is out of the way.
     _git(repo, "switch", "-q", "main")
+    (pusher / "hook.py").write_text("tracked\n", encoding="utf-8")
+    _git(pusher, "add", "-A")
+    _git(pusher, "commit", "-q", "-m", "hook")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    (repo / "hook.py").write_text("an older copy\n", encoding="utf-8")
+    res = run(repo)
+    assert res.returncode == 0 and res.stdout.count("\n") == 1, res
+    assert "untracked files at paths it adds: hook.py" in res.stdout, res
+    assert (repo / "hook.py").read_text(encoding="utf-8") == "an older copy\n"
+    assert _git(repo, "rev-parse", "HEAD") == before
+    (repo / "hook.py").unlink()
+    res = run(repo)
+    assert res.returncode == 0 and _git(repo, "rev-parse", "HEAD") == _git(
+        pusher, "rev-parse", "HEAD"
+    )
+    # A failed fetch never fails the session.
     _git(repo, "remote", "set-url", "rheon", str(tmp_path / "nowhere.git"))
     res = run(repo)
     assert res.returncode == 0 and "fetch rheon failed" in res.stdout

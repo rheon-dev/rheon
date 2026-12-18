@@ -315,8 +315,9 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// The models whose `n_eff` is every row's weight summed, with no decay:
 /// `audit`, a record of the rows; `bocpd`, whose recursion over run lengths
 /// does not decay; `rcov`, a block estimator; `seqtest`, an e-process that
-/// would not be one if it forgot; `garch`, whose recursion is per
-/// observation and whose estimator weighs every row it learned; `tdigest`
+/// would not be one if it forgot; `garch` as probed, its plain form (its
+/// decayed form's weights are held to their sums in
+/// `garch/decay_tests.rs`); `tdigest`
 /// as probed, its plain form (its decayed form's recursion is held in
 /// `tdigest/decay_tests.rs`); `half_space_trees` inside its first window,
 /// where its weight is the rows learned (past it, the reference window's,

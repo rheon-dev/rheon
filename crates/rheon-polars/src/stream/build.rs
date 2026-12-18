@@ -1268,9 +1268,11 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Expectile { .. } => Ok(AnyModel::Expectile(Box::new(
             rheon_core::Expectile::new(expectile_cfg(spec, decay)?)?,
         ))),
-        // No decay: the recursion is per observation.
+        // A decay of the evidence the parameters are fitted from; no
+        // window, which would take a row out of a likelihood every later
+        // variance read.
         ModelKind::Garch { .. } => Ok(AnyModel::Garch(Box::new(rheon_core::Garch::new(
-            garch_cfg(spec)?,
+            garch_cfg(spec, decay)?,
         )?))),
         ModelKind::DistFit { .. } => Ok(AnyModel::DistFit(Box::new(DistFitRows::new(
             rheon_core::DistFit::new(dist_fit_cfg(spec, decay)?)?,

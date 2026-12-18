@@ -39,8 +39,11 @@ def garch(
     .. rubric:: Parameters
 
     The shared stream parameters (such as ``clock``, ``min_weight``, and ``group``) are
-    documented in :mod:`rheon.spec`. ``half_life`` and ``lam`` are refused because the
-    recursion steps per observation and weights every learned row equally. Row
+    documented in :mod:`rheon.spec`. Without ``half_life`` or ``lam`` every learned row
+    weighs alike in the likelihood; with one, a row's evidence decays with its age, so
+    the parameters follow a process that changes (see Notes; a half-life under about
+    100 learned rows never identifies the fit). ``window_size`` is not taken: a row
+    leaving a window would leave a likelihood that every later variance reads. Row
     ``weight`` scales likelihood evidence; weight-0 rows and null targets emit pre-row
     fields without advancing lags or learning. This model's own parameters:
 
@@ -119,10 +122,13 @@ def garch(
         Per target and horizon in ``forecast_rows``: cumulative variance over the ``h``
         rows starting at the current row.
     ``weight_sum``
-        Total learned weight before the current row (including startup rows, no decay).
+        Total learned weight before the current row and its decay (including startup
+        rows; decayed under ``half_life`` or ``lam``).
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`). Startup emits
-        ``"below_warm_rows"``, ``"not_identified"``, or ``"not_converged"``.
+        ``"below_warm_rows"``, ``"not_identified"``, or ``"not_converged"``; under a
+        decay, ``"not_identified"`` also marks a started fit whose decayed evidence no
+        longer localizes its parameters (see Notes).
     ``coef``
         Post-row parameters per target: ``omega``, process dynamics (``alpha``, optional
         ``gamma``, ``beta``, or FIGARCH ``omega``, ``phi``, ``d``, ``beta``), exogenous
@@ -136,8 +142,8 @@ def garch(
     or ``variance_targeting`` combinations, more than 8 ``features``, ``truncation < 1``,
     invalid or conflicting ``warm_rows``/``warm_span``, invalid ``forecast_rows`` (below
     1, duplicate, over 64, or name starting with ``"sum"``), work exceeding
-    ``max_forecast_work`` (or out-of-range cap), passing ``half_life`` or ``lam``, or
-    state exceeding ``max_state_bytes``.
+    ``max_forecast_work`` (or out-of-range cap), or state exceeding
+    ``max_state_bytes``.
 
     .. rubric:: Update equation
 
@@ -162,9 +168,21 @@ def garch(
 
     .. code-block:: text
 
-        a_t = w_t / W_t               (W_t = cumulative learned weight including startup)
+        W_t = d_t * W_{t-1} + w_t     (learned weight including startup; d_t = 1 undecayed)
+        a_t = w_t / W_t
         H  <- H + a_t * (I_t - H)     (I_t = 0.5 * (d ln s)(d ln s)' or score outer product)
         theta <- Proj_H(theta + a_t * H**(-1) * g_t)
+
+    Under ``half_life`` (or ``lam``), ``d_t = 0.5 ** (age_t / half_life)`` for the
+    clock's step ``age_t`` since the last learned row, and the same gain ``a_t`` drives
+    every running mean (``e**2``, the targeted score's centering and slope, the inputs'
+    ``x_bar``, EGARCH's news bins, and ``z**4``), so each weighs a row by
+    ``w * 0.5 ** (age / half_life)``. Kish's effective count reads the decayed sums:
+
+    .. code-block:: text
+
+        V_t = d_t**2 * V_{t-1} + w_t**2
+        n_t = W_t**2 / V_t            (about 2.885 * half_life rows at unit weights)
 
     Multi-step horizons project recursively from ``f_1 = s_t`` (holding future inputs at
     their weighted mean ``x_bar`` via ``omega_bar = omega + pi' x_bar``):
@@ -249,7 +267,26 @@ def garch(
     50 simulated 10,000-row series per form against ``arch``, all parameters fell within
     two standard errors on 46–50 series. Fixed state takes
     ``8 * (2k + q + m + n*(n + 1)/2 + 9)`` bytes per target (+ 512 bytes for EGARCH,
-    ``8 * M`` for FIGARCH).
+    ``8 * M`` for FIGARCH, + 16 bytes under a decay).
+
+    **Decay.** The decayed recursion is first-order to the exact weighted QML fit of
+    the same decayed rows: on simulated GARCH(1,1) series it lands a quarter to three
+    quarters of a standard error from it, as near the true parameters as the exact
+    fit. The start buffers its rows at their decayed weights and fits them as an
+    undecayed start fits its rows, under the explicit start's (full-width) localization
+    cuts whether or not ``warm_rows`` is given. Once started, each report reads the
+    start's localization cuts at the held information ``H``, Kish's count ``n_t`` and
+    ``c_z`` (from the running mean of ``z**4``): standard errors
+    ``sqrt(c_z * (H**-1)_ii / n_t)``. Where they fail the row withholds
+    ``"not_identified"`` while the parameters keep stepping. Measured on simulated
+    GARCH(1,1) series, a fit is identified on none of the rows at half-lives of 25 to
+    50 rows, about 10% at 100, 80% at 250 and all from 500; at 250 rows 10 to 16% of
+    rows flicker between reported and withheld, under 2% at 500 and under 0.1% from
+    1,000. For a shorter memory use :func:`ew_cov`, whose decayed mean square is an
+    IGARCH with no constant. A started target whose decayed weight, the row's own
+    included, falls under ``n_free`` times the row's weight (``n_free`` the fit's free
+    parameters; after a gap of many half-lives) has too little evidence to determine
+    its parameters, and goes back to its start.
     """
     model: dict[str, Any] = {"type": "garch"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

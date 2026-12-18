@@ -102,6 +102,7 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let cap_for_5 = Garch::state_bytes(&base_cfg, 5);
     let cfg = GarchCfg {
@@ -119,15 +120,21 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
     assert!(g.next.is_none());
 
     // 2. `weight == 0.0` returns `None` (`weight > 0.0`, not `>=`).
-    assert_eq!(g.span_cap_check(&[], &[Some(0.1), Some(0.2)], 0.0), None);
+    assert_eq!(
+        g.span_cap_check(&[], &[Some(0.1), Some(0.2)], 0.0, 1.0),
+        None
+    );
 
     // 3. `y[j].is_none() || series.started` (`||` not `&&`):
     //    - both `None`, neither started -> `None`
-    assert_eq!(g.span_cap_check(&[], &[None, None], 1.0), None);
+    assert_eq!(g.span_cap_check(&[], &[None, None], 1.0, 1.0), None);
     //    - target 0 `Some`, started; target 1 `None`, not started -> `None`
     let mut g_started = g.clone();
     g_started.series[0].started = true;
-    assert_eq!(g_started.span_cap_check(&[], &[Some(0.1), None], 1.0), None);
+    assert_eq!(
+        g_started.span_cap_check(&[], &[Some(0.1), None], 1.0, 1.0),
+        None
+    );
 
     // 4. Multi-target `else if total + delta <= cap && (rows as u64) < b { total += delta; }`:
     //    Target 0 has `tried = 1` (hits `else if`), target 1 has `tried = 0` (`checks = true`).
@@ -139,7 +146,7 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
     g_both.series[0].tried = 1;
     let base_bytes = g_both.bytes();
     assert_eq!(
-        g_both.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0),
+        g_both.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0, 1.0),
         Some(base_bytes + 2 * delta_one)
     );
 
@@ -153,7 +160,7 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
     let bytes_at_b = g_at_b.bytes();
     assert!(bytes_at_b + delta_one <= cfg.cap());
     assert_eq!(
-        g_at_b.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0),
+        g_at_b.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0, 1.0),
         Some(bytes_at_b + delta_one)
     );
 
@@ -171,7 +178,7 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
     let bytes_at_cap = g_over_cap.bytes();
     assert_eq!(bytes_at_cap, cfg.cap());
     assert_eq!(
-        g_over_cap.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0),
+        g_over_cap.span_cap_check(&[], &[Some(0.1), Some(0.2)], 1.0, 1.0),
         Some(bytes_at_cap + delta_one)
     );
 

@@ -34,6 +34,44 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
+  evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
+  rows or on the clock, so the parameters follow a process that changes. The
+  one-pass recursion keeps its form with the weight it divides by decayed:
+  `W <- d W + w`, the gain `a = w / W` for the information `H`, the step
+  and every running mean (the mean square, variance targeting's centering
+  and slope, the inputs' mean, EGARCH's news bins, and a new mean of `z⁴`),
+  and `V <- d² V + w²` for Kish's count `W² / V` (about `2.885 h` rows at a
+  half-life of `h`). The factor is `libm`'s, as the start's weights are. The
+  start buffers its rows at their decayed weights (one forward scale a
+  target, brought down by an exact power of two past `2^64`) and fits them
+  under the explicit start's full-width localization cuts, the default's
+  halved cuts failing 94% of rows at a half-life of 250. Once started, each
+  report holds the parameters to those cuts at `H`, Kish's count and `c_z`;
+  a row that fails withholds `not_identified` while the steps go on. On
+  simulated GARCH(1,1) series a half-life under about 100 rows never
+  identifies the fit (identified on none of the rows at 25 to 50, about 10%
+  at 100, 80% at 250, all from 500; rows flicker between reported and
+  withheld 10 to 16% at 250, under 2% at 500), and the docstring points a
+  shorter memory to `ew_cov`. A started target whose decayed weight, the
+  row's own included, falls under `n_free` times the row's weight goes back
+  to its start. Against the exact weighted QML fit of the whole path
+  (scipy's SLSQP on `arch`'s variances, 40 seeds of 12,000 rows), each
+  parameter's RMS gap is 0.33 to 0.53 of the exact fit's spread at a
+  half-life of 250, 0.23 to 0.34 at 1,000 and 0.18 to 0.19 at 4,000; the
+  start is the decayed likelihood's optimum within 1e-6 nats at Kish's
+  count; after a fourfold level break the decayed fit's QLIKE against the
+  true variance is 1.79e-3, against 9.76e-3 undecayed and 14.0e-3 for
+  RiskMetrics (four seeds). After a break in the dynamics a long half-life
+  lags the exact fit (QLIKE 10.1e-3 against 4.1e-3 at 1,000, in the
+  design's simulation), and a gap of 4 to 8 half-lives keeps stepping from
+  the old parameters; `gap_cap` bounds what one gap ages. `window_size`
+  stays refused. No default moves: without `half_life` or `lam` the model
+  and its saved bytes are unchanged to the bit (the new fields are written
+  only under a decay; schema 75 is extended, not bumped). State: 16 bytes
+  more a target under a decay (184 for `garch`), the forward scale's 8
+  while starting.
+
 - **`hoeffding_tree_classifier` adapts to a change of concept by capped
   alternate subtrees (`alternate_share`, `alternate_delta`,
   `switch_significance`)** (PLAN 735). The tree never forgets: after a
@@ -68,6 +106,13 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`garch` under a decay** costs about 1,500 instructions more a row
+  through the bank on arm64 (the dev-wheel build, one target, 200,000
+  rows, counted by `/usr/bin/time -l`): 7,050 to 8,530 for GARCH(1,1),
+  11,080 to 12,620 for EGARCH, for the decay's factor, the decayed sums and
+  the running identification gate's Cholesky of `H` on each report. The
+  undecayed path adds two branches a row.
+
 - **`alternate_share` costs a watch a branch, and an alternate's learning
   while it lives** (PLAN 735; arm64 instruction counts, 200,000 rows, two
   classes, the default `max_state_bytes`). The watches alone add 49 bytes a
@@ -82,6 +127,7 @@ functions or window operators, outside the `Moves:` grammar.
   plain one (35 leaves against 87) and right on 0.89 of the rows after it
   against 0.71. A tree without `alternate_share` costs what it did (4,561
   against 4,562 instructions a row).
+
 
 ## [2.2.0] — 2026-12-17
 
@@ -1648,7 +1694,7 @@ functions or window operators, outside the `Moves:` grammar.
   Measured on this Mac (Apple M4 Pro, arm64, dev-wheel build, one process at a time
   beside other workers at a load of 4 to 15), 10 trees, tail = last quarter of the rows,
   mean over 3 seeds (river at 200,000 rows of the 10-feature classifier: 2 seeds); streams
-  as DELEGATION-2026-12-11 §6.2 (regressor: smooth standardized target plus noise 0.1;
+  as docs/records/TREES-AND-ENSEMBLES-DESIGN.md §8.7 (regressor: smooth standardized target plus noise 0.1;
   classifier: disc or ball with 5% labels flipped). Tail error, then rheon minus river
   paired by seed:
 
@@ -5262,7 +5308,7 @@ functions or window operators, outside the `Moves:` grammar.
   `LLD`, both default and 64-byte-aligned text layouts verified `0` misaligned
   symbols via `nm -n`, pinned single-core interleaved ABBA with identical-binary
   control and 64-bit FNV-1a output parity; full tables in
-  `docs/records/DELEGATION-2026-12-11.md` §6.7.3 & §6.7.5):
+  the deleted delegation record of 2026-12-11 (git history, aa9b13d45) §6.7.3 & §6.7.5):
   - Six consecutive v2.1.0 entries (`6e30453c1 -> 5eed008cd`, all `SAME_BITS`):
     grouped bank `LastRow::take` `-1.7%` to `-4.7%` faster in both layouts;
     `ftrl` scaler warm-up `-1.2%` to `-1.4%` faster in both layouts; `hmm`

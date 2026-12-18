@@ -131,6 +131,10 @@ section it belongs to, in the same session.
 - **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
   --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
   It fell 2,603 commits behind once, and the coordinator ran on the old rules (2026-12-14).
+  Check that it took: the root's `HEAD` equals `rheon/main` afterwards, never judged from
+  piped output. An untracked file at a path `main` adds aborts the fast-forward; piped
+  through `tail -1` the abort read as success, and the root sat 124 commits behind for
+  three days (2026-12-17).
 - **The root checkout is never worked in**: no edit, commit or branch switch there. A
   `SessionStart` hook (`.claude/hooks/root_sync.sh`) fetches `rheon` and fast-forwards it,
   or warns when it cannot.

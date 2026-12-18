@@ -5325,6 +5325,61 @@ pub fn all() -> Vec<Case> {
             Targets::Garch(2, Process::Figarch),
             2800
         ),
+        // Decayed (PLAN 768), a half-life of 1,000 rows: the decay in the
+        // settings; while starting the forward scale and the buffer's
+        // forward weights; once started `V` and the running mean of `z⁴`
+        // beside the decayed weight, EGARCH's decayed bins, the targeted
+        // Huber means and a t's shape.
+        case!(
+            "garch_decayed_warming",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            600
+        ),
+        case!(
+            "garch_decayed_started",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            2800
+        ),
+        case!(
+            "garch_decayed_egarch",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Egarch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Egarch),
+            2800
+        ),
+        case!(
+            "garch_decayed_targeted",
+            "Garch",
+            Garch,
+            Garch::new(decayed(GarchCfg {
+                n_inputs: 0,
+                variance_targeting: true,
+                ..realistic(GarchVol::Garch, GarchDist::Normal)
+            }))
+            .unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            2800
+        ),
+        case!(
+            "garch_decayed_t",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::T))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::T6)),
+            2800
+        ),
         // A start withheld at its bound: a cap that holds 80 of each
         // target's rows, so after its tries at 50 and 100 rows the buffer is
         // a ring of the latest 80, its oldest row at `head`, the rows it
@@ -7585,11 +7640,20 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
     }
 }
 
 /// [`garch_cfg`] at the default start of 2,000 rows, for a realistic case,
 /// its forecasts at three horizons out of order (task 559).
+/// A `garch` decayed at a half-life of 1,000 rows (PLAN 768).
+fn decayed(c: GarchCfg) -> GarchCfg {
+    GarchCfg {
+        decay: Decay::Halflife(1000.0),
+        ..c
+    }
+}
+
 fn realistic(vol: GarchVol, dist: GarchDist) -> GarchCfg {
     GarchCfg {
         n_inputs: 0,

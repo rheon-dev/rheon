@@ -255,7 +255,7 @@ Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crat
 | `kalman` | `forecast_spans` / `horizons` | number, duration / rows | no | **both** (`smooth_span` beside `smooth_lag` from 2026-12-11) |
 | `hmm` | `smooth_lag` / **`smooth_span`** | rows (observations) / number, duration | ring of `smooth_lag` slots, checked at call against `max_state_bytes`; the span's ring checked as it runs, sharing the warm-up's `HeldCap` | **both, from 2026-12-11** (PLAN 538, as `kalman`'s): `16k + 40` bytes a row with its stamp, `8k²` more under `tvtp`; a break writes the rows still open with the rows learned so far |
 | `audit` | `distinct_window_rows` / `distinct_window_size` | rows / number, duration | sliding HLL registers, capped by `max_state_bytes` | **both** |
-| `garch` | `warm_rows` / `warm_span` | rows / number, duration | warm-up rows, capped by `max_state_bytes` | **both** (`truncation`, `horizons` are per-obs recursion steps) |
+| `garch` | `warm_rows` / `warm_span`, spec `half_life` | rows / number, duration | warm-up rows, capped by `max_state_bytes` | **both** (`truncation`, `horizons` are per-obs recursion steps; `half_life`/`lam` decay the likelihood's evidence on the clock, PLAN 768; windows refused) |
 | `dcc` | `warm_rows` / `warm_span`, `margin_warm_rows` / `margin_warm_span` | rows / number, duration | warm-up rows, capped by `max_state_bytes` | **both** (`truncation`, `alpha`/`beta`/`gamma` are per-obs) |
 | `realized` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** |
 | `realized` | `lm_window_rows` | rows | local bipower volatility ring | rows (Lee-Mykland defines $K = \lfloor c \sqrt{n} \rfloor$ in return counts; optional clock form low-priority) |

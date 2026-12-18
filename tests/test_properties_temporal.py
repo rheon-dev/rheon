@@ -960,10 +960,6 @@ N_EFF_EXEMPT = {
     "bocpd": "which forgets at each break, at the rate hazard_rows or hazard sets",
     "rcov": "whose covariance is a sum over each block that group_close ends, with no decay",
     "audit": "which counts every row with no decay",
-    "garch": (
-        "whose variance recursion is per observation and whose estimate weighs every row it has "
-        "learned"
-    ),
     "hoeffding_tree_classifier": (
         "whose Hoeffding-bound splits accumulate leaf statistics without exponential decay"
     ),

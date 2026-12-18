@@ -1453,13 +1453,14 @@ CASES: list[Case] = [
             "params": [[0.5, -0.25, 0.1, 0.4, -0.3, 1.0], [0.2, 0.1, 0.0, 0.6, 0.2, 2.0]],
         },
     ),
-    # Each target a return series; no half-life (the recursion is per
-    # observation), so no gate on settling toward one either.
+    # Each target a return series, its evidence decayed at a half-life long
+    # enough for the fit to stay identified.
     Case(
         "garch",
         "garch",
         {
-            **{k: v for k, v in STREAM.items() if k not in ("half_life", "min_settled_frac")},
+            **STREAM,
+            "half_life": 500.0,
             "targets": ["y", "x0"],
             "vol": "gjr",
             "dist": "t",
@@ -1575,7 +1576,8 @@ CASES: list[Case] = [
         "garch",
         {
             # Without the embargo, which `garch` refuses (review 584, P4a-3).
-            **{k: v for k, v in STREAM2.items() if k not in ("lam", "embargo")},
+            **{k: v for k, v in STREAM2.items() if k != "embargo"},
+            "lam": 0.999,
             "targets": ["y"],
             "variance_targeting": True,
             "warm_rows": 60,

@@ -9,8 +9,7 @@
 # apart in the vocabulary, as `x.py#docstrings` and `x.py#messages`, since
 # different stages rewrite them. A file under [finished] fails on any held
 # finding but those [[accepted]] with a reader's reason: it moves there when
-# the stage that rewrites it has finished (docs/records/DOCS-REWRITE-MAP.md,
-# "When each check fails the gate"). `scripts/writing_checks.py report`
+# the stage that rewrites it has finished. `scripts/writing_checks.py report`
 # prints every finding, the ones to read among them.
 
 [finished]

@@ -1364,11 +1364,32 @@ fn a_garch_past_its_state_cap_or_its_forms_is_refused() {
         &spec(r#"{"type": "garch", "warm_rows": 100, "warm_span": 50.0}"#),
         &["Leave one of them out"],
     );
+    // A decay of the evidence (PLAN 768): half_life or lam taken, a window
+    // refused, a decay out of range refused by the shared check.
+    accepted(
+        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["a"], "features": [],
+            "half_life": 500.0}"#,
+    );
+    accepted(
+        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["a"], "features": [],
+            "lam": 0.999}"#,
+    );
+    accepted(
+        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["a"], "features": [],
+            "half_life": [250.0, 1000.0, "inf"]}"#,
+    );
     refused(
         r#"{"name": "m", "model": {"type": "garch"}, "targets": ["a"], "features": [],
-            "half_life": 10.0}"#,
-        &["half_life does not apply to garch"],
+            "lam": 1.5}"#,
+        &["lam"],
     );
+    // garch has no window: the key is not one of its settings
+    let e = check(
+        r#"{"name": "m", "model": {"type": "garch", "window_size": 100}, "targets": ["a"],
+            "features": [], "half_life": 500.0}"#,
+    )
+    .unwrap_err();
+    assert!(e.contains("unknown field `window_size`"), "{e}");
     // features are GARCH-X's inputs (task 559): taken under GARCH, GJR
     // and EGARCH, refused under FIGARCH and variance targeting, at most 8
     accepted(r#"{"name": "m", "model": {"type": "garch"}, "targets": ["a"], "features": ["x"]}"#);
@@ -1779,8 +1800,9 @@ fn a_hawkes_clock_window_is_refused_where_it_conflicts() {
 /// memory, as beside an `ewridge` window: refused as "half_life is inf, with
 /// no window_size" though the window was set (review 2026-11-23, SPEC-8
 /// (2)). A window of rows on a clock has no span of the clock to read, and
-/// says so. And `garch`, which refuses a finite `half_life`, is not told to
-/// set one for `min_settled_frac` (SPEC-8 (1)).
+/// says so. And a model that refuses a finite `half_life` (`sarima`) is not
+/// told to set one for `min_settled_frac` (SPEC-8 (1)); `garch`, which takes
+/// one since PLAN 768, is.
 #[test]
 fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_decay() {
     let expectile = |window: &str, clock: &str| {
@@ -1804,12 +1826,18 @@ fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_d
         &["window_rows counts rows"],
     );
     let e = check(
-        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["y"], "features": [],
-            "min_settled_frac": 0.5}"#,
+        r#"{"name": "m", "model": {"type": "sarima", "order": [1, 0, 0]}, "targets": ["y"],
+            "features": [], "min_settled_frac": 0.5}"#,
     )
     .unwrap_err();
     assert!(!e.contains("Set half_life to a finite value"), "{e}");
     assert!(e.contains("min_settled_frac"), "{e}");
+    let e = check(
+        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["y"], "features": [],
+            "min_settled_frac": 0.5}"#,
+    )
+    .unwrap_err();
+    assert!(e.contains("Set half_life to a finite value"), "{e}");
 }
 
 /// Review 584, P3-1 and P4a-3: a model whose prediction reads its newest

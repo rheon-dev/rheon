@@ -13,7 +13,7 @@ Before you start, make sure you have:
 
 ## Forecast the next row's variance and a longer return's
 
-`garch` estimates parameters online by recursive quasi-maximum likelihood and emits each row's conditional variance before learning that row. Because every learned observation weighs equally in the likelihood, `garch` does not accept `half_life`.
+`garch` estimates parameters online by recursive quasi-maximum likelihood and emits each row's conditional variance before learning that row. Without `half_life` every learned observation weighs equally in the likelihood; with one, a row's evidence decays with its age, and a half-life under about 100 learned rows never identifies the fit.
 
 1. **List return columns in `targets`.** Each target fits an independent volatility process with its own parameters.
 2. **Choose the volatility dynamics with `vol`.** Keep `"garch"` for symmetric volatility clustering, switch to `"gjr"` or `"egarch"` for asymmetric leverage effects, or use `"figarch"` for slow long-memory decay.
@@ -258,7 +258,7 @@ mean of zscore squared 0.996; share past 1.96 0.0494
 | `withheld_reason` reports `not_converged` | the startup optimizer has not reached its optimum | wait; startup retries automatically once the buffered row count doubles |
 | mean squared `zscore_<t>` sits well above `1` | variance estimates are systematically low, often during scheduled events | add the pre-known driver column in `features` |
 | more than `5%` of `zscore_<t>` exceed `±1.96` while mean square stays near `1` | standardized innovations remain heavier-tailed than Gaussian | pass `dist="t"` (or `"skewt"` on `"garch"`) |
-| `ValueError` rejecting `half_life` | `garch` weighs every learned row equally in the likelihood | omit `half_life` |
+| every row `not_identified` under `half_life` | a half-life too short for its rows to localize the parameters | lengthen `half_life` to several hundred rows, or use `ew_cov` for a short memory |
 
 For time-varying correlations across multiple return series, switch to `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For nonparametric intraday variance and jump decomposition use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md), or use `ewm_moments` in [Track exponentially weighted moments](track-exponentially-weighted-moments.md) for simple exponential variance smoothing.
 
