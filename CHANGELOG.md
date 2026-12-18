@@ -73,7 +73,12 @@ functions or window operators, outside the `Moves:` grammar.
   its gate's form, `kalman` two sums a covariance while it gates on the
   bound. Moves: `rls.pred_*`, `rls.resid_*`, `rls.sigma_*`,
   `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
-  `kalman.withheld_reason`.
+  `kalman.withheld_reason`, `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`,
+  `rls.coverage_*`, `rls.ic_*`, `rls.r2_*`, `rls.hit_rate_*`,
+  `rls.abs_resid_q*`, `rls.autocorr_*`,
+  `kalman.zscore_*`, `kalman.lo_*`, `kalman.hi_*`, `kalman.coverage_*`,
+  `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`, `kalman.abs_resid_q*`,
+  `kalman.autocorr_*`.
 
 - **A state written by a development build at a schema no release carried
   is refused** (PLAN 791; the user's decision of 2026-12-18). Releases
@@ -351,7 +356,10 @@ functions or window operators, outside the `Moves:` grammar.
   weight: the same under unit weights without decay, and under decay Kish's
   size of the unit-weight rows a stream that kept them from its first row
   reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
-  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
+  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`,
+  `glm.zscore_*`, `glm.lo_*`, `glm.hi_*`, `glm.coverage_*`, `glm.ic_*`,
+  `glm.r2_*`, `glm.sigma_*`, `glm.studentized_*`, `glm.autocorr_*`,
+  `glm.cusum_*`, `glm.calibration_*`, `glm.abs_resid_q*`.
 
 ### Performance
 
@@ -367,7 +375,9 @@ functions or window operators, outside the `Moves:` grammar.
   at its stored sums with no `min_weight` floor beside it. Peak memory did
   not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
   for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
-  to 2.66 MB, 3.588 to 3.596 MB).
+  to 2.66 MB, 3.588 to 3.596 MB). CI's Linux count of the 20-feature
+  `kalman` step rose 5.63% (9,240,569 to 9,760,569), and the bank's
+  smoothed-span case 2.46% (83,865,723 to 85,930,792), the same cost.
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R u`, which now moves with the
