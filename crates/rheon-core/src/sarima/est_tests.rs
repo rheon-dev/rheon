@@ -1417,3 +1417,263 @@ fn the_ma_bound_reads_the_coefficients_where_no_transform_holds_them() {
     };
     assert!(!on.ma_outside(&[0.0, 0.0, -0.6, -0.72, 1.2]));
 }
+
+/// A model with both transforms off.
+fn free_of(order: [usize; 3], targets: usize) -> Sarima {
+    let mut c = estimated(order, [0, 0, 0, 0], 0);
+    c.estimate = Some(SarimaEstimate {
+        enforce_stationarity: false,
+        enforce_invertibility: false,
+        ..SarimaEstimate::default()
+    });
+    c.n_targets = targets;
+    Sarima::new(c).unwrap()
+}
+
+/// An MA(1) at `theta` with the level of 10 taken off, `n` rows.
+fn ma1_series(theta: f64, n: usize, seed: u64) -> Vec<f64> {
+    let truth = params(&[], &[theta], &[], &[], 1.0);
+    simulate([0, 0, 1], [0; 4], &truth, &[], n, seed)
+        .iter()
+        .map(|v| v - 10.0)
+        .collect()
+}
+
+/// The model saved and loaded, its bytes re-saved the same.
+fn round_trip(m: &Sarima) -> Sarima {
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let state: State = rmp_serde::from_slice(&bytes).unwrap();
+    let back = Sarima::restore(&state).unwrap();
+    assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
+    back
+}
+
+/// Each target's prediction, `step` row by row; `None` targets are null.
+fn feed(m: &mut Sarima, rows: &[(Vec<Option<f64>>, f64)]) -> Vec<Vec<f64>> {
+    let mut out = Step::default();
+    rows.iter()
+        .map(|(ys, w)| {
+            m.step_into(&[], ys, 1.0, *w, &mut out);
+            out.pred.clone()
+        })
+        .collect()
+}
+
+/// PLAN 787 (A), a step: with the transform off, a candidate inside the
+/// region is taken and equals 2.2.0's step to the bit; one outside leaves
+/// the parameters as they were while `V`, `R` and `sigma2` step as 2.2.0's
+/// did. White noise fitted as `(0, 1, 1)`, whose `theta` sits on the bound.
+#[test]
+fn a_candidate_outside_the_region_is_not_taken() {
+    let n = 6000;
+    let mut rng = 301;
+    let ys: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
+    let mut m = free_of([0, 1, 1], 1);
+    let mut out = Step::default();
+    let (mut kept, mut taken) = (0, 0);
+    for y in &ys {
+        let started = m.est[0].run.is_some();
+        let mut old = m.clone();
+        est::UNPROJECTED.with(|c| c.set(true));
+        old.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+        est::UNPROJECTED.with(|c| c.set(false));
+        let before = m.est[0].run.as_ref().map(|r| r.x.clone());
+        m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+        let (Some(before), true) = (before, started) else {
+            continue;
+        };
+        let (a, b) = (
+            m.est[0].run.as_ref().unwrap(),
+            old.est[0].run.as_ref().unwrap(),
+        );
+        if b.x[0].abs() < 1.0 {
+            assert_eq!(m, old, "a step inside is 2.2.0's");
+            taken += 1;
+        } else {
+            assert_eq!(a.x, before, "a step outside is not taken");
+            assert_eq!(a.v.to_bits(), b.v.to_bits());
+            assert_eq!(a.rm, b.rm);
+            assert_eq!(a.sigma2.to_bits(), b.sigma2.to_bits());
+            kept += 1;
+        }
+        assert!(a.x[0].abs() < 1.0);
+    }
+    assert!(kept > 0 && taken > 0, "{kept} kept, {taken} taken");
+}
+
+/// PLAN 787 (A), the other side of the switch: a transform-off stream
+/// whose steps never come near the bound (an MA(1) at -0.5) is 2.2.0's to
+/// the bit, row for row.
+#[test]
+fn a_transform_off_fit_away_from_the_bound_is_as_before() {
+    let ys = ma1_series(-0.5, 6000, 4);
+    let run = |unprojected: bool| {
+        est::UNPROJECTED.with(|c| c.set(unprojected));
+        let mut m = free_of([0, 0, 1], 1);
+        let (preds, _) = run_theta(&mut m, &ys);
+        est::UNPROJECTED.with(|c| c.set(false));
+        (preds, m)
+    };
+    let (new, a) = run(false);
+    let (old, b) = run(true);
+    assert!(opened(&new).is_some_and(|t| t < 1000));
+    assert_eq!(
+        new.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        old.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    assert_eq!(a, b);
+}
+
+/// A started MA(1) target with the transforms off, its `theta` then set.
+fn started_at(theta: f64, targets: usize) -> (Sarima, Vec<f64>) {
+    let ys = ma1_series(-0.5, 3000, 4);
+    let mut m = free_of([0, 0, 1], targets);
+    let mut out = Step::default();
+    for y in &ys[..1500] {
+        m.step_into(&[], &vec![Some(*y); targets], 1.0, 1.0, &mut out);
+    }
+    assert!(m.est.iter().all(|e| e.run.is_some()));
+    m.est[0].run.as_mut().unwrap().x[0] = theta;
+    (m, ys[1500..].to_vec())
+}
+
+/// PLAN 787 (B), outside: a started target whose moving-average part is
+/// not invertible (`theta` -1.2, or exactly -1), as only a state saved by
+/// 2.2.0 can hold, loads and re-saves the same bytes; its next row is
+/// withheld as buffering, the run gone, and the target starts again
+/// inside, every later prediction bounded. A first row of weight 0 or a
+/// null target sends it back too, and the rows after are those of the
+/// stream from its next row.
+#[test]
+fn a_run_outside_the_region_goes_back_to_its_start() {
+    for theta in [-1.2, -1.0] {
+        let (m, ys) = started_at(theta, 1);
+        let mut m = round_trip(&m);
+        let mut out = Step::default();
+        m.step_into(&[], &[Some(ys[0])], 1.0, 1.0, &mut out);
+        assert!(
+            out.pred[0].is_nan(),
+            "theta {theta}: the first row reported"
+        );
+        assert_eq!(out.withheld, crate::Reason::WarmRows);
+        assert!(m.est[0].run.is_none(), "theta {theta}: the run kept");
+        let (preds, th) = run_theta(&mut m, &ys[1..]);
+        let open = opened(&preds).expect("never started again");
+        assert!(th[open..].iter().all(|t| t.abs() < 1.0));
+        assert!(
+            preds[open..]
+                .iter()
+                .all(|p| p.is_finite() && p.abs() < 100.0)
+        );
+    }
+    let (m, ys) = started_at(-1.2, 1);
+    let rows: Vec<_> = ys.iter().map(|y| (vec![Some(*y)], 1.0)).collect();
+    let mut plain = m.clone();
+    let want = feed(&mut plain, &rows[1..]);
+    for first in [(vec![Some(ys[0])], 0.0), (vec![None], 1.0)] {
+        let mut a = m.clone();
+        let head = feed(&mut a, std::slice::from_ref(&first));
+        assert!(head[0][0].is_nan());
+        assert!(a.est[0].run.is_none());
+        let got = feed(&mut a, &rows[1..]);
+        let bits = |v: &[Vec<f64>]| v.iter().map(|r| r[0].to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&got), bits(&want), "first row {first:?}");
+    }
+}
+
+/// PLAN 787 (B), inside: `theta` at -0.9999 (inside the region, within
+/// the start's margin) is not sent back and steps as 2.2.0 did; a
+/// non-stationary `phi` beside an invertible `theta` is not sent back; a
+/// second target beside one sent back is untouched, to the bit.
+#[test]
+fn a_run_inside_the_region_is_not_sent_back() {
+    let (m, ys) = started_at(-0.9999, 1);
+    let mut a = round_trip(&m);
+    let mut b = a.clone();
+    let mut out = Step::default();
+    a.step_into(&[], &[Some(ys[0])], 1.0, 1.0, &mut out);
+    let got = out.pred[0];
+    est::UNPROJECTED.with(|c| c.set(true));
+    b.step_into(&[], &[Some(ys[0])], 1.0, 1.0, &mut out);
+    est::UNPROJECTED.with(|c| c.set(false));
+    assert!(got.is_finite() && a.est[0].run.is_some());
+    assert_eq!(got.to_bits(), out.pred[0].to_bits());
+
+    let truth = params(&[0.5], &[0.3], &[], &[], 1.0);
+    let ys: Vec<f64> = simulate([1, 0, 1], [0; 4], &truth, &[], 3000, 5)
+        .iter()
+        .map(|v| v - 10.0)
+        .collect();
+    let mut m = free_of([1, 0, 1], 1);
+    for y in &ys[..2000] {
+        m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+    }
+    m.est[0].run.as_mut().unwrap().x[0] = 1.2;
+    m.step_into(&[], &[Some(ys[2000])], 1.0, 1.0, &mut out);
+    assert!(m.est[0].run.is_some(), "a non-stationary phi sent back");
+    assert!(out.pred[0].is_finite());
+
+    let (two, ys) = started_at(-1.2, 2);
+    let mut alone = two.clone();
+    alone.est[0].run.as_mut().unwrap().x[0] = alone.est[1].run.as_ref().unwrap().x[0];
+    let rows: Vec<_> = ys.iter().map(|y| (vec![Some(*y); 2], 1.0)).collect();
+    let mut two = two;
+    let (got, want) = (feed(&mut two, &rows), feed(&mut alone, &rows));
+    assert!(got[0][0].is_nan(), "the target outside reported");
+    let second = |v: &[Vec<f64>]| v.iter().map(|r| r[1].to_bits()).collect::<Vec<_>>();
+    assert_eq!(second(&got), second(&want));
+    assert_eq!(two.est[1], alone.est[1]);
+}
+
+/// PLAN 787 (A), a stream: white noise differenced once (`theta = -1`
+/// exactly, on the bound) and fitted as `(0, 1, 1)` with the transforms
+/// off. 2.2.0's step walked outside the region on most of these seeds once
+/// its start was past; the projected step keeps `|theta| < 1` at every row,
+/// and every prediction is of the series' own size.
+#[test]
+fn the_undecayed_step_keeps_a_transform_off_fit_invertible() {
+    let n = 20_000;
+    let mut walked = 0;
+    for seed in 0..8 {
+        let mut rng = 300 + seed;
+        let ys: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
+        for unprojected in [true, false] {
+            est::UNPROJECTED.with(|c| c.set(unprojected));
+            let (preds, theta) = run_theta(&mut free_of([0, 1, 1], 1), &ys);
+            est::UNPROJECTED.with(|c| c.set(false));
+            let open = opened(&preds).expect("never started");
+            let outside = theta[open..].iter().filter(|t| t.abs() >= 1.0).count();
+            if unprojected {
+                walked += usize::from(outside > 0);
+                continue;
+            }
+            assert_eq!(outside, 0, "seed {seed}");
+            let worst = preds[open..].iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            assert!(worst.is_finite() && worst < 10.0, "seed {seed}: {worst:e}");
+        }
+    }
+    assert!(walked >= 4, "2.2.0's step left the region on {walked} of 8");
+
+    // An MA(1) at -0.99 whose valid start (at row 27, inside) 2.2.0's step
+    // took to `|theta| = 1.049`, the widest excursion of 300 seeds of this
+    // generator; none of them ran away, which one numpy stream does
+    // (`tests/test_sarima.py`).
+    let mut rng = 1282;
+    let e: Vec<f64> = (0..=n).map(|_| normal(&mut rng)).collect();
+    let ys: Vec<f64> = (1..=n).map(|t| e[t] - 0.99 * e[t - 1]).collect();
+    for unprojected in [true, false] {
+        est::UNPROJECTED.with(|c| c.set(unprojected));
+        let (preds, theta) = run_theta(&mut free_of([0, 0, 1], 1), &ys);
+        est::UNPROJECTED.with(|c| c.set(false));
+        let open = opened(&preds).expect("never started");
+        assert!(theta[open].abs() < 1.0);
+        let widest = theta[open..].iter().fold(0.0f64, |a, t| a.max(t.abs()));
+        if unprojected {
+            assert!(widest > 1.04, "2.2.0's step: {widest}");
+        } else {
+            assert!(widest < 1.0, "{widest}");
+            let worst = preds[open..].iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            assert!(worst.is_finite() && worst < 10.0, "{worst:e}");
+        }
+    }
+}

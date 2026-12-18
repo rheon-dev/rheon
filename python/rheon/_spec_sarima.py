@@ -67,10 +67,15 @@ def sarima(
         statsmodels' ``SARIMAX`` transform. Default ``True``.
     ``enforce_invertibility``
         Keep moving-average polynomials inside the invertible region via
-        statsmodels' ``SARIMAX`` transform. Default ``True``. Off, a startup
-        fit whose moving-average part is not invertible is still withheld
-        (``on_bound``): the predictions filter by its inverse, which outside
-        the region grows without bound.
+        statsmodels' ``SARIMAX`` transform. Default ``True``. Off, the fit
+        is still kept invertible, because the predictions filter by the
+        moving-average polynomial's inverse, which outside the region grows
+        without bound: a startup fit outside is withheld (``on_bound``), a
+        step that would leave the region is not taken, and a saved target
+        found outside goes back to its startup. What the setting changes is
+        the coordinates the fit is made in. ``SARIMAX`` with it off can
+        return a non-invertible fit because its Kalman filter does not invert
+        the polynomial; the conditional recursion here does.
     ``max_se``
         Maximum coefficient standard error required to accept the initial
         startup fit, finite and above ``0``. Default ``0.1``; smaller values
@@ -259,14 +264,13 @@ def sarima(
     series that turns to white noise lets a factor pair walk the ridge where
     it cancels. So before every report the start's checks are read again at
     the running fit with Kish's count of the decayed weights: a factor on its
-    bound and a one-coefficient factor within two standard errors of it
-    (``on_bound``), a standard error past ``max_se`` and a factor pair the
-    evidence does not support, by the Wald form of the start's
+    bound (``on_bound``), a standard error past ``max_se`` and a factor pair
+    the evidence does not support, by the Wald form of the start's
     likelihood-ratio test (``not_identified``). A failing target is withheld
-    while its steps go on. They are silent from about one step of half-life
-    above where the start opens on every seed and flicker below it: an AR(1)
-    at 0.99 is withheld ``on_bound`` on 40% of rows at a half-life of 250 and
-    none at 1,000, since that half-life cannot tell it from a unit root.
+    while its steps go on. The start's check of a one-coefficient factor
+    within two standard errors of its bound is not read again, since the
+    step's projection holds the run inside: an AR(1) at 0.99 is withheld
+    ``on_bound`` on 0.2% of rows at a half-life of 250 and none at 1,000.
 
     **After a change.** The recursion is not the decayed likelihood's exact
     maximum for some half-lives after an abrupt change: an ARMA(1, 1) moved

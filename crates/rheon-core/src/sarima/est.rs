@@ -119,7 +119,13 @@
 //! ```
 //!
 //! and the residual the rings keep is the a-posteriori one, at the new
-//! parameters. Under a decay (a `half_life` or `lam`) the step is taken
+//! parameters. With the invertibility transform off, a candidate `x'` whose
+//! moving-average part is not invertible is not taken (`x` stays; `V`, `R`
+//! and `sigma2` step), Ljung and Söderström's projection: the prediction
+//! and the gradient run the filters `1 / C(B)`, which diverge outside, and
+//! a run whose own parameters are outside (a state saved before the step
+//! was projected) goes back to its start ([`Run::outside`]). With the
+//! transform on every candidate is inside, and nothing is read. Under a decay (a `half_life` or `lam`) the step is taken
 //! in the parameters' own coordinates instead, `R` the decayed mean of `psi
 //! psi'` with no Jacobian and `par' = par + a R'^{-1} psi e`, taken only where it is
 //! inside the region ([`Shape::inside`]); `V2`, the decayed `sum w^2`, and
@@ -336,6 +342,19 @@ impl Shape {
         self.factors(par).iter().all(|&(c, ma, enforced)| {
             !(ma || enforced) || super::poly::largest_partial(c, ma, a, b) < 1.0
         })
+    }
+
+    /// Whether every moving-average factor of `v` is invertible (its
+    /// largest partial autocorrelation under 1 in size), read from the
+    /// parameters' layout. With the invertibility transform off the
+    /// moving-average coordinates of `x` are the parameters themselves, so
+    /// `v` may be either; the autoregressive factors are not read (with
+    /// their transform on they are inside by construction, and off they
+    /// are no filter's denominator).
+    pub(crate) fn ma_inside(&self, v: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) -> bool {
+        self.factors(v)
+            .iter()
+            .all(|&(c, ma, _)| !ma || super::poly::largest_partial(c, ma, a, b) < 1.0)
     }
 
     /// Whether `par` puts a factor at its bound: a partial autocorrelation
@@ -1457,6 +1476,9 @@ impl Run {
             pu,
             step,
             l,
+            cand,
+            pa,
+            pb,
             ..
         } = work;
         shape.params_into(&self.x, par, jac, con);
@@ -1482,8 +1504,21 @@ impl Run {
         step.clear();
         step.extend(pu.iter().map(|v| v * e));
         if chol_solve_in(&self.rm, n, step, l) {
-            for (x, d) in self.x.iter_mut().zip(step.iter()) {
-                *x += a * d;
+            // With the invertibility transform off, Ljung and Söderström's
+            // projection: a candidate whose moving-average part is not
+            // invertible is not taken (PLAN 787), since the filters
+            // `1 / C(B)` the prediction and the gradient run diverge there.
+            // With the transform on every candidate is inside, and nothing
+            // is read.
+            let taken = shape.invertible || shape.q + shape.sq == 0 || !projected() || {
+                cand.clear();
+                cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
+                shape.ma_inside(cand, pa, pb)
+            };
+            if taken {
+                for (x, d) in self.x.iter_mut().zip(step.iter()) {
+                    *x += a * d;
+                }
             }
         }
         self.sigma2 += a * (e * e - self.sigma2);
@@ -1719,6 +1754,40 @@ impl Run {
     /// parameters by the newest rows' noise. Never for `n = 0`.
     pub(crate) fn restarts(&self, n: usize, w: f64) -> bool {
         self.v + w < n as f64 * w
+    }
+
+    /// Whether the run's own parameters are outside the region where the
+    /// invertibility transform is off: a moving-average factor with a root
+    /// on or inside the unit circle ([`Shape::ma_inside`]), where the
+    /// predictor's filters `1 / C(B)` diverge. Such a run holds no fit, and
+    /// its target goes back to its start (PLAN 787). Only a state saved
+    /// before the step was projected can hold one. With the transform on,
+    /// `false` and nothing is read.
+    pub(crate) fn outside(&self, shape: &Shape, work: &mut Work) -> bool {
+        if shape.invertible || shape.q + shape.sq == 0 {
+            return false;
+        }
+        !shape.ma_inside(&self.x, &mut work.pa, &mut work.pb)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the undecayed step without its projection, as 2.2.0
+    /// took it, to hold the projected step to it where it never binds.
+    pub(crate) static UNPROJECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the undecayed step is projected: always, but in a test that
+/// asks for 2.2.0's step.
+fn projected() -> bool {
+    #[cfg(test)]
+    {
+        !UNPROJECTED.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        true
     }
 }
 

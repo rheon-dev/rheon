@@ -189,22 +189,27 @@
 //! the run as it stands, with `n = V^2 / V2`, Kish's count of the decayed
 //! weights, in the start's order:
 //!
-//! 1. `on_bound`: a factor whose transform is on has a partial
+//! 1. `on_bound`: a moving-average factor, whatever its transform, or an
+//!    autoregressive one whose transform is on, has a partial
 //!    autocorrelation at least `1 - 1e-3` in size;
 //! 2. `not_identified`: `R` is not positive definite, or a coefficient the
 //!    prediction reads has `sqrt(sigma2 (R^-1)_ii / n)`, in its units (a
 //!    regressor's times its standard deviation over the innovations', from
 //!    its decayed mean and mean square), past `max_se`;
-//! 3. `on_bound`: a factor of one coefficient whose transform is on has
-//!    `|par_i| + 2 sqrt(sigma2 (R^-1)_ii / n) >= 1`;
-//! 4. `not_identified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
+//! 3. `not_identified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
 //!    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under 15.2, the
 //!    start's first cut: the Wald form of the start's likelihood-ratio test
 //!    against the pair removed, equal to it to second order, and the form
 //!    one pass affords.
 //!
 //! Where one fails the target is withheld with that reason while its steps
-//! go on. Measured (eight to sixteen seeds a cell): after a gap of 12
+//! go on. The start's check of a one-coefficient factor within two
+//! standard errors of its bound is not read again: the start keeps it,
+//! against an undecayed start's curvature understating the uncertainty
+//! near the circle, but a run is held inside the region by the step's
+//! projection, a fit held against the moving-average bound that way
+//! predicts well even where the truth is on the bound, and the
+//! autoregressive bound is no filter's. Measured (eight to sixteen seeds a cell): after a gap of 12
 //! half-lives the rows it reports measure level with a restart's and there
 //! are more of them; white noise reached from an ARMA(1,1) is withheld on
 //! 99.6% of rows, every row of eleven identified specs passes the pair cut;
@@ -212,9 +217,10 @@
 //! half-life above where the start itself opens on every seed, and they
 //! flicker in the band where it opens on some: an ARMA(1,1) at `(0.5, 0.4)`
 //! withholds 19% of rows at a half-life of 60 and none from 100; an AR(1) at
-//! 0.99 withholds `on_bound` on 78%, 40%, 6% and 0% at 100, 250, 500 and
-//! 1,000 rows, since a half-life that short cannot tell such a coefficient
-//! from a unit root: difference the series, or lengthen the half-life.
+//! 0.99, once started, is withheld `on_bound` on 0.9%, 0.2%, 0.02% and 0%
+//! of rows at 100, 250, 500 and 1,000 rows (16 seeds of 20,000 rows; at
+//! 100 rows 5 of the 16 never start), where its coefficient reaches the
+//! bound's margin.
 //!
 //! **After a change.** The recursion follows the decayed likelihood, which
 //! leaves a regime at the decay's rate, and is not that likelihood's exact
@@ -1131,6 +1137,17 @@ impl Sarima {
             cap: self.cfg.buffer_slots(),
             decays,
         };
+        // A run whose moving-average part is not invertible, with the
+        // transform off, holds no fit: its target goes back to its start,
+        // and this slot is the new start's first, withheld (PLAN 787). Only
+        // a state saved before the step was projected can hold one.
+        if self.est[j]
+            .run
+            .as_ref()
+            .is_some_and(|run| run.outside(&shape, &mut self.est_work))
+        {
+            self.est[j].forget();
+        }
         // Under a decay, the start's gate read at the run as it stands,
         // before the slot is reported.
         let gated = match self.est[j].run.as_ref() {

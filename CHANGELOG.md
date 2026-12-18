@@ -94,17 +94,17 @@ functions or window operators, outside the `Moves:` grammar.
   past `2^64`) and maximizes the decayed conditional likelihood
   `sum w f(age) e²`, gated by Kish's count of those weights. Under a decay
   the start's gate is read again before every report, at the running fit
-  and Kish's count of its decayed weights: a factor on its bound or within
-  two standard errors of it (`on_bound`), a standard error past `max_se`,
-  or a factor pair whose Wald statistic is under the start's
+  and Kish's count of its decayed weights: a factor on its bound
+  (`on_bound`), a standard error past `max_se`, or a factor pair whose Wald statistic is under the start's
   likelihood-ratio cut (`not_identified`) withholds the target while its
   steps go on. It withholds the rows after a long gap until the evidence is
   back, and an ARMA(1,1) that the series turns into white noise (2,500 of
   2,500 rows from ten half-lives on); it withholds none of an identified
-  ARMA(1,1)'s rows at a half-life of 250, and flickers where the half-life
-  is near the start's own margin (an AR(1) at 0.99 is withheld `on_bound` on
-  40% of rows at a half-life of 250, since a half-life that short cannot
-  tell it from a unit root). A started target whose decayed weight, the
+  ARMA(1,1)'s rows at a half-life of 250, and of an AR(1) at 0.99 it
+  withholds `on_bound` the 0.2% of rows where the coefficient reaches the
+  bound's margin. The start's check of a one-coefficient factor within two
+  standard errors of its bound is not read again: the step's projection
+  holds the run inside. A started target whose decayed weight, the
   row's own included, falls under the parameter count times the row's
   weight (as after a long gap, or a factor of 0) goes back to its start. A
   decay beside `params` is refused (a decay moves no given parameter), and
@@ -188,10 +188,40 @@ functions or window operators, outside the `Moves:` grammar.
   `on_bound`, as with the transform on, and tried again as more rows come.
   Outputs move only for `enforce_invertibility=False` streams whose start
   was outside: they open later, from an invertible fit. The default
-  (`True`) is unchanged to the bit. A saved state whose target is still
-  buffering takes the new rule at its next try; one whose target has
-  already started continues as saved, to the bit, a start outside the
-  region included.
+  (`True`) is unchanged to the bit. With the transform off the running step
+  is guarded too (PLAN 787): a step whose moving-average part would not be
+  invertible is not taken (its parameters stay; the information matrix and
+  the innovation variance step), Ljung and Söderström's projection. Without
+  it 31 of 64 transform-off streams (white noise as `(0, 1, 1)`, MA(1) at
+  -0.99, -0.95 and -0.5, 20,000 rows each) walked outside after a valid
+  start, one to `theta = 515` and predictions 3.7e96 standard deviations
+  out; projected, none does, the worst error on white noise is 0.79 standard
+  deviations against the true parameters' prediction (6.07 unprojected), and
+  the median excess squared error is no worse on any spec (0.0015 against
+  0.0027 for white noise). A step that never comes within reach of the bound
+  is unchanged to the bit. The two reads a row (the run's own moving-average
+  part, and the candidate's) cost about 240 instructions a row on a
+  transform-off ARMA(1,1) with a seasonal MA at 24 (arm64, release,
+  1,000,000 rows, `/usr/bin/time -l` less a run that only simulates the
+  series: about 20,060 a row unprojected, 20,300 projected); with the
+  transform on nothing is read. A started target whose moving-average part
+  is not invertible holds no fit, and goes back to its start at its next
+  row. What continues and what restarts:
+  - `enforce_invertibility=True` (the default): every state and every
+    output, to the bit.
+  - `False`, the moving-average part invertible at the save: the state
+    continues. Outputs leave 2.2.0's at the first step that would have
+    crossed the bound, which is not taken.
+  - `False`, not invertible at the save: the target goes back to its start
+    at its next row. Nothing of the old fit continues; it is withheld as
+    buffering until a start is accepted from the rows that follow.
+  - `False`, outside the region at some earlier row and back inside by the
+    save: continues as saved. Nothing in the state marks it, and such a fit
+    can stay far from the data's for good: three returns measured kept
+    excess squared errors of 1e11 to 6e35 to the stream's end, one sitting
+    at `theta = -0.998` for a series at -0.5. What shows it is a `sigma2`
+    and predictions out of all proportion to the series; fit such a target
+    again from new rows.
 
 ### Performance
 

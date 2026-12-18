@@ -17,6 +17,7 @@ import warnings
 import numpy as np
 import polars as pl
 import pytest
+from scipy.signal import lfilter
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 from rheon import polars as rp
@@ -223,3 +224,67 @@ def test_a_temporal_clock_needs_spacing():
         rp.ModelBank([spec]).fit_predict(df)
     ok = rp.spec.sarima("m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d", spacing="1h")
     rp.ModelBank([ok]).fit_predict(df)
+
+
+# --- with the invertibility transform off: the fit is kept invertible -----
+
+
+def _free(y: np.ndarray, order: tuple[int, int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's prediction and fitted ``ma.L1`` (NaN before the start),
+    both transforms off."""
+    spec = rp.spec.sarima(
+        "m",
+        targets=["y"],
+        order=order,
+        coef_every=0,
+        enforce_stationarity=False,
+        enforce_invertibility=False,
+    )
+    out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"y": y})).unnest("m")
+    theta = np.array(
+        [np.nan if c is None else np.asarray(c, float).ravel()[0] for c in out["coef"]]
+    )
+    return out["pred_y"].fill_null(np.nan).to_numpy(), theta
+
+
+@pytest.mark.extended(reason="sixteen streams of 20,000 rows")
+def test_a_transform_off_fit_on_the_bound_predicts_as_the_truth_does():
+    """White noise fitted as ``(0, 1, 1)`` with the transforms off: the
+    differenced series' true ``theta`` is -1, on the bound, and the true
+    one-step prediction is 0. A step whose ``C(B)`` would not be invertible
+    is not taken (the predictions filter by ``1 / C(B)``), so the fit stays
+    inside and predicts close to the truth: over 16 seeds the worst error
+    is under 1 standard deviation of the differenced series and the median
+    excess squared error under 0.002 of the innovations' variance. 2.2.0's
+    step, not projected, sat outside on 20,425 of these rows, its worst
+    error 6.07 standard deviations and its median excess 0.0027."""
+    worst, excess = [], []
+    for seed in range(16):
+        y = np.random.default_rng(300 + seed).standard_normal(20_000)
+        pred, theta = _free(y, (0, 1, 1))
+        t0 = int(np.flatnonzero(~np.isnan(theta))[0])
+        assert np.all(np.abs(theta[t0:]) < 1.0), seed
+        err = pred[t0 + 1 :]
+        worst.append(np.abs(err).max() / np.std(np.diff(y)))
+        excess.append(np.mean(err**2))
+    assert max(worst) < 1.0, max(worst)
+    assert np.median(excess) < 0.002, np.median(excess)
+
+
+def test_a_transform_off_fit_that_once_ran_away_stays_inside():
+    """An MA(1) at -0.99 fitted as ``(0, 0, 1)`` with the transforms off:
+    on this seed the start is inside, and the unprojected step crossed the
+    bound some hundred rows later and ran to ``theta = 515``, its
+    predictions some 1e96 standard deviations out. Projected, ``theta``
+    stays inside at every row and every prediction is within one
+    standard deviation of the true one-step prediction ``-0.99 e_{t-1}``."""
+    e = np.random.default_rng(2008).standard_normal(20_500)
+    y = lfilter([1.0, -0.99], [1.0], e)[500:]
+    truth = np.r_[0.0, -0.99 * e[500:-1]]
+    pred, theta = _free(y, (0, 0, 1))
+    t0 = int(np.flatnonzero(~np.isnan(theta))[0])
+    assert t0 < 200, t0
+    assert np.all(np.abs(theta[t0:]) < 1.0)
+    err = np.abs(pred[t0 + 1 :] - truth[t0 + 1 :])
+    assert np.isfinite(err).all()
+    assert err.max() / np.std(y) < 1.0, err.max() / np.std(y)
