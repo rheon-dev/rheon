@@ -22,7 +22,7 @@ from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 #: Each case: ``(order, seasonal_order, (phi, theta, Phi, Theta, s))``, the
 #: truth with ``sigma2 = 1``.
