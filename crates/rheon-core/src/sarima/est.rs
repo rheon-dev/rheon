@@ -1694,7 +1694,7 @@ impl Run {
             let (b0, b1) = (par[i], par[j]);
             let wald =
                 kish * (b0 * (bjj * b0 - bij * b1) + b1 * (bii * b1 - bij * b0)) / det / sigma2;
-            if !(wald >= *pair_cut) {
+            if wald.is_nan() || wald < *pair_cut {
                 return Some(SarimaWait::NotIdentified);
             }
         }
