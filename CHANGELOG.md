@@ -4330,7 +4330,10 @@ functions or window operators, outside the `Moves:` grammar.
   total's moments were `k² + 2k` and a few counts, so a tied state is
   `8 (K 2k + k (k + 1) / 2)` bytes. A 2.1.0 state loads with the shared
   covariance it read, to the bit, and goes on in the new form; of one
-  component it continues to the bit. Speed, arm64, release, best of 7 runs
+  component it continues to the bit, and of two or more within `1e-13` of
+  `1 + |output|` of 2.1.0's own continuation, its first read and every
+  row's `weight_sum` to the bit (`4.6e-15` measured on a 2.1.0 state of two
+  components). Speed, arm64, release, best of 7 runs
   of 200,000 rows, 2.1.0's form and this one interleaved with an
   identical-binary control (load 4.5-6): `k = 2, K = 2` 853 ns a row
   before, 835 after (control 826); `k = 5, K = 4` 1,581 and 1,581 (control
