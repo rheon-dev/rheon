@@ -338,13 +338,16 @@ impl Shape {
         })
     }
 
-    /// Whether `par` puts a factor whose transform is on at its bound: a
-    /// partial autocorrelation at least `1 - BOUND_MARGIN` in size, read in
-    /// the parameters' own coordinates (the start's [`Shape::on_bound`]
-    /// reads the same partial autocorrelations from the unconstrained ones).
+    /// Whether `par` puts a factor at its bound: a partial autocorrelation
+    /// at least `1 - BOUND_MARGIN` in size (or none inside the unit
+    /// interval), read in the parameters' own coordinates, for every
+    /// moving-average factor whatever its transform and for an
+    /// autoregressive one whose transform is on. The start reads the same:
+    /// [`Shape::on_bound`] from the unconstrained coordinates, and
+    /// [`Shape::ma_outside`] a moving-average factor no transform holds.
     pub(crate) fn par_on_bound(&self, par: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) -> bool {
         self.factors(par).iter().any(|&(c, ma, enforced)| {
-            enforced && super::poly::largest_partial(c, ma, a, b) >= 1.0 - BOUND_MARGIN
+            (ma || enforced) && super::poly::largest_partial(c, ma, a, b) >= 1.0 - BOUND_MARGIN
         })
     }
 
@@ -1596,21 +1599,27 @@ impl Run {
     /// reported, else the condition it fails. Without a decay, `None`: the
     /// evidence only grows, so the start's reading stands.
     ///
-    /// 1. `OnBound`: a factor whose transform is on has a partial
-    ///    autocorrelation at least `1 - 1e-3` in size.
+    /// 1. `OnBound`: a moving-average factor, or an autoregressive one
+    ///    whose transform is on, has a partial autocorrelation at least
+    ///    `1 - 1e-3` in size.
     /// 2. `NotIdentified`: `R` is not positive definite, or a coefficient
     ///    the prediction reads has `se_i = sqrt(sigma2 (R^-1)_ii / n) unit_i`
     ///    past `bound` or not finite (`unit_i` 1 for a polynomial's
     ///    coefficient, a regressor's standard deviation over the
     ///    innovations' for its own, its root mean square where it has no
     ///    spread; a regressor whose mean square is 0 is not read).
-    /// 3. `OnBound`: a factor of one coefficient whose transform is on has
-    ///    `|par_i| + 2 sqrt(sigma2 (R^-1)_ii / n) >= 1`.
-    /// 4. `NotIdentified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
+    /// 3. `NotIdentified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
     ///    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under the pair
     ///    test's cut at the first try (15.2): the Wald form of the start's
     ///    likelihood-ratio test against the pair removed, which one pass
     ///    affords.
+    ///
+    /// The start's check of a one-coefficient factor within two standard
+    /// errors of its bound is not read again: the start keeps it, against
+    /// an undecayed start's curvature understating the uncertainty near the
+    /// circle; a run is kept inside the region by the step's projection,
+    /// forgets a bad stretch in a few half-lives, and goes back through the
+    /// start's gate when it returns to its start.
     pub(crate) fn gate(&self, shape: &Shape, bound: f64, work: &mut Work) -> Option<SarimaWait> {
         let v2 = self.v2?;
         let n = shape.n();
@@ -1655,7 +1664,7 @@ impl Run {
         }
         let inv =
             |i: usize, j: usize| -> f64 { (0..n).map(|r| zi[r * n + i] * zi[r * n + j]).sum() };
-        let (mut se_ok, mut near_bound) = (true, false);
+        let mut se_ok = true;
         for i in 0..n {
             let var = sigma2 * inv(i, i) / kish;
             let unit = if i < shape.k {
@@ -1673,17 +1682,9 @@ impl Run {
             if !(se.is_finite() && se <= bound) {
                 se_ok = false;
             }
-            if one_coefficient_factor(shape, i) == Some(true)
-                && par[i].abs() + 2.0 * var.sqrt() >= 1.0
-            {
-                near_bound = true;
-            }
         }
         if !se_ok {
             return Some(SarimaWait::NotIdentified);
-        }
-        if near_bound {
-            return Some(SarimaWait::OnBound);
         }
         if *pair_cut == 0.0 {
             *pair_cut = pair_lr_cut(1);

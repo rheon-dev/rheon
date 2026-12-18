@@ -799,20 +799,22 @@ fn gate(shape: &Shape, run: &est::Run) -> Option<SarimaWait> {
     run.gate(shape, est::MAX_SE, &mut est::Work::default())
 }
 
-/// The running gate, each of its four cuts on both sides, the standard
+/// The running gate, each of its three cuts on both sides, the standard
 /// errors from `R^-1` by faer's LU (`crate::oracle`):
 ///
 /// 1. on the bound: an AR(2) whose last partial autocorrelation is `phi_2`,
 ///    0.9991 (withheld) and 0.998 (reported, its standard error tiny), and
-///    not read with the transform off;
+///    not read with the transform off; an MA(1) at the same two values read
+///    with its transform off too (PLAN 785's start reads it so);
 /// 2. a standard error past `max_se`: an AR(1) at 0.3 whose `se = sqrt(1 / (r
 ///    n))` is 0.101 and 0.099; a regressor's in its units, `sd / sqrt(r n)`;
 ///    a regressor whose mean square is 0 not read; `R` not positive definite;
-/// 3. a one-coefficient factor within two standard errors of the bound:
-///    `phi + 2 se` at 1.001 and 0.999;
-/// 4. a factor pair the rows do not support: an ARMA(1,1) at `(0.2, -0.15)`
+/// 3. a factor pair the rows do not support: an ARMA(1,1) at `(0.2, -0.15)`
 ///    with a correlated `R`, the Wald statistic `n b' [(R^-1)_bb]^-1 b` just
 ///    under and over the first try's cut.
+///
+/// The start's check of a one-coefficient factor within two standard errors
+/// of its bound is not read again: `phi + 2 se` at 1.001 is reported.
 #[test]
 fn the_running_gate_reads_each_cut_on_both_sides() {
     use SarimaWait::{NotIdentified, OnBound};
@@ -836,6 +838,25 @@ fn the_running_gate_reads_each_cut_on_both_sides() {
         gate(&off, &gated_run(&off, &[0.0, 0.9991], &r2, 1e12, &[])),
         None
     );
+    for invertible in [true, false] {
+        let ma1 = Shape {
+            invertible,
+            ..decayed([0, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(100.0), true)
+                .shape()
+                .unwrap()
+        };
+        for (theta, want) in [
+            (-0.9991, Some(OnBound)),
+            (0.9991, Some(OnBound)),
+            (-0.998, None),
+        ] {
+            assert_eq!(
+                gate(&ma1, &gated_run(&ma1, &[theta], &[1.0], 1e12, &[])),
+                want,
+                "theta {theta}, transform {invertible}"
+            );
+        }
+    }
 
     let ar1 = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(100.0), true)
         .shape()
@@ -855,8 +876,9 @@ fn the_running_gate_reads_each_cut_on_both_sides() {
         Some(NotIdentified),
         "R not positive definite"
     );
-    // cut 3: `phi + 2 se` past 1 and short of it, `se` under `max_se`
-    for (phi, want) in [(0.901, Some(OnBound)), (0.899, None)] {
+    // the start's two-standard-error check, not read again: `phi + 2 se`
+    // past 1 and short of it, `se` under `max_se`, both reported
+    for (phi, want) in [(0.901, None), (0.899, None)] {
         let n = 1.0 / (0.05 * 0.05);
         assert_eq!(
             gate(&ar1, &gated_run(&ar1, &[phi], &[1.0], n, &[])),
