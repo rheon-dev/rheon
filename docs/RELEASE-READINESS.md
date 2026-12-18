@@ -237,10 +237,10 @@ state has its own version constant, `WINDOWS_VERSION`
 (`crates/rheon-polars/src/windows_frame.rs`), and bumping it moves the
 bank schema alongside it. Its own released list,
 `RELEASED_WINDOWS_VERSIONS` beside it, names the versions a release wrote
-(9, 10, 15 and 16): a window state of any other version but the current
-one, which only development builds wrote, is refused by its number, and a
-release whose version is not yet listed adds it, as it adds its schema. The state of `rp.stream.refresh_time` has its
-own version, `REFRESH_VERSION` (`crates/rheon-polars/src/refresh.rs`).
+(9, 10, 15 and 16). A window state of any other version but the current
+one, which only development builds wrote, is refused by its number. A
+release whose version is not yet listed adds it, as it adds its schema.
+The state of `rp.stream.refresh_time` has its own version, `REFRESH_VERSION` (`crates/rheon-polars/src/refresh.rs`).
 
 ## What the API snapshot pins
 
