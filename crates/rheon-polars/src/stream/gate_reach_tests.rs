@@ -259,3 +259,36 @@ fn the_wide_benchmark_spec_is_not_told() {
     assert!(wide(1000.0, r#", "clock": "t", "gap_cap": 100"#).is_empty());
     assert_eq!(wide(690.0, "").len(), 1);
 }
+
+/// `kalman` is told nothing at build, however short its memory: where the
+/// prior's cap binds its retention sits nearer 1 than `coef_half_life`'s
+/// and its sums pass `(1 + λ)/(1 − λ)`, so no ceiling is certain (the
+/// module docs; `test_gate_default_rls_kalman.py` serves every settled row
+/// of such a spec). `rls` beside it, whose memory is its decay's, is told.
+#[test]
+fn kalman_is_not_told_rls_is() {
+    let told = |model: &str, extra: &str| {
+        let mut s = spec(model, 10, extra);
+        s.check().unwrap();
+        unreachable_gate_notices(&s)
+    };
+    // k = 10: the need is 23 rows, a half-life of 5 rows holds 14.5.
+    let rls = told(r#"{"type": "rls"}"#, r#", "half_life": 5"#);
+    assert_eq!(rls.len(), 1, "{rls:?}");
+    for (model, extra) in [
+        (
+            r#"{"type": "kalman", "coef_half_life": 5}"#,
+            r#", "half_life": 50"#,
+        ),
+        (
+            r#"{"type": "kalman", "coef_half_life": 5, "p0": 0.01}"#,
+            r#", "half_life": 50"#,
+        ),
+        (
+            r#"{"type": "kalman", "coef_half_life": 1}"#,
+            r#", "half_life": 1"#,
+        ),
+    ] {
+        assert!(told(model, extra).is_empty(), "{model}");
+    }
+}

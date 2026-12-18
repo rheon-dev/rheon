@@ -71,9 +71,11 @@ def kalman(
     fading by the filter's retention (``2 ** (-d / coef_half_life)`` under a
     scalar ``coef_half_life``), exceeds ``2 k_total + 1``
     (``max_error_inflation = sqrt(2)`` on the bound), and no ``min_weight``
-    floor is set beside it. A ``coef_half_life`` so short that the memory
-    never holds that many rows (``(1 + λ)/(1 - λ) <= 2 k_total + 1``) keeps
-    every row withheld, and the bank says so before the first row.
+    floor is set beside it. A ``coef_half_life`` with ``(1 + λ)/(1 - λ) <=
+    2 k_total + 1`` keeps every row withheld while the prior's cap binds in
+    no direction; where it binds (a direction the rows have not reached, or
+    a small ``p0``) the filter forgets more slowly and its rows can be
+    served, so the bank says nothing before the rows.
     ``error_inflation_form = "per_row"`` gates on each row's own
     ``sqrt(1 + z' P⁻ z / R)`` instead, which counts the drift's variance as
     well as the estimate's.

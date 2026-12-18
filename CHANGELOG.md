@@ -48,9 +48,14 @@ functions or window operators, outside the `Moves:` grammar.
   On `kalman` the weights are its filter's own memory: each step ages them
   by the share of the covariance the step's forgetting left,
   `tr(P)/tr(P⁻)`, so `coef_half_life` sets the ceiling, not the spec's
-  `half_life`. A memory whose ceiling is at or below `2k + 1` withholds
-  every row, and the bank says so once, at build, naming the setting to
-  raise (`half_life` on `rls`, a scalar `coef_half_life` on `kalman`). A
+  `half_life`. On `rls` a memory whose ceiling is at or below `2k + 1`
+  withholds every row, and the bank says so once, at build, naming the
+  `half_life` to raise. `kalman` is told nothing at build: where its
+  prior's cap binds (a direction the rows have not reached, or a small
+  `p0`) its retention is nearer 1 than `coef_half_life`'s and its size
+  passes that ceiling, so whether the gate opens depends on the rows (at
+  40 features, `coef_half_life = 10`, `p0 = 0.05`, every settled row is
+  served where the ceiling reads 28.9 against a need of 81). A
   given `max_error_inflation` reads the bound too;
   `error_inflation_form = "in_sample"` (`rls`) or `"per_row"` (`kalman`)
   keeps the statistic each read before, and `max_error_inflation = inf`

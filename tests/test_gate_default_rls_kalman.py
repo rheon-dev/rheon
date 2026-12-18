@@ -12,7 +12,8 @@ On unit weights the first rows it serves read an error under the noise
 (0.6 to 0.75 of it), where the floor of ``k_total`` rows that came before
 served rows of 1.3 to 2.5; it withholds no settled row of a fit whose
 memory clears ``2 k_total + 1``, and every row of one whose memory cannot,
-saying so before the first row; after a gap long enough for ``rls``'s
+saying so before the first row on ``rls`` (``kalman``'s prior cap can hold
+its memory past ``coef_half_life``'s ceiling, so it is told nothing); after a gap long enough for ``rls``'s
 prior to fade it withholds the rows that would read 1.6 to 6.5, and after
 a clock jump under ``coef_half_life = inf``, where the filter forgets
 nothing, it withholds none.
@@ -126,17 +127,11 @@ def test_a_memory_past_the_need_withholds_no_settled_row(model, kw):
     assert ((settled - mu[:, 100:]) ** 2).mean() < 0.5
 
 
-@pytest.mark.parametrize(
-    ("model", "kw", "setting"),
-    [
-        ("rls", {"half_life": 5.0}, "half_life"),
-        ("kalman", {"coef_half_life": 5.0, "half_life": 50.0}, "coef_half_life"),
-    ],
-)
-def test_a_memory_short_of_the_need_is_told_and_never_served(model, kw, setting):
+def test_a_memory_short_of_the_need_is_told_and_never_served():
     # k = 10: the need is 23 rows and a half-life of 5 rows holds 14.5.
+    setting = "half_life"
     df, _ = make(4, 200, 10, seed=4)
-    pred, reasons, told = fit(model, df, 10, **kw)
+    pred, reasons, told = fit("rls", df, 10, half_life=5.0)
     assert np.isnan(pred).all()
     assert all(r is not None for rs in reasons for r in rs)
     assert len(told) == 1, told
@@ -144,6 +139,36 @@ def test_a_memory_short_of_the_need_is_told_and_never_served(model, kw, setting)
     assert f"{setting} 5 keeps the rows' effective number (Kish's size) below 14.5" in msg, msg
     assert f"Increase {setting} above" in msg, msg
     assert "ridge" not in msg, msg
+
+
+@pytest.mark.parametrize(
+    ("k", "coef_half_life", "p0", "served"),
+    [
+        # A ceiling of 14.5 against a need of 23, and of 28.9 against 81.
+        (10, 5.0, None, False),
+        (10, 5.0, 0.01, True),
+        (40, 10.0, None, False),
+        (40, 10.0, 0.05, True),
+    ],
+)
+def test_kalman_is_told_nothing_at_build_as_its_cap_can_lift_the_ceiling(
+    k, coef_half_life, p0, served
+):
+    # ``(1 + λ)/(1 - λ)`` at ``coef_half_life`` is under the need in every
+    # case, but a prior ``p0`` small enough for its cap to bind holds the
+    # filter's retention nearer 1, its Kish size passes the need, and every
+    # settled row is served, at an error under the noise. Whether the cap
+    # binds depends on the rows, so the bank says nothing before them.
+    df, mu = make(4, 600, k, seed=9)
+    kw = {} if p0 is None else {"p0": p0}
+    pred, _, told = fit("kalman", df, k, coef_half_life=coef_half_life, half_life=50.0, **kw)
+    assert not told, told
+    settled = pred[:, 300:]
+    if served:
+        assert np.isfinite(settled).all()
+        assert ((settled - mu[:, 300:]) ** 2).mean() < 0.6
+    else:
+        assert np.isnan(settled).all()
 
 
 def test_after_rls_prior_has_faded_the_gate_withholds_the_bad_rows():

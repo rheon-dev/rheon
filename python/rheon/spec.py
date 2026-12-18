@@ -221,7 +221,8 @@ for guided examples.
     ``2 ** (-d / coef_half_life)`` under a scalar ``coef_half_life``, not the
     spec's ``half_life``. A memory whose ``n_kish`` can never pass
     ``2 k_total + 1`` keeps every row withheld, and the bank says so before
-    the first row. ``glm``, and ``kalman`` under ``error_inflation_form =
+    the first row where that is certain (not on ``kalman``, whose prior's
+    cap can slow its forgetting). ``glm``, and ``kalman`` under ``error_inflation_form =
     "per_row"``, evaluate exact per-row inflation from their working Fisher
     information or posterior. Because the gate reads ``n_kish``, unequal row
     weights or extra features extend warm-up automatically.
