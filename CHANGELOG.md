@@ -270,6 +270,48 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`spectral(method="lomb_scargle")` no longer reads a level's spread as rows
+  of one value** (PLAN 796; in 2.2.0). Under `detrend` each target's sums are
+  kept about an anchor, which moved, on the first row departing from sums
+  whose spread the guard against a series with no spread could not see, to
+  their mean with the sums of that history set to it: right for rows that held
+  one value, which is how this build's own sums reach it, and wrong for sums
+  that reach it at a level with a spread they still hold. That happens under
+  `window_size` when a series jumps to a level about `1e5` or more spreads
+  away and the window's last row from before the jump leaves (at `1e6`, a
+  window of 15 rows: the read at that cut withheld and the next 14 off the
+  definition by 13% to 700%); without a window when a series jumps to a level
+  across a gap of many half-lives (40 at `1e6`: up to 3.7 times the
+  definition, still 6% off 24 rows on); and on a 2.1.0 Lomb-Scargle `detrend`
+  state saved at a level, which 2.1.0 read as null (2.2.0 read 56 of the 64
+  powers of one such state up to 0.2 of `1 + |p|` off, and 3.8 times the
+  definition's under a window). What the sums hold is now read against the
+  worst case of their rounding, `R = 8 ε n S` with `n` Kish's rows: at or
+  under it, rows of one value as before (every state this build writes from a
+  series' first row, so every frozen fixture continues to the bit); with `R`
+  under a tenth of the spread's own standard error, `0.1 YY √(2/n)`, the sums
+  are moved to their mean, under a window in the total and every block and
+  also where blocks leave it; between, the target restarts as at a break,
+  withheld until its new rows identify the fit and the power of those rows
+  after. On the three streams above every read is now the definition over the
+  rows (faer's LU, and scipy's `lombscargle` of the rows less their mean)
+  within `1e-4` of the power (`6e-6` across the gap). The two 2.1.0 states
+  held out of the fixtures go on within `1.2e-7` (live) and `3.9e-4` (window)
+  of `1 + |p|` of this build's continuation of the same series from its start,
+  with the null pattern of that continuation after the first learned row and
+  `weight_sum` to the bit. A state 2.2.0 already flattened and saved cannot be
+  repaired: it reads right again once the flattened rows have left its window,
+  or as the decay forgets them. A jump past the shift's bound restarts (a
+  window of 15 rows that jumps to `5e6`: withheld for two rows, then the power
+  of the rows from the restart, which is the window's again once the rows
+  before it have left); one past about `1/√(8 ε n)` spreads (`6e6` at 14 Kish
+  rows), where the sums keep less than their rounding of it, is still read as
+  one value, as before. No state layout changes; speed unchanged within the
+  noise (a window of 100, four frequencies, two targets, 200,000 rows:
+  1,582-1,614 ns a row against 1,587-1,592; no window 68.7-71.7 against
+  70.1-70.6). Moves: `spectral.power_*` and `spectral.withheld_reason` under
+  `method="lomb_scargle"` with `detrend` for a series whose sums reach a level
+  with a spread under the guard.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform

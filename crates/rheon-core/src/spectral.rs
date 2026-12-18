@@ -91,6 +91,21 @@
 //!   mean `m` and `X`, `B` and `S` are set to 0: the sums of rows that each
 //!   held `m`, exactly, whatever digits the raw sums had lost. A series at
 //!   a level from its first rows is read from then on as if it had none.
+//!   The guard reading no spread is not by itself one value: sums can reach
+//!   it at a level with a spread of their own (a window whose rows before a
+//!   jump to the level have left it, a series that jumps to a level across
+//!   a gap the decay all but forgets, a state saved before the anchor was
+//!   kept). What they hold of it is read against the worst case of the
+//!   subtraction's rounding, `R = 8 ε n S`, `n = A²/Q` Kish's rows: at or
+//!   under `R` the rows held one value to the sums' resolution, as above;
+//!   with `R` under a tenth of the spread's own standard error at `n` rows,
+//!   `0.1 YY √(2/n)`, the sums resolve it and are moved to their mean (next
+//!   item), carrying that rounding; between, the sums see a spread they
+//!   cannot give, and the target restarts as at a break, its sums zeroed
+//!   and `r` at `m`: withheld until the rows from there identify the fit,
+//!   and the power of those rows after. Under a window the move is made
+//!   where blocks leave it as well, so the read at that cut is of the
+//!   spread.
 //! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
 //!   moves to a level after its first rows, which a decay forgets), they
 //!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
@@ -193,17 +208,63 @@ enum Anchor {
     /// The history has a spread, at a level this far from the anchor:
     /// move its sums to it.
     Shift(f64),
+    /// The history has a spread its sums see but cannot give, at a level
+    /// this far from the anchor: zero its sums, as a break does, and move
+    /// the anchor to it.
+    Restart(f64),
 }
 
-/// Where sums `a`, `b`, `s` have a spread and are at a level ([`LEVEL`]),
-/// their mean about the anchor.
-fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {
+/// What sums whose spread `yy` is under the guard (`YY <= SPREAD · S`)
+/// hold of it, by the worst case of the rounding `S − B²/A` leaves,
+/// `R = 8 ε n S`, `n = A²/Q` Kish's rows (the module docs, "A level").
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Held {
+    /// `YY <= R`: no spread past the rounding, rows of one value to the
+    /// sums' resolution. A comparison that is not a number reads here.
+    OneValue,
+    /// `R <= 0.1 YY √(2/n)`: the rounding under a tenth of the spread's
+    /// own standard error at `n` rows, `YY √(2/n)`.
+    Spread,
+    /// Between: a spread the sums see but cannot give to that bound.
+    Lost,
+}
+
+fn held(yy: f64, s: f64, n: f64) -> Held {
+    let r = 8.0 * f64::EPSILON * n * s;
+    let past = yy > r;
+    if !past {
+        Held::OneValue
+    } else if r <= 0.1 * yy * (2.0 / n).sqrt() {
+        Held::Spread
+    } else {
+        Held::Lost
+    }
+}
+
+/// Where sums `a`, `b`, `s`, `q` hold a spread and are at a level
+/// ([`LEVEL`]), their mean about the anchor: a spread the guard sees, or
+/// one under it that the sums resolve ([`Held::Spread`]).
+fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {
     if a.is_nan() || a <= 0.0 {
         return None;
     }
     let m = b / a;
     let yy = s - m * b;
-    (yy > Spectral::SPREAD * s && s > LEVEL * yy && m != 0.0).then_some(m)
+    let spread = yy > Spectral::SPREAD * s || held(yy, s, a * a / q) == Held::Spread;
+    (spread && s > LEVEL * yy && m != 0.0).then_some(m)
+}
+
+/// Where sums `a`, `b`, `s`, `q` are under the guard and resolve their
+/// spread ([`Held::Spread`]), their mean about the anchor: the move a
+/// window takes where blocks leave it at a level.
+fn resolved_under_guard([a, b, s, q]: [f64; 4]) -> Option<f64> {
+    if a.is_nan() || a <= 0.0 {
+        return None;
+    }
+    let m = b / a;
+    let yy = s - m * b;
+    let seen = yy > Spectral::SPREAD * s;
+    (!seen && held(yy, s, a * a / q) == Held::Spread && m != 0.0).then_some(m)
 }
 
 fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {
@@ -214,23 +275,30 @@ fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) 
     let yy = s - m * b;
     let has_spread = yy > Spectral::SPREAD * s;
     if !has_spread {
-        // The guard reads no spread: the rows so far held one value, `m`.
-        // A departure `d` within the rounding of `m` is that value again:
-        // `B` and `A` round at a few `ε` a row they hold, Kish's `A²/Q` of
-        // them. A real one brings a spread `λA w d² / (λA + w)`, held
-        // against the raw sum after it.
+        // The guard reads no spread about `m`. A departure `d` within the
+        // rounding of `m` is that value again: `B` and `A` round at a few
+        // `ε` a row they hold, Kish's `A²/Q` of them. A real one brings a
+        // spread `λA w d² / (λA + w)`, held against the raw sum after it.
+        let n = a * a / q;
         let d = dev - m;
-        let rounding = 8.0 * f64::EPSILON * (a * a / q) * m.abs();
+        let rounding = 8.0 * f64::EPSILON * n * m.abs();
         let la = lam * a;
         let brought = la * w / (la + w) * (d * d);
         let raw = lam * s + w * (dev * dev);
-        if d.abs() > rounding && raw > LEVEL * brought && m != 0.0 {
-            Anchor::Flat(m)
-        } else {
-            Anchor::Keep
+        if !(d.abs() > rounding && raw > LEVEL * brought && m != 0.0) {
+            return Anchor::Keep;
+        }
+        // Below the guard is not one value: sums that reach it at a level
+        // (a window whose rows before a jump have left, a decay across a
+        // gap, a state saved before the anchor was kept) hold a spread the
+        // guard cannot see. What they resolve of it decides.
+        match held(yy, s, n) {
+            Held::OneValue => Anchor::Flat(m),
+            Held::Spread => Anchor::Shift(m),
+            Held::Lost => Anchor::Restart(m),
         }
     } else if shift {
-        shift_due(a, b, s).map_or(Anchor::Keep, Anchor::Shift)
+        shift_due([a, b, s, q]).map_or(Anchor::Keep, Anchor::Shift)
     } else {
         Anchor::Keep
     }
@@ -975,13 +1043,18 @@ impl Spectral {
     fn retotal(win: &mut SpectralWindow, cfg: &SpectralCfg, anchors: &mut Vec<f64>) {
         if cfg.lomb_scargle() && cfg.detrend {
             for j in 0..cfg.n_targets {
-                let (mut a, mut b, mut s) = (0.0, 0.0, 0.0);
+                let mut h = [0.0; 4];
                 for blk in &win.blocks {
                     let g = cfg.decay.factor(win.clock - blk.last);
                     let t = &blk.sums[j];
-                    (a, b, s) = (a + g * t.a, b + g * t.b, s + g * t.s);
+                    h = [
+                        h[0] + g * t.a,
+                        h[1] + g * t.b,
+                        h[2] + g * t.s,
+                        h[3] + g * g * t.q,
+                    ];
                 }
-                if let Some(m) = shift_due(a, b, s) {
+                if let Some(m) = shift_due(h) {
                     for blk in &mut win.blocks {
                         blk.sums[j].shift(m);
                     }
@@ -1016,8 +1089,10 @@ impl Spectral {
         if ls && cfg.detrend && weight > 0.0 {
             // The window's rows of one value meeting a row at a level: the
             // anchor moves to that value in the total and every block
-            // (the module docs, "A level"). A spread at a level is moved
-            // where the total is written afresh.
+            // (the module docs, "A level"); a spread under the guard that
+            // the sums resolve is moved to its mean there, and one they
+            // cannot give restarts the target. A spread the guard sees is
+            // moved where the total is written afresh.
             for (j, v) in y.iter().enumerate() {
                 let Some(v) = *v else { continue };
                 let mut h = [0.0; 4];
@@ -1030,15 +1105,20 @@ impl Spectral {
                     h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
                 }
                 let r = anchor_of(anchors, j);
-                if let Anchor::Flat(m) = anchor_move(h, v - r, lam, weight, false) {
-                    for t in win.total.iter_mut().skip(j).take(1) {
-                        t.flatten();
-                    }
-                    for blk in &mut win.blocks {
-                        blk.sums[j].flatten();
-                    }
-                    set_anchor(anchors, cfg.n_targets, j, r + m);
+                let (m, act): (f64, fn(&mut Sums, f64)) =
+                    match anchor_move(h, v - r, lam, weight, false) {
+                        Anchor::Keep => continue,
+                        Anchor::Flat(m) => (m, |s, _| s.flatten()),
+                        Anchor::Shift(m) => (m, Sums::shift),
+                        Anchor::Restart(m) => (m, |s, _| s.zero()),
+                    };
+                for t in win.total.iter_mut().skip(j).take(1) {
+                    act(t, m);
                 }
+                for blk in &mut win.blocks {
+                    act(&mut blk.sums[j], m);
+                }
+                set_anchor(anchors, cfg.n_targets, j, r + m);
             }
         }
         let bytes = block_bytes(cfg);
@@ -1124,7 +1204,7 @@ impl Spectral {
         } else {
             crate::WindowClosed::Right
         };
-        let mut residue = false;
+        let (mut residue, mut gone) = (false, false);
         while win.blocks.len() > 1
             && win.blocks.front().is_some_and(|b| match b.stamp {
                 Some(st) => closed.has_left(now, st, width),
@@ -1136,6 +1216,7 @@ impl Spectral {
             add_turned(&mut win.total, &b, cfg, b.origin - win.reference, g, -1.0);
             win.total_w -= g * b.w;
             residue = residue || Self::left_a_residue(win, &b, g, cfg);
+            gone = true;
         }
         if win.blocks.len() == 1 {
             // No closed block: the total is nothing, exactly.
@@ -1143,6 +1224,9 @@ impl Spectral {
                 t.zero();
             }
             win.total_w = 0.0;
+        }
+        if gone {
+            Self::level_at_cut(win, cfg, anchors);
         }
         // The reference moves to the open block once it is two windows
         // old, and the total is written afresh at it: what the subtractions
@@ -1159,6 +1243,40 @@ impl Spectral {
         }
         if Self::enforce(win, cfg) {
             Self::retotal(win, cfg, anchors);
+        }
+    }
+
+    /// After blocks have left the window: a Lomb-Scargle `detrend` target
+    /// that the rows kept hold at a level, with a spread under the guard
+    /// that their sums resolve ([`Held::Spread`]), is moved to its mean in
+    /// the total and every block, and its anchor with it, so the read at
+    /// the cut is of that spread (the module docs, "A level"). A window
+    /// whose rows before a jump have just left is the case.
+    fn level_at_cut(win: &mut SpectralWindow, cfg: &SpectralCfg, anchors: &mut Vec<f64>) {
+        if !(cfg.lomb_scargle() && cfg.detrend) {
+            return;
+        }
+        for j in 0..cfg.n_targets {
+            let mut h = [0.0; 4];
+            for t in win
+                .total
+                .get(j)
+                .into_iter()
+                .chain(win.blocks.back().map(|o| &o.sums[j]))
+            {
+                h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
+            }
+            let Some(m) = resolved_under_guard(h) else {
+                continue;
+            };
+            for t in win.total.iter_mut().skip(j).take(1) {
+                t.shift(m);
+            }
+            for blk in &mut win.blocks {
+                blk.sums[j].shift(m);
+            }
+            let r = anchor_of(anchors, j) + m;
+            set_anchor(anchors, cfg.n_targets, j, r);
         }
     }
 
@@ -1255,6 +1373,10 @@ impl Spectral {
                     }
                     Anchor::Shift(m) => {
                         s.shift(m);
+                        set_anchor(&mut self.anchors, n, j, r + m);
+                    }
+                    Anchor::Restart(m) => {
+                        s.zero();
                         set_anchor(&mut self.anchors, n, j, r + m);
                     }
                 }

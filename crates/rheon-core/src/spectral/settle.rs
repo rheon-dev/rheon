@@ -30,7 +30,7 @@ impl Spectral {
             crate::WindowClosed::Right
         };
         let tau = win.clock;
-        let mut residue = false;
+        let (mut residue, mut gone) = (false, false);
         while win.blocks.len() > 1
             && win.blocks.front().is_some_and(|b| match b.stamp {
                 Some(st) => closed.has_left(now, st, width),
@@ -42,6 +42,7 @@ impl Spectral {
             add_turned(&mut win.total, &b, cfg, b.origin - win.reference, g, -1.0);
             win.total_w -= g * b.w;
             residue = residue || Self::left_a_residue(win, &b, g, cfg);
+            gone = true;
         }
         if win.blocks.len() == 1 {
             for t in &mut win.total {
@@ -52,6 +53,10 @@ impl Spectral {
             #[cfg(test)]
             RESIDUE_RETOTALS.with(|c| c.set(c.get() + 1));
             Self::retotal(win, cfg, &mut self.anchors);
+        }
+        if gone {
+            // A window left at a level by the rows that went (PLAN 796).
+            Self::level_at_cut(win, cfg, &mut self.anchors);
         }
     }
 

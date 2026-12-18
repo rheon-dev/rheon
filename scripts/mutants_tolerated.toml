@@ -1043,13 +1043,22 @@ why = """`yy == SPREAD · Σ a x²` exactly"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "shift_due"
 mutation = "replace > with >="
-line_has = "(yy > Spectral::SPREAD * s && s > LEVEL * yy && m != 0.0).then_some(m)"
-columns = [9]
+line_has = "let spread = yy > Spectral::SPREAD * s || held(yy, s, a * a / q) == Held::Spread;"
+columns = [21]
 kind = "tie"
 why = """equality of `yy` and `SPREAD · s`, `SPREAD = 1e-10` not a dyadic \
 number: `s − m b` is a multiple of the last place of `s`, and \
 `fl(1e-10 · s)` is one only by a chance of about 2^-33; none was found \
 in the search over the doubles"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "resolved_under_guard"
+mutation = "replace > with >="
+line_has = "let seen = yy > Spectral::SPREAD * s;"
+columns = [19]
+kind = "tie"
+why = """as `shift_due`'s: `yy == SPREAD · s` exactly"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/spectral.rs"
@@ -1064,8 +1073,8 @@ why = """as `shift_due`'s: `yy == SPREAD · s` exactly"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "anchor_move"
 mutation = "replace > with >="
-line_has = "if d.abs() > rounding && raw > LEVEL * brought && m != 0.0 {"
-columns = [38]
+line_has = "if !(d.abs() > rounding && raw > LEVEL * brought && m != 0.0) {"
+columns = [40]
 kind = "tie"
 why = """`raw == LEVEL · brought` exactly, two sums of the row's products, not \
 reached by the constructions tried (a dyadic search over `a, λ, w, m, \
