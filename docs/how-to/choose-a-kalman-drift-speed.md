@@ -293,7 +293,7 @@ for spec in specs:
 barely_trusted: mse 0.889 on the first 50, 0.972 after (noise 1)
 ```
 
-The tight prior (`0.769`) cuts early error sharply over the first 50 rows it serves, after which all three filters settle near `0.97` as data outweighs the prior. By default the noise gate withholds a filter's first rows until a fresh row's estimation error is expected under the noise, and it counts a prior for the rows it is worth: `no_prior` and `barely_trusted` are withheld for their first 8 rows, until more than `2k + 1 = 7` rows stand behind their 3 coefficients, and `trusted`, whose `p0 = 0.01` is worth about 100 rows on each slope, for its first 5. The gate takes a prior at its word, as a ridge penalty is taken: a confident prior that is wrong is served early all the same, so give `coef_prior` a `p0` you would trust on those rows.
+The tight prior (`0.769`) cuts early error sharply over the first 50 rows it serves, after which all three filters settle near `0.97` as data outweighs the prior. By default the noise gate withholds a filter's first rows until a fresh row's estimation error is expected under the noise, and it counts a prior for the rows it is worth. `no_prior` and `barely_trusted` are withheld for their first 8 rows, until more than `2k + 1 = 7` rows stand behind their 3 coefficients. `trusted`, whose `p0 = 0.01` is worth about 100 rows on each slope, is withheld for its first 5. The gate takes a prior at its word, as a ridge penalty is taken: a confident prior that is wrong is served early all the same, so give `coef_prior` a `p0` you would trust on those rows.
 
 ## Key parameters
 
