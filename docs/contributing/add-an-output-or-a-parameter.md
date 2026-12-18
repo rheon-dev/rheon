@@ -137,7 +137,11 @@ for every schema it loads. So take a layout change from schema `N` to
 **A change to the windows state's version moves the bank's schema with
 it.** `a_windows_state_version_moves_the_banks_schema_with_it`, in
 `crates/rheon-polars/src/windows_frame.rs`, pairs `WINDOWS_VERSION` with
-`SCHEMA_VERSION`, and fails until both are moved.
+`SCHEMA_VERSION`, and fails until both are moved. The windows version has
+its own released list, `RELEASED_WINDOWS_VERSIONS` beside it: a version no
+release wrote is refused by its number once `WINDOWS_VERSION` moves past
+it, so `only_a_released_window_version_or_the_current_one_loads` is
+updated with the new version, and the list is left alone until a release.
 
 ## Check the result
 

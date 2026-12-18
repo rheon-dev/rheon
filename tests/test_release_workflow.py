@@ -743,6 +743,7 @@ PLACES = [
     "docs/VERSIONS.md",
     "tests/test_released_state.py",
     "crates/rheon-core/src/lib.rs",
+    "crates/rheon-polars/src/windows_frame.rs",
 ]
 
 
@@ -802,6 +803,20 @@ def _release_day_tables(root: Path) -> None:
                 r"^(pub const RELEASED_SCHEMA_VERSIONS: &\[u32\] = &\[[^\]]*)\];$",
                 rf"\1, {writes}];",
                 lib.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.M,
+            ),
+            encoding="utf-8",
+        )
+    # And the window run's state version likewise.
+    written = release_version.windows_version(root)
+    if written not in release_version.released_windows_versions(root):
+        frame = root / release_version.WINDOWS
+        frame.write_text(
+            re.sub(
+                r"^(const RELEASED_WINDOWS_VERSIONS: &\[u32\] = &\[[^\]]*)\];$",
+                rf"\1, {written}];",
+                frame.read_text(encoding="utf-8"),
                 count=1,
                 flags=re.M,
             ),
@@ -1093,6 +1108,31 @@ def test_publishing_refuses_a_schema_missing_from_the_released_list(copy):
     assert release_version.released_schemas(copy) == released[:-1]
     (bad,) = release_version.problems(copy, publish=True, tag_exists=lambda t: False)
     assert f"the build writes schema {writes}" in bad and "RELEASED_SCHEMA_VERSIONS" in bad, bad
+    assert release_version.problems(copy, tag_exists=lambda t: False) == []
+
+
+def test_publishing_refuses_a_window_version_missing_from_the_released_list(copy):
+    """A window run's state of a version no release wrote is refused by its
+    number, as a model state of such a schema is, so a release must add the
+    window version it writes to ``RELEASED_WINDOWS_VERSIONS``: ``--publish``
+    refuses a build whose version is not the list's last entry, and a
+    rehearsal does not ask."""
+    _promoted(copy)
+    writes = release_version.windows_version(copy)
+    released = release_version.released_windows_versions(copy)
+    assert released[-1] == writes
+    assert released == sorted(set(released))
+    assert release_version.problems(copy, publish=True, tag_exists=lambda t: False) == []
+    frame = copy / release_version.WINDOWS
+    text = frame.read_text(encoding="utf-8")
+    listed = ", ".join(str(v) for v in released)
+    frame.write_text(
+        text.replace(f"&[{listed}];", "&[" + ", ".join(str(v) for v in released[:-1]) + "];", 1),
+        encoding="utf-8",
+    )
+    assert release_version.released_windows_versions(copy) == released[:-1]
+    (bad,) = release_version.problems(copy, publish=True, tag_exists=lambda t: False)
+    assert f"window state version {writes}" in bad and "RELEASED_WINDOWS_VERSIONS" in bad, bad
     assert release_version.problems(copy, tag_exists=lambda t: False) == []
 
 

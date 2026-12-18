@@ -279,11 +279,23 @@ fn a_file_of_the_sealed_schema_without_its_checksum_is_damaged() {
             .to_string();
         assert_eq!(err, missing);
     }
-    for version in [10, 11] {
+    // A legacy file loads at a version a release wrote (10 the last); 11,
+    // which development builds alone wrote, is refused by its number since
+    // task 793, sealed, and as damaged without its checksum (above).
+    {
+        let version = 10;
         let run = WindowsRun::load_bytes(&legacy_windows(&w, version), windows_config(), &schema)
             .unwrap();
         assert_eq!(run.save_bytes().unwrap(), w, "{version}");
     }
+    let err = WindowsRun::load_bytes(&legacy_windows(&w, 11), windows_config(), &schema)
+        .err()
+        .expect("refused")
+        .to_string();
+    assert!(
+        err.starts_with("with_windows: the state was written at version 11 by a development build"),
+        "{err}"
+    );
 }
 
 /// A file written before the envelope that names a schema written only

@@ -92,6 +92,16 @@ functions or window operators, outside the `Moves:` grammar.
   schema there, which `scripts/release_version.py --publish` checks, and
   a layout change keeps a frozen copy of the schema it leaves only if a
   release carried that schema.
+- **A window run's state written by a development build at a version no
+  release wrote is refused** (PLAN 793, the same rule for the window run's
+  own version). Releases wrote window states at versions 9 (1.0.0 to
+  1.2.0), 10 (1.3.0 to 2.0.0), 15 (2.1.0) and 16 (2.2.0); each loads as
+  before. A state at 11 to 14, which only builds between 2.0.0 and 2.1.0
+  wrote, is now refused by its number with an error that names the version
+  and says no release wrote it, after the checks for damage; a bank file
+  embedding such a core refuses it at its group's first chunk. The list is
+  `RELEASED_WINDOWS_VERSIONS` in `rheon-polars`; a release appends its
+  version there, which `scripts/release_version.py --publish` checks.
 
 ### Added
 

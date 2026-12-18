@@ -481,13 +481,19 @@ fn row_only_calls_carry_zero_kernels_and_preserve_every_invariant() {
 }
 
 /// Loader for windows state versions 9 to 14 on row-only calls: a legacy
-/// state carrying the one-kernel, one-sum placeholder loads cleanly, strips
-/// the placeholder so `queued() == 0`, re-saves byte-for-byte as a clean v15
-/// state, and continues bit-identically; damaged states (v15 with placeholder,
-/// v14 without placeholder, v14 with wrong kernel or corrupt queue, non-row
-/// call with 0 kernels) are all refused.
+/// state carrying the one-kernel, one-sum placeholder, at a version a
+/// release wrote (9 and 10), loads cleanly, strips the placeholder so
+/// `queued() == 0`, re-saves byte-for-byte as a clean current state, and
+/// continues bit-identically; one at 11 to 14, which development builds
+/// alone wrote, is refused by its number (task 793); damaged states (the
+/// current version with placeholder, v10 without placeholder, v10 with
+/// wrong kernel or corrupt queue, non-row call with 0 kernels) are all
+/// refused.
 #[test]
 fn legacy_v9_to_v14_row_only_states_load_continue_to_the_bit_and_resave_without_placeholder() {
+    // The last version a release wrote with the placeholder.
+    const LAST_RELEASED_PLACEHOLDER: u32 = 10;
+    assert!(RELEASED_WINDOWS_VERSIONS.contains(&LAST_RELEASED_PLACEHOLDER));
     let df = df!(
         "t" => [0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3.0, 3.3],
         "ev" => [-0.1, 0.1, 0.4, 0.6, 0.9, 1.1, 1.4, 1.7, 2.0, 2.2, 2.5, 2.8],
@@ -530,10 +536,24 @@ fn legacy_v9_to_v14_row_only_states_load_continue_to_the_bit_and_resave_without_
         let legacy_core = build_legacy_placeholder_core(&cfg(), &first);
         assert!(legacy_core.is_legacy_placeholder());
 
-        // Versions 9..=14 (legacy unsealed, legacy sealed, enveloped sealed)
-        // all load, strip the placeholder, re-save as exact v15 bytes, and
+        // Versions 11..=14 (legacy sealed, enveloped sealed), which no
+        // release wrote, are refused by their number.
+        for version in LAST_RELEASED_PLACEHOLDER + 1..=LAST_PLACEHOLDER_VERSION {
+            let legacy_bytes = encode_version(&v15_file, &legacy_core, version);
+            let err = WindowsRun::load_bytes(&legacy_bytes, cfg(), df.schema())
+                .err()
+                .unwrap_or_else(|| panic!("case {ci} v{version}: loaded"));
+            assert!(
+                err.contains(&format!(
+                    "the state was written at version {version} by a development build"
+                )),
+                "case {ci} v{version}: {err}"
+            );
+        }
+        // Versions 9 and 10 (legacy unsealed), which releases wrote, load,
+        // strip the placeholder, re-save as exact current bytes, and
         // continue bit-identically.
-        for version in 9..=14 {
+        for version in MIN_WINDOWS_VERSION..=LAST_RELEASED_PLACEHOLDER {
             let legacy_bytes = encode_version(&v15_file, &legacy_core, version);
             let mut loaded = WindowsRun::load_bytes(&legacy_bytes, cfg(), df.schema())
                 .unwrap_or_else(|e| {
@@ -573,24 +593,24 @@ fn legacy_v9_to_v14_row_only_states_load_continue_to_the_bit_and_resave_without_
             .expect("v15 with placeholder refused");
         assert!(err.contains("damaged"), "case {ci} v15 placeholder: {err}");
 
-        // 2) A v14 row-only file with an empty core (no v14 build wrote one).
-        let v14_empty = encode_version(&v15_file, &v15_file.core, LAST_PLACEHOLDER_VERSION);
-        let err = WindowsRun::load_bytes(&v14_empty, cfg(), df.schema())
+        // 2) A v10 row-only file with an empty core (no v10 build wrote one).
+        let v10_empty = encode_version(&v15_file, &v15_file.core, LAST_RELEASED_PLACEHOLDER);
+        let err = WindowsRun::load_bytes(&v10_empty, cfg(), df.schema())
             .err()
-            .expect("v14 empty core refused");
-        assert!(err.contains("damaged"), "case {ci} v14 empty: {err}");
+            .expect("v10 empty core refused");
+        assert!(err.contains("damaged"), "case {ci} v10 empty: {err}");
 
-        // 3) A v14 row-only file whose placeholder core is damaged (corrupt queue).
+        // 3) A v10 row-only file whose placeholder core is damaged (corrupt queue).
         let mut damaged_core = legacy_core.clone();
         damaged_core.damage("queue");
-        let v14_bad_queue = encode_version(&v15_file, &damaged_core, LAST_PLACEHOLDER_VERSION);
-        let err = WindowsRun::load_bytes(&v14_bad_queue, cfg(), df.schema())
+        let v10_bad_queue = encode_version(&v15_file, &damaged_core, LAST_RELEASED_PLACEHOLDER);
+        let err = WindowsRun::load_bytes(&v10_bad_queue, cfg(), df.schema())
             .err()
-            .expect("v14 damaged placeholder queue refused");
-        assert!(err.contains("damaged"), "case {ci} v14 bad queue: {err}");
+            .expect("v10 damaged placeholder queue refused");
+        assert!(err.contains("damaged"), "case {ci} v10 bad queue: {err}");
     }
 
-    // 4) A v14 row-only file carrying a non-placeholder kernel (window_size 2.0).
+    // 4) A v10 row-only file carrying a non-placeholder kernel (window_size 2.0).
     let row_cfg = serde_json::from_str::<WindowsConfig>(configs[0]).unwrap();
     let mean_cfg = serde_json::from_str::<WindowsConfig>(
         r#"{"formulas": [{"name": "m", "tree": ["ewm_mean", ["col", "x"], {"half_life": 5.0}]}],
@@ -604,11 +624,11 @@ fn legacy_v9_to_v14_row_only_states_load_continue_to_the_bit_and_resave_without_
     mean_run.feed(&first, None).unwrap();
     let mean_file: FileIn = rmp_serde::from_slice(&mean_run.save_bytes().unwrap()).unwrap();
 
-    let v14_wrong_kernel = encode_version(&row_file, &mean_file.core, LAST_PLACEHOLDER_VERSION);
-    let err = WindowsRun::load_bytes(&v14_wrong_kernel, row_cfg, df.schema())
+    let v10_wrong_kernel = encode_version(&row_file, &mean_file.core, LAST_RELEASED_PLACEHOLDER);
+    let err = WindowsRun::load_bytes(&v10_wrong_kernel, row_cfg, df.schema())
         .err()
-        .expect("v14 wrong kernel refused");
-    assert!(err.contains("damaged"), "v14 wrong kernel: {err}");
+        .expect("v10 wrong kernel refused");
+    assert!(err.contains("damaged"), "v10 wrong kernel: {err}");
 
     // 5) A v15 non-row-only file tampered to have a 0-kernel clock-only core.
     let v15_missing_ops = encode_version(&mean_file, &row_file.core, WINDOWS_VERSION);
