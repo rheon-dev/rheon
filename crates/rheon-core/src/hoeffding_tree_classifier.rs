@@ -382,10 +382,16 @@ impl HoeffdingTreeClassifierCfg {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
     }
 
-    /// Minimum bytes needed for a single active root leaf with observers.
+    /// Minimum bytes needed for a single active root leaf with observers
+    /// (and, under `alternates`, its watch and the drift counters).
     pub fn min_state_bytes(&self) -> u64 {
-        clf_struct_bytes(self.n_classes, 1, 0)
-            .saturating_add(clf_obs_reserve(self.n_features, self.n_classes))
+        let base = clf_struct_bytes(self.n_classes, 1, 0)
+            .saturating_add(clf_obs_reserve(self.n_features, self.n_classes));
+        if self.alternates.is_some() {
+            base.saturating_add(crate::tree_drift::COUNTER_BYTES + crate::tree_drift::WATCH_BYTES)
+        } else {
+            base
+        }
     }
 
     /// Packed bytes an alternate subtree's first leaf takes: the leaf, its
@@ -394,6 +400,7 @@ impl HoeffdingTreeClassifierCfg {
         clf_leaf_bytes(self.n_classes)
             .saturating_add(clf_obs_reserve(self.n_features, self.n_classes))
             .saturating_add(crate::tree_drift::ALT_BYTES)
+            .saturating_add(crate::tree_drift::WATCH_BYTES)
     }
 
     /// Effective prior odds `P(H_0) / P(H_1)` under [`NbPrior::TwoPart`]
@@ -584,21 +591,13 @@ struct ClfBranch {
     right: NodeRef,
 }
 
-/// A branch's watch under `alternates`: its error flag, and its alternate
+/// A node's watch under `alternates`: its error flag, and its alternate
 /// subtree while one grows.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 struct ClfWatch {
     rise: ErrorRise,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     alt: Option<ClfAlt>,
-}
-
-impl ClfWatch {
-    /// A watch that has seen nothing and holds no alternate.
-    #[allow(clippy::trivially_copy_pass_by_ref)]
-    fn is_idle(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// An alternate subtree: its root and its race against the subtree it
@@ -609,14 +608,15 @@ struct ClfAlt {
     race: AltRace,
 }
 
-/// Where a node hangs: the root, a branch's child, or a branch's alternate.
+/// Where a node hangs: the root, a branch's child, or the alternate of a
+/// branch or of a leaf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Link {
     Root,
     Left(usize),
     Right(usize),
     Alt(usize),
-    RootAlt,
+    LeafAlt(usize),
 }
 
 /// Leaf node in [`HoeffdingTreeClassifier`].
@@ -993,11 +993,12 @@ pub struct HoeffdingTreeClassifier {
     /// Empty and unwritten without `alternates`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     watches: Vec<ClfWatch>,
-    /// Under `alternates`, the watch on the root while the root is a leaf
-    /// (its rows are every row): the first split hands it to the root's
-    /// branch. Default and unwritten otherwise.
-    #[serde(default, skip_serializing_if = "ClfWatch::is_idle")]
-    root_watch: ClfWatch,
+    /// Under `alternates`, each leaf's watch (`len == leaves.len()`): its
+    /// error flag and, on a leaf of the main tree, its alternate. A leaf
+    /// that splits hands its watch to its branch. Empty and unwritten
+    /// without `alternates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leaf_watches: Vec<ClfWatch>,
     /// Under `alternates`, the alternates grown, swapped in and pruned.
     #[serde(default, skip_serializing_if = "DriftCounts::is_zero")]
     drift_counts: DriftCounts,
@@ -1007,6 +1008,7 @@ impl HoeffdingTreeClassifier {
     pub fn new(cfg: HoeffdingTreeClassifierCfg) -> Result<Self, String> {
         cfg.validate()?;
         let root_leaf = ClfLeaf::new(0, vec![0.0; cfg.n_classes], cfg.merit_preprune);
+        let cfg_alt = cfg.alternates.is_some();
         Ok(Self {
             cfg,
             leaves: vec![root_leaf],
@@ -1018,7 +1020,11 @@ impl HoeffdingTreeClassifier {
             pending_w2: None,
             legacy_v210_split_rules: false,
             watches: Vec::new(),
-            root_watch: ClfWatch::default(),
+            leaf_watches: if cfg_alt {
+                vec![ClfWatch::default()]
+            } else {
+                Vec::new()
+            },
             drift_counts: DriftCounts::default(),
         })
     }
@@ -1605,13 +1611,37 @@ impl HoeffdingTreeClassifier {
         out: &mut Step,
         y: Option<usize>,
     ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
+        self.score_path_into(x, out, y, None)
+    }
+
+    /// [`Self::score_into`], and under `alternates` the read along the path
+    /// that follows each race's leader, its parts in `pr` where given (a
+    /// step's, `y` then the row's class rather than the lean's).
+    fn score_path_into(
+        &self,
+        x: &[f64],
+        out: &mut Step,
+        y: Option<usize>,
+        pr: Option<&mut drift::PathRead>,
+    ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
         out.extra = None;
         out.pred.clear();
         if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
+            if let Some(pr) = pr {
+                pr.clear();
+            }
             return (None, None);
+        }
+        if self.cfg.alternates.is_some() {
+            return match pr {
+                Some(pr) => self.path_read_into(x, out, y, pr),
+                None => {
+                    crate::scratch::lend(&drift::PATH, |pr| self.path_read_into(x, out, None, pr))
+                }
+            };
         }
         self.read_leaf_into(&self.leaves[self.leaf_of(x)], x, out, y)
     }
@@ -1672,6 +1702,7 @@ impl HoeffdingTreeClassifier {
     ) -> bool {
         let nc = self.cfg.n_classes;
         if !(self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.alternates.is_none()
             && self.cfg.merit_preprune
             && pair.len() == 2 * nc
             && crate::model::all_usable(x))
@@ -2236,13 +2267,11 @@ impl HoeffdingTreeClassifier {
             right: NodeRef::Leaf(right_idx as u32),
         });
         if self.cfg.alternates.is_some() {
-            // The root's watch goes with the root to its first branch.
-            let w = if link == Link::Root {
-                std::mem::take(&mut self.root_watch)
-            } else {
-                ClfWatch::default()
-            };
+            // The leaf's watch, and its alternate, go to its branch; its two
+            // children start their own.
+            let w = std::mem::take(&mut self.leaf_watches[li]);
             self.watches.push(w);
+            self.leaf_watches.push(ClfWatch::default());
         }
         self.set_link(link, NodeRef::Branch(bid));
         self.enforce_cap();
@@ -2463,22 +2492,22 @@ impl HoeffdingTreeClassifier {
         }
         let n_leaves = self.leaves.len();
         let n_branches = self.branches.len();
-        // Under `alternates` every branch has a watch and every alternate
+        // Under `alternates` every node has a watch and every alternate
         // subtree has one leaf more than it has branches; without, neither.
         let n_alts = if self.cfg.alternates.is_some() {
             if self.watches.len() != n_branches
+                || self.leaf_watches.len() != n_leaves
                 || !self
                     .all_watches()
                     .all(|w| w.rise.is_valid() && w.alt.is_none_or(|a| a.race.is_valid()))
-                || (matches!(self.root, NodeRef::Branch(_)) && !self.root_watch.is_idle())
             {
                 return false;
             }
             self.n_live_alternates()
         } else {
             if !self.watches.is_empty()
+                || !self.leaf_watches.is_empty()
                 || !self.drift_counts.is_zero()
-                || !self.root_watch.is_idle()
             {
                 return false;
             }
@@ -2491,14 +2520,11 @@ impl HoeffdingTreeClassifier {
         let nc = self.cfg.n_classes;
         let max_d = self.cfg.effective_max_depth();
         // Verify tree topology: connected, acyclic, every node visited exactly
-        // once, an alternate only on a branch of the main tree.
+        // once, an alternate only on a node of the main tree.
         let mut seen_branch = vec![false; n_branches];
         let mut seen_leaf = vec![false; n_leaves];
         let mut stack: Vec<(NodeRef, usize, bool)> = Vec::with_capacity(n_leaves);
         stack.push((self.root, 0, false));
-        if let Some(alt) = self.root_watch.alt {
-            stack.push((alt.root, 0, true));
-        }
         while let Some((node, depth, in_alt)) = stack.pop() {
             if depth > max_d {
                 return false;
@@ -2531,6 +2557,12 @@ impl HoeffdingTreeClassifier {
                     seen_leaf[i] = true;
                     if self.leaves[i].depth as usize != depth {
                         return false;
+                    }
+                    if let Some(alt) = self.leaf_watches.get(i).and_then(|w| w.alt) {
+                        if in_alt {
+                            return false;
+                        }
+                        stack.push((alt.root, depth, true));
                     }
                 }
             }
@@ -2578,33 +2610,18 @@ impl HoeffdingTreeClassifier {
         }
         self.reserved_bytes() <= self.cfg.cap()
     }
-}
 
-impl OnlineModel for HoeffdingTreeClassifier {
-    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a leaf its rows do not identify.
-    #[inline]
-    fn name_nulls(&self, out: &mut crate::Step) {
-        let reason = if out.n_eff > 0.0 {
-            crate::Reason::NotIdentified
-        } else {
-            crate::Reason::WarmRows
-        };
-        out.withhold_nan(reason);
-    }
-
-    fn step_row_into(
+    /// The step past the refusals: the read before the row, then the
+    /// update; `pr` the path's reads under `alternates`.
+    fn learn_row(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
-        d_clock: f64,
         weight: f64,
+        w2_row: f64,
         out: &mut Step,
+        mut pr: Option<&mut drift::PathRead>,
     ) {
-        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
-        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
-            *out = refused;
-            return;
-        }
         // Out-of-sample prediction before any update (hard rule 2).
         // The adaptive leaf under the pre-prune reads its lean's terms for
         // the row's class with the read (the cap below drops no observer of
@@ -2616,7 +2633,18 @@ impl OnlineModel for HoeffdingTreeClassifier {
         } else {
             None
         };
-        let (mut read_nb, mut read_terms) = self.score_into(x, out, lean_y);
+        let (mut read_nb, mut read_terms) = match pr.as_deref_mut() {
+            // Under `alternates`, the path's reads are taken for the row's
+            // class: the watches and races learn from each node's.
+            Some(pr) => self.score_path_into(x, out, self.parse_label(y), Some(pr)),
+            None => self.score_into(x, out, lean_y),
+        };
+        if let Some((nb, terms)) = pr.as_ref().and_then(|p| p.main) {
+            // The read followed an alternate: the main leaf's own reads,
+            // which its sums learn from, were taken aside.
+            read_nb = nb;
+            read_terms = terms;
+        }
         // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
         if weight < f64::MIN_POSITIVE {
             return;
@@ -2640,14 +2668,8 @@ impl OnlineModel for HoeffdingTreeClassifier {
             // The cap may have changed the leaf the read scored.
             read_nb = None;
         }
-        let (li, link) = if self.cfg.alternates.is_some() {
-            // The read's class, right or wrong, where it read one.
-            let main_right = out
-                .pred
-                .first()
-                .filter(|p| !p.is_nan())
-                .map(|&p| p as usize == c);
-            let (li, link, moved) = self.drift_walk(x, c, weight, w2_row, main_right, out);
+        let (li, link) = if let Some(pr) = pr {
+            let (li, link, moved) = self.drift_walk(x, c, weight, w2_row, pr, out);
             if moved {
                 // An alternate took the place of the subtree the read
                 // scored: this row's leaf is the alternate's.
@@ -2677,6 +2699,41 @@ impl OnlineModel for HoeffdingTreeClassifier {
             li, link, false, x, c, weight, w2_row, read_nb, read_terms, out,
         );
     }
+}
+
+impl OnlineModel for HoeffdingTreeClassifier {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a leaf its rows do not identify.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        let reason = if out.n_eff > 0.0 {
+            crate::Reason::NotIdentified
+        } else {
+            crate::Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        if self.cfg.alternates.is_some() {
+            crate::scratch::lend(&drift::PATH, |pr| {
+                self.learn_row(x, y, weight, w2_row, out, Some(pr));
+            });
+        } else {
+            self.learn_row(x, y, weight, w2_row, out, None);
+        }
+    }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
@@ -2686,7 +2743,6 @@ impl OnlineModel for HoeffdingTreeClassifier {
         let _ = self.score_into(x, &mut out, None);
         out
     }
-
     fn predict_with_floor(
         &mut self,
         x: &[f64],

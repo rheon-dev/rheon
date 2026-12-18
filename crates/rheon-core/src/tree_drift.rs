@@ -1,7 +1,7 @@
-//! Drift adaptation for the Hoeffding trees (`alternate_share`): at a branch
-//! whose error rises, an alternate subtree grows beside the branch, within a
-//! fixed share of the tree's byte cap, and takes the branch's place once it is
-//! better on the same rows.
+//! Drift adaptation for the Hoeffding trees (`alternate_share`): at a node
+//! whose error rises, an alternate subtree grows beside the node, within a
+//! fixed share of the tree's byte cap; the read follows it while it leads,
+//! and it takes the node's place once it is better on the same rows.
 //!
 //! A Hoeffding tree never forgets: a split made under one concept stays, and
 //! its leaves average every row they have seen. Under a change of concept the
@@ -11,14 +11,21 @@
 //! alternates together hold at most `alternate_share` of `max_state_bytes`,
 //! so the tree's total stays within the cap it had without them.
 //!
-//! **The flag ([`ErrorRise`]).** Each branch of the main tree watches the
-//! errors of the rows that pass it, `e` in `[0, 1]` at weight `w` (the
-//! classifier's misclassification; the regressor's residual past its
-//! leaf's spread). The rows since the watch began are cut in two where the
-//! upper Hoeffding bound of the earlier part's mean is lowest, as HDDM_A
-//! does (Frías-Blanco, Campo-Ávila, Ramos-Jiménez, Morales-Bueno,
-//! Ortiz-Díaz and Caballero-Mota 2015), and the later part's mean is tested
-//! against the earlier part's:
+//! **The read.** Along a row's path in the main tree, bottom-up, the read
+//! from below a node is the main leaf's, or the read of the lowest
+//! alternate under the node that leads its race (right on more than half
+//! of its discordant weight so far, below). A node whose own alternate
+//! leads reads the alternate in place of the read from below it, and the
+//! row's prediction is the read from the root. The read is taken again on
+//! every row and moves nothing, so it needs no significance; the class it
+//! emits can come from a subtree not yet swapped in.
+//!
+//! **The flag ([`ErrorRise`]).** Each node of the main tree, branches and
+//! leaves, watches the errors of the read from below it, `e` in `[0, 1]` at
+//! weight `w`. The rows it keeps are cut in two where the upper Hoeffding
+//! bound of the earlier part's mean is lowest, as HDDM_A does (Frías-Blanco,
+//! Campo-Ávila, Ramos-Jiménez, Morales-Bueno, Ortiz-Díaz and Caballero-Mota
+//! 2015), and the later part's mean is tested against the earlier part's:
 //!
 //! ```text
 //! cut moves to now   where  mean(all) + eps(all) <= mean(pre) + eps(pre)
@@ -30,22 +37,30 @@
 //! size at which Hoeffding's inequality holds for a weighted mean of terms in
 //! `[0, 1]`: the second line is that inequality for the difference of the
 //! two parts' means, two independent sets of rows, so under a constant error
-//! rate one test flags with probability at most `delta` at every size. A
-//! flag does not start the watch again: it stands while the later part's
-//! error stays above the earlier part's, so an alternate pruned while the
-//! branch's error is still risen grows again (a young alternate is pruned
-//! for what it was then, and the change it was grown for is still there).
-//! Once the error comes back down, the cut's rule folds the later part into
-//! the earlier and the flag falls.
+//! rate one look at a given cut flags with probability at most `delta`. The
+//! cut is chosen and looked at again on every row, so `delta` is the level
+//! of one look, not of a whole stream: over a long stationary stream a
+//! watch flags now and then by chance, and what such a flag costs is an
+//! alternate's life, held by the race's level below.
 //!
-//! **The swap ([`AltRace`]).** From its first row, an alternate predicts
-//! every row that passes its branch beside the main subtree, each before
+//! The fall side mirrors the cut: a second prefix, the one whose mean's
+//! lower bound is highest, and once the rows after it are below it by the
+//! same bound, the rows up to it are forgotten (and the rise's prefix with
+//! them, as far as it went). A node's learning phase, its error falling as
+//! it fills, so does not mask a later rise: the rise is tested against the
+//! level the error fell to, not against the phase's high early rows.
+//!
+//! The flag stands while the error stays risen; an alternate is grown when
+//! it rises and dropped when it falls (the change it was grown for is over,
+//! or was never there).
+//!
+//! **The swap ([`AltRace`]).** From its first row, an alternate reads every
+//! row that passes its node beside the read from below the node, each before
 //! either learns the row. The rows where exactly one of the two is right
-//! (the error events differ) are McNemar's discordant rows: where the two
-//! subtrees err at the same rate, the alternate is the right one on each with
-//! probability 1/2, whatever that rate is. With `q` the weighted share of the
-//! discordant rows the alternate was right on, `n` their Kish size and `t`
-//! their count,
+//! (the error events differ) are McNemar's discordant rows: where the two err
+//! at the same rate, the alternate is the right one on each with probability
+//! 1/2, whatever that rate is. With `q` the weighted share of the discordant
+//! rows the alternate was right on, `n` their Kish size and `t` their count,
 //!
 //! ```text
 //! eps_t = sqrt(ln(2 t (t + 1) / alpha) / (2 n))
@@ -57,7 +72,11 @@
 //! sum to `alpha` over every look, so where the two err alike a swap or a
 //! prune is made with probability at most `alpha` over the alternate's whole
 //! life, at whatever size it is first tested. No count of rows is waited for:
-//! the bound itself is too wide to pass until the evidence is there.
+//! the bound itself is too wide to pass until the evidence is there. A prune
+//! starts the node's watch again, so the risen level is its reference and
+//! nothing grows there again without a new rise. A swap restarts the race
+//! of every alternate above it on the path, which raced the subtree swapped
+//! out: they keep what they learned, and race the tree as it now is.
 //!
 //! **Portability.** The tests' logarithms call the pure-Rust `libm` crate
 //! (case 1: a comparison at the rounding decides a discrete outcome, a flag,
@@ -73,9 +92,9 @@ pub const DEFAULT_DRIFT_DELTA: f64 = 0.002;
 /// (`switch_significance`).
 pub const DEFAULT_SWITCH_SIGNIFICANCE: f64 = 0.05;
 
-/// Packed bytes of a branch's watch: [`ErrorRise`]'s six sums and the tag of
+/// Packed bytes of a node's watch: [`ErrorRise`]'s nine sums and the tag of
 /// its alternate.
-pub(crate) const WATCH_BYTES: u64 = 6 * 8 + 1;
+pub(crate) const WATCH_BYTES: u64 = 9 * 8 + 1;
 /// Packed bytes of a live alternate beside its subtree's nodes: its root
 /// (`i32`) and [`AltRace`]'s four sums.
 pub(crate) const ALT_BYTES: u64 = 4 + 4 * 8;
@@ -148,61 +167,119 @@ impl AlternateCfg {
     }
 }
 
-/// A branch's watch on its rows' errors: the weighted sums of the rows before
-/// the cut (`p*`) and after it (`s*`), each `(W, W2, sum w e)`.
+/// The weighted sums of a run of rows' errors: `(W, W2, sum w e)`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub(crate) struct ErrSums {
+    w: f64,
+    w2: f64,
+    s: f64,
+}
+
+impl ErrSums {
+    #[inline]
+    fn mean(self) -> f64 {
+        self.s / self.w
+    }
+
+    #[inline]
+    fn n(self) -> f64 {
+        kish_n(self.w, self.w2)
+    }
+
+    #[inline]
+    fn minus(self, o: Self) -> Self {
+        Self {
+            w: self.w - o.w,
+            w2: self.w2 - o.w2,
+            s: self.s - o.s,
+        }
+    }
+
+    #[inline]
+    fn is_empty(self) -> bool {
+        self.w <= 0.0
+    }
+
+    fn is_valid(self) -> bool {
+        [self.w, self.w2, self.s]
+            .iter()
+            .all(|v| v.is_finite() && *v >= 0.0)
+            && (self.w > 0.0) == (self.w2 > 0.0)
+    }
+}
+
+/// A node's watch on its rows' errors: the rows it keeps (`a`), and two
+/// prefixes of them, the one whose mean's upper bound is lowest (`p`, the
+/// rise's earlier part) and the one whose mean's lower bound is highest
+/// (`q`, the fall's earlier part).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub(crate) struct ErrorRise {
-    pw: f64,
-    pw2: f64,
-    ps: f64,
-    sw: f64,
-    sw2: f64,
-    ss: f64,
+    a: ErrSums,
+    p: ErrSums,
+    q: ErrSums,
+}
+
+/// Whether the later part `later` is past the earlier part `earlier` by
+/// Hoeffding's bound for a difference of two independent weighted means at
+/// `half = ln(1 / delta) / 2`, `up` for a rise and `!up` for a fall.
+#[inline]
+fn parted(earlier: ErrSums, later: ErrSums, half: f64, up: bool) -> bool {
+    let (ne, nl) = (earlier.n(), later.n());
+    if ne <= 0.0 || nl <= 0.0 {
+        return false;
+    }
+    let d = if up {
+        later.mean() - earlier.mean()
+    } else {
+        earlier.mean() - later.mean()
+    };
+    d > 0.0 && d * d >= half * (1.0 / ne + 1.0 / nl)
 }
 
 impl ErrorRise {
     /// Add a row's error `e` in `[0, 1]` at weight `w > 0` (squared-weight
     /// sum `w2`); `true` while the error stands risen.
     pub(crate) fn add(&mut self, e: f64, w: f64, w2: f64, ln_inv_delta: f64) -> bool {
-        self.sw += w;
-        self.sw2 += w2;
-        self.ss += w * e;
-        let half = 0.5 * ln_inv_delta;
-        let (aw, aw2, asum) = (self.pw + self.sw, self.pw2 + self.sw2, self.ps + self.ss);
-        let n_all = kish_n(aw, aw2);
-        let n_pre = kish_n(self.pw, self.pw2);
-        if !(n_all > 0.0 && aw.is_finite() && aw2.is_finite() && asum.is_finite()) {
+        self.a.w += w;
+        self.a.w2 += w2;
+        self.a.s += w * e;
+        if !(self.a.w.is_finite() && self.a.w2.is_finite() && self.a.s.is_finite()) {
             // Sums past f64's range teach nothing more: start again.
             *self = Self::default();
             return false;
         }
-        let ub_all = asum / aw + (half / n_all).sqrt();
-        if n_pre <= 0.0 || ub_all <= self.ps / self.pw + (half / n_pre).sqrt() {
-            self.pw = aw;
-            self.pw2 = aw2;
-            self.ps = asum;
-            self.sw = 0.0;
-            self.sw2 = 0.0;
-            self.ss = 0.0;
+        let half = 0.5 * ln_inv_delta;
+        let eps = |x: ErrSums| (half / x.n()).sqrt();
+        // The fall side: a new highest lower bound, or the rows after the
+        // old one fallen below it by the bound, which forgets the rows up
+        // to it (and the rise's earlier part with them, as far as it went).
+        if self.q.is_empty() || self.a.mean() - eps(self.a) >= self.q.mean() - eps(self.q) {
+            self.q = self.a;
+        } else if parted(self.q, self.a.minus(self.q), half, false) {
+            self.p = if self.p.w >= self.q.w {
+                self.p.minus(self.q)
+            } else {
+                ErrSums::default()
+            };
+            self.a = self.a.minus(self.q);
+            self.q = ErrSums::default();
+        }
+        // The rise side.
+        if self.p.is_empty() || self.a.mean() + eps(self.a) <= self.p.mean() + eps(self.p) {
+            self.p = self.a;
             return false;
         }
-        let n_post = kish_n(self.sw, self.sw2);
-        if n_post <= 0.0 {
-            return false;
-        }
-        let rise = self.ss / self.sw - self.ps / self.pw;
-        rise > 0.0 && rise * rise >= half * (1.0 / n_pre + 1.0 / n_post)
+        parted(self.p, self.a.minus(self.p), half, true)
     }
 
-    /// Every sum finite and at least 0, each part's error sum within its
-    /// weight.
+    /// Every sum finite and at least 0, and both prefixes within the rows
+    /// kept.
     pub(crate) fn is_valid(&self) -> bool {
-        let part = |w: f64, w2: f64, s: f64| {
-            [w, w2, s].iter().all(|v| v.is_finite() && *v >= 0.0)
-                && s <= w
-                && (w > 0.0) == (w2 > 0.0)
-        };
-        part(self.pw, self.pw2, self.ps) && part(self.sw, self.sw2, self.ss)
+        self.a.is_valid()
+            && self.p.is_valid()
+            && self.q.is_valid()
+            && self.p.w <= self.a.w
+            && self.q.w <= self.a.w
     }
 }
 
@@ -273,6 +350,14 @@ impl AltRace {
         } else {
             Verdict::Wait
         }
+    }
+
+    /// Whether the alternate leads its race: right on more than half the
+    /// discordant weight so far. The read follows a leader; it needs no
+    /// significance, since it is taken again on every row and moves nothing.
+    #[inline]
+    pub(crate) fn leads(&self) -> bool {
+        self.w > 0.0 && self.wins > 0.5 * self.w
     }
 
     /// Every sum finite and at least 0, the wins within the weight.

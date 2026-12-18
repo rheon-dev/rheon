@@ -1,13 +1,14 @@
 //! Core state fixture case for drift adaptation by capped alternate
 //! subtrees (`alternates`, PLAN 735) on `HoeffdingTreeClassifier`: its
-//! stream's classes move on by one once the tree holds `FLIP_WEIGHT` of
-//! weight, so the saved state holds every branch's watch, a live
-//! alternate and its race, and the drift counters. Kept apart from
+//! stream's classes move on by one each time the tree has taken
+//! `FLIP_WEIGHT` more weight, so the saved state holds every node's watch
+//! with rise and fall prefixes apart, live alternates on a branch and on a
+//! leaf with their races, and the drift counters. Kept apart from
 //! `cases/mod.rs` to hold that file under the repository's source-size cap.
 
 use super::*;
 
-/// The weight after which the stream's classes move on: read from the
+/// The weight each step of the stream's classes lasts: read from the
 /// model's own `n_eff`, so a restored model moves on where the saved one
 /// would have.
 const FLIP_WEIGHT: f64 = 300.0;
@@ -15,10 +16,8 @@ const FLIP_WEIGHT: f64 = 300.0;
 struct Drifting(HoeffdingTreeClassifier);
 
 fn drifted(m: &HoeffdingTreeClassifier, y: &[Option<f64>]) -> Vec<Option<f64>> {
-    if m.n_eff() <= FLIP_WEIGHT {
-        return y.to_vec();
-    }
-    y.iter().map(|v| v.map(|c| (c + 1.0) % 3.0)).collect()
+    let shift = (m.n_eff() / FLIP_WEIGHT).floor();
+    y.iter().map(|v| v.map(|c| (c + shift) % 3.0)).collect()
 }
 
 impl Run for Drifting {
@@ -56,6 +55,6 @@ pub(super) fn case() -> Case {
         },
         n_features: K,
         targets: Targets::Class(3),
-        before: 600,
+        before: 800,
     }
 }

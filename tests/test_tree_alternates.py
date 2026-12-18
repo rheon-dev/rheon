@@ -8,10 +8,13 @@ Covers:
    setting outside ``(0, 1)``.
 3. river's ``HoeffdingAdaptiveTreeClassifier`` (Bifet and Gavaldà's adaptive
    tree, the drift-adapting Hoeffding tree river ships) as the second opinion on
-   accuracy after an abrupt change of concept in river's own SEA streams: the
-   alternates recover what the plain tree loses, to within a few points of
-   river's adaptive tree. The extended tier runs more seeds, gradual drift and
-   the Agrawal streams.
+   accuracy after a change of concept in river's own streams, side by side in
+   two forms: river's default, and the same with ``bootstrap_sampling=False``.
+   The default teaches each node every row at a Poisson(1) weight, which on
+   its own lifts accuracy after a change; without it, the comparison is of
+   the drift rules alone. The alternates recover what the plain tree loses, at
+   least as well as either. The extended tier runs more seeds, gradual drift
+   and the SEA and Agrawal streams.
 """
 
 from __future__ import annotations
@@ -167,6 +170,9 @@ def _after_change(kind: str, seed: int, width: int) -> dict[str, float]:
     x, y = _river_stream(kind, seed, width)
     hits = {
         "river_hat": _river_hits(tree.HoeffdingAdaptiveTreeClassifier(seed=seed), x, y),
+        "river_hat_no_bootstrap": _river_hits(
+            tree.HoeffdingAdaptiveTreeClassifier(seed=seed, bootstrap_sampling=False), x, y
+        ),
         "plain": _rheon_hits(x, y),
         "alternates": _rheon_hits(x, y, alternate_share=0.25),
     }
@@ -177,31 +183,33 @@ def _after_change(kind: str, seed: int, width: int) -> dict[str, float]:
 def _check(rows: list[dict[str, float]], *, gain: float, behind: float) -> None:
     mean = {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
     assert mean["alternates"] - mean["plain"] >= gain, mean
-    assert mean["alternates"] >= mean["river_hat"] - behind, mean
+    for river in ("river_hat", "river_hat_no_bootstrap"):
+        assert mean["alternates"] >= mean[river] - behind, mean
 
 
 def test_alternates_recover_an_abrupt_change_as_rivers_adaptive_tree_does() -> None:
     """STAGGER's concept moves from one rule of its three features to
-    another: the plain tree keeps the old rule's splits (0.26 of the 5,000
-    rows after the change right, over five seeds), the alternates and river's
-    adaptive tree recover (0.99 and 0.95)."""
+    another: the plain tree keeps the old rule's splits (0.24 of the 5,000
+    rows after the change right, over these two seeds), the alternates and
+    river's adaptive tree recover (0.998; river's 0.971 by default, 0.961
+    without its bootstrap)."""
     _check([_after_change("stagger", seed, 1) for seed in (0, 1)], gain=0.5, behind=0.0)
 
 
 # Mean accuracy over the 5,000 rows after the change, five seeds (measured
-# 2026-12-17): the alternates against river's adaptive tree are +0.019 (SEA
-# abrupt), +0.007 (SEA gradual), -0.057 (Agrawal abrupt), -0.003 (Agrawal
-# gradual), +0.001 (STAGGER gradual). Agrawal's abrupt change is the one cell
-# behind: on two seeds of five a young alternate at the root is better than
-# the main tree when it is swapped in, and a tree grown from that change on
-# stalls at 0.84 (a fresh river tree on the same rows does too), where river's
-# adaptive tree kept the old root's splits and replaced subtrees below it.
+# 2026-12-17), the alternates against river's adaptive tree by default and
+# without its bootstrap: SEA abrupt +0.032 and +0.014, SEA gradual +0.020 and
+# +0.028, Agrawal abrupt +0.051 and +0.244, Agrawal gradual +0.009 and
+# +0.032, STAGGER gradual +0.001 and +0.001. Agrawal's abrupt change shows the
+# bootstrap's part: river's tree reads 0.876 with it and 0.682 without, as
+# its plain tree does (0.677). The 0.01 allowed behind is for a platform's
+# last bits, not a measured gap.
 CELLS = [
-    ("sea", 1, 0.03),
-    ("sea", 4_000, 0.03),
-    ("agrawal", 1, 0.07),
-    ("agrawal", 4_000, 0.03),
-    ("stagger", 4_000, 0.03),
+    ("sea", 1, 0.01),
+    ("sea", 4_000, 0.01),
+    ("agrawal", 1, 0.01),
+    ("agrawal", 4_000, 0.01),
+    ("stagger", 4_000, 0.01),
 ]
 
 

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::cluster::SplitMix64;
+use crate::tree_drift::{DEFAULT_DRIFT_DELTA, Verdict};
 
 /// A stream of `n` rows over `k` features uniform on `[0, 1]`, its class
 /// a box (`x0 > 0.4` and `x1 > 0.3`, or `x0 > 0.8`) before row `flip` and
@@ -231,4 +232,228 @@ fn shrinking_the_cap_drops_the_alternates() {
         }
     }
     assert!(shrunk, "no alternate grew");
+}
+
+fn leaf_ix(n: NodeRef) -> usize {
+    match n {
+        NodeRef::Leaf(l) => l as usize,
+        NodeRef::Branch(_) => panic!("a leaf"),
+    }
+}
+
+/// Whether row `i` of a hand-built stream is of class 0: two rows in five.
+fn class0(i: usize) -> bool {
+    i % 5 < 2
+}
+
+/// A watch whose flag stands: `lo` rows right, then `hi` rows wrong on two
+/// in five (an error rate risen from 0 to 0.4).
+fn risen(lo: usize, hi: usize) -> ClfWatch {
+    let ln = -libm::log(DEFAULT_DRIFT_DELTA);
+    let mut w = ClfWatch::default();
+    for i in 0..lo + hi {
+        let e = i >= lo && class0(i - lo);
+        assert!(!w.rise.add(f64::from(u8::from(e)), 1.0, 1.0, ln) || i >= lo);
+    }
+    assert!(
+        w.rise.add(1.0, 1.0, 1.0, ln),
+        "the flag stands at the end of the history"
+    );
+    w
+}
+
+/// A tree built by hand: a root branch on `x0 <= 0.5` over leaves `L`
+/// (class weights `left`) and `R` (`[0, 1000]`); the root's alternate a
+/// leaf of class weights `root_alt`, and `L`'s alternate a leaf of
+/// `left_alt`, both watches standing risen as `root_watch` and `l_watch`.
+fn hand_tree(
+    left: [f64; 2],
+    root_alt: [f64; 2],
+    left_alt: [f64; 2],
+    root_watch: ClfWatch,
+    l_watch: ClfWatch,
+) -> HoeffdingTreeClassifier {
+    let mut m = HoeffdingTreeClassifier::new(cfg(1, Some(AlternateCfg::with_share(0.5)))).unwrap();
+    let leaf = |d: u16, c: [f64; 2]| ClfLeaf::new(d, c.to_vec(), true);
+    m.leaves = vec![
+        leaf(1, left),
+        leaf(1, [0.0, 1000.0]),
+        leaf(0, root_alt),
+        leaf(1, left_alt),
+    ];
+    m.branches = vec![ClfBranch {
+        feature: 0,
+        threshold: 0.5,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+    }];
+    m.root = NodeRef::Branch(0);
+    m.w_sum = 2_000.0;
+    m.labeled_weight = 2_000.0;
+    let alt = |l: u32| ClfAlt {
+        root: NodeRef::Leaf(l),
+        race: AltRace::default(),
+    };
+    m.watches = vec![ClfWatch {
+        alt: Some(alt(2)),
+        ..root_watch
+    }];
+    m.leaf_watches = vec![
+        ClfWatch {
+            alt: Some(alt(3)),
+            ..l_watch
+        },
+        ClfWatch::default(),
+        ClfWatch::default(),
+        ClfWatch::default(),
+    ];
+    assert!(m.has_shape());
+    m
+}
+
+/// A leaf's alternate swapped in restarts the race of the alternate above
+/// it on the path, which raced the subtree that held the old leaf; the
+/// alternate above keeps what it learned.
+#[test]
+fn a_swap_below_restarts_the_races_above_it() {
+    let mut m = hand_tree(
+        [1000.0, 0.0],
+        [1000.0, 0.0],
+        [0.0, 1000.0],
+        risen(2_000, 2_000),
+        risen(2_000, 2_000),
+    );
+    // Right of the cut, class 0: `R` is wrong and the root's alternate right.
+    for _ in 0..5 {
+        m.step(&[0.9], &[Some(0.0)], 1.0, 1.0);
+    }
+    let root_alt = m.watches[0].alt.expect("the root's alternate lives");
+    assert_ne!(root_alt.race, AltRace::default(), "the root's race ran");
+    // Left of the cut, class 1: `L` is wrong, its alternate right, and the
+    // root's alternate wrong too (no discordant row for it).
+    let mut rows = 0;
+    while m.alternate_counts().1 == 0 {
+        m.step(&[0.1], &[Some(1.0)], 1.0, 1.0);
+        rows += 1;
+        assert!(rows < 500, "the leaf's alternate was never swapped in");
+    }
+    assert!(m.has_shape());
+    assert_eq!(m.branches.len(), 1, "the swap was at the leaf");
+    let root_alt = m.watches[0].alt.expect("the root's alternate still lives");
+    assert_eq!(root_alt.race, AltRace::default(), "its race restarted");
+    let kept = &m.leaves[leaf_ix(root_alt.root)].counts;
+    assert!(
+        kept[0] > 1000.0 && kept[1] > 0.0,
+        "it kept what it learned: {kept:?}"
+    );
+}
+
+/// A sign-test prune restarts the node's watch: the risen level becomes its
+/// reference, so the same rise grows nothing again.
+#[test]
+fn a_prune_restarts_the_watch() {
+    // `L` reads class 1, right on three rows in five; its alternate reads
+    // class 0, right on the other two; the root's alternate reads class 1
+    // as `L` does (it never races). The error stays at its risen level.
+    let mut m = hand_tree(
+        [0.0, 1000.0],
+        [0.0, 1000.0],
+        [1000.0, 0.0],
+        risen(2_000, 2_000),
+        risen(2_000, 2_000),
+    );
+    let mut rows = 0;
+    while m.alternate_counts().2 == 0 {
+        let y = if class0(rows) { 0.0 } else { 1.0 };
+        m.step(&[0.1], &[Some(y)], 1.0, 1.0);
+        rows += 1;
+        assert!(rows < 5_000, "the leaf's alternate was never pruned");
+    }
+    assert!(m.has_shape());
+    let l = leaf_ix(m.branches[0].left);
+    assert!(m.leaf_watches[l].alt.is_none());
+    assert_eq!(m.leaf_watches[l].rise, ErrorRise::default(), "restarted");
+    assert_eq!(m.alternate_counts().0, 0, "nothing grew again");
+}
+
+/// An alternate is dropped once its node's flag falls: the change it was
+/// grown for is over.
+#[test]
+fn an_alternate_goes_when_its_flag_falls() {
+    // `L` and its alternate both read class 1, so they never race; the
+    // rows `L` is right on bring its error, and its flag, down.
+    let mut m = hand_tree(
+        [0.0, 1000.0],
+        [0.0, 1000.0],
+        [0.0, 1000.0],
+        risen(2_000, 2_000),
+        risen(2_000, 2_000),
+    );
+    let mut rows = 0;
+    while m.alternate_counts().2 == 0 {
+        m.step(&[0.1], &[Some(1.0)], 1.0, 1.0);
+        rows += 1;
+        assert!(rows < 5_000, "the flag never fell");
+    }
+    assert!(m.has_shape());
+    let l = leaf_ix(m.branches[0].left);
+    assert!(m.leaf_watches[l].alt.is_none());
+    assert_ne!(m.leaf_watches[l].rise, ErrorRise::default(), "kept");
+}
+
+/// Every node is watched, the leaves too: a change inside one leaf's
+/// region grows an alternate on that leaf.
+#[test]
+fn a_leaf_grows_an_alternate() {
+    let mut hit = false;
+    for seed in 0..4u64 {
+        let mut rng = SplitMix64::new(seed);
+        let mut m =
+            HoeffdingTreeClassifier::new(cfg(2, Some(AlternateCfg::with_share(0.25)))).unwrap();
+        for i in 0..12_000 {
+            let x = [rng.uniform(), rng.uniform()];
+            // The class is x0's side of 0.5, but right of it, after row
+            // 6,000, x1's side of 0.5 decides instead.
+            let y = if x[0] <= 0.5 {
+                x[1] > 0.7
+            } else if i < 6_000 {
+                true
+            } else {
+                x[1] > 0.5
+            };
+            m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+            assert!(m.has_shape());
+            hit |= m.leaf_watches.iter().any(|w| w.alt.is_some());
+        }
+    }
+    assert!(hit, "no leaf ever held an alternate");
+}
+
+/// The read follows a race's leader: where `L`'s alternate leads its race,
+/// a row under `L` reads the alternate; where it trails, `L`. The prediction
+/// and the step's own read agree, and nothing is swapped in to make it so.
+#[test]
+fn the_read_follows_the_race_leader() {
+    let mut m = hand_tree(
+        [1000.0, 0.0],
+        [0.0, 1000.0],
+        [0.0, 1000.0],
+        risen(2_000, 2_000),
+        risen(2_000, 2_000),
+    );
+    let read = |m: &HoeffdingTreeClassifier| m.predict(&[0.1], 0.0).pred[0];
+    assert_eq!(read(&m), 0.0, "no race run: the main leaf reads");
+    let race = &mut m.leaf_watches[0].alt.as_mut().expect("live").race;
+    for _ in 0..2 {
+        assert_eq!(race.add(true, 1.0, 1.0, 0.05), Verdict::Wait);
+    }
+    assert_eq!(read(&m), 1.0, "the leading alternate reads");
+    let stepped = m.clone().step(&[0.1], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(stepped.pred[0], 1.0);
+    let race = &mut m.leaf_watches[0].alt.as_mut().expect("live").race;
+    for _ in 0..3 {
+        assert_eq!(race.add(false, 1.0, 1.0, 0.05), Verdict::Wait);
+    }
+    assert_eq!(read(&m), 0.0, "trailing, it reads the main leaf again");
+    assert_eq!(m.alternate_counts(), (0, 0, 0));
 }

@@ -193,12 +193,12 @@ def hoeffding_tree_classifier(
         ``merit_preprune=False``.
     ``alternate_share``
         Drift adaptation: the share of ``max_state_bytes``, in ``(0, 1)``,
-        that alternate subtrees may hold together. A branch whose error rises
-        grows an alternate beside it, which takes the branch's place once it
-        is better on the same rows. Default ``None`` (no alternates: a tree
-        that never forgets).
+        that alternate subtrees may hold together. A node whose error rises
+        grows an alternate beside it, which the read follows while it leads
+        and which takes the node's place once it is better on the same rows.
+        Default ``None`` (no alternates: a tree that never forgets).
     ``alternate_delta``
-        Confidence of the drift flag on a branch's error, in ``(0, 1)``.
+        Level of one look of the drift flag on a node's error, in ``(0, 1)``.
         Default ``None`` (``0.002``). Refused without ``alternate_share``.
     ``switch_significance``
         Level, in ``(0, 1)``, of the test that swaps an alternate in or prunes
@@ -353,16 +353,19 @@ def hoeffding_tree_classifier(
     **Drift adaptation by capped alternate subtrees.** A Hoeffding tree never
     forgets: after a change of concept its leaves keep the old rows' weight,
     and a split made under the old concept stays. With ``alternate_share``,
-    each branch (and the root while it is a leaf) watches the error of the
-    rows that pass it. The rows since the watch began are cut where the
-    earlier part's error plus its Hoeffding radius is lowest, and the later
-    part's error is compared with the earlier part's by Hoeffding's
-    inequality for the difference of two weighted means at confidence
-    ``alternate_delta``, each part counted by its Kish size. A rise grows an
-    alternate subtree beside the branch, from one empty leaf. The flag stands
-    while the error stays risen, so an alternate pruned meanwhile grows
-    again. Both read
-    each later row before learning it. On the rows where exactly one is right
+    each node, branches and leaves, watches the error of the read from below
+    it on the rows that pass it. The rows it keeps are cut where the earlier
+    part's error plus its Hoeffding radius is lowest, and the later part's
+    error is compared with the earlier part's by Hoeffding's inequality for
+    the difference of two weighted means, each part counted by its Kish
+    size. ``alternate_delta`` is the level of one look at a given cut; the
+    cut is looked at again on every row, so a long stationary stream flags
+    now and then by chance. A mirror cut, where the earlier part's error
+    minus its radius is highest, forgets the rows up to it once the later
+    rows fall below it by the same bound, so a node's learning phase does
+    not hide a later rise. A rise grows an alternate subtree beside the
+    node, from one empty leaf, and the flag's fall drops it. Both read each
+    later row before learning it. On the rows where exactly one is right
     (McNemar's discordant rows), the alternate is right half the time when
     the two err alike, so it is swapped in once its share ``q`` of them
     passes ``1/2 + eps_t`` and pruned below ``1/2 - eps_t``, with
@@ -371,12 +374,17 @@ def hoeffding_tree_classifier(
     ``switch_significance / (t (t + 1))`` sum to ``switch_significance``,
     so where the two err alike a swap or prune happens with at most that
     probability over the alternate's life, and no row count is waited for.
+    A prune starts the node's watch again; a swap starts again the races of
+    the alternates above it. The read follows each race's leader: along the
+    row's path, bottom-up, a node whose alternate is ahead (``q > 1/2`` so
+    far) reads the alternate in place of the read from below it, so the
+    class emitted can come from an alternate not yet swapped in. That read is
+    taken again on every row and moves nothing, so it needs no significance.
     The alternates together hold at most
     ``alternate_share * max_state_bytes`` bytes. Their leaves' observers come
     out of the main tree's budget, so the tree stays within
-    ``max_state_bytes``. Each branch's watch adds ``49`` bytes, each live
-    alternate ``36`` beside its nodes, and the counters ``24``. Predictions
-    come from the main tree alone.
+    ``max_state_bytes``. Each node's watch adds ``73`` bytes, each live
+    alternate ``36`` beside its nodes, and the counters ``24``.
     """
     if "targets" in common:
         msg = (

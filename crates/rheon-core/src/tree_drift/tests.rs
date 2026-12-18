@@ -4,39 +4,60 @@
 use super::*;
 use crate::cluster::SplitMix64;
 
-/// The flag's definition written longhand over the whole row history: the
-/// cut is the prefix whose mean plus Hoeffding radius is the running
-/// minimum, and the flag compares the rows after the cut with those before.
+/// The flag's definition written longhand over the row history: the rows
+/// kept start where the fall side last forgot; the fall's earlier part is
+/// the prefix of them whose lower bound is the running maximum, and once the
+/// rows after it are below it by the bound, the rows up to it are forgotten;
+/// the rise's earlier part is the prefix whose upper bound is the running
+/// minimum, and the flag compares the rows after it with those before.
 fn flags_longhand(rows: &[(f64, f64)], delta: f64) -> Vec<bool> {
     let half = 0.5 * -libm::log(delta);
+    let sums = |a: usize, b: usize| {
+        let (mut w, mut w2, mut s) = (0.0, 0.0, 0.0);
+        for &(e, wt) in &rows[a..b] {
+            w += wt;
+            w2 += wt * wt;
+            s += wt * e;
+        }
+        (w, w2, s)
+    };
+    let mean_n = |(w, w2, s): (f64, f64, f64)| (s / w, w * w / w2);
+    let parted = |early: (f64, f64, f64), late: (f64, f64, f64), up: bool| {
+        let ((me, ne), (ml, nl)) = (mean_n(early), mean_n(late));
+        let d = if up { ml - me } else { me - ml };
+        d > 0.0 && d * d >= half * (1.0 / ne + 1.0 / nl)
+    };
     let mut out = Vec::new();
-    let start = 0usize;
-    let mut cut = 0usize; // rows start..cut are the prefix
-    let mut best = f64::INFINITY;
+    let (mut start, mut p_cut, mut q_cut) = (0usize, 0usize, 0usize);
     for t in 0..rows.len() {
-        let sums = |a: usize, b: usize| {
-            let (mut w, mut w2, mut s) = (0.0, 0.0, 0.0);
-            for &(e, wt) in &rows[a..b] {
-                w += wt;
-                w2 += wt * wt;
-                s += wt * e;
+        let end = t + 1;
+        let (m, n) = mean_n(sums(start, end));
+        let eps = |n: f64| (half / n).sqrt();
+        let mut q_new = q_cut == start;
+        if !q_new {
+            let (mq, nq) = mean_n(sums(start, q_cut));
+            q_new = m - eps(n) >= mq - eps(nq);
+        }
+        if q_new {
+            q_cut = end;
+        } else if parted(sums(start, q_cut), sums(q_cut, end), false) {
+            if p_cut < q_cut {
+                p_cut = q_cut;
             }
-            (w, w2, s)
-        };
-        let (aw, aw2, asum) = sums(start, t + 1);
-        let ub = asum / aw + (half / (aw * aw / aw2)).sqrt();
-        if cut == start || ub <= best {
-            cut = t + 1;
-            best = ub;
+            start = q_cut;
+        }
+        let (m, n) = mean_n(sums(start, end));
+        let mut p_new = p_cut == start;
+        if !p_new {
+            let (mp, np) = mean_n(sums(start, p_cut));
+            p_new = m + eps(n) <= mp + eps(np);
+        }
+        if p_new {
+            p_cut = end;
             out.push(false);
             continue;
         }
-        let (pw, pw2, ps) = sums(start, cut);
-        let (sw, sw2, ss) = sums(cut, t + 1);
-        let (np, ns) = (pw * pw / pw2, sw * sw / sw2);
-        let rise = ss / sw - ps / pw;
-        let flag = rise > 0.0 && rise * rise >= half * (1.0 / np + 1.0 / ns);
-        out.push(flag);
+        out.push(parted(sums(start, p_cut), sums(p_cut, end), true));
     }
     out
 }
@@ -45,9 +66,14 @@ fn flags_longhand(rows: &[(f64, f64)], delta: f64) -> Vec<bool> {
 fn the_flag_is_its_definition() {
     for seed in 0..6u64 {
         let mut rng = SplitMix64::new(seed);
-        let rows: Vec<(f64, f64)> = (0..3_000)
+        let rows: Vec<(f64, f64)> = (0..4_000)
             .map(|i| {
-                let p = if i < 1_500 { 0.1 } else { 0.4 };
+                // A learning phase (the error falls), a level, then a rise.
+                let p = if i < 2_500 {
+                    0.1 + 0.4 * libm::exp(-f64::from(i) / 400.0)
+                } else {
+                    0.35
+                };
                 let e = if rng.uniform() < p { 1.0 } else { 0.0 };
                 let w = if seed % 2 == 0 {
                     1.0
@@ -70,6 +96,35 @@ fn the_flag_is_its_definition() {
         );
         assert!(m.is_valid());
     }
+}
+
+/// A node's learning phase does not mask a later rise: the fall side
+/// forgets the rows of the phase once the error has fallen below them by
+/// the bound, so a rise from 0.1 to 0.2 after a phase from 0.5 down to 0.1
+/// is flagged against the level reached (here within 2,000 rows, where
+/// against the whole history it took more than 10,000).
+#[test]
+fn a_learning_phase_does_not_mask_a_later_rise() {
+    let ln = -libm::log(DEFAULT_DRIFT_DELTA);
+    let mut delays = Vec::new();
+    for seed in 0..10u64 {
+        let mut rng = SplitMix64::new(900 + seed);
+        let mut m = ErrorRise::default();
+        for i in 0..10_000 {
+            let p = 0.1 + 0.4 * libm::exp(-f64::from(i) / 2_000.0);
+            m.add(f64::from(u8::from(rng.uniform() < p)), 1.0, 1.0, ln);
+        }
+        let mut delay = 20_000;
+        for i in 0..20_000 {
+            if m.add(f64::from(u8::from(rng.uniform() < 0.2)), 1.0, 1.0, ln) {
+                delay = i;
+                break;
+            }
+        }
+        delays.push(delay);
+    }
+    delays.sort_unstable();
+    assert!(delays[5] < 2_000, "median delay {}: {delays:?}", delays[5]);
 }
 
 /// Under a constant error rate a watch over 2,000 rows flags rarely: each
