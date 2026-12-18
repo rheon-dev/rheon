@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 456] = [
+    const FORMS: [(&str, &[&str]); 459] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1242,13 +1242,21 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "sarima_buffering",
             &["model", "Sarima", "est", "1", "buf", "xw"],
         ),
-        // Decayed (PLAN 767): the decay, the forward scale beside the
-        // buffers, and a started run's decayed `V`.
+        // Decayed (PLAN 767): the decay, each buffering target's forward
+        // scale, and a started run's decayed `V`, `V2` and its regressors'
+        // decayed means and mean squares (the running gate's).
         (
             "sarima_decayed_buffering",
             &["model", "Sarima", "cfg", "decay"],
         ),
-        ("sarima_decayed_buffering", &["model", "Sarima", "forward"]),
+        (
+            "sarima_decayed_buffering",
+            &["model", "Sarima", "est", "0", "forward"],
+        ),
+        (
+            "sarima_decayed_buffering",
+            &["model", "Sarima", "est", "1", "forward"],
+        ),
         (
             "sarima_decayed_started",
             &["model", "Sarima", "cfg", "decay"],
@@ -1256,6 +1264,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "sarima_decayed_started",
             &["model", "Sarima", "est", "0", "run", "v"],
+        ),
+        (
+            "sarima_decayed_started",
+            &["model", "Sarima", "est", "0", "run", "v2"],
+        ),
+        (
+            "sarima_decayed_started",
+            &["model", "Sarima", "est", "1", "run", "xm"],
         ),
         // `gmm` (task 506): its started components, and before the start
         // its buffer and the last try's fits with `K` and `K − 1`

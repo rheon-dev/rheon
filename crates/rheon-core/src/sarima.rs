@@ -137,50 +137,135 @@
 //!
 //! The step is then Ljung and Söderström's recursive prediction error with
 //! a forgetting factor (*Theory and Practice of Recursive Identification*,
-//! 1983): with `gamma = w / V'`, `R' = R + gamma (psi psi' - R)`, `x' = x +
-//! gamma R'^{-1} psi e` and `sigma2' = sigma2 + gamma (e^2 - sigma2)` are
+//! 1983), in the parameters' own coordinates, `par = (beta, phi, theta,
+//! Phi, Theta)`: with `gamma = w / V'`,
+//!
+//! ```text
+//! R'      = R + gamma (psi psi' - R)
+//! cand    = par + gamma R'^{-1} psi e,    par' = cand where it is inside the region, else par
+//! sigma2' = sigma2 + gamma (e^2 - sigma2)
+//! V2'     = f_r^2 V2 + w^2                the decayed sum of squared weights
+//! m_j'    = m_j + gamma (xw_j - m_j),   s_j' = s_j + gamma (xw_j^2 - s_j)   each regressor's
+//! ```
+//!
 //! exponentially weighted means, which forget the old rows at the decay's
 //! rate. Under a half-life of `h` rows `V` settles near `h / ln 2` and the
 //! gain near `ln 2 / h`, so the estimate tracks a change within a few
 //! half-lives and carries the noise of about `2.885 h` rows (Kish's count of
-//! the decayed weights, `(1 + lam) / (1 - lam)`).
+//! the decayed weights, `(1 + lam) / (1 - lam)`). The region is where the
+//! predictor is stable: every moving-average factor invertible (the filters
+//! `1 / C(B)` the gradient and the residuals pass through diverge outside it,
+//! whatever the settings) and every autoregressive one stationary where
+//! `enforce_stationarity` is on. A step whose candidate leaves it is not
+//! taken (`R` and `sigma2` still step): Ljung and Söderström's projection, a
+//! condition on the step and not a count of rows. A regressor whose `psi`
+//! is 0 with its row of `R` 0 off the diagonal (one that differences to 0
+//! since the start, a constant under `d >= 1`) keeps its diagonal of `R` as
+//! the start set it: it carries no evidence to forget.
+//!
+//! Without a decay the step is taken in the coordinates of the
+//! stationarity and invertibility transforms (the `est` module); under one
+//! it cannot be. Near a bound the transform's Jacobian is small, a decayed
+//! `R` forgets down to it within a half-life, and a step that is modest in
+//! the parameter is the transform's whole range in its own coordinate:
+//! measured on an AR(1) at 0.99 under a half-life of 250 rows, that form
+//! took `phi` from 0.969 to -0.047 in one row, about twice a 10,000 rows. In
+//! the parameters' own coordinates no coefficient moves more than 0.3 in a
+//! row there, and a pure autoregression's step is recursive least squares
+//! with forgetting: the run is the exact decayed weighted least squares of
+//! its rows at every row.
+//!
+//! **The running gate.** Without a decay the evidence only grows, and the
+//! start's gate, read once, stands. Under one it shrinks or moves: after a
+//! gap the decay leaves the fit as it was (a pure decay moves neither `R`
+//! nor Kish's count, so the first row after it is the fit before it), but
+//! the rows after are fitted from a handful (measured under a half-life of
+//! 250 rows, the first 20 rows after a gap of 12 half-lives had 66 times
+//! the steady state's excess squared error on an AR(1), 55 times on an
+//! ARMA(1,1)); a process that moves to where a factor pair cancels walks
+//! the ridge where the pair's product is fixed; and a half-life near the
+//! start's own margin sits on its cuts. So under a decay, before each
+//! report (a step's and a read's alike), the start's gate is read again at
+//! the run as it stands, with `n = V^2 / V2`, Kish's count of the decayed
+//! weights, in the start's order:
+//!
+//! 1. `on_bound`: a factor whose transform is on has a partial
+//!    autocorrelation at least `1 - 1e-3` in size;
+//! 2. `not_identified`: `R` is not positive definite, or a coefficient the
+//!    prediction reads has `sqrt(sigma2 (R^-1)_ii / n)`, in its units (a
+//!    regressor's times its standard deviation over the innovations', from
+//!    its decayed mean and mean square), past `max_se`;
+//! 3. `on_bound`: a factor of one coefficient whose transform is on has
+//!    `|par_i| + 2 sqrt(sigma2 (R^-1)_ii / n) >= 1`;
+//! 4. `not_identified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
+//!    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under 15.2, the
+//!    start's first cut: the Wald form of the start's likelihood-ratio test
+//!    against the pair removed, equal to it to second order, and the form
+//!    one pass affords.
+//!
+//! Where one fails the target is withheld with that reason while its steps
+//! go on. Measured (eight to sixteen seeds a cell): after a gap of 12
+//! half-lives the rows it reports measure level with a restart's and there
+//! are more of them; white noise reached from an ARMA(1,1) is withheld on
+//! 99.6% of rows, every row of eleven identified specs passes the pair cut;
+//! in the steady state the cuts are silent from about one step of
+//! half-life above where the start itself opens on every seed, and they
+//! flicker in the band where it opens on some: an ARMA(1,1) at `(0.5, 0.4)`
+//! withholds 19% of rows at a half-life of 60 and none from 100; an AR(1) at
+//! 0.99 withholds `on_bound` on 78%, 40%, 6% and 0% at 100, 250, 500 and
+//! 1,000 rows, since a half-life that short cannot tell such a coefficient
+//! from a unit root: difference the series, or lengthen the half-life.
+//!
+//! **After a change.** The recursion follows the decayed likelihood, which
+//! leaves a regime at the decay's rate, and is not that likelihood's exact
+//! maximum for some half-lives after an abrupt change: an ARMA(1,1) moved
+//! from `(0.5, 0.4)` to `(-0.3, 0.6)` under a half-life of 300 rows had its
+//! worst coefficient 0.5, 1.2, 1.4, 2.9 and 1.3 of the exact fit's standard
+//! errors from it at 0.5, 1, 2, 4 and 8 half-lives after (0.6, 1.1, 3.5, 3.5
+//! and 0.5 at 1,000 rows), while its predictions over one to two half-lives
+//! after measured level with the exact fit refitted every 25 rows (an excess
+//! squared error of 83.9 against 88.7 thousandths of the innovations'
+//! variance). A path that crosses a ridge where a pair cancels (an AR(1)
+//! fitted as an ARMA(1,1) whose `phi` changes sign) is 8 to 38 standard
+//! errors from the exact fit at two half-lives and within 1.3 at eight. A
+//! row of a high-variance regime carries more of the sums, so the fit leaves
+//! such a regime more slowly than a quiet one: a shorter half-life is the
+//! tool.
 //!
 //! The start is the maximum of the same decayed likelihood over the buffer:
 //! each buffered slot's weight is its forward weight `w g` (forward decay:
 //! Cormode, Shkapenyuk, Srivastava and Xu, ICDE 2009), whose ratios are the
 //! decayed weights' ratios, and the fit, its gate and Kish's count read only
 //! such ratios, so a row's decay is `O(targets)` rather than a pass over the
-//! buffers. On acceptance `V` is the buffer's forward weight over `g`, its
-//! decayed weight now. With no entry buffered in any target `g` is 1 (an
-//! empty buffer can start from any scale), so a started model writes none.
-//! Where `g` reaches `2^64`, every buffered weight and `g` are scaled by the
-//! same power of two, which is exact; a weight that would reach 0 stops at
-//! the least subnormal, so a slot about 1,075 half-lives old carries no
-//! evidence and stays a lag of the recursion. Kish's count settles under a
-//! decay, so a start not accepted is tried again also once half the buffer's
-//! entries are new since the last try, as at the buffer's cap: the tries
-//! cost a bounded multiple of the rows. With `enforce_invertibility` off, a
-//! step from parameters whose moving-average polynomial `C(B)` is invertible
-//! to ones where it has a root on or inside the unit circle is not taken
-//! (the parameters stay, `R` and `sigma2` step): the filters `1 / C(B)` the
-//! gradient and the residuals pass through diverge there, and a decayed
-//! gain, which does not shrink, can take a step across. That is Ljung and
-//! Söderström's projection into the stability region, a condition on the
-//! step and not a count of rows; with the transform on, every step stays
-//! inside it.
+//! buffers. Each target holds its own scale `g`, 1 while its buffer is
+//! empty, so a target's start is its own whatever the others are doing (one
+//! scale for the model would let a target that goes back to its start beside
+//! another still buffering start at another scale, which moves the start's
+//! fit, a discrete outcome, in its last bits). On acceptance `V` is the
+//! buffer's forward weight over `g` and `V2` its forward squared weight over
+//! `g^2`, their decayed sums now; `par` is the fit and `R` the replay's
+//! `sum w psi psi' / W`. Where `g` reaches `2^64`, every buffered weight and
+//! `g` are scaled by the same power of two, which is exact; a weight that
+//! would reach 0 stops at the least subnormal, so a slot about 1,075
+//! half-lives old carries no evidence and stays a lag of the recursion.
+//! Kish's count settles under a decay, so a start not accepted is tried
+//! again also once half the buffer's entries are new since the last try, as
+//! at the buffer's cap: the tries cost a bounded multiple of the rows.
 //!
-//! A break keeps `V`, `R` and the parameters (they describe the process);
-//! the decay runs on across it by the clock's step. A started target goes
+//! A break keeps `V`, `V2`, `R` and the parameters (they describe the
+//! process); the decay runs on across it by the clock's step. A started target goes
 //! back to its start where its decayed weight no longer determines the step:
 //! where `V' = f_r V + w < n w`, `n` the parameters stepped (the gain past
 //! `1 / n`), `R`, a weighted mean of `psi psi'`, holds fewer rows' worth of
 //! evidence than it has directions, and its inverse would step the
-//! parameters by the newest rows' noise. The row is reported from the run,
-//! then buffered as the new start's first. This meets a long gap (many
-//! half-lives) and a row far heavier than the rest; without a decay `V` only
-//! grows and it is never met. A factor of exactly 0 (a step past about 1,075
-//! half-lives) leaves no weight of any row: every target goes back to its
-//! start before the row is reported.
+//! parameters by the newest rows' noise. The row is reported from the run
+//! (the running gate read first), then buffered as the new start's first.
+//! This meets a long gap (many half-lives) and a row far heavier than the
+//! rest; without a decay `V` only grows and it is never met. It is never met
+//! for one parameter (an AR(1), an MA(1)): there the running gate is what
+//! withholds the rows after a gap. A factor of exactly 0 (a step past about
+//! 1,075 half-lives) leaves no weight of any row: every target goes back to
+//! its start before the row is reported.
 //!
 //! **Math library.** The factor is the `libm` crate's `exp2` and `pow`
 //! ([`crate::Decay::portable_factor`]), not the platform's: a weight decides
@@ -227,7 +312,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Decay;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::tdigest_model::{FORWARD_CEILING, split};
+use crate::tdigest_model::FORWARD_CEILING;
 
 #[cfg(test)]
 thread_local! {
@@ -363,14 +448,6 @@ fn no_decay() -> Decay {
 
 fn is_no_decay(d: &Decay) -> bool {
     matches!(d, Decay::Halflife(h) if *h == f64::INFINITY)
-}
-
-fn one() -> f64 {
-    1.0
-}
-
-fn is_one(g: &f64) -> bool {
-    *g == 1.0
 }
 
 /// How the parameters are estimated: whether the autoregressive factors
@@ -726,11 +803,6 @@ pub struct Sarima {
     /// jittered clock does not drift a slot at a time.
     #[serde(default)]
     pos: f64,
-    /// Under a decay, the forward scale `g`: the weight a buffered slot of
-    /// weight 1 enters a start's buffer with, `1 / prod f` over the rows'
-    /// steps since the buffers' weights were last scaled; 1 without one.
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    forward: f64,
     /// Each target's state-space matrices, from `cfg`: not state.
     #[serde(skip)]
     ssm: Vec<Ssm>,
@@ -781,7 +853,6 @@ impl Sarima {
             n_eff: 0.0,
             est,
             pos: 0.0,
-            forward: 1.0,
             p0: p0s,
             xw: Scratch(Vec::with_capacity(cfg.n_features)),
             work: Work::default(),
@@ -813,46 +884,13 @@ impl Sarima {
     }
 
     /// The row's decay by `f`, before anything is learned from it: each
-    /// started estimator's weight `V` decays, and while some target's
-    /// buffer holds an entry the forward scale grows by `1 / f`, every
-    /// buffered weight and the scale brought back down by the same power of
-    /// two where it would pass the ceiling (exact, so every ratio the start
-    /// reads is kept). With no entry buffered the scale is 1: an empty
-    /// buffer's weights can start from any scale. A factor of exactly 0
-    /// leaves no weight of any row: every target goes back to its start.
+    /// target's ([`est::Est::decay`]), its started run's weights and its
+    /// buffer's forward scale. A factor of exactly 0 leaves no weight of any
+    /// row: every target goes back to its start.
     fn decay_by(&mut self, f: f64) {
-        if f == 0.0 {
-            for e in &mut self.est {
-                e.forget();
-            }
-            self.forward = 1.0;
-            return;
-        }
         for e in &mut self.est {
-            if let Some(run) = e.run.as_mut() {
-                run.v *= f;
-            }
+            e.decay(f);
         }
-        if !self.est.iter().any(est::Est::buffering) {
-            self.forward = 1.0;
-            return;
-        }
-        let g = self.forward / f;
-        if g < forward_ceiling() {
-            self.forward = g;
-            return;
-        }
-        // `g = (m_g / m_f) 2^(e_g - e_f)` with each mantissa in [1, 2): the
-        // weights times `2^-(e_g - e_f)`, the scale what remains, the bits
-        // `g`'s own would be had the exponent no ceiling.
-        let (m_g, e_g) = split(self.forward);
-        let (m_f, e_f) = split(f);
-        let k = e_g - e_f;
-        debug_assert!(k > 0);
-        for e in &mut self.est {
-            e.scale_down(k.max(0) as u32);
-        }
-        self.forward = m_g / m_f;
     }
 
     /// The weight of every row before the next (hard rule 8).
@@ -894,11 +932,18 @@ impl Sarima {
             .saturating_add(depth)
             .saturating_add(params)
             .saturating_add(64);
-        // Under a decay, the decay in the settings and the forward scale
-        // (each written only when set, so an undecayed state's bound does
-        // not move).
-        let decay = if cfg.decay.decays() { 48 } else { 0 };
-        per.saturating_mul(cfg.n_targets as u64)
+        // Under a decay, the decay in the settings (25 bytes for a
+        // half-life), and per target its forward scale while it buffers (17)
+        // or its run's `V2` (12) and its regressors' decayed means and mean
+        // squares (`6 + 18 k`); each written only when set, so an undecayed
+        // state's bound does not move.
+        let (decay, per_decay) = if cfg.decay.decays() {
+            (32, 36u64.saturating_add(k.saturating_mul(18)))
+        } else {
+            (0, 0)
+        };
+        per.saturating_add(per_decay)
+            .saturating_mul(cfg.n_targets as u64)
             .saturating_add(depth.saturating_mul(9).saturating_add(8).saturating_mul(k))
             .saturating_add(320 + decay)
     }
@@ -1039,11 +1084,14 @@ impl Sarima {
     }
 
     /// One slot of target `j` where the parameters are estimated: its
-    /// prediction `ŷ_t`, then the slot buffered or stepped. `y` is the
-    /// slot's value where observed with a weight above 0, `xw` the slot's
-    /// differenced regressors where known, `keep` whether the state keeps
-    /// them (not for a row of weight 0, which keeps nothing of its own),
-    /// `fill` whether a slot not observed keeps its prediction in the ring.
+    /// prediction `ŷ_t`, then the slot buffered or stepped, and under a
+    /// decay the running gate's reading before it ([`est::Run::gate`]):
+    /// where it fails, the condition, and the prediction is withheld while
+    /// the step goes on. `y` is the slot's value where observed with a
+    /// weight above 0, `xw` the slot's differenced regressors where known,
+    /// `keep` whether the state keeps them (not for a row of weight 0, which
+    /// keeps nothing of its own), `fill` whether a slot not observed keeps
+    /// its prediction in the ring.
     fn est_slot(
         &mut self,
         j: usize,
@@ -1052,10 +1100,10 @@ impl Sarima {
         xw: Option<&[f64]>,
         keep: bool,
         fill: bool,
-    ) -> f64 {
+    ) -> (f64, Option<SarimaWait>) {
         let kept_xw = xw.filter(|_| keep);
         let Some(shape) = self.cfg.shape() else {
-            return f64::NAN;
+            return (f64::NAN, None);
         };
         let diff = self.cfg.diff();
         let depth = diff.depth();
@@ -1064,7 +1112,7 @@ impl Sarima {
         let series = &mut self.series[j];
         if series.ys.len() < depth {
             series.push(y.unwrap_or(f64::NAN), y.is_some(), depth);
-            return f64::NAN;
+            return (f64::NAN, None);
         }
         let lpart = diff.of(&series.ys, 0.0, &mut self.work);
         let w = y.and_then(|v| {
@@ -1072,10 +1120,18 @@ impl Sarima {
             (!w.is_nan()).then_some(w)
         });
         let decays = self.cfg.decay.decays();
-        // Under a decay with the invertibility transform off, a step that
-        // would leave the moving-average polynomial non-invertible is not
-        // taken (the module docs, "A decay").
-        let project = decays && !shape.invertible;
+        let at = est::Gate {
+            floor,
+            bound,
+            cap: self.cfg.buffer_slots(),
+            decays,
+        };
+        // Under a decay, the start's gate read at the run as it stands,
+        // before the slot is reported.
+        let gated = match self.est[j].run.as_ref() {
+            Some(run) if decays => run.gate(&shape, bound, &mut self.est_work),
+            _ => None,
+        };
         // Under a decay, a run whose weight no longer determines its step
         // reports the slot and goes back to its start, the slot its first.
         if decays
@@ -1087,42 +1143,24 @@ impl Sarima {
                 .is_some_and(|run| run.restarts(shape.n(), weight))
         {
             let y_hat = match self.est[j].run.as_mut() {
-                Some(run) => run.slot(&shape, None, 0.0, xw, None, project, &mut self.est_work),
+                Some(run) => run.slot(&shape, None, 0.0, xw, None, &mut self.est_work),
                 None => f64::NAN,
             };
             self.est[j].forget();
-            let at = est::Gate {
-                floor,
-                bound,
-                cap: self.cfg.buffer_slots(),
-                forward: self.forward,
-                decays,
-            };
-            self.est[j].buffer(&shape, w, weight * self.forward, kept_xw, &at);
+            self.est[j].buffer(&shape, w, weight, kept_xw, &at);
             self.series[j].push(y.unwrap_or(f64::NAN), y.is_some(), depth);
-            return y_hat - lpart;
+            return (y_hat - lpart, gated);
         }
         let y_hat = match self.est[j].run.as_mut() {
-            Some(run) => {
-                run.slot(&shape, w, weight, xw, kept_xw, project, &mut self.est_work) - lpart
-            }
+            Some(run) => run.slot(&shape, w, weight, xw, kept_xw, &mut self.est_work) - lpart,
             None => {
-                let cap = self.cfg.buffer_slots();
-                let forward = self.forward;
-                let at = est::Gate {
-                    floor,
-                    bound,
-                    cap,
-                    forward,
-                    decays,
-                };
-                self.est[j].buffer(&shape, w, weight * forward, kept_xw, &at);
+                self.est[j].buffer(&shape, w, weight, kept_xw, &at);
                 f64::NAN
             }
         };
         let kept = if fill { y_hat } else { f64::NAN };
         self.series[j].push(y.unwrap_or(kept), y.is_some(), depth);
-        y_hat
+        (y_hat, gated)
     }
 
     /// The slot's differenced regressors, taken out of `xw` for the slot's
@@ -1246,9 +1284,13 @@ impl Sarima {
             for (j, target) in y.iter().enumerate() {
                 let yj = target.filter(|_| learns);
                 let fill = learns || self.cfg.n_features == 0;
-                let y_hat = self.est_slot(j, yj, weight, known.then_some(&xw[..]), learns, fill);
+                let (y_hat, gated) =
+                    self.est_slot(j, yj, weight, known.then_some(&xw[..]), learns, fill);
                 if self.series[j].weight >= floor {
-                    out.pred[j] = y_hat;
+                    match gated {
+                        None => out.pred[j] = y_hat,
+                        Some(why) => out.withhold(reason_of(why)),
+                    }
                 }
                 if f != 1.0 {
                     self.series[j].weight *= f;
@@ -1259,11 +1301,6 @@ impl Sarima {
             }
             self.put_xw(xw);
             self.push_x(learns.then_some(x));
-            // A start accepted on this row may have emptied the last buffer:
-            // the scale is 1 whenever none holds an entry.
-            if self.forward != 1.0 && !self.est.iter().any(est::Est::buffering) {
-                self.forward = 1.0;
-            }
             if f != 1.0 {
                 self.n_eff *= f;
             }
@@ -1319,6 +1356,17 @@ impl Sarima {
     }
 }
 
+/// The reason a row names for a target's wait.
+fn reason_of(w: SarimaWait) -> crate::Reason {
+    match w {
+        SarimaWait::Filling | SarimaWait::Buffering => crate::Reason::WarmRows,
+        SarimaWait::NotConverged => crate::Reason::NotConverged,
+        SarimaWait::OnBound => crate::Reason::OnBound,
+        SarimaWait::NotIdentified => crate::Reason::NotIdentified,
+        SarimaWait::AtCap => crate::Reason::AboveMaxStateBytes,
+    }
+}
+
 impl OnlineModel for Sarima {
     /// The state as it stands, each target's start buffer included.
     fn grown_bytes(&self) -> Option<u64> {
@@ -1340,13 +1388,7 @@ impl OnlineModel for Sarima {
         // Each condition of a start fitted and withheld by its own name:
         // they have different remedies (difference the series or add its
         // mean; wait; drop a factor or a feature; raise the cap).
-        self.held().map_or(crate::Reason::None, |w| match w {
-            SarimaWait::Filling | SarimaWait::Buffering => crate::Reason::WarmRows,
-            SarimaWait::NotConverged => crate::Reason::NotConverged,
-            SarimaWait::OnBound => crate::Reason::OnBound,
-            SarimaWait::NotIdentified => crate::Reason::NotIdentified,
-            SarimaWait::AtCap => crate::Reason::AboveMaxStateBytes,
-        })
+        self.held().map_or(crate::Reason::None, reason_of)
     }
 
     fn step_row_into(
@@ -1429,7 +1471,9 @@ impl OnlineModel for Sarima {
                                             || *w == f64::NEG_INFINITY
                                             || (*w >= -RUN_SLOTS && w.fract() == 0.0)
                                     })
-                                    && e.run.as_ref().is_none_or(|r| r.shaped(&shape))
+                                    && e.run.as_ref().is_none_or(|r| {
+                                        r.shaped(&shape) && r.decayed() == m.cfg.decay.decays()
+                                    })
                             })
                     }
                     None => m.est.is_empty(),
@@ -1453,23 +1497,41 @@ impl OnlineModel for Sarima {
                     ));
                 }
                 let cap = m.cfg.buffer_slots();
-                // The forward scale: at least the `1/2` a scaling leaves and
-                // below the ceiling under a decay, and 1 where no buffer
-                // holds an entry; 1 without a decay.
-                let forward_ok = if m.cfg.decay.decays() {
-                    m.forward >= 0.5
-                        && m.forward < forward_ceiling()
-                        && (m.forward == 1.0 || m.est.iter().any(est::Est::buffering))
-                } else {
-                    m.forward == 1.0
+                // Each target's forward scale: at least the `1/2` a scaling
+                // leaves and below the ceiling under a decay, and 1 where its
+                // buffer holds no entry; 1 without a decay.
+                let forward_ok = |e: &est::Est| {
+                    if m.cfg.decay.decays() {
+                        e.forward >= 0.5
+                            && e.forward < forward_ceiling()
+                            && (e.forward == 1.0 || e.buffering())
+                    } else {
+                        e.forward == 1.0
+                    }
+                };
+                // A decayed run steps inside the region (its moving-average
+                // factors invertible, its autoregressive ones stationary
+                // where that is enforced) and never leaves it: one outside,
+                // or with a weight that is not a number at or above 0, is no
+                // state a stream wrote.
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                let run_ok = |e: &est::Est, a: &mut Vec<f64>, b: &mut Vec<f64>| {
+                    let (Some(run), Some(shape)) = (e.run.as_ref(), shape) else {
+                        return true;
+                    };
+                    match run.v2 {
+                        Some(v2) => v2 >= 0.0 && v2.is_finite() && shape.inside(&run.x, a, b),
+                        None => true,
+                    }
                 };
                 if !(m.pos.is_finite() && m.pos.abs() <= 0.5)
                     || m.est.iter().any(|e| e.buf.len() > cap)
-                    || !forward_ok
+                    || !m.est.iter().all(forward_ok)
+                    || !m.est.iter().all(|e| run_ok(e, &mut a, &mut b))
                 {
                     return Err(crate::model::damaged(
                         "sarima",
-                        "its place on the clock's grid, its buffer or its decay's forward scale is out of range",
+                        "its place on the clock's grid, its buffer, its decay's forward scale or a decayed run's parameters are out of range",
                     ));
                 }
                 m.ssm = m.cfg.ssms();

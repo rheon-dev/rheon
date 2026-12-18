@@ -39,6 +39,30 @@ pub(crate) fn polymul_into(a: &[f64], b: &[f64], out: &mut Vec<f64>) {
     }
 }
 
+/// The largest partial autocorrelation in size of the factor `1 - phi_1 z
+/// - ... - phi_p z^p` (`ma` false) or `1 + phi_1 z + ...` (`ma` true), by
+/// [`stationary`]'s step-down, the same arithmetic: below 1 exactly where
+/// the factor is stationary (invertible). Infinite where a stage reaches 1
+/// in size or is not a number, where the recursion stops; 0 for an empty
+/// factor. `a` and `next` are working space, so a row allocates nothing.
+pub(crate) fn largest_partial(phi: &[f64], ma: bool, a: &mut Vec<f64>, next: &mut Vec<f64>) -> f64 {
+    a.clear();
+    a.extend(phi.iter().map(|v| if ma { -v } else { *v }));
+    let mut most = 0.0_f64;
+    while let Some(&r) = a.last() {
+        if r.is_nan() || r.abs() >= 1.0 {
+            return f64::INFINITY;
+        }
+        most = most.max(r.abs());
+        let k = a.len();
+        let scale = 1.0 - r * r;
+        next.clear();
+        next.extend((0..k - 1).map(|i| (a[i] + r * a[k - 2 - i]) / scale));
+        std::mem::swap(a, next);
+    }
+    most
+}
+
 /// Whether `1 - phi_1 z - ... - phi_p z^p` has every root outside the unit
 /// circle, by the step-down (Schur-Cohn) recursion: the partial
 /// autocorrelations `r_p, ..., r_1` it yields are each inside `(-1, 1)` if

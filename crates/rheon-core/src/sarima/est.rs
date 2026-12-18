@@ -96,7 +96,8 @@
 //! [`RETRY_GROWTH`], or, with the buffer at its cap, once that share of it
 //! has turned over. On acceptance the buffer is replayed at the fit with
 //! the parameters held, which builds the rings, `R` and the weight `V`,
-//! and is dropped.
+//! and is dropped. Under a decay the same gate is read again before each
+//! report, at the run as it stands ([`Run::gate`]).
 //!
 //! # The step
 //!
@@ -113,7 +114,13 @@
 //! ```
 //!
 //! and the residual the rings keep is the a-posteriori one, at the new
-//! parameters. `sigma2` is the conditional likelihood's (the mean square
+//! parameters. Under a decay (a `half_life` or `lam`) the step is taken
+//! in the parameters' own coordinates instead, `R` the decayed mean of `psi
+//! psi'` with no Jacobian and `par' = par + a R'^{-1} psi e`, taken only where it is
+//! inside the region ([`Shape::inside`]); `V2`, the decayed `sum w^2`, and
+//! each regressor's decayed mean and mean square step beside them, for the
+//! running gate ([`Run::gate`]). The module docs of [`super`] say why.
+//! `sigma2` is the conditional likelihood's (the mean square
 //! of the innovations), not `SARIMAX`'s exact likelihood's parameter; the
 //! two differ by the start's terms, which fade as `1/n`.
 //!
@@ -130,8 +137,9 @@ use serde::{Deserialize, Serialize};
 
 use super::poly::{lag_poly_into, polymul_into};
 use super::transform::{Constrain, constrain_into, partials};
-use crate::garch::linalg::{chol_solve_in, lu_solve};
+use crate::garch::linalg::{chol_solve_in, cholesky_into, forward_in_place, lu_solve};
 use crate::garch::optim::{Eval, maximize};
+use crate::tdigest_model::split;
 
 /// A fit's Newton decrement at Kish's count of rows, in nats, at most
 /// this: it is at its optimum (`garch`'s cut, six orders above the
@@ -300,17 +308,50 @@ impl Shape {
         }
     }
 
-    /// Whether the moving-average polynomial `C(B) = theta(B) Theta(B^s)` of
-    /// `par` has every root outside the unit circle: each factor's, as a
-    /// polynomial in `B` and in `B^s`.
-    pub(crate) fn ma_invertible(&self, par: &[f64]) -> bool {
-        let at = self.k + self.p;
-        let theta = &par[at..at + self.q];
-        let at = at + self.q + self.sp;
-        let stheta = &par[at..at + self.sq];
-        // `1 + theta_1 B + ...` is `1 - (-theta_1) B - ...`.
-        let neg = |c: &[f64]| c.iter().map(|v| -v).collect::<Vec<f64>>();
-        super::poly::stationary(&neg(theta)) && super::poly::stationary(&neg(stheta))
+    /// Each factor of `par` as `(coefficients, moving-average, enforced)`:
+    /// `phi`, `theta`, `Phi`, `Theta`, each with whether its transform is
+    /// on (`enforce_stationarity` for the autoregressive ones,
+    /// `enforce_invertibility` for the moving-average ones).
+    fn factors<'a>(&self, par: &'a [f64]) -> [(&'a [f64], bool, bool); 4] {
+        let (k, p, q, sp) = (self.k, self.p, self.q, self.sp);
+        [
+            (&par[k..k + p], false, self.stationary),
+            (&par[k + p..k + p + q], true, self.invertible),
+            (&par[k + p + q..k + p + q + sp], false, self.stationary),
+            (&par[k + p + q + sp..], true, self.invertible),
+        ]
+    }
+
+    /// Whether the parameters `par` are inside the region a decayed run
+    /// steps in: every moving-average factor invertible (the predictor's
+    /// filters `1 / C(B)` diverge outside, whatever the settings), and every
+    /// autoregressive one stationary where `enforce_stationarity` is on.
+    /// `a` and `b` are working space.
+    pub(crate) fn inside(&self, par: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) -> bool {
+        self.factors(par).iter().all(|&(c, ma, enforced)| {
+            !(ma || enforced) || super::poly::largest_partial(c, ma, a, b) < 1.0
+        })
+    }
+
+    /// Whether `par` puts a factor whose transform is on at its bound: a
+    /// partial autocorrelation at least `1 - BOUND_MARGIN` in size, read in
+    /// the parameters' own coordinates (the start's [`Shape::on_bound`]
+    /// reads the same partial autocorrelations from the unconstrained ones).
+    pub(crate) fn par_on_bound(&self, par: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) -> bool {
+        self.factors(par).iter().any(|&(c, ma, enforced)| {
+            enforced && super::poly::largest_partial(c, ma, a, b) >= 1.0 - BOUND_MARGIN
+        })
+    }
+
+    /// The factor pairs a pair test reads, `(phi_p, theta_q)` and `(Phi_P,
+    /// Theta_Q)`, as indices into the parameters, where both orders are
+    /// above 0.
+    pub(crate) fn pairs(&self) -> [Option<(usize, usize)>; 2] {
+        let (k, p, q, sp, sq) = (self.k, self.p, self.q, self.sp, self.sq);
+        [
+            (p > 0 && q > 0).then(|| (k + p - 1, k + p + q - 1)),
+            (sp > 0 && sq > 0).then(|| (k + p + q + sp - 1, k + p + q + sp + sq - 1)),
+        ]
     }
 
     /// Whether `x` puts a transformed polynomial on its bound.
@@ -906,13 +947,19 @@ fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool, dead: &[bool]) 
     Eval { f, g, h }
 }
 
-/// The start the gate accepted: the unconstrained parameters, `sigma2`,
-/// and what the replay built.
+/// The start the gate accepted: the unconstrained parameters and the
+/// parameters, `sigma2`, and what the replay built: `sum w` and `sum w^2`,
+/// `R` in the unconstrained coordinates and in the parameters' own, each
+/// regressor's weighted mean and mean square, and the rings.
 pub(crate) struct Accepted {
     pub x: Vec<f64>,
+    pub par: Vec<f64>,
     pub sigma2: f64,
     pub v: f64,
+    pub w2: f64,
     pub rm: Vec<f64>,
+    pub rp: Vec<f64>,
+    pub moments: Vec<f64>,
     pub rings: Rings,
 }
 
@@ -920,8 +967,11 @@ pub(crate) struct Accepted {
 /// regressor's standard deviation, its root mean square, whether every one
 /// of its values is 0 (a regressor that differences to 0, such as a
 /// constant under `d >= 1` or a seasonal dummy of the season under `D >=
-/// 1`), and the standard deviation of the observed `w`.
-fn spreads(shape: &Shape, buf: &Buffer) -> (Vec<f64>, Vec<f64>, Vec<bool>, f64) {
+/// 1`), the standard deviation of the observed `w`, and each regressor's
+/// weighted mean and mean square, in pairs (a decayed run carries them on).
+type Spreads = (Vec<f64>, Vec<f64>, Vec<bool>, f64, Vec<f64>);
+
+fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
     let k = shape.k;
     let (mut sw, mut m1, mut m2) = (0.0, vec![0.0; k + 1], vec![0.0; k + 1]);
     let mut dead = vec![true; k];
@@ -951,7 +1001,16 @@ fn spreads(shape: &Shape, buf: &Buffer) -> (Vec<f64>, Vec<f64>, Vec<bool>, f64) 
     let rms: Vec<f64> = (0..k)
         .map(|i| if sw > 0.0 { (m2[i] / sw).sqrt() } else { 0.0 })
         .collect();
-    (sd[..k].to_vec(), rms, dead, sd[k])
+    let moments: Vec<f64> = (0..k)
+        .flat_map(|i| {
+            if sw > 0.0 {
+                [m1[i] / sw, m2[i] / sw]
+            } else {
+                [0.0, 0.0]
+            }
+        })
+        .collect();
+    (sd[..k].to_vec(), rms, dead, sd[k], moments)
 }
 
 /// The regressors' coefficients by weighted least squares of `w` on `xw`:
@@ -1075,7 +1134,7 @@ fn best_loglik(
 /// share of the level its pair test is read at ([`pair_lr_cut`]).
 pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Accepted, SarimaWait> {
     let n = shape.n();
-    let (sd_x, rms_x, dead, sd_w) = spreads(shape, buf);
+    let (sd_x, rms_x, dead, sd_w, moments) = spreads(shape, buf);
     let beta = ols(shape, buf, &dead);
     let mut units = vec![1.0; n];
     for m in 0..shape.k {
@@ -1191,19 +1250,24 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             return Err(SarimaWait::NotIdentified);
         }
     }
-    let mut rm = congruent(
-        &sums.h.iter().map(|v| v / sums.w).collect::<Vec<_>>(),
-        &jac,
-        n,
-    );
+    let h: Vec<f64> = sums.h.iter().map(|v| v / sums.w).collect();
+    let mut rm = congruent(&h, &jac, n);
+    // `R` in the parameters' own coordinates, which a decayed run steps in
+    // (no Jacobian).
+    let mut rp = h;
     for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
         rm[m * n + m] = 1.0;
+        rp[m * n + m] = 1.0;
     }
     Ok(Accepted {
         x,
+        par,
         sigma2,
         v: sums.w,
+        w2: sums.w2,
         rm,
+        rp,
+        moments,
         rings: sums.rings,
     })
 }
@@ -1211,8 +1275,10 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
 /// A started target's working space for a slot, shared by every target of
 /// a model: the parameters and their Jacobian, the transforms' stages, the
 /// polynomials, the signals, the step's right-hand side and its Cholesky
-/// factor, each written over on every slot, so a row allocates nothing.
-/// Not state, so a clone starts empty and two are always equal.
+/// factor, and under a decay the candidate step, the step-down's stages,
+/// the inverse of the factor and the regressors held, each written over on
+/// every slot, so a row allocates nothing. Not state, so a clone starts
+/// empty and two are always equal.
 #[derive(Debug, Default)]
 pub(crate) struct Work {
     par: Vec<f64>,
@@ -1224,6 +1290,14 @@ pub(crate) struct Work {
     pu: Vec<f64>,
     step: Vec<f64>,
     l: Vec<f64>,
+    cand: Vec<f64>,
+    pa: Vec<f64>,
+    pb: Vec<f64>,
+    zi: Vec<f64>,
+    held: Vec<bool>,
+    /// The pair test's cut at the first try ([`pair_lr_cut`]), 0 until
+    /// first read.
+    pair_cut: f64,
 }
 
 impl Clone for Work {
@@ -1238,9 +1312,13 @@ impl PartialEq for Work {
     }
 }
 
-/// A started target's estimator: the unconstrained parameters, `sigma2`,
-/// the weight `V`, `R` (row-major, in the unconstrained coordinates) and
-/// the rings.
+/// A started target's estimator: the parameters, `sigma2`, the weight `V`,
+/// `R` (row-major) and the rings. Without a decay `x` and `R` are in the
+/// unconstrained coordinates of the start's transforms; under one (`v2`
+/// set) they are in the parameters' own (`x` the parameters, `R` the
+/// decayed mean of `psi psi'`), and the run holds what its running gate
+/// reads: `v2`, the decayed `sum w^2`, and each regressor's decayed mean
+/// and mean square, in pairs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Run {
     pub x: Vec<f64>,
@@ -1248,20 +1326,54 @@ pub(crate) struct Run {
     pub v: f64,
     pub rm: Vec<f64>,
     pub rings: Rings,
+    /// Under a decay, `V2 = sum w^2` decayed as `V` is, at the square of
+    /// each factor: Kish's count of the run is `V^2 / V2`. `None` without
+    /// a decay, and not written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v2: Option<f64>,
+    /// Under a decay, each regressor's decayed mean and mean square over
+    /// the learned rows, `(m_1, s_1, m_2, s_2, ...)`; empty without one,
+    /// and not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub xm: Vec<f64>,
 }
 
 impl Run {
-    pub(crate) fn of(a: Accepted) -> Self {
+    /// The run of an accepted start whose buffer's weights carry the
+    /// forward scale `forward` (1 without a decay). Under a decay the run
+    /// steps in the parameters' own coordinates: `x` the parameters, `R`
+    /// the replay's `sum w psi psi' / W` with no Jacobian, and `V` and `V2`
+    /// the decayed sums now.
+    pub(crate) fn of(a: Accepted, forward: f64, decays: bool) -> Self {
+        if !decays {
+            return Self {
+                x: a.x,
+                sigma2: a.sigma2,
+                v: a.v,
+                rm: a.rm,
+                rings: a.rings,
+                v2: None,
+                xm: Vec::new(),
+            };
+        }
         Self {
-            x: a.x,
+            x: a.par,
             sigma2: a.sigma2,
-            v: a.v,
-            rm: a.rm,
+            v: a.v / forward,
+            rm: a.rp,
             rings: a.rings,
+            v2: Some(a.w2 / (forward * forward)),
+            xm: a.moments,
         }
     }
 
-    /// The doubles a run holds.
+    /// Whether the run steps under a decay, in the parameters' own
+    /// coordinates.
+    pub(crate) fn decayed(&self) -> bool {
+        self.v2.is_some()
+    }
+
+    /// The doubles a run holds without a decay.
     pub(crate) fn len(shape: &Shape) -> usize {
         let n = shape.n();
         n + 2 + n * n + Rings::len(shape)
@@ -1269,18 +1381,26 @@ impl Run {
 
     pub(crate) fn shaped(&self, shape: &Shape) -> bool {
         let n = shape.n();
-        self.x.len() == n && self.rm.len() == n * n && self.rings.shaped(shape)
+        let xm = if self.decayed() { 2 * shape.k } else { 0 };
+        self.x.len() == n
+            && self.rm.len() == n * n
+            && self.rings.shaped(shape)
+            && self.xm.len() == xm
+    }
+
+    /// The run's decay by the row's factor `f`: `V` by `f`, `V2` by `f^2`.
+    pub(crate) fn decay(&mut self, f: f64) {
+        self.v *= f;
+        if let Some(v2) = self.v2.as_mut() {
+            *v2 *= f * f;
+        }
     }
 
     /// One slot: the prediction `ŵ_t`, and where `w` is observed with a
     /// weight above 0, the step, the residual kept at the new parameters.
     /// `xw` is what the prediction reads; `kept`, what the rings keep: the
     /// same on a learned row, `None` on a row of weight 0, which keeps
-    /// nothing of its own. With `project`, a step from parameters whose
-    /// moving-average polynomial is invertible to ones whose is not is not
-    /// taken (the parameters stay; `R` and `sigma2` step). `work` is the slot's
-    /// working space.
-    #[allow(clippy::too_many_arguments)]
+    /// nothing of its own. `work` is the slot's working space.
     pub(crate) fn slot(
         &mut self,
         shape: &Shape,
@@ -1288,9 +1408,11 @@ impl Run {
         weight: f64,
         xw: Option<&[f64]>,
         kept: Option<&[f64]>,
-        project: bool,
         work: &mut Work,
     ) -> f64 {
+        if self.decayed() {
+            return self.slot_decayed(shape, w, weight, xw, kept, work);
+        }
         let n = shape.n();
         let Work {
             par,
@@ -1302,6 +1424,7 @@ impl Run {
             pu,
             step,
             l,
+            ..
         } = work;
         shape.params_into(&self.x, par, jac, con);
         pol.set(shape, par);
@@ -1326,23 +1449,8 @@ impl Run {
         step.clear();
         step.extend(pu.iter().map(|v| v * e));
         if chol_solve_in(&self.rm, n, step, l) {
-            // The projection into the region where the predictor is stable
-            // (Ljung and Söderström's): the filters `1 / C(B)` the gradient
-            // and the residuals run through diverge where `C` has a root on
-            // or inside the unit circle.
-            // A run outside it already (a start fitted with the transform
-            // off) steps as it would without a decay: only a step that
-            // leaves the region is held.
-            let stable = !project || !shape.ma_invertible(par) || {
-                pu.clear();
-                pu.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
-                shape.params_into(pu, par, jac, con);
-                shape.ma_invertible(par)
-            };
-            if stable {
-                for (x, d) in self.x.iter_mut().zip(step.iter()) {
-                    *x += a * d;
-                }
+            for (x, d) in self.x.iter_mut().zip(step.iter()) {
+                *x += a * d;
             }
         }
         self.sigma2 += a * (e * e - self.sigma2);
@@ -1358,8 +1466,216 @@ impl Run {
         w_hat
     }
 
+    /// [`Run::slot`] under a decay: Ljung and Söderström's step in the
+    /// parameters' own coordinates, projected into the region. With `a = w
+    /// / V'`, `R' = R + a (psi psi' - R)` and the candidate `par + a R'^{-1}
+    /// psi e`, taken only where it is inside the region ([`Shape::inside`]);
+    /// `sigma2`, `V2` and the regressors' moments step either way. A
+    /// regressor whose `psi` is 0 and whose row of `R` is 0 off the diagonal
+    /// (one that differences to 0 since the start) keeps its diagonal: it
+    /// carries no evidence, and its diagonal is held by that condition, not
+    /// by how `(1 - a)` rounds a subnormal.
+    fn slot_decayed(
+        &mut self,
+        shape: &Shape,
+        w: Option<f64>,
+        weight: f64,
+        xw: Option<&[f64]>,
+        kept: Option<&[f64]>,
+        work: &mut Work,
+    ) -> f64 {
+        let n = shape.n();
+        let Work {
+            pol,
+            xf,
+            psi,
+            step,
+            l,
+            cand,
+            pa,
+            pb,
+            held,
+            ..
+        } = work;
+        pol.set(shape, &self.x);
+        let w_hat = self.rings.w_hat(pol, xw);
+        let learn = w.filter(|_| weight > 0.0 && w_hat.is_finite());
+        let Some(w) = learn else {
+            self.rings.pass(shape, pol, None, kept, xf, psi);
+            return w_hat;
+        };
+        let e = w - w_hat;
+        self.rings.xf_now(pol, xw, xf);
+        self.rings.psi(shape, xf, psi);
+        held.clear();
+        held.extend(
+            (0..shape.k)
+                .map(|m| psi[m] == 0.0 && (0..n).all(|j| j == m || self.rm[m * n + j] == 0.0)),
+        );
+        self.v += weight;
+        if let Some(v2) = self.v2.as_mut() {
+            *v2 += weight * weight;
+        }
+        let a = weight / self.v;
+        for i in 0..n {
+            for j in 0..n {
+                if i == j && i < shape.k && held[i] {
+                    continue;
+                }
+                let m = &mut self.rm[i * n + j];
+                *m += a * (psi[i] * psi[j] - *m);
+            }
+        }
+        if let Some(x) = xw {
+            for (m, v) in x.iter().enumerate() {
+                let (mean, sq) = (2 * m, 2 * m + 1);
+                self.xm[mean] += a * (v - self.xm[mean]);
+                self.xm[sq] += a * (v * v - self.xm[sq]);
+            }
+        }
+        step.clear();
+        step.extend(psi.iter().map(|v| v * e));
+        let mut moved = false;
+        if chol_solve_in(&self.rm, n, step, l) {
+            cand.clear();
+            cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
+            // The projection into the region (Ljung and Söderström's): a
+            // step that leaves it is not taken.
+            if shape.inside(cand, pa, pb) {
+                self.x.copy_from_slice(cand);
+                moved = true;
+            }
+        }
+        self.sigma2 += a * (e * e - self.sigma2);
+        // The residual kept is the a-posteriori one, at the new parameters.
+        if moved {
+            pol.set(shape, &self.x);
+        }
+        let z_hat = self.rings.z_hat(pol);
+        let exog = Rings::exog(pol, xw);
+        let z = w - exog;
+        let e_post = z - z_hat;
+        self.rings.xf_now(pol, xw, xf);
+        self.rings.keep(pol, z, e_post, xw, xf);
+        w_hat
+    }
+
+    /// The running gate of a decayed run: the start's gate read at the
+    /// run's `(par, R, sigma2, n)`, `n = V^2 / V2` Kish's count of the
+    /// decayed weights, in the start's order; `None` where the fit may be
+    /// reported, else the condition it fails. Without a decay, `None`: the
+    /// evidence only grows, so the start's reading stands.
+    ///
+    /// 1. `OnBound`: a factor whose transform is on has a partial
+    ///    autocorrelation at least `1 - 1e-3` in size.
+    /// 2. `NotIdentified`: `R` is not positive definite, or a coefficient
+    ///    the prediction reads has `se_i = sqrt(sigma2 (R^-1)_ii / n) unit_i`
+    ///    past `bound` or not finite (`unit_i` 1 for a polynomial's
+    ///    coefficient, a regressor's standard deviation over the
+    ///    innovations' for its own, its root mean square where it has no
+    ///    spread; a regressor whose mean square is 0 is not read).
+    /// 3. `OnBound`: a factor of one coefficient whose transform is on has
+    ///    `|par_i| + 2 sqrt(sigma2 (R^-1)_ii / n) >= 1`.
+    /// 4. `NotIdentified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
+    ///    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under the pair
+    ///    test's cut at the first try (15.2): the Wald form of the start's
+    ///    likelihood-ratio test against the pair removed, which one pass
+    ///    affords.
+    pub(crate) fn gate(&self, shape: &Shape, bound: f64, work: &mut Work) -> Option<SarimaWait> {
+        let v2 = self.v2?;
+        let n = shape.n();
+        if n == 0 {
+            return None;
+        }
+        let Work {
+            l,
+            pa,
+            pb,
+            zi,
+            pair_cut,
+            ..
+        } = work;
+        let par = &self.x;
+        if shape.par_on_bound(par, pa, pb) {
+            return Some(SarimaWait::OnBound);
+        }
+        let kish = if v2 > 0.0 {
+            self.v * (self.v / v2)
+        } else {
+            0.0
+        };
+        let sigma2 = self.sigma2;
+        if !(kish > 0.0 && kish.is_finite() && sigma2 > 0.0 && sigma2.is_finite())
+            || !cholesky_into(&self.rm, n, l)
+        {
+            return Some(SarimaWait::NotIdentified);
+        }
+        // `L^-1`, column by column: `(R^-1)_ij` is column `i` of it dotted
+        // with column `j`.
+        zi.clear();
+        zi.resize(n * n, 0.0);
+        for c in 0..n {
+            pa.clear();
+            pa.resize(n, 0.0);
+            pa[c] = 1.0;
+            forward_in_place(l, n, pa);
+            for r in 0..n {
+                zi[r * n + c] = pa[r];
+            }
+        }
+        let inv =
+            |i: usize, j: usize| -> f64 { (0..n).map(|r| zi[r * n + i] * zi[r * n + j]).sum() };
+        let (mut se_ok, mut near_bound) = (true, false);
+        for i in 0..n {
+            let var = sigma2 * inv(i, i) / kish;
+            let unit = if i < shape.k {
+                let (mean, sq) = (self.xm[2 * i], self.xm[2 * i + 1]);
+                if sq == 0.0 {
+                    continue;
+                }
+                let sd = (sq - mean * mean).max(0.0).sqrt();
+                let spread = if sd > 0.0 { sd } else { sq.sqrt() };
+                spread / sigma2.sqrt()
+            } else {
+                1.0
+            };
+            let se = var.sqrt() * unit;
+            if !(se.is_finite() && se <= bound) {
+                se_ok = false;
+            }
+            if one_coefficient_factor(shape, i) == Some(true)
+                && par[i].abs() + 2.0 * var.sqrt() >= 1.0
+            {
+                near_bound = true;
+            }
+        }
+        if !se_ok {
+            return Some(SarimaWait::NotIdentified);
+        }
+        if near_bound {
+            return Some(SarimaWait::OnBound);
+        }
+        if *pair_cut == 0.0 {
+            *pair_cut = pair_lr_cut(1);
+        }
+        for (i, j) in shape.pairs().into_iter().flatten() {
+            let (bii, bij, bjj) = (inv(i, i), inv(i, j), inv(j, j));
+            let det = bii * bjj - bij * bij;
+            let (b0, b1) = (par[i], par[j]);
+            let wald =
+                kish * (b0 * (bjj * b0 - bij * b1) + b1 * (bii * b1 - bij * b0)) / det / sigma2;
+            if !(wald >= *pair_cut) {
+                return Some(SarimaWait::NotIdentified);
+            }
+        }
+        None
+    }
+
     /// The parameters, `(beta, phi, theta, Phi, Theta)`.
     pub(crate) fn params(&self, shape: &Shape) -> Vec<f64> {
+        if self.decayed() {
+            return self.x.clone();
+        }
         shape.params(&self.x).0
     }
 
@@ -1377,14 +1693,12 @@ impl Run {
 
 /// What a buffered slot is checked against: the structural minimum Kish's
 /// count must pass, the largest standard error, the buffer's cap in
-/// entries, the forward scale its weights carry, and whether the model
-/// decays.
+/// entries, and whether the model decays.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gate {
     pub floor: f64,
     pub bound: f64,
     pub cap: usize,
-    pub forward: f64,
     pub decays: bool,
 }
 
@@ -1409,6 +1723,21 @@ pub(crate) struct Est {
     /// which reads its pair test at that try's share of the level.
     #[serde(default)]
     pub tries: u32,
+    /// Under a decay, the forward scale `g` of this target's buffer: the
+    /// weight a buffered slot of weight 1 enters it with, `1 / prod f` over
+    /// the rows' steps since its first entry or its last rescaling. 1 while
+    /// the buffer is empty, so each target's start is its own whatever the
+    /// others do, and not written then.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub forward: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(g: &f64) -> bool {
+    *g == 1.0
 }
 
 impl Est {
@@ -1422,6 +1751,7 @@ impl Est {
             run: None,
             since: 0,
             tries: 0,
+            forward: 1.0,
         }
     }
 
@@ -1450,6 +1780,42 @@ impl Est {
     /// Whether the buffer holds an entry.
     pub(crate) fn buffering(&self) -> bool {
         self.run.is_none() && self.buf.len() > 0
+    }
+
+    /// The row's decay by its factor `f`, before anything is learned from
+    /// it: a started run's `V` and `V2`; while the buffer holds an entry,
+    /// the forward scale grows by `1 / f`, every buffered weight and the
+    /// scale brought back down by the same power of two where it would pass
+    /// the ceiling (exact, so every ratio the start reads is kept). With no
+    /// entry buffered the scale is 1: an empty buffer's weights can start
+    /// from any scale. A factor of exactly 0 leaves no weight of any row:
+    /// the target goes back to its start.
+    pub(crate) fn decay(&mut self, f: f64) {
+        if f == 0.0 {
+            self.forget();
+            return;
+        }
+        if let Some(run) = self.run.as_mut() {
+            run.decay(f);
+        }
+        if !self.buffering() {
+            self.forward = 1.0;
+            return;
+        }
+        let g = self.forward / f;
+        if g < super::forward_ceiling() {
+            self.forward = g;
+            return;
+        }
+        // `g = (m_g / m_f) 2^(e_g - e_f)` with each mantissa in [1, 2): the
+        // weights times `2^-(e_g - e_f)`, the scale what remains, the bits
+        // `g`'s own would be had the exponent no ceiling.
+        let (m_g, e_g) = split(self.forward);
+        let (m_f, e_f) = split(f);
+        let k = e_g - e_f;
+        debug_assert!(k > 0);
+        self.scale_down(k.max(0) as u32);
+        self.forward = m_g / m_f;
     }
 
     /// Every buffered weight and `sum w` times `2^-k`, `sum w^2` times
@@ -1487,8 +1853,8 @@ impl Est {
         }
     }
 
-    /// A slot into the buffer at `weight` (under a decay, the slot's weight
-    /// times the forward scale), the oldest entries dropped past `at.cap`
+    /// A slot into the buffer at `weight` times the buffer's forward scale
+    /// (1 without a decay), the oldest entries dropped past `at.cap`
     /// entries (a window of the newest slots is still a conditional
     /// likelihood); then, past the structural minimum `at.floor` and the
     /// retry's count, the start's fit and its gate at `at.bound`.
@@ -1504,10 +1870,10 @@ impl Est {
             floor,
             bound,
             cap,
-            forward,
             decays,
         } = *at;
         let k = shape.k;
+        let weight = weight * self.forward;
         let seen = w.filter(|_| weight > 0.0 && (k == 0 || xw.is_some()));
         match seen {
             Some(v) => self.buf.push(v, weight, xw, k),
@@ -1544,14 +1910,11 @@ impl Est {
         self.since = 0;
         match fit(shape, &self.buf, bound, self.tries.saturating_add(1)) {
             Ok(a) => {
-                let mut run = Run::of(a);
                 // The buffer's weights are forward-scaled under a decay:
                 // `V` is their sum now, divided by the scale.
-                if forward != 1.0 {
-                    run.v /= forward;
-                }
-                self.run = Some(run);
+                self.run = Some(Run::of(a, self.forward, decays));
                 self.buf = Buffer::default();
+                self.forward = 1.0;
             }
             Err(why) => {
                 self.wait = why;

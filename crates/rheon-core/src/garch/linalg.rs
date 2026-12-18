@@ -69,7 +69,7 @@ pub(crate) fn forward(l: &[f64], n: usize, b: &[f64]) -> Vec<f64> {
 }
 
 /// [`forward`] in place: `b` in, `z` out.
-fn forward_in_place(l: &[f64], n: usize, z: &mut [f64]) {
+pub(crate) fn forward_in_place(l: &[f64], n: usize, z: &mut [f64]) {
     for i in 0..n {
         for k in 0..i {
             z[i] -= l[i * n + k] * z[k];
@@ -86,7 +86,7 @@ pub(crate) fn backward(l: &[f64], n: usize, z: &[f64]) -> Vec<f64> {
 }
 
 /// [`backward`] in place: `z` in, `x` out.
-fn backward_in_place(l: &[f64], n: usize, x: &mut [f64]) {
+pub(crate) fn backward_in_place(l: &[f64], n: usize, x: &mut [f64]) {
     for i in (0..n).rev() {
         for k in i + 1..n {
             x[i] -= l[k * n + i] * x[k];

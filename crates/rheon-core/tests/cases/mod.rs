@@ -7170,9 +7170,11 @@ pub fn all() -> Vec<Case> {
         ),
         // Decayed (PLAN 767), a half-life of 200 rows: the decay in the
         // settings, and saved 40 rows in, both targets buffering at forward
-        // weights with the forward scale beside them; saved 1,000 rows in,
-        // both targets' runs, each `V` its decayed weight, and the scale,
-        // with no buffer left, back at 1 and not written.
+        // weights, each with its own forward scale; saved 1,000 rows in,
+        // both targets' runs in the parameters' own coordinates, each `V`
+        // and `V2` its decayed sums and its regressors' decayed means and
+        // mean squares, and each scale, with no buffer left, back at 1 and
+        // not written.
         case!(
             "sarima_decayed_buffering",
             "Sarima",

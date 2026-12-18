@@ -76,32 +76,55 @@ functions or window operators, outside the `Moves:` grammar.
   (PLAN 767).** Each learned row weighs `weight * 0.5 ** (age / half_life)`,
   on rows or on the clock, so `phi`, `theta` and their seasonal terms follow
   a series whose dynamics drift. The step is Ljung and Söderström's
-  recursive prediction error with a forgetting factor: the weight it divides
-  by is decayed, `V <- f V + w`, and the gain `a = w / V` steps the
-  information, the parameters and the innovation variance as before. The
-  start buffers its slots at their decayed weights (one forward scale,
-  brought down by an exact power of two past `2^64`) and maximizes the
-  decayed conditional likelihood `sum w f(age) e²`, gated by Kish's count of
-  those weights. A started target whose decayed weight, the row's own
-  included, falls under the parameter count times the row's weight (as after
-  a long gap, or a factor of 0) goes back to its start. Under a decay with
-  `enforce_invertibility` off, a step that would take the moving-average
-  polynomial from invertible to not is not taken, since the filtered
-  gradients run through its inverse. A decay beside `params` is refused (a
-  decay moves no given parameter), and `window_size` stays refused. Against
-  scipy's maximum of the exact decayed likelihood of every row: the start
-  within 1e-5 (three seeds); the recursion's parameters a median 0.09, 0.05
-  and 0.04 of the exact fit's standard error from it at half-lives of 250,
-  500 and 2,000 (at most 0.45, 30 rows checked each); after an AR(1)'s `phi`
-  moves from 0.7 to -0.5, 20 half-lives of 300 rows later the decayed
-  estimate is (-0.35, -0.21) against the exact decayed fit's (-0.35, -0.21),
-  where the undecayed estimate is (0.48, -0.43), a mix of the two
-  regimes. In Rust, the step is
-  held to a hand-written RPEM with a forgetting factor to 1e-9. No default
-  moves: without `half_life` or `lam` the model and its saved bytes are
-  unchanged to the bit (schema 75 is extended, not bumped). State: the decay
-  in the settings, 25 bytes for a half-life, and while a target buffers the
-  forward scale's 17.
+  recursive prediction error with a forgetting factor, in the parameters'
+  own coordinates: the weight it divides by is decayed, `V <- f V + w`, the
+  gain `a = w / V` steps `R`, the decayed mean of `psi psi'`, the
+  innovation variance and the parameters, `par + a R^-1 psi e`, and a step
+  that would leave the region (a moving-average factor not invertible, or
+  an autoregressive one not stationary where `enforce_stationarity` is on)
+  is not taken. The undecayed step's coordinates, the transforms', stretch
+  near a bound, and a decayed `R` forgets down to the stretch: stepped there,
+  an AR(1) at 0.99 under a half-life of 250 rows had its coefficient thrown
+  from 0.97 to -0.05 in one row about twice a 10,000 rows; in its own
+  coordinates the largest move over 80,000 rows was 0.005. A pure
+  autoregression's step is then recursive least squares with forgetting:
+  the estimate is statsmodels' weighted least squares at the decayed weights
+  at every row, to 1e-9. The start buffers its slots at their decayed
+  weights (a forward scale a target, brought down by an exact power of two
+  past `2^64`) and maximizes the decayed conditional likelihood
+  `sum w f(age) e²`, gated by Kish's count of those weights. Under a decay
+  the start's gate is read again before every report, at the running fit
+  and Kish's count of its decayed weights: a factor on its bound or within
+  two standard errors of it (`on_bound`), a standard error past `max_se`,
+  or a factor pair whose Wald statistic is under the start's
+  likelihood-ratio cut (`not_identified`) withholds the target while its
+  steps go on. It withholds the rows after a long gap until the evidence is
+  back, and an ARMA(1,1) that the series turns into white noise (2,500 of
+  2,500 rows from ten half-lives on); it withholds none of an identified
+  ARMA(1,1)'s rows at a half-life of 250, and flickers where the half-life
+  is near the start's own margin (an AR(1) at 0.99 is withheld `on_bound` on
+  40% of rows at a half-life of 250, since a half-life that short cannot
+  tell it from a unit root). A started target whose decayed weight, the
+  row's own included, falls under the parameter count times the row's
+  weight (as after a long gap, or a factor of 0) goes back to its start. A
+  decay beside `params` is refused (a decay moves no given parameter), and
+  `window_size` stays refused. Against scipy's maximum of the exact decayed
+  likelihood of every row: the start within 1e-5 (three seeds); the
+  recursion's parameters within half a standard error of it at three rows
+  of four seeds; and an oracle grid of 40 seeds, four specs and half-lives
+  of 250, 1,000 and 4,000 rows in the ledger (the worst coefficient's gap,
+  its 90th percentile at most 0.5 standard errors). For some half-lives
+  after an abrupt change the recursion is not the exact decayed fit (an
+  ARMA(1,1) from (0.5, 0.4) to (-0.3, 0.6) under a half-life of 300: 0.5,
+  1.2, 1.4, 2.9 and 1.3 standard errors at 0.5, 1, 2, 4 and 8 half-lives
+  after, its predictions as good as the exact fit's); the model docs give
+  the figures. In Rust, the step is held to a hand-written RPEM with a
+  forgetting factor and a projection to 1e-9. No default moves: without
+  `half_life` or `lam` the model and its saved bytes are unchanged to the
+  bit (schema 75 is extended, not bumped). State under a decay: the decay in
+  the settings, 25 bytes for a half-life; each target its forward scale's
+  17 while it buffers, and once started `V2`'s 12 and each feature's decayed
+  mean and mean square, 4 + 18 bytes a feature.
 
 ### Performance
 

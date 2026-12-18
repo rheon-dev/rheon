@@ -112,7 +112,8 @@ def sarima(
         also read ``below_warm_rows`` while buffering or missing lags,
         ``not_converged``, ``on_bound`` (unit root or boundary coefficient),
         ``not_identified`` (standard error past ``max_se`` or canceling ARMA
-        pair), or ``above_max_state_bytes``.
+        pair), or ``above_max_state_bytes``; under a decay the last three
+        also after the start, from the running gate (see Notes).
     ``coef``
         Post-row parameters per target in statsmodels' order: features,
         ``ar.L1``..., ``ma.L1``..., ``ar.S.L<s>``..., ``ma.S.L<s>``..., then
@@ -160,7 +161,15 @@ def sarima(
     decay factor, ``0.5 ** (age / half_life)`` for its clock step ``age``
     (``1`` without a decay): this is Ljung and Söderström's recursive
     prediction error method with exponential decay, so ``R``, ``x`` and
-    ``sigma2`` are exponentially weighted means of the rows' evidence.
+    ``sigma2`` are exponentially weighted means of the rows' evidence. Under
+    a decay the step is taken in the parameters' own coordinates, ``J = I``
+    and ``x = par``, and a step whose result leaves the region is not taken:
+
+    .. code-block:: text
+
+        R'      = R + a * (psi psi' - R)
+        cand    = par + a * R'^-1 psi e_t,   par' = cand if inside the region else par
+        V2'     = f**2 * V2 + w**2,          n = V**2 / V2   (Kish's count)
 
     .. rubric:: Examples
 
@@ -229,14 +238,40 @@ def sarima(
     ``2.885 * half_life`` rows at unit weights, so a half-life too short for
     the standard errors to pass ``max_se`` never starts. Once started, ``V``
     tends to ``half_life / ln 2`` rows and the gain to
-    ``ln 2 / half_life``. With ``enforce_invertibility=False`` a step that
-    would take the moving-average polynomial out of the invertible region is
-    not taken (its parameters stay; ``R`` and ``sigma2`` step), since the
-    filters ``1 / C(B)`` the gradient runs through diverge there; with the
-    transform on every step stays inside. A started target whose decayed
+    ``ln 2 / half_life``. The region is every moving-average factor
+    invertible (the filters ``1 / C(B)`` the gradient runs through diverge
+    outside it) and every autoregressive one stationary where
+    ``enforce_stationarity`` is on; a step that would leave it is not taken
+    (its parameters stay; ``R`` and ``sigma2`` step). The transforms'
+    coordinates, which the undecayed step uses, stretch near a bound, and a
+    decayed ``R`` forgets down to the stretch: stepping in them threw an
+    AR(1) at 0.99's coefficient from 0.97 to -0.05 in one row about twice a
+    10,000 rows under a half-life of 250. A started target whose decayed
     weight, the row's own included, falls under ``n`` times the row's weight
     (``n`` the parameters stepped; after a gap of many half-lives) holds too
     little evidence to determine its step, and goes back to its start.
+
+    **The running gate.** Under a decay the evidence can shrink after the
+    start: after a gap the rows that follow are fitted from a handful, and a
+    series that turns to white noise lets a factor pair walk the ridge where
+    it cancels. So before every report the start's checks are read again at
+    the running fit with Kish's count of the decayed weights: a factor on its
+    bound and a one-coefficient factor within two standard errors of it
+    (``on_bound``), a standard error past ``max_se`` and a factor pair the
+    evidence does not support, by the Wald form of the start's
+    likelihood-ratio test (``not_identified``). A failing target is withheld
+    while its steps go on. They are silent from about one step of half-life
+    above where the start opens on every seed and flicker below it: an AR(1)
+    at 0.99 is withheld ``on_bound`` on 40% of rows at a half-life of 250 and
+    none at 1,000, since that half-life cannot tell it from a unit root.
+
+    **After a change.** The recursion is not the decayed likelihood's exact
+    maximum for some half-lives after an abrupt change: an ARMA(1, 1) moved
+    from ``(0.5, 0.4)`` to ``(-0.3, 0.6)`` under a half-life of 300 sat 0.5,
+    1.2, 1.4, 2.9 and 1.3 of the exact fit's standard errors from it at 0.5,
+    1, 2, 4 and 8 half-lives after, its predictions as good as the exact
+    fit's. A path through a ridge where a factor pair cancels sat 8 to 38
+    standard errors off at two half-lives and within 1.3 at eight.
 
     **Clock breaks and state sizing.** Session changes or gaps past ``gap_cap``
     reset the differencing and lag buffers while keeping fitted parameters.
@@ -244,8 +279,10 @@ def sarima(
     features (oldest slots roll off at the cap); after startup, each target
     holds ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
     ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``. A
-    decay adds its setting (25 bytes for a half-life) and, while a target
-    buffers, a forward scale (17 bytes).
+    decay adds its setting (25 bytes for a half-life); each target, while it
+    buffers, a forward scale (17 bytes), and once started ``V2`` (12 bytes)
+    and each feature's decayed mean and mean square (18 bytes a feature, and
+    4 for the list).
     """
     model: dict[str, Any] = {
         "type": "sarima",

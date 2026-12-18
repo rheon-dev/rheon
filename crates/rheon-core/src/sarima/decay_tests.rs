@@ -55,6 +55,12 @@ fn invertible_by_hand(c: &[f64]) -> bool {
     }
 }
 
+/// Whether `1 - phi_1 B - phi_2 B^2` is stationary: the same triangle on
+/// `-phi`.
+fn stationary_by_hand(phi: &[f64]) -> bool {
+    invertible_by_hand(&phi.iter().map(|v| -v).collect::<Vec<_>>())
+}
+
 /// Ljung and Söderström's recursive prediction error method with a
 /// forgetting factor for an ARMA(p, q) (*Theory and Practice of Recursive
 /// Identification*, 1983, the RPEM for an ARMAX with no input), written
@@ -65,16 +71,19 @@ fn invertible_by_hand(c: &[f64]) -> bool {
 /// eps_t   = z_t - sum phi_i z_{t-i} - sum theta_j ebar_{t-j}       (a priori)
 /// psi_t   = (u_{t-1}, ..., u_{t-p}, r_{t-1}, ..., r_{t-q})
 /// R'      = R + gamma (psi psi' - R)
-/// par'    = par + gamma R'^{-1} psi eps,  not taken where it leaves C(B) invertible no more
+/// par'    = par + gamma R'^{-1} psi eps,  not taken where it leaves the region
 /// sigma2' = sigma2 + gamma (eps^2 - sigma2)
 /// ebar_t  = z_t - sum phi'_i z_{t-i} - sum theta'_j ebar_{t-j}     (a posteriori)
 /// u_t     = z_t - sum theta'_j u_{t-j},   r_t = ebar_t - sum theta'_j r_{t-j}
 /// ```
 ///
 /// with `R'^{-1} psi` solved by faer's partial-pivot LU (`crate::oracle`),
-/// which shares nothing with the model's Cholesky.
+/// which shares nothing with the model's Cholesky. The region is the book's
+/// stability region: `C(B)` invertible, and `A(B)` stationary where that is
+/// enforced (`ar`).
 struct Rpem {
     p: usize,
+    ar: bool,
     par: Vec<f64>,
     r: Vec<f64>,
     v: f64,
@@ -129,7 +138,9 @@ impl Rpem {
             .zip(&d)
             .map(|(a, b)| a + gamma * b)
             .collect();
-        if !invertible_by_hand(&self.par[self.p..]) || invertible_by_hand(&cand[self.p..]) {
+        let inside = invertible_by_hand(&cand[self.p..])
+            && (!self.ar || stationary_by_hand(&cand[..self.p]));
+        if inside {
             self.par = cand;
         } else {
             self.refused += 1;
@@ -156,12 +167,15 @@ impl Rpem {
     }
 }
 
-/// The run's start as the hand recursion reads it (transforms off, so the
-/// unconstrained coordinates are the parameters).
-fn rpem_of(run: &est::Run, p: usize) -> Rpem {
+/// The run's start as the hand recursion reads it: a decayed run holds the
+/// parameters themselves and `R` in their coordinates, whatever the
+/// transforms.
+fn rpem_of(run: &est::Run, p: usize, ar: bool) -> Rpem {
     let [z, e, u, _, r, _] = run.rings.history();
+    assert!(run.decayed());
     Rpem {
         p,
+        ar,
         par: run.x.clone(),
         r: run.rm.clone(),
         v: run.v,
@@ -174,70 +188,97 @@ fn rpem_of(run: &est::Run, p: usize) -> Rpem {
     }
 }
 
-/// The step after the start is the book's recursion: an ARMA(1,1) and an
-/// ARMA(2,1) under a half-life of 150 rows, each row's prediction and the
-/// parameters, `V`, `R` and `sigma2` at the end, within the rounding two
-/// different solves of `R` give.
-#[test]
-fn the_step_is_ljung_and_soderstroms_rpem_with_a_forgetting_factor() {
-    for (ar, ma, seed) in [
-        (&[0.5][..], &[0.3][..], 31),
-        (&[0.5, -0.3][..], &[0.4][..], 32),
-    ] {
-        let n = 4000;
-        let ys = arma(ar, ma, n, seed);
-        let h = 150.0;
-        let c = decayed(
-            [ar.len(), 0, ma.len()],
-            [0, 0, 0, 0],
-            0,
-            Decay::Halflife(h),
-            false,
-        );
-        let f = Decay::Halflife(h).portable_factor(1.0);
-        let mut m = Sarima::new(c).unwrap();
-        let mut out = Step::default();
-        let mut t = 0;
-        while m.est[0].run.is_none() {
-            m.step_into(&[], &[Some(ys[t])], 1.0, 1.0, &mut out);
-            t += 1;
-            assert!(t < n / 2, "the start was never accepted");
+/// Runs the model and the hand recursion side by side from the model's
+/// start: the parameters after every row and each reported prediction
+/// within the rounding two different solves of `R` give, and the run's `V`,
+/// `R` and `sigma2` at the end. Returns the hand recursion (its refusals)
+/// and the rows reported.
+fn against_the_hand(c: SarimaCfg, ys: &[f64], w: impl Fn(usize) -> f64) -> (Rpem, usize) {
+    let p = c.order[0];
+    let ar = c.estimate.unwrap().enforce_stationarity;
+    let f = c.decay.portable_factor(1.0);
+    let n = ys.len();
+    let mut m = Sarima::new(c).unwrap();
+    let mut out = Step::default();
+    let mut t = 0;
+    while m.est[0].run.is_none() {
+        m.step_into(&[], &[Some(ys[t])], 1.0, 1.0, &mut out);
+        t += 1;
+        assert!(t < n / 2, "the start was never accepted");
+    }
+    let shape = m.cfg.shape().unwrap();
+    let start = m.est[0].run.as_ref().unwrap();
+    assert!(
+        shape.inside(&start.x, &mut Vec::new(), &mut Vec::new()),
+        "the start {:?} is outside the region",
+        start.x
+    );
+    let mut hand = rpem_of(start, p, ar);
+    let mut reported = 0;
+    for t in t..n {
+        let w = w(t);
+        m.step_into(&[], &[Some(ys[t])], 1.0, w, &mut out);
+        let want = hand.row(ys[t], w, f);
+        if out.pred[0].is_finite() {
+            reported += 1;
+            assert!((out.pred[0] - want).abs() < 1e-9, "row {t}");
         }
-        let mut hand = rpem_of(m.est[0].run.as_ref().unwrap(), ar.len());
-        let start = t;
-        let mut worst = 0.0_f64;
-        for t in start..n {
-            let w = 1.0 + (t % 3) as f64;
-            m.step_into(&[], &[Some(ys[t])], 1.0, w, &mut out);
-            let want = hand.row(ys[t], w, f);
-            worst = worst.max((out.pred[0] - want).abs());
-            assert!(m.est[0].run.is_some(), "row {t}: went back to the start");
-        }
-        let run = m.est[0].run.as_ref().unwrap();
-        assert!(
-            worst < 1e-9,
-            "{ar:?} {ma:?}: predictions differ by {worst:e}"
-        );
+        let run = m.est[0].run.as_ref().expect("went back to the start");
         for (a, b) in run.x.iter().zip(&hand.par) {
-            assert!((a - b).abs() < 1e-9, "{:?} vs {:?}", run.x, hand.par);
-        }
-        for (a, b) in run.rm.iter().zip(&hand.r) {
             assert!(
-                (a - b).abs() < 1e-9 * (1.0 + b.abs()),
-                "{:?} vs {:?}",
-                run.rm,
-                hand.r
+                (a - b).abs() < 1e-9,
+                "row {t}: {:?} vs {:?}",
+                run.x,
+                hand.par
             );
         }
-        assert!((run.v - hand.v).abs() < 1e-9 * hand.v);
-        assert!((run.sigma2 - hand.sigma2).abs() < 1e-9);
-        // `V` settles at the decayed weights' sum: `mean w / (1 - f)`.
-        let settled = 2.0 / (1.0 - f);
+    }
+    let run = m.est[0].run.as_ref().unwrap();
+    for (a, b) in run.rm.iter().zip(&hand.r) {
         assert!(
-            (run.v / settled - 1.0).abs() < 0.01,
-            "{} vs {settled}",
-            run.v
+            (a - b).abs() < 1e-9 * (1.0 + b.abs()),
+            "{:?} vs {:?}",
+            run.rm,
+            hand.r
         );
+    }
+    assert!((run.v - hand.v).abs() < 1e-9 * hand.v);
+    assert!((run.sigma2 - hand.sigma2).abs() < 1e-9);
+    (hand, reported)
+}
+
+/// The step after the start is the book's recursion, in the parameters' own
+/// coordinates on the default settings (the transforms on) and with them
+/// off alike: an ARMA(1,1) and an ARMA(2,1) under a half-life of 150 rows,
+/// uneven weights.
+#[test]
+fn the_step_is_ljung_and_soderstroms_rpem_with_a_forgetting_factor() {
+    for transforms in [true, false] {
+        for (ar, ma, seed) in [
+            (&[0.5][..], &[0.3][..], 31),
+            (&[0.5, -0.3][..], &[0.4][..], 32),
+        ] {
+            let n = 4000;
+            let ys = arma(ar, ma, n, seed);
+            let h = 150.0;
+            let c = decayed(
+                [ar.len(), 0, ma.len()],
+                [0, 0, 0, 0],
+                0,
+                Decay::Halflife(h),
+                transforms,
+            );
+            let f = Decay::Halflife(h).portable_factor(1.0);
+            let (hand, reported) = against_the_hand(c, &ys, |t| 1.0 + (t % 3) as f64);
+            assert!(reported > n / 2, "{ar:?} {ma:?}: {reported} rows reported");
+            // `V` settles at the decayed weights' sum: `mean w / (1 - f)`.
+            let settled = 2.0 / (1.0 - f);
+            assert!(
+                (hand.v / settled - 1.0).abs() < 0.01,
+                "{} vs {settled}",
+                hand.v
+            );
+        }
     }
 }
 
@@ -275,13 +316,13 @@ fn the_buffer_holds_the_decayed_weights_at_the_forward_scale() {
         assert_eq!(held.len(), rows.len());
         for (got, (p, w)) in held.iter().zip(&rows) {
             let want = w * 0.5_f64.powf((clock - p) / h);
-            let got = got / m.forward;
+            let got = got / m.est[0].forward;
             assert!(
                 (got - want).abs() <= 1e-12 * want.max(1e-300) || want < 1e-290,
                 "{got:e} vs {want:e}"
             );
         }
-        assert!(m.forward >= 0.5 && m.forward < ceiling);
+        assert!(m.est[0].forward >= 0.5 && m.est[0].forward < ceiling);
     }
 }
 
@@ -419,7 +460,7 @@ fn a_run_the_decay_leaves_underdetermined_goes_back_to_its_start() {
         if restarts {
             assert_eq!(twin.wait(0), Some(SarimaWait::Buffering));
             assert_eq!(twin.est[0].buf.len(), 1);
-            assert_eq!(twin.forward, 1.0);
+            assert_eq!(twin.est[0].forward, 1.0);
             // the target reports nothing until a start is accepted again,
             // which it is, from the rows after
             let rest =
@@ -451,7 +492,7 @@ fn a_factor_of_zero_starts_every_target_again() {
     }
     assert!(m.est[0].run.is_some());
     assert!(m.est[1].run.is_none() && m.est[1].buffering());
-    assert!(m.forward > 1.0);
+    assert!(m.est[1].forward > 1.0 && m.est[0].forward == 1.0);
     let gap = 1200.0 * h;
     assert_eq!(Decay::Halflife(h).portable_factor(gap), 0.0);
     m.step_into(&[], &[Some(ys[n - 1]), Some(ys[n - 1])], gap, 1.0, &mut out);
@@ -463,50 +504,38 @@ fn a_factor_of_zero_starts_every_target_again() {
     }
 }
 
-/// The projection into the region where the predictor is stable, on both
-/// sides: with the invertibility transform off, a step that would put a
-/// root of `C(B)` on or inside the unit circle is not taken (the parameters
-/// stay, `R` and `sigma2` step), and every other step is. On an MA(1) at
-/// `theta = -0.97` under a half-life of 40 rows, whose steps cross the
-/// bound often; each row's step is also taken by a clone with the
-/// projection off, which says which side the row is on.
+/// The projection into the region, on both sides, against the hand
+/// recursion's: a step whose candidate leaves the region is not taken (the
+/// parameters stay, `R` and `sigma2` step), every other step is. The
+/// moving-average factor is held invertible on the default settings (an
+/// MA(1) at `theta = -0.9` under a half-life of 40 rows: the transform
+/// keeps the start inside, and the step in the parameters' coordinates
+/// can cross); the autoregressive one stationary where
+/// `enforce_stationarity` is on (an AR(1) at 0.85 under a half-life of 25
+/// rows), and not where it is off, where the same series' steps cross 1.
 #[test]
-fn a_step_across_the_invertibility_bound_is_not_taken() {
+fn a_step_out_of_the_region_is_not_taken() {
     let n = 6000;
-    let ys = arma(&[], &[-0.97], n, 23);
-    let shape_cfg = decayed([0, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(40.0), false);
-    let shape = shape_cfg.shape().unwrap();
-    let mut m = Sarima::new(shape_cfg).unwrap();
-    let mut out = Step::default();
-    let (mut refused, mut taken) = (0, 0);
-    for t in 0..n {
-        let before = m.est[0].run.clone();
-        m.step_into(&[], &[Some(ys[t])], 1.0, 1.0, &mut out);
-        let (Some(mut free), Some(after)) = (before, m.est[0].run.as_ref()) else {
-            continue;
-        };
-        let x0 = free.x.clone();
-        let inside = shape.ma_invertible(&free.params(&shape));
-        let mut work = est::Work::default();
-        free.v *= Decay::Halflife(40.0).portable_factor(1.0);
-        free.slot(&shape, Some(ys[t]), 1.0, None, None, false, &mut work);
-        let crossed = inside && !shape.ma_invertible(&free.params(&shape));
-        if inside {
-            assert!(shape.ma_invertible(&after.params(&shape)), "row {t}");
-        }
-        if crossed {
-            assert_eq!(after.x, x0, "row {t}: a step across the bound was taken");
-            assert_eq!(after.rm, free.rm);
-            refused += 1;
-        } else {
-            assert_eq!(
-                after.x, free.x,
-                "row {t}: a step inside the region was not taken"
-            );
-            taken += 1;
-        }
-    }
-    assert!(refused > 0 && taken > 0, "refused {refused}, taken {taken}");
+    let ma = arma(&[], &[-0.9], n, 23);
+    let c = decayed([0, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(40.0), true);
+    let (hand, _) = against_the_hand(c, &ma, |_| 1.0);
+    assert!(hand.refused > 0, "no step across the invertibility bound");
+    let ar = arma(&[0.85], &[], n, 24);
+    let c = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(25.0), true);
+    let (hand, _) = against_the_hand(c, &ar, |_| 1.0);
+    assert!(hand.refused > 0, "no step across the stationarity bound");
+    let c = SarimaCfg {
+        estimate: Some(SarimaEstimate {
+            enforce_stationarity: false,
+            ..SarimaEstimate::default()
+        }),
+        ..decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(25.0), true)
+    };
+    let (hand, _) = against_the_hand(c, &ar, |_| 1.0);
+    assert_eq!(
+        hand.refused, 0,
+        "a step was refused where nothing is enforced"
+    );
 }
 
 /// A change of the true parameters: an AR(1) whose `phi` moves from 0.6 to
@@ -631,4 +660,392 @@ fn a_decay_is_refused_at_given_parameters() {
     let _: Shape = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Lam(0.99), true)
         .shape()
         .unwrap();
+}
+
+/// A pure autoregression's conditional residual is linear in its
+/// coefficients, so the decayed step in their own coordinates is recursive
+/// least squares with forgetting, started from the start's exact fit: at
+/// every row from the start on, the run's coefficients are the decayed
+/// weighted least squares of every row so far (zero pre-sample), solved here
+/// from the weighted normal equations summed explicitly at each row by
+/// faer's LU (`crate::oracle`), within 1e-9. An AR(1) near a bound (0.95)
+/// and an AR(2), uneven weights, the default settings (the transforms on).
+#[test]
+fn a_pure_autoregression_is_the_exact_decayed_least_squares_at_every_row() {
+    for (ar, h, seed) in [(&[0.95][..], 250.0, 51), (&[0.5, -0.3][..], 100.0, 52)] {
+        let n = 2500;
+        let p = ar.len();
+        let ys = arma(ar, &[], n, seed);
+        let w = |t: usize| 1.0 + (t % 3) as f64;
+        let f = Decay::Halflife(h).portable_factor(1.0);
+        let lags = |t: usize| -> Vec<f64> {
+            (1..=p)
+                .map(|i| if t >= i { ys[t - i] } else { 0.0 })
+                .collect()
+        };
+        let c = decayed([p, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(h), true);
+        let mut m = Sarima::new(c).unwrap();
+        let mut out = Step::default();
+        let (mut worst, mut rows) = (0.0_f64, 0);
+        for t in 0..n {
+            m.step_into(&[], &[Some(ys[t])], 1.0, w(t), &mut out);
+            let Some(run) = m.est[0].run.as_ref() else {
+                continue;
+            };
+            let (mut a, mut b) = (vec![0.0; p * p], vec![0.0; p]);
+            for i in 0..=t {
+                let wi = w(i) * f.powi((t - i) as i32);
+                let l = lags(i);
+                for r in 0..p {
+                    b[r] += wi * l[r] * ys[i];
+                    for s in 0..p {
+                        a[r * p + s] += wi * l[r] * l[s];
+                    }
+                }
+            }
+            let want = crate::oracle::solve(&a, &b);
+            for (got, want) in run.x.iter().zip(&want) {
+                worst = worst.max((got - want).abs());
+            }
+            rows += 1;
+        }
+        assert!(rows > n / 2, "{ar:?}: started for {rows} rows");
+        assert!(worst < 1e-9, "{ar:?}: {worst:e} from the exact fit");
+    }
+}
+
+/// The largest move of any coefficient in one row, and whether one ever
+/// took the other sign from the truth's, over `seeds` series of `n` rows.
+fn moves(ar: &[f64], ma: &[f64], h: f64, n: usize, seeds: std::ops::Range<u64>) -> (f64, bool) {
+    let (mut most, mut flipped) = (0.0_f64, false);
+    let truth: Vec<f64> = ar.iter().chain(ma).copied().collect();
+    for seed in seeds {
+        let ys = arma(ar, ma, n, seed);
+        let c = decayed(
+            [ar.len(), 0, ma.len()],
+            [0, 0, 0, 0],
+            0,
+            Decay::Halflife(h),
+            true,
+        );
+        let mut m = Sarima::new(c).unwrap();
+        let mut out = Step::default();
+        let mut last: Option<Vec<f64>> = None;
+        for y in &ys {
+            m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+            let now = m.est[0].run.as_ref().map(|r| r.x.clone());
+            if let (Some(a), Some(b)) = (&last, &now) {
+                for (x, y) in a.iter().zip(b) {
+                    most = most.max((x - y).abs());
+                }
+            }
+            if let Some(b) = &now {
+                flipped |= b.iter().zip(&truth).any(|(x, t)| x * t < 0.0);
+            }
+            last = now;
+        }
+    }
+    (most, flipped)
+}
+
+/// Finding A of the review: a step in the transforms' unconstrained
+/// coordinates, whose `R` forgets down to the Jacobian near a bound, threw a
+/// coefficient across the region (`phi` 0.969 to -0.047 in one row; 2.07 such
+/// moves a 10,000 rows on an AR(1) at 0.99 under a half-life of 250, 0.88 on
+/// an MA(1) at -0.95 under 60). In the parameters' own coordinates no
+/// coefficient moves more than 0.3 in a row and none takes the wrong sign:
+/// four seeds of 20,000 rows each.
+#[test]
+#[ignore = "extended: eight series of 20,000 rows"]
+fn no_coefficient_is_thrown_across_the_region() {
+    for (ar, ma, h) in [(&[0.99][..], &[][..], 250.0), (&[][..], &[-0.95][..], 60.0)] {
+        let (most, flipped) = moves(ar, ma, h, 20_000, 0..4);
+        assert!(most < 0.3, "{ar:?} {ma:?}: a move of {most}");
+        assert!(!flipped, "{ar:?} {ma:?}: a coefficient took the wrong sign");
+    }
+}
+
+/// A decayed run of `shape`'s at the parameters `x`, `R` and `sigma2` given,
+/// with Kish's count `kish` (`V = kish`, `V2 = kish`), regressors' moments
+/// `xm`.
+fn gated_run(shape: &Shape, x: &[f64], rm: &[f64], kish: f64, xm: &[f64]) -> est::Run {
+    est::Run {
+        x: x.to_vec(),
+        sigma2: 1.0,
+        v: kish,
+        rm: rm.to_vec(),
+        rings: est::Rings::new(shape),
+        v2: Some(kish),
+        xm: xm.to_vec(),
+    }
+}
+
+/// The running gate's reading of `run`.
+fn gate(shape: &Shape, run: &est::Run) -> Option<SarimaWait> {
+    run.gate(shape, est::MAX_SE, &mut est::Work::default())
+}
+
+/// The running gate, each of its four cuts on both sides, the standard
+/// errors from `R^-1` by faer's LU (`crate::oracle`):
+///
+/// 1. on the bound: an AR(2) whose last partial autocorrelation is `phi_2`,
+///    0.9991 (withheld) and 0.998 (reported, its standard error tiny), and
+///    not read with the transform off;
+/// 2. a standard error past `max_se`: an AR(1) at 0.3 whose `se = sqrt(1 / (r
+///    n))` is 0.101 and 0.099; a regressor's in its units, `sd / sqrt(r n)`;
+///    a regressor whose mean square is 0 not read; `R` not positive definite;
+/// 3. a one-coefficient factor within two standard errors of the bound:
+///    `phi + 2 se` at 1.001 and 0.999;
+/// 4. a factor pair the rows do not support: an ARMA(1,1) at `(0.2, -0.15)`
+///    with a correlated `R`, the Wald statistic `n b' [(R^-1)_bb]^-1 b` just
+///    under and over the first try's cut.
+#[test]
+fn the_running_gate_reads_each_cut_on_both_sides() {
+    use SarimaWait::{NotIdentified, OnBound};
+    let ar2 = decayed([2, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(100.0), true)
+        .shape()
+        .unwrap();
+    let r2 = [1.0, 0.0, 0.0, 1.0];
+    assert_eq!(
+        gate(&ar2, &gated_run(&ar2, &[0.0, 0.9991], &r2, 1e12, &[])),
+        Some(OnBound)
+    );
+    assert_eq!(
+        gate(&ar2, &gated_run(&ar2, &[0.0, 0.998], &r2, 1e12, &[])),
+        None
+    );
+    let off = Shape {
+        stationary: false,
+        ..ar2
+    };
+    assert_eq!(
+        gate(&off, &gated_run(&off, &[0.0, 0.9991], &r2, 1e12, &[])),
+        None
+    );
+
+    let ar1 = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(100.0), true)
+        .shape()
+        .unwrap();
+    // `se = sqrt(sigma2 / (r n))`: 0.101 and 0.099 at `r = 1`
+    for (se, want) in [(0.101, Some(NotIdentified)), (0.099, None)] {
+        let n = 1.0 / (se * se);
+        let r = [crate::oracle::inverse(&[1.0])[0]];
+        assert_eq!(
+            gate(&ar1, &gated_run(&ar1, &[0.3], &r, n, &[])),
+            want,
+            "se {se}"
+        );
+    }
+    assert_eq!(
+        gate(&ar1, &gated_run(&ar1, &[0.3], &[0.0], 1e6, &[])),
+        Some(NotIdentified),
+        "R not positive definite"
+    );
+    // cut 3: `phi + 2 se` past 1 and short of it, `se` under `max_se`
+    for (phi, want) in [(0.901, Some(OnBound)), (0.899, None)] {
+        let n = 1.0 / (0.05 * 0.05);
+        assert_eq!(
+            gate(&ar1, &gated_run(&ar1, &[phi], &[1.0], n, &[])),
+            want,
+            "phi {phi}"
+        );
+    }
+
+    // a regressor's standard error in its units: `sd / sqrt(r n)` with `sd =
+    // 2` (mean 1, mean square 5), past and under 0.1; a constant (no
+    // spread) read at its root mean square; a regressor whose every value
+    // was 0 not read at all
+    let x1 = decayed([0, 0, 0], [0, 0, 0, 0], 1, Decay::Halflife(100.0), true)
+        .shape()
+        .unwrap();
+    for (n, want) in [(390.0, Some(NotIdentified)), (410.0, None)] {
+        assert_eq!(
+            gate(&x1, &gated_run(&x1, &[0.5], &[1.0], n, &[1.0, 5.0])),
+            want,
+            "n {n}"
+        );
+        assert_eq!(
+            gate(&x1, &gated_run(&x1, &[0.5], &[1.0], n, &[2.0, 4.0])),
+            want,
+            "a constant, n {n}"
+        );
+    }
+    assert_eq!(
+        gate(&x1, &gated_run(&x1, &[0.0], &[1.0], 1.0, &[0.0, 0.0])),
+        None
+    );
+
+    // cut 4: `b = (0.2, -0.15)`, `R` correlated; the Wald statistic is `n
+    // b' [(R^-1)_bb]^-1 b = n b' R b` for the pair that is the whole of `R`
+    let arma = decayed([1, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(100.0), true)
+        .shape()
+        .unwrap();
+    let rm = [1.0, 0.4, 0.4, 1.0];
+    let b = [0.2, -0.15];
+    let inv = crate::oracle::inverse(&rm);
+    let per_row = crate::oracle::quad_form(&inv, &b);
+    let cut = est::pair_lr_cut(1);
+    for (by, want) in [(0.99, Some(NotIdentified)), (1.01, None)] {
+        let n = by * cut / per_row;
+        // the standard errors pass at this count, so the pair is the cut
+        assert!((inv[0] / n).sqrt() < 0.1 && (inv[3] / n).sqrt() < 0.1);
+        assert_eq!(
+            gate(&arma, &gated_run(&arma, &b, &rm, n, &[])),
+            want,
+            "{by}"
+        );
+    }
+}
+
+/// The running gate in a stream: an ARMA(1,1) at `(0.5, 0.4)` has every row
+/// reported once its start is past, under a half-life of 250 rows; when the
+/// series turns to white noise, which has no pair to identify, the
+/// coefficients walk the ridge where the two factors cancel, and from 10
+/// half-lives on its rows are withheld (`not_identified`); a read without the step (`predict`)
+/// reports what the step does, the prediction and the reason; and after a
+/// gap of 20 half-lives an AR(1), whose one parameter never takes it back to
+/// its start, reports the first row (a decay moves neither `R` nor Kish's
+/// count) and withholds the rows after it until its evidence is back.
+#[test]
+fn the_running_gate_withholds_what_the_evidence_does_not_hold() {
+    let n = 6000;
+    let h = 250.0;
+    // (rows withheld, rows a run reported or withheld) over `from..`
+    let share = |ys: &[f64], from: usize| {
+        let c = decayed([1, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(h), true);
+        let mut m = Sarima::new(c).unwrap();
+        let mut out = Step::default();
+        let (mut held, mut started) = (0, 0);
+        for (t, y) in ys.iter().enumerate() {
+            let read = m.predict_reported(&[], &[None], 1.0);
+            let open = m.est[0].run.is_some();
+            m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+            assert_eq!(read.pred[0].to_bits(), out.pred[0].to_bits(), "row {t}");
+            assert_eq!(read.withheld, out.withheld, "row {t}");
+            if open && t >= from {
+                started += 1;
+                if out.pred[0].is_nan() {
+                    assert_eq!(out.withheld, crate::Reason::NotIdentified, "row {t}");
+                    held += 1;
+                }
+            }
+        }
+        (held, started)
+    };
+    let ys = arma(&[0.5], &[0.4], n, 62);
+    let (held, started) = share(&ys, 0);
+    assert!(started > n / 2 && held == 0, "{held} of {started}");
+    let mut rng = 61;
+    let noise = ys[..3000]
+        .iter()
+        .copied()
+        .chain((0..5000).map(|_| normal(&mut rng)));
+    let noise: Vec<f64> = noise.collect();
+    let (held, started) = share(&noise, 3000 + 10 * h as usize);
+    assert!(
+        started > 2000 && held as f64 > 0.9 * started as f64,
+        "{held} of {started}"
+    );
+
+    let h = 100.0;
+    let ys = arma(&[0.6], &[], 3000, 63);
+    let c = decayed([1, 0, 0], [0, 0, 0, 0], 0, Decay::Halflife(h), true);
+    let mut m = Sarima::new(c).unwrap();
+    let mut out = Step::default();
+    for y in &ys[..2000] {
+        m.step_into(&[], &[Some(*y)], 1.0, 1.0, &mut out);
+    }
+    assert!(out.pred[0].is_finite(), "reported before the gap");
+    let mut after = Vec::new();
+    for (i, y) in ys[2000..].iter().enumerate() {
+        let d = if i == 0 { 20.0 * h } else { 1.0 };
+        m.step_into(&[], &[Some(*y)], d, 1.0, &mut out);
+        assert!(
+            m.est[0].run.is_some(),
+            "an AR(1) never goes back to its start"
+        );
+        after.push((out.pred[0].is_finite(), out.withheld));
+    }
+    assert!(
+        after[0].0,
+        "the first row after the gap is the fit before it"
+    );
+    let held = after[1..20].iter().filter(|r| !r.0).count();
+    assert!(held >= 15, "{held} of the next 19 withheld");
+    assert!(
+        after[1..20]
+            .iter()
+            .all(|r| r.0 || r.1 != crate::Reason::None)
+    );
+    assert!(after[900..].iter().all(|r| r.0), "never reported again");
+}
+
+/// A regressor that differences to 0 since the start (a constant under `d
+/// = 1`) has `psi` 0 and its row of `R` 0 off the diagonal: its diagonal is
+/// held at the 1 the start set, by that condition, where `(1 - a)` a row
+/// would take it to the least subnormal in about 1,075 half-lives; its
+/// coefficient stays at 0. 4,000 rows under a half-life of 2 rows.
+#[test]
+fn a_dead_regressors_diagonal_is_held() {
+    let n = 4000;
+    let order = [1, 1, 0];
+    let truth = params(&[0.4], &[], &[], &[], 1.0);
+    let x = vec![1.0; n];
+    let ys = simulate(order, [0, 0, 0, 0], &truth, &[], n, 71);
+    let c = SarimaCfg {
+        decay: Decay::Halflife(20.0),
+        ..estimated(order, [0, 0, 0, 0], 1)
+    };
+    let mut m = Sarima::new(c).unwrap();
+    let mut out = Step::default();
+    for t in 0..n {
+        let d = if t < 500 { 1.0 } else { 0.1 };
+        m.step_into(&x[t..t + 1], &[Some(ys[t])], d, 1.0, &mut out);
+    }
+    let run = m.est[0].run.as_ref().expect("never started");
+    assert!(run.decayed());
+    assert_eq!(run.rm[0], 1.0);
+    assert_eq!(run.rm[1], 0.0);
+    assert_eq!(run.x[0], 0.0);
+    assert_eq!(run.xm, [0.0, 0.0]);
+}
+
+/// Each target's forward scale is its own: a target that goes back to its
+/// start beside another still buffering starts from a scale of 1, as it
+/// would alone, so the two runs are the same to the bit. The second target
+/// is null on every row, so its buffer holds a run of slots throughout.
+#[test]
+fn a_targets_start_is_its_own_beside_another_buffering() {
+    let n = 3000;
+    let ys = arma(&[0.6], &[0.3], n, 81);
+    let h = 200.0;
+    let cfg = |targets: usize| SarimaCfg {
+        n_targets: targets,
+        ..decayed([1, 0, 1], [0, 0, 0, 0], 0, Decay::Halflife(h), true)
+    };
+    let (mut alone, mut beside) = (Sarima::new(cfg(1)).unwrap(), Sarima::new(cfg(2)).unwrap());
+    let (mut a, mut b) = (Step::default(), Step::default());
+    let (mut restarted, mut seen) = (false, false);
+    for t in 0..n {
+        // one row heavy enough to take the run back to its start
+        let w = match alone.est[0].run.as_ref() {
+            Some(run) if t > 1500 && !restarted => {
+                restarted = true;
+                2.0 * run.v
+            }
+            _ => 1.0,
+        };
+        alone.step_into(&[], &[Some(ys[t])], 1.0, w, &mut a);
+        beside.step_into(&[], &[Some(ys[t]), None], 1.0, w, &mut b);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {t}");
+        if restarted && !seen {
+            // the row it went back on: its buffer's first entry at a scale
+            // of 1, the other target's buffer at its own
+            seen = true;
+            assert!(beside.est[0].run.is_none());
+            assert!(beside.est[1].forward > 1.0 && beside.est[0].forward == 1.0);
+        }
+    }
+    assert!(restarted && alone.est[0].run.is_some());
+    assert_eq!(alone.est[0], beside.est[0]);
 }
