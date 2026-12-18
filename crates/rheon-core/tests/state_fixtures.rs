@@ -1606,7 +1606,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 continue;
             }
             if own_size_788::kept(schema, f.name) {
-                own_size_788::check(&case, &mut m, f, &what);
+                own_size_788::check(&case, &mut m, f, current, &what);
                 continue;
             }
             if glm_own_size::kept(schema, f.name) {

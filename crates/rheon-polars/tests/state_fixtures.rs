@@ -4954,7 +4954,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
             } else if own_size_788::kept(schema, f.name) {
-                // Pending the user's decision (PLAN 788).
+                // Rule 5's eighty-sixth exception (PLAN 788).
                 own_size_788::tier_a(&kind, &again, current, f, &what);
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.

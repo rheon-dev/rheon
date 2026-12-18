@@ -1,71 +1,103 @@
-//! Kept states (every kept set) of the models PLAN 788 moves to the
-//! weights' own size: **pending the user's decision** (rule 5: each
-//! relaxation of the frozen fixtures' checks is the user's).
+//! Kept `pa`, `ftrl` and `sgd` states (every kept set) under the weights'
+//! own size (PLAN 788, rule 5's eighty-sixth exception, the user's,
+//! 2026-12-18: "Switch").
 //!
 //! `pa` reads its step's weight over the stream's own size, `min(w/u, 1)`,
 //! `u = Σλ^a w² / Σλ^a w` ([`rheon_core`]'s `own_size`), and `ftrl` and
 //! `sgd` their gradient's, `d·z·w/u` (`sgd` its rate's cap, level and
 //! inverse-scaling rate too; a state saved before `sgd`'s step cap keeps
-//! the weight in its own units). A state saved before
-//! keeps no `u`: it loads with `u` at 1 for its history and goes on under
-//! the new reading from its fit as saved (tier (c)). Every kept case's
-//! stream weighs rows 0.5, 1 and 2.5 (and 0), so each continuation moves
-//! from its first such row after the load. The alternative the rule names
-//! -- a state saved before keeps the old reading -- needs no relaxation.
-//! Until the user chooses, this check measures each kept state's move from
-//! its frozen continuation and fails, naming them (`RHEON_PRINT_MOVES=1`
-//! prints every case's and gives no verdict).
+//! the weight in its own units). A state saved before keeps no `u`: it
+//! loads with `u` at 1 for its history and goes on under the new reading
+//! from its fit as saved (tier (c)). Every kept case's stream weighs rows
+//! 0.5, 1 and 2.5 (and 0), so each continuation moves from its first such
+//! row after the load, and the state no longer converts to the current
+//! fixture's bytes, whose history was fitted under the new reading.
+//!
+//! What is held: the state re-saves bytes that load back the same (tier
+//! (a)); its weights (`w_sum`, `w_target`, `kish`) and `cfg` are the
+//! current fixture's to the bit, as is `n_eff` on every row of the
+//! continuation; no prediction changes between withheld and served; and
+//! every prediction (and `sgd`'s Huber scale) is within [`bound`] of `1 +
+//! |frozen|` of the frozen continuation's. Measured on macOS arm64,
+//! 2026-12-18, the largest move of each: `pa` 0.258 (`pa_warming`), `ftrl`
+//! 0.1485 (`v72/ftrl_standardized`), `sgd` 3.12e-2.
 
 use super::*;
 use crate::cases::Run;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
     let _ = schema;
-    ["pa", "ftrl", "sgd"]
-        .iter()
-        .any(|m| name == *m || name.starts_with(&format!("{m}_")))
+    model(name).is_some()
 }
 
-pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, what: &str) {
+/// The model a kept case is of, by its name.
+fn model(name: &str) -> Option<&'static str> {
+    [("pa", "Pa"), ("ftrl", "Ftrl"), ("sgd", "Sgd")]
+        .into_iter()
+        .find(|(m, _)| name == *m || name.starts_with(&format!("{m}_")))
+        .map(|(_, tag)| tag)
+}
+
+/// The largest move of a prediction from its frozen continuation, against
+/// `1 + |frozen|`, just above each model's measured largest.
+fn bound(tag: &str) -> f64 {
+    match tag {
+        "Pa" => 0.26,
+        "Ftrl" => 0.15,
+        _ => 3.2e-2,
+    }
+}
+
+pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, current: &Fixture, what: &str) {
+    let tag = model(f.name).unwrap();
     let saved = named(&m.state());
     let again = load(case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(
         named(&again.state()) == saved,
         "{what}: saved, loaded, saved"
     );
-    let (mut moved, mut flips, mut largest, mut first) = (0, 0, 0.0f64, None);
+    let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+    let (ours, theirs) = (decode(&saved), decode(&current.bytes()));
+    for key in ["cfg", "w_sum", "w_target", "kish"] {
+        assert_eq!(
+            at(&ours, &["model", tag, key]),
+            at(&theirs, &["model", tag, key]),
+            "{what}: {key} is the current fixture's"
+        );
+    }
+    let limit = bound(tag);
+    let (mut moved, mut largest) = (0, 0.0f64);
     for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {
         let got = m.step(row);
         assert_eq!(
             got.n_eff.to_bits(),
             frozen.n_eff.to_bits(),
-            "{what}, row {i}: n_eff"
+            "{what}, row {i}: n_eff {} against {}",
+            got.n_eff,
+            frozen.n_eff
         );
-        for (g, w) in got.pred.iter().zip(&frozen.pred) {
-            if g.is_nan() != w.is_nan() {
-                flips += 1;
-                continue;
-            }
+        assert_eq!(got.pred.len(), frozen.pred.len(), "{what}, row {i}");
+        assert_eq!(got.extra.len(), frozen.extra.len(), "{what}, row {i}");
+        let pairs = got.pred.iter().zip(&frozen.pred);
+        for (g, w) in pairs.chain(got.extra.iter().zip(&frozen.extra)) {
+            assert_eq!(
+                g.is_nan(),
+                w.is_nan(),
+                "{what}, row {i}: withheld or served anew ({g:e} against {w:e})"
+            );
             if g.is_nan() || g.to_bits() == w.to_bits() {
                 continue;
             }
             moved += 1;
-            first.get_or_insert(i);
-            largest = largest.max((g - w).abs() / (1.0 + w.abs()));
+            let gap = (g - w).abs() / (1.0 + w.abs());
+            assert!(
+                gap <= limit,
+                "{what}, row {i}: {g:e} against the frozen {w:e}, {gap:e} of 1 + |frozen|"
+            );
+            largest = largest.max(gap);
         }
     }
-    let line = format!(
-        "{what}: {moved} predictions moved (first on row {first:?}), at most {largest:e} of \
-         1 + |frozen|; {flips} withheld or served anew"
-    );
     if std::env::var_os("RHEON_PRINT_MOVES").is_some() {
-        // Measuring: every case's line, and no verdict.
-        eprintln!("{line}");
-        return;
+        eprintln!("{what}: {moved} values moved, at most {largest:e} of 1 + |frozen|");
     }
-    assert!(
-        moved == 0 && flips == 0,
-        "{line}. PLAN 788 moves kept states of the weights' own size; the relaxation (or \
-         keeping the old reading for them) is the user's"
-    );
 }

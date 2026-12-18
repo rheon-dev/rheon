@@ -395,15 +395,24 @@ functions or window operators, outside the `Moves:` grammar.
   `l2`). The first row of a stream is its own size whatever its
   weight, so it takes a whole step; and a row far heavier than the rest
   makes the rest light beside it until it fades, as it is most of the
-  stream's weight. A comparison with scikit-learn's or river's weighted
-  steps, which read the weight in its own units, holds at weights of 1.
-  Saved states: a state saved before keeps no `u`; it loads with `u` at 1
-  for its history and goes on under the new reading from its fit as saved
-  (tier (c)). The frozen states, whose rows weigh 0, 0.5, 1 and 2.5, move:
-  pending the user's decision on rule 5's relaxation (or on keeping the old
-  reading for saved states). Moves: `pa.pred_*`, `pa.resid_*`, `pa.coef`,
-  `ftrl.pred_*`, `ftrl.resid_*`, `ftrl.coef`, `sgd.pred_*`, `sgd.resid_*`,
-  `sgd.coef`.
+  stream's weight. scikit-learn's `SGDRegressor`, river's and Vowpal
+  Wabbit's weighted steps, which read the weight in its own units, are the
+  same recursions handed `w/u` as the row's weight. Saved states (rule 5's
+  eighty-sixth exception): a state saved before keeps no `u`; it loads with
+  `u` at 1 for its history and goes on under the new reading from its fit
+  as saved, so a state whose rows weighed other than 0 and 1 parts from its
+  old continuation from its first such row after the load. Its `n_eff`,
+  weights, clocks and withheld rows continue to the bit; its predictions,
+  residuals, coefficients and every statistic read from them move (the
+  frozen states, whose rows weigh 0, 0.5, 1 and 2.5: by up to 0.26 of `1 +
+  |v|` in `pa`, 0.15 in `ftrl` and 0.032 in `sgd`; 2.2.0's files on the
+  release workload by up to 0.079 in a prediction and 0.25 in a
+  diagnostic). A state whose rows all weighed 0 or 1, and an `sgd` state
+  saved before its step's cap, continue to the bit. Moves: `pa.*`, `ftrl.*`,
+  `sgd.*` (on weighted rows: `pred_*`, `resid_*` and `coef`, and every field
+  read from them, `zscore_*`, `lo_*`, `hi_*`, `coverage_*`, `ic_*`, `r2_*`,
+  `hit_rate_*`, `abs_resid_q*`, `autocorr_*` and the diagnostics such as
+  `breusch_pagan_*`; `weight_sum` and `withheld_reason` do not move).
 
 ### Performance
 
