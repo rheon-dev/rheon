@@ -62,7 +62,7 @@ def glm(
     of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
     standard errors read about ``sqrt(u)`` too wide and the gate opens later.
     And weights that vary with the features are read through the one number
-    ``u``: the error of a direction the heavy rows favour reads somewhat low.
+    ``u``: the error of a direction the heavy rows favor reads somewhat low.
     ``min_weight`` counts each target's own valid rows.
 
     ``targets``

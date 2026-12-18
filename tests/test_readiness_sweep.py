@@ -630,6 +630,11 @@ def test_a_gate_never_moves_the_state(kind: str, variant: str, name: str):
         drop = drop | {"unreachable"}
     if kind in KISH_KINDS and "min_weight" in gate:
         drop = drop | {"kish"}
+        # `glm` keeps one sum of the squared weights: in the floor's `kish`
+        # where the default floor reads Kish's size, else as its gate's own
+        # (PLAN 782). The same sum moves field with the floor.
+        if kind == "glm":
+            drop = drop | {"w_target_sq"}
     assert_the_state_is_the_same(
         state(kind, variant, _base(kind, gate)), state(kind, variant, gate), what, drop
     )
