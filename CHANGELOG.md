@@ -282,6 +282,40 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`kalman` no longer pins a slope for good when a feature's first two
+  values nearly tie** (PLAN 795). Under `standardize` a feature's first
+  usable scale rests on its first two values; where they fall within about
+  2e-3 of its spread, that scale is over 1024 times below the next row's.
+  The row that sizes the slope reads the feature thousands of scales out,
+  which shrinks the slope's variance as it should in those coordinates, and
+  the move of the coordinates that follows is past what one re-map carries
+  (a factor of 1024 in a scale, or 1024 scales in a mean). That re-map was
+  refused whole, and the filter kept its numbers as numbers of the new
+  coordinates: the slope's variance read about a million times too small,
+  near 1e-6 of the noise, and with no process noise the slope stayed near
+  its prior for ever. On `y = 0.5 + x0 + 2 x1 + noise` it read -0.01 after
+  3,000 rows at `coef_half_life=inf` and 1.70 at 200, against 2.01 and
+  1.96 on the same data without the tie, at any `p0`, in either
+  `covariance_form` and with the gate on or off; a Poisson `filter="ekf"`
+  read -0.003 for a slope of 0.5. About one feature-stream in a thousand
+  meets it. Now a slot whose re-map is past that limit, or whose own mapped
+  numbers would not be finite, is re-opened: its coefficient and its row
+  and column of the covariance go to 0, the other coefficients keep what
+  they learned and are re-mapped, and the next row that observes the target
+  gives the slot its prior again, in the moments as they stand, as a
+  feature whose scale becomes usable late gets it. Under a `coef_prior` the
+  slope returns to its prior function, and the intercept keeps the
+  coefficients in the caller's units where they were. On the tied streams
+  above the fit now reads 2.01, 1.96 and 0.502, the untied streams' own
+  numbers. Streams that never reach such a re-map do not move by a bit
+  (5 `kalman` cases of 4 specs each, 8,000 to 20,000 rows, grouped, with
+  nulls and a save and load: no output and no state byte moved). No other
+  model carries a fit across a change of the standardizer's coordinates,
+  and none moves. A saved state loads and goes on under the new rule; a
+  slope a state already holds pinned stays as it was saved, since a
+  collapsed variance cannot be told from a converged one, and any later
+  re-map past the limit re-opens. Moves: `kalman.*`.
+
 - **`spectral(method="lomb_scargle")` no longer reads a level's spread as rows
   of one value** (PLAN 796; in 2.2.0). Under `detrend` each target's sums are
   kept about an anchor, which moved, on the first row departing from sums

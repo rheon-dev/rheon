@@ -959,17 +959,19 @@ fn a_state_damaged_in_any_one_part_is_refused() {
     assert_eq!(cases.len(), 24);
 }
 
-/// The re-map is refused whole where it would move the coordinates past
+/// The re-map is refused where it would move the coordinates past
 /// `REMAP_LIMIT` or leave a number that is not finite -- each `b'`,
 /// `P'`'s diagonal and `P'_00` (the module doc) -- and made otherwise
-/// (docs/PLAN.md task 218). Refused, `b` and `P` keep their bits; either
+/// (docs/PLAN.md task 218). Refused, the slope it cannot carry is
+/// re-opened, 0 in `b` and in `P`'s row and column, and the intercept,
+/// whose coordinate does not move, keeps its numbers (task 795); either
 /// way the anchor moves to the moments. Each case is a state a file can
 /// hold: a filter fitted on a short stream, its `b`, `P` and anchor set
 /// so that the map from the anchor to the moments is `a` and `c`, and
 /// each refusal turns on one number alone -- `b_1 a`, `b_0 + c b_1`,
 /// `P_11 a²`, a scale past the limit -- beside the cases on either side.
 #[test]
-fn the_re_map_is_refused_whole_past_its_limit_or_a_number() {
+fn the_re_map_re_opens_what_it_cannot_carry() {
     let mut base = Kalman::new({
         let mut c = cfg(1, 1, vec![50.0]);
         c.decay = Decay::Lam(0.9);
@@ -1082,8 +1084,10 @@ fn the_re_map_is_refused_whole_past_its_limit_or_a_number() {
         m.mark_live::<false>();
         m.follow_the_moments();
         if refused {
-            assert_eq!(m.beta[0], b, "{what}: b kept");
-            assert_eq!(m.p[0], p, "{what}: P kept");
+            // The slope re-opened, the intercept's numbers kept (PLAN 795).
+            assert_eq!(m.beta[0], [b[0], 0.0], "{what}: b_0 kept, b_1 re-opened");
+            assert_eq!(m.p[0], [p[0], 0.0, 0.0, 0.0], "{what}: P_00 kept");
+            assert!(!m.live[1], "{what}: the slot holds nothing");
         } else {
             for (got, want) in m.beta[0]
                 .iter()

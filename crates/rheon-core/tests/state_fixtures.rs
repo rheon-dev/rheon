@@ -986,6 +986,16 @@ const ATTEMPTS_FROM_LOAD: &[&str] = &[
 /// forecasts, so its continuation is the frozen one to the bit.
 const ROWS_COUNT_FROM_LOAD: &[&str] = &["kalman_smooth_break"];
 
+/// The cases whose rows pass through a re-map past `REMAP_LIMIT`, which
+/// 2.2.0 refused whole, keeping `b` and `P` as numbers of the new
+/// coordinates, and this build answers by re-opening the slot it cannot
+/// carry (PLAN 795; rule 5's eighty-fifth exception, the user's,
+/// 2026-12-18). A kept state holds the slot as 2.2.0 left it, pinned, and
+/// cannot convert to the current fixture's bytes, whose slot was re-opened
+/// on the same rows. It loads, saves bytes that load back the same, and
+/// goes on to its frozen continuation to the bit.
+const REOPENED_SLOT: &[(u32, &str)] = &[(75, "kalman_smooth_break")];
+
 /// `v` with the rows' EW count taken out of every map
 /// ([`ROWS_COUNT_FROM_LOAD`]).
 fn without_rows_count(v: &rmpv::Value) -> rmpv::Value {
@@ -1804,6 +1814,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if kalman_discount::kept(schema, f.name) {
                 kalman_discount::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if REOPENED_SLOT.contains(&(schema, f.name)) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema == 72 && ROWS_COUNT_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));

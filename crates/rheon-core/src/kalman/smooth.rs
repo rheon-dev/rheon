@@ -51,7 +51,8 @@
 //!
 //! **Breaks.** Where the filter does not continue itself the step back
 //! cannot cross: a covariance sized again after losing its definiteness, a
-//! re-map refused (the anchor moves and `b`, `P` keep their numbers), and a
+//! re-map that re-opens a slot it cannot carry (the slot's coefficient and
+//! covariance go to 0, docs/PLAN.md task 795), and a
 //! `P⁻` whose Cholesky meets a pivot that is not a positive number. The
 //! slot before such a break keeps its filtered pair as its smoothed one,
 //! `G_n = 0`, `c_n = b_n`, `K_n = P_n`, so the observations before it are
