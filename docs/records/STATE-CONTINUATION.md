@@ -2499,17 +2499,22 @@ is held to its frozen continuation within 0.15 of `1 + |frozen|` in every
 prediction (not to the bit, and not to the current fixture's, whose state
 holds `Q` from the start), with at most one prediction a case withheld or
 served anew beside those the seventy-second exception withholds. Measured
-(`|got − frozen| / (1 + |frozen|)`, 16 rows after the load): `v72/glm_refit`
-0.099, `v72..v73/glm_adaptive` 0.099, `v74/glm_adaptive` 0.0079 and its
+(`|got − frozen| / (1 + |frozen|)`, 16 rows after the load; the kept sets
+are `v72/` and `v75/`, the set PLAN 763 copied before schema 76, since PLAN
+791 deleted `v73/` and `v74/`, which held the same `glm` cases): `v72/glm_refit`
+0.099, `v72/glm_adaptive` 0.099, `v75/glm_adaptive` 0.0079 and its
 second target served on row 15 where the frozen frame withheld it,
-`v73..v74/glm_null_target` 0.084, `v72..v74/glm_poisson` 0.082,
-`v72..v74/glm_refit_clock` 0.079, `v74/glm_refit` 0.078,
-`v72..v74/glm_binomial` 0.054, `v72..v74/glm_refit_done` 0.050,
-`v73..v74/glm_cadence_first_period` 0.040, `v73..v74/glm_raw_ridge` 0.022,
-`v74/glm_standardized_gamma` 0.018, `v72..v74/glm_gamma_draws` 0.017,
-`v73..v74/glm_standardized` 0.016, `v72..v74/glm_level` 0.015,
-`v73..v74/glm_cadence` 8.1e-6, `v72..v74/glm_cap` none; from the first row
-of weight 0.5 or 2.5 after the load (rows 1 to 5), 13 to 26 of each case's
+`v75/glm_null_target` 0.084, `v72/glm_poisson` and `v75/glm_poisson` 0.082,
+`v72/glm_refit_clock` and `v75/glm_refit_clock` 0.079, `v75/glm_refit`
+0.078, `v75/glm_kish` (with the floor's sums) 0.065, `v72/glm_binomial` and
+`v75/glm_binomial` 0.054, `v72/glm_refit_done` and `v75/glm_refit_done`
+0.050, `v75/glm_cadence_first_period` 0.040, `v75/glm_adaptive_midway`
+0.036, `v75/glm_raw_ridge` 0.022, `v75/glm_standardized_gamma` 0.018,
+`v72/glm_gamma_draws` and `v75/glm_gamma_draws` 0.017,
+`v75/glm_standardized` 0.016, `v72/glm_level` and `v75/glm_level` 0.015,
+`v75/glm_cadence` 8.1e-6, `v72/glm_cap` and `v75/glm_cap` none (26 cases,
+`RHEON_PRINT_MOVES=1`); from the first row
+of weight 0.5 or 2.5 after the load (rows 1 to 5), 13 to 28 of each case's
 32 predictions (one target in `glm_binomial`). The current set's frozen
 continuations, before they were regenerated, moved the same way and from
 the same rows, `glm_kish` (with the floor's sums) by 0.065 from row 2.
@@ -2560,16 +2565,19 @@ The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the
 bound's pins and gates those specs' rows otherwise. Which states (14 cases,
-69 files): `bank_reset`, `bank_reset_held` (v64..v75; spec `reset`);
-`bank_drift_kinds` (v71..v75; `cusum`, `adwin`, `ddm`, `eddm`, `kswin`);
-`bank_conformal_scores` (v72..v75; `p_clock`); `bank_constrained`
+29 files, in the kept sets PLAN 791 left: 61 to 64, 67, 72 and 75):
+`bank_reset`, `bank_reset_held` (v64, v67, v72, v75; spec `reset`);
+`bank_drift_kinds` (v72, v75; `cusum`, `adwin`, `ddm`, `eddm`, `kswin`);
+`bank_conformal_scores` (v72, v75; `p_clock`); `bank_constrained`
 (`rls_con`); `bank_drift_ranges` (`fixed`, `window`, `ddm_sigma`);
 `bank_kalman_extras` (`lin_extras`); `bank_label_clock` (`labelled_ts`);
 `bank_since_2_0` (`state`, a `kalman` with an explicit `q`);
 `bank_smoothed` (`smoothed`); `bank_smoothed_embargo` (`kalman_emb`), each
-v72..v75; `bank_robust_se_warming` (v75; `warm_rls`; v73..v74 stay under the
-seventy-seventh, which holds the same tier); `bank_smooth_span` (v73..v75;
-`kalman_span`, `kalman_span_emb`); `bank_pinned` (v74..v75; `clocked`). Each
+v72, v75; `bank_robust_se_warming` (v75; `warm_rls`); `bank_smooth_span`
+(v75; `kalman_span`, `kalman_span_emb`); `bank_pinned` (v75; `clocked`).
+Written with 69 files over v64..v75; the sets of 65, 66, 68 to 71, 73 and
+74 went with 791 (counted from `gate_form_kept::specs` on the merged tree,
+2026-12-18). Each
 loads, saves bytes that load back the same (tier (a)), holds a released form
 in its pins, and continues its frozen frames to the bit on every field, the
 named specs' fields held to the kept frames rather than the current

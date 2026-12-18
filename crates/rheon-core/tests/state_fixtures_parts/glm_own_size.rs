@@ -1,5 +1,6 @@
-//! Kept `v72/` to `v74/` `glm` states under the weights' own size (PLAN
-//! 782, rule 5's eighty-first exception, the user's, 2026-12-18).
+//! Kept `v72/` and `v75/` `glm` states under the weights' own size (PLAN
+//! 782, rule 5's eighty-first exception, the user's, 2026-12-18; `v73/`
+//! and `v74/` went with task 791, and `v75/` is the set 763 kept).
 //!
 //! `glm` reads its rows at their weights over their own size `u = Q/d`
 //! (`Q = Σ λ^(2 age) w²`, `d = Σ λ^(2 age) w`), and its ridge is `R`
@@ -14,9 +15,9 @@
 //! |frozen|` of the frozen continuation's (measured at most 0.099, on
 //! `v72/glm_refit`, a half-life of 10 rows, where `R u` is 1.39 pseudo-rows
 //! against a Kish size of about 14); and at most one prediction of a case
-//! changes between withheld and served (one: `v74/glm_adaptive`, row 15,
+//! changes between withheld and served (one: `v75/glm_adaptive`, row 15,
 //! its second target, now served), besides those the seventy-second
-//! exception withholds in a kept mid-buffer state of 72 or 73
+//! exception withholds in a kept mid-buffer state of 72
 //! ([`glm_first_rows`]).
 
 use super::*;
@@ -27,7 +28,7 @@ use crate::cases::Run;
 const BOUND: f64 = 0.15;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
-    (72..=74).contains(&schema) && name.starts_with("glm")
+    matches!(schema, 72 | 75) && name.starts_with("glm")
 }
 
 pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, schema: u32, what: &str) {
