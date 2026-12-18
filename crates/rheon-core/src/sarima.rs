@@ -1131,10 +1131,13 @@ impl Sarima {
             (!w.is_nan()).then_some(w)
         });
         let decays = self.cfg.decay.decays();
-        let at = est::Gate {
+        // The start's gate, built where a target buffers: its `cap` is
+        // arithmetic over the settings (`buffer_slots`), which a stepped run
+        // never reads, so a row does not pay for it.
+        let at = |cfg: &SarimaCfg| est::Gate {
             floor,
             bound,
-            cap: self.cfg.buffer_slots(),
+            cap: cfg.buffer_slots(),
             decays,
         };
         // A run whose moving-average part is not invertible, with the
@@ -1169,14 +1172,14 @@ impl Sarima {
                 None => f64::NAN,
             };
             self.est[j].forget();
-            self.est[j].buffer(&shape, w, weight, kept_xw, &at);
+            self.est[j].buffer(&shape, w, weight, kept_xw, &at(&self.cfg));
             self.series[j].push(y.unwrap_or(f64::NAN), y.is_some(), depth);
             return (y_hat - lpart, gated);
         }
         let y_hat = match self.est[j].run.as_mut() {
             Some(run) => run.slot(&shape, w, weight, xw, kept_xw, &mut self.est_work) - lpart,
             None => {
-                self.est[j].buffer(&shape, w, weight, kept_xw, &at);
+                self.est[j].buffer(&shape, w, weight, kept_xw, &at(&self.cfg));
                 f64::NAN
             }
         };
@@ -1213,6 +1216,7 @@ impl Sarima {
         }
     }
 
+    #[inline]
     fn push_x(&mut self, x: Option<&[f64]>) {
         let depth = self.cfg.depth() as usize;
         if depth == 0 {

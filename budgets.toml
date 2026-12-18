@@ -370,7 +370,7 @@ budget = 3363419
 
 [instructions.sarima]
 what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
-budget = 8427576
+budget = 8640000
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"
@@ -4667,6 +4667,14 @@ to = 12323620
 date = 2026-12-17
 reason = "PLAN 718's group closes and PLAN 777's drain, ready/age and flag-restart work per (spec, group); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 12,323,620 (+2.14%)"
 changelog = "The bank's group closes and drain checks"
+
+[[raised]]
+key = "instructions.sarima"
+from = 8427576
+to = 8640000
+date = 2026-12-18
+reason = "PLAN 767's decayed step and PLAN 787's projected step put a dispatch, a region check and a gate's plumbing on the undecayed row's path: +2.7% on arm64 (7,609,783 at 401b10bd3 to 7,816,806, instructions retired for the block, minimum of ten runs, the same checksum), about +200 instructions a row, the split of one function into several and the new per-row reads (PLAN 785 adds none); CI's first count at fcdaee681 (run 50243831932) was 8,817,370, +4.63%, of which the eager `buffer_slots` per row (-168,000 on arm64) is recovered; the figure is that count scaled by the arm64 ratio, to be tightened to CI's next count"
+changelog = "`sarima` costs about 200 instructions a row more on its undecayed path"
 
 [[signoff]]
 key = "instructions.micro"
