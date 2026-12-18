@@ -3,8 +3,10 @@
 //! relaxation of the frozen fixtures' checks is the user's).
 //!
 //! `pa` reads its step's weight over the stream's own size, `min(w/u, 1)`,
-//! `u = Σλ^a w² / Σλ^a w` ([`rheon_core`]'s `own_size`), and `ftrl` its
-//! gradient's, `(p − y)·z·w/u`. A state saved before
+//! `u = Σλ^a w² / Σλ^a w` ([`rheon_core`]'s `own_size`), and `ftrl` and
+//! `sgd` their gradient's, `d·z·w/u` (`sgd` its rate's cap, level and
+//! inverse-scaling rate too; a state saved before `sgd`'s step cap keeps
+//! the weight in its own units). A state saved before
 //! keeps no `u`: it loads with `u` at 1 for its history and goes on under
 //! the new reading from its fit as saved (tier (c)). Every kept case's
 //! stream weighs rows 0.5, 1 and 2.5 (and 0), so each continuation moves
@@ -19,7 +21,7 @@ use crate::cases::Run;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
     let _ = schema;
-    ["pa", "ftrl"]
+    ["pa", "ftrl", "sgd"]
         .iter()
         .any(|m| name == *m || name.starts_with(&format!("{m}_")))
 }

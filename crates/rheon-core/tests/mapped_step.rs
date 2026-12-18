@@ -264,8 +264,8 @@ struct Seen<'a> {
     sc: &'a [f64],
     w: f64,
     /// The weights' own size with the row in, `Σλ^a w² / Σλ^a w` over the
-    /// rows that carried the target (PLAN 788): `pa` reads its step's
-    /// weight over it.
+    /// rows that carried the target (PLAN 788): `pa` and `sgd` read their
+    /// step's weight over it.
     u: f64,
     spread: f64,
 }
@@ -421,7 +421,8 @@ fn pa_past_the_switch_steps_and_projects_as_written() {
 }
 
 /// `sgd`'s step after the switch under the squared loss (the module doc):
-/// `d = p − y`, `g_i = d z_i w + l2 s_i b_i` and `g_0 = d w`, each clipped,
+/// `d = p − y`, `g_i = d z_i w/u + l2 s_i b_i` and `g_0 = d w/u`, each
+/// clipped (`u` the weights' own size, PLAN 788),
 /// `Δβ = −lr g`; then mapped and projected. Each constraint, with and
 /// without an intercept, the clip binding now and then.
 #[test]
@@ -464,9 +465,9 @@ fn sgd_past_the_switch_steps_and_projects_as_written() {
                 let dbeta = (0..s.z.len())
                     .map(|i| {
                         let g = if i < off {
-                            d * s.w
+                            d * (s.w / s.u)
                         } else {
-                            d * s.z[i] * s.w + l2 * (s.sc[i - off] * s.b[i])
+                            d * s.z[i] * (s.w / s.u) + l2 * (s.sc[i - off] * s.b[i])
                         };
                         clipped.set(clipped.get() + usize::from(g.abs() > clip));
                         -lr * g.clamp(-clip, clip)

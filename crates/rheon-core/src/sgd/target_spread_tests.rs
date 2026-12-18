@@ -269,7 +269,9 @@ fn the_level_and_the_spread_survive_a_save() {
 /// The level's rule, by hand, on rows whose features are 0, so no slope
 /// moves and the intercept's recursion is the whole fit: `a = w / Σw` with
 /// the row in, the step `−a·d` under the squared and Huber losses while
-/// the rate's gain on the intercept is below the mean's, `lr·Σw < 1`, or
+/// the rate's gain on the intercept, `lr·w/u` with `u = Σλ^a w²/Σλ^a w`
+/// the weights' own size (PLAN 788, decayed as the target's weight is), is
+/// below the mean's, `lr·Σw/u < 1`, or
 /// the target's spread is not yet known, `(n − 1)·0.3² < 2` with `n`
 /// Kish's count; `a·(y − p)` under the sign-valued losses while it is not;
 /// the first row's step alone, and the gradient's step after, for good once
@@ -294,6 +296,10 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
         let (mut b0, mut w_sum, mut w2_sum) = (0.0f64, 0.0f64, 0.0f64);
         let (mut by_mean, mut by_rate) = (0, 0);
         let mut settled = false;
+        // The weights' own size, kept as the model keeps it (a running
+        // mean over the target's weight, aged by each row's clock as that
+        // weight is).
+        let (mut unit, mut w_t) = (1.0f64, 0.0f64);
         for i in 0..300 {
             let w = if i % 13 == 5 {
                 0.0
@@ -304,17 +310,24 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
             let scale = m.scale(0);
             let p = m.step(&x, &[y], 1.0, w).pred[0];
             assert_eq!(p.to_bits(), b0.to_bits(), "{what}, row {i}: the prediction");
+            let lam = Decay::Halflife(300.0).factor(1.0);
+            let held = lam * w_t;
+            w_t = held;
             let Some(y) = y.filter(|_| w > 0.0) else {
                 continue;
             };
             let first = w_sum == 0.0;
             w_sum += w;
             w2_sum += w * w;
+            unit = crate::own_size::after(unit, held, w);
+            w_t += w;
             let a = w / w_sum;
             let young = (w_sum * w_sum / w2_sum - 1.0) * (0.3 * 0.3) < 2.0;
             let d = m.dloss(p, y, scale);
             let (level, warm) = match loss {
-                SgdLoss::Squared | SgdLoss::Huber { .. } => (-a * d, young || lr * w_sum < 1.0),
+                SgdLoss::Squared | SgdLoss::Huber { .. } => {
+                    (-a * d, young || lr * (w_sum / unit) < 1.0)
+                }
                 _ => (a * (y - p), young),
             };
             settled |= !first && !warm;
@@ -322,7 +335,7 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
                 b0 += level;
                 by_mean += 1;
             } else {
-                b0 -= lr * (d * w).clamp(-f64::INFINITY, f64::INFINITY);
+                b0 -= lr * (d * (w / unit)).clamp(-f64::INFINITY, f64::INFINITY);
                 by_rate += 1;
             }
             assert_eq!(
@@ -337,12 +350,14 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
 }
 
 /// The two gains on the intercept are compared as gains (review 584,
-/// M6-5): the running mean's `w / W` against the rate's `lr · w`, so the
-/// mean's step is taken while `lr · W < 1`, at every scale of the weights.
-/// At a constant weight of 1/8 and a rate of 0.01 that is rows 1 to 799,
-/// where comparing the mean's gain with the rate itself, `w / W > lr`, took
-/// the rate's step from row 100 on, eight times smaller than the mean's.
-/// From row 800 the rate's step, for good. Rows whose features are 0, so
+/// M6-5): the running mean's `w / W` against the rate's `lr · w / u`, the
+/// row's weight read over the weights' own size `u` (PLAN 788), so the
+/// mean's step is taken while `lr · W / u < 1`, at every scale of the
+/// weights. At a constant weight of 1/8, `u = 1/8`, and a rate of 0.01 that
+/// is rows 1 to 99, as at a weight of 1: the rate's step is `lr·d` whatever
+/// the weights' unit. (Read in the weight's own units the rate's step was
+/// eight times smaller, `lr·d/8`, and the mean's was taken to row 799.)
+/// From row 100 the rate's step, for good. Rows whose features are 0, so
 /// the intercept is the whole fit.
 #[test]
 fn the_level_compares_the_two_gains_on_the_intercept() {
@@ -366,13 +381,13 @@ fn the_level_compares_the_two_gains_on_the_intercept() {
         w_sum += w;
         if n == 1 {
             b0 = y;
-        } else if lr * w_sum < 1.0 {
+        } else if lr * (w_sum / w) < 1.0 {
             b0 += -(w / w_sum) * d;
         } else {
-            b0 += -(lr * (d * w));
+            b0 += -(lr * (d * (w / w)));
         }
         assert_eq!(m.coefficients()[0][0].to_bits(), b0.to_bits(), "row {n}");
-        assert_eq!(m.level[0].done, n >= 800, "row {n}");
+        assert_eq!(m.level[0].done, n >= 100, "row {n}");
     }
 }
 

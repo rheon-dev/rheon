@@ -3011,6 +3011,11 @@ fn the_weights_own_size_is_written() {
         "ftrl_kish",
         "ftrl_standardized",
         "ftrl_standardized_warming",
+        "sgd",
+        "sgd_kish",
+        "sgd_warming",
+        "sgd_variants",
+        "sgd_huber_refit",
     ] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();

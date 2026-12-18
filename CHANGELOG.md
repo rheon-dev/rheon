@@ -353,20 +353,35 @@ functions or window operators, outside the `Moves:` grammar.
   reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
   `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
 
-- **`pa` and `ftrl` read a row's weight in the stream's own unit, so a
-  factor on every weight moves no fit (PLAN 788).** In both the weight
+- **`pa`, `ftrl` and `sgd` read a row's weight in the stream's own unit, so
+  a factor on every weight moves no fit (PLAN 788).** In each the weight
   multiplied the step: `pa`'s `min(w, 1)` took a thousandth of every step at
   weights times `1e-3` and a whole step on every row at weights times `1e3`
-  however the weights varied, and `ftrl`'s gradient `(p − y)·z·w` made
+  however the weights varied; `ftrl`'s gradient `(p − y)·z·w` made
   `beta/alpha`, `l1` and `l2`, a prior of fixed mass, a thousand times the
-  rows' worth at weights times `1e-3`. A weight says how much a row counts
+  rows' worth at weights times `1e-3`; and `sgd`'s `d·z·w` took a
+  thousandth of every step under a constant rate (a prediction 0.258 where
+  the unscaled stream's was 8e-5 off it, seven rows in), its `l2` a
+  thousand times the rows' worth, and its intercept's running-mean step
+  ran a thousand times as many rows. A weight says how much a row counts
   against the others, so each now reads it over the weights' own size, one
   row's weight of the stream: `u = Σλ^a w² / Σλ^a w` over the rows that
-  carried (`pa`) or taught (`ftrl`) the target, the row in, the rows' mean
-  weight each counted by its weight as the fit holds it. `pa` steps by
-  `min(w/u, 1)`: a row of the stream's own size takes its whole projection,
-  a lighter one `w/u` of it, a heavier one counts as one of it. `ftrl`'s
-  gradient is `(p − y)·z·w/u`. `u` leaves the decay out, so it is `c` at
+  carried (`pa`, `sgd`) or taught (`ftrl`) the target, the row in, the
+  rows' mean weight each counted by its weight as the fit holds it. `pa`
+  steps by `min(w/u, 1)`: a row of the stream's own size takes its whole
+  projection, a lighter one `w/u` of it, a heavier one counts as one of it.
+  `ftrl`'s gradient is `(p − y)·z·w/u`. `sgd` reads `w/u` wherever its step
+  reads the weight: the gradient, the step's cap, the intercept's
+  comparison of the running mean's gain `w/W` with the rate's `lr·w/u` (the
+  mean's step now ends where `lr·W/u` reaches 1, at row 100 at a rate of
+  0.01 whatever the weights' size, where at weights of 1/8 it ran to row
+  800), and the inverse-scaling rate, `lr / (1 + λ·n_eff/u)^p`, whose
+  default under a half-life now gives a row the running mean's gain `w/(u +
+  λW)`, `1/t` at weights all equal whatever their size. A state saved before
+  `sgd`'s step cap goes on under the rules it was saved under, the weight
+  in its own units with them. Every pinned value that moved was checked
+  first against the references written from the equations (`ftrl_ref`,
+  `pa_ref`, `sgd_ref` with `u`, to 1.4e-16). `u` leaves the decay out, so it is `c` at
   weights all `c` under any half-life and 1 to the bit at weights of 0 and
   1: such a stream keeps none and writes none, and every number it reports
   is as before. It is kept as the weighted mean itself, `u ← u + (w/(λW +
@@ -375,7 +390,9 @@ functions or window operators, outside the `Moves:` grammar.
   and times `1e-3` and `1e3` the same nulls and predictions within 1e-9
   (every `pa` mode with and without `standardize` and `average`; `ftrl`'s
   two losses, `l1` and `l2`, with and without `standardize` and a
-  half-life). The first row of a stream is its own size whatever its
+  half-life; `sgd`'s four schedules by four losses with and without
+  `standardize`, and `l1`, `average`, `invariant`, `target_spread` and
+  `l2`). The first row of a stream is its own size whatever its
   weight, so it takes a whole step; and a row far heavier than the rest
   makes the rest light beside it until it fades, as it is most of the
   stream's weight. A comparison with scikit-learn's or river's weighted
@@ -385,7 +402,8 @@ functions or window operators, outside the `Moves:` grammar.
   (tier (c)). The frozen states, whose rows weigh 0, 0.5, 1 and 2.5, move:
   pending the user's decision on rule 5's relaxation (or on keeping the old
   reading for saved states). Moves: `pa.pred_*`, `pa.resid_*`, `pa.coef`,
-  `ftrl.pred_*`, `ftrl.resid_*`, `ftrl.coef`.
+  `ftrl.pred_*`, `ftrl.resid_*`, `ftrl.coef`, `sgd.pred_*`, `sgd.resid_*`,
+  `sgd.coef`.
 
 ### Performance
 

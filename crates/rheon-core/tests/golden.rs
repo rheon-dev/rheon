@@ -4160,13 +4160,21 @@ const GOLDEN_QUANTILE: &[f64] = &[
 // proximal prior `beta/alpha` starts in `prox` and ages with the sums, `n`
 // ages by `owed^2` so `sqrt(n)` ages alongside `prox`, and the intercept is
 // outside `l1`/`l2` at every half-life. `ftrl_ref`, rewritten from the module
-// docs, matches both to 1e-12.
+// docs, matches both to 1e-12. The three were 0.30033934813632857,
+// 2.1737716010750496, -0.05003225711626444 and 0.4905719577455938,
+// 0.6355286615357303, 0.43021936090127355.
+// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
+// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
+// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
+// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
+// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// golden_check.py`).
 const GOLDEN_FTRL_SQUARED: &[f64] = &[
-    0.30033934813632857,
-    2.1737716010750496,
-    -0.05003225711626444,
+    0.31132902166483356,
+    2.1646970716120975,
+    -0.05763123238239935,
 ];
-const GOLDEN_FTRL: &[f64] = &[0.4905719577455938, 0.6355286615357303, 0.43021936090127355];
+const GOLDEN_FTRL: &[f64] = &[0.4939922332606516, 0.6301630857550741, 0.43518374222253925];
 // Regenerated for docs/PLAN.md task 74 (2026-09-08): `standardize`
 // standardises against the moments with the row admitted, so every
 // prediction of this scaled fit moved. Again for task 195 (2026-10-07):
@@ -4197,15 +4205,25 @@ const GOLDEN_FTRL: &[f64] = &[0.4905719577455938, 0.6355286615357303, 0.43021936
 // variance is known to 0.3, the level compares its gains as gains, and the
 // shared rate is capped where a step would overshoot its row; the three
 // were -0.042084949526490584, 0.9624471778471987 and -0.11215033114181669.
+// Then -0.04487749837390256, 0.9572153318533523, -0.1333693329363017, and
+// `GOLDEN_SGD_SQUARED`'s 0.31727038792368356, 1.429415537069254,
+// -0.007974524370910653, `GOLDEN_SGD_SIMPLEX`'s 0.5169094734826561,
+// 1.109247996359838, -0.020146022626397198.
+// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
+// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
+// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
+// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
+// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// golden_check.py`).
 const GOLDEN_SGD: &[f64] = &[
-    -0.04487749837390256,
-    0.9572153318533523,
-    -0.1333693329363017,
+    -0.015599994281961613,
+    0.9113580976722805,
+    -0.10802710480393339,
 ];
 const GOLDEN_SGD_SQUARED: &[f64] = &[
-    0.31727038792368356,
-    1.429415537069254,
-    -0.007974524370910653,
+    0.2979267104977309,
+    1.3372190765648992,
+    0.0009699280131372501,
 ];
 // Regenerated for task 195 (2026-10-07): `eps` is in units of the residual's
 // EW std (U1), the tube 0.05·σ where it was 0.05 of the target. Again for
@@ -4213,10 +4231,22 @@ const GOLDEN_SGD_SQUARED: &[f64] = &[
 // tube 0.05·σ_y. `tests/reference_paths.py::pa_ref`, written from the
 // docstring with `σ_y²` the EW variance of `y` from its definition, gives
 // these to the bit on this stream, and the same recursion with the box and
-// the sum projected gives `GOLDEN_PA_BOX`'s to 8e-17.
-const GOLDEN_PA: &[f64] = &[0.3512828551618081, 2.136865004465535, -0.062000906653408974];
-const GOLDEN_SGD_SIMPLEX: &[f64] = &[0.5169094734826561, 1.109247996359838, -0.020146022626397198];
-const GOLDEN_PA_BOX: &[f64] = &[0.5262123538733023, 1.6796740252199436, 0.1566262229378625];
+// the sum projected gives `GOLDEN_PA_BOX`'s to 8e-17. They were
+// 0.3512828551618081, 2.136865004465535, -0.062000906653408974 and
+// 0.5262123538733023, 1.6796740252199436, 0.1566262229378625.
+// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
+// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
+// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
+// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
+// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// golden_check.py`).
+const GOLDEN_PA: &[f64] = &[0.3269182768149148, 2.1440921240758746, -0.06431287788174991];
+const GOLDEN_SGD_SIMPLEX: &[f64] = &[
+    0.49724875559820025,
+    1.1132763417432356,
+    -0.009837544397673897,
+];
+const GOLDEN_PA_BOX: &[f64] = &[0.5217036125673404, 1.6840717733554964, 0.12184432463545203];
 // Re-frozen 2026-09-13: a null target is transparent to `holt` now -- the
 // next observed row forecasts over the clock since the last one -- where the
 // level stood still across it (review 2026-09-12, C22). Row 20 comes before

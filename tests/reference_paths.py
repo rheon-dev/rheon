@@ -1583,7 +1583,14 @@ def sgd_ref(
         squared: p - y                huber: clamp(p - y, +/- delta * s)
         quantile: 1{y < p} - tau      epsilon_insensitive: 0 within eps * s_y, else sign(p - y)
         poisson: exp(eta) - y         logistic: sigmoid(eta) - clamp(y, 0, 1)
-        g_i = clamp(d * z_i * w + l2 * b_i, +/- clip_gradient)    b_i -= lr_i * g_i
+        g_i = clamp(d * z_i * w / u + l2 * b_i, +/- clip_gradient)    b_i -= lr_i * g_i
+
+    ``u = sum(lam^a w^2) / sum(lam^a w)`` is the weights' own size over the
+    rows that carried the target, the row in (docs/PLAN.md task 788), aged
+    as ``w_target`` is: a row's weight is read over it wherever the step
+    reads it (the gradient, the rate's cap, the level's comparison of its
+    gains, ``lr * W / u < 1``, and the inverse-scaling rate,
+    ``learning_rate / (1 + lam * weight_sum / u) ** power``).
 
     ``s`` is the scale of the target's out-of-sample residuals as the row
     arrives, under ``huber_scale``: ``"rms"``, the EW std, ``s ** 2`` the EW
@@ -1678,6 +1685,7 @@ def sgd_ref(
     clipped = 0
     w_sum = 0.0
     w_target = np.zeros(m)
+    u_num, u_den = np.zeros(m), np.zeros(m)
     sig2, wsig = np.zeros(m), np.zeros(m)
     mads = [EwMedian() for _ in range(m)]
     history: list[list[list[float]]] = [[] for _ in range(m)]
@@ -1688,6 +1696,9 @@ def sgd_ref(
     for i, d in _accepted_steps(X, dclock, gap_cap):
         lam = _decay(half_life, decay_lam, d)
         G *= lam
+        carried = ~np.isnan(Y[i]) & (w[i] > 0.0)
+        u_num = lam * u_num + np.where(carried, w[i] ** 2, 0.0)
+        u_den = lam * u_den + np.where(carried, w[i], 0.0)
         lam_s = lam if huber_scale_half_life is None else 0.5 ** (d / huber_scale_half_life)
         wsig *= lam_s
         for q in mads:
@@ -1713,6 +1724,8 @@ def sgd_ref(
             _age_and_learn(history[j], lam, Y[i, j], w[i])
             if np.isnan(Y[i, j]) or not w[i] > 0.0:
                 continue
+            own = u_num[j] / u_den[j]
+            w_rel = w[i] / own
             unit = (np.sqrt(s_y2) if s_y2 > 0.0 else 0.0) if spread_units else 1.0
             clip = clip_gradient * unit if unit > 0.0 else np.inf
             ada_eps = 1e-8 * unit
@@ -1740,7 +1753,7 @@ def sgd_ref(
             if schedule == "constant":
                 lr_row = learning_rate
             elif schedule == "inv_scaling":
-                lr_row = learning_rate / (1.0 + lam * w_sum) ** power
+                lr_row = learning_rate / (1.0 + lam * w_sum / own) ** power
             else:
                 lr_row = None
             level_step = None
@@ -1753,7 +1766,7 @@ def sgd_ref(
                 young = (lev_w[j] ** 2 / lev_w2[j] - 1.0) * WARMUP_PRECISION**2 < 2.0
                 if loss in ("squared", "huber"):
                     step0 = -a * dl
-                    warm = young or (lr_row is not None and lr_row * lev_w[j] < 1.0)
+                    warm = young or (lr_row is not None and lr_row * (lev_w[j] / own) < 1.0)
                 else:
                     step0, warm = a * (yj - p[j]), young
                 if first:
@@ -1770,11 +1783,11 @@ def sgd_ref(
             g_loss = dl * z
             pen = l2 * penalised * (scale * b[j] if held else b[j])
             clipped += int((np.abs(g_loss) > clip).sum() + (np.abs(pen) > clip).sum())
-            g = np.clip(g_loss, -clip, clip) * w[i] + np.clip(pen, -clip, clip)
+            g = np.clip(g_loss, -clip, clip) * w_rel + np.clip(pen, -clip, clip)
             if schedule == "constant":
                 lr = learning_rate
             elif schedule == "inv_scaling":
-                lr = learning_rate / (1.0 + lam * w_sum) ** power
+                lr = learning_rate / (1.0 + lam * w_sum / own) ** power
             else:
                 G[j] += g * g
                 den = np.sqrt(G[j]) + ada_eps
@@ -1796,9 +1809,9 @@ def sgd_ref(
                     c = 1.0
                 zs = float(z[1:] @ z[1:]) if fit_intercept else float(z @ z)
                 if level_step is not None:
-                    along, budget = w[i] * c * zs + l2, 1.0 - level_gain
+                    along, budget = w_rel * c * zs + l2, 1.0 - level_gain
                 else:
-                    along, budget = w[i] * c * (zs + float(fit_intercept)) + l2, 1.0
+                    along, budget = w_rel * c * (zs + float(fit_intercept)) + l2, 1.0
                 if lr * along > budget:
                     lr = budget / along
             delta = -lr * g

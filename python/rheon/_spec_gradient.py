@@ -138,7 +138,8 @@ def sgd(
         ``schedule = "optimal"``.
     ``schedule``
         Step-size schedule: ``"constant"`` (fixed ``lr``), ``"inv_scaling"``
-        (``lr / (1 + lam * weight_sum) ** power``), ``"adagrad"``
+        (``lr / (1 + lam * weight_sum / u) ** power``, ``u`` the weights'
+        own size below), ``"adagrad"``
         (per-coordinate ``lr / (sqrt(G_i) + eps_ada)``), or ``"optimal"``
         (Bottou's ``1 / (alpha * (t0 + t))`` with ``alpha = l1 + l2 > 0``).
         When both ``schedule`` and ``learning_rate`` are omitted, defaults to
@@ -304,9 +305,18 @@ def sgd(
     .. code-block:: text
 
         clip = clip_gradient * s_y   (squared, huber; else clip_gradient)
-        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * b_i, +/- clip)
-        g_0  = clamp(d, +/- clip) * w
+        u    = sum(λ^a w^2) / sum(λ^a w)   (the weights' own size, the row in)
+        g_i  = clamp(d * z_i, +/- clip) * w / u + clamp(l2 * b_i, +/- clip)
+        g_0  = clamp(d, +/- clip) * w / u
         b_i -= lr_i * g_i
+
+    ``u`` is the rows' mean weight, each counted by its weight as the fit
+    holds it (``λ^a`` a row's decay), over the rows that carried the target:
+    one row's weight of the stream, 1 at weights of 0 and 1. A row's weight
+    is read over it wherever the step reads it, the inverse-scaling rate's
+    ``lr / (1 + λ * weight_sum / u) ** power`` included, so ``l2``, ``l1``
+    and the rate mean the same, and the fit is the same, at weights times
+    any constant.
 
     After moment warm-up under ``standardize = True``, coefficients live in
     raw feature units and each standardized step maps back via the row's EW
@@ -315,8 +325,8 @@ def sgd(
     .. code-block:: text
 
         eta  = b_0 + sum_i b_i * x_i
-        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * s_i * b_i, +/- clip)
-        g_0  = clamp(d, +/- clip) * w
+        g_i  = clamp(d * z_i, +/- clip) * w / u + clamp(l2 * s_i * b_i, +/- clip)
+        g_0  = clamp(d, +/- clip) * w / u
         b_i -= lr_i * g_i / s_i
         b_0 -= lr_0 * g_0 - sum_i m_i * lr_i * g_i / s_i
 
@@ -324,7 +334,7 @@ def sgd(
     clamp applies to the unweighted loss gradient ``d * z_i`` alone, ``l2``
     acts as multiplicative shrinkage ``max(0, 1 - lr_i * l2)``, ``l1`` applies
     Tsuruoka et al.'s cumulative clipping, and ``invariant`` replaces
-    ``lr * w`` with ``-expm1(-lr * w * ||z||^2) / ||z||^2``.
+    ``lr * w / u`` with ``-expm1(-lr * w / u * ||z||^2) / ||z||^2``.
 
     .. rubric:: Examples
 
@@ -371,9 +381,10 @@ def sgd(
     ``"constant"``, memory is roughly ``1 / (lr * E[z^2])`` rows regardless of
     clock spacing. Under a finite ``half_life`` with both ``schedule`` and
     ``learning_rate`` omitted, the default ``inv_scaling`` with
-    ``learning_rate = 1.0`` and ``power = 1.0`` gives gain
-    ``1 / (1 + lam * weight_sum)``, which starts near ``1 / t`` and approaches
-    ``1 - lam`` in steady state on uncorrelated standardized features. On
+    ``learning_rate = 1.0`` and ``power = 1.0`` gives a row of weight ``w`` the
+    gain ``(w / u) / (1 + lam * weight_sum / u) = w / (u + lam * weight_sum)``,
+    the running mean's ``1 / t`` at weights all equal, whatever their size,
+    and ``1 - lam`` in steady state on uncorrelated standardized features. On
     strongly correlated features with a long half-life, weak directions still
     converge slowly (roughly ``1 / ((1 - lam) * eigenvalue)`` rows); use
     :func:`ewridge` when fast convergence along correlated directions matters.

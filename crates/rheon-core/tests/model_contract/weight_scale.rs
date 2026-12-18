@@ -189,3 +189,56 @@ fn ftrl_is_free_of_the_weights_unit() {
         }
     }
 }
+
+/// **`sgd`'s step reads a row's weight over the stream's own unit**: the
+/// gradient's `w` is `w/u`, the rate's cap reads the row's curvature at it,
+/// the level's running mean hands over when `lr·W/u` reaches 1, and the
+/// inverse-scaling rate anneals with the weight in rows of that size,
+/// `lr / (1 + λW/u)^p`. In the weight's own units a stream at weights times
+/// `1e-3` took a thousandth of every step under a constant rate.
+#[test]
+fn sgd_is_free_of_the_weights_unit() {
+    let schedules = [
+        (LearningRate::Constant, 0.02),
+        (LearningRate::InvScaling { power: 0.25 }, 0.05),
+        (LearningRate::AdaGrad, 0.1),
+        (LearningRate::Optimal, 1e-3),
+    ];
+    let losses = [
+        SgdLoss::Squared,
+        SgdLoss::Huber { delta: 1.0 },
+        SgdLoss::EpsilonInsensitive { eps: 0.1 },
+        SgdLoss::Logistic,
+    ];
+    for (schedule, learning_rate) in schedules {
+        for loss in losses {
+            for standardize in [false, true] {
+                let what = format!("sgd {schedule:?} {loss:?} {standardize}");
+                assert_scale_free(&what, &|| {
+                    Sgd::new(SgdCfg {
+                        schedule,
+                        learning_rate,
+                        loss,
+                        standardize,
+                        l2: if matches!(schedule, LearningRate::Optimal) {
+                            0.1
+                        } else {
+                            0.0
+                        },
+                        ..sgd_cfg()
+                    })
+                    .unwrap()
+                });
+            }
+        }
+    }
+    for (what, cfg) in [
+        ("l1", SgdCfg { l1: 0.01, ..sgd_cfg() }),
+        ("average", SgdCfg { average: true, ..sgd_cfg() }),
+        ("invariant", SgdCfg { invariant: true, ..sgd_cfg() }),
+        ("target_spread", SgdCfg { target_spread: true, ..sgd_cfg() }),
+        ("l2", SgdCfg { l2: 0.05, ..sgd_cfg() }),
+    ] {
+        assert_scale_free(&format!("sgd {what}"), &|| Sgd::new(cfg.clone()).unwrap());
+    }
+}

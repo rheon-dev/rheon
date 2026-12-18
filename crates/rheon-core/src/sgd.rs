@@ -16,9 +16,10 @@
 //! | `Poisson` | log | `exp(clamp(eta, −30, 30))` | `p − y` |
 //! | `Logistic` | sigmoid | `sigmoid(eta)` | `p − clamp(y, 0, 1)` |
 //!
-//! then `g_i = d · z_i · w + l2 · b_i` for a slope and `g_0 = d · w` for the
-//! intercept, which is not penalised; then `b_i -= lr_i · g_i`, each `g_i`
-//! clipped at `±clip_gradient` first. Without `standardize`, `z = [1, x]`
+//! then `g_i = d · z_i · w/u + l2 · b_i` for a slope and `g_0 = d · w/u` for
+//! the intercept, which is not penalised; then `b_i -= lr_i · g_i`, each
+//! `g_i` clipped at `±clip_gradient` first. `u` is the weights' own size
+//! (*Row weights* below). Without `standardize`, `z = [1, x]`
 //! (`x` without an intercept) and `b` is in the caller's units. The Poisson
 //! link clamps its exponent at `±30`, so a rate is between `e^−30 ≈ 9.4e-14`
 //! and `e^30 ≈ 1.1e13`, and a linear predictor past either end predicts as
@@ -48,7 +49,7 @@
 //!
 //! ```text
 //! eta  = x̃·b                                  the prediction reads no moment
-//! g_i  = d · z_i · w + l2 · s_i b_i,  g_0 = d · w      (each clipped)
+//! g_i  = d · z_i · w/u + l2 · s_i b_i,  g_0 = d · w/u  (each clipped)
 //! Δβ_i = −lr_i · g_i                           the step in the row's coordinates
 //! Δb   = Mᵀ Δβ:   Δb_i = Δβ_i / s_i,   Δb_0 = Δβ_0 − Σ_i m_i Δb_i
 //! b   += Δb
@@ -155,6 +156,30 @@
 //! an annealed or adapted rate re-opens after a long gap instead of staying
 //! frozen at whatever it had converged to, up to the rate and no further.
 //!
+//! **Row weights** (docs/PLAN.md task 788). The step reads a row's weight
+//! in the stream's own unit,
+//!
+//! ```text
+//! u = Σ λ^a w² / Σ λ^a w        over the rows that carried the target, the row in
+//! ```
+//!
+//! the rows' mean weight, each counted by its weight as the fit holds it
+//! ([`crate::own_size`]; aged as the target's weight is): `w/u` wherever the
+//! step reads the weight -- the gradient, the step's cap `lr·(w/u·c·|z̃|² +
+//! l2)`, the level's rate gain `lr·w/u` against the mean's `w/W`, so the
+//! level settles once `lr·W/u >= 1`, and the inverse-scaling rate, which
+//! anneals with the weight in rows of that size, `lr / (1 + λ·n_eff/u)^p`.
+//! `u` is `c` at weights all `c` and 1 to the bit at weights of 0 and 1,
+//! where a state keeps none, so `l2`, `l1` and the rate mean the same at
+//! weights times any constant and so does the fit (to the bit at a power of
+//! two). Read in the weight's own units, weights times `1e-3` made every
+//! step a thousandth under a constant rate, a ridge a thousand times the
+//! rows' worth, and the level's mean step last a thousand times as many
+//! rows. The first row is the stream's own size whatever its weight, and a
+//! row far heavier than the rest makes the rest light beside it until it
+//! fades. A state saved before the step's cap reads the weight in its own
+//! units still ([`Sgd`]'s `legacy`).
+//!
 //! **The row's weight in the scaler.** The scaler reads every row in the
 //! stream's own unit of weight, one row's: `ŵ = Σw²/Σw` over the rows it
 //! learned until the switch, the weight Kish's count gives each of them,
@@ -208,7 +233,7 @@
 //! in whichever coordinates it is held (its `z̃` is 1 in each): `−a · d`
 //! under the squared and Huber losses, the residual (clipped at the cut),
 //! while the mean's gain on the intercept, `a`, is above the rate's, `lr ·
-//! w`, that is while `lr · W < 1` (under `inv_scaling` the rate as it has
+//! w/u`, that is while `lr · W/u < 1` (under `inv_scaling` the rate as it has
 //! fallen; AdaGrad has no shared rate, so there the mean's own precision
 //! alone), or while the target's own spread, in which its clip and tube
 //! are drawn, is not yet known to a relative standard error of 0.3 under
@@ -226,15 +251,17 @@
 //! −47,000. The two gains were once compared as `a > lr`, a share against
 //! a rate, which at weights of 2 took the mean's step while the rate's was
 //! up to twice as large, and at a constant weight of 1/8 dropped the
-//! intercept's gain eightfold on row 100 (review 584, M6-5).
+//! intercept's gain eightfold on row 100 (review 584, M6-5); read at `w`
+//! rather than `w/u`, the rate's gain at weights of 1/8 was an eighth of
+//! its gain at weights of 1, and the mean's step ran to row 800.
 //!
 //! **The step's cap** (the same flag; review 584, M6-1). A step multiplies
-//! its own row's residual by `1 − q`, `q = lr · (w · c · |z̃|² + l2)`, `c`
+//! its own row's residual by `1 − q`, `q = lr · (w/u · c · |z̃|² + l2)`, `c`
 //! the loss's largest curvature between the prediction and the target (1
 //! for the squared and Huber losses, `max(p, y)` for Poisson, at most 1/4
 //! for logistic; [`step_curvature`]): past `q = 1` it moves the row's own
 //! prediction past its target, and past 2 it leaves it further off than it
-//! found it. So a row whose `q` would pass 1 takes the rate `1 / (w · c ·
+//! found it. So a row whose `q` would pass 1 takes the rate `1 / (w/u · c ·
 //! |z̃|² + l2)` -- normalized LMS's step, which converges at any rate --
 //! and every other row the rate itself, to the bit. While the level takes
 //! the running mean's step, whose gain on the residual is `a`, the slopes'
@@ -304,9 +331,10 @@ pub enum SgdLoss {
 #[serde(rename_all = "snake_case")]
 pub enum LearningRate {
     Constant,
-    /// `lr / (1 + lam·n_eff)^power`: the weight before the row decayed to
+    /// `lr / (1 + lam·n_eff/u)^power`: the weight before the row decayed to
     /// it, `lam` the row's decay, so a zero-weight row in between moves
-    /// nothing (hard rule 9).
+    /// nothing (hard rule 9), in rows of the weights' own size `u` (the
+    /// module docs, *Row weights*).
     InvScaling {
         power: f64,
     },
@@ -1184,6 +1212,11 @@ pub struct Sgd {
     /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
     /// while the floor reads the weight (schema 75).
     kish: crate::sqsum::Squares,
+    /// Per target, the weights' own size `u` ([`crate::own_size`]) over the
+    /// rows that taught it, aged as `w_target` is: the step reads a row's
+    /// weight over it, `w/u` (the module docs, *Row weights*). Empty, and
+    /// not written, while every one is 1, as at weights of 0 and 1.
+    own_size: Vec<f64>,
 }
 
 /// The rules a state of this build is fitted under, written as the state's
@@ -1203,7 +1236,8 @@ impl Serialize for Sgd {
             + usize::from(has_over)
             + usize::from(has_warned)
             + usize::from(has_extras)
-            + usize::from(self.kish.is_on());
+            + usize::from(self.kish.is_on())
+            + usize::from(!crate::own_size::unit(&self.own_size));
         let mut st = serializer.serialize_struct("Sgd", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("scaler", &self.scaler)?;
@@ -1240,6 +1274,9 @@ impl Serialize for Sgd {
         }
         if self.kish.is_on() {
             st.serialize_field("kish", &self.kish)?;
+        }
+        if !crate::own_size::unit(&self.own_size) {
+            st.serialize_field("own_size", &self.own_size)?;
         }
         st.end()
     }
@@ -1290,6 +1327,10 @@ struct SgdV3 {
     /// weight, and in a state saved before schema 75.
     #[serde(default)]
     kish: crate::sqsum::Squares,
+    /// The weights' own size ([`Sgd::own_size`]); absent while every one is
+    /// 1, and in a state saved before PLAN 788.
+    #[serde(default)]
+    own_size: Vec<f64>,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1372,7 +1413,7 @@ impl TryFrom<SgdV3> for Sgd {
                     .into(),
             );
         }
-        if w_target.len() != m {
+        if w_target.len() != m || !crate::own_size::fits(&v.own_size, m) {
             return Err(
                 "sgd: its saved target weights have the wrong shape. Load an undamaged \
                         copy of the state file, or rebuild it from its input."
@@ -1517,6 +1558,7 @@ impl TryFrom<SgdV3> for Sgd {
             warning: None,
             cap_for_test: None,
             kish: v.kish,
+            own_size: v.own_size,
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
         Ok(sgd)
@@ -1610,6 +1652,7 @@ impl Sgd {
             taught: Vec::new(),
             avg_taught: Vec::new(),
             kish: Default::default(),
+            own_size: Vec::new(),
             cfg,
         })
     }
@@ -1686,6 +1729,12 @@ impl Sgd {
             None => vec![1.0; self.cfg.k_total()],
             Some(sc) => scales_of(sc, usize::from(self.cfg.fit_intercept)),
         }
+    }
+
+    /// Target `j`'s weights' own size `u` ([`crate::own_size`]): the step
+    /// reads a row's weight over it. 1 at weights of 0 and 1.
+    pub fn own_size(&self, j: usize) -> f64 {
+        crate::own_size::of(&self.own_size, j)
     }
 
     pub fn n_eff(&self) -> f64 {
@@ -4397,6 +4446,26 @@ impl OnlineModel for Sgd {
                 continue;
             }
             let Some(yj) = self.label(yj) else { continue };
+            // The weights' own size with the row in, over the rows that
+            // teach the target as `w_target` ages them below: the step reads
+            // the row's weight over it, `w/u`, and the inverse-scaling rate
+            // anneals with the weight in rows of that size (the module docs,
+            // *Row weights*). 1, and every number as before, at weights of 0
+            // and 1. A state saved before the step's cap goes on under the
+            // rules it was saved under ([`Sgd::legacy`]), reading the weight
+            // in its own units.
+            let unit_w = if self.legacy {
+                1.0
+            } else {
+                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight)
+            };
+            let step_w = weight / unit_w;
+            let lr_row = match self.cfg.schedule {
+                LearningRate::InvScaling { power } if unit_w != 1.0 => {
+                    Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum / unit_w).powf(power))
+                }
+                _ => lr_row,
+            };
             let d = self.dloss(p, yj, scale);
             // The row's own residual joins `s²` afterwards, from the
             // prediction the fit made, as `huber`'s does, whether or not
@@ -4454,7 +4523,7 @@ impl OnlineModel for Sgd {
                     lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| weight / lv.w > lr))
                 } else {
                     level_unsettled(lv.count())
-                        || (identity && lr_row.is_some_and(|lr| lr * lv.w < 1.0))
+                        || (identity && lr_row.is_some_and(|lr| lr * (lv.w / unit_w) < 1.0))
                 };
                 if first || warm {
                     let gain = weight / lv.w;
@@ -4503,9 +4572,9 @@ impl OnlineModel for Sgd {
                         dot(z, 0, z)
                     });
                     Some(if level_step.is_some() {
-                        step_cap(lr, weight * c * zs + l2, 1.0 - level_gain)
+                        step_cap(lr, step_w * c * zs + l2, 1.0 - level_gain)
                     } else {
-                        step_cap(lr, weight * c * (off as f64 + zs) + l2, 1.0)
+                        step_cap(lr, step_w * c * (off as f64 + zs) + l2, 1.0)
                     })
                 }
                 other => other,
@@ -4515,7 +4584,7 @@ impl OnlineModel for Sgd {
             let (step_gain, found) = if self.gain.is_empty() {
                 (None, None)
             } else {
-                self.legacy_gain(j, (yj, p, d), unit, weight, lr_row, off, x, &mut zz)
+                self.legacy_gain(j, (yj, p, d), unit, step_w, lr_row, off, x, &mut zz)
             };
             if is_variant {
                 self.step_variant_target(
@@ -4524,7 +4593,7 @@ impl OnlineModel for Sgd {
                     (yj, e_abs),
                     held,
                     d,
-                    weight,
+                    step_w,
                     (l1, l2, clip, ada_eps),
                     lr_row,
                     &mut zz,
@@ -4538,7 +4607,7 @@ impl OnlineModel for Sgd {
             if held {
                 // The step in the row's coordinates, mapped into the
                 // caller's units by the row's map, and projected there.
-                if self.step_mapped(j, d, weight, lr_row, (clip, ada_eps), level_step) {
+                if self.step_mapped(j, d, step_w, lr_row, (clip, ada_eps), level_step) {
                     self.took_step(j, level_next, step_gain);
                     if let Some(t) = taught.get_mut(j) {
                         *t = Some((yj, e_abs));
@@ -4578,7 +4647,7 @@ impl OnlineModel for Sgd {
                     &beta[off..],
                     z,
                     d,
-                    weight,
+                    step_w,
                     (l2, clip, lr),
                     unweighted_clip,
                     &mut self.dbuf[..n],
@@ -4587,14 +4656,14 @@ impl OnlineModel for Sgd {
                     &beta[off..],
                     z,
                     d,
-                    weight,
+                    step_w,
                     l2,
                     clip,
                     unweighted_clip,
                     Some(&self.g2[j][off..]),
                 ),
             };
-            if (off == 1 && !usable(clip_intercept_grad(d, weight, clip, unweighted_clip)))
+            if (off == 1 && !usable(clip_intercept_grad(d, step_w, clip, unweighted_clip)))
                 || !slopes_ok
             {
                 if found.is_some() {
@@ -4603,7 +4672,7 @@ impl OnlineModel for Sgd {
                 continue;
             }
             if off == 1 {
-                let g = clip_intercept_grad(d, weight, clip, unweighted_clip);
+                let g = clip_intercept_grad(d, step_w, clip, unweighted_clip);
                 let step = match lr_row {
                     Some(lr) => -(lr * g),
                     None => {
@@ -4622,14 +4691,14 @@ impl OnlineModel for Sgd {
                         if l2 == 0.0 {
                             for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z)
                             {
-                                let g = (d * zi).clamp(-clip, clip) * weight;
+                                let g = (d * zi).clamp(-clip, clip) * step_w;
                                 *g2 += g * g;
                                 *b -= adagrad_step(lr0, *g2, ada_eps, g);
                             }
                         } else {
                             for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z)
                             {
-                                let g = (d * zi).clamp(-clip, clip) * weight
+                                let g = (d * zi).clamp(-clip, clip) * step_w
                                     + (l2 * *b).clamp(-clip, clip);
                                 *g2 += g * g;
                                 *b -= adagrad_step(lr0, *g2, ada_eps, g);
@@ -4637,7 +4706,7 @@ impl OnlineModel for Sgd {
                         }
                     } else {
                         for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z) {
-                            let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                            let g = (d * zi * step_w + l2 * *b).clamp(-clip, clip);
                             *g2 += g * g;
                             *b -= adagrad_step(lr0, *g2, ada_eps, g);
                         }

@@ -89,8 +89,11 @@ fn the_held_l1_step_is_the_definitions() {
             } else {
                 f64::INFINITY
             };
+            // The row's weight read over the weights' own size, the row in
+            // (PLAN 788).
+            let w_rel = w / crate::own_size::after(m.own_size(0), lam * m.w_target[0], w);
             let zz = off as f64 + z[0] * z[0] + z[1] * z[1];
-            let along = w * zz + l2;
+            let along = w_rel * zz + l2;
             let lr = if lr0 * along > 1.0 {
                 capped += 1;
                 1.0 / along
@@ -103,7 +106,7 @@ fn the_held_l1_step_is_the_definitions() {
             for f in 0..2 {
                 let beta = scale[f] * b[off + f];
                 let cand =
-                    beta * (1.0 - lr * l2).max(0.0) - lr * ((d * z[f]).clamp(-clip, clip) * w);
+                    beta * (1.0 - lr * l2).max(0.0) - lr * ((d * z[f]).clamp(-clip, clip) * w_rel);
                 let new = if cand > 0.0 {
                     (cand - (u + q0[f])).max(0.0)
                 } else if cand < 0.0 {
@@ -116,7 +119,7 @@ fn the_held_l1_step_is_the_definitions() {
                 shift += mean[f] * (want[off + f] - b[off + f]);
             }
             if fit_intercept {
-                want[0] = b[0] - lr * (d.clamp(-clip, clip) * w) - shift;
+                want[0] = b[0] - lr * (d.clamp(-clip, clip) * w_rel) - shift;
             }
             m.step(&x, &[Some(y)], 1.0, w);
             for (k, (g, e)) in m.beta[0].iter().zip(&want).enumerate() {
