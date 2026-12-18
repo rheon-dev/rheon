@@ -267,7 +267,7 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
             // The exact step holds the intercept as well: its penalty is a
             // pull to the fit before.
             let mut pen = m.work.pen.clone();
-            pen[0] = c.ridge;
+            pen[0] = m.ridge_row(0);
             let gp = full(&g0, 3, &pen);
             // The rows' share of the pull along `a = (G + P)⁻¹x̃`, and the
             // rows it stands for at the fit's mean `μ₀`: `ρ = a'Ga / q`, `n =

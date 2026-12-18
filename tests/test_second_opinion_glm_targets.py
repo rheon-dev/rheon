@@ -123,11 +123,12 @@ def own_rows(df: pl.DataFrame, j: int, upto: int) -> tuple[np.ndarray, np.ndarra
 
 
 def penalty(X: np.ndarray, ridge: float, w: np.ndarray) -> np.ndarray:
-    """``R`` times each feature's weighted mean square over the rows, the
-    intercept unpenalized: the refit's penalty, written from its
-    definition."""
+    """``R u`` times each feature's weighted mean square over the rows, ``u =
+    Σw²/Σw`` the weights' own size (``R`` pseudo-rows of it), the intercept
+    unpenalized: the refit's penalty, written from its definition."""
     msq = (w[:, None] * X[:, 1:] ** 2).sum(axis=0) / w.sum()
-    return np.concatenate([[0.0], ridge * msq])
+    u = (w * w).sum() / w.sum()
+    return np.concatenate([[0.0], ridge * u * msq])
 
 
 def teaching(df: pl.DataFrame, j: int) -> np.ndarray:

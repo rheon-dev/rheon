@@ -165,7 +165,7 @@ impl super::Glm {
             if !(self.cfg.fit_intercept && pen.first() == Some(&0.0)) {
                 return false;
             }
-            pen[0] = self.cfg.ridge;
+            pen[0] = self.ridge_row(j);
             if !factor_ridged(&self.gram[j], &pen, k, &mut factor) {
                 return false;
             }
@@ -300,9 +300,17 @@ impl super::Glm {
             return;
         };
         let mut pen = Vec::with_capacity(k);
-        penalties_into(&self.cfg, &self.x_square[j * nf..(j + 1) * nf], &mut pen);
+        // Run after the row's sums have aged: the state's ridge is the one
+        // the rows in it leave.
+        let ridge = self.ridge_now(j);
+        penalties_into(
+            &self.cfg,
+            ridge,
+            &self.x_square[j * nf..(j + 1) * nf],
+            &mut pen,
+        );
         let hold = if self.cfg.fit_intercept {
-            intercept_hold(self.cfg.ridge, self.gram[j][0])
+            intercept_hold(ridge, self.gram[j][0])
         } else {
             0.0
         };
@@ -326,20 +334,11 @@ impl super::Glm {
             .collect();
         let mut beta = self.beta[j].clone();
         if moved.iter().any(|&v| v != 0.0) {
-            let solved = if self.cfg.keeps_means() {
+            let solved = if self.cfg.penalty_free_of_level() {
                 if self.gram[j][0] >= RESCALE_MIN_G00 {
-                    solve_held(
-                        &self.gram[j],
-                        &mut pen,
-                        self.cfg.ridge,
-                        &moved,
-                        k,
-                        &mut l,
-                        &mut d,
-                    )
-                    .is_some()
+                    solve_held(&self.gram[j], &mut pen, ridge, &moved, k, &mut l, &mut d).is_some()
                 } else {
-                    pen[0] = self.cfg.ridge;
+                    pen[0] = ridge;
                     let ok = solve_ridged(&self.gram[j], &pen, &moved, k, &mut l, &mut d);
                     pen[0] = 0.0;
                     ok
@@ -364,7 +363,7 @@ impl super::Glm {
         let mut step_pen = pen.clone();
         let mut ok = solve_ridged(&self.gram[j], &step_pen, &held.score, k, &mut l, &mut d);
         if !ok && self.cfg.fit_intercept {
-            step_pen[0] = self.cfg.ridge;
+            step_pen[0] = ridge;
             ok = solve_ridged(&self.gram[j], &step_pen, &held.score, k, &mut l, &mut d);
         }
         if !ok {

@@ -415,7 +415,8 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
       without.
     - At non-trivial ridges (``1.0`` and ``25.0``), the refit lands where
       statsmodels' penalized score vanishes: ``GLM.score(b, scale=1.0) ==
-      R * b`` within the refit's step tolerance and score rounding bound
+      R u * b`` (``u`` the weights' own size, of which the ridge counts
+      pseudo-rows) within the refit's step tolerance and score rounding bound
       (matching
       ``test_a_tweedie_refit_at_the_power_link_solves_statsmodels_score_equation``).
     """
@@ -458,7 +459,7 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
         mu = fam.link.inverse(X @ b)
         terms = np.abs(v * (y - mu))[:, None] * np.abs(X)
         info = -model.hessian(b, scale=1.0, observed=False)
-        pen = buffer_penalty(X, ridge, v)
+        pen = buffer_penalty(X, ridge * own_size(base_w, decay), v)
         top = float(np.linalg.eigvalsh(info + np.diag(pen)).max())
         bound = 2 * top * 1e-11 * (1 + np.abs(b).max()) + 8 * n * U * terms.sum(axis=0).max()
         gap = float(np.abs(score_val - pen * b).max())
@@ -669,6 +670,14 @@ def level_start(
     b[0] = float(fam.link(np.array([ybar]))[0])
     G = (X * W[:, None]).T @ X
     return b + np.linalg.solve(G + P, X.T @ (W * (y - mu) * fam.link.deriv(mu))), G
+
+
+def own_size(w: np.ndarray, decay: np.ndarray) -> float:
+    """The weights' own size, ``u = Σ λ^(2 age) w² / Σ λ^(2 age) w`` with
+    ``decay = λ^age``: the ridge is ``R u``, ``R`` pseudo-rows of it (1 at
+    weights of 0 and 1, whatever the decay)."""
+    f = decay * decay
+    return float((f * w * w).sum() / (f * w).sum())
 
 
 def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:
@@ -1127,3 +1136,147 @@ def test_the_adaptive_refit_waits_while_a_few_rows_hold_the_fit():
     y[350] = max(y[350], 1.0) * 1000.0
     got = rheon_path("tweedie", 3.0, X, y)
     assert np.all(np.abs(got) < 10.0), np.abs(got).max()
+
+
+# What a weight is (PLAN 782): each row one draw from the family, its weight
+# how much it counts. The standard error of `η̂` is then the weighted fit's
+# sampling error, the sandwich `G⁻¹ B G⁻¹` with `B = Σ w² Var(y) …`, which
+# statsmodels computes as `GLM(var_weights=w).fit(cov_type="HC0")`; the bank
+# reads it as `u G⁻¹`, `u = Σw²/Σw`, the collapse where the weights do not
+# vary with the features. Weights drawn apart from the features, log-normal
+# of spread 0.5 (u about 1.45, so the frequency reading `G⁻¹` is about
+# 1.2 times too narrow). Measured over 50 seeds at 4,000 rows: each query's
+# ratio to HC0 within exp(±0.104) (Poisson) and exp(±0.038) (binomial), the
+# mean log ratio over 5 seeds within ±0.017; the tolerances are 1.5 times
+# those, rounded up.
+SANDWICH_N = 4000
+SANDWICH_QUERIES = np.array(
+    [[1.0, 0.0, 0.0, 0.0], [1.0, 1.0, -0.5, 0.3], [1.0, -1.5, 1.0, 0.8], [1.0, 0.5, 0.5, -1.2]]
+)
+
+
+def sandwich_case(
+    family: str, seed: int, scale: float = 1.0
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """The bank's ``se_eta`` at the queries after a refit of every row, the
+    HC0 sandwich's, and ``u``, at weights (and the ridge) times ``scale``."""
+    rng = np.random.default_rng([782, seed])
+    k = SANDWICH_QUERIES.shape[1] - 1
+    x = rng.standard_normal((SANDWICH_N, k))
+    X = sm.add_constant(x)
+    eta = 0.4 + x @ np.array([0.3, -0.2, 0.1])
+    w = rng.lognormal(0.0, 0.5, SANDWICH_N)
+    if family == "poisson":
+        y = rng.poisson(np.exp(eta)).astype(float)
+        fam = sm.families.Poisson()
+    else:
+        y = (rng.random(SANDWICH_N) < 1.0 / (1.0 + np.exp(-eta))).astype(float)
+        fam = sm.families.Binomial()
+    feats = [f"x{i}" for i in range(k)]
+    df = pl.DataFrame({**{f: x[:, i] for i, f in enumerate(feats)}, "y": y, "w": w * scale})
+    spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=feats,
+        family=family,
+        ridge=1e-12 * scale,
+        half_life=float("inf"),
+        weight="w",
+        refit_rows=SANDWICH_N,
+        min_weight=0.0,
+        standardize=True,
+        emit_se_eta=True,
+    )
+    bank = rp.ModelBank([spec])
+    bank.fit(df)
+    q = pl.DataFrame(
+        {
+            **{f: SANDWICH_QUERIES[:, i + 1] for i, f in enumerate(feats)},
+            "y": [1.0] * len(SANDWICH_QUERIES),
+            "w": [1.0] * len(SANDWICH_QUERIES),
+        }
+    )
+    se = bank.predict(q)["m"].struct.unnest()["se_eta_y"].to_numpy().astype(float)
+    res = sm.GLM(y, X, family=fam, var_weights=w).fit(cov_type="HC0")
+    hc0 = np.asarray(res.get_prediction(SANDWICH_QUERIES, which="linear").se, dtype=float)
+    return se, hc0, float((w**2).sum() / w.sum())
+
+
+@pytest.mark.parametrize(
+    ("family", "each", "mean"), [("poisson", 0.16, 0.03), ("binomial", 0.06, 0.03)]
+)
+def test_se_eta_is_the_weighted_fits_sandwich(family, each, mean):
+    """``se_eta`` against statsmodels' HC0 sandwich of the same weighted fit,
+    which assumes no reading of the weights' size: each query's ratio within
+    ``exp(±each)``, and their mean log ratio over five seeds within
+    ``±mean``. The frequency reading, ``se_eta / √u``, misses it by
+    ``√u``'s log, about 0.19, on the same rows. A factor on the weights and
+    the ridge moves ``se_eta`` by no more than rounding."""
+    logs, freq = [], []
+    for seed in range(5):
+        se, hc0, u = sandwich_case(family, seed)
+        logs.append(np.log(se / hc0))
+        freq.append(np.log(se / np.sqrt(u) / hc0))
+    logs_a = np.array(logs)
+    assert np.abs(logs_a).max() <= each, logs_a
+    assert abs(logs_a.mean()) <= mean, logs_a.mean()
+    assert np.mean(freq) < -0.1, np.mean(freq)
+    a, _, _ = sandwich_case(family, 0)
+    b, _, _ = sandwich_case(family, 0, 1e-3)
+    np.testing.assert_allclose(b, a, rtol=1e-12)
+
+
+def coverage_z(family: str, seed: int) -> tuple[list[float], list[float]]:
+    """Out-of-sample ``z = (η̂ − η) / se_eta`` at three rows of a stream of
+    one draw a row at log-normal(0, 1) weights, the true ``η`` known; and
+    the same with the frequency reading's ``se_eta / √u``."""
+    n, k, probes = 1200, 3, (300, 600, 1199)
+    beta = np.array([0.4, 0.3, -0.2, 0.1])
+    rng = np.random.default_rng([782, 2, seed])
+    x = rng.standard_normal((n, k))
+    eta = beta[0] + x @ beta[1:]
+    w = rng.lognormal(0.0, 1.0, n)
+    if family == "poisson":
+        y = rng.poisson(np.exp(eta)).astype(float)
+    else:
+        y = (rng.random(n) < 1.0 / (1.0 + np.exp(-eta))).astype(float)
+    feats = [f"x{i}" for i in range(k)]
+    df = pl.DataFrame({**{f: x[:, i] for i, f in enumerate(feats)}, "y": y, "w": w})
+    spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=feats,
+        family=family,
+        weight="w",
+        half_life=float("inf"),
+        emit_se_eta=True,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    pred = out["pred_y"].to_numpy().astype(float)
+    se = out["se_eta_y"].to_numpy().astype(float)
+    z, zf = [], []
+    for t in probes:
+        p = pred[t]
+        got = np.log(p / (1.0 - p)) if family == "binomial" else np.log(p)
+        u = float((w[:t] ** 2).sum() / w[:t].sum())
+        z.append(float((got - eta[t]) / se[t]))
+        zf.append(float((got - eta[t]) / (se[t] / np.sqrt(u))))
+    return z, zf
+
+
+@pytest.mark.extended(reason="1,000 streams a family, the true parameters known")
+@pytest.mark.parametrize("family", ["poisson", "binomial"])
+def test_se_eta_covers_the_true_linear_predictor(family):
+    """Over 1,000 streams of one draw a row at log-normal weights, ``η̂ ±
+    1.96 se_eta`` covers the true ``η`` at its nominal 95%, and ``z`` has a
+    spread of 1. Measured in blocks of 200 seeds: coverage 0.945 to 0.973,
+    ``sd(z)`` 0.92 to 1.02; at 1,000 seeds coverage's own error is 0.007.
+    The frequency reading, ``se_eta / √u``, covers about 0.66 with ``sd(z)``
+    about 2 on the same streams."""
+    zz = np.array([coverage_z(family, s) for s in range(1000)])
+    z, zf = zz[:, 0, :].ravel(), zz[:, 1, :].ravel()
+    assert np.isfinite(z).all()
+    cover = float(np.mean(np.abs(z) < 1.96))
+    assert 0.935 <= cover <= 0.965, cover
+    assert 0.9 <= float(np.std(z)) <= 1.1, np.std(z)
+    assert float(np.mean(np.abs(zf) < 1.96)) < 0.8

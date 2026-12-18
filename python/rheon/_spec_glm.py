@@ -49,9 +49,21 @@ def glm(
 
     Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
-    :mod:`rheon.spec`. Row weights act as likelihood frequency weights (like
-    statsmodels ``freq_weights``), and ``min_weight`` counts each target's own
-    valid rows.
+    :mod:`rheon.spec`. Each row is one observation from the family, whatever
+    its weight; the weight says how much it counts beside the other rows. The
+    fit weighs each row's deviance by it, and the standard errors (the ones
+    ``max_se`` gates on, ``se_eta``, the error inflation) are the weighted
+    fit's own sampling error, which has ``sum(w**2)`` in it: the rows read at
+    their weights over their own mean ``u = sum(w**2) / sum(w)`` (decayed),
+    so they sum to Kish's size, as in ``ewridge`` and ``rls``, and ``ridge``
+    is ``R`` pseudo-rows of that same size. Multiplying every weight by a
+    constant therefore moves no fit, no standard error and no gate.
+    Two limits follow. A row that stands for ``w`` observations (a proportion
+    of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
+    standard errors read about ``sqrt(u)`` too wide and the gate opens later.
+    And weights that vary with the features are read through the one number
+    ``u``: the error of a direction the heavy rows favor reads somewhat low.
+    ``min_weight`` counts each target's own valid rows.
 
     ``targets``
         Target columns to fit independently. Any non-null value outside the
@@ -77,7 +89,9 @@ def glm(
     ``ridge``
         Positive finite slope penalty ``R`` adding ``sum(R * s_i * beta_i^2 / 2)``
         to the half-deviance (intercept unpenalized), with ``s_i`` chosen by
-        ``standardize``. Defaults to ``1.0`` (one pseudo-row per feature). Under
+        ``standardize``, in rows of the weights' own mean size
+        ``sum(w**2) / sum(w)`` (decayed alike, so ``R`` itself at weights of
+        1). Defaults to ``1.0`` (one pseudo-row per feature). Under
         ``"inverse"`` and ``"power"`` links, ``beta`` scales with ``1 / mu`` or
         ``mu^(1 - p)``, so rescale targets near order 1 or lower ``ridge``.
     ``refit_rows``

@@ -936,6 +936,30 @@ for _name in KALMAN_DISCOUNT:
         "and clock-only ageing across null targets"
     )
 
+#: The workload's `glm` specs, which read their rows at their weights over
+#: their own size `u = Q/d` and their ridge as `R u` since PLAN 782 (the next
+#: release's Fixed; rule 5's eighty-first exception, the user's,
+#: 2026-12-18), by the newest release whose files it covers. A released file
+#: keeps no `Q`: it loads with `Q` started from `d` (its history read at `u`
+#: = 1, as the release read it) and goes on under the new reading, so on the
+#: probe's weighted rows its fit and every field read from it are its own,
+#: and its identification gate's verdict with them (measured 2026-12-18 on
+#: macOS arm64: `full_glm`'s `pred_hit` by 1.6e-2 of `1 + |v|` at the first
+#: row the release served). What the reading leaves alone is held
+#: (`_own_size`).
+OWN_SIZE: dict[str, str] = {name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "glm"}
+#: The reasons a row of an `OWN_SIZE` spec may be withheld for where the
+#: release's served it, or served where the release's withheld it: the gates
+#: that read the fit's error at the weights' own size.
+OWN_SIZE_GATES = frozenset({"not_identified", "above_max_error_inflation"})
+DECLARED.update(
+    {
+        (name, since): "the next release, Fixed: `glm` reads its rows, and its ridge, "
+        "at the weights' own size"
+        for name, since in OWN_SIZE.items()
+    }
+)
+
 KISH_FLOOR: dict[str, str] = {
     name: "2.1.0"
     for name, kind, kw, _ in probe.WORKLOAD
@@ -1938,6 +1962,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "ftrl_aged": 0,
         "kalman_discount": 0,
         "kish_floor": 0,
+        "own_size": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1983,6 +2008,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
+        own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0"))
         own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
@@ -1996,6 +2022,18 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             if prior:
                 used["prior"] += 1
                 wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
+                continue
+            if own_size:
+                used["own_size"] += 1
+                if (
+                    table == "rows"
+                    and name in PIT_SEEDED
+                    and _version(version) <= _version("2.1.0")
+                    and not _read_at_the_row(name, version)
+                ):
+                    used["pit"] += 1
+                    mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
+                wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
                 continue
             if ftrl_aged:
                 used["ftrl_aged"] += 1
@@ -2186,6 +2224,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["prior"]) == bool(under), used
     kished = [n for n in names if _version(version) <= _version(KISH_FROM_LOAD.get(n, "0.0.0"))]
     assert bool(used["kish"]) == bool(kished), used
+    sized = [n for n in names if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))]
+    assert bool(used["own_size"]) == bool(sized), used
     # `learned_clock`'s exception excused a row: the temporal spec's held
     # rows include ones with no target, released under its `embargo`.
     if "ridge_datetime" in names:
@@ -2316,6 +2356,59 @@ def _kish_from_load(got: pl.DataFrame, want: pl.DataFrame, rows: bool) -> list[s
             out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
     if rows and not moved:
         out.append("goes on as the release did: take it off KISH_FROM_LOAD")
+    return out
+
+
+def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> list[str]:
+    """Where a `glm` file that reads its rows at the weights' own size from
+    the load (`OWN_SIZE`) parts from the release's continuation in what that
+    reading leaves alone: `weight_sum` and the clocks to the bit; on the rows,
+    `withheld_reason` the release's but between serving and a gate that
+    reads the fit's error (`OWN_SIZE_GATES`); on every row whose reason is
+    the release's, every float a number, null or NaN where the release's is.
+    Its rows must also part somewhere, or the entry has nothing left to
+    excuse."""
+    got, want = _plain(got), _plain(want)
+    if got.height != want.height:
+        return [f"{got.height} rows against the release's {want.height}"]
+    out = []
+    same = np.ones(got.height, dtype=bool)
+    why = f"{name}.withheld_reason"
+    if why in want.columns and why in got.columns:
+        u, v = got[why].cast(pl.String), want[why].cast(pl.String)
+        same = u.eq_missing(v).to_numpy()
+        gated = np.array(
+            [a is None or a in OWN_SIZE_GATES for a in u.to_list()], dtype=bool
+        ) & np.array([b is None or b in OWN_SIZE_GATES for b in v.to_list()], dtype=bool)
+        bad = ~same & ~gated
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            out.append(f"{why} at row {row}: {u[row]!r} against the release's {v[row]!r}")
+    moved = False
+    for c in want.columns:
+        if c not in got.columns:
+            out.append(f"the release's field {c} is gone")
+            continue
+        if c == why:
+            continue
+        u, v = got[c], want[c]
+        field = c.split(".", 1)[-1]
+        if field == "weight_sum" or field.endswith("_clock"):
+            bad = ~(u.eq_missing(v).to_numpy())
+        elif u.dtype.is_float() and v.dtype.is_float():
+            a, b = u.to_numpy(), v.to_numpy()
+            bad = (np.isnan(a) != np.isnan(b)) & same
+            moved |= not np.array_equal(a, b, equal_nan=True)
+        elif isinstance(u.dtype, pl.List) or isinstance(v.dtype, pl.List):
+            bad = (u.is_null() != v.is_null()).to_numpy() & same
+            moved |= not u.equals(v, check_names=False, null_equal=True)
+        else:
+            bad = ~(u.eq_missing(v).to_numpy()) & same
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
+    if rows and not moved:
+        out.append("goes on as the release did: take it off OWN_SIZE")
     return out
 
 

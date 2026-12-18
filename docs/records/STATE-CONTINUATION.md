@@ -2463,6 +2463,75 @@ rule itself is held by `n_eff_and_min_weight_read_the_reference_periods_weight`
 `half_space_trees` probes (`probe_windowed` past the first window; inside
 it, `probe_with` under `NO_DECAY`, the rows learned).
 
+An eighty-first, **granted by the user** (2026-12-18, in chat, relayed by the
+coordinator: "The rule-5 exception for the glm fixtures is GRANTED. It is
+rule 5's 81st"; PLAN 782, `glm-gate-782/fable/FABLE.md`). Widened by the user on 2026-12-18, once the ridge in row units had moved the kept states by up to 0.099 where the first grant saw 3e-3: "Yes" to holding continuation within 0.15 of `1 + |frozen|`. `glm` reads its
+rows at their weights over their own size `u = Q/d` (`Q = Σ λ^(2 age) w²`,
+`d = Σ λ^(2 age) w`, so the rows sum to Kish's size): the identification
+gate's `s²` and `se_eta`, the error inflation, the dispersion's count and
+the degrees of freedom a refit hands it, the refit's precision check, the
+observed events' bound, the Tweedie zero bound's mean and the second-order
+term. Its ridge is `R` pseudo-rows of the same size, `R u` on each slope's
+spread (`u` leaves the decay out, so at weights of 0 and 1 it is 1 and the
+ridge `R`, to the bit, under any half-life). Read at the weights as
+precisions, weights times `1e-3` withheld 2,518 to 3,000 rows of 3,000
+where 15 to 51 were withheld at weights of 1; with the ridge in pseudo-rows
+of weight 1, the same weights made the default ridge a thousand rows' worth
+and `η̂ ± 1.96 se_eta` covered the true `η` 61% to 72% of the time. A change
+of definition (tier (c)) for every `glm` state whose rows weighed other
+than 0 and 1. One field: `w_target_sq` (`Squares`, `#[serde(default)]`,
+skipped while off), `Q` kept from the first row whose weight is neither 0
+nor 1, started from `d`; where the floor keeps Kish's sums (`kish`, schema
+75) `Q` is read there and `w_target_sq` stays off, so one sum of squares is
+kept, never two. No schema moves: a state without the field loads with it
+off. What continues: every state whose rows all weighed 0 or 1, to the bit
+(`weights_of_zero_and_one_keep_no_squares`, `glm/weight_scale_tests.rs`);
+every state's `n_eff`, to the bit. What restarts: a state saved before,
+with other weights, starts `Q` from `d` on its first such row after the
+load, so `u` (and the ridge) reads 1 for its history and moves with the
+rows after it; a state with the floor's `kish` sums reads its history's own
+`u` from the first row after the load. Every fixture case's stream weighs
+rows 0.5, 1, 2.5 and 0, at a half-life of 10 rows, where `u` comes to 1.39
+and the ridge to 1.39 pseudo-rows against a Kish size of about 14, so every
+`glm` case moves. The relaxation, on the kept states: each loads, re-saves
+bytes that load back the same (tier (a)), goes on to the bit in `n_eff`, and
+is held to its frozen continuation within 0.15 of `1 + |frozen|` in every
+prediction (not to the bit, and not to the current fixture's, whose state
+holds `Q` from the start), with at most one prediction a case withheld or
+served anew beside those the seventy-second exception withholds. Measured
+(`|got − frozen| / (1 + |frozen|)`, 16 rows after the load): `v72/glm_refit`
+0.099, `v72..v73/glm_adaptive` 0.099, `v74/glm_adaptive` 0.0079 and its
+second target served on row 15 where the frozen frame withheld it,
+`v73..v74/glm_null_target` 0.084, `v72..v74/glm_poisson` 0.082,
+`v72..v74/glm_refit_clock` 0.079, `v74/glm_refit` 0.078,
+`v72..v74/glm_binomial` 0.054, `v72..v74/glm_refit_done` 0.050,
+`v73..v74/glm_cadence_first_period` 0.040, `v73..v74/glm_raw_ridge` 0.022,
+`v74/glm_standardized_gamma` 0.018, `v72..v74/glm_gamma_draws` 0.017,
+`v73..v74/glm_standardized` 0.016, `v72..v74/glm_level` 0.015,
+`v73..v74/glm_cadence` 8.1e-6, `v72..v74/glm_cap` none; from the first row
+of weight 0.5 or 2.5 after the load (rows 1 to 5), 13 to 26 of each case's
+32 predictions (one target in `glm_binomial`). The current set's frozen
+continuations, before they were regenerated, moved the same way and from
+the same rows, `glm_kish` (with the floor's sums) by 0.065 from row 2.
+Current fixtures regenerated: all seventeen `glm` cases (`glm_adaptive`,
+`glm_adaptive_midway`, `glm_binomial`, `glm_cadence`,
+`glm_cadence_first_period`, `glm_cap`, `glm_gamma_draws`, `glm_kish`,
+`glm_level`, `glm_null_target`, `glm_poisson`, `glm_raw_ridge`, `glm_refit`,
+`glm_refit_clock`, `glm_refit_done`, `glm_standardized`,
+`glm_standardized_gamma`); each but `glm_kish` now holds `w_target_sq`, and
+against the fixtures before them their 16 continuation rows' predictions
+moved by up to 0.35 relative (`glm_binomial`), the fit having learned its
+whole stream under the new ridge. Released files: `tests/test_released_state.py`
+declares `("full_glm", "2.2.0")`. `crates/rheon-core/tests/state_fixtures_parts/glm_own_size.rs`
+(`kept`, `check`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
+the rule by `glm/weight_scale_tests.rs` (weights times `2^±10` to the bit,
+times `1e-3` and `1e3` the same nulls with predictions and `se_eta` within
+1e-9, the ridge as given), `test_se_eta_is_the_weighted_fits_sandwich`
+(statsmodels' `var_weights` HC0 sandwich) and the extended
+`test_se_eta_covers_the_true_linear_predictor` in
+`tests/test_second_opinion_glm.py`.
+
 An eighty-second, **granted by the user** (2026-12-18, in chat: "Yes" to
 keeping the old defaults and continuing to the bit in place of converting
 to the new fixtures' bytes; drafted by PLAN 763's worker; the eighty-first

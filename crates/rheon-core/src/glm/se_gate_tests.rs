@@ -24,7 +24,12 @@ fn oracle_matrix_and_pen(m: &Glm, j: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let k = m.cfg.k_total();
     let nf = m.cfg.n_features;
     let mut pen = Vec::with_capacity(k);
-    penalties_into(&m.cfg, &m.x_square[j * nf..(j + 1) * nf], &mut pen);
+    penalties_into(
+        &m.cfg,
+        m.ridge_now(j),
+        &m.x_square[j * nf..(j + 1) * nf],
+        &mut pen,
+    );
     let p0 = if m.cfg.fit_intercept && m.gram[j][0] < RESCALE_MIN_G00 {
         m.cfg.ridge
     } else {

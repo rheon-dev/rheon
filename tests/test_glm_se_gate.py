@@ -48,6 +48,16 @@ def _fisher_weight(family: str, eta: float) -> float:
     raise ValueError(family)
 
 
+def _own_size(w: np.ndarray) -> float:
+    """The weights' own size ``u = Σw²/Σw``: the bank reads each row at
+    ``w/u``, a row of one observation counted by its weight, so the rows sum
+    to Kish's size ``(Σw)²/Σw²`` and a factor on every weight moves nothing.
+    statsmodels' ``freq_weights = w/u`` is that reading's arithmetic; the
+    independent oracle, the HC0 sandwich of the weighted fit, is in
+    ``test_second_opinion_glm.py``."""
+    return float((w**2).sum() / w.sum())
+
+
 def _make_stream(family: str, n: int, seed: int) -> pl.DataFrame:
     rng = np.random.default_rng(seed)
     x0 = rng.standard_normal(n)
@@ -72,8 +82,8 @@ def test_row_error_inflation_matches_statsmodels_linear_se_after_refit(family: s
     """Right after ``refit_rows`` commits at near-zero ridge, ``G`` is rebuilt
     at the converged batch fit, so ``(error_inflation² - 1) / W(η̂(x))`` matches
     ``statsmodels.GLM.fit().get_prediction(x, which="linear").se ** 2`` (with
-    scale=1.0) to rounding, and ``bank.summary()["error_inflation"]`` matches
-    ``sqrt(1 + edf / n_kish)``."""
+    scale=1.0) at the weights over their own size ``u`` to rounding, and
+    ``bank.summary()["error_inflation"]`` matches ``sqrt(1 + edf / n_kish)``."""
     n = 120
     df = _make_stream(family, n, seed=693)
     s = rp.spec.glm(
@@ -96,7 +106,8 @@ def test_row_error_inflation_matches_statsmodels_linear_se_after_refit(family: s
     X = np.column_stack([np.ones(n), df["x0"].to_numpy(), df["x1"].to_numpy()])
     y = df["y"].to_numpy()
     w = df["w"].to_numpy()
-    res = sm.GLM(y, X, family=_sm_family(family), freq_weights=w).fit(scale=1.0)
+    u = _own_size(w)
+    res = sm.GLM(y, X, family=_sm_family(family), freq_weights=w / u).fit(scale=1.0)
 
     queries = pl.DataFrame(
         {
@@ -121,20 +132,23 @@ def test_row_error_inflation_matches_statsmodels_linear_se_after_refit(family: s
         got_s2 = (float(infl[i]) ** 2 - 1.0) / wf
         assert got_s2 == pytest.approx(float(sm_se2[i]), rel=1e-5), (family, i, got_s2, sm_se2[i])
 
-    # Summary error_inflation matches sqrt(1 + edf / n_kish) (at ridge ~0, edf = k = 3).
+    # Summary error_inflation matches sqrt(1 + edf / n_kish) (at ridge ~0,
+    # edf = k = 3), n_kish = (Σw)²/Σw² = Σw/u.
     summ = bank.summary()
     row_s = summ.filter(pl.col("spec") == "m")
     got_summary = float(row_s["error_inflation"][0])
-    want_summary = math.sqrt(1.0 + 3.0 / float(np.sum(w)))
+    want_summary = math.sqrt(1.0 + 3.0 * u / float(np.sum(w)))
     assert got_summary == pytest.approx(want_summary, rel=1e-6)
 
 
 @pytest.mark.parametrize("half_life", [INF, 35.0])
 def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half_life: float):
     """With non-trivial ridge ``R = 2.0`` and optional exponential decay,
-    ``error_inflation_y`` after refit matches ``sqrt(1 + W(η̂) s²)``, ``s² = ρ
-    x̃'A x̃ + (1 - ρ) x̃'A P A x̃`` with ``A = (X'WX + P)⁻¹``, computed directly
-    from numpy and the converged weights."""
+    ``error_inflation_y`` after refit matches ``sqrt(1 + W(η̂) s²)``, ``s² = u
+    (ρ x̃'A x̃ + (1 - ρ) x̃'A P A x̃)`` with ``A = (X'WX + P)⁻¹`` and ``u = Q/d``
+    the weights' own size (``Q = Σ λ^(2 age) w²``, ``d = Σ λ^(2 age) w``),
+    computed directly from numpy and the converged weights; the ridge is ``R``
+    pseudo-rows of that size, ``P = R u diag(0, s0, s1)``."""
     n = 100
     df = _make_stream("poisson", n, seed=694)
     R = 2.0
@@ -162,13 +176,16 @@ def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half
     w_eff = raw_w * (lam**ages)
     w_d2 = raw_w * (lam ** (2.0 * ages))
     rho = float(np.sum(w_d2) / np.sum(w_eff))
+    sq = float(np.sum(raw_w**2 * (lam ** (2.0 * ages))))
+    u = sq / float(np.sum(w_d2))
 
-    # Weighted variance of each feature for standardize=True penalty P = diag(0, R*s0, R*s1).
+    # Weighted variance of each feature for standardize=True penalty
+    # P = R u diag(0, s0, s1): R pseudo-rows of the weights' own size.
     x_raw = X[:, 1:]
     w_sum = float(np.sum(w_eff))
     means = (w_eff[:, None] * x_raw).sum(axis=0) / w_sum
     variances = (w_eff[:, None] * (x_raw - means) ** 2).sum(axis=0) / w_sum
-    P = np.diag([0.0, R * variances[0], R * variances[1]])
+    P = np.diag([0.0, R * u * variances[0], R * u * variances[1]])
     mu = np.exp(X @ coef)
     G = (X.T * (w_eff * mu)) @ X
     A = np.linalg.inv(G + P)
@@ -186,13 +203,13 @@ def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half
         # The estimator's error averaged over the prior the penalty states:
         # `A (rho G + P) A`, the scores' covariance `rho G` beside the prior's
         # squared bias `A P A`, which decay does not scale.
-        s2 = rho * q + (1.0 - rho) * float(a @ P @ a)
+        s2 = u * (rho * q + (1.0 - rho) * float(a @ P @ a))
         want = math.sqrt(1.0 + math.exp(eta) * s2)
         assert infl[i] == pytest.approx(want, rel=1e-7), (half_life, i, infl[i], want)
 
     # Check summary error_inflation = sqrt(1 + tr(G A) / n_kish).
     edf = float(np.trace(G @ A))
-    n_kish = (w_sum * w_sum) / float(np.sum(w_d2))
+    n_kish = (w_sum * w_sum) / sq
     want_summary = math.sqrt(1.0 + edf / n_kish)
     got_summary = float(bank.summary().filter(pl.col("spec") == "m")["error_inflation"][0])
     assert got_summary == pytest.approx(want_summary, rel=1e-7)
@@ -533,10 +550,11 @@ def test_gate_dispersion_matches_statsmodels(family: str, phi: float):
 def test_se_eta_matches_statsmodels_linear_se_after_refit(family: str):
     """``se_eta_<t>`` is the standard error of ``η̂`` the gate reads: right after
     ``refit_rows`` commits at near-zero ridge and no decay, it is
-    ``statsmodels.GLM.fit(scale=1).get_prediction(x, which="linear").se`` times
-    ``sqrt(φ)``, ``φ`` 1 for the Poisson and the binomial and, for the Gamma, the
-    one dispersion the gate reads at every query; ``max_se`` withholds the
-    queries above it and keeps those below."""
+    ``statsmodels.GLM.fit(scale=1).get_prediction(x, which="linear").se`` at the
+    weights over their own size ``u`` times ``sqrt(φ)``, ``φ`` 1 for the
+    Poisson and the binomial and, for the Gamma, the one dispersion the gate
+    reads at every query; ``max_se`` withholds the queries above it and keeps
+    those below."""
     n = 120
     df = _make_stream(family, n, seed=694)
     common = dict(
@@ -554,8 +572,9 @@ def test_se_eta_matches_statsmodels_linear_se_after_refit(family: str):
     bank = rp.ModelBank([s])
     bank.fit(df)
     X = np.column_stack([np.ones(n), df["x0"].to_numpy(), df["x1"].to_numpy()])
+    u = _own_size(df["w"].to_numpy())
     res = sm.GLM(
-        df["y"].to_numpy(), X, family=_sm_family(family), freq_weights=df["w"].to_numpy()
+        df["y"].to_numpy(), X, family=_sm_family(family), freq_weights=df["w"].to_numpy() / u
     ).fit(scale=1.0)
     queries = pl.DataFrame(
         {
@@ -574,9 +593,10 @@ def test_se_eta_matches_statsmodels_linear_se_after_refit(family: str):
         assert np.all(phi > 0.0)
         assert phi == pytest.approx(np.full(4, phi[0]), rel=1e-6)
     elif family == "poisson":
-        # GLF-04 trigamma observed-count factor: G_00 / (E_obs - 0.5) = E / (E - 0.5).
+        # GLF-04 trigamma observed-count factor, half an event of the mean
+        # row: G_00 / (E_obs - u/2) = E / (E - u/2).
         e_obs = float(np.sum(df["w"].to_numpy() * df["y"].to_numpy()))
-        expected = e_obs / (e_obs - 0.5)
+        expected = e_obs / (e_obs - 0.5 * u)
         assert phi == pytest.approx(np.full(4, expected), rel=1e-6), phi
     else:
         assert phi == pytest.approx(np.ones(4), rel=1e-6), phi

@@ -1625,6 +1625,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 hst_reference_weight::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
+            if glm_own_size::kept(schema, f.name) {
+                glm_own_size::check(&case, &mut m, f, schema, &what);
+                continue;
+            }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
             if fresh {
                 let saved = named(&m.state());
@@ -2628,6 +2632,8 @@ mod brier;
 mod faded;
 #[path = "state_fixtures_parts/glm_first_rows.rs"]
 mod glm_first_rows;
+#[path = "state_fixtures_parts/glm_own_size.rs"]
+mod glm_own_size;
 #[path = "state_fixtures_parts/hst_reference_weight.rs"]
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]

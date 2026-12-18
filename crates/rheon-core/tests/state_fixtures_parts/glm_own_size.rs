@@ -1,0 +1,82 @@
+//! Kept `v72/` to `v74/` `glm` states under the weights' own size (PLAN
+//! 782, rule 5's eighty-first exception, the user's, 2026-12-18).
+//!
+//! `glm` reads its rows at their weights over their own size `u = Q/d`
+//! (`Q = Σ λ^(2 age) w²`, `d = Σ λ^(2 age) w`), and its ridge is `R`
+//! pseudo-rows of that size, `R u`. A state saved before keeps no `Q`: it
+//! loads, starts `Q` from `d` on its first row of a weight neither 0 nor 1
+//! (`u` reads 1 for its history, as every such state was written), and
+//! goes on under the new definition from its fit and sums as saved (tier
+//! (c)). Every kept case's stream weighs rows 0.5, 1 and 2.5 (and 0), so
+//! each continuation moves from its first such row after the load. What
+//! is held: the state re-saves bytes that load back the same (tier (a));
+//! `n_eff` continues to the bit; every prediction within 0.15 of `1 +
+//! |frozen|` of the frozen continuation's (measured at most 0.099, on
+//! `v72/glm_refit`, a half-life of 10 rows, where `R u` is 1.39 pseudo-rows
+//! against a Kish size of about 14); and at most one prediction of a case
+//! changes between withheld and served (one: `v74/glm_adaptive`, row 15,
+//! its second target, now served), besides those the seventy-second
+//! exception withholds in a kept mid-buffer state of 72 or 73
+//! ([`glm_first_rows`]).
+
+use super::*;
+use crate::cases::Run;
+
+/// The largest move of a prediction from its frozen continuation, against
+/// `1 + |frozen|`.
+const BOUND: f64 = 0.15;
+
+pub(super) fn kept(schema: u32, name: &str) -> bool {
+    (72..=74).contains(&schema) && name.starts_with("glm")
+}
+
+pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, schema: u32, what: &str) {
+    let cut = glm_first_rows::kept(schema, f.name);
+    let saved = named(&m.state());
+    let again = load(case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(
+        named(&again.state()) == saved,
+        "{what}: saved, loaded, saved"
+    );
+    let (mut moved, mut flips, mut largest) = (0, 0, 0.0f64);
+    for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {
+        let got = m.step(row);
+        assert_eq!(
+            got.n_eff.to_bits(),
+            frozen.n_eff.to_bits(),
+            "{what}, row {i}: n_eff {} against {}",
+            got.n_eff,
+            frozen.n_eff
+        );
+        assert_eq!(got.pred.len(), frozen.pred.len(), "{what}, row {i}");
+        for (g, w) in got.pred.iter().zip(&frozen.pred) {
+            if g.is_nan() && w.is_finite() && cut {
+                // The seventy-second exception's withheld row.
+                continue;
+            }
+            if g.is_nan() != w.is_nan() {
+                flips += 1;
+                continue;
+            }
+            if g.is_nan() || g.to_bits() == w.to_bits() {
+                continue;
+            }
+            moved += 1;
+            let gap = (g - w).abs() / (1.0 + w.abs());
+            assert!(
+                gap <= BOUND,
+                "{what}, row {i}: {g:e} against the frozen {w:e}, {gap:e} of 1 + |frozen|"
+            );
+            largest = largest.max(gap);
+        }
+    }
+    assert!(
+        flips <= 1,
+        "{what}: {flips} predictions withheld or served anew"
+    );
+    if std::env::var_os("RHEON_PRINT_MOVES").is_some() {
+        eprintln!(
+            "{what}: {moved} predictions moved, at most {largest:e}; {flips} withheld or served anew"
+        );
+    }
+}

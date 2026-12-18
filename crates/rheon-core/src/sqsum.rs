@@ -381,6 +381,21 @@ pub(crate) fn per_weight(w: f64, q: f64, s: i32) -> Option<f64> {
     }
 }
 
+/// `Q / W` from the sum in parts `(q, s)` and `W`: [`Squares::share`].
+#[inline]
+fn share_of(q: f64, s: i32, w: f64) -> Option<f64> {
+    if !(q > 0.0 && w > 0.0) {
+        return None;
+    }
+    // `q 4^s / w = (q / (w 2^-s)) 2^s`, each a double where the ratio is.
+    let r = if s == 0 {
+        q / w
+    } else {
+        ldexp(q / ldexp(w, -i64::from(s)), i64::from(s))
+    };
+    (r > 0.0 && r.is_finite()).then_some(r)
+}
+
 /// Whether a loaded exponent is one a weight in the doubles makes: within
 /// the doubles' exponents, `2^±1100`, with room for the steps that move it.
 pub(crate) fn scale_fits(s: i32) -> bool {
@@ -580,6 +595,46 @@ impl Squares {
     #[inline]
     pub(crate) fn count(&self, j: usize, w: f64) -> f64 {
         count(w, self.q[j], self.s[j]).unwrap_or(0.0)
+    }
+
+    /// Tracker `j`'s `Σw² / W` from its weight `w`: the weights' own size,
+    /// `1 / n_kish` of `W`, which scales with them where Kish's size does
+    /// not. `None` where it has no weight or no sum, or the ratio is not a
+    /// positive double.
+    #[inline]
+    pub(crate) fn share(&self, j: usize, w: f64) -> Option<f64> {
+        share_of(self.q[j], self.s[j], w)
+    }
+
+    /// [`Self::share`] as it will read after a row of `weight` that reaches
+    /// tracker `j`, aged by `lam`, with `w` the weight after it: the same
+    /// arithmetic [`Self::add_to`] and then [`Self::share`] run, to the bit,
+    /// with the sums left as they are.
+    #[inline]
+    pub(crate) fn share_after(&self, j: usize, lam: f64, weight: f64, w: f64) -> Option<f64> {
+        let (mut q, mut s) = (self.q[j], self.s[j]);
+        add(&mut q, &mut s, lam, weight);
+        share_of(q, s, w)
+    }
+
+    /// Whether every tracker's sum is `weights`' own, to the bit, at no
+    /// power of two: the sums a row of weight 0 or 1 at a time leaves, where
+    /// the squares say nothing the weights do not.
+    pub(crate) fn is_weights(&self, weights: &[f64]) -> bool {
+        self.q.len() == weights.len()
+            && self.s.iter().all(|&s| s == 0)
+            && self
+                .q
+                .iter()
+                .zip(weights)
+                .all(|(q, w)| q.to_bits() == w.to_bits())
+    }
+
+    /// Whether tracker `j`'s sum is the weight `w` itself, to the bit
+    /// ([`Self::is_weights`] for one tracker).
+    #[inline]
+    pub(crate) fn is_weight(&self, j: usize, w: f64) -> bool {
+        self.s[j] == 0 && self.q[j].to_bits() == w.to_bits()
     }
 
     /// Whether a loaded set is whole: none kept, or one sum a tracker of

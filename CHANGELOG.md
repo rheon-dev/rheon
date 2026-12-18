@@ -261,6 +261,75 @@ functions or window operators, outside the `Moves:` grammar.
     and predictions out of all proportion to the series; fit such a target
     again from new rows.
 
+- **`glm` reads its rows, and its ridge, at the weights' own size, so a
+  factor on every weight moves nothing (PLAN 782).** The identification gate read
+  the fit's error at the weights as precisions: weights times `1e-3` read
+  every row's error 1,000 times too large, and 2,518 to 3,000 rows of 3,000
+  were withheld as `not_identified` where 15 to 51 were at weights of 1 (four
+  families, with and without a half-life, log-normal weights). A weight now
+  means one thing throughout `glm`, as in `ewridge`, `rls` and the default
+  `min_weight` floor: each row is one observation, and its weight how much it
+  counts. The rows are read at their weights over their own size `u = Q/d`,
+  `Q` the decayed sum of the squared weights and `d` that of the weights with
+  each decay squared (`Σw²/Σw` without decay), so they sum to Kish's size:
+  in the gate's `s²`, its `se_eta`, the dispersion's count and the degrees
+  of freedom a refit hands it, the refit's precision check, the observed
+  events' bound, the error inflation, and the second-order term. `se_eta` is
+  then the weighted fit's sampling error: against statsmodels' HC0 sandwich
+  of the same fit (`var_weights`, weights drawn apart from the features) it
+  agrees within its sampling noise, and over 1,000 simulated streams at
+  log-normal weights `η̂ ± 1.96 se_eta` covers the true `η` 95% of the time,
+  where the old reading covered 66%. The second-order term's bias
+  correction, read at the weights, moved the fit itself: over 20 Poisson
+  streams of 4,000 rows at log-normal weights the intercept's mean signed gap
+  to statsmodels' batch fit was 0.058 of its standard error, and -1.17 at the
+  weights times `2^-10`; it is 0.005 at both (binomial: -0.013 and 0.054, now
+  0.002). The Tweedie's zero-fraction bound reads the rows' mean `μ^(2−p)`
+  from `G₀₀` over their weight rather than their count. The ridge is now `R`
+  pseudo-rows of the same size, `R u` on each slope's spread: a prior worth
+  `R` rows weighs `R` against the data's Kish size whatever the weights'
+  unit. It was `R` pseudo-rows of weight 1, so at weights times `1e-3` the
+  default ridge was a thousand rows' worth, its bias in no standard error,
+  and every row was served while `η̂ ± 1.96 se_eta` covered the true `η` only
+  61% to 72% of the time (Poisson, binomial and Gamma, 1,000 simulated
+  streams); it now covers it 95.2% to 97.4% of the time at weights times 1,
+  `1e-3` and `1e3` alike (300 streams, the same coverage to the last digit
+  at each factor). `u` leaves the decay
+  out (`Q` and `d` age alike), so the ridge is `R` to the bit at weights of
+  1 under any half-life; it moves with the rows as the features' spreads
+  do, and the fit before a row is re-solved at the ridge the row leaves.
+  Weights times `c` alone now give the same predictions, nulls and
+  `se_eta`, to the bit at a power of two: over four families, with and
+  without a half-life, 26 to 99 rows of 3,000 are withheld at weights times
+  1, `1e-3`, `1e3`, `2^-10` and `2^10` alike, not one row differing. With
+  every weight 0 or 1, `u` is 1 to the bit and nothing moves. What it costs: a row that stands for `w`
+  observations (a binomial proportion with `weight = trials`, a Poisson rate
+  with `weight = exposure`) was read exactly and is now read as one
+  observation, its `se_eta` about `√u` too wide (5 times at trials of 2 to
+  40), the gate later, and the second-order term over-corrects its intercept
+  by 0.2 to 0.9 of the batch fit's standard error (exposures of 20 to 500);
+  their ridge, `R u` in rows of weight 1, is `u` times the prior it was
+  beside their information.
+  *Saved states* (tier (c)): `Q` is the sum the default `min_weight` floor
+  already keeps for Kish's size, and is kept once: in the floor's sums where
+  it reads them, else from the first row whose weight is neither 0 nor 1 (8
+  bytes and a power of two a target). A state saved with the floor's sums
+  continues at its history's own `u`; one saved without them starts them
+  from `d` (the sum of the squares to the bit while every weight has been 0
+  or 1), so a state whose rows all weighed 0 or 1 continues to the bit, and
+  one with other weights continues from its fit and sums as saved, `u` (and
+  so the ridge `R u`) reading 1 for its history until the rows after the
+  load outweigh it: the frozen states' continuations move by up to 0.099 of
+  `1 + |pred|` over 16 rows, at a half-life of 10 rows where `R u` is 1.39
+  pseudo-rows against a Kish size of about 14 (rule 5's eighty-first
+  exception). A
+  floor taken up on a loaded state that kept no sums (a state saved before
+  the floor read Kish's size) starts from `d` too, where it started from the
+  weight: the same under unit weights without decay, and under decay Kish's
+  size of the unit-weight rows a stream that kept them from its first row
+  reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
+
 ### Performance
 
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
@@ -276,6 +345,16 @@ functions or window operators, outside the `Moves:` grammar.
   not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
   for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
   to 2.66 MB, 3.588 to 3.596 MB).
+
+- **`glm` under `standardize=False` with weights other than 0 and 1**
+  re-solves its fit at each row's ridge, `R u`, which now moves with the
+  weights' own size `u` (PLAN 782): about 140 ns a row more through the
+  bank on arm64 (Poisson, five features, 200,000 rows, the dev-wheel build,
+  best of 5, load 9 to 15: 526 against 386 ns a row at unit weights, where
+  the ridge does not move). Under `standardize=True`, the default, the fit
+  was already re-solved each row at its features' moving spreads, and the
+  same timing reads 575 against 585 ns. The weights' sum of squares costs
+  8 bytes and a power of two a target where the floor does not keep it.
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
   through the bank on arm64 (the dev-wheel build, one target, 200,000
