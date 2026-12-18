@@ -321,7 +321,9 @@ use rheon_core::{
 /// converts to the current bytes exactly and continues to the bit: every
 /// kept case but `kalman_smooth_break`, held to rule 5's forty-sixth
 /// exception ([`ROWS_COUNT_FROM_LOAD`]). The form with the counts apart is
-/// the case `kalman_tied`.
+/// the case `kalman_tied`; since task 793 `v72/` holds 2.1.0's own file of
+/// it, held, as every kept `kalman` of 73 or earlier is, to rule 5's
+/// seventy-third exception (`kalman_discount`).
 ///
 /// Also 72 kept since 73 (PLAN 635; review 2026-12-05, THY-08): `glm`
 /// keeps each target's mean squares of the features and their weight,
@@ -330,7 +332,10 @@ use rheon_core::{
 /// its targets null on the same rows, so each converts to the current
 /// bytes exactly and continues to the bit. A single target's are written
 /// as before. The form with the targets' scales apart is the case
-/// `glm_null_target` ([`glm_keeps_each_targets_scales`]).
+/// `glm_null_target` ([`glm_keeps_each_targets_scales`]); since task 793
+/// `v72/` holds 2.1.0's own file of it, held, as every kept `glm` of 72
+/// is, to rule 5's eighty-first exception (`glm_own_size`; it moves 8.4e-2
+/// at most, inside that exception's 0.15).
 ///
 /// Also 72 kept since 73 (PLAN 639; review 2026-12-05, THY-27 (1)):
 /// `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
@@ -339,7 +344,11 @@ use rheon_core::{
 /// spectral case is at no level, so each converts to the current bytes
 /// exactly and continues to the bit. The form with anchors is the cases
 /// `spectral_ls_level` and `spectral_window_level`
-/// ([`spectral_keeps_each_targets_anchor`]).
+/// ([`spectral_keeps_each_targets_anchor`]). 2.1.0 wrote states at a
+/// level too, and its own files of both cases do not convert: they load
+/// and re-save the same, but go on with numbers where 2.1.0 went on with
+/// none (and `spectral_window_level`'s `weight_sum` moves). No exception
+/// covers that, so `v72/` keeps neither until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 641; review 2026-12-05, THY-23): `gmm`
 /// under `tied` keeps the shared covariance as the components' covariances
@@ -351,7 +360,10 @@ use rheon_core::{
 /// spread is 0 and the total's steps are the pooled steps: it converts to
 /// the current bytes exactly and continues to the bit. The form with two
 /// components is the case `gmm_tied_pair`
-/// ([`gmm_tied_keeps_its_pooled_covariance`]).
+/// ([`gmm_tied_keeps_its_pooled_covariance`]). 2.1.0's own file of it loads
+/// and re-saves the same but goes on 4.6e-15 of `1 + |pred|` from its
+/// frozen continuation, not to the bit; no exception covers that, so
+/// `v72/` does not keep it until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
 /// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
@@ -362,7 +374,11 @@ use rheon_core::{
 /// to the current bytes exactly and continues to the bit. The forms with a
 /// power are the cases `ew_cov_lw_far`
 /// ([`ledoit_wolfs_fourth_moments_keep_their_power`]) and `pca_far`
-/// ([`pcas_fourth_moments_keep_their_power`]).
+/// ([`pcas_fourth_moments_keep_their_power`]). 2.1.0's own files of both
+/// hold sums already past the doubles' range (`ew_cov_lw_far`'s fourth
+/// moment is infinite), so they continue to their frozen continuations to
+/// the bit but do not convert to the current bytes; no exception covers
+/// that, so `v72/` keeps neither until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
@@ -372,7 +388,10 @@ use rheon_core::{
 /// load is the one it was saved with ([`MOMENTS_SEEDED`]). Every kept case
 /// but the windows (which keep no moments and convert exactly) is under a
 /// ridge at `tau = 0.8`, so none converts to the current bytes. The form
-/// without an intercept is the case `expectile_ridge_no_intercept`.
+/// without an intercept is the case `expectile_ridge_no_intercept`. 2.1.0's
+/// own file of it, at a ridge of 0.3, goes on 0.134 of `1 + |pred|` from its
+/// frozen continuation, past the exception's 1e-5; `v72/` does not keep it
+/// until the user decides (task 793).
 ///
 /// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
 /// state; frozen in `dist_fit_t_resolution`.
@@ -1025,13 +1044,15 @@ fn kept_as_stored(ours: &rmpv::Value, theirs: &rmpv::Value, keys: &[&str]) -> rm
 /// bytes that load back the same, `wsq` empty. The case's rows are weighted
 /// (0, 0.5, 1 and 2.5), so the current fixture's fit, whose warm-up read
 /// Kish's size of them from the first row, is another: a kept state is not
-/// held to its bytes.
+/// held to its bytes. `quantile_uneven` (weights to the eighth power) is
+/// 2.1.0's own file of that case, kept since task 793 under the same rule.
 const SQUARES_FROM_LOAD: &[&str] = &[
     "quantile",
     "quantile_mad",
     "quantile_refit",
     "quantile_refit_done",
     "quantile_refit_span",
+    "quantile_uneven",
 ];
 
 /// The `expectile` cases of schema 72 under a ridge at a level other than
@@ -1418,7 +1439,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 47),
     (64, 78),
     (67, 84),
-    (72, 310),
+    (72, 315),
     (75, 394),
 ];
 

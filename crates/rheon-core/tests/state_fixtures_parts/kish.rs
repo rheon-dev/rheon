@@ -26,10 +26,13 @@ use super::*;
 /// numbers) and 1.09e-4 (`_capped`, 3 of 64), no class flipped, measured
 /// 2026-12-09 on macOS arm64; the bound is 2.8 times the larger. The
 /// regressors predict leaf means, which no split moved within these rows:
-/// they continue to the bit.
+/// they continue to the bit. `hoeffding_tree_classifier_sparse` is 2.1.0's
+/// own file of that case, kept since task 793 under the classifiers' bound
+/// (and the fifty-ninth exception's mixture, `brier`).
 pub(super) const W2_SEEDED: &[(&str, f64)] = &[
     ("hoeffding_tree_classifier", 3e-4),
     ("hoeffding_tree_classifier_capped", 3e-4),
+    ("hoeffding_tree_classifier_sparse", 3e-4),
     ("hoeffding_tree_regressor", 0.0),
     ("hoeffding_tree_regressor_capped", 0.0),
 ];

@@ -2590,3 +2590,33 @@ move their specs' pins and, where the gate now withholds, `pred_*` and
 (`specs`, `kept`, `tier_a`, `since`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec/gate_form_tests.rs` holds the pins.
+
+Task 793 (2026-12-18) adds no exception. It freezes, in the kept sets, the
+files that released builds wrote of forms whose frozen copies were in the
+sets PLAN 791 deleted (each made by the release's own build at its tag),
+and holds each to an exception that already relaxes that model's check:
+`v64/corrchange_window` (1.4.0's ring before the renumbering) to the
+ninth (`RENUMBERED`, schema 65 or earlier); `v64/ew_class_diag` (1.4.0's
+whole co-moments) converts to the current bytes exactly, under no
+exception; `v64/hmm_diag` (1.4.0's) to the twenty-second, and
+`v67/hmm_full` and `v67/hmm_full_narrow` (2.0.0's co-moments, the wide one
+taken up as its factor) to the twentieth and twenty-second
+(`UNDER_THE_PRIOR`);
+and from 2.1.0's build, `v72/quantile_uneven` to the forty-ninth
+(`SQUARES_FROM_LOAD`), `v72/hoeffding_tree_classifier_sparse` to the
+fifty-sixth (`W2_SEEDED`, its bound of 3e-4) and the fifty-ninth (`brier`),
+`v72/kalman_tied` to the seventy-third (`kalman_discount`),
+`v72/corrchange_sequential_clock_monitoring` to the seventy-fifth
+(`sequential_level`, the `_clock` bound of 0.09; it moves 6.58e-2) and
+`v72/glm_null_target` to the eighty-first (`glm_own_size`; 8.4e-2 against
+0.15). Six more files 2.1.0 wrote fail every existing relaxation and are not
+kept, pending the user's decision (each loads and re-saves bytes that load
+back the same; measured on macOS arm64): `ew_cov_lw_far` and `pca_far`
+continue their frozen continuations to the bit but cannot convert to the
+current bytes, their sums already past the doubles' range in 2.1.0's own
+state (`ew_cov_lw_far`'s fourth moment is infinite); `gmm_tied_pair` goes
+on 4.6e-15 of `1 + |pred|` from its frozen continuation; `spectral_ls_level`
+and `spectral_window_level` go on with numbers on 56 and 28 slots where
+2.1.0 went on with none, and the second's `weight_sum` moves;
+`expectile_ridge_no_intercept`, under the fiftieth's definition, moves 0.134
+against its bound of 1e-5 (a ridge of 0.3, not 1e-6).

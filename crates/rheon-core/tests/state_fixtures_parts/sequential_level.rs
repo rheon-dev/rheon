@@ -19,7 +19,9 @@
 //! for any in-progress monitoring period, re-saves bytes that load back the
 //! same (tier (a)), continues with `weight_sum` and `crit` bit-identical to
 //! its frozen continuation, and moves its reported sequential statistics by a
-//! bounded amount.
+//! bounded amount. `v72/corrchange_sequential_clock_monitoring` is 2.1.0's
+//! own file of that case, saved mid-monitoring, kept since task 793 under
+//! the same rule and the `_clock` bound (it moves 6.58e-2 at most).
 
 use super::*;
 use crate::cases::Run;
@@ -28,7 +30,9 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
     matches!(schema, 72 | 73)
         && matches!(
             name,
-            "corrchange_sequential" | "corrchange_sequential_clock"
+            "corrchange_sequential"
+                | "corrchange_sequential_clock"
+                | "corrchange_sequential_clock_monitoring"
         )
 }
 
