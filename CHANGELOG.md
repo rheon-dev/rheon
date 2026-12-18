@@ -390,6 +390,15 @@ functions or window operators, outside the `Moves:` grammar.
   the decayed weights, the region check of each candidate step and the
   running gate's Cholesky factor and inverse of `R`. The undecayed path
   adds a few branches a row.
+- **`sarima` costs about 200 instructions a row more on its undecayed
+  path** (+2.7%: 7,610 to 7,817 a row on arm64, the instructions retired by
+  1,000 rows of an ARMA(1,1) with a seasonal MA at 24 after its start,
+  minimum of ten runs, the same predictions to the bit), for the decayed
+  step's dispatch, the region check of a candidate step with the
+  invertibility transform off and each row's read of a run outside it, and
+  the split of the row's code into more functions. The start's buffer cap
+  is no longer worked out on every row, only where a target buffers, which
+  took 168 of the 365 instructions a row that 767 and 787 first added.
 
 - **`alternate_share` costs a watch a node, and an alternate's learning
   and read while it lives** (PLAN 735; arm64 instruction counts, 200,000
