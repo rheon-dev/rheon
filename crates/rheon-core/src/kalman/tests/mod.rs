@@ -1137,8 +1137,9 @@ fn each_slot_takes_its_prior_once_its_scale_is_usable() {
 /// prediction for any row where it was, to rounding, while `b` itself
 /// moves. A move past [`REMAP_LIMIT`] -- here a feature at the input
 /// bound after a run at a scale of 1e-100, a factor of about 1e200 -- is
-/// refused whole, as a move whose numbers would not be finite is: `b`
-/// and `P` keep their bits, finite, and the filter goes on predicting.
+/// refused, as a move whose numbers would not be finite is: the slope it
+/// cannot carry is re-opened (task 795), the intercept keeps its bits, and
+/// the filter goes on predicting, and sizes the slope again.
 #[test]
 fn a_move_of_the_moments_is_followed_and_one_past_the_limit_is_refused() {
     let mut c = cfg(1, 1, vec![30.0]);
@@ -1169,20 +1170,20 @@ fn a_move_of_the_moments_is_followed_and_one_past_the_limit_is_refused() {
     assert!(m.scales()[1] < 1e-90, "the scale shrank: {:?}", m.scales());
     let (beta, p) = (m.beta[0].clone(), m.p[0].clone());
     m.step(&[1e100], &[None], 1.0, 1.0);
-    assert_eq!(m.beta[0], beta, "the re-map was refused");
-    // `P` aged by the discount factor `2^(1/30)` (clock-only ageing) and did
-    // not re-map.
+    assert_eq!(m.beta[0], [beta[0], 0.0], "the slope re-opened, b_0 kept");
+    // `P_00` aged by the discount factor `2^(1/30)` (clock-only ageing) and
+    // did not re-map; the slope's row and column are 0.
     let f2 = (1.0 / 30.0_f64).exp2();
-    for (got, was) in m.p[0].iter().zip(&p) {
-        let want = was * f2;
-        assert!((got - want).abs() <= 1e-12 * want.abs().max(1e-300));
-    }
+    let want = p[0] * f2;
+    assert!((m.p[0][0] - want).abs() <= 1e-12 * want);
+    assert_eq!(m.p[0][1..], [0.0; 3]);
     assert!(m.predict(&[0.5], 1.0).pred[0].is_finite());
     for _ in 0..50 {
         let x = [lcg(&mut s)];
         let got = m.step(&x, &[Some(1.0 + x[0])], 1.0, 1.0);
         assert!(got.n_eff.is_finite());
     }
+    assert!(m.p[0][3] > 0.0, "sized again: {:?}", m.p[0]);
     assert!(m.beta[0].iter().all(|v| v.is_finite()));
 }
 
@@ -2774,3 +2775,5 @@ mod merwe_guards;
 mod discount;
 mod gate;
 mod gram_leverage;
+// PLAN 795: a slot a re-map cannot carry is re-opened, never pinned.
+mod anchor_start;

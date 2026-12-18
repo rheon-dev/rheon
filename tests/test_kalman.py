@@ -622,3 +622,57 @@ def test_a_vague_prior_in_the_covariance_form_is_told_at_the_call():
         rp.spec.kalman("k", p0=1e12, covariance_form="square_root", **kw)
         rp.spec.kalman("k", p0=1e6, **kw)
         rp.spec.kalman("k", **kw)
+
+
+@pytest.mark.parametrize("gap", [1e-3, 1e-6])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"coef_half_life": float("inf")},
+        {"coef_half_life": 200.0},
+        {"coef_half_life": float("inf"), "covariance_form": "square_root", "p0": 1e9},
+    ],
+)
+def test_a_near_tie_in_a_features_first_values_pins_no_slope(gap, kw):
+    # PLAN 795. A feature's first usable scale rests on its first two values;
+    # where they nearly tie it is a thousandth of the next row's or less, and
+    # the move of the coordinates from it is past what one re-map carries.
+    # The filter kept the slope's variance, collapsed by the row read at a
+    # standardized value in the thousands, as a number of the new
+    # coordinates, and the slope stayed near its prior for good: -0.01 and
+    # 1.70 against a truth of 2 after 3,000 rows. True parameters: 0.5, 1, 2.
+    rng = np.random.default_rng(1)
+    n = 3000
+    x = rng.standard_normal((n, 2))
+    x[0, 1], x[1, 1] = -0.666, -0.666 - gap
+    y = 0.5 + x[:, 0] + 2.0 * x[:, 1] + rng.standard_normal(n)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+    spec = rp.spec.kalman("m", targets=["y"], features=["x0", "x1"], half_life=200.0, **kw)
+    coef = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").to_list()[-1]
+    # The slopes' standard error is about 0.02 at an infinite coef_half_life
+    # and 0.07 at 200 (an effective memory of about 580 rows).
+    assert abs(coef[1] - 1.0) < 0.25, coef
+    assert abs(coef[2] - 2.0) < 0.25, coef
+
+
+def test_a_near_tie_pins_no_slope_of_the_ekf():
+    # PLAN 795 on the nonlinear filter, which shares the anchor: a Poisson
+    # log-link, true parameters 0.2, 0.3, 0.5; it read -0.003 for the last.
+    rng = np.random.default_rng(1)
+    n = 3000
+    x = rng.standard_normal((n, 2))
+    x[0, 1], x[1, 1] = -0.666, -0.667
+    y = rng.poisson(np.exp(0.2 + 0.3 * x[:, 0] + 0.5 * x[:, 1])).astype(float)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+    spec = rp.spec.kalman(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=200.0,
+        family="poisson",
+        filter="ekf",
+        q=[0.0, 0.0, 0.0],
+    )
+    coef = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").to_list()[-1]
+    assert abs(coef[1] - 0.3) < 0.1, coef
+    assert abs(coef[2] - 0.5) < 0.1, coef
