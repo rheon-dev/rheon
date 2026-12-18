@@ -31,4 +31,12 @@ if git merge --ff-only --quiet rheon/main >/dev/null 2>&1; then
     fi
     exit 0
 fi
-warn "main cannot fast-forward to rheon/main (it has commits of its own)"
+# An untracked file at a path rheon/main adds blocks the fast-forward too
+# (2026-12-17: an untracked copy of a hook before its commit held the main
+# checkout 124 commits behind for three days): name such files.
+blockers="$(git diff --name-only --diff-filter=A HEAD "$target" 2>/dev/null | while IFS= read -r f; do
+    [ -e "$top/$f" ] && printf ' %s' "$f"; done)"
+[ -n "$blockers" ] && warn "main cannot fast-forward to rheon/main: untracked files at paths it adds:$blockers (compare each with rheon/main's, move it aside, then fast-forward)"
+git merge-base --is-ancestor HEAD "$target" 2>/dev/null \
+    || warn "main cannot fast-forward to rheon/main (it has commits of its own)"
+warn "main cannot fast-forward to rheon/main (git merge --ff-only failed; run it to see why)"

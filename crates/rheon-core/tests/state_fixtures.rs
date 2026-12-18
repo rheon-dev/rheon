@@ -361,7 +361,7 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 ///
 /// 73 kept since 74 (the bank's breaks): no model moved, each to the bit.
 ///
-/// 74 kept since 75 (idle closes, Kish sums, carried cross-sections; 2.2.0's set): each to the bit.
+/// 74 kept since 75 (idle closes, Kish sums, carried cross-sections; 74 was never released): each to the bit.
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -878,82 +878,7 @@ const CUT_AT_READ: &[&str] = &[
     "vector_ar_window",
 ];
 
-/// The `dist_fit` cases of the normal inverse Gaussian whose saved fit now
-/// reads its expected information as each quadrature node's scores taken to
-/// the fit's coordinates before their outer product (positive semi-definite
-/// by construction), where it was `Jᵀ I(θ) J` formed after the quadrature,
-/// whose rounding near the normal at a large skew left a direction of
-/// negative curvature. The same information, another rounding: the state
-/// this build writes after the cases' rows is its fixture's within
-/// [`PER_NODE_STATE`], each double relative to its frozen twin, and the
-/// frozen state goes on to its frozen continuation to the bit (every
-/// fixture's check). The committed files are 2.1.0's, kept. Rule 5's
-/// forty-eighth exception, the user's, 2026-12-06.
-const PER_NODE_INFORMATION: &[&str] = &["dist_fit_nig_heavy", "dist_fit_nig_buffering"];
-
-/// [`PER_NODE_INFORMATION`]'s bound on the written state, relative to each
-/// frozen double: measured 2.2e-7 on `dist_fit_nig_heavy` (an entry of the
-/// information near 0; the fit's parameters about 1e-9) and 8.1e-14 on
-/// `dist_fit_nig_buffering` (macOS arm64, 2026-12-06), rounded up.
-const PER_NODE_STATE: f64 = 2.5e-7;
-
-/// Whether the state this build writes for a [`PER_NODE_INFORMATION`] case
-/// is its frozen fixture's within [`PER_NODE_STATE`] relative, field for
-/// field, and the frozen state goes on to its frozen continuation to the
-/// bit; `None` where it is, else the first difference.
-fn per_node_differs(case: &Case, f: &Fixture) -> Option<String> {
-    use rmpv::Value as V;
-    fn walk(g: &V, w: &V, at: &str) -> Option<String> {
-        match (g, w) {
-            (V::Map(g), V::Map(w)) if g.len() == w.len() => {
-                g.iter().zip(w).find_map(|((gk, gv), (wk, wv))| {
-                    if gk == wk {
-                        walk(gv, wv, &format!("{at}.{gk}"))
-                    } else {
-                        Some(format!("{at}: key {gk} against {wk}"))
-                    }
-                })
-            }
-            (V::Array(g), V::Array(w)) if g.len() == w.len() => g
-                .iter()
-                .zip(w)
-                .enumerate()
-                .find_map(|(i, (gv, wv))| walk(gv, wv, &format!("{at}[{i}]"))),
-            (V::F64(g), V::F64(w)) => {
-                let same = g.to_bits() == w.to_bits()
-                    || (g.is_finite() && (g - w).abs() <= PER_NODE_STATE * w.abs());
-                (!same).then(|| format!("{at}: {g:e} against {w:e} (bound {PER_NODE_STATE:e})"))
-            }
-            _ => (g != w).then(|| format!("{at}: {g} against {w}")),
-        }
-    }
-    let (m, _) = saved(case);
-    let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
-    if let Some(d) = walk(&decode(&named(&m.state())), &decode(&f.bytes()), "state") {
-        return Some(d);
-    }
-    let mut back = load(case, &f.bytes()).ok()?;
-    for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
-        let got = back.step(row);
-        let all = |o: &Out| {
-            o.pred
-                .iter()
-                .copied()
-                .chain([o.n_eff])
-                .chain(o.extra.iter().copied())
-                .collect::<Vec<_>>()
-        };
-        if all(&got).len() != all(&want).len()
-            || all(&got)
-                .iter()
-                .zip(all(&want))
-                .any(|(g, w)| !agree(*g, w, 0.0))
-        {
-            return Some(format!("row {i} after the save: another report"));
-        }
-    }
-    None
-}
+use per_node::{PER_NODE_INFORMATION, per_node_differs};
 
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
@@ -1693,6 +1618,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if sequential_level::kept(schema, f.name) {
                 sequential_level::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
+            if hst_reference_weight::kept(schema, f.name) {
+                hst_reference_weight::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
@@ -2698,8 +2627,12 @@ mod brier;
 mod faded;
 #[path = "state_fixtures_parts/glm_first_rows.rs"]
 mod glm_first_rows;
+#[path = "state_fixtures_parts/hst_reference_weight.rs"]
+mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/per_node.rs"]
+mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
 mod prior_at_read;
 #[path = "state_fixtures_parts/sequential_level.rs"]

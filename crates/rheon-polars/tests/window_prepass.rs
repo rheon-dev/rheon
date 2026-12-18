@@ -6,6 +6,7 @@
 //! part of it.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// Two groups on clocks of their own, gaps of one to six units, a null

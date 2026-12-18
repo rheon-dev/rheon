@@ -199,6 +199,63 @@ fn m8_4_the_plateau_is_the_decays_alone() {
     assert!(at <= 64, "{at}");
 }
 
+/// A stream whose leverage does not settle (M8-4's: the feature 30 on every
+/// eighth row and 0 on the rest), through the check at 256 learned rows,
+/// row `i` a clock step of `d(i)`; the check's record.
+fn check_at_256(half: f64, d: impl Fn(usize) -> f64, seed: u64) -> (Check, bool) {
+    let mut s = seed;
+    let mut m = Glm::new(GlmCfg {
+        decay: Decay::Halflife(half),
+        ..adaptive(GlmFamily::Gamma, 1)
+    })
+    .unwrap();
+    for i in 0..256 {
+        let x = if i % 8 == 7 { 30.0 } else { 0.0 };
+        let y = (-(lcg(&mut s).ln())) * 2.0;
+        m.step(&[x], &[Some(y)], d(i), 1.0);
+        assert!(!m.refit[0].done || i == 255, "seed {seed}: done at {i}");
+    }
+    let k = *m.work.checks.last().unwrap();
+    assert_eq!(k.rows, 256, "seed {seed}: {:?}", m.work.checks);
+    (k, m.refit[0].done)
+}
+
+/// **A single clock gap is no plateau** (review 2.2 A, B4; PLAN 781). A
+/// gap of 20 half-lives eight rows before the check at 256 rows fades the
+/// rows of the check at 128 at once, under 7.5% of their weight, and the
+/// plateau committed on the eight rows after the gap, whatever they were.
+/// The fade must be spread over the rows since the last check: the row
+/// midway through them (the 193rd) keeps at least the square root of what
+/// the last check's row keeps. After the gap it keeps as little, and the
+/// check waits for the leverage rules, as a fresh start's does.
+#[test]
+fn a_gap_before_a_check_is_no_plateau() {
+    let half = 400.0;
+    for seed in 1..=6 {
+        let gap = |i: usize| if i == 247 { 20.0 * half } else { 1.0 };
+        let (k, done) = check_at_256(half, gap, seed);
+        assert!(!k.plateau && !done, "seed {seed}: {k:?}");
+    }
+}
+
+/// **A steady fade is a plateau** (the other side of the gap's rule). A
+/// half-life of 20 rows, no gap: at the check of 256 rows the rows of the
+/// check at 128 keep `2^(−128/20)` of their weight and the midway row
+/// `2^(−63/20)`, more than its square root, so the plateau commits. So it
+/// does where the gap comes just after the last check: the midway row
+/// came after it, and the 125 rows since the gap hold the fit.
+#[test]
+fn a_steady_fade_is_a_plateau() {
+    for seed in 1..=6 {
+        let (k, done) = check_at_256(20.0, |_| 1.0, seed);
+        assert!(k.plateau && done, "seed {seed}: {k:?}");
+        let half = 400.0;
+        let early = |i: usize| if i == 130 { 20.0 * half } else { 1.0 };
+        let (k, done) = check_at_256(half, early, seed);
+        assert!(k.plateau && done, "seed {seed}: {k:?}");
+    }
+}
+
 /// M8-10: **under the log link an upward row's move rises with its
 /// target.** From one fit, a Poisson row at targets rising past the point
 /// where the former guard switched on: the row's own `η` moves by a

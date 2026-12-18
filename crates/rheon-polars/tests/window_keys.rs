@@ -10,6 +10,7 @@
 //! bit, whatever its chunking, with a save and a load in the middle, with nulls
 //! among the keys, and with 1, 7, 100 and 2,000 keys.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::{Value, json};
 

@@ -607,3 +607,81 @@ fn an_adaptive_refit_saved_between_tries_goes_on_to_the_bit() {
         }
     }
 }
+
+/// [`commit_row`] with every row weighing `w` and the clock step of row
+/// `i` given by `d(i)`.
+fn commit_row_at(
+    m: &mut Robust,
+    data: &[([f64; 1], f64)],
+    w: f64,
+    d: impl Fn(usize) -> f64,
+) -> Option<usize> {
+    for (i, (x, y)) in data.iter().enumerate() {
+        m.step(x, &[Some(*y)], d(i), w);
+        if m.refit_status()[0].done {
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+fn adaptive_decayed(loss: RobustLoss, decay: Decay) -> Robust {
+    let mut cfg = adaptive(loss).cfg().clone();
+    cfg.decay = decay;
+    let mut m = Robust::new(cfg).unwrap();
+    m.adapt_refit();
+    m
+}
+
+/// The agreement gate reads each half's variance as its weighted fit's own,
+/// so multiplying every weight by one constant moves no commit, with or
+/// without a decay, `huber` and `quantile` alike. Without the factor
+/// `Σv²/Σv`, weights times 100 committed every try and times 0.01 none.
+#[test]
+fn the_commit_row_is_the_same_at_any_unit_of_the_weights() {
+    for loss in [
+        RobustLoss::Huber { delta: 1.345 },
+        RobustLoss::Quantile { tau: 0.5 },
+    ] {
+        for decay in [Decay::Lam(1.0), Decay::Halflife(300.0)] {
+            for (share, seed) in [(0.0, 3), (0.2, 7), (0.4, 11)] {
+                let data = one(1000, share, seed);
+                let at =
+                    |w: f64| commit_row_at(&mut adaptive_decayed(loss, decay), &data, w, |_| 1.0);
+                let unit = at(1.0);
+                assert!(unit.is_some(), "{loss:?} {decay:?} {share}: commits");
+                for w in [100.0, 0.01] {
+                    assert_eq!(at(w), unit, "{loss:?} {decay:?} share {share}: weights {w}");
+                }
+            }
+        }
+    }
+}
+
+/// A single gap in the clock fades every earlier row at once, and is no
+/// plateau: a gap of 20 half-lives eight rows before the try at 256 left
+/// the rows before it "kept under 7.5%", and the try committed on the
+/// eight rows after it whatever they were. The fade must be spread over
+/// the rows since the last try, so the rows after a gap wait for the
+/// leverage rule and the agreement, as a fresh start's do. A steady decay
+/// still meets the plateau.
+#[test]
+fn a_gap_before_a_try_is_no_plateau() {
+    let half = 400.0;
+    for seed in [1, 2, 3, 4, 5, 6] {
+        let data = one(2048, 0.3, seed);
+        let gap = |i: usize| if i == 247 { 20.0 * half } else { 1.0 };
+        let mut m = adaptive_decayed(RobustLoss::Huber { delta: 1.345 }, Decay::Halflife(half));
+        let at = commit_row_at(&mut m, &data, 1.0, gap);
+        assert_ne!(
+            at,
+            Some(256),
+            "seed {seed}: committed on the 8 rows after the gap"
+        );
+    }
+    // A steady decay fast against the tries: the last try's rows fade
+    // across the rows since, and the plateau commits by the room.
+    let data = one(4000, 0.0, 9);
+    let mut m = adaptive_decayed(RobustLoss::Huber { delta: 1.345 }, Decay::Halflife(20.0));
+    assert!(commit_row_at(&mut m, &data, 1.0, |_| 1.0).is_some());
+}

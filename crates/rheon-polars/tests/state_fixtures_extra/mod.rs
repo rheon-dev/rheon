@@ -3,6 +3,7 @@ pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
 
 use super::*;
+use rheon_codec::BankFiles;
 
 /// The kinds whose cases live here, which keeps the root file under the
 /// repository's size cap for a source file.

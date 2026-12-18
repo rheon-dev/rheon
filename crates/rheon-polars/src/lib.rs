@@ -4,6 +4,8 @@
 //! ```
 //! use rheon_polars::{Bank, Spec};
 //! use polars::prelude::*;
+//! // The state file's save and load, compiled in a crate of their own.
+//! use rheon_codec::BankFiles;
 //!
 //! // A spec is what the Python builders and the CLI's TOML produce; JSON here.
 //! // No `clock` column means a row-count clock, so `half_life` is in rows.
@@ -46,6 +48,7 @@ mod bars;
 mod checkpoint;
 mod checks;
 mod checksum;
+mod codec;
 mod column;
 mod defaults;
 pub mod env;
@@ -106,7 +109,8 @@ pub use bank::{
 pub use checkpoint::{
     CHECKPOINT_VERSION, Stage, checkpoint_bytes, load_checkpoint, save_checkpoint,
 };
-pub use defaults::resolved_defaults;
+pub use codec::Codec;
+pub use defaults::resolved_defaults_in;
 pub use envelope::Kind as StateKind;
 pub use formula::scalar::{INVERT_DETAIL_FIELDS, Invert};
 pub use formula::{Formula, Literal, Node, OpNode};
@@ -123,8 +127,8 @@ pub use rheon_core;
 pub use rows::{FeatureCol, FeatureCols, FeatureRows};
 pub use runner::{
     DEFAULT_CHUNK_SIZE, Format, Input, Output, OutputLayout, RENAMED_RUN_KEYS, RunConfig,
-    RunOptions, RunStats, csv_flat, is_stdio, name_renamed_run_key, run, run_config, run_config_on,
-    run_config_on_reported, run_config_reported, url_scheme, write_frame,
+    RunOptions, RunStats, csv_flat, is_stdio, name_renamed_run_key, run, run_config_in,
+    run_config_on_in, run_config_on_reported_in, run_config_reported_in, url_scheme, write_frame,
 };
 pub use span::{Span, SpanList, format_duration, parse_duration, seconds_of};
 pub use spec::{

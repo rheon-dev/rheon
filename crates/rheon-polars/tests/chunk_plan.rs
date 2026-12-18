@@ -13,6 +13,7 @@
 //! invariants on small frames, where every step runs on one thread.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::rheon_core::ClockValue;
 use rheon_polars::{Bank, GroupKey, PAR_MIN_ROWS, Spec};
 

@@ -124,10 +124,17 @@ section it belongs to, in the same session.
   (the user, 2026-12-14).
 - **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
   whose fix needs the user stops and says so. Anything filed upstream is the user's to file.
+  What Fable answers from first principles is implemented without asking; only questions
+  of taste go to the user (the user, 2026-12-16: "Implement anything that comes from first
+  principles, only bring taste based questions to me").
 - Never kill a process this session did not start, and never a bare `git stash`.
 - **Keep the root checkout on `main`**: after every push to `main`, `git -C <root> merge
   --ff-only rheon/main`, so the CLAUDE.md a session loads at its start is the live one.
   It fell 2,603 commits behind once, and the coordinator ran on the old rules (2026-12-14).
+  Check that it took: the root's `HEAD` equals `rheon/main` afterwards, never judged from
+  piped output. An untracked file at a path `main` adds aborts the fast-forward; piped
+  through `tail -1` the abort read as success, and the root sat 124 commits behind for
+  three days (2026-12-17).
 - **The root checkout is never worked in**: no edit, commit or branch switch there. A
   `SessionStart` hook (`.claude/hooks/root_sync.sh`) fetches `rheon` and fast-forwards it,
   or warns when it cannot.
@@ -190,7 +197,7 @@ section it belongs to, in the same session.
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   Seventy-seven exceptions are there; a new one is added there and counted here.
+   Eighty exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in

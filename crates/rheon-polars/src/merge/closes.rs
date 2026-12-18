@@ -128,6 +128,12 @@ impl Closing {
         false
     }
 
+    /// Whether group `gid` is closed and not yet taken up again.
+    #[inline]
+    pub(super) fn is_closed(&self, gid: usize) -> bool {
+        self.closed.get(gid) == Some(&true)
+    }
+
     /// The row of group `gid` its flag holds true at closes the group after
     /// it.
     #[inline]
@@ -354,6 +360,11 @@ impl Merge {
             if to == super::CLOSED {
                 let len = self.group_keys[g].as_deref().map_or(0, str::len);
                 self.total.release(self.group_bytes(len));
+                // A dropped id's stale rows stay counted, as a closed
+                // group's.
+                self.skipped_closed = self
+                    .skipped_closed
+                    .saturating_add(std::mem::take(&mut self.skipped_step_back[g]));
             }
         }
         keep_vec(&mut self.group_keys, &remap);
@@ -380,9 +391,12 @@ impl Merge {
         for input in &mut self.inputs {
             for block in &mut input.queue {
                 // A row already out may name a dropped id, which becomes
-                // `CLOSED`: it is read no more.
+                // `CLOSED`: it is read no more, and a block still queued at
+                // a later compaction keeps it so (it indexes no remap).
                 for g in &mut block.gids {
-                    *g = remap[*g as usize];
+                    if *g != super::CLOSED {
+                        *g = remap[*g as usize];
+                    }
                 }
             }
         }

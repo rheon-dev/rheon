@@ -5,6 +5,7 @@
 //! the refusals that keep it to what is built.
 
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{Invert, Node, WindowsConfig, WindowsRun};
 use serde_json::{Value, json};
 

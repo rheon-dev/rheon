@@ -212,7 +212,7 @@ impl Format {
     /// A lazy scan of `path` in this format, with polars' defaults.
     ///
     /// Arrow IPC streams (`ipc_stream`) carry no footer and have no lazy scan:
-    /// run them through [`run_config`] or [`run_config_reported`], which stream
+    /// run them through [`run_config_in`] or [`run_config_reported_in`], which stream
     /// them batch by batch.
     pub fn scan(self, path: &Path) -> PolarsResult<LazyFrame> {
         if self == Format::IpcStream {
@@ -339,7 +339,7 @@ fn local_path(what: &str, path: &Path) -> Result<PathBuf, String> {
 #[serde(deny_unknown_fields)]
 pub struct RunConfig {
     /// Input path. Empty when the caller supplies the source itself
-    /// ([`run_config_on`]), as a Rust caller with a `LazyFrame` of its own
+    /// ([`run_config_on_in`]), as a Rust caller with a `LazyFrame` of its own
     /// does.
     #[serde(default)]
     pub input: PathBuf,
@@ -460,8 +460,8 @@ pub struct RunStats {
 }
 
 impl RunConfig {
-    /// Everything but the input, which [`run_config`] checks and
-    /// [`run_config_on`] does not need.
+    /// Everything but the input, which [`run_config_in`] checks and
+    /// [`run_config_on_in`] does not need.
     /// [`Spec::fill_defaults`] for every spec, so a config parsed from TOML
     /// carries the same specs a Python caller would have built
     /// (docs/ENHANCEMENTS.md E53). Called by the CLI after the config is
@@ -804,7 +804,7 @@ impl RunConfig {
     /// What `rheon --dry-run` checks beyond [`Self::validate`], reading no
     /// row: the input's schema as the run's scan resolves it -- a parquet
     /// footer, a CSV's first rows, a glob's first file, `keep_columns`
-    /// applied -- the bank as the run opens it ([`Self::open_bank`]), and
+    /// applied -- the bank as the run opens it ([`Self::open_bank_in`]), and
     /// that bank run, as the run would run it, on a frame of no rows of that
     /// schema. So a `load_state` that is not there or holds other specs, and
     /// an input or a `keep_columns` without a column a spec reads, are
@@ -815,14 +815,14 @@ impl RunConfig {
     /// # Errors
     ///
     /// The scan's error, its message led by `input <path>: `; then
-    /// [`Self::open_bank`]'s; then [`Bank::fit_predict`]'s, or
+    /// [`Self::open_bank_in`]'s; then [`Bank::fit_predict`]'s, or
     /// [`Bank::predict`]'s for a scoring run.
-    pub fn dry_run(&self) -> PolarsResult<()> {
+    pub fn dry_run_in<C: crate::Codec>(&self) -> PolarsResult<()> {
         let input_format = self
             .input_format()
             .map_err(|e| polars_err!(ComputeError: "{}", e))?;
         if is_stdio(&self.input) {
-            let bank = self.open_bank()?;
+            let bank = self.open_bank_in::<C>()?;
             if self.skip_learned {
                 bank.learned(self.clock_runs_on)
                     .map_err(|e| polars_err!(ComputeError: "{}", e))?;
@@ -858,7 +858,7 @@ impl RunConfig {
                 .and_then(|mut lf| lf.collect_schema())
                 .map_err(|e| e.wrap_msg(|m| format!("input {}: {m}", self.input.display())))?,
         };
-        let mut bank = self.open_bank()?;
+        let mut bank = self.open_bank_in::<C>()?;
         let empty = DataFrame::empty_with_schema(&schema);
         if self.skip_learned {
             // What the run takes before its first row: a bank with no clock
@@ -904,25 +904,24 @@ impl RunConfig {
     /// A file that cannot be read is an `IO` error; one that is not a bank
     /// this build loads, or whose specs are not the config's, is a
     /// `ComputeError` saying why (`Bank::load_bytes`).
-    pub fn open_bank(&self) -> PolarsResult<Bank> {
-        let mut bank = self.open_bank_state()?;
+    pub fn open_bank_in<C: crate::Codec>(&self) -> PolarsResult<Bank> {
+        let mut bank = self.open_bank_state::<C>()?;
         bank.set_threads(self.threads)?;
         Ok(bank)
     }
 
-    /// [`Self::open_bank`] before its pool is set.
-    fn open_bank_state(&self) -> PolarsResult<Bank> {
+    /// [`Self::open_bank_in`] before its pool is set.
+    fn open_bank_state<C: crate::Codec>(&self) -> PolarsResult<Bank> {
         match &self.load_state {
             Some(p) => {
                 let bytes = std::fs::read(p).map_err(|e| io_err("loading state", p, e))?;
-                Bank::load_bytes_with_total(&bytes, Some(&self.specs), self.max_total_bytes)
-                    .map_err(|e| {
-                        // The bank's refusal names the state file; this names
-                        // which one, in its place.
-                        let e = e.to_string();
-                        let body = e.strip_prefix("state file: ").unwrap_or(&e);
-                        polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
-                    })
+                C::load_bank(&bytes, Some(&self.specs), self.max_total_bytes).map_err(|e| {
+                    // The bank's refusal names the state file; this names
+                    // which one, in its place.
+                    let e = e.to_string();
+                    let body = e.strip_prefix("state file: ").unwrap_or(&e);
+                    polars_err!(ComputeError: "state file \"{}\": {}", p.display(), body)
+                })
             }
             None => Bank::new_with_total(self.specs.clone(), self.max_total_bytes)
                 .map_err(|e| polars_err!(ComputeError: "{}", e)),
@@ -1018,14 +1017,14 @@ impl Default for RunOptions {
 /// committed durably, as `PolarsError::IO` `saving state <path>: ...` if that
 /// fails, so a crash or power loss never advances the state without durable
 /// output.
-pub fn run_config(
+pub fn run_config_in<C: crate::Codec>(
     cfg: &RunConfig,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
 ) -> PolarsResult<RunStats> {
-    run_config_reported(cfg, progress).map(|(stats, _)| stats)
+    run_config_reported_in::<C>(cfg, progress).map(|(stats, _)| stats)
 }
 
-/// [`run_config`], with the run's closing lines on readiness
+/// [`run_config_in`], with the run's closing lines on readiness
 /// (docs/WARMUP-AND-CONVERGENCE.md §7.9; docs/PLAN.md task 116, H): one per
 /// spec with something to say -- the groups whose last row was withheld,
 /// counted by `withheld_reason`, and the groups whose smallest data share
@@ -1034,8 +1033,8 @@ pub fn run_config(
 ///
 /// # Errors
 ///
-/// [`run_config`]'s.
-pub fn run_config_reported(
+/// [`run_config_in`]'s.
+pub fn run_config_reported_in<C: crate::Codec>(
     cfg: &RunConfig,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
 ) -> PolarsResult<(RunStats, Vec<String>)> {
@@ -1044,7 +1043,7 @@ pub fn run_config_reported(
     let format = cfg
         .input_format()
         .map_err(|e| polars_err!(ComputeError: "{}", e))?;
-    run_config_inner(
+    run_config_inner::<C>(
         cfg,
         || match format {
             Format::IpcStream => open_ipc_stream(&cfg.input, cfg.chunk_size),
@@ -1054,7 +1053,7 @@ pub fn run_config_reported(
     )
 }
 
-/// [`run_config`] over a source of the caller's choosing instead of the
+/// [`run_config_in`] over a source of the caller's choosing instead of the
 /// config's `input` path: any `LazyFrame` -- a scan of something the config
 /// cannot name, a query, an in-memory frame -- or frames the caller already
 /// has. `keep_columns` still applies, to a plan as a `select` (so the scan
@@ -1062,32 +1061,32 @@ pub fn run_config_reported(
 ///
 /// # Errors
 ///
-/// [`run_config`]'s, with the source's own in place of the scan's.
-pub fn run_config_on(
+/// [`run_config_in`]'s, with the source's own in place of the scan's.
+pub fn run_config_on_in<C: crate::Codec>(
     cfg: &RunConfig,
     input: Input<'_>,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
 ) -> PolarsResult<RunStats> {
-    run_config_on_reported(cfg, input, progress).map(|(stats, _)| stats)
+    run_config_on_reported_in::<C>(cfg, input, progress).map(|(stats, _)| stats)
 }
 
-/// [`run_config_on`], with [`run_config_reported`]'s closing lines.
+/// [`run_config_on_in`], with [`run_config_reported_in`]'s closing lines.
 ///
 /// # Errors
 ///
-/// [`run_config_on`]'s.
-pub fn run_config_on_reported(
+/// [`run_config_on_in`]'s.
+pub fn run_config_on_reported_in<C: crate::Codec>(
     cfg: &RunConfig,
     input: Input<'_>,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
 ) -> PolarsResult<(RunStats, Vec<String>)> {
-    run_config_inner(cfg, || Ok(input), progress)
+    run_config_inner::<C>(cfg, || Ok(input), progress)
 }
 
-/// Shared body of [`run_config_reported`] and [`run_config_on_reported`]:
+/// Shared body of [`run_config_reported_in`] and [`run_config_on_reported_in`]:
 /// validates paths and opens the bank before calling `open_input` so a bad
 /// state or output path is refused before reading standard input.
-fn run_config_inner<'a>(
+fn run_config_inner<'a, C: crate::Codec>(
     cfg: &RunConfig,
     open_input: impl FnOnce() -> PolarsResult<Input<'a>>,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
@@ -1116,7 +1115,7 @@ fn run_config_inner<'a>(
     if let Some((p, _)) = closed_target {
         check_parent("writing closed groups", p)?;
     }
-    let mut bank = cfg.open_bank()?;
+    let mut bank = cfg.open_bank_in::<C>()?;
     // What the loaded state has learned, taken once before the first row,
     // so every chunk is filtered against the same positions.
     let learned = if cfg.skip_learned {
@@ -1182,7 +1181,7 @@ fn run_config_inner<'a>(
         progress,
     )?;
     if let Some(p) = &cfg.save_state {
-        bank.save_durable(p)
+        bank.save_durable::<C>(p)
             .map_err(|e| io_err("saving state", p, e))?;
     }
     Ok((stats, readiness_lines(&bank, &last)))
@@ -3070,8 +3069,9 @@ mod tests {
     /// when output and state sit in different directories.
     #[test]
     fn runner_commits_output_durably_before_saving_state_durably() {
-        use super::{Input, RunConfig, run_config_on};
+        use super::{Input, RunConfig};
         use crate::atomic::{CommitEvent, CommitRecorder};
+        use crate::codec::run_config_on;
 
         let root =
             std::env::temp_dir().join(format!("rheon-runner-commit-order-{}", std::process::id()));

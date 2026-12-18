@@ -2,6 +2,7 @@
 //! 603): `conformal_rate` absent is 0.05, the form a bank saved before the
 //! builders wrote `"auto"` holds.
 use super::*;
+use rheon_codec::BankFiles;
 
 /// A bank saved before the builders wrote `conformal_rate = "auto"` holds
 /// its delayed conformal specs with no rate, and loads at the fixed 0.05,

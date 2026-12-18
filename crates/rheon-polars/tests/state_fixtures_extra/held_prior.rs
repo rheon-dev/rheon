@@ -12,6 +12,7 @@
 //! a label time per row, whose held rows include ones learned with the
 //! prior in place (review 2026-12-11, GAP-01).
 use super::*;
+use rheon_codec::BankFiles;
 
 pub(crate) fn specs() -> Vec<Spec> {
     [

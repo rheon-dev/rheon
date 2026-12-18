@@ -240,10 +240,16 @@ jobs:
           - x86_64-unknown-linux-musl
         variant: [default, compat]
         include:
+          # Apple silicon is cross-compiled on the Intel runner, which has
+          # about 14 GB where `macos-latest`'s arm64 runner has 7: with every
+          # crate at one codegen unit the wheel's link peaks at 8.6 GB. The
+          # arm64 wheel is installed and run on an arm64 runner by
+          # `smoke-arm64`, since this one cannot run it.
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             bin: rheon
             cli: true
+            cross: true
           # Intel: `macos-13` was retired from the hosted pool; `macos-15-intel`
           # is the label GitHub lists for x64 macOS now (actions/runner-images).
           - target: x86_64-apple-darwin
@@ -286,6 +292,9 @@ jobs:
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          # The standard library of the cross target (empty for a native one).
+          targets: ${{ matrix.cross && matrix.target || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # A timed-out or failed job still leaves a valid compile behind;
@@ -336,6 +345,7 @@ jobs:
       # smoke test below holds the record to `X86_FEATURES`. The compat
       # wheels and the ARM wheels get no flag: an empty RUSTFLAGS is none.
       - name: build the wheel
+        if: runner.os != 'macOS'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         env:
           RUSTFLAGS: ${{ matrix.x86 && matrix.variant == 'default' && format('-C target-feature={0}', env.X86_FEATURES) || '' }}
@@ -344,6 +354,27 @@ jobs:
           manylinux: ${{ matrix.manylinux || 'auto' }}
           args: --release --locked --out dist -m crates/rheon-py/Cargo.toml
           sccache: "true"
+
+      # The same build on macOS, under `scripts/rustc_peak.sh`, which records
+      # each rustc's peak memory (the next step reads it). sccache is off
+      # here: it would run rustc in its own server, out of the wrapper's
+      # reach, and the compile cache that matters is rust-cache's.
+      - name: build the wheel (macOS, each rustc's memory recorded)
+        if: runner.os == 'macOS'
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        env:
+          RUSTFLAGS: ${{ matrix.x86 && matrix.variant == 'default' && format('-C target-feature={0}', env.X86_FEATURES) || '' }}
+          RUSTC_WRAPPER: ${{ github.workspace }}/scripts/rustc_peak.sh
+          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
+          # Three jobs, not the runner's four: the link's thin LTO runs as
+          # many modules at once as there are jobs, and its peak was 10.0 GB
+          # at three and 11.5 GB at four (aarch64-apple-darwin; the guard's
+          # limit on a 14 GB runner is 12 GB).
+          CARGO_BUILD_JOBS: "3"
+        with:
+          target: ${{ matrix.target }}
+          args: --release --locked --out dist -m crates/rheon-py/Cargo.toml
+          sccache: "false"
 
       # Only on targets the runner builds natively. The musl wheel is
       # cross-compiled and ships without a prebuilt CLI; `cargo build
@@ -410,11 +441,37 @@ jobs:
       # runner, so a host `cargo build` after it cannot execute the wrapper
       # (the first rehearsal failed exactly there). An empty wrapper is treated
       # as none — measured on cargo 1.98, the stable this workflow installs.
+      #
+      # On macOS the compiles are recorded as the wheel's are, and the
+      # cross-compiled Apple-silicon binary is built `--target`, with the
+      # page size jemalloc cannot detect when it does not run its own
+      # configure tests on the machine it will run on: 16 KiB, Apple
+      # silicon's, which also runs under a 4 KiB kernel's.
       - name: build the CLI
         if: matrix.cli && matrix.variant == 'default' && runner.os != 'Linux'
+        shell: bash
         env:
-          RUSTC_WRAPPER: ""
-        run: cargo build --release --locked -p rheon-cli
+          RUSTC_WRAPPER: ${{ runner.os == 'macOS' && format('{0}/scripts/rustc_peak.sh', github.workspace) || '' }}
+          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
+          CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
+        run: |
+          # As the wheel's build (above): three jobs keep the peak down.
+          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
+          target=()
+          if [ -n "$CROSS_TARGET" ]; then
+            export JEMALLOC_SYS_WITH_LG_PAGE=14
+            target=(--target "$CROSS_TARGET")
+          fi
+          cargo build --release --locked "${target[@]}" -p rheon-cli
+
+      # Every rustc of the two builds above, by its peak resident memory, in
+      # the log and the job summary; the job fails if one came within 2 GiB
+      # of the runner's memory (`sysctl hw.memsize`), where a build starts
+      # to swap or is killed. With every crate at one codegen unit the
+      # wheel's link was 8.6 GB (aarch64-apple-darwin, three jobs).
+      - name: each rustc's peak memory against the runner's
+        if: always() && runner.os == 'macOS'
+        run: python3 scripts/rustc_peak_report.py rustc-peaks.log --margin-gb 2
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -425,7 +482,7 @@ jobs:
         if: matrix.cli && matrix.variant == 'default'
         with:
           name: cli-${{ matrix.target }}
-          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/release/${{ matrix.bin }}
+          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/${{ matrix.cross && format('{0}/', matrix.target) || '' }}release/${{ matrix.bin }}
 
       # The wheel this job built, installed into a fresh environment with its
       # dependencies from PyPI, as `pip install` gives them to a user, and
@@ -445,7 +502,7 @@ jobs:
       # have AVX2 and FMA) has every one of them, which also runs the CPU
       # check's own machine code on each x86-64 OS.
       - name: install the wheel and run it
-        if: matrix.manylinux != 'musllinux_1_2'
+        if: matrix.manylinux != 'musllinux_1_2' && !matrix.cross
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -459,7 +516,7 @@ jobs:
       # The wheel alone, as `pip install rheon` leaves it: no Polars in the
       # environment, and `import rheon` works (scripts/wheel_smoke.py --bare).
       - name: install the bare wheel and run it
-        if: matrix.manylinux != 'musllinux_1_2'
+        if: matrix.manylinux != 'musllinux_1_2' && !matrix.cross
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -489,6 +546,50 @@ jobs:
             /bare/bin/pip install --no-cache-dir dist/*.whl
             /bare/bin/python scripts/wheel_smoke.py --bare --version "$VERSION"
           '
+
+  # The Apple-silicon wheels, which `build` cross-compiles on an Intel runner
+  # that cannot run them: installed into a fresh environment on an arm64
+  # runner and run, as `build`'s own smoke steps do for every other wheel
+  # (scripts/wheel_smoke.py), with and without Polars.
+  smoke-arm64:
+    name: the Apple-silicon wheel installed and run (${{ matrix.variant }})
+    needs: [version, build]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [default, compat]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the machine this job ran on
+        uses: ./.github/actions/machine-report
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel-aarch64-apple-darwin-${{ matrix.variant }}
+          path: dist
+      - name: install the wheel and run it
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          DISTRIBUTION: ${{ matrix.variant == 'compat' && 'rheon-compat' || 'rheon' }}
+        run: |
+          uv venv --python 3.12 smoke
+          wheel=$(ls dist/*.whl)
+          uv pip install --python smoke "$wheel[polars]"
+          uv run --no-project --python smoke python scripts/wheel_smoke.py --version "$VERSION" --distribution "$DISTRIBUTION" --features ""
+      - name: install the bare wheel and run it
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          uv venv --python 3.12 bare
+          uv pip install --python bare dist/*.whl
+          uv run --no-project --python bare python scripts/wheel_smoke.py --bare --version "$VERSION"
 
   # docs/PLAN.md §9 class 7: a state written on macOS must load on Windows.
   write-state:
@@ -828,6 +929,7 @@ jobs:
       - baseline
       - sdist
       - build
+      - smoke-arm64
       - wheel-size
       - read-state
       - next-polars

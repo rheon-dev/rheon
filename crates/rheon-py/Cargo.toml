@@ -23,6 +23,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 rheon-core.workspace = true
 rheon-polars.workspace = true
+# The bank's state files and the runner's save and load (`rheon-codec`).
+rheon-codec.workspace = true
 polars.workspace = true
 # `extension-module` is NOT enabled here: it would break plain `cargo build`/`cargo test`
 # (no libpython to link against). maturin turns it on via `features` in pyproject.toml.

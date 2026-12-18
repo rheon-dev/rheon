@@ -8,6 +8,7 @@
 //! rows through the first key's windows. The streams here are equal with the
 //! loop on and off.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::json;
 

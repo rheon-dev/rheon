@@ -34,6 +34,7 @@ impl Marginal {
             kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
             rows: &self.rows_t,
             lag: self.lag.as_ref().map(|l| l.moments()),
+            qt_lo: &self.qt_lo,
             lam: 1.0,
         });
     }
@@ -59,6 +60,7 @@ impl Marginal {
             kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
             rows: &self.rows_t,
             lag: self.lag.as_ref().map(|l| l.moments()),
+            qt_lo: &self.qt_lo,
             lam: 1.0,
         });
         let mut copy = self.clone();
@@ -85,6 +87,7 @@ impl Marginal {
             kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
             rows: &self.rows_t,
             lag: self.lag.as_ref().map(|l| l.moments()),
+            qt_lo: &self.qt_lo,
             lam: 1.0,
         });
         match snaps.cut(win.clock, self.cfg.decay, 0) {

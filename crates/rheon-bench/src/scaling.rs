@@ -31,6 +31,7 @@
 use std::collections::HashMap;
 
 use polars::prelude::*;
+use rheon_codec::{BankFiles, WindowsFiles};
 use rheon_polars::{
     AggKind, AggSpec, AnyModel, Bank, BarThreshold, Bars, BarsConfig, Merge, MergeConfig,
     RefreshCols, RefreshTime, Spec, WindowsConfig, WindowsRun,

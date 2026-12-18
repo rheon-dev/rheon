@@ -26,6 +26,7 @@
 //! --nocapture` before and after, diff the `CASE` lines to name the cases
 //! that moved and why, and replace the constants with the `TOTAL` line's.
 use polars::prelude::*;
+use rheon_codec::WindowsFiles;
 use rheon_polars::{WindowsConfig, WindowsRun};
 use serde_json::{Value, json};
 

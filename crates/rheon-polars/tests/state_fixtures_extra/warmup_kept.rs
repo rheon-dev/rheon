@@ -7,6 +7,7 @@
 //! and convert from the kept ones exactly; `bank_bound` freezes the form
 //! since.
 use super::*;
+use rheon_codec::BankFiles;
 
 /// A bank of `specs` under the warm-up rules of the kept schemas, 73 and
 /// before (review EWR-01, RUN-02 and STR-01): `ewridge`'s, `ar`'s,

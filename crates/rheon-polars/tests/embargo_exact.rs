@@ -20,6 +20,7 @@
 //! rows learned, and `learned_clock` names the newest of them (task 152).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, ChunkOut, Like, Spec, Stream, WindowsConfig, WindowsRun};
 
 /// Nanoseconds since the Unix epoch of 2024-01-01T00:00:00.

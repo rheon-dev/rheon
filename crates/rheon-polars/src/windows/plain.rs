@@ -404,8 +404,10 @@ fn fast_kernel(k: &KernelDef, members: &[usize], ops: &[OpDef]) -> bool {
 }
 
 /// Whether a row at `now` is a step forward from `last` within `cap`, or no
-/// step: what `push` takes for a plain row on a clock.
-#[inline]
+/// step: what `push` takes for a plain row on a clock. Always inlined: it
+/// runs on every row of a block's scan, where a call (the compiler's choice
+/// once `push_plain` grew) cost every plain row about 20 instructions.
+#[inline(always)]
 fn step_ok(now: ClockValue, last: ClockValue, cap: f64) -> bool {
     match (now, last) {
         (ClockValue::Ns(c), ClockValue::Ns(p)) => {
@@ -806,13 +808,13 @@ impl Windows {
                     len,
                 ));
             } else {
-                for r in 0..len {
-                    held_meta.push_back(Meta {
-                        open: 0,
-                        accept: rows.accepts.iter().all(|c| usable(c[at + r])),
-                        drop: false,
-                    });
-                }
+                // One reserve and a write a row, where a `push_back` a row
+                // was a call a row once the compiler stopped inlining it.
+                held_meta.extend((0..len).map(|r| Meta {
+                    open: 0,
+                    accept: rows.accepts.iter().all(|c| usable(c[at + r])),
+                    drop: false,
+                }));
             }
             let g = &mut groups[0];
             g.tau = bufs.tau[len - 1];
@@ -851,16 +853,19 @@ impl Windows {
         } else {
             held_values.extend(std::iter::repeat_n(f64::NAN, len * *n_outputs));
         }
-        for r in 0..len {
-            // A row of a row-count clock waits for nothing: its backward
-            // windows are read as it joins.
+        // A row of a row-count clock waits for nothing: its backward
+        // windows are read as it joins. One reserve and a write a row, where
+        // a `push_back` a row was a call a row once the compiler stopped
+        // inlining it.
+        let n_forward_rows = *n_forward;
+        held_meta.extend((0..len).map(|r| {
             let waits = !count && r >= final_from;
-            held_meta.push_back(Meta {
-                open: *n_forward + if waits { n_wait } else { 0 },
+            Meta {
+                open: n_forward_rows + if waits { n_wait } else { 0 },
                 accept: rows.accepts.iter().all(|c| usable(c[at + r])),
                 drop: false,
-            });
-        }
+            }
+        }));
         let mut parts = Parts {
             kernels: kernels.as_slice(),
             ops: ops.as_slice(),
@@ -1127,13 +1132,11 @@ impl Windows {
                     len,
                 ));
             } else {
-                for j in 0..len {
-                    self.held_meta.push_back(Meta {
-                        open: 0,
-                        accept: rows.accepts.iter().all(|c| usable(c[at + j])),
-                        drop: false,
-                    });
-                }
+                self.held_meta.extend((0..len).map(|j| Meta {
+                    open: 0,
+                    accept: rows.accepts.iter().all(|c| usable(c[at + j])),
+                    drop: false,
+                }));
             }
             let has_clock = rows.clock.is_some();
             for t in &m.touched {
@@ -1198,13 +1201,12 @@ impl Windows {
         } = &mut *self;
         let seq0 = *next_seq;
         held_values.extend(std::iter::repeat_n(f64::NAN, len * *n_outputs));
-        for j in 0..len {
-            held_meta.push_back(Meta {
-                open: *n_forward,
-                accept: rows.accepts.iter().all(|c| usable(c[at + j])),
-                drop: false,
-            });
-        }
+        let open = *n_forward;
+        held_meta.extend((0..len).map(|j| Meta {
+            open,
+            accept: rows.accepts.iter().all(|c| usable(c[at + j])),
+            drop: false,
+        }));
         let mut parts = Parts {
             kernels: kernels.as_slice(),
             ops: ops.as_slice(),

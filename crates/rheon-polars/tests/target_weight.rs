@@ -12,6 +12,7 @@
 //! refusals.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 const N: usize = 240;

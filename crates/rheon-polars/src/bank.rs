@@ -3009,7 +3009,7 @@ impl Bank {
     /// `settled_frac`, `error_inflation`, `support_coef_min`,
     /// `support_coef_min_feature` and `n_coef`. The counts are over every row routed to
     /// the group since its state began, undecayed, and survive
-    /// [`Bank::save_bytes`] / [`Bank::load_bytes`]; a group restored from a
+    /// [`Bank::save_bytes_in`] / [`Bank::load_bytes_in`]; a group restored from a
     /// file written before the summary existed has `group`, `rows_processed`
     /// and `last_clock` and nulls elsewhere. `clock_min`, `clock_max` and
     /// `last_clock` are in the clock column's own dtype, exactly, and null on
@@ -4844,7 +4844,7 @@ impl Bank {
 
     /// The state as the struct every encoding writes. One builder, so the
     /// msgpack and JSON forms cannot drift apart.
-    fn to_file(&self) -> Result<BankFile, String> {
+    fn to_file<C: crate::Codec>(&self) -> Result<BankFile, String> {
         let states = self
             .states
             .iter()
@@ -4855,15 +4855,15 @@ impl Bank {
                 v
             })
             .collect();
-        self.to_file_with(states)
+        self.to_file_with::<C, _>(states)
     }
 
     /// [`Self::to_file`] with the states given: the msgpack encoder passes
     /// them lazily ([`LazyStates`]), so no copy of all of them is made.
-    fn to_file_with<S>(&self, states: S) -> Result<BankFile<S>, String> {
+    fn to_file_with<C: crate::Codec, S>(&self, states: S) -> Result<BankFile<S>, String> {
         let mut resolvers: SavedResolvers = Vec::new();
         for (si, r) in self.resolvers.iter().enumerate() {
-            let groups = r.save()?;
+            let groups = r.save::<C>()?;
             if !groups.is_empty() {
                 resolvers.push((si, groups));
             }
@@ -4949,23 +4949,23 @@ impl Bank {
     /// for the states). Refused for a bank a chunk broke (the `broken`
     /// field); otherwise fails only if serialization does, which a bank
     /// built by this crate cannot make happen.
-    pub fn save_bytes(&self) -> Result<Vec<u8>, String> {
+    pub fn save_bytes_in<C: crate::Codec>(&self) -> Result<Vec<u8>, String> {
         self.refuse_if_broken().map_err(|e| e.to_string())?;
         // Into memory the checksum is patched in after, one pass of the
         // hash; a file is hashed as it is written (`write_msgpack`).
-        let mut file = self.to_file_with(LazyStates(self))?;
+        let mut file = self.to_file_with::<C, _>(LazyStates(self))?;
         file.checksum = Some(crate::checksum::Trailer::Patched);
         let mut out = rmp_serde::encode::to_vec_named(&file).map_err(|e| e.to_string())?;
         crate::checksum::seal(&mut out);
         Ok(out)
     }
 
-    /// The msgpack [`Bank::save_bytes`] returns, written to `out` as it is
+    /// The msgpack [`Bank::save_bytes_in`] returns, written to `out` as it is
     /// encoded, one group's snapshot at a time, and hashed as it goes for
     /// the checksum it ends with (`checksum.rs`'s `Hashing`).
-    fn write_msgpack<W: std::io::Write>(&self, out: &mut W) -> Result<(), String> {
+    fn write_msgpack<C: crate::Codec, W: std::io::Write>(&self, out: &mut W) -> Result<(), String> {
         let (mut out, checksum) = crate::checksum::Hashing::new(out);
-        let mut file = self.to_file_with(LazyStates(self))?;
+        let mut file = self.to_file_with::<C, _>(LazyStates(self))?;
         file.checksum = Some(checksum);
         rmp_serde::encode::write_named(&mut out, &file).map_err(|e| e.to_string())?;
         // The hashing writer holds up to a block: handed on here.
@@ -4975,9 +4975,12 @@ impl Bank {
     /// [`Self::write_msgpack`] for a file: a failed write keeps the
     /// filesystem's own error, its kind and OS code, which the encoder's
     /// message would lose.
-    fn write_msgpack_io<W: std::io::Write>(&self, out: &mut W) -> std::io::Result<()> {
+    fn write_msgpack_io<C: crate::Codec, W: std::io::Write>(
+        &self,
+        out: &mut W,
+    ) -> std::io::Result<()> {
         let mut stash = file_encoding::Stash::new(out);
-        match self.write_msgpack(&mut stash) {
+        match self.write_msgpack::<C, _>(&mut stash) {
             Ok(()) => Ok(()),
             Err(msg) => Err(stash
                 .take_error()
@@ -4986,7 +4989,7 @@ impl Bank {
     }
 
     /// The same state as JSON, for reading rather than for loading: a state
-    /// file is msgpack and only msgpack ([`Bank::load_bytes`] takes nothing
+    /// file is msgpack and only msgpack ([`Bank::load_bytes_in`] takes nothing
     /// else), so this is an export.
     ///
     /// Faithful, including the values JSON has no literal for. A non-finite
@@ -4997,41 +5000,44 @@ impl Bank {
     /// ([`rheon_core::tagged`]); a NaN keeps its sign and bits (`"-nan"`,
     /// `"nan:0x..."`), so the export reads back to the state byte for byte.
     ///
-    /// Refused, as [`Bank::save_bytes`] is, for a bank a chunk broke (the
+    /// Refused, as [`Bank::save_bytes_in`] is, for a bank a chunk broke (the
     /// `broken` field): its streams hold rows whose output was never
     /// returned. One rule in one place (review round 4, PA12); the Python
     /// wrapper encoded the whole state as msgpack first to ask.
-    pub fn save_json_string(&self, pretty: bool) -> Result<String, String> {
+    pub fn save_json_string_in<C: crate::Codec>(&self, pretty: bool) -> Result<String, String> {
         self.refuse_if_broken().map_err(|e| e.to_string())?;
-        let file = self.to_file()?;
-        let text = file_encoding::to_json(&file, pretty)?;
-        json_is_faithful(&file, &text)?;
+        let file = self.to_file::<C>()?;
+        let text = file_encoding::to_json::<C>(&file, pretty)?;
+        json_is_faithful::<C>(&file, &text)?;
         Ok(text)
     }
 
-    /// A bank from what [`Bank::save_bytes`] wrote, on this or any other OS.
+    /// A bank from what [`Bank::save_bytes_in`] wrote, on this or any other OS.
     /// Refused, with the reason: bytes that are not a bank file (with
     /// `rmp_serde`'s message when they do not even parse), a file written by
     /// a newer build of this crate (envelope version) or of `rheon-core`
     /// (schema version), and, when `expected_specs` is given, specs that
     /// differ from the file's -- the state would not be the state of the bank
     /// the caller has in mind.
-    pub fn load_bytes(bytes: &[u8], expected_specs: Option<&[Spec]>) -> Result<Self, String> {
-        Self::load_bytes_inner(bytes, expected_specs, None)
+    pub fn load_bytes_in<C: crate::Codec>(
+        bytes: &[u8],
+        expected_specs: Option<&[Spec]>,
+    ) -> Result<Self, String> {
+        Self::load_bytes_inner::<C>(bytes, expected_specs, None)
     }
 
-    /// [`Self::load_bytes`] under `max_total_bytes`, holding every spec's
+    /// [`Self::load_bytes_in`] under `max_total_bytes`, holding every spec's
     /// caps to the total right after decoding the specs and before building
     /// any model or allocating count-sized state.
-    pub fn load_bytes_with_total(
+    pub fn load_bytes_with_total_in<C: crate::Codec>(
         bytes: &[u8],
         expected_specs: Option<&[Spec]>,
         max_total_bytes: Option<f64>,
     ) -> Result<Self, String> {
-        Self::load_bytes_inner(bytes, expected_specs, Some(max_total_bytes))
+        Self::load_bytes_inner::<C>(bytes, expected_specs, Some(max_total_bytes))
     }
 
-    fn load_bytes_inner(
+    fn load_bytes_inner<C: crate::Codec>(
         bytes: &[u8],
         expected_specs: Option<&[Spec]>,
         total_cap: Option<Option<f64>>,
@@ -5144,7 +5150,7 @@ impl Bank {
         }
         // Past the header a refusal is damage (`file_encoding::damaged`).
         let mut file: BankFile = if found < 74 {
-            file_encoding::from_slice_v73(bytes).map_err(file_encoding::damaged)?
+            file_encoding::from_slice_v73::<C>(bytes).map_err(file_encoding::damaged)?
         } else {
             rmp_serde::from_slice(bytes).map_err(file_encoding::damaged)?
         };
@@ -5241,7 +5247,7 @@ impl Bank {
                 return Err(format!(
                     "state file: its specs do not match the bank's specs: {}. Load the state \
                      with the specs it was saved with.",
-                    crate::spec_diff::spec_difference(&saved, &exp_filled, canon)
+                    crate::spec_diff::spec_difference::<C>(&saved, &exp_filled, canon)
                 ));
             }
         }
@@ -5481,7 +5487,7 @@ impl Bank {
         for (si, groups) in &file.resolvers {
             if let Some(slot) = bank.resolvers.get_mut(*si) {
                 for (key, bytes) in groups {
-                    slot.keep(key, bytes);
+                    slot.keep::<C>(key, bytes);
                 }
             }
         }

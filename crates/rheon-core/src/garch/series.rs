@@ -92,6 +92,35 @@ pub(super) struct Series {
     /// until it is fitted. Empty without inputs, and then not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub xbuf: Vec<f64>,
+    /// Under a decay, once started: `V`, the decayed sum of the squared
+    /// weights, whose ratio to `W²` is Kish's count ([`super::decay`]). 0
+    /// without a decay, and then not written.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub w2_sum: f64,
+    /// Under a decay, once started: the weighted running mean of `z⁴`, the
+    /// running gate's kurtosis factor ([`super::decay`]). 0 without a decay,
+    /// and then not written.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mean_z4: f64,
+    /// Under a decay, while starting: the forward scale `g`, the weight a
+    /// buffered row of weight 1 is held at, `1 / Π d` over the steps since
+    /// the buffer's weights were last scaled ([`super::decay`]). 1 without a
+    /// decay, once started, and while the buffer is empty, and then not
+    /// written.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub forward: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
 }
 
 impl Series {
@@ -122,6 +151,9 @@ impl Series {
             unit: 0,
             xbar: vec![0.0; cfg.q()],
             xbuf: Vec::new(),
+            w2_sum: 0.0,
+            mean_z4: 0.0,
+            forward: 1.0,
         }
     }
 
@@ -157,6 +189,7 @@ impl Series {
             && lags
             && (!self.started || (self.buffer.is_empty() && self.tried == 0 && self.head == 0))
             && (self.head == 0 || self.head < self.buffer.len())
+            && self.decay_shape(cfg)
             && if self.tried == 0 {
                 // before a try; or a state of schema 71 that tried and kept
                 // no count of it, under its rule of a buffer under four
@@ -183,6 +216,7 @@ impl Series {
     pub fn has_values(&self, cfg: &GarchCfg) -> bool {
         let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
         let k = cfg.k();
+        let decays = cfg.decays();
         let means = self.w_sum >= 0.0
             && self.w_sum.is_finite()
             && self.mean_e2 >= 0.0
@@ -193,10 +227,15 @@ impl Series {
             && finite(&self.xbar)
             && finite(&self.xbuf)
             && self.zbins.iter().all(|c| *c >= 0.0 && c.is_finite())
-            && self
-                .buffer
-                .iter()
-                .all(|r| r[0].is_finite() && r[1] > 0.0 && r[1].is_finite())
+            && self.w2_sum >= 0.0
+            && self.w2_sum.is_finite()
+            && self.mean_z4 >= 0.0
+            && self.mean_z4.is_finite()
+            // under a decay a buffered row's forward weight may have gone
+            // to 0 by the power of two its scaling took ([`super::decay`])
+            && self.buffer.iter().all(|r| {
+                r[0].is_finite() && (r[1] > 0.0 || (decays && r[1] == 0.0)) && r[1].is_finite()
+            })
             && finite(&self.filter.lag)
             && finite(&self.filter.sens)
             && self.filter.ring.iter().all(|x| *x >= 0.0 && x.is_finite());
@@ -288,7 +327,9 @@ impl Series {
             let most = super::figarch_try_rows(cfg.truncation()) as usize;
             if self.buffer.len() > most {
                 let gone = self.buffer.len() - most;
-                let w: f64 = self.buffer[..gone].iter().map(|r| r[1]).sum();
+                // a buffered weight is held at the forward scale, 1 without a
+                // decay ([`super::decay`])
+                let w: f64 = self.buffer[..gone].iter().map(|r| r[1]).sum::<f64>() / self.forward;
                 self.buffer.drain(..gone);
                 self.w_sum = (self.w_sum - w).max(0.0);
                 self.dropped += gone as u64;
@@ -314,7 +355,7 @@ impl Series {
             cfg.vol,
             cfg.dist,
             cfg.variance_targeting,
-            cfg.adaptive_start,
+            cfg.adaptive_cuts(),
             cfg.truncation(),
             rows_in,
             &self.xbuf,
@@ -395,12 +436,23 @@ impl Series {
         self.slope = 0.0;
         self.h.fill(0.0);
         self.xbar.fill(0.0);
+        self.w2_sum = 0.0;
+        self.mean_z4 = 0.0;
         self.filter = Filter::new(cfg.vol, k, cfg.truncation(), bc);
         let mut dl = [0.0; MAX_K];
         for (i, r) in rows.iter().enumerate() {
             let x = &xs[i * q..(i + 1) * q];
             let s = self.read(cfg, x, &mut dl[..k]);
-            self.learn(cfg, r[0] * c, x, r[1], s, &dl[..k], true);
+            if r[1] > 0.0 {
+                self.learn(cfg, r[0] * c, x, r[1], s, &dl[..k], true);
+            } else {
+                // under a decay, a row whose forward weight has gone to 0
+                // is a lag of the filter and no evidence, as in the fit
+                self.filter.push(cfg.vol, r[0] * c, s, &dl[..k]);
+            }
+        }
+        if cfg.decays() {
+            self.unscale_forward();
         }
         self.first = None;
     }
@@ -426,14 +478,17 @@ impl Series {
         if self.buffer.is_empty() {
             self.first = now;
         }
+        // the row at its forward weight, `w` without a decay
+        // ([`super::decay`])
+        let held = w * self.forward;
         if self.tried > 0 && !grows {
-            let old = std::mem::replace(&mut self.buffer[self.head], [e, w]);
+            let old = std::mem::replace(&mut self.buffer[self.head], [e, held]);
             let q = x.len();
             self.xbuf[self.head * q..(self.head + 1) * q].copy_from_slice(x);
             self.head = (self.head + 1) % self.buffer.len();
             self.dropped += 1;
             // a sum of what the buffer holds, never below 0 by rounding
-            self.w_sum = (self.w_sum + w - old[1]).max(0.0);
+            self.w_sum = (self.w_sum + w - old[1] / self.forward).max(0.0);
         } else {
             // A ring that grows again, once another target's buffer is freed
             // under the cap, is put back in order first: pushed with its
@@ -445,7 +500,7 @@ impl Series {
                 self.xbuf.rotate_left(self.head * x.len());
                 self.head = 0;
             }
-            self.buffer.push([e, w]);
+            self.buffer.push([e, held]);
             self.xbuf.extend_from_slice(x);
             self.w_sum += w;
         }
@@ -491,6 +546,17 @@ impl Series {
         let a = w / w_sum;
         let e2 = e * e;
         let mean_e2 = self.mean_e2 + a * (e2 - self.mean_e2);
+        // under a decay, the squared weights for Kish's count and the mean
+        // of `z⁴` for the running gate ([`super::decay`])
+        let (w2_sum, mean_z4) = if cfg.decays() {
+            let z2 = e2 / s;
+            (
+                self.w2_sum + w * w,
+                self.mean_z4 + a * (z2 * z2 - self.mean_z4),
+            )
+        } else {
+            (0.0, 0.0)
+        };
         let (mut kappa, mut slope) = (self.kappa, self.slope);
         // the information matrix's lower triangle after the row
         let mut h = [0.0; (MAX_K + 2) * (MAX_K + 3) / 2];
@@ -546,11 +612,15 @@ impl Series {
         if !(mean_e2.is_finite()
             && kappa.is_finite()
             && slope.is_finite()
+            && w2_sum.is_finite()
+            && mean_z4.is_finite()
             && h.iter().all(|v| v.is_finite()))
         {
             return;
         }
         self.w_sum = w_sum;
+        self.w2_sum = w2_sum;
+        self.mean_z4 = mean_z4;
         self.mean_e2 = mean_e2;
         self.kappa = kappa;
         self.slope = slope;

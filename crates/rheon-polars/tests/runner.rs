@@ -3,12 +3,11 @@
 //! iterator, files or callbacks out, and the edges -- empty streams, explicit
 //! formats, a run that fails after an earlier one succeeded.
 
+use rheon_codec::{RunFiles, run_config, run_config_on};
 use std::path::{Path, PathBuf};
 
 use polars::prelude::*;
-use rheon_polars::{
-    Bank, Format, Input, Output, RunConfig, RunOptions, RunStats, run, run_config, run_config_on,
-};
+use rheon_polars::{Bank, Format, Input, Output, RunConfig, RunOptions, RunStats, run};
 
 fn tmp(name: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
@@ -995,7 +994,7 @@ fn readiness_lines_pass_over_a_spec_that_withholds_nothing() {
     slow.min_weight = Some(rheon_polars::FloatOrList::Float(rheon_polars::Num(1e9)));
     cfg.specs = vec![audit, slow];
     let (stats, lines) =
-        rheon_polars::run_config_on_reported(&cfg, Input::Lazy(df.lazy()), no_progress).unwrap();
+        rheon_codec::run_config_on_reported(&cfg, Input::Lazy(df.lazy()), no_progress).unwrap();
     assert_eq!(stats.rows, 200);
     assert!(!lines.is_empty(), "the slow spec withheld every row");
     assert!(lines.iter().all(|l| !l.contains("\"a\"")), "{lines:?}");
@@ -1156,7 +1155,7 @@ fn a_zoned_datetime_column_runs_as_a_group_and_into_every_format() {
     cfg.specs[0].clock = None;
     cfg.specs[0].gap_cap = None;
     cfg.specs[0].min_weight = Some(rheon_polars::FloatOrList::Float(rheon_polars::Num(1e9)));
-    let (stats, lines) = rheon_polars::run_config_reported(&cfg, no_progress).unwrap();
+    let (stats, lines) = rheon_codec::run_config_reported(&cfg, no_progress).unwrap();
     assert_eq!(stats.rows, 40);
     assert!(
         lines

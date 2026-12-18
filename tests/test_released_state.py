@@ -117,7 +117,6 @@ INTRODUCED = {
     "random_cut_forest": "2.1.0",
     "sarima": "2.1.0",
     "gmm": "2.1.0",
-    # Unreleased: the next minor release is the first that builds them.
     "amf_classifier": "2.2.0",
     "amf_regressor": "2.2.0",
 }
@@ -565,8 +564,15 @@ KISH_FLOOR_KINDS = frozenset(
         "micro",
         "ew_class",
         "holt",
+        "marginal",
+        "deco",
+        "bocpd",
     }
 )
+
+#: The reason a moved spec names a level of its own short of the default
+#: floor, beside `below_min_weight`: `deco`'s per-value levels.
+LEVEL_FLOOR = {"deco": "below_warm_rows"}
 
 #: The moved specs whose rows' `error_inflation` reads the row's own weight
 #: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
@@ -613,6 +619,22 @@ CONVERTED = ("lo_", "hi_", "coverage_")
 #: The releases from 1.0, whose files load and go on; and this build, whose
 #: own files ran the harness before 1.0.0 was released and run beside them.
 THIS_BUILD = "this build"
+
+#: The first release whose file holds every default its specs resolved
+#: (schema 75, `REFIT_PINNED_FROM_SCHEMA` in `crates/rheon-polars/src/spec/
+#: pinned.rs`), so it loads with no pin added and goes on under the spec it
+#: was saved with, as this build's own does. A file of a release before it
+#: holds none, and loads with 2.1.0's defaults pinned (`pin_released`), so
+#: this build's own continuation it is held to is under the same pins
+#: (`_in_sample`). A later release whose defaults move keeps this: its own
+#: file holds its pins, and a default moved since it is a `DECLARED` entry.
+PINS_HELD = "2.2.0"
+
+
+def _holds_its_pins(version: str) -> bool:
+    """Whether `version`'s file holds its own pins (`PINS_HELD`)."""
+    return version == THIS_BUILD or _version(version) >= _version(PINS_HELD)
+
 
 #: Offline, the 1.x releases cannot be listed: one parameter stands for
 #: them and is skipped, as their downloads would be (hard rule 1).
@@ -791,7 +813,7 @@ DEFAULT_REFIT: frozenset[str] = frozenset(
     if (kind == "huber" or (kind == "sgd" and kw.get("loss") == "huber"))
     and not any("refit" in key for key in kw)
 )
-#: Keyed by the newest release listed; a 2.2.0 file goes on the same way.
+#: Keyed by 2.1.0, the last release before the adaptive refit.
 for _name in DEFAULT_REFIT:
     DECLARED.setdefault(
         (_name, "2.1.0"),
@@ -969,6 +991,19 @@ RESTARTED_NOTICE = "start from the load, empty, on the clock"
 #: The first release whose calibration read a clocked embargo as a horizon
 #: on the clock; a file from one before read none anywhere, and is pinned.
 CALIBRATION_ON_CLOCK = "2.1.0"
+
+#: The first release whose every reader of a `HORIZON_PINNED` spec read a
+#: clocked embargo as a horizon on the clock (schema above 73,
+#: `crates/rheon-polars/src/bank/old_horizon.rs`): its file holds the
+#: horizon, is not pinned at `horizon_span=0`, and says nothing, as this
+#: build's own.
+HORIZON_ON_CLOCK = "2.2.0"
+
+
+def _horizon_on_clock(version: str) -> bool:
+    """Whether `version`'s file holds the horizon on the clock in every
+    reader (`HORIZON_ON_CLOCK`)."""
+    return version == THIS_BUILD or _version(version) >= _version(HORIZON_ON_CLOCK)
 
 
 def _restarts(version: str) -> frozenset[str]:
@@ -1377,9 +1412,9 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             continue
         specs = [built[r] for r in reads] + [built[name]]
         file_bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
-        # A released file keeps the in-sample warm-up (review 1211, EWR-01),
-        # so this build's own is under it too.
-        own = rp.ModelBank(specs if version == THIS_BUILD else _in_sample(specs))
+        # A released file before `PINS_HELD` keeps the in-sample warm-up
+        # (review 1211, EWR-01), so this build's own is under it too.
+        own = rp.ModelBank(specs if _holds_its_pins(version) else _in_sample(specs))
         own.fit_predict(first)
         got_rows = file_bank.fit_predict(second).select(name)
         want_rows = own.fit_predict(second).select(name)
@@ -2177,10 +2212,13 @@ def _kish_floor_masked(
     rows = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
     if not rows:
         return got, want, [], 0
+    # A floor's reasons: `deco` holds each value's level to the same floor
+    # and names a level short of it `below_warm_rows`.
+    floors = ({None, "below_min_weight"}, {None, LEVEL_FLOOR.get(name, "below_min_weight")})
     out = [
         f"{reason} at row {i}: {a[i]!r} against the release's {b[i]!r}"
         for i in rows
-        if {a[i], b[i]} != {None, "below_min_weight"}
+        if {a[i], b[i]} not in floors
     ]
     if weight in got.columns and weight in want.columns:
         u, v = got[weight].to_numpy(), want[weight].to_numpy()
@@ -2189,6 +2227,18 @@ def _kish_floor_masked(
             for i in rows
             if u[i].tobytes() != v[i].tobytes()
         ]
+    # Each side serves its fit where its reason is None and withholds it
+    # where the floor does: a row the floor passes and the model then nulls
+    # with no reason is a parting of its own (`lasso`'s targets once were).
+    for side, frame, reasons in (("this build's", got, a), ("the release's", want, b)):
+        for c in (c for c in frame.columns if c.startswith(f"{name}.pred")):
+            nulls = frame[c].is_null().to_list()
+            out += [
+                f"{c} at row {i}: {side} row is {'null' if nulls[i] else 'served'} "
+                f"with reason {reasons[i]!r}"
+                for i in rows
+                if nulls[i] != (reasons[i] == "below_min_weight")
+            ]
     mask = pl.Series(np.isin(np.arange(got.height), rows))
     shared = [c for c in got.columns if c in want.columns and got[c].dtype == want[c].dtype]
     got = got.with_columns(
@@ -2344,8 +2394,9 @@ def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
     under the same spec to the same bytes; and goes on as a bank built with
     `horizon_span=0` from both halves (the release's own continuation, where
     a CHANGELOG entry moved the spec since, is
-    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file
-    holds the horizon on the clock and says nothing."""
+    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file,
+    and a file of `HORIZON_ON_CLOCK` or later, holds the horizon on the clock
+    and says nothing."""
     version, manifest, states = loaded
     names = sorted(_pinned(version) & set(manifest["saved"]))
     if version == THIS_BUILD or _version(version) >= _version("2.1.0"):
@@ -2365,8 +2416,8 @@ def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
         saved = bank.save_bytes()
         again = rp.ModelBank.load_bytes(saved, specs=[built[name]])
         assert again.save_bytes() == saved, (version, name)
-        if version == THIS_BUILD:
-            assert not pinned, (name, pinned)
+        if _horizon_on_clock(version):
+            assert not pinned, (version, name, pinned)
             continue
         assert len(pinned) == 1 and f'spec "{name}"' in pinned[0], (version, name, pinned)
         pin = {**built[name], "horizon_span": 0.0}

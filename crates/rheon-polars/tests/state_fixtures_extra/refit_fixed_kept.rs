@@ -38,7 +38,7 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
     assert!(!rules.is_empty(), "{what}: no spec pins its refit");
     assert!(
         rules.iter().all(|r| *r == "fixed"),
-        "{what}: a refit pinned {rules:?}, not 2.2.0's fixed count"
+        "{what}: a refit pinned {rules:?}, not the fixed count of releases before 2.2.0"
     );
 }
 

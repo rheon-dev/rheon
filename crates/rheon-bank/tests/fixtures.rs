@@ -13,6 +13,7 @@
 
 mod common;
 
+use rheon_codec::BankFiles;
 use std::io::Cursor;
 use std::path::PathBuf;
 

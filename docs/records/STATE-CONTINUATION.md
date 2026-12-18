@@ -2257,7 +2257,8 @@ Proposed by PLAN 751's worker; not covered by the grant for review
 one try that passes ("gate once", `AGREEING_TRIES = 1`); the short-group cost
 and the default `refit_budget`'s capacity of about 1,280 pending groups are
 accepted for now, `huber_refit_rows=500` the escape (PLAN 759-762 follow);
-the version label 2.3.0 stands. `huber` and
+the version label 2.3.0 stands (superseded the same day: the user decided
+that the whole of wave-2026-12-16 ships as 2.2.0, so the label is 2.2.0). `huber` and
 `sgd(loss="huber")` specs that give no refit count now refit their first
 rows adaptively (tries at `max(2k, 16)` learned rows and each doubling,
 committed by the leverage rule and the split-sample agreement gate), where
@@ -2286,3 +2287,178 @@ fixed-count bytes). `crates/rheon-polars/tests/state_fixtures_extra/refit_fixed_
 (`kept`, `tier_a`, `since`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec::pinned`'s `a_schema_74_spec_keeps_the_fixed_refit` holds the pin.
+
+A seventy-eighth, **granted by the user** (2026-12-17, in chat, relayed by
+the coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0;
+PLAN 778's exact form). Without decay (`Decay::decays()` false: a half-life
+of infinity, or `lam` 1) a windowed model keeps each Kish sum `Σw²` the
+window subtracts as a compensated pair: the plain sum, to the bit as
+before, and beside it what each add rounded off (`sqsum::add_pair`,
+Knuth's TwoSum), live and in each snapshot, so the window's sum is
+`(Q − Q_u) + (lo − lo_u)`, the window's own rows' squares to a rounding of
+the low parts (`sqsum::window_q`, with its error bound). It replaces the
+plain difference wherever both pairs and the snapshot's row count are
+there, and the count of rows (`sqsum::window_rows`, PLAN 778's fallback)
+stays the last resort, read where the pair's bound is not under a
+hundredth of the window's sum (a history some `1/(k²u)` times the window's
+`k` rows) or no pair is kept. Under a decay no pair is kept: the snapshot's
+`f²·Q_u` is rounded at the live sum's scale, which no low part recovers. A
+change of no definition (tier (b)) and a layout change inside schema 75
+(unreleased, so no bump): `EwCov` and `EwCovDiag` gain `q_lo`
+(`Option<f64>`, last, skipped while `None`), `TargetMoments` and the
+regressions' snapshots `q_lo` (one a target, skipped while empty),
+`window::Moments` and `DiagMoments` `ql` (skipped while `None`), `marginal`
+`qt_lo` beside `win` and its snapshots `qt_lo` (both skipped while empty).
+Every state with a decay, or with no window, writes the bytes it wrote.
+The checks refuse a low part that is not finite or of the wrong length,
+and a snapshot's beside a live sum that keeps none (`Moments::low_part_follows`,
+`AccSnap::lows_follow`, `marginal`'s snapshot check); a snapshot's left out
+is one taken before the load, and loads (`state_repairs`'s
+`a_low_part_of_the_wrong_length_is_refused` holds both).
+Pairs are switched on by the model on each row (`keep_square_lo`), so a
+state saved before them loads with none, keeps them from its next row at a
+low part of 0, and snapshots taken from then hold them; a snapshot it held
+at the load has none, and the window reads it as before (the plain
+difference, the count where that keeps no digit) until it leaves. What
+continues: every output of a decayed or unwindowed state to the bit, and of
+a flat window's state to the bit while it reads the snapshots it held. What
+moves: once a snapshot taken after the load is the window's boundary, every
+read of the window's Kish size -- the `min_weight` floor's, `ew_cov`'s
+unbiased variance (Bessel's factor at Kish's size), `marginal`'s `n_kish`,
+`max_error_inflation` and the `pairwise` error sizes -- by the rounding
+the plain difference carried, toward the exact sums: within 3 units in
+the last place of the exact integer sums on a stream whose sums of squares
+are past the doubles' integers, where the plain difference was up to 6
+off (`the_window_kish_size_is_exact_where_the_squares_round`), and from the
+count to the size past a heavy row (35.16 against 39,
+`the_window_kish_size_is_exact_past_a_heavy_row`, heavy weights `7.5e7` to
+`1e13`). The relaxation: none of a kept fixture's checks. No kept fixture's
+state takes the new forms (the windowed cases decay, at half-life 10, and
+no bank fixture's spec is a window without one: regenerating either
+crate's current set rewrote none), so each kept set converts, continues
+and re-saves as before; the layout is frozen by six
+new current fixtures, `lasso_window_flat`, `ewridge_window_flat`,
+`ew_cov_window_flat`, `ew_class_window_flat` (full), `_flat_diag` and
+`marginal_window_flat` (weights 0.7 of the cases' so the squares round:
+every low part present and some not 0, live and in a snapshot, held by
+`a_flat_windows_low_parts_are_written_by_a_fixture`, which holds too that
+the decayed windows write none). Cost, measured on a dev-wheel build
+(200,000 rows, 5 features, window 200 with a snapshot every 10, uneven
+weights, best of 5, load 4 to 14): the state 249 bytes more (`ew_cov`), 520
+(`marginal`, two targets), 569 (`lasso`), 757 (`ew_class`, three classes)
+and 758 (`ewridge`, two targets), 8 bytes a sum and 8 a snapshot a sum
+and the keys' names; no time a row was measurable (`ewridge` 1,280 against
+1,282 ns, `lasso` 1,090 against 1,094, against the same build with the
+pairs switched off; `ew_cov` 222 against 220, `ew_class` 941 against 931,
+`marginal` 174 against 178, against a half-life of `1e300`, whose factors
+are 1 to the bit and which keeps no pair); a decayed model
+pays a test of an `Option` a Kish add. `EwRidge` grows 32 bytes inline (912
+to 944, `Acc` 440 to 456; the footprint test's caps raised). Tests:
+`sqsum`'s `a_pair_is_the_plain_sum_and_its_rounding` (the high part `add`'s
+to the bit, the pair the exact integer sum), `a_windows_sum_from_the_pairs_and_both_sides_of_its_bound`,
+`a_pair_is_kept_at_the_sums_scale`; `kish_window.rs` in `model_contract`
+(above, and `under_decay_a_heavy_rows_window_reads_the_count`); the CE6b
+tests of `ew_cov` and `marginal` now hold the size from the pairs without
+decay and the count under one.
+
+A seventy-ninth, **granted by the user** (2026-12-17, in chat, relayed by
+the coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0;
+PLAN 779, the second half of the user's decision 1 of 2026-12-16). The
+stamp form (`carry=False`) of `cross_rank(closed="left")` in a grouped stream
+ranks a row in its group's place in the stamp before: among the other
+groups' members there and the row, null where no other group has one
+(`order::rank_in_place`), as the carried form already did. It ranked the row
+as though added to every member, its own group's among them. A change of
+definition (tier (c)) and a layout change inside schema 75 (unreleased, so
+no bump): `Cross` gains `open_groups` (per `"left"` rank, each open row's
+group, beside `open_rows`) and `prev_groups` (per `"left"` rank, the stamp
+before's members as `(group, value)` sorted by group and value), both
+`#[serde(default)]` and left out of the file where every operator's is
+empty (every state without a grouped `"left"` rank writes the bytes it
+wrote). A list is kept only while every row of the open stamp has its
+group, so a stamp a state saved before was inside closes with no
+`prev_groups`, and the stamp after it reads the old rule
+(`left_rank` falls back to `order::rank_of`); an ungrouped stream keeps
+none and reads the old rule always, where there is no place to take. The
+check (`Cross::groups_kept`) refuses lists that are not the rows' (a group
+not met, a member the table does not count, out of order, an open row's
+group missing). Cost: 8 bytes an open row and 16 a stamp-before member more
+in the state cap's count (`check_row`), and about 14 ns a row (+11%) on a
+grouped `"left"` rank of 50 groups a stamp (133 against 120 ns a row,
+dev-wheel build, the old rule timed on the same build by reading the stream
+as ungrouped; 1,000,000 rows, best of 5, load 6 to 10). A zero-weight row
+under `like=` is ranked in its group's place too, in both forms
+(`Cross::query_zero_weight` and `Carry::peek` take its group; the carried
+form's peek had read the row beside its group's carried value). What
+continues: every other operator of a kept window state, to the bit, and the
+rank's rows that the state held across the save (their values were read
+before it). What restarts: the rank reads the new rule from the second
+stamp after the load. The relaxation: a kept state's continuation of the
+rank is held to its frozen frame through the first stamp after the load and
+to the current fixture's from the next; and it re-saves bytes (tier (a):
+they load back the same) that lack the two lists and differ from the current
+fixture's, in a state of 74, only in the held rows' rank values (the old
+rule's, read before the save) and the checksum. Which states:
+`v72..v74/with_windows_cross` and `v73..v74/with_windows_like_weight`.
+Current fixtures regenerated: `with_windows_cross` and
+`with_windows_like_weight` (both lists non-empty, held by
+`the_cross_fixture_freezes_every_form_of_its_state`).
+`crates/rheon-polars/tests/state_fixtures_extra/cross_left_rank.rs`
+(`tier_a`, `since`) holds it; the rule by
+`a_row_in_its_groups_place_ranks_as_the_last_row_of_the_others_with_it`
+(`order.rs`, against `read` on the other groups' members and the row, every
+method and direction), `a_left_ranks_groups_are_its_rows_and_a_state_without_them_loads`
+(`cross.rs`), and in Python `test_left_ranks_the_row_in_its_groups_place`,
+`test_a_left_rank_replaces_its_groups_value_in_the_stamp_before` (the worked
+example), `test_a_left_rank_without_a_group_ranks_the_row_beside_the_stamp_before`
+and `test_a_zero_weight_row_reads_its_left_rank_in_its_groups_place`
+(`tests/test_cross.py`, SciPy's `rankdata` of the other groups' values and
+the row), and the carried zero-weight case in `tests/test_cross_carry.py`.
+
+An eightieth, **granted by the user** (2026-12-17, in chat, relayed by the
+coordinator: rule-5 exceptions 78, 79 and 80 granted, to ship in 2.2.0; PLAN
+780, `hst-window/FABLE.md` D1). `half_space_trees`' `n_eff` (emitted as
+`weight_sum`) and its `min_weight` floor read the weight of the profile a row
+is scored against (hard rule 8): the reference profile's root mass, on the
+row that finds a clock period closed the root mass of the working profile it
+swaps in, and in the first window, before any reference, the weight learned
+so far (`HalfSpaceTrees::reference_weight`). They read every learned row's
+weight since the start, so a clock period that held one row scored the 250
+rows after it against that row at a `weight_sum` past 600, which no floor
+withheld. A change of definition (tier (c)) for every `half_space_trees`
+state. No field changes: `w_sum` is kept (the first window's weight, the
+scale its sampled buffer is replayed at, the share its out-of-range notice
+reads), so no layout changes and no schema moves. What continues: every
+score to the bit, wherever the floor is not met or missed by the two
+readings alike (every kept fixture's case sets `min_weight = 0`, so every
+score); the state bytes, to the bit. What restarts: `weight_sum` reads the
+new definition from the first row after the load (16 of 16 rows in each kept
+core case past its first window, 6 of 16 in each warming case). The
+relaxation: a kept core state's frozen continuation holds the old
+`weight_sum` (row 0 after the save: 17 against the frozen 41.5 in
+`v72/half_space_trees`), so its `n_eff` is held to the current fixture's
+rather than its own frozen frame; and a kept bank's `last_row.n_eff` of a
+detector's group (the weight its last row reported, saved by the old build)
+keeps the old number until that group's next row, so the bank re-saves
+bytes that differ from the current fixture's there alone (and in the
+checksum, and in a bank of 74 in the `kish` sums the seventy-sixth starts
+from the weights). Which states: core `v72..v74/half_space_trees`,
+`half_space_trees_warming`, `v73..v74/half_space_trees_clock`,
+`v74/half_space_trees_learned` and `half_space_trees_learned_warming` (each
+loads, re-saves the current fixture's bytes, goes on to the bit in its
+scores and to the current fixture in `weight_sum`); bank
+`v72..v74/bank_bandit_anomaly` and `v74/bank_pinned` (each loads, saves
+bytes that load back the same (tier (a)), differs from the current
+fixture's bytes only as above, and goes on to the bit in every field but
+the detector spec `hst`'s `weight_sum`, held to the current fixture's).
+Current fixtures regenerated: the five `half_space_trees` core cases
+(`n_eff` alone; state bytes and scores unchanged) and `bank_bandit_anomaly`,
+`bank_pinned` (`weight_sum` of `hst` and its last row's record).
+`crates/rheon-core/tests/state_fixtures_parts/hst_reference_weight.rs` and
+`crates/rheon-polars/tests/state_fixtures_extra/hst_reference_weight.rs`
+(`since`, `tier_a`) hold it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`; the
+rule itself is held by `n_eff_and_min_weight_read_the_reference_periods_weight`
+(`hst/clock_tests.rs`, both sides of a floor of 20) and the contract's
+`half_space_trees` probes (`probe_windowed` past the first window; inside
+it, `probe_with` under `NO_DECAY`, the rows learned).

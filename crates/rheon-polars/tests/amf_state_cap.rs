@@ -9,6 +9,7 @@
 //!   absent one row before and on every row afterward (including after reload).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// Extract the exact model `state_bytes()` reported by a load refusal

@@ -280,48 +280,81 @@ fn a_window_of_light_rows_reads_their_moments() {
 
 /// Kish's size inside a window is `W_R² / Q_R`, both remainders of a
 /// subtraction, and `Q_R` loses its digits first: a window of light rows
-/// holds the squares of their weights. Where it keeps some, the size is the
-/// definition's, the rows inside the window, to the digits kept -- three at
-/// rows of `1e-5`, whose squares are `1e-10` against a sum of 1000; where
-/// the subtraction has none left -- `Q_R` within `64 ε` of the sum it came
-/// from -- it is NaN, not the `inf` of a remainder of 0 or a number made of
+/// holds the squares of their weights. Without decay each `Q_t` is kept
+/// with what its adds left out, and `Q_R` is the difference of two exact
+/// sums: the rows inside the window, at every light weight whose window
+/// weight keeps its digits (PLAN 778). Under a decay no pair is kept:
+/// where `Q_R` keeps some digits, the size is the definition's, to the
+/// digits kept -- three at rows of `1e-5`, whose squares are `1e-10`
+/// against a sum of 1000; where the subtraction has none left -- `Q_R`
+/// within `64 ε` of the sum it came from -- it is the window's count of the
+/// target's rows, not the `inf` of a remainder of 0 or a number made of
 /// rounding (review 2026-10-05, CE6: 2% off with the window at 1e-8 of the
-/// history, `inf` at 1e-11). A thousand unit rows, then twelve light ones,
-/// a window of 10 clock units and no decay.
+/// history, `inf` at 1e-11; NaN, no size, until PLAN 778). A thousand unit
+/// rows, then twelve light ones, a window of 10 clock units.
 #[test]
 fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
-    for (light, digits) in [(1e-3, true), (1e-5, true), (1e-9, false), (1e-12, false)] {
-        let mut c = cfg(1, 1);
-        c.decay = Decay::Halflife(f64::INFINITY);
-        c.window = Some(10.0);
-        let mut m = Marginal::new(c).unwrap();
-        // Eleven rows inside, the row exactly a window old among them.
-        crate::OnlineModel::set_window_closed(&mut m, crate::WindowClosed::Both);
-        let mut s = 5u64;
-        for i in 0..1012 {
-            let x = lcg(&mut s);
-            let w = if i < 1000 { 1.0 } else { light };
-            m.step(
-                &[x],
-                &[Some(0.7 * x + lcg(&mut s))],
-                if i == 0 { 0.0 } else { 1.0 },
-                w,
-            );
-        }
-        let got = m.pair(0, 0).n_kish;
-        if digits {
-            // Eleven rows of one weight: `(11 w)² / (11 w²) = 11`.
-            assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}");
-        } else {
-            assert!(got.is_nan(), "{light}: {got}");
+    // `None`: the weights' subtraction keeps none either (`1.1e-14` of the
+    // live weight, under `EMPTY_FRACTION`), and the window holds no weight.
+    for (light, digits) in [
+        (1e-3, Some(true)),
+        (1e-5, Some(true)),
+        (1e-9, Some(false)),
+        (1e-12, None),
+    ] {
+        for decays in [false, true] {
+            let mut c = cfg(1, 1);
+            c.decay = Decay::Halflife(if decays { 1e12 } else { f64::INFINITY });
+            c.window = Some(10.0);
+            let mut m = Marginal::new(c).unwrap();
+            // Eleven rows inside, the row exactly a window old among them.
+            crate::OnlineModel::set_window_closed(&mut m, crate::WindowClosed::Both);
+            let mut s = 5u64;
+            for i in 0..1012 {
+                let x = lcg(&mut s);
+                let w = if i < 1000 { 1.0 } else { light };
+                m.step(
+                    &[x],
+                    &[Some(0.7 * x + lcg(&mut s))],
+                    if i == 0 { 0.0 } else { 1.0 },
+                    w,
+                );
+            }
+            let got = m.pair(0, 0).n_kish;
+            match digits {
+                None => {
+                    assert!(got.is_nan(), "{light}: {got}");
+                    assert_eq!(m.target_kish(0), 0.0, "{light}: the floor's");
+                }
+                // The pairs: eleven rows of one weight, `(11 w)² / (11 w²)`,
+                // to the digits the window's weight `W − W_u` keeps of its
+                // own, about `ε·W / W_R`, which `W_R²` doubles.
+                Some(_) if !decays => {
+                    let tol = 4.0 * f64::EPSILON * 1000.0 / (11.0 * light);
+                    assert!((got - 11.0).abs() <= tol * 11.0, "{light}: {got}");
+                    assert_eq!(m.target_kish(0), got, "{light}: the floor's");
+                }
+                Some(true) => assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}"),
+                Some(false) => {
+                    assert!(
+                        (got - 11.0).abs() <= 1e-9,
+                        "{light}: the window's count, {got}"
+                    );
+                    assert_eq!(m.target_kish(0), got, "{light}: the floor's");
+                }
+            }
         }
     }
 }
 
 /// The floor is `64 ε` of the live sum, and exclusive: a remainder of
-/// exactly that is no size, and one of twice that a size. The Kish sums are
-/// set by hand, the live one at 2 and every snapshot's below it by the
-/// remainder, so both subtractions are exact and the floor is `2^-45`.
+/// exactly that keeps no digit, and the size is the window's count of rows
+/// (here its weight, of unit rows; PLAN 778); one of twice that keeps one,
+/// and the size is `W_R² / Q_R`. The Kish sums are set by hand, the live
+/// one at 2 and every snapshot's below it by the remainder, so both
+/// subtractions are exact and the floor is `2^-45`. Their low parts are
+/// dropped, as in a state saved before they were kept: with them the
+/// window reads its sum from the pairs (`crate::sqsum::window_q`).
 #[test]
 fn the_windowed_kish_floor_is_sixty_four_epsilons_of_the_live_sum() {
     for (left, kept) in [(2f64.powi(-45), false), (2f64.powi(-44), true)] {
@@ -337,10 +370,15 @@ fn the_windowed_kish_floor_is_sixty_four_epsilons_of_the_live_sum() {
         }
         for snap in m.win.as_mut().unwrap().snaps.edit().iter_mut() {
             snap.qt[0] = 2.0 - left;
+            snap.qt_lo.clear();
         }
         m.qt[0] = 2.0;
+        m.qt_lo.clear();
         let got = m.pair(0, 0).n_kish;
-        assert_eq!(got.is_nan(), !kept, "{left:e}: {got}");
+        let w = m.target_weight(0);
+        let want = if kept { w * w / left } else { w };
+        assert_eq!(got, want, "{left:e}");
+        assert_eq!(m.target_kish(0), want, "{left:e}: the floor's");
     }
 }
 

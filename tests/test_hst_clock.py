@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import polars as pl
 import pytest
+from sklearn.metrics import roc_auc_score
 
 from rheon import polars as rp
 
@@ -74,7 +75,11 @@ def scores(spec: dict, df: pl.DataFrame, chunk: int | None = None) -> list[float
 UNIT = np.full(300, 1000)
 
 
-@pytest.mark.parametrize("window", [1, 7, 40])
+# From windows whose rows identify the learned box's 5% and 95% marks (19
+# rows of equal weight; these weigh 2.5 on about 40% of rows, Kish's size
+# near 0.83 of the count): a shorter first clock period holds open until
+# they do (`test_a_thin_first_period_waits_for_rows_that_identify_the_learned_box`).
+@pytest.mark.parametrize("window", [24, 32, 40])
 def test_a_clock_of_one_unit_a_row_swaps_where_the_rows_form_does(window):
     # No clock column: a row of weight 0 is in no clock, as it is in no count.
     df = frame(UNIT, zero_every=9)
@@ -189,7 +194,9 @@ def test_the_edge_is_the_right_one_and_a_gap_of_many_periods_is_one_swap():
     df = pl.DataFrame(
         {"t": t, "x0": np.linspace(0.1, 0.9, 9), "x1": np.linspace(0.9, 0.1, 9), "w": 1.0}
     ).with_columns(pl.col("t").cast(pl.Datetime("ns")))
-    got = scores(with_clock("t", window_size="5s"), df)
+    # Explicit limits: a learned box holds its first period open until its
+    # rows identify the box's marks, which five rows do not.
+    got = scores(with_clock("t", window_size="5s", limits=EXPLICIT_UNIT), df)
     assert got[:5] == [None] * 5
     assert got[5] is not None  # the row exactly one period on is read after the swap
     assert got[6] is not None and got[7] is not None and got[8] is not None
@@ -225,3 +232,43 @@ def test_the_period_is_refused_where_it_means_nothing():
         rp.ModelBank([make(window_rows=20, window_size=20.0)]).fit_predict(df)
     with pytest.raises(Exception, match="has no clock to measure it"):
         rp.ModelBank([make(window_size="5s")]).fit_predict(df)
+
+
+def test_a_thin_first_period_waits_for_rows_that_identify_the_learned_box():
+    """Learned limits read the box from the first period's weighted 5% and
+    95% points, which fewer than 19 rows of equal weight do not identify. A
+    first period of two rows (rows a second apart, a period of 2 s) stays
+    open past its span until they do, its rows withheld as the warm-up, and
+    the rows after it are scored as a dense first period scores them: the
+    box of two rows had cut the ROC-AUC of 2% uniform anomalies among
+    standard normal rows from about 0.95 to 0.76."""
+    n = 3000
+    aucs = {}
+    for name, first_gap in (("thin", 1000), ("dense", 10)):
+        got = []
+        for seed in range(6):
+            rng = np.random.default_rng([538, 9, seed])
+            x = rng.standard_normal((n, 2))
+            bad = rng.random(n) < 0.02
+            x[bad] = rng.uniform(-6.0, 6.0, (int(bad.sum()), 2))
+            # The first 40 rows `first_gap` ms apart, then 10 ms apart.
+            steps = np.where(np.arange(n) < 40, first_gap, 10)
+            steps[0] = 0
+            df = pl.DataFrame(
+                {
+                    "t": T0 + pl.Series(np.cumsum(steps), dtype=pl.Int64).cast(pl.Duration("ms")),
+                    "x0": x[:, 0],
+                    "x1": x[:, 1],
+                    "w": 1.0,
+                }
+            )
+            s = scores(with_clock("t", window_size="2s"), df)
+            if name == "thin":
+                # 19 rows identify both marks; the 20th row is the first scored.
+                first = next(i for i, v in enumerate(s) if v is not None)
+                assert first == 19, first
+            keep = [i for i, v in enumerate(s) if v is not None]
+            got.append(roc_auc_score(bad[keep], np.array([s[i] for i in keep])))
+        aucs[name] = float(np.mean(got))
+    assert aucs["dense"] > 0.9, aucs
+    assert abs(aucs["thin"] - aucs["dense"]) < 0.03, aucs

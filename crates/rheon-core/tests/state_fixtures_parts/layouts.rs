@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 438] = [
+    const FORMS: [(&str, &[&str]); 452] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -370,6 +370,12 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
         ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
         ("glm_adaptive", &["model", "Glm", "x_square"]),
+        // Past the row midway to the next check (PLAN 781): the share that
+        // row keeps since, which the plateau reads beside the check's.
+        (
+            "glm_adaptive_midway",
+            &["model", "Glm", "refit", "0", "kept_mid"],
+        ),
         // The second-order term's decayed squared weights, under a Poisson
         // and a binomial fit after their refits (review 584).
         ("glm_poisson", &["model", "Glm", "w_target_d2"]),
@@ -418,6 +424,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "expectile_adaptive",
             &["model", "Expectile", "refit", "0", "kept"],
+        ),
+        (
+            "expectile_adaptive_midway",
+            &["model", "Expectile", "refit", "0", "kept_mid"],
         ),
         ("expectile_refit_done", &["model", "Expectile", "refit"]),
         ("expectile_window", &["model", "Expectile", "window", "x"]),
@@ -648,6 +658,52 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // Its decayed form (PLAN 766): the decay and the forward scale.
         ("tdigest_decayed", &["model", "TDigest", "cfg", "decay"]),
         ("tdigest_decayed", &["model", "TDigest", "forward"]),
+        // A decaying `garch` (PLAN 768): the decay; while starting the
+        // forward scale; once started `V` and the mean of `z⁴`, on each
+        // form a fixture freezes (EGARCH's decayed bins, the targeted Huber
+        // means and a t's shape beside them).
+        ("garch_decayed_warming", &["model", "Garch", "cfg", "decay"]),
+        (
+            "garch_decayed_warming",
+            &["model", "Garch", "series", "0", "forward"],
+        ),
+        ("garch_decayed_started", &["model", "Garch", "cfg", "decay"]),
+        (
+            "garch_decayed_started",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_started",
+            &["model", "Garch", "series", "0", "mean_z4"],
+        ),
+        (
+            "garch_decayed_egarch",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_egarch",
+            &["model", "Garch", "series", "0", "zbins"],
+        ),
+        (
+            "garch_decayed_targeted",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_targeted",
+            &["model", "Garch", "series", "0", "kappa"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "0", "w2_sum"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "0", "mean_z4"],
+        ),
+        (
+            "garch_decayed_t",
+            &["model", "Garch", "series", "1", "mean_z4"],
+        ),
         // `ddsketch`'s sketches (PLAN 544, part 7): both stores, then a row
         // window's ring and counts, then a clock window's stamps and clock.
         (
@@ -2176,5 +2232,91 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             inner.join("."),
             list.join(".")
         );
+    }
+}
+
+/// The low parts of the Kish sums a window without decay keeps (PLAN 778,
+/// schema 75): each `*_window_flat` case writes them live -- `EwCov`'s and
+/// `EwCovDiag`'s `q_lo`, the target moments' `q_lo`, `marginal`'s `qt_lo`
+/// -- and in its snapshots (`ql`, a snapshot's `q_lo` and `qt_lo`), and
+/// some of each is not 0, the form a stream of weights whose squares sum
+/// exactly never takes. The cases under a decay write none.
+#[test]
+fn a_flat_windows_low_parts_are_written_by_a_fixture() {
+    if regenerating() {
+        return;
+    }
+    /// Every low part under `v`, by the path it sits at.
+    fn lows(v: &rmpv::Value, path: &mut Vec<String>, out: &mut Vec<(String, Vec<f64>)>) {
+        match v {
+            rmpv::Value::Map(m) => {
+                for (k, x) in m {
+                    let k = k.as_str().unwrap_or("?").to_owned();
+                    if matches!(k.as_str(), "q_lo" | "ql" | "qt_lo") {
+                        let nums = match x {
+                            rmpv::Value::Array(a) => {
+                                a.iter().filter_map(rmpv::Value::as_f64).collect()
+                            }
+                            x => x.as_f64().into_iter().collect(),
+                        };
+                        out.push((format!("{}/{k}", path.join("/")), nums));
+                    }
+                    path.push(k);
+                    lows(x, path, out);
+                    path.pop();
+                }
+            }
+            rmpv::Value::Array(a) => {
+                for x in a {
+                    path.push("*".into());
+                    lows(x, path, out);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    let found = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let mut out = Vec::new();
+        lows(&v, &mut Vec::new(), &mut out);
+        out
+    };
+    for (name, live, snap) in [
+        ("lasso_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
+        ("ewridge_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
+        ("ew_cov_window_flat", "cov/q_lo", "ql"),
+        ("ew_class_window_flat", "classes/*/q_lo", "classes/*/ql"),
+        (
+            "ew_class_window_flat_diag",
+            "diag_classes/*/q_lo",
+            "diag_classes/*/ql",
+        ),
+        ("marginal_window_flat", "Marginal/qt_lo", "ring/*/*/qt_lo"),
+    ] {
+        let out = found(name);
+        let nonzero = |p: &dyn Fn(&str) -> bool| {
+            out.iter()
+                .any(|(path, v)| p(path) && !v.is_empty() && v.iter().any(|x| *x != 0.0))
+        };
+        let in_snap = |path: &str| path.contains("snaps") || path.contains("ring");
+        assert!(
+            nonzero(&|p| !in_snap(p) && p.ends_with(live)),
+            "{name}: no live low part at {live}: {out:?}"
+        );
+        assert!(
+            nonzero(&|p| in_snap(p) && p.ends_with(snap)),
+            "{name}: no snapshot's low part at {snap}: {out:?}"
+        );
+    }
+    for name in [
+        "lasso_window",
+        "ewridge_window",
+        "ew_cov_window",
+        "ew_class_window",
+        "marginal_window",
+    ] {
+        assert!(found(name).is_empty(), "{name}: a low part under a decay");
     }
 }

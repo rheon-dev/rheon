@@ -16,6 +16,7 @@ mod common;
 
 use common::{Owned, Table, assert_outputs, lcg};
 use rheon_bank::{Bank, Spec, TimeUnit};
+use rheon_codec::BankFiles;
 
 /// The specs, as `json.dumps` of the Python builders' dicts writes them
 /// (the fields a builder leaves at its default left out).

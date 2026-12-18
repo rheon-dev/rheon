@@ -482,10 +482,11 @@ fn state_roundtrip_and_byte_identity_without_prior() {
             1.0,
         );
     }
-    for bytes in [
-        rmp_serde::to_vec(&mp.state()).unwrap(),
-        rmp_serde::to_vec_named(&mp.state()).unwrap(),
-    ] {
+    // By name: the positional encoding is not supported
+    // (`tests/state_encoding.rs`), and a window without decay keeps a low
+    // part of its Kish sum that is skipped elsewhere (PLAN 778).
+    {
+        let bytes = rmp_serde::to_vec_named(&mp.state()).unwrap();
         let s: State = rmp_serde::from_slice(&bytes).unwrap();
         let mut restored = EwRidge::restore(&s).unwrap();
         assert_eq!(restored.coefficients(), mp.coefficients());

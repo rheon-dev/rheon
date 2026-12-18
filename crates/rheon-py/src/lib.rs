@@ -12,6 +12,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyCapsule};
 use pyo3_polars::{PyDataFrame, PySeries};
+use rheon_codec::{BankFiles, WindowsFiles};
 use rheon_polars::rheon_core::ClockValue;
 use rheon_polars::{Bank, GroupKey, Spec, StructArray, chunk_from_frame, export_struct_to_c};
 
@@ -1136,8 +1137,7 @@ impl PyModelBank {
 
     /// The groups these specs hold state for (`Bank::groups_table_at`), one
     /// row per (spec, group), the clock in the clock column's own dtype, and
-    /// `ready` and `age` read at the clock `kind` names (each group's own
-    /// last clock for `None`).
+    /// where `kind` names a clock, `ready` and `age` read at it.
     #[pyo3(signature = (specs, kind=None, f64_val=0.0, i64_val=0))]
     fn groups(
         slf: &Bound<'_, Self>,
@@ -2086,7 +2086,7 @@ fn spec_output_fields(spec_json: &str) -> PyResult<Vec<String>> {
 #[pyfunction]
 fn resolved_defaults(spec_json: &str) -> PyResult<String> {
     let spec: Spec = from_json(spec_json).map_err(PyValueError::new_err)?;
-    let resolved = rheon_polars::resolved_defaults(&spec).map_err(PyValueError::new_err)?;
+    let resolved = rheon_codec::resolved_defaults(&spec).map_err(PyValueError::new_err)?;
     serde_json::to_string(&resolved).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 

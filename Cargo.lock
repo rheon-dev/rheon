@@ -3421,6 +3421,7 @@ dependencies = [
  "chrono",
  "polars",
  "polars-arrow",
+ "rheon-codec",
  "rheon-polars",
  "rmp-serde",
  "serde",
@@ -3438,6 +3439,7 @@ dependencies = [
  "polars",
  "rayon",
  "rheon-bank",
+ "rheon-codec",
  "rheon-polars",
  "rmp-serde",
  "serde_json",
@@ -3451,10 +3453,21 @@ dependencies = [
  "clap",
  "mimalloc",
  "polars",
+ "rheon-codec",
  "rheon-polars",
  "serde",
  "tikv-jemallocator",
  "toml",
+]
+
+[[package]]
+name = "rheon-codec"
+version = "2.2.0"
+dependencies = [
+ "polars",
+ "rheon-load",
+ "rheon-polars",
+ "serde_json",
 ]
 
 [[package]]
@@ -3479,6 +3492,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheon-load"
+version = "2.2.0"
+dependencies = [
+ "polars",
+ "rheon-polars",
+]
+
+[[package]]
 name = "rheon-polars"
 version = "2.2.0"
 dependencies = [
@@ -3496,6 +3517,7 @@ dependencies = [
  "polars-utils",
  "proptest",
  "rayon",
+ "rheon-codec",
  "rheon-core",
  "rmp-serde",
  "rmpv",
@@ -3515,6 +3537,7 @@ dependencies = [
  "pyo3",
  "pyo3-polars",
  "rayon",
+ "rheon-codec",
  "rheon-core",
  "rheon-polars",
  "serde",

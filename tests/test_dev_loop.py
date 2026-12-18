@@ -120,6 +120,9 @@ def _steps(doc: dict):
 #: runners, which it exports as RUSTC_WRAPPER for that job only (the CLI's
 #: step clears it). It predates the local cache and does not read it.
 MATURIN_ACTION_CACHE = ("release.yml", "build the wheel")
+#: The same step on macOS, with the cache off and the memory guard's wrapper
+#: in its place (`scripts/rustc_peak.sh`, which records each rustc's peak).
+MATURIN_ACTION_MACOS = ("release.yml", "build the wheel (macOS, each rustc's memory recorded)")
 
 
 def test_no_workflow_turns_the_local_compiler_cache_on():
@@ -132,7 +135,7 @@ def test_no_workflow_turns_the_local_compiler_cache_on():
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         for env in _envs(doc):
             for key, value in env.items():
-                if key == "RUSTC_WRAPPER" and value != "":
+                if key == "RUSTC_WRAPPER" and value != "" and "scripts/rustc_peak.sh" not in value:
                     found.append(f"{path.name}: RUSTC_WRAPPER={value!r}")
                 if key.startswith("SCCACHE"):
                     found.append(f"{path.name}: {key}")
@@ -141,7 +144,10 @@ def test_no_workflow_turns_the_local_compiler_cache_on():
             if "sccache" in text:
                 found.append(f"{path.name}: {step.get('name')!r} runs or uses sccache")
             where = (path.name, step.get("name"))
-            if "sccache" in step.get("with", {}) and where != MATURIN_ACTION_CACHE:
+            if "sccache" in step.get("with", {}) and where not in (
+                MATURIN_ACTION_CACHE,
+                MATURIN_ACTION_MACOS,
+            ):
                 found.append(f"{path.name}: {step.get('name')!r} asks for sccache")
     assert not found, found
 
@@ -158,8 +164,10 @@ def test_the_dev_wheel_profile_is_release_without_its_slow_parts():
         "incremental": True,
         "strip": "none",
     }
-    # What the shipped wheel is built with does not move.
-    assert CARGO["profile"]["release"] == {"lto": "thin", "codegen-units": 1, "strip": "symbols"}
+    # What the shipped wheel is built with does not move: thin LTO, one
+    # codegen unit for every crate (no per-package override), symbols stripped.
+    release = dict(CARGO["profile"]["release"])
+    assert release == {"lto": "thin", "codegen-units": 1, "strip": "symbols"}
 
 
 #: A build with the dev profile, as a command line or an argument list.
@@ -1097,7 +1105,7 @@ def _coord_repo(tmp_path: Path) -> Path:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "claude md")
     remote = tmp_path / "rheon.git"
-    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     _git(repo, "remote", "add", "rheon", str(remote))
     _git(repo, "push", "-q", "rheon", "main")
     _git(repo, "fetch", "-q", "rheon")
@@ -1321,8 +1329,25 @@ def test_the_root_sync_hook_fast_forwards_a_clean_main_and_warns_otherwise(tmp_p
     assert (
         res.returncode == 0 and "is on side, not main" in res.stdout and res.stdout.count("\n") == 1
     )
-    # A failed fetch never fails the session.
+    # An untracked file at a path rheon/main adds blocks the fast-forward: it is
+    # named, left alone, and the root moves once it is out of the way.
     _git(repo, "switch", "-q", "main")
+    (pusher / "hook.py").write_text("tracked\n", encoding="utf-8")
+    _git(pusher, "add", "-A")
+    _git(pusher, "commit", "-q", "-m", "hook")
+    _git(pusher, "push", "-q", "origin", "HEAD:main")
+    (repo / "hook.py").write_text("an older copy\n", encoding="utf-8")
+    res = run(repo)
+    assert res.returncode == 0 and res.stdout.count("\n") == 1, res
+    assert "untracked files at paths it adds: hook.py" in res.stdout, res
+    assert (repo / "hook.py").read_text(encoding="utf-8") == "an older copy\n"
+    assert _git(repo, "rev-parse", "HEAD") == before
+    (repo / "hook.py").unlink()
+    res = run(repo)
+    assert res.returncode == 0 and _git(repo, "rev-parse", "HEAD") == _git(
+        pusher, "rev-parse", "HEAD"
+    )
+    # A failed fetch never fails the session.
     _git(repo, "remote", "set-url", "rheon", str(tmp_path / "nowhere.git"))
     res = run(repo)
     assert res.returncode == 0 and "fetch rheon failed" in res.stdout

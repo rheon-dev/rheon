@@ -17,7 +17,8 @@ use std::process::ExitCode;
 use std::sync::LazyLock;
 
 use clap::{CommandFactory, Parser};
-use rheon_polars::{Format, OutputLayout, RunConfig, RunStats, run_config_reported};
+use rheon_codec::{RunFiles, run_config_reported};
+use rheon_polars::{Format, OutputLayout, RunConfig, RunStats};
 use serde::Deserialize;
 use toml::de::DeTable;
 

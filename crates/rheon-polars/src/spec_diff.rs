@@ -19,7 +19,11 @@ enum Seg {
 /// into the bank's spec changes that spec (`canon` fills and unshards it as
 /// the comparison did): two spellings of one half-life, `"600s"` and
 /// `"10m"`, are one spec and not a difference.
-pub(crate) fn spec_difference(
+#[expect(
+    clippy::extra_unused_type_parameters,
+    reason = "`C` says which crate compiles the encoding (src/codec.rs)"
+)]
+pub(crate) fn spec_difference<C: crate::Codec>(
     file: &[Spec],
     bank: &[Spec],
     canon: impl Fn(Spec) -> Spec,

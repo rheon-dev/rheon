@@ -752,7 +752,12 @@ impl AccSnapOf<'_> {
             .grams
             .grams
             .iter()
-            .map(|g| crate::Offer::<Moments>::bytes(&crate::window::MomentsOf { cov: g, lam: 1.0 }))
+            .map(|g| {
+                crate::Offer::<Moments>::bytes(&crate::window::MomentsOf {
+                    cov: g,
+                    lam: self.lam,
+                })
+            })
             .sum::<usize>()
             + std::mem::size_of_val(acc.grams.of.as_slice());
         // The cross accumulator as the snapshot holds it, its low parts
@@ -764,7 +769,14 @@ impl AccSnapOf<'_> {
             + f(&c.my)
             + c.mj.iter().chain(&c.c).map(|v| f(v)).sum::<usize>();
         let tm = &acc.tm;
-        grams + f(&acc.wj) + cross + f(tm.means()) + f(tm.vars()) + f(tm.q()) + f(tm.means_lo())
+        grams
+            + f(&acc.wj)
+            + cross
+            + f(tm.means())
+            + f(tm.vars())
+            + f(tm.q())
+            + f(tm.means_lo())
+            + tm.lo_bytes(self.lam)
     }
 
     /// The words [`crate::Pack`] writes of the [`AccSnap`] this forms.
@@ -865,6 +877,7 @@ impl crate::Footprint for AccSnap {
                     + crate::window::floats(t.vars())
                     + crate::window::floats(t.q())
                     + crate::window::floats(t.means_lo())
+                    + t.lo_bytes(1.0)
             })
     }
 }
@@ -902,6 +915,17 @@ crate::clone_fields!(Acc {
 });
 
 impl Acc {
+    /// Keep the low parts of every Kish sum from here on (each Gram's and
+    /// each target's; [`EwCov::keep_square_lo`]): for a window without
+    /// decay, whose snapshots then hold them, so its Kish sizes keep their
+    /// digits past a row far heavier than the window's (PLAN 778).
+    pub(crate) fn keep_square_lo(&mut self) {
+        for g in &mut self.grams.grams {
+            g.keep_square_lo();
+        }
+        self.tm.keep_square_lo();
+    }
+
     pub(crate) fn new(n_targets: usize, k: usize, block_rows: usize, windowed: bool) -> Self {
         Self {
             grams: Grams::new(n_targets, k, block_rows, windowed),
@@ -1132,6 +1156,14 @@ impl Acc {
         self.cross.nj[j] > old.cross.nj[j]
     }
 
+    /// The rows of positive weight of target `j` learned since the snapshot
+    /// `old`: the live count less the snapshot's, exact, which a window's
+    /// Kish size reads where its sum of squares keeps no digit
+    /// (`crate::sqsum::window_rows`; PLAN 778).
+    pub(crate) fn window_rows_of(&self, old: &AccSnap, j: usize) -> u64 {
+        self.cross.nj[j].saturating_sub(old.cross.nj[j])
+    }
+
     /// Whether the window since the snapshot `old` holds a row of positive
     /// weight at all ([`Self::holds_rows_of`] over every row).
     pub(crate) fn holds_rows(&self, old: &AccSnap) -> bool {
@@ -1190,7 +1222,11 @@ impl Acc {
         match old.tm.as_ref() {
             Some(t) => {
                 let into = tm.get_or_insert_with(|| TargetMoments::new(0));
-                self.tm.truncated_into(t, f, per, into);
+                // A target's Kish sum with no digit left reads the window's
+                // count of the target's rows (PLAN 778).
+                let wj = &*wj;
+                let counts = |j: usize| Some((wj[j], self.window_rows_of(old, j) as f64));
+                self.tm.truncated_into(t, f, per, counts, into);
             }
             None => *tm = None,
         }
@@ -1260,8 +1296,11 @@ impl Acc {
     /// truncating the moments themselves, for the readiness statistics a
     /// row reads (docs/WARMUP-AND-CONVERGENCE.md §2.1). `None` where
     /// [`Self::window`] is; an entry is `None` for a Gram with nothing left
-    /// in the window, no Kish sum, or a Kish sum the subtraction leaves no
-    /// digit of (`Q_R` within `64 ε` of `Q`; review 2026-10-05, CE6b).
+    /// in the window or no Kish sum. Where the subtraction leaves no digit
+    /// of `Q_R` (within `64 ε` of `Q`; review 2026-10-05, CE6b) and the
+    /// weight keeps its digits, the entry is the window's count of rows
+    /// (`crate::sqsum::window_rows`; PLAN 778), `None` in a snapshot with
+    /// no count.
     pub(crate) fn window_kish(&self, old: &AccSnap, f: f64) -> Option<Vec<Option<f64>>> {
         let mut out = Vec::new();
         self.window_kish_into(old, f, &mut out).then_some(out)
@@ -1290,14 +1329,23 @@ impl Acc {
         let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
         let w = live.n_eff() - f * then.w;
         let q_now = live.q_sum()?;
-        let q = q_now - f * f * then.q?;
-        // A Kish sum the subtraction leaves no digit of is no
-        // size (`crate::truncated`; review 2026-10-05, CE6b).
-        let digits = q > 64.0 * f64::EPSILON * q_now;
-        // And a Gram that has learned no row since holds none
+        let rows = then.rows.map(|r| live.rows_learned().saturating_sub(r));
+        let (q, keeps) = crate::sqsum::window_q(q_now, live.q_lo(), then.q?, then.ql, f, rows);
+        // A Gram that has learned no row since holds none
         // (`Moments::holds_rows`; task 217).
-        (w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && digits && then.holds_rows(live))
-            .then(|| w * w / q)
+        if !(w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && then.holds_rows(live)) {
+            return None;
+        }
+        // Without decay the pairs keep the window's sum to its last bits
+        // (PLAN 778); a Kish sum that keeps no digit even so, where the
+        // weight keeps its digits, is read as the window's count of rows: a
+        // row far heavier than the window's gone from it
+        // (`crate::sqsum::window_q`).
+        if keeps {
+            Some(w * w / q)
+        } else {
+            crate::sqsum::window_rows(live.rows_learned(), then.rows)
+        }
     }
 
     pub(crate) fn window_weights(&self, old: &AccSnap, f: f64) -> Option<(f64, Vec<f64>)> {
@@ -1404,6 +1452,7 @@ impl Acc {
             && self.grams.grams.iter().all(EwCov::has_valid_weights)
             && self.tm.q().iter().copied().all(non_neg)
             && self.tm.scales_fit()
+            && self.tm.lo_fits()
             && self.held.has_valid_weights()
     }
 }
@@ -1416,6 +1465,7 @@ fn tm_has_shape(t: &TargetMoments, n_targets: usize) -> bool {
         && t.vars().len() == n_targets
         && t.q().len() == n_targets
         && t.means_lo().len() == n_targets
+        && t.lo_fits()
 }
 
 /// One target on one row, as [`Acc::learn_held`] took it: what the target's
@@ -2218,6 +2268,22 @@ impl AccSnap {
     /// index. A restored window held none of it, so a snapshot a target
     /// short loaded and the next row's window read past it (review
     /// 2026-10-06, CA2).
+    /// Whether every low part of a Kish sum the snapshot keeps is one the
+    /// live accumulators' can be read against ([`crate::Moments::low_part_follows`]):
+    /// a Gram's beside a live Gram that keeps one, the target moments'
+    /// beside live ones that keep theirs.
+    pub(crate) fn lows_follow(&self, live: &Acc) -> bool {
+        self.grams
+            .grams
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.low_part_follows(live.grams.grams.get(i).and_then(EwCov::q_lo)))
+            && self
+                .tm
+                .as_ref()
+                .is_none_or(|t| !t.keeps_lo() || live.tm.keeps_lo())
+    }
+
     pub(crate) fn has_shape(&self, n_targets: usize, k: usize) -> bool {
         let g = &self.grams;
         g.grams.iter().all(|m| m.has_shape(k))
@@ -2921,9 +2987,10 @@ mod tests {
 
     /// Kish's count inside the window is no count where the window holds no
     /// weight -- at or below `EMPTY_FRACTION` of the Gram's, at any scale --
-    /// whatever its Kish sum's remainder says, and none where that sum
-    /// rounds to nothing beside a weight that does not: a row of 1e-9 after
-    /// one of 1 leaves `Q = 1 + 1e-18 = 1`. The snapshots' Kish sums are
+    /// whatever its Kish sum's remainder says, and the window's count of
+    /// rows where that sum rounds to nothing beside a weight that does not:
+    /// a row of 1e-9 after one of 1 leaves `Q = 1 + 1e-18 = 1`, and the
+    /// window holds that one row (PLAN 778). The snapshots' Kish sums are
     /// set by hand to leave the remainder a rounding could.
     #[test]
     fn the_windowed_kish_count_needs_weight_and_a_kish_sum() {
@@ -2938,9 +3005,13 @@ mod tests {
             }
             (acc, snap)
         };
-        // A Kish sum that rounds to nothing.
+        // A Kish sum that rounds to nothing: the window's one row.
         let (acc, snap) = windowed(1.0, Some(1e-9));
         assert_eq!(acc.grams.grams[0].q_sum(), Some(1.0));
+        assert_eq!(acc.window_kish(&snap, 1.0), Some(vec![Some(1.0)]));
+        // And none in a snapshot that holds no count of rows.
+        let (acc, mut snap) = windowed(1.0, Some(1e-9));
+        snap.grams.grams[0].rows = None;
         assert_eq!(acc.window_kish(&snap, 1.0), Some(vec![None]));
         // A window with no weight left, beside a Kish sum's remainder.
         for (before, after) in [
@@ -2959,11 +3030,12 @@ mod tests {
         let got = acc.window_kish(&snap, 1.0).unwrap()[0].unwrap();
         assert!(close(got, 1.0, 1e-12), "{got}");
         // The floor is `64 ε` of the live sum, and exclusive: a remainder of
-        // exactly that is no count, one of twice that the count, `1² / Q_R`.
-        // Two unit rows put the live sum at 2 and the floor at `2^-45`, and
-        // both subtractions are exact.
+        // exactly that keeps no digit and reads the window's count of rows,
+        // 1; one of twice that keeps one, and the size is `1² / Q_R`. Two
+        // unit rows put the live sum at 2 and the floor at `2^-45`, and both
+        // subtractions are exact.
         for (left, count) in [
-            (2f64.powi(-45), None),
+            (2f64.powi(-45), Some(1.0)),
             (2f64.powi(-44), Some(2f64.powi(44))),
         ] {
             let (acc, mut snap) = windowed(1.0, Some(1.0));
@@ -2978,11 +3050,12 @@ mod tests {
     /// digits first: a window of light rows holds the squares of their
     /// weights. Where it keeps some, each size is the rows inside the
     /// window's, to the digits kept; where the subtraction leaves none --
-    /// `Q_R` within `64 ε` of the sum it came from -- there is no size, not
-    /// one made of rounding: the Gram's read 10.75 against 11 with the
-    /// window's rows at 1e-6 (review 2026-10-05, CE6b; CE6's rule in
-    /// `marginal`). A thousand unit rows, then eleven light ones after the
-    /// snapshot, no decay.
+    /// `Q_R` within `64 ε` of the sum it came from -- the size is the
+    /// window's count of rows, not one made of rounding: the Gram's read
+    /// 10.75 against 11 with the window's rows at 1e-6 (review 2026-10-05,
+    /// CE6b; CE6's rule in `marginal`), and then no size until PLAN 778. A
+    /// thousand unit rows, then eleven light ones after the snapshot, no
+    /// decay.
     #[test]
     fn kish_sizes_inside_a_window_are_the_rows_inside_or_nothing() {
         let gaps = TargetGaps::Pairwise;
@@ -3013,7 +3086,12 @@ mod tests {
                     let got = got.unwrap_or_else(|| panic!("{light}: {what}: no size"));
                     assert!(close(got, 11.0, 1e-3), "{light}: {what}: {got}");
                 } else {
-                    assert_eq!(got, None, "{light}: {what}");
+                    // The count, read where the squares keep no digit.
+                    let got = got.unwrap_or_else(|| panic!("{light}: {what}: no size"));
+                    assert!(
+                        close(got, 11.0, 4.0 * f64::EPSILON),
+                        "{light}: {what}: {got}"
+                    );
                 }
             }
         }

@@ -5,7 +5,8 @@
 Held to the definition built in Polars: each stamp's latest row of each
 group, pivoted by group and forward-filled down the stamps (shifted one
 stamp under ``closed="left"``), each value of no use (null, weight not above
-0, ``max_age`` old or past ``gap_cap``) dropped. The mean and the standard
+0, ``max_age`` old or past ``gap_cap``) dropped; a ``closed="left"`` rank
+reads the row in place of its own group's carried value. The mean and the standard
 deviation against exact rational arithmetic (``fractions``), each rounded
 once, so equal to the bit; the quantile against Polars' ``quantile`` and
 NumPy's ``inverted_cdf``; the rank against SciPy's ``rankdata``; the
@@ -108,9 +109,21 @@ def oracle(df: pl.DataFrame, name: str, **kw: Any) -> list[float | None]:
     closed = kw.get("closed", "right")
     weighted = kw.get("weight") is not None
     stamps = by_stamp(members(df, closed=closed, max_age=kw.get("max_age"), weighted=weighted))
+    groups = df["g"].to_list()
     out: list[float | None] = []
     for i, (t, x) in enumerate(zip(df["t"].to_list(), df["x"].to_list(), strict=True)):
         idx, xs, ws = stamps.get(t, ([], [], []))
+        if name == "rank" and closed == "left":
+            # The row in place of its own group's carried value: ranked
+            # among the other groups' values, null with none of them.
+            others = [v for j, v in zip(idx, xs, strict=True) if groups[j] != groups[i]]
+            if x is None or not others:
+                out.append(None)
+                continue
+            sign = -1.0 if kw.get("descending") else 1.0
+            ranks = rankdata([sign * v for v in [*others, x]], method=kw.get("method", "average"))
+            out.append(float(ranks[-1]))
+            continue
         if len(xs) < 2 or (name == "rank" and x is None):
             out.append(None)
             continue
@@ -131,8 +144,8 @@ def oracle(df: pl.DataFrame, name: str, **kw: Any) -> list[float | None]:
         else:
             # The row among the values, as one of them where it is its
             # group's carried value, else as though added.
-            vals = xs if (closed == "right" and i in idx) else [*xs, x]
-            at = idx.index(i) if (closed == "right" and i in idx) else len(vals) - 1
+            vals = xs if i in idx else [*xs, x]
+            at = idx.index(i) if i in idx else len(vals) - 1
             sign = -1.0 if kw.get("descending") else 1.0
             ranks = rankdata([sign * v for v in vals], method=kw.get("method", "average"))
             out.append(float(ranks[at]))
@@ -289,6 +302,34 @@ def test_zero_weight_rows_take_no_place():
     assert full.filter(pl.col("sw") != 0).equals(kept)
 
 
+def test_a_zero_weight_row_reads_its_left_rank_in_its_groups_place():
+    """Under a spec's weight, a zero-weight row is ranked under ``"left"`` in
+    its group's place among the values carried to the stamp before, as a
+    row of weight above 0 is: each other group's latest row of weight above
+    0 strictly before the row's stamp, within the clock's ``gap_cap``."""
+    df = frame(150, 7, seed=10).with_columns(y=pl.col("w"), sw=pl.col("w"))
+    spec = rp.spec.ewridge("m", targets=["y"], features=["w"], weight="sw", half_life=5.0, **CLOCK)
+    out = rp.stream.with_windows(df, r=rp.ops.cross_rank("x", carry=True, closed="left"), like=spec)
+    rows = df.select("t", "g", "x", "sw").rows()
+    want: list[float | None] = []
+    for t, g, x, _ in rows:
+        latest: dict[str, tuple[float, float | None]] = {}
+        for s, h, v, sw in rows:
+            if s < t and sw > 0:
+                latest[h] = (s, v)
+        others = [
+            v for h, (s, v) in latest.items() if h != g and v is not None and t - s <= GAP_CAP
+        ]
+        want.append(
+            float(rankdata([*others, x], method="average")[-1])
+            if x is not None and others
+            else None
+        )
+    zero = (df["sw"] == 0).to_list()
+    assert sum(zero) > 5
+    assert out["r"].to_list() == want
+
+
 def test_a_stamps_left_value_moves_with_no_later_row():
     """Under ``"left"``, a stamp's value is read from rows before it: every
     row at or after a stamp changed, the stamp's rows read what they did."""
@@ -341,7 +382,9 @@ def test_the_groups_carried_are_held_to_the_cap():
     df = pl.DataFrame({"t": [float(i) for i in range(n)], "g": [f"g{i}" for i in range(n)]})
     df = df.with_columns(x=pl.col("t") * 0.5)
     op = rp.ops.cross_rank("x", carry=True, max_state_bytes=6000)
-    with pytest.raises(ValueError, match="for the groups it carries"):
+    # Raised inside the IO source: polars 1.x wraps the `ValueError` in a
+    # `ComputeError`, 2.x lets it through; both carry the message.
+    with pytest.raises((pl.exceptions.ComputeError, ValueError), match="for the groups it carries"):
         rp.stream.with_windows(df, r=op, **CLOCK | {"gap_cap": 1e9})
     with pytest.warns(Warning, match="for the groups it carries"):
         rp.stream.with_windows(df[:30], r=op, **CLOCK | {"gap_cap": 1e9})
@@ -349,3 +392,35 @@ def test_the_groups_carried_are_held_to_the_cap():
     aged = rp.ops.cross_rank("x", carry=True, max_age=10, max_state_bytes=6000)
     out = rp.stream.with_windows(df, r=aged, **CLOCK | {"gap_cap": 1e9})
     assert out["r"][-1] == 10.0
+
+
+def test_a_left_rank_replaces_its_groups_carried_value():
+    """The worked example: groups A, B and C hold 1, 2 and 3 at every stamp,
+    steady or each rising a little. Under ``closed="left"`` a row takes its
+    group's place among the carried values, so A ranks 1, B 2 and C 3, as
+    ``"right"`` ranks them; counted beside its own earlier value, A read 1.5
+    when steady and 2 when rising, a time-series term in a cross-sectional
+    feature."""
+    for rise in (0.0, 0.01):
+        rows = [
+            (float(t), g, v + rise * t) for t in range(4) for g, v in (("A", 1), ("B", 2), ("C", 3))
+        ]
+        df = pl.DataFrame(rows, schema=["t", "g", "x"], orient="row")
+        out = rp.stream.with_windows(
+            df,
+            left=rp.ops.cross_rank("x", carry=True, closed="left"),
+            right=rp.ops.cross_rank("x", carry=True),
+            clock="t",
+            gap_cap=10,
+            group="g",
+        )
+        assert out["left"].to_list() == [None] * 3 + [1.0, 2.0, 3.0] * 3, rise
+        assert out["right"].to_list() == [1.0, 2.0, 3.0] * 4, rise
+
+
+def test_carry_without_a_group_is_refused():
+    """Without ``group`` every row is one group, so a carried cross-section
+    never holds two values and every output would be null."""
+    df = pl.DataFrame({"t": [1.0, 1.0, 2.0], "x": [1.0, 2.0, 3.0]})
+    with pytest.raises(Exception, match="group"):
+        rp.stream.with_windows(df, m=rp.ops.cross_mean("x", carry=True), clock="t", gap_cap=10)

@@ -3,6 +3,7 @@
 
 use crate::error::{Error, ErrorKind};
 use crate::input::Batch;
+use rheon_codec::WindowsFiles;
 
 /// A run of window operators over one ordered stream: exponentially
 /// weighted means, sums, rates, variances and quantiles looking back or

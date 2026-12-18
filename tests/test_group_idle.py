@@ -7,6 +7,8 @@ outputs agree to the bit, on the bank, the lazy plan and the command line,
 at any chunking. `skip_learned` resumes past the closed groups' rows.
 """
 
+import io
+
 import numpy as np
 import polars as pl
 import pytest
@@ -179,3 +181,50 @@ def test_a_row_behind_the_newest_clock_is_refused_by_row():
 def test_group_idle_is_refused_where_it_cannot_hold(kw, says):
     with pytest.raises(ValueError, match=says):
         rp.ModelBank([spec(**kw)])
+
+
+def test_a_drain_moves_no_groups_place_in_the_idle_close():
+    """`drain_to` is no row of a group: the idle close still reads each
+    group's last row, so a drain between chunks closes what the run without
+    it closes, and a bank saved and loaded after the drain closes the same.
+    A at 0 and B at 1, a drain to 5, A at 6: B at 10.5 is 4.5 past A's last
+    row and closes nothing, and B at 17 closes A, 11 past it."""
+    first = pl.DataFrame(
+        {
+            "t": [0.0, 1.0],
+            "g": ["A", "B"],
+            "x0": [0.1, 0.2],
+            "x1": [0.3, 0.4],
+            "y": [1.0, 2.0],
+            "w": 1.0,
+        }
+    )
+    rows = [(6.0, "A"), (10.5, "B"), (17.0, "B")]
+    rest = pl.DataFrame(
+        {
+            "t": [t for t, _ in rows],
+            "g": [g for _, g in rows],
+            "x0": [0.5, 0.6, 0.7],
+            "x1": [0.8, 0.9, 1.0],
+            "y": [3.0, 4.0, 5.0],
+            "w": 1.0,
+        }
+    )
+    plain = rp.ModelBank([spec(group_close=["idle"], group_idle=10.0)])
+    drained = rp.ModelBank([spec(group_close=["idle"], group_idle=10.0)])
+    for bank in (plain, drained):
+        bank.fit_predict(first)
+    drained.drain_to(5.0)
+    buf = io.BytesIO()
+    drained.save(buf)
+    loaded = rp.ModelBank.load(io.BytesIO(buf.getvalue()))
+    closed = []
+    for bank in (plain, drained, loaded):
+        seen = []
+        for i in range(rest.height):
+            bank.fit_predict(rest[i : i + 1])
+            seen.append(sorted(bank.groups()["group"].to_list()))
+        closed.append(seen)
+    assert closed[0] == [["A", "B"], ["A", "B"], ["B"]]
+    assert closed[1] == closed[0]
+    assert closed[2] == closed[0]

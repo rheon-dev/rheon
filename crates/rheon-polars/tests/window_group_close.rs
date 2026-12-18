@@ -11,6 +11,7 @@
 //! `group_idle`), and chunk invariance holds them everywhere. Each
 //! threshold is tested on both sides.
 
+use rheon_codec::WindowsFiles;
 use std::collections::BTreeMap;
 
 use polars::prelude::*;

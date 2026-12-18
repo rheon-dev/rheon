@@ -20,6 +20,7 @@ fn one(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 

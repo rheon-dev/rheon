@@ -104,6 +104,7 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         // FIGARCH's start too big to double, so its tests stay short
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     }
 }
 
@@ -1068,6 +1069,7 @@ fn no_platform_math_library_is_called() {
         ("math.rs", include_str!("math.rs")),
         ("optim.rs", include_str!("optim.rs")),
         ("series.rs", include_str!("series.rs")),
+        ("decay.rs", include_str!("decay.rs")),
         ("horizons.rs", include_str!("horizons.rs")),
         // `dist`'s `ln Γ`, `ψ` and the trigamma difference of the t's
         // expected information, which a start's gate reads (review 584,

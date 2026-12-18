@@ -5,6 +5,7 @@
 //! frames as Python reads them.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{
     ArrowChunk, ArrowCol, Bank, ChunkOut, Float64Array, GroupKey, Int64Array, Spec, Stream,
     Utf8ViewArray,

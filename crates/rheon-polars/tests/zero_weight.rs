@@ -18,6 +18,7 @@
 //! the frame is a row of their window (docs/records/ZERO-WEIGHT-AUDIT.md).
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 use rmpv::Value;
 
@@ -519,6 +520,13 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         "garch_span",
         r#"{"type": "garch", "warm_span": @20}"#,
         r#""targets": ["yg"], "features": []"#,
+        ALL,
+    ),
+    // decayed (PLAN 768): the start's forward weights and the running gate
+    (
+        "garch_decayed",
+        r#"{"type": "garch", "warm_rows": 50, "forecast_rows": [2, 1]}"#,
+        r#""targets": ["yg"], "features": [], "half_life": @1000"#,
         ALL,
     ),
     (
@@ -1265,7 +1273,7 @@ fn a_zero_weight_row_counts_in_no_clock_on_every_kind() {
     assert!(cases > 130, "{cases} cases");
 }
 
-/// Both `garch` specs start on `yg` on every clock they run on, so the
+/// Each `garch` spec starts on `yg` on every clock they run on, so the
 /// sweep above compares a fitted variance process with and without the
 /// rows of weight 0, not two runs that never start (PLAN 578j, TEST-2).
 #[test]

@@ -19,6 +19,7 @@
 //! hard window*). Every test runs both edges.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 
 /// The two edges a model window takes, as a spec writes them.

@@ -61,6 +61,20 @@ pub struct EwCovDiag {
     /// What each mean leaves out: the mean is `m[i] + m_lo[i]`
     /// ([`crate::comp`]).
     m_lo: Vec<f64>,
+    /// What `q_sum`'s adds left out, as [`EwCov`]'s `q_lo`: kept only for a
+    /// window without decay, and not written otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    q_lo: Option<f64>,
+}
+
+/// The sum of squared weights' add, `λ² Q + w²`, with its low part where
+/// one is kept.
+#[inline]
+fn add_square(q: &mut f64, lo: &mut Option<f64>, lam: f64, w: f64) {
+    match lo {
+        None => *q = lam * lam * *q + w * w,
+        Some(lo) => crate::sqsum::add_pair_plain(q, lo, lam, w),
+    }
 }
 
 impl EwCovDiag {
@@ -77,6 +91,7 @@ impl EwCovDiag {
             k,
             w_sum: 0.0,
             q_sum: Some(0.0),
+            q_lo: None,
             prior_scale: 1.0,
             m: vec![0.0; k],
             v: vec![0.0; k],
@@ -100,6 +115,7 @@ impl EwCovDiag {
             // Unknown behind a given weight, as in `from_moments` (review
             // 584, M11-11 (f)).
             q_sum: (w_sum <= 0.0).then_some(0.0),
+            q_lo: None,
             prior_scale: 1.0,
             m: means.to_vec(),
             v: variances.to_vec(),
@@ -156,6 +172,7 @@ impl EwCovDiag {
             k,
             w_sum: cov.w_sum,
             q_sum: cov.q_sum(),
+            q_lo: cov.q_lo(),
             prior_scale: cov.prior_scale,
             m: cov.m.clone(),
             v: (0..k).map(|i| cov.c.get(k, i, i)).collect(),
@@ -204,6 +221,7 @@ impl EwCovDiag {
             && non_neg(self.precision_prior)
             && non_neg(self.precision_scale)
             && self.q_sum.is_none_or(non_neg)
+            && self.q_lo.is_none_or(f64::is_finite)
     }
 
     #[inline]
@@ -215,6 +233,25 @@ impl EwCovDiag {
     #[inline]
     pub fn q_sum(&self) -> Option<f64> {
         self.q_sum
+    }
+
+    /// What [`Self::q_sum`]'s adds left out, as [`EwCov::q_lo`].
+    #[inline]
+    pub fn q_lo(&self) -> Option<f64> {
+        self.q_sum?;
+        self.q_lo
+    }
+
+    /// [`EwCov::keep_square_lo`].
+    pub fn keep_square_lo(&mut self) {
+        if self.q_lo.is_none() {
+            self.q_lo = Some(0.0);
+        }
+    }
+
+    /// Keep no low part: a window's view, of which no snapshot is taken.
+    pub(crate) fn drop_square_lo(&mut self) {
+        self.q_lo = None;
     }
 
     #[inline]
@@ -325,7 +362,7 @@ impl EwCovDiag {
         };
         self.w_sum = w_new;
         if let Some(q) = self.q_sum.as_mut() {
-            *q = lam * lam * *q + w * w;
+            add_square(q, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -335,6 +372,9 @@ impl EwCovDiag {
         self.w_sum *= lam;
         if let Some(q) = self.q_sum.as_mut() {
             *q *= lam * lam;
+            if let Some(lo) = self.q_lo.as_mut() {
+                *lo *= lam * lam;
+            }
         }
         self.prior_scale *= lam;
     }
@@ -367,7 +407,7 @@ impl EwCovDiag {
         }
         self.w_sum = w_new;
         if let Some(q) = self.q_sum.as_mut() {
-            *q = lam * lam * *q + w * w;
+            add_square(q, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -408,7 +448,7 @@ impl EwCovDiag {
         };
         self.w_sum = w_new;
         if let Some(q) = self.q_sum.as_mut() {
-            *q = lam * lam * *q + w * w;
+            add_square(q, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -425,6 +465,7 @@ impl EwCovDiag {
         self.v.copy_from_slice(variances);
         self.w_sum = w_sum;
         self.q_sum = q_sum;
+        self.q_lo = self.q_lo.map(|_| 0.0);
         self.runs.forget();
     }
 
@@ -462,6 +503,7 @@ impl EwCovDiag {
         if !self.has_shape(src.k) {
             *self = src.clone();
             self.set_moments(mean, variances, w_sum, q_sum);
+            self.q_lo = None;
             self.scale_prior_to_window_of(src, f);
             return;
         }
@@ -470,6 +512,7 @@ impl EwCovDiag {
             k: _,
             w_sum: _,
             q_sum: _,
+            q_lo: _,
             prior_scale,
             m: _,
             v: _,
@@ -489,6 +532,8 @@ impl EwCovDiag {
         self.v.copy_from_slice(variances);
         self.w_sum = w_sum;
         self.q_sum = q_sum;
+        // A window's view: no snapshot is taken of it.
+        self.q_lo = None;
     }
 }
 

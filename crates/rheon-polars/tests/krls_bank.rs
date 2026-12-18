@@ -3,6 +3,7 @@
 //! `emit_n_atoms` schema/values, chunk invariance, and `half_life` grids.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_core::{KernelKind, Krls, KrlsCfg, OnlineModel, WindowClosed};
 use rheon_polars::{Bank, Spec};
 

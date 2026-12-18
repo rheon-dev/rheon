@@ -3134,6 +3134,7 @@ impl Windows {
                 self.n_outputs,
                 &self.stale_seqs,
                 &self.zero_weight_seqs,
+                self.grouped,
             )?),
             None => None,
         };
@@ -3296,7 +3297,7 @@ impl Windows {
                 meta: &mut self.held_meta,
                 find: &find,
             };
-            c.row(row, seq, &mut rows);
+            c.row(row, seq, &mut rows, self.grouped);
             if let Some(held) = cross_held {
                 c.note_held(&held);
             }

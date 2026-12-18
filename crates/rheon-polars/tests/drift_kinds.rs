@@ -3,6 +3,7 @@
 //! refused as damaged when the bank loads, not run.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, Spec};
 use rmpv::Value;
 

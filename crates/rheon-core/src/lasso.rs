@@ -84,6 +84,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod kish;
 mod settle;
 mod split;
 use settle::{Served, SettleHeld};
@@ -1053,12 +1054,17 @@ impl Lasso {
             Some((w, wj)) => (*w, wj.as_slice()),
             None => (self.acc.cross.w, self.acc.wj.as_slice()),
         };
+        // Each target's Kish size under the default floor, as the stream
+        // reads it (review 2.2 A, B1).
+        let mut kish = if gated { self.kish_sizes() } else { None };
+        let open = !gated || kish.is_some() || n_eff >= self.cfg.min_weight;
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(m * np, f64::NAN);
-        if let (true, Some(beta)) = (!gated || n_eff >= self.cfg.min_weight, &self.beta) {
+        if let (true, Some(beta)) = (open, &self.beta) {
             for j in 0..m {
-                if wj[j] > 0.0 {
+                let size = kish.as_mut().and_then(Iterator::next);
+                if wj[j] > 0.0 && self.kish_serves(size) {
                     for li in 0..np {
                         // A `β·x` that overflows is no prediction: withheld,
                         // as `kalman` withholds one. Finite coefficients
@@ -1846,25 +1852,7 @@ impl OnlineModel for Lasso {
     /// Each target's Gram's Kish size, inside the window under one, as the
     /// target's weight is read ([`Self::gram_kish_into`]).
     fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        if !self.min_weight_kish {
-            return false;
-        }
-        // Each target's alone, so a row reads them with nothing allocated.
-        let cut = self.win.as_ref().and_then(|win| {
-            win.snaps
-                .cut(win.clock, self.cfg.decay, 0)
-                .filter(|(_, old)| !old.acc.is_empty())
-        });
-        out.extend((0..self.cfg.n_targets).map(|j| {
-            let g = self.acc.grams.of[j];
-            match &cut {
-                Some((f, old)) => self.acc.window_kish_of(&old.acc, *f, g),
-                None => EwCov::n_kish(&self.acc.grams.grams[g]),
-            }
-            .unwrap_or(0.0)
-        }));
-        true
+        self.targets_kish(out)
     }
 
     fn step_row_into(
@@ -1906,6 +1894,12 @@ impl OnlineModel for Lasso {
         // in `gaps::Acc::learn` (task 217).
         let lam_decay =
             crate::gaps::decay_into(self.cfg.decay.factor(d_clock), self.acc.cross.w, weight);
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.acc.keep_square_lo();
+        }
         if self.zbuf.len() != self.cfg.k_total() {
             self.zbuf = vec![0.0; self.cfg.k_total()];
         }
@@ -1927,7 +1921,8 @@ impl OnlineModel for Lasso {
         let holds = self.cfg.min_weight_holds_learning;
         let weights = self.window_weights();
         self.predict_with_into(x, weights.as_ref(), holds, out);
-        let withheld = out.n_eff < self.cfg.min_weight;
+        // Each target by its Kish size before the row (review 2.2 A, B1).
+        let withheld = self.floor_withholds(out.n_eff, &mut out.target_kish);
         // The predictions the selection scores: the ones the row was served,
         // where the caller held it for its label and hands them
         // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else
@@ -2107,7 +2102,7 @@ impl OnlineModel for Lasso {
         // read until the next solve moved 4.2e-2).
         // `min_weight` withholds the output; the selection scored it.
         if withheld {
-            out.pred.fill(f64::NAN);
+            self.withhold_short(&out.target_kish, &mut out.pred, np);
         }
         if weight <= 0.0 {
             return;
@@ -2294,7 +2289,10 @@ impl OnlineModel for Lasso {
                 }
                 // Every snapshot of the window too (review 2026-10-06, CA2).
                 if let Some(win) = &m.win
-                    && !win.snaps.iter().all(|s| s.has_shape(n, k, np))
+                    && !win
+                        .snaps
+                        .iter()
+                        .all(|s| s.has_shape(n, k, np) && s.acc.lows_follow(&m.acc))
                 {
                     return Err(crate::model::damaged(
                         "lasso",

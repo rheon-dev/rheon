@@ -25,12 +25,12 @@
 //!
 //! **Reading.** The sums are read as integers ([`Big`]), and the variance's
 //! numerator `S0 S2 - S1^2` and denominator `S0^2 - V2` (or `S0^2` under
-//! `bias`) are each formed exactly and rounded once, to nearest with ties
-//! to even; the mean is `round(S1) / round(S0)` and the variance
-//! `round(N) / round(D)`, each a correctly rounded division of the two:
-//! within two units in the last place of the exact value, and the same bits
-//! on every platform (integer arithmetic, a division and a square root,
-//! which IEEE 754 rounds exactly).
+//! `bias`) are each formed exactly. The mean `S1 / S0` and the variance
+//! `N / D` are each the exact quotient of the two integers rounded once, to
+//! nearest with ties to even ([`ratio`]): the double nearest the exact
+//! value, and the same bits on every platform (integer arithmetic alone).
+//! The deviation is the square root of the once-rounded variance, which
+//! IEEE 754 rounds exactly (in the subnormal range, rounded once more).
 
 /// The exponent of the least bit each sum can hold: every term's lowest set
 /// bit is at or above it (a weight's at `2^-385`, a value's at `2^-1074`).
@@ -727,11 +727,88 @@ mod tests {
         assert_eq!(sums.var(true).to_bits(), want.to_bits());
     }
 
-    /// `a / b` with each rounded once to a double (round to nearest even),
-    /// then divided: the definition the sums are read by, taken from the
-    /// conversion `i128 as f64`, which rounds that way.
+    /// `a / b` rounded once to a double (to nearest, ties to even): the
+    /// definition the sums are read by. Long division a bit at a time, to
+    /// 63 bits or more, then rounded with the remainder as the sticky bit;
+    /// it shares no arithmetic with [`divide`]'s estimate and corrections.
+    /// Rounding `a` and `b` to doubles first and dividing those rounds
+    /// twice, which a numerator of 65 bits needs, and differs from the
+    /// once-rounded quotient on about a quarter of such draws.
     fn big_ratio(a: i128, b: i128) -> f64 {
-        a as f64 / b as f64
+        let v = long_ratio(a.unsigned_abs(), b.unsigned_abs());
+        if (a < 0) != (b < 0) { -v } else { v }
+    }
+
+    /// [`big_ratio`] of two magnitudes: `n / d`, `d > 0`, in the normal
+    /// range of a double.
+    fn long_ratio(n: u128, d: u128) -> f64 {
+        assert!(d > 0);
+        if n == 0 {
+            return 0.0;
+        }
+        let (mut q, mut r) = (n / d, n % d);
+        let mut e = 0i32;
+        while q >> 62 == 0 {
+            // `r < d`, so `2 r` is below `2 d`; compare before it could
+            // overflow.
+            let carry = r >= d - r;
+            r = if carry { r - (d - r) } else { 2 * r };
+            q = (q << 1) | u128::from(carry);
+            e -= 1;
+        }
+        let len = 128 - q.leading_zeros() as i32;
+        let drop = len - 53;
+        let m = q >> drop;
+        let half = (q >> (drop - 1)) & 1 == 1;
+        let sticky = r != 0 || q & ((1u128 << (drop - 1)) - 1) != 0;
+        let m = if half && (sticky || m & 1 == 1) {
+            m + 1
+        } else {
+            m
+        };
+        (m as f64) * 2f64.powi(e + drop)
+    }
+
+    /// The quotient of operands of up to 128 bits, where the divisor does
+    /// not fit 64 bits and [`divide`]'s estimate from the leading bits is
+    /// not the quotient, so its corrections run: against long division of
+    /// the `u128` values, to the bit.
+    #[test]
+    fn a_quotient_of_wide_operands_is_rounded_once() {
+        let mut s = 29u64;
+        let mut next = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            s
+        };
+        let big = |n: u128| Big::of(false, (0..4).map(|i| (n >> (32 * i)) as u32).collect(), 0);
+        let mut wide = 0;
+        for i in 0..20_000u32 {
+            let a = (u128::from(next()) << 64 | u128::from(next())) >> (i % 64);
+            let b = ((u128::from(next()) << 64 | u128::from(next())) >> (i % 61 + 1)).max(1);
+            if b >> 64 != 0 {
+                wide += 1;
+            }
+            assert_eq!(
+                ratio(&big(a), &big(b)).to_bits(),
+                long_ratio(a, b).to_bits(),
+                "{a} / {b}"
+            );
+        }
+        assert!(wide > 5_000, "{wide}");
+        // Quotients a unit either side of the estimate: a divisor of
+        // 2^64 + 1 against numerators at and beside its multiples.
+        let d = (1u128 << 64) + 1;
+        for k in [1u128, 3, (1 << 58) - 1, 1 << 60] {
+            for n in [k * d - 1, k * d, k * d + 1] {
+                assert_eq!(
+                    ratio(&big(n), &big(d)).to_bits(),
+                    long_ratio(n, d).to_bits(),
+                    "{n}"
+                );
+            }
+        }
     }
 
     /// A quotient is rounded once: of two whole numbers below 2^53, the

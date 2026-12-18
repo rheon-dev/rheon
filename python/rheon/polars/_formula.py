@@ -1210,7 +1210,7 @@ def _cross(
             )
         if weight is not None and name in ("cross_rank", "cross_quantile"):
             raise ValueError(
-                f"{who}: weight is given with carry=True, but a carried quantile reads its "
+                f"{who}: weight is given with carry=True, but a carried quantile or rank reads its "
                 f"values' order alone. Remove weight, or leave out carry."
             )
         if name == "cross_rank" and method == "ordinal":

@@ -53,9 +53,13 @@ fn rank_error(rows: &[(f64, f64)], q: f64, p: f64) -> f64 {
 /// drifting stream whose level moves 8 standard deviations over 20
 /// half-lives, and on a stationary heavy tail, each read within the decayed
 /// digest's rank error at compression 100 of the exact weighted quantile:
-/// 1.1e-2, the 7.1e-3 measured at a half-life of 500 rows (Kish's size
-/// about 1,443) with a margin of 1.5. An undecayed digest of 1,443 rows
-/// measured 5.9e-3: the error is the effective size's, not the decay's.
+/// 2.3e-2, the 1.5e-2 measured on the drifting stream at a half-life of 500
+/// rows (Kish's size about 1,443; 9.5e-3 on the heavy tail) with a margin
+/// of 1.5. The bounded lines cost that over the plain line's 3.4e-3: where
+/// two neighbours' weights differ, the part of the heavier one farther from
+/// their boundary than half the lighter's weight reads its mean, a step of
+/// up to half the difference of their shares in rank (review 2.2 C,
+/// finding 1). An undecayed digest of 1,443 rows measured 5.9e-3.
 #[test]
 fn a_decayed_digest_reads_the_decay_weighted_rows() {
     let levels = [0.05, 0.25, 0.5, 0.75, 0.95];
@@ -92,7 +96,7 @@ fn a_decayed_digest_reads_the_decay_weighted_rows() {
             }
             rows.push(y);
         }
-        assert!(worst <= 1.1e-2, "drifting {drifting}: rank error {worst:e}");
+        assert!(worst <= 2.3e-2, "drifting {drifting}: rank error {worst:e}");
         assert!(checked > 200, "{checked} reads checked");
     }
 }
@@ -343,6 +347,166 @@ fn a_damaged_scale_or_decay_is_refused() {
         assert_eq!(r.is_ok(), good, "{d:?}");
         if let Err(e) = r {
             assert!(e.starts_with("tdigest: "), "{e}");
+        }
+    }
+}
+
+/// The smallest and largest values of `rows` that carry, between them, all
+/// but `share` of the weight: `share / 2` of it may lie below the first
+/// and as much above the second (the definition, by a sort).
+fn range_holding(rows: &[(f64, f64)], share: f64) -> (f64, f64) {
+    let mut sorted = rows.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = sorted.iter().map(|r| r.1).sum();
+    let cut = share / 2.0 * total;
+    let (mut acc, mut lo) = (0.0, sorted[0].0);
+    for r in &sorted {
+        acc += r.1;
+        if acc > cut {
+            lo = r.0;
+            break;
+        }
+    }
+    let (mut acc, mut hi) = (0.0, sorted[sorted.len() - 1].0);
+    for r in sorted.iter().rev() {
+        acc += r.1;
+        if acc > cut {
+            hi = r.0;
+            break;
+        }
+    }
+    (lo, hi)
+}
+
+/// Review 2.2 C, finding 1, scenario A: on a clock of half-life 1, a row at
+/// 1,000 thirty half-lives old (a share of about 1e-10), 100 rows in
+/// [0, 0.5] 4.3 half-lives old, then 0.8, 0.9 and 1.0. The weighted
+/// quantile of the rows at 0.95 is 1.0 (numpy's `inverted_cdf`); a line
+/// from the newest row to the old extreme read 193.
+#[test]
+fn a_decayed_read_runs_no_line_to_a_decayed_extreme() {
+    let mut m = TDigestModel::new(cfg(1, &[0.95], Decay::Halflife(1.0))).unwrap();
+    let mut rows: Vec<(f64, f64, f64)> = Vec::new(); // (value, weight, clock)
+    let push = |m: &mut TDigestModel, v: f64, d: f64, rows: &mut Vec<(f64, f64, f64)>| {
+        let t = rows.last().map_or(0.0, |r| r.2) + d;
+        m.step(&[], &[Some(v)], d, 1.0);
+        rows.push((v, 1.0, t));
+    };
+    push(&mut m, 1000.0, 0.0, &mut rows);
+    for i in 0..100 {
+        let d = if i == 0 { 25.7 } else { 0.0 };
+        push(&mut m, 0.005 * i as f64, d, &mut rows);
+    }
+    push(&mut m, 0.8, 4.3, &mut rows);
+    push(&mut m, 0.9, 0.0, &mut rows);
+    push(&mut m, 1.0, 0.0, &mut rows);
+    let read = m.predict(&[], 0.0).pred[0];
+    let now = rows.last().unwrap().2;
+    let held: Vec<(f64, f64)> = rows
+        .iter()
+        .map(|r| (r.0, r.1 * 0.5f64.powf((now - r.2) / 1.0)))
+        .collect();
+    let (lo, hi) = range_holding(&held, 1e-6);
+    assert!(read.is_finite(), "withheld");
+    assert!(read >= lo && read <= hi, "{read} outside [{lo}, {hi}]");
+    assert_eq!(read, 1.0);
+}
+
+/// Review 2.2 C, findings 1 and 5: on gapped and weighted streams, every
+/// level a decayed digest reports lies within the values of the rows that
+/// carry all but 1e-6 of the decayed weight (the definition, from every
+/// row kept by the test). Gaps of up to 8 half-lives, log-normal weights,
+/// and 2% of the rows at +-1,000: a line to a centroid whose rows have all
+/// but decayed away reads far outside it.
+#[test]
+fn a_decayed_read_stays_within_the_rows_holding_the_weight() {
+    let levels = [0.05, 0.25, 0.5, 0.75, 0.95];
+    let h = 5.0;
+    let (mut checked, mut seeds) = (0, 0);
+    for seed in [3u64, 7, 11, 19] {
+        for gapped in [true, false] {
+            seeds += 1;
+            let mut m = TDigestModel::new(cfg(1, &levels, Decay::Halflife(h))).unwrap();
+            let mut s = seed;
+            let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+            let mut t = 0.0;
+            for i in 0..3_000 {
+                let d = if gapped && lcg(&mut s) < 0.02 {
+                    8.0 * h * lcg(&mut s)
+                } else {
+                    0.5 * h * lcg(&mut s)
+                };
+                t += d;
+                let (u, v) = (lcg(&mut s).max(1e-300), lcg(&mut s));
+                let z = (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
+                let y = match lcg(&mut s) {
+                    o if o < 0.01 => 1000.0,
+                    o if o < 0.02 => -1000.0,
+                    _ => z,
+                };
+                let w = if gapped {
+                    1.0
+                } else {
+                    let (u, v) = (lcg(&mut s).max(1e-300), lcg(&mut s));
+                    ((-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()).exp()
+                };
+                let read = m.step(&[], &[Some(y)], d, w);
+                if i > 50 && !rows.is_empty() {
+                    let held: Vec<(f64, f64)> = rows
+                        .iter()
+                        .map(|r| (r.0, r.1 * 0.5f64.powf((t - r.2) / h)))
+                        .collect();
+                    let (lo, hi) = range_holding(&held, 1e-6);
+                    for (li, &p) in levels.iter().enumerate() {
+                        let q = read.pred[li];
+                        if q.is_finite() {
+                            checked += 1;
+                            assert!(
+                                q >= lo && q <= hi,
+                                "seed {seed} gapped {gapped} row {i} p {p}: {q} outside [{lo}, {hi}]"
+                            );
+                        }
+                    }
+                }
+                rows.push((y, w, t));
+            }
+        }
+    }
+    assert!(checked > 1_000 * seeds, "{checked} reads checked");
+}
+
+/// Review 2.2 C, finding 4: the forward scale's rescaling at `2^64` against
+/// no rescaling at all (a ceiling of `2^960`), at a half-life whose factors
+/// are not powers of two and at mixed weights: every read the same bits,
+/// across more than ten rescales.
+#[test]
+fn rescaling_at_a_general_factor_moves_no_read() {
+    let levels = [0.05, 0.3, 0.5, 0.7, 0.95];
+    let run = |ceiling: f64| {
+        TEST_CEILING.with(|c| c.set(ceiling));
+        let mut m = TDigestModel::new(cfg(1, &levels, Decay::Halflife(4.1))).unwrap();
+        let mut s = 29u64;
+        let (mut reads, mut rescaled) = (Vec::new(), 0);
+        for i in 0..4_000 {
+            let y = lcg(&mut s) + if i % 97 == 0 { 50.0 } else { 0.0 };
+            let w = 0.1 + 3.0 * lcg(&mut s);
+            let d = 0.25 + lcg(&mut s);
+            let before = m.forward;
+            reads.push(m.step(&[], &[Some(y)], d, w).pred);
+            if m.forward < before {
+                rescaled += 1;
+            }
+        }
+        (reads, rescaled)
+    };
+    let (low, n_low) = run(FORWARD_CEILING);
+    let (high, n_high) = run(2f64.powi(960));
+    TEST_CEILING.with(|c| c.set(FORWARD_CEILING));
+    assert!(n_low >= 10, "{n_low} rescales");
+    assert_eq!(n_high, 0);
+    for (i, (a, b)) in low.iter().zip(&high).enumerate() {
+        for (x, y) in a.iter().zip(b) {
+            assert_eq!(x.to_bits(), y.to_bits(), "row {i}");
         }
     }
 }

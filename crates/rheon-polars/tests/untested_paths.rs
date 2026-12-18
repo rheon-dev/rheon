@@ -4,9 +4,8 @@
 //! words, or the state -- rather than merely run.
 
 use polars::prelude::*;
-use rheon_polars::{
-    Bank, Format, Spec, Stream, Threads, coef_fields, output_index, resolved_defaults,
-};
+use rheon_codec::{BankFiles, resolved_defaults};
+use rheon_polars::{Bank, Format, Spec, Stream, Threads, coef_fields, output_index};
 
 /// A column put in a frame, by its name: added, or in place of the one of
 /// that name.

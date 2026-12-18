@@ -89,6 +89,105 @@ pub(super) fn rank_of(prev: &[(f64, f64)], x: f64, def: &CrossDef) -> f64 {
     rank(prev, x, false, 0, def)
 }
 
+/// A grouped stamp's members by group, `(group, value)`, sorted by group and
+/// then by value, pushed to `out`: what [`rank_in_place`] takes a row's
+/// group's own members from. `stamp` and `groups` are the stamp's rows and
+/// their groups, in input order; a row is a member as in [`members`].
+pub(super) fn by_group_into(stamp: &[(f64, f64)], groups: &[usize], out: &mut Vec<(usize, f64)>) {
+    out.extend(
+        stamp
+            .iter()
+            .zip(groups)
+            .filter(|((x, w), _)| !x.is_nan() && *w > 0.0)
+            .map(|(&(x, _), &g)| (g, x)),
+    );
+    let order = |a: &(usize, f64), b: &(usize, f64)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
+    // A stamp's rows come in the groups' order more often than not.
+    if !out.is_sorted_by(|a, b| order(a, b).is_le()) {
+        out.sort_unstable_by(order);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn by_group(stamp: &[(f64, f64)], groups: &[usize]) -> Vec<(usize, f64)> {
+    let mut out = Vec::new();
+    by_group_into(stamp, groups, &mut out);
+    out
+}
+
+/// The members of `group` in [`by_group`]'s list, ascending.
+pub(super) fn own_of(by_group: &[(usize, f64)], group: usize) -> &[(usize, f64)] {
+    let lo = by_group.partition_point(|e| e.0 < group);
+    let hi = lo + by_group[lo..].partition_point(|e| e.0 == group);
+    &by_group[lo..hi]
+}
+
+/// Under `"left"` in a grouped stream: the rank of `x`, a row of a group
+/// whose members of the stamp before are `own` (ascending), in the stamp
+/// before whose [`table`] is `prev` with the group's own members taken out
+/// and the row added -- the row takes its group's place, so ranks run 1 to
+/// the groups, as in a carried cross-section. Counted beside its group's
+/// earlier value, a group holding 1 among groups holding 2 and 3 ranked
+/// 1.5 while its value held still and 2 once it rose a little: a
+/// time-series term in a cross-sectional rank. Null where `x` is missing or
+/// no other group has a member there.
+pub(super) fn rank_in_place(
+    prev: &[(f64, f64)],
+    own: &[(usize, f64)],
+    x: f64,
+    def: &CrossDef,
+) -> f64 {
+    let total = prev.last().map_or(0.0, |t| t.1);
+    let others = total - own.len() as f64;
+    if x.is_nan() || others < 1.0 {
+        return f64::NAN;
+    }
+    let i = prev.partition_point(|t| t.0 < x);
+    let found = i < prev.len() && prev[i].0 == x;
+    let below = if i > 0 { prev[i - 1].1 } else { 0.0 };
+    let tied = if found { prev[i].1 - below } else { 0.0 };
+    // The group's own members below and tied with the row, taken out.
+    let own_below = own.partition_point(|e| e.1 < x);
+    let own_tied = own[own_below..].iter().take_while(|e| e.1 == x).count();
+    let (below, tied) = (below - own_below as f64, tied - own_tied as f64);
+    // A distinct value of the stamp before is gone where every member at
+    // it was the group's own.
+    let gone = |part: &[(usize, f64)]| {
+        let mut n = 0usize;
+        let mut k = 0;
+        while k < part.len() {
+            let v = part[k].1;
+            let mult = part[k..].iter().take_while(|e| e.1 == v).count();
+            let at = prev.partition_point(|t| t.0 < v);
+            let held = prev[at].1 - if at > 0 { prev[at - 1].1 } else { 0.0 };
+            n += usize::from(held == mult as f64);
+            k += mult;
+        }
+        n
+    };
+    let l = if def.descending {
+        others - below - tied
+    } else {
+        below
+    };
+    let e = tied + 1.0;
+    match def.rank {
+        RankMethod::Average => l + (e + 1.0) / 2.0,
+        RankMethod::Min => l + 1.0,
+        RankMethod::Max => l + e,
+        RankMethod::Dense => {
+            let distinct = if def.descending {
+                let above_from = own_below + own_tied;
+                prev.len() - i - usize::from(found) - gone(&own[above_from..])
+            } else {
+                i - gone(&own[..own_below])
+            };
+            distinct as f64 + 1.0
+        }
+        RankMethod::Ordinal => l + tied + 1.0,
+    }
+}
+
 /// Under `"right"`: what each row of the closed stamp reads, in input order.
 pub(super) fn read(stamp: &[(f64, f64)], members: &[(f64, f64)], def: &CrossDef) -> Vec<f64> {
     match def.stat {
@@ -252,6 +351,65 @@ mod tests {
                 assert_eq!(read(&s, &m, &d), want, "{method:?} descending={desc}");
             }
         }
+    }
+
+    /// A row in its group's place ranks as the last row of a stamp of the
+    /// other groups' members and the row (`read`, held to Polars above):
+    /// every method in both directions, at every value between, on and
+    /// beyond the members', the group holding none, one or two members, tied
+    /// with others or alone; null with no other group's member.
+    #[test]
+    fn a_row_in_its_groups_place_ranks_as_the_last_row_of_the_others_with_it() {
+        // (group, value) of the stamp before: group 0 holds 1 and 3, group 1
+        // holds 3, group 2 holds 2, group 3 holds 5, group 4 holds 1.
+        let rows = [(0, 1.0), (1, 3.0), (2, 2.0), (0, 3.0), (3, 5.0), (4, 1.0)];
+        let stamp: Vec<(f64, f64)> = rows.iter().map(|&(_, x)| (x, 1.0)).collect();
+        let groups: Vec<usize> = rows.iter().map(|&(g, _)| g).collect();
+        let prev = table(&members(&stamp));
+        let by = by_group(&stamp, &groups);
+        let methods = [
+            RankMethod::Average,
+            RankMethod::Min,
+            RankMethod::Max,
+            RankMethod::Dense,
+            RankMethod::Ordinal,
+        ];
+        let mut read_some = 0;
+        for g in 0..6 {
+            for x in [0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, f64::NAN] {
+                let others: Vec<(f64, f64)> = rows
+                    .iter()
+                    .filter(|r| r.0 != g)
+                    .map(|&(_, v)| (v, 1.0))
+                    .chain([(x, 1.0)])
+                    .collect();
+                for method in methods {
+                    for desc in [false, true] {
+                        let d = def(CrossStat::Rank, method, desc);
+                        let got = rank_in_place(&prev, own_of(&by, g), x, &d);
+                        let want = if x.is_nan() {
+                            f64::NAN
+                        } else {
+                            *read(&others, &members(&others), &d).last().unwrap()
+                        };
+                        assert!(
+                            got == want || (got.is_nan() && want.is_nan()),
+                            "group {g}, x {x}, {method:?} descending={desc}: {got} against {want}"
+                        );
+                        read_some += usize::from(!got.is_nan());
+                    }
+                }
+            }
+        }
+        assert!(read_some > 400);
+        // No other group's member: the stamp before held group 0 alone.
+        let alone = [(1.0, 1.0), (3.0, 1.0)];
+        let prev = table(&members(&alone));
+        let by = by_group(&alone, &[0, 0]);
+        let d = def(CrossStat::Rank, RankMethod::Average, false);
+        assert!(rank_in_place(&prev, own_of(&by, 0), 2.0, &d).is_nan());
+        // A group with no member there ranks beside both: 2 of 3.
+        assert_eq!(rank_in_place(&prev, own_of(&by, 1), 2.0, &d), 2.0);
     }
 
     /// A row added to a stamp ranks as the last row of the stamp with it.

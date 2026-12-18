@@ -3046,6 +3046,22 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             24
         ),
+        // The adaptive refit saved past the row midway between its first
+        // check and its second (PLAN 781): the share that row keeps since,
+        // which the plateau reads beside the check's.
+        case!(
+            "glm_adaptive_midway",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                adaptive_refit: true,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            34
+        ),
         // Gamma amounts drawn from the family at a log-linear mean, saved
         // after each target's refit ran: a fit with a dispersion to learn.
         case!(
@@ -4841,6 +4857,21 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             24
         ),
+        // The adaptive refit saved past the row midway between its first
+        // check and its second (PLAN 781): the share that row keeps since.
+        case!(
+            "expectile_adaptive_midway",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                adaptive_refit: true,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            34
+        ),
         // Saved after each target's refit ran, its buffer freed.
         case!(
             "expectile_refit_done",
@@ -5291,6 +5322,61 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Garch(2, Process::Figarch),
+            2800
+        ),
+        // Decayed (PLAN 768), a half-life of 1,000 rows: the decay in the
+        // settings; while starting the forward scale and the buffer's
+        // forward weights; once started `V` and the running mean of `z⁴`
+        // beside the decayed weight, EGARCH's decayed bins, the targeted
+        // Huber means and a t's shape.
+        case!(
+            "garch_decayed_warming",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            600
+        ),
+        case!(
+            "garch_decayed_started",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            2800
+        ),
+        case!(
+            "garch_decayed_egarch",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Egarch, GarchDist::Normal))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Egarch),
+            2800
+        ),
+        case!(
+            "garch_decayed_targeted",
+            "Garch",
+            Garch,
+            Garch::new(decayed(GarchCfg {
+                n_inputs: 0,
+                variance_targeting: true,
+                ..realistic(GarchVol::Garch, GarchDist::Normal)
+            }))
+            .unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            2800
+        ),
+        case!(
+            "garch_decayed_t",
+            "Garch",
+            Garch,
+            Garch::new(decayed(realistic(GarchVol::Garch, GarchDist::T))).unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::T6)),
             2800
         ),
         // A start withheld at its bound: a cap that holds 80 of each
@@ -7090,6 +7176,7 @@ pub fn all() -> Vec<Case> {
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
     .chain(kish_floor::cases())
+    .chain(window_flat::cases())
     .collect()
 }
 
@@ -7553,11 +7640,20 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
     }
 }
 
 /// [`garch_cfg`] at the default start of 2,000 rows, for a realistic case,
 /// its forecasts at three horizons out of order (task 559).
+/// A `garch` decayed at a half-life of 1,000 rows (PLAN 768).
+fn decayed(c: GarchCfg) -> GarchCfg {
+    GarchCfg {
+        decay: Decay::Halflife(1000.0),
+        ..c
+    }
+}
+
 fn realistic(vol: GarchVol, dist: GarchDist) -> GarchCfg {
     GarchCfg {
         n_inputs: 0,
@@ -7783,3 +7879,4 @@ mod rcov_auto;
 mod rv_bocpd_gmm;
 mod shrink_diag;
 mod smooth_span;
+mod window_flat;

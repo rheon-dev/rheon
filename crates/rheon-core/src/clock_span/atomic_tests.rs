@@ -634,6 +634,7 @@ fn garch_warm_span_is_atomic() {
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     // Room for 5 rows across the two targets (2*2 = 4 rows fit; row 2's target 0
     // would fit at 5, while target 1 pushes to 6 > 5).
@@ -731,6 +732,7 @@ fn dcc_warm_span_is_atomic() {
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let stage_fixed = DccCfg {
         n_targets: 2,
@@ -803,6 +805,7 @@ fn dcc_warm_span_is_atomic() {
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
+        decay: crate::Decay::Halflife(f64::INFINITY),
     };
     let mut cfg_c = DccCfg {
         n_targets: 2,

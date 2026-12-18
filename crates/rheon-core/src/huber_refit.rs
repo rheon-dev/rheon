@@ -69,8 +69,10 @@
 //! -- or where the rows of the last try keep
 //! under 7.5% of their weight (a decay has made the oldest rows' share
 //! small), or at the room's last try. `ρ` is what a share of outliers
-//! raises: at 20% of the rows at 20 scales it reads about 2.5, so the
-//! fit waits for that many more rows than a clean stream's. A try that
+//! raises: with a fifth of the rows shifted by 50 noise scales it reads
+//! about 1.4 at the converged fit (1.34 to 1.46 over 20 seeds of 2,000
+//! rows, statsmodels' `RLM` as the fit), so the fit waits for about 1.4
+//! times a clean stream's rows. A try that
 //! does not converge waits for the next. Where the room holds fewer than
 //! two rows a coefficient the default leaves the refit off (the bank says
 //! so), as a refit of about as many rows as coefficients is the ridge's.
@@ -138,11 +140,11 @@ pub const REFIT_ROUNDING: f64 = 256.0 * f64::EPSILON;
 /// choice, 2026-10-25: "500").
 pub const DEFAULT_REFIT_ROWS: u32 = 500;
 
-/// The most features 2.1.0's and 2.2.0's default refit ran for
+/// The most features the default refit ran for before 2.2.0
 /// ([`released_refit_rows`]).
 pub const RELEASED_REFIT_MAX_FEATURES: usize = 100;
 
-/// The default refit count 2.1.0 and 2.2.0 resolved for `n_features`
+/// The default refit count releases before 2.2.0 resolved for `n_features`
 /// features, which a bank saved by them keeps for the groups it meets
 /// after its load: `max(500, 10 · n_features)` ([`DEFAULT_REFIT_ROWS`])
 /// up to [`RELEASED_REFIT_MAX_FEATURES`], and 0 -- off -- past it.
@@ -188,7 +190,9 @@ pub fn default_adaptive_refit(
 /// weights `v_i`, read at the fit's own variance per row of information,
 /// `rho` ([`m_rho`]), settle it; or the rows of the last try, `learned / 2`
 /// of them where the first try was at `first` rows, keep at most
-/// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight. `cols` names
+/// [`crate::refit_rule::DECAY_PLATEAU_KEPT`] of their weight, the fade
+/// spread over the rows since that try (the row midway through them keeps
+/// at least the square root of the last try's row's share). `cols` names
 /// the features the fit reads (all where `None`), and `pen` each one's
 /// penalty, read only where the rows cannot determine its slope. Where
 /// the leverages settle it, the try's rows split at the last try must
@@ -215,7 +219,12 @@ where
     if learned > first {
         let last = (learned / 2) as usize;
         let kept = v[last - 1] / rows.w(last - 1);
-        if kept <= crate::refit_rule::DECAY_PLATEAU_KEPT {
+        // The fade must be spread over the rows since the last try
+        // ([`crate::refit_rule::plateaued`]). After a gap the leverages and
+        // the halves decide, as on any try.
+        let mid = last + (n - last) / 2;
+        let kept_mid = v[mid] / rows.w(mid);
+        if crate::refit_rule::plateaued(kept, kept_mid) {
             return true;
         }
     }
@@ -248,8 +257,9 @@ where
 /// least squares it is the residuals' mean square over `s²`, near 1; the
 /// Huber estimate at a cut of 1.345 on normal noise reads 1.05, its 95%
 /// efficiency; a share of wild rows, which `ψ` clips at the cut and `ψ'`
-/// counts as 0, raises it -- at 20% of them about 2.3 -- so the fit waits
-/// for that many more rows. Infinite where no row's `ψ'` is above 0, 1
+/// counts as 0, raises it -- at a fifth of the rows shifted by 50 scales
+/// about 1.4 at the converged fit -- so the fit waits for that many times
+/// the rows. Infinite where no row's `ψ'` is above 0, 1
 /// without a scale (every residual 0: the rows fit exactly).
 pub(crate) fn m_rho(r: &[f64], v: &[f64], s: Option<f64>, psi: impl Fn(f64) -> (f64, f64)) -> f64 {
     let Some(s) = s else {
@@ -1028,6 +1038,16 @@ impl Event {
             decay(pow_n(lam, count));
         }
     }
+
+    /// [`Self::age_by`] for a caller that takes a run whole: `run(l, n)`
+    /// stands for `n` decays by `l`, the same ones [`Self::age_by`] applies.
+    pub(crate) fn age_run(lam: f64, count: u64, mut run: impl FnMut(f64, u64)) {
+        if count <= EXACT_RUN {
+            run(lam, count);
+        } else {
+            run(pow_n(lam, count), 1);
+        }
+    }
 }
 
 /// [`Rows::events_iter`]: the next learned row, after every ageing run
@@ -1069,11 +1089,33 @@ pub(crate) struct Rows<'a> {
     buf: &'a [f64],
     ages: &'a [f64],
     nf: usize,
+    /// Each feature's largest `|x|` over the rows, read once
+    /// ([`Self::col_max`]).
+    col_max: std::cell::OnceCell<Vec<f64>>,
 }
 
 impl<'a> Rows<'a> {
     pub(crate) fn new(buf: &'a [f64], ages: &'a [f64], nf: usize) -> Self {
-        Self { buf, ages, nf }
+        Self {
+            buf,
+            ages,
+            nf,
+            col_max: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Each feature's largest `|x|` over the rows (0 for none): what
+    /// [`stops`] bounds a fitted value's terms by.
+    pub(crate) fn col_max(&self) -> &[f64] {
+        self.col_max.get_or_init(|| {
+            let mut m = vec![0.0_f64; self.nf];
+            for i in 0..self.len() {
+                for (mj, &x) in m.iter_mut().zip(self.x(i)) {
+                    *mj = mj.max(x.abs());
+                }
+            }
+            m
+        })
     }
 
     /// The buffer as it stood when it held its first `t` learned rows: those
@@ -1083,11 +1125,24 @@ impl<'a> Rows<'a> {
         let t = t.min(self.len());
         let runs = self.ages.as_chunks::<4>().0;
         let keep = runs.iter().take_while(|a| (a[3] as usize) < t).count();
-        Rows {
-            buf: &self.buf[..t * (self.nf + 4)],
-            ages: &self.ages[..4 * keep],
-            nf: self.nf,
-        }
+        Rows::new(
+            &self.buf[..t * (self.nf + 4)],
+            &self.ages[..4 * keep],
+            self.nf,
+        )
+    }
+
+    /// The learned rows `[lo, hi)` alone, without the history: a view whose
+    /// features, targets and raw weights are these rows', for a fit that is
+    /// handed its weights ([`crate::refit_agree`]'s halves). It holds no
+    /// ageing runs and no rows after `hi`, so its own
+    /// [`Self::decayed_weights`] are not the try's: a fit on it reads the
+    /// weights the caller decayed over the whole buffer.
+    pub(crate) fn range(&self, lo: usize, hi: usize) -> Rows<'a> {
+        let s = self.nf + 4;
+        let hi = hi.min(self.len());
+        let lo = lo.min(hi);
+        Rows::new(&self.buf[lo * s..hi * s], &[], self.nf)
     }
 
     /// The rows' buffer with each row's features cut to `cols`, in their
@@ -1617,14 +1672,78 @@ pub(crate) fn converged(
     let Some(before) = before else {
         return false;
     };
-    let (moved, size) = pass_move(rows, intercept, before, after);
-    moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+    stops(
+        rows,
+        intercept,
+        before,
+        after,
+        REFIT_TOL * scale.unwrap_or(0.0),
+        |_| true,
+    )
 }
 
-/// A pass's move from `before` to `after` as [`converged`] reads it: the
-/// largest move of a buffered row's fitted value, `max_i |z_i'(β' − β)|`,
-/// and the largest fitted value's terms at `after`, `max_i Σ_j |z_ij β'_j|`,
-/// what that move's rounding scales with.
+/// [`converged`]'s rule over the rows `keep` takes, `floor` its first term
+/// (`REFIT_TOL · s`): whether the largest move of their fitted values from
+/// `before` to `after`, `max_i |z_i'(β' − β)|`, is at most `floor` plus
+/// [`REFIT_ROUNDING`] times their largest fitted value's terms at `after`,
+/// `max_i Σ_j |z_ij β'_j|`.
+///
+/// The terms are read only where the move alone does not decide. A move
+/// within `floor` stops, whatever they are, as they are at least 0; and a
+/// move past `floor` plus the rounding allowance of a bound on them does
+/// not, the bound `|β'_0| + Σ_j |β'_j| · max_i |x_ij|` taken over every row
+/// ([`Rows::col_max`]) in the terms' own order. Rounding is monotone: each
+/// product `|β'_j x_ij|` rounds to at most `|β'_j| max|x_j|`'s, each sum of
+/// smaller numbers in the same order to at most the larger's, so the
+/// bound's allowance is at least the terms', and the rule decides as it
+/// would read them, to the bit. Most passes are far from the stop and
+/// read the rows once, not twice.
+pub(crate) fn stops(
+    rows: &Rows<'_>,
+    intercept: bool,
+    before: &[f64],
+    after: &[f64],
+    floor: f64,
+    keep: impl Fn(usize) -> bool,
+) -> bool {
+    let step: Vec<f64> = after.iter().zip(before).map(|(q, p)| q - p).collect();
+    let mut moved = 0.0_f64;
+    for i in (0..rows.len()).filter(|&i| keep(i)) {
+        moved = moved.max(fitted(&step, rows.x(i), intercept).abs());
+    }
+    if moved <= floor {
+        return true;
+    }
+    let (head, slopes) = if intercept {
+        (after[0].abs(), &after[1..])
+    } else {
+        (0.0, after)
+    };
+    let bound = slopes
+        .iter()
+        .zip(rows.col_max())
+        .fold(head, |acc, (b, m)| acc + (b * m).abs());
+    // A bound that is not a number (a coefficient NaN) decides nothing
+    // here: the terms are read.
+    if moved > floor + REFIT_ROUNDING * bound {
+        return false;
+    }
+    let mut size = 0.0_f64;
+    for i in (0..rows.len()).filter(|&i| keep(i)) {
+        let terms = slopes
+            .iter()
+            .zip(rows.x(i))
+            .fold(head, |acc, (b, xi)| acc + (b * xi).abs());
+        size = size.max(terms);
+    }
+    moved <= floor + REFIT_ROUNDING * size
+}
+
+/// A pass's move from `before` to `after` read in full: the largest move of
+/// a buffered row's fitted value, `max_i |z_i'(β' − β)|`, and the largest
+/// fitted value's terms at `after`, `max_i Σ_j |z_ij β'_j|`, what that
+/// move's rounding scales with ([`stops`] reads the second only where the
+/// first does not decide).
 pub(crate) fn pass_move(
     rows: &Rows<'_>,
     intercept: bool,
@@ -1827,17 +1946,81 @@ const GRAM_CHUNK: usize = 64;
 /// over zeros), and nothing else reads `a`, so the upper triangle is not
 /// built. Every entry is summed over the rows in their order, from 0, one
 /// product `(w·d_p)·d_q` at a time, as a loop over the rows updating every
-/// entry sums it, so the fit is that loop's to the bit. Only the order of
-/// the work across entries differs: the rows are centred and weighted
-/// [`GRAM_CHUNK`] at a time into small buffers padded to a multiple of 4
-/// columns (zeros past `nf`, which touch only the padding), and each 4 × 4
-/// block on or below the diagonal runs down the chunk with its 16 sums in
-/// registers. The row-by-row loop loaded and stored every entry of the
-/// Gram for every row, and at 20 features and 2,500 rows took 130 µs on
-/// an M-series core, where this takes 57; building only its lower
-/// triangle took 128, the short rows' scalar tails eating the products
-/// saved.
+/// entry sums it, so the fit is that loop's to the bit, whichever of the
+/// two forms takes it: up to 8 features [`gram_fixed`], past them
+/// [`gram_blocked`]. Only the order of the work across entries differs.
 fn gram_lower(rows: &Rows<'_>, wt: &[f64], mx: &[f64], my: f64) -> (Vec<f64>, Vec<f64>) {
+    match rows.nf {
+        1 => gram_fixed::<1>(rows, wt, mx, my),
+        2 => gram_fixed::<2>(rows, wt, mx, my),
+        3 => gram_fixed::<3>(rows, wt, mx, my),
+        4 => gram_fixed::<4>(rows, wt, mx, my),
+        5 => gram_fixed::<5>(rows, wt, mx, my),
+        6 => gram_fixed::<6>(rows, wt, mx, my),
+        7 => gram_fixed::<7>(rows, wt, mx, my),
+        8 => gram_fixed::<8>(rows, wt, mx, my),
+        _ => gram_blocked(rows, wt, mx, my),
+    }
+}
+
+/// [`gram_lower`] at `NF` features, a width known when compiled: one pass
+/// over the rows, every entry of the lower triangle and of the right-hand
+/// side its own sum, held in registers across the rows. The same products
+/// in the same order as the blocks, so the same sums to the bit; but only
+/// the triangle's `NF(NF + 1)/2` of them a row, where the blocks take 16 a
+/// 4 × 4 block on or below the diagonal over the padded width (at one
+/// feature 16 where 1 is needed, at five 48 where 15 are). Measured on an
+/// M-series core over 1,024 rows, half of them of weight 0 (a refit's
+/// half): 1.7 / 2.2 / 3.5 / 4.9 ns a row at 1 / 4 / 5 / 8 features by the
+/// blocks, 0.54 / 1.19 / 1.45 / 2.57 by this; from 16 features the two
+/// are level, and the blocks keep every width past 8.
+#[inline(always)]
+#[allow(clippy::needless_range_loop)]
+fn gram_fixed<const NF: usize>(
+    rows: &Rows<'_>,
+    wt: &[f64],
+    mx: &[f64],
+    my: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let mut m = [0.0; NF];
+    m.copy_from_slice(mx);
+    let mut acc = [[0.0_f64; NF]; NF];
+    let mut b = [0.0_f64; NF];
+    for (i, &w) in wt.iter().enumerate() {
+        if w == 0.0 {
+            continue;
+        }
+        let x = rows.x(i);
+        let dy = rows.y(i) - my;
+        let (mut d, mut wd) = ([0.0; NF], [0.0; NF]);
+        for p in 0..NF {
+            d[p] = x[p] - m[p];
+            wd[p] = w * d[p];
+            b[p] += wd[p] * dy;
+        }
+        for p in 0..NF {
+            for q in 0..=p {
+                acc[p][q] += wd[p] * d[q];
+            }
+        }
+    }
+    let mut a = vec![0.0; NF * NF];
+    for (p, row) in acc.iter().enumerate() {
+        a[p * NF..p * NF + p + 1].copy_from_slice(&row[..=p]);
+    }
+    (a, b.to_vec())
+}
+
+/// [`gram_lower`] in 4 × 4 blocks, at any width: the rows are centred and
+/// weighted [`GRAM_CHUNK`] at a time into small buffers padded to a
+/// multiple of 4 columns (zeros past `nf`, which touch only the padding),
+/// and each 4 × 4 block on or below the diagonal runs down the chunk with
+/// its 16 sums in registers. The row-by-row loop loaded and stored every
+/// entry of the Gram for every row, and at 20 features and 2,500 rows took
+/// 130 µs on an M-series core, where this takes 57; building only its
+/// lower triangle took 128, the short rows' scalar tails eating the
+/// products saved.
+fn gram_blocked(rows: &Rows<'_>, wt: &[f64], mx: &[f64], my: f64) -> (Vec<f64>, Vec<f64>) {
     let nf = rows.nf;
     let nb = nf.div_ceil(4);
     let ns = nb * 4;
@@ -3120,10 +3303,89 @@ mod tests {
         assert!((fit[1] - 2.0).abs() <= 1e-8, "{fit:?}");
     }
 
-    /// The Gram by blocks is the row-by-row loop's to the bit, entry for
-    /// entry of the lower triangle and the right-hand side, its strict
-    /// upper triangle 0: every feature count from 0 to 9 (the blocks'
-    /// edges and padding), more rows than a chunk with a partial last one,
+    /// [`stops`] decides as the rule read in full ([`pass_move`]'s move and
+    /// terms) on every side of its edge: floors at, just inside and just
+    /// outside the move less the rounding allowance, a floor the move alone
+    /// passes or meets, features and coefficients far from 1, a coefficient
+    /// NaN, with and without an intercept, and over a subset of the rows.
+    #[test]
+    fn the_stop_reads_the_terms_only_where_the_move_does_not_decide() {
+        let mut g = 7u64;
+        let mut next = move || {
+            g = g
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (g >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut decided = [0usize; 3];
+        for trial in 0..400 {
+            let nf = 1 + trial % 4;
+            let n = 5 + trial % 37;
+            let level = [1.0, 1e3, 1e-3, 1e8][trial % 4];
+            let mut buf = Vec::new();
+            for _ in 0..n {
+                buf.extend((0..nf).map(|_| level * (next() - 0.3)));
+                buf.extend([next(), 1.0, 1.0, 1.0]);
+            }
+            let rows = Rows::new(&buf, &[], nf);
+            for intercept in [true, false] {
+                let k = nf + usize::from(intercept);
+                let mut after: Vec<f64> = (0..k).map(|_| 1e4 * (next() - 0.5)).collect();
+                if trial.is_multiple_of(53) {
+                    after[k - 1] = f64::NAN;
+                }
+                let tiny = [1e-14, 1e-11, 1e-3][trial % 3];
+                let before: Vec<f64> = after.iter().map(|a| a + tiny * (next() - 0.5)).collect();
+                let (moved, size) = pass_move(&rows, intercept, &before, &after);
+                let edge = moved - REFIT_ROUNDING * size;
+                for floor in [
+                    0.0,
+                    moved,
+                    moved * (1.0 + f64::EPSILON),
+                    moved * (1.0 - f64::EPSILON),
+                    edge,
+                    edge * (1.0 + 4.0 * f64::EPSILON),
+                    edge * (1.0 - 4.0 * f64::EPSILON),
+                    edge.next_up(),
+                    edge.next_down(),
+                    0.5 * edge,
+                ] {
+                    let want = moved <= floor + REFIT_ROUNDING * size;
+                    let got = stops(&rows, intercept, &before, &after, floor, |_| true);
+                    assert_eq!(got, want, "trial {trial} {intercept} floor {floor:e}");
+                    decided[usize::from(moved <= floor) + usize::from(want)] += 1;
+                }
+                // Over every other row: the rule over those rows alone.
+                let keep = |i: usize| i.is_multiple_of(2);
+                let sub: Vec<f64> = buf
+                    .chunks(nf + 4)
+                    .enumerate()
+                    .filter(|&(i, _)| keep(i))
+                    .flat_map(|(_, r)| r.iter().copied())
+                    .collect();
+                let (m2, s2) = pass_move(&Rows::new(&sub, &[], nf), intercept, &before, &after);
+                for floor in [
+                    m2 - REFIT_ROUNDING * s2,
+                    (m2 - REFIT_ROUNDING * s2).next_down(),
+                ] {
+                    assert_eq!(
+                        stops(&rows, intercept, &before, &after, floor, keep),
+                        m2 <= floor + REFIT_ROUNDING * s2,
+                        "trial {trial} subset"
+                    );
+                }
+            }
+        }
+        // Each way of deciding was reached: by the bound, and by the terms
+        // either way.
+        assert!(decided.iter().all(|&c| c > 0), "{decided:?}");
+    }
+
+    /// The Gram, by the fixed widths and by the blocks, is the row-by-row
+    /// loop's to the bit, entry for entry of the lower triangle and the
+    /// right-hand side, its strict upper triangle 0: every feature count
+    /// from 0 to 9 (the fixed widths' last and the blocks' edges and
+    /// padding), more rows than a chunk with a partial last one,
     /// rows of weight 0 among them (skipped, as the loop skips them), a
     /// row of weight NaN (kept, as the loop keeps it), and features and
     /// targets far from their means.
@@ -3152,7 +3414,6 @@ mod tests {
                 }
                 let mx: Vec<f64> = (0..nf).map(|_| 100.0 * next()).collect();
                 let my = 1e4 + next();
-                let (a, b) = gram_lower(&rows, &wt, &mx, my);
                 let (mut ea, mut eb) = (vec![0.0; nf * nf], vec![0.0; nf]);
                 let mut d = vec![0.0; nf];
                 for (i, &w) in wt.iter().enumerate() {
@@ -3172,16 +3433,22 @@ mod tests {
                     }
                 }
                 let bits = |v: &[f64]| v.iter().map(|x| x.canon_bits()).collect::<Vec<_>>();
-                assert_eq!(bits(&b), bits(&eb), "nf {nf}, n {n}");
-                assert_eq!(a.len(), nf * nf);
-                for p in 0..nf {
-                    for q in 0..nf {
-                        let want = if q <= p { ea[p * nf + q] } else { 0.0 };
-                        assert_eq!(
-                            a[p * nf + q].canon_bits(),
-                            want.canon_bits(),
-                            "nf {nf}, n {n}, ({p}, {q})"
-                        );
+                // Both forms, whichever `gram_lower` takes at this width.
+                for (form, (a, b)) in [
+                    ("gram_lower", gram_lower(&rows, &wt, &mx, my)),
+                    ("gram_blocked", gram_blocked(&rows, &wt, &mx, my)),
+                ] {
+                    assert_eq!(bits(&b), bits(&eb), "{form}: nf {nf}, n {n}");
+                    assert_eq!(a.len(), nf * nf);
+                    for p in 0..nf {
+                        for q in 0..nf {
+                            let want = if q <= p { ea[p * nf + q] } else { 0.0 };
+                            assert_eq!(
+                                a[p * nf + q].canon_bits(),
+                                want.canon_bits(),
+                                "{form}: nf {nf}, n {n}, ({p}, {q})"
+                            );
+                        }
                     }
                 }
             }

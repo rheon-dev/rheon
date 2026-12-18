@@ -43,3 +43,52 @@ pub(super) fn keep_ungated(keep: bool, kept: &mut bool, ungated: &mut Vec<f64>, 
         *kept = true;
     }
 }
+
+/// Whether a read of `model` before the row is below the floor `top`: each
+/// target's Kish size under the default floor, else each target's weight
+/// (the shared one where the model keeps no other). The weight is not read
+/// under the default floor, where small weights would take it below the
+/// floor on every row. The sizes read land in `kish` for the row's gate.
+pub(super) fn read_below_floor(
+    model: &super::AnyModel,
+    kish_min_weight: bool,
+    top: f64,
+    kish: &mut Vec<f64>,
+    tn: &mut Vec<f64>,
+) -> bool {
+    if kish_min_weight {
+        model.target_kish_into(kish);
+        kish.iter().any(|&k| k < top)
+    } else if model.target_n_eff_into(tn) {
+        tn.iter().any(|&w| w < top)
+    } else {
+        model.n_eff() < top
+    }
+}
+
+/// The closes of the bank's rules (`group_close`) in a chunk, in row
+/// order. Each starts a fresh stream at its row, whose clock holds no row
+/// to step from: a step back across a close is no step back, in one chunk
+/// as across two.
+pub(super) struct Closes<'a> {
+    bounds: &'a [crate::bank::CloseBound],
+    next: usize,
+}
+
+impl<'a> Closes<'a> {
+    pub(super) fn new(bounds: Option<&'a Vec<crate::bank::CloseBound>>) -> Self {
+        Self {
+            bounds: bounds.map_or(&[], Vec::as_slice),
+            next: 0,
+        }
+    }
+
+    /// Whether a close starts a fresh stream at row `ri`, read in order.
+    pub(super) fn at(&mut self, ri: usize) -> bool {
+        let start = self.next;
+        while self.bounds.get(self.next).is_some_and(|b| b.pos == ri) {
+            self.next += 1;
+        }
+        self.next > start
+    }
+}

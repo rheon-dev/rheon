@@ -184,6 +184,15 @@ fn state_value(case: &Case) -> Value {
 /// short. A low part was sized at its first use, so a state written before
 /// it loaded, and so did a damaged one, its means then off by what their
 /// low parts held.
+///
+/// The low part of a window's Kish sum (`q_lo`, `qt_lo`; PLAN 778) is
+/// kept from the row a model first keeps it, so a snapshot taken before
+/// that -- before a state saved without them was loaded -- holds none
+/// beside a live sum that does, and is read by the plain difference: a
+/// snapshot's is refused short, not left out or emptied (nor one short of
+/// one target's, which is emptied). A live one left
+/// out or emptied beside a snapshot's is refused (the snapshot's was not
+/// written against it).
 #[test]
 fn a_low_part_of_the_wrong_length_is_refused() {
     let mut loaded = Vec::new();
@@ -193,7 +202,22 @@ fn a_low_part_of_the_wrong_length_is_refused() {
         let mut found = Vec::new();
         paths(&v, &mut Vec::new(), &|k| k.ends_with("_lo"), &mut found);
         for path in found {
+            let snapshot_kish = matches!(
+                path.last(),
+                Some(Step::Key(k)) if k == "q_lo" || k == "qt_lo"
+            ) && path
+                .iter()
+                .any(|s| matches!(s, Step::Key(k) if k == "snaps"));
+            // One short of one target's is emptied.
+            let one = at(&mut v.clone(), &path)
+                .as_array()
+                .is_some_and(|a| a.len() == 1);
             for (how, bad) in damaged(&v, &path) {
+                if snapshot_kish
+                    && (how == "left out" || how == "emptied" || (one && how == "one short"))
+                {
+                    continue;
+                }
                 seen += 1;
                 if let Ok(what) = fate(&case, &encode(&bad)) {
                     loaded.push(format!("{}: {} {how}: {what}", case.name, describe(&path)));

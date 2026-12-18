@@ -7,6 +7,7 @@
 //! that released it, and the settings are refused where they cannot hold.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::rheon_core::{ClockValue, Kalman, OnlineModel};
 use rheon_polars::{AnyModel, Bank, Spec, build_models, output_index};
 

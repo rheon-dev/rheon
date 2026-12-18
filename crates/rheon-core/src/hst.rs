@@ -28,6 +28,19 @@
 //! equivariance), and replays the bounded first-window buffer into `r` before
 //! freeing it.
 //!
+//! The learned box is read from the buffer's weighted 5% and 95% quantiles,
+//! so the first window closes only once its rows identify both: Kish's size
+//! `n = (Σw)²/Σw²` of the rows buffered puts each mark within the plotting
+//! positions of the smallest and largest row, `1/(n+1) <= p <= n/(n+1)`
+//! (`n >= 19` at equal weights), or the buffer is at its cap, whose rows are
+//! then all the box can be read from. Until then the clock form's first
+//! period stays open past its span, its rows withheld as the warm-up: a
+//! first period of two rows froze a box from them for good, and ROC-AUC on
+//! standard normal rows with 2% uniform anomalies fell from 0.952 to 0.757
+//! (20 seeds). The rows form closes at `window_rows` rows, the count its
+//! user set, so on the row clock the two swap alike from a `window_rows`
+//! of 19 rows of equal weight. Explicit `limits` learn no box.
+//!
 //! Because construction depends solely on `(seed, group_hash, slot, limits,
 //! n_trees, height)` via pure IEEE arithmetic and integer comparisons, the
 //! splits are not stored in serialized state and are rebuilt bit-identically on
@@ -57,10 +70,10 @@
 //! does, to the bit.
 //!
 //! Before the row is learned (out of sample), during the first tumbling window
-//! (`r_mass` empty) or while `weight_sum < min_weight`, the score is `NaN`
-//! (withheld). Otherwise, with `ref_mass = r_mass[tree 0, root]` (equal to
-//! `window_rows` at unit weights, and weight-scale invariant under arbitrary
-//! positive weights):
+//! (`r_mass` empty) or while the reference's weight is under `min_weight`,
+//! the score is `NaN` (withheld). Otherwise, with
+//! `ref_mass = r_mass[tree 0, root]` (equal to `window_rows` at unit
+//! weights, and weight-scale invariant under arbitrary positive weights):
 //!
 //! ```text
 //! per tree from root (depth 0):
@@ -71,6 +84,17 @@
 //!
 //! Higher scores (near 1) indicate anomalies; lower scores (near 0) indicate
 //! dense regions.
+//!
+//! ## The weight a row reports
+//!
+//! `n_eff` (emitted as `weight_sum`) and the `min_weight` floor read the
+//! weight of the profile the row is scored against, `ref_mass` (on the row
+//! that finds a clock period closed, the profile it swaps in), and in the
+//! first window the weight learned so far: the score is read from the
+//! reference alone, so the weight of every row since the start said
+//! nothing of it. A clock period that held one row scored the rows after
+//! it against that row at a `weight_sum` past 600, which no floor could
+//! withhold.
 
 use std::sync::OnceLock;
 
@@ -391,6 +415,27 @@ fn nondegenerate_bounds(lo: f64, hi: f64) -> (f64, f64) {
 /// non-dyadic constant weight scaling (e.g. `c = 0.1`).
 const LEARNED_Q_LO: f64 = 0.05 + 1.0e-9;
 const LEARNED_Q_HI: f64 = 0.95 - 1.0e-9;
+
+/// The two marks the learned box is read from, `q05` and `q95`, before
+/// their tie-breaking offsets: the first clock period stays open until the
+/// rows buffered identify both ([`HalfSpaceTrees::first_marks_identified`]).
+const LEARNED_MARKS: [f64; 2] = [0.05, 0.95];
+
+/// Kish's size `(Σw)²/Σw²` of the rows in a first-window buffer: the rows
+/// of equal weight its weighted quantiles are worth; 0 with none.
+fn warm_kish(warm_buf: &[f64], stride: usize) -> f64 {
+    let (mut w, mut q) = (0.0, 0.0);
+    for row in warm_buf.chunks_exact(stride) {
+        let v = row[stride - 1];
+        w += v;
+        q += v * v;
+    }
+    if q > 0.0 && w.is_finite() && q.is_finite() {
+        w * (w / q)
+    } else {
+        0.0
+    }
+}
 
 /// Half-width multiplier on `(q95 - q05)` for learned first-window workspaces:
 /// `centre = (q05 + q95) / 2`, `half_width = 1.7 * (q95 - q05)` (on 250
@@ -745,7 +790,9 @@ pub struct HalfSpaceTrees {
     counter: usize,
     /// Total positive-weight learned rows.
     n_learned: u64,
-    /// Total accumulated weight (`n_eff`).
+    /// Total accumulated weight: the first window's `n_eff`, the scale its
+    /// sampled buffer is replayed at, and the share its out-of-range notice
+    /// reads. After the first window `n_eff` is the reference's root mass.
     w_sum: f64,
     /// True until the first tumbling window pivots into `r`.
     first_window: bool,
@@ -842,8 +889,17 @@ impl HalfSpaceTrees {
         self.first_window
     }
 
+    /// The weight of the profile the next row is read against, the
+    /// reference's root mass (hard rule 8; `reference_weight`), and
+    /// in the first window the weight learned. Not the weight of every row
+    /// since the start: the score is read from the reference alone, and a
+    /// reference of one row scored 249 rows at a `weight_sum` past 600.
+    ///
+    /// After a stamp is handed for the next row, the profile that stamp
+    /// finds: the working one, where it closes the period.
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        let handed = self.clock.as_ref().and_then(|c| c.place.handed());
+        self.reference_weight(handed.is_some_and(|n| self.swap_due(n)))
     }
 
     /// The place of the last row stepped, once a stamp was handed: where a
@@ -853,12 +909,13 @@ impl HalfSpaceTrees {
     }
 
     fn read_at(&self, x: &[f64], now: Option<Stamp>) -> Step {
+        let swapped = now.is_some_and(|n| self.swap_due(n));
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
-            pred: vec![self.score_of(x, now.is_some_and(|n| self.swap_due(n)))],
-            n_eff: self.w_sum,
+            pred: vec![self.score_of(x, swapped)],
+            n_eff: self.reference_weight(swapped),
             extra: None,
         }
     }
@@ -882,8 +939,52 @@ impl HalfSpaceTrees {
     #[inline]
     fn swap_due(&self, now: Stamp) -> bool {
         match (&self.clock, self.cfg.window_clock) {
-            (Some(c), Some(span)) => c.start.is_some_and(|s| span_reached(now, s, span)),
+            (Some(c), Some(span)) => {
+                c.start.is_some_and(|s| span_reached(now, s, span))
+                    && (!self.first_window
+                        || !self.cfg.has_learned_limits()
+                        || self.first_marks_identified())
+            }
             _ => false,
+        }
+    }
+
+    /// Whether the first clock period's rows identify both marks the
+    /// learned box is read from: Kish's size `n` of the rows buffered puts
+    /// each mark `p` within the plotting positions of the smallest and
+    /// largest, `1/(n+1) <= p <= n/(n+1)` ([`crate::level_identified`],
+    /// the rule `tdigest` withholds a level by), so weight lies outside
+    /// each mark: `n >= 19` at rows of equal weight. Until then the period
+    /// stays open, whatever the clock, its rows withheld as the warm-up:
+    /// a period of the span that held two rows froze a box from them for
+    /// good, and the detector's ROC-AUC fell from 0.952 to 0.757 (20 seeds,
+    /// review 2.2 D2). The rows form closes at `window_rows` rows as before,
+    /// so the row clock swaps where it does only from `window_rows` rows
+    /// that identify the marks (19 at equal weights).
+    ///
+    /// A buffer at its cap (`max_state_bytes`) closes the window as before:
+    /// the rows it holds are all the box can be read from, and holding the
+    /// window open would withhold every row without end.
+    fn first_marks_identified(&self) -> bool {
+        let stride = self.cfg.n_features + 1;
+        if self.warm_buf.len() / stride >= self.cfg.warm_row_cap() {
+            return true;
+        }
+        let n = warm_kish(&self.warm_buf, stride);
+        LEARNED_MARKS.iter().all(|&p| crate::level_identified(p, n))
+    }
+
+    /// The weight of the profile a row is read against (hard rule 8): the
+    /// reference's root mass, or the working one's where the row finds the
+    /// period closed (`swapped`), and in the first window, before any
+    /// reference, the weight learned, the profile being filled.
+    fn reference_weight(&self, swapped: bool) -> f64 {
+        if self.first_window {
+            self.w_sum
+        } else if swapped {
+            self.l[0]
+        } else {
+            self.r[0]
         }
     }
 
@@ -1119,7 +1220,9 @@ impl HalfSpaceTrees {
     /// unless `first`, where none exists yet.
     #[inline(always)]
     fn score_against(&self, r: &[f64], first: bool, x: &[f64]) -> f64 {
-        if first || self.w_sum < self.cfg.min_weight {
+        // `min_weight` reads the weight of the profile the score is read
+        // from, its root mass (hard rule 8).
+        if first || r[0] < self.cfg.min_weight {
             return f64::NAN;
         }
         self.score_with(&self.feature, &self.split, r, x)
@@ -1188,7 +1291,7 @@ impl OnlineModel for HalfSpaceTrees {
         }
         let due = self.clock.is_some() && self.clock_due(d_clock);
         out.pred.clear();
-        out.n_eff = self.w_sum;
+        out.n_eff = self.reference_weight(due);
         out.extra = None;
 
         // Learned limits still inside the first window.

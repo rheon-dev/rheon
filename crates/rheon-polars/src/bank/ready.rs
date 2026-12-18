@@ -150,7 +150,13 @@ impl Bank {
         for &si in specs {
             if self.specs[si].clock.is_some() {
                 clocked = true;
-                check_clock_dtype(WHO, &self.specs[si], self.clock_dtypes[si].as_ref(), at)?;
+                check_clock_dtype(
+                    WHO,
+                    &self.specs[si],
+                    self.clock_dtypes[si].as_ref(),
+                    at,
+                    false,
+                )?;
             }
         }
         if !clocked {
@@ -208,11 +214,16 @@ impl Bank {
         };
         for key in keys {
             let stream = &self.states[spec][key];
-            let last = stream.persisted.clock.last_clock();
+            // The age is read from the group's last row, which a drain does
+            // not move; with no `at`, the group is read where its clock is.
+            let (last, row) = (
+                stream.persisted.clock.last_clock(),
+                stream.persisted.clock.last_row_clock(),
+            );
             let read_at = if clocked { at.or(last) } else { None };
             out.groups.push(key.clone());
             out.ready.push(stream.ready_at(s, cfg, read_at));
-            out.age.push(match (read_at, last) {
+            out.age.push(match (read_at, row) {
                 (Some(a), Some(l)) if clocked => Age::between(a, l),
                 _ => None,
             });
@@ -222,7 +233,9 @@ impl Bank {
 
     /// [`Self::groups_table`] with two columns more, read at the clock `at`
     /// ([`Self::readiness`]): `ready`, a `Boolean`, and `age`, in the clock
-    /// column's difference type ([`age_column`]).
+    /// column's difference type ([`age_column`]). With no `at`, the table
+    /// alone: a read at no clock has no age to give, and the table keeps the
+    /// columns it had before the read at a clock was added.
     ///
     /// # Errors
     ///
@@ -234,6 +247,10 @@ impl Bank {
     ) -> PolarsResult<DataFrame> {
         let refused = |e: String| polars_err!(ComputeError: "{e}");
         let mut df = self.groups_table(specs).map_err(refused)?;
+        let Some(at) = at else {
+            return Ok(df);
+        };
+        let at = Some(at);
         self.check_read_clock(specs, at)?;
         let clock = self.frame_clock(specs).map_err(refused)?;
         let (mut ready, mut ages) = (Vec::new(), Vec::new());

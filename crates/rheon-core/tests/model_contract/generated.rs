@@ -1618,13 +1618,17 @@ mod generated {
 
         /// `garch` across GARCH, GJR, EGARCH (with and without inputs),
         /// variance targeting, Normal/t/skew-t innovations, and row/span
-        /// starts, on a started return prefix followed by an adversarial tail.
+        /// starts, plain and decayed (PLAN 768: a half-life of 40 rows, which
+        /// the 50-row start's buffer, the running gate and the return to
+        /// the start all meet), on a started return prefix followed by an
+        /// adversarial tail.
         #[test]
         fn garch(
             rows in garch_started_stream(K, 1),
             split in 0usize..80,
             mode in 0usize..6,
             use_span in prop::bool::ANY,
+            decayed in prop::bool::ANY,
         ) {
             contract(|| {
                 let mut c = match mode {
@@ -1642,6 +1646,9 @@ mod generated {
                 };
                 if use_span {
                     c.warm_span = Some(50.0);
+                }
+                if decayed {
+                    c.decay = Decay::Halflife(40.0);
                 }
                 Garch::new(c).unwrap()
             }, &rows, split)?;
@@ -3260,11 +3267,23 @@ fn half_space_trees() {
     assert_eq!(m.n_features(), K);
     assert_eq!(m.n_targets(), 0);
     assert_eq!(m.n_outputs(), 1);
-    let r = probe_with(m, 0, Some(&HalfSpaceTrees::n_eff));
+    // Inside the first window, before any reference, the weight learned:
+    // every row's weight summed, with no decay (`NO_DECAY`).
+    let first = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+        window_rows: Some(1000),
+        ..half_space_trees_cfg()
+    })
+    .unwrap();
+    assert!(probe_with(first, 0, Some(&HalfSpaceTrees::n_eff)).roundtrips);
+    // A tumbling window's weight (hard rule 8): the rows learned in the
+    // first window, then the reference window's root mass, 20 rows; a gap
+    // moves no profile.
+    let r = probe_windowed(m, 0, Some(&HalfSpaceTrees::n_eff));
     assert_eq!(r.kind, "half_space_trees");
     assert_eq!(r.pred_len, 1);
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
-    assert_eq!(r.after_gap, r.before_gap + 1.0, "no decay over a gap");
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 20.0]);
+    assert_eq!(r.after_gap, r.before_gap, "the reference window's weight over a gap");
+    assert_eq!(r.after_gap, 20.0);
     assert!(r.roundtrips);
 }
 

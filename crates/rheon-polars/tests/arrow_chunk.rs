@@ -11,6 +11,7 @@ use polars::prelude::*;
 use polars_arrow::array::{
     Float64Array, Int64Array, MutableBinaryViewArray, UInt64Array, Utf8ViewArray,
 };
+use rheon_codec::BankFiles;
 use rheon_polars::{ArrowChunk, ArrowCol, Bank, Spec, chunk_from_frame};
 
 fn spec() -> Spec {

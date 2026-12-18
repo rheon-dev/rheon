@@ -1689,14 +1689,17 @@ def cross_mean(
     ``carry``
         ``False`` (default) reads the rows at the stamp alone. ``True`` reads
         each group's latest row at or before the stamp (``"right"``) or
-        before it (``"left"``), the forward fill of a pivot by group: a group
-        with no row at the stamp still counts with its last value. A group
+        before it (``"left"``), as an as-of join gives it: a group with no
+        row at the stamp still counts with its last row's value. A group
         whose latest row has no value or no weight above 0 counts with
-        nothing, so a value is never carried past a row of its group that
-        says it is unknown. Every value leaves at a break of the stream's
-        clock (a step past ``gap_cap`` or a new session), and a value older
-        than ``gap_cap`` at the stamp leaves, as its group's own windows
-        would start over.
+        nothing, where ``forward_fill`` on the values would fill it, so a
+        value is never carried past a row of its group that says it is
+        unknown. Every value leaves at a break of the stream's clock (a step
+        past ``gap_cap`` or a reset), and a value older than ``gap_cap`` at
+        the stamp leaves, as its group's own windows would start over. A
+        session is a group's own: a group's new session replaces that
+        group's value alone. Needs ``group`` on the call: without it every
+        row is one group, so the cross-section never holds two values.
     ``max_age``
         With ``carry=True``, the age at which a carried value leaves, in
         clock units or as a duration such as ``"5m"``: a value of age
@@ -1772,11 +1775,12 @@ def cross_mean(
     chunk-invariant. Computes ``sum w_i x_i / sum w_i`` via Welford
     accumulation, verified against ``pl.col(input).mean().over(clock)``.
     With ``carry=True`` the sums ``sum w_i`` and ``sum w_i x_i`` are held
-    exactly (every product split into exact integer parts, accumulated
-    without rounding), so a value that leaves takes away exactly what it
-    added, however many groups come and go; the mean is their ratio,
-    rounded once. It is checked against Polars' forward fill of a pivot
-    by group, and against exact rational arithmetic.
+    exactly (each product a whole integer product of the mantissas,
+    accumulated without rounding), so a value that leaves takes away
+    exactly what it added, however many groups come and go; the mean is
+    their ratio, rounded once. It is checked against each group's latest
+    row as Polars' as-of join gives it, and against exact rational
+    arithmetic.
     Because cross-sections read every group at one stamp, streams sharded by
     group must be merged by clock first.
     """
@@ -1920,17 +1924,28 @@ def cross_rank(
     ``closed``
         ``"right"`` (default) ranks within the row's own stamp (matching
         ``pl.col(input).rank(method, descending=descending).over(clock)``);
-        ``"left"`` ranks the row as if appended to the previous stamp.
+        ``"left"`` ranks the row in its group's place in the previous stamp:
+        among the other groups' values there and the row, so ranks run from
+        1 to the groups, and null where no other group has a value there.
+        Ranked beside its group's earlier value instead, a group holding 1
+        among groups holding 2 and 3 would rank 1.5 while its value held
+        still and 2 once it rose a little: a time-series term inside a
+        cross-sectional rank. Without a ``group`` there is no place to take,
+        and the row is ranked as if appended to the previous stamp.
     ``neighbors``, ``max_state_bytes``
         As in :func:`cross_mean` (ranks store 16 bytes per row of the open
-        stamp, or 16 bytes per distinct prior-stamp value under ``"left"``).
+        stamp, or under ``"left"`` 16 bytes per distinct prior-stamp value,
+        and with a ``group`` 8 bytes more per row of the open stamp and 16
+        per prior-stamp row, kept by group).
     ``carry``, ``max_age``
         As in :func:`cross_mean`. Under ``"right"`` the row is ranked among
         the groups' latest values, its own among them; under ``"left"`` it is
-        ranked as if added to the values carried to the stamp before, where
-        its own group's earlier value still stands. Not with
-        ``method="ordinal"``: a carried cross-section keeps each group's
-        value, not the order its tied values came in.
+        ranked among the values carried to the stamp before with its own
+        group's earlier value replaced by the row, as a later row takes its
+        group's place everywhere in a carried cross-section. Null where no
+        other group carries a value. Not with ``method="ordinal"``: a
+        carried cross-section keeps each group's value, not the order its
+        tied values came in.
 
     .. rubric:: Returns
 

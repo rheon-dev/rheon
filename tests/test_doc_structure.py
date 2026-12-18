@@ -50,9 +50,8 @@ def test_every_document_under_docs_has_a_row_in_the_index():
     guides, `docs/contributing/README.md` indexes contributor and internal
     guides, and `docs/records/README.md` indexes frozen historical records.
     Every Markdown file under `docs/` has a row in its portal, every row
-    links a file that exists, and the two documentation logs (PHRASING and
-    README-ITERATIONS) live in `docs/records/README.md` (review 2026-10-06,
-    DB14)."""
+    links a file that exists, and the documentation log (README-ITERATIONS)
+    lives in `docs/records/README.md` (review 2026-10-06, DB14)."""
     docs = REPO / "docs"
     user_index = (docs / "README.md").read_text(encoding="utf-8")
     contrib_index = (docs / "contributing" / "README.md").read_text(encoding="utf-8")
@@ -107,7 +106,7 @@ def test_every_document_under_docs_has_a_row_in_the_index():
         "docs/records/*.md missing from docs/records/README.md"
     )
 
-    for log in ("PHRASING.md", "README-ITERATIONS.md"):
+    for log in ("README-ITERATIONS.md",):
         assert re.search(rf"^\| \[{re.escape(log)}\]\({re.escape(log)}\)", record_index, re.M), log
         assert log not in user_guides_section, log
 

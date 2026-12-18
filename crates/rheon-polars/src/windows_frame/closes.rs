@@ -93,9 +93,10 @@ pub(super) fn check(
     if cross {
         return no(
             "group_close cannot be set beside a cross-group operator (cross_mean, cross_std, \
-             cross_rank, cross_quantile, cross_ref): each reads every group's rows at a stamp, \
-             and a group closed inside one would leave the stamp's rows. Leave out \
-             group_close, or compute the cross-group operators in a call of their own."
+             cross_rank, cross_quantile, cross_min, cross_max, cross_ref): each reads every \
+             group's rows at a stamp, and a group closed inside one would leave the stamp's \
+             rows. Leave out group_close, or compute the cross-group operators in a call of \
+             their own."
                 .into(),
         );
     }

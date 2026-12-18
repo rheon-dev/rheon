@@ -455,6 +455,14 @@ pub struct Marginal {
     /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     win: Option<Windowed>,
+    /// What each `Q_t`'s adds left out ([`crate::sqsum::add_pair_plain`]),
+    /// kept only under a window without decay, whose snapshots then hold
+    /// them, so a target's Kish size keeps its digits past a row far
+    /// heavier than the window's (PLAN 778). Empty, and not written,
+    /// otherwise. After `win`, which is
+    /// there wherever they are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    qt_lo: Vec<f64>,
     /// Rows whose pair work waits for a sharded flush
     /// ([`Self::step_sharded`]). Not state: serde skips it, and every reader
     /// of the pairs flushes first. Boxed, as `lag` and `bins` are and for
@@ -466,6 +474,12 @@ pub struct Marginal {
     /// ([`OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
     settle_held: bool,
+    /// Whether the default `min_weight` floor reads each target's Kish
+    /// size `W_t² / Q_t`, inside the window under one
+    /// ([`OnlineModel::min_weight_kish`]): set from the spec, and not part
+    /// of the state, which keeps `Q_t` whatever the floor.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 /// The window's clock and the snapshots it subtracts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -497,6 +511,11 @@ struct MarginalMoments {
     /// `default`, so a snapshot saved without it reads as `None`.
     #[serde(default)]
     lag: Option<crate::LagMoments>,
+    /// Each `Q_t`'s low part ([`Marginal::qt_lo`]), where the model keeps
+    /// them and the snapshot is not decayed; empty, and not written,
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    qt_lo: Vec<f64>,
 }
 
 impl MarginalMoments {
@@ -522,7 +541,10 @@ impl MarginalMoments {
             self.syy[t] = a * self.syy[t] + a * b * dy * dy;
             self.my[t] += b * dy;
             self.wt[t] = w_new;
-            self.qt[t] += w * w;
+            match self.qt_lo.get_mut(t) {
+                Some(lo) => crate::sqsum::add_pair_plain(&mut self.qt[t], lo, 1.0, w),
+                None => self.qt[t] += w * w,
+            }
             if let Some(n) = self.rows.as_mut().and_then(|r| r.get_mut(t)) {
                 *n += 1;
             }
@@ -550,7 +572,16 @@ struct MarginalOf<'a> {
     kept: [&'a [f64]; 5],
     rows: &'a [u64],
     lag: Option<crate::LagMoments>,
+    /// The low parts, empty where none are kept.
+    qt_lo: &'a [f64],
     lam: f64,
+}
+
+impl MarginalOf<'_> {
+    /// The low parts the snapshot keeps: none under a decay.
+    fn lo(&self) -> &[f64] {
+        if self.lam == 1.0 { self.qt_lo } else { &[] }
+    }
 }
 
 impl crate::Offer<MarginalMoments> for MarginalOf<'_> {
@@ -565,6 +596,7 @@ impl crate::Offer<MarginalMoments> for MarginalOf<'_> {
                 .sum::<usize>()
             + std::mem::size_of_val(self.rows)
             + self.lag.as_ref().map_or(0, crate::Footprint::footprint)
+            + crate::window::floats(self.lo())
     }
 
     fn write(&self, out: &mut crate::Packer) {
@@ -589,6 +621,8 @@ impl crate::Offer<MarginalMoments> for MarginalOf<'_> {
             out.word(n);
         }
         self.lag.pack(out);
+        out.dim(self.lo().len());
+        out.f64s(self.lo());
     }
 
     fn into_snapshot(self) -> MarginalMoments {
@@ -604,6 +638,7 @@ impl crate::Offer<MarginalMoments> for MarginalOf<'_> {
             sxx,
             sxy,
             rows: Some(self.rows.to_vec()),
+            qt_lo: self.lo().to_vec(),
             lag: self.lag,
         }
     }
@@ -619,7 +654,8 @@ crate::pack_fields!(MarginalMoments {
     sxx,
     sxy,
     rows,
-    lag
+    lag,
+    qt_lo
 });
 
 impl crate::Footprint for MarginalMoments {
@@ -638,6 +674,7 @@ impl crate::Footprint for MarginalMoments {
                 .as_ref()
                 .map_or(0, |r| std::mem::size_of_val(r.as_slice()))
             + self.lag.as_ref().map_or(0, crate::Footprint::footprint)
+            + crate::window::floats(&self.qt_lo)
     }
 }
 
@@ -1139,6 +1176,7 @@ impl Marginal {
             sxy: self.sxy.clone(),
             rows: Some(self.rows_t.clone()),
             lag: self.lag.as_ref().map(|l| l.moments()),
+            qt_lo: self.qt_lo.clone(),
         }
     }
 
@@ -1229,9 +1267,11 @@ impl Marginal {
                 crate::Runs::off()
             },
             rows_t: vec![0; t],
+            qt_lo: Vec::new(),
             win,
             defer: Box::default(),
             settle_held: false,
+            min_weight_kish: false,
         })
     }
 
@@ -1669,6 +1709,55 @@ impl Marginal {
         }
     }
 
+    /// Kish's size `W_t² / Q_t` of target `t`'s rows, inside the window
+    /// under one, as [`Self::pair`] reads it: 0 where the window holds none
+    /// of them, and where the squared weights have faded below the doubles.
+    /// Where the squares' subtraction keeps no digit and the weight keeps
+    /// its digits, the window's count of the target's rows
+    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
+    /// count.
+    /// Target `t`'s sum of squared weights inside the window from the
+    /// boundary snapshot `old`, `f` the decay since, `then` its count of
+    /// the target's rows, and whether it keeps a digit
+    /// ([`crate::sqsum::window_q`]).
+    fn window_q(&self, old: &MarginalMoments, f: f64, t: usize, then: Option<u64>) -> (f64, bool) {
+        crate::sqsum::window_q(
+            self.qt[t],
+            self.qt_lo.get(t).copied(),
+            old.qt[t],
+            old.qt_lo.get(t).copied(),
+            f,
+            then.map(|r| self.rows_t[t].saturating_sub(r)),
+        )
+    }
+
+    /// Keep each target's low part of `Q_t` from here on: for a window
+    /// without decay, as [`crate::EwCov::keep_square_lo`].
+    fn keep_square_lo(&mut self) {
+        if self.qt_lo.len() != self.qt.len() {
+            self.qt_lo = vec![0.0; self.qt.len()];
+        }
+    }
+
+    pub fn target_kish(&self, t: usize) -> f64 {
+        match self.boundary() {
+            None if self.qt[t] > 0.0 => self.wt[t] * self.wt[t] / self.qt[t],
+            None => 0.0,
+            Some((old, f)) => {
+                let w = self.target_weight(t);
+                let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
+                let (q, keeps) = self.window_q(old, f, t, then);
+                if w > 0.0 && keeps {
+                    w * w / q
+                } else if w > 0.0 {
+                    crate::sqsum::window_rows(self.rows_t[t], then).unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
     /// `W_t`, the weight behind target `t`'s pairs.
     pub fn target_weight(&self, t: usize) -> f64 {
         match self.boundary() {
@@ -1764,17 +1853,25 @@ impl Marginal {
                         // Kish's size from `Q_R = Q − f²·Q_u`, a remainder
                         // that keeps no digit once the window's squared
                         // weights are within a rounding of the history's:
-                        // a window of light rows. There it is no size, not
-                        // `W²/0 = inf` or a ratio of rounding (review
-                        // 2026-10-05, CE6: 2% off with the window at 1e-8 of
-                        // the history, `inf` at 1e-11). The compensated sums
-                        // the means keep would hold the digits, at a layout
-                        // change of the state and of every snapshot.
-                        let q = self.qt[t] - f * f * old.qt[t];
-                        let n_kish = if q > 64.0 * f64::EPSILON * self.qt[t] {
+                        // a window of light rows, or a row far heavier than
+                        // the window's gone from it. Not `W²/0 = inf` or a
+                        // ratio of rounding (review 2026-10-05, CE6: 2% off
+                        // with the window at 1e-8 of the history, `inf` at
+                        // 1e-11), but the window's count of the target's
+                        // rows, which the state holds exactly, and no size
+                        // in a snapshot with no count
+                        // (`crate::sqsum::window_rows`; PLAN 778). Without
+                        // decay the pairs keep the digits
+                        // (`crate::sqsum::window_q`), and the count is the
+                        // last resort.
+                        let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
+                        let (q, keeps) = self.window_q(old, f, t, then);
+                        let n_kish = if keeps {
                             w * w / q
                         } else {
-                            f64::NAN
+                            crate::sqsum::window_rows(self.rows_t[t], then)
+                                .filter(|&n| n > 0.0)
+                                .unwrap_or(f64::NAN)
                         };
                         let (mut mx, mut my, mut sxx, mut syy, mut sxy) =
                             (mx, my, sxx.max(0.0), syy.max(0.0), sxy);
@@ -1822,8 +1919,15 @@ impl Marginal {
         };
         // `min_weight`'s gate: below it the statistics read off the pair --
         // the correlation, its slope and t, the lag correlations and the
-        // split -- are withheld, and the moments reported.
-        let enough = n_eff >= self.cfg.min_weight[t];
+        // split -- are withheld, and the moments reported. The default floor
+        // reads Kish's size, a count of rows whatever the weights' unit
+        // (hard rule 8); one given reads the weight.
+        let floor = self.cfg.min_weight[t];
+        let enough = if self.min_weight_kish {
+            floor <= 0.0 || crate::sqsum::kish_meets(n_kish, floor)
+        } else {
+            n_eff >= floor
+        };
         let (corr, beta, t_stat) = if enough {
             // The same product of the same two roots `ew_cov` takes, so the
             // correlations agree to the bit.
@@ -2190,6 +2294,12 @@ impl Marginal {
     /// after. Keyed by the row's stamp (task 175) beside a clock the model
     /// accumulates itself, so the boundary cannot depend on the chunking.
     fn offer_snapshot(&mut self, d_clock: f64, lam: f64) {
+        // A window without decay subtracts its snapshots' Kish sums as pairs
+        // (PLAN 778): kept from the first row, or from the first after a
+        // state saved before them is loaded.
+        if self.win.is_some() && !self.cfg.decay.decays() {
+            self.keep_square_lo();
+        }
         if self.win.as_ref().is_some_and(|w| w.snaps.next_is_late()) {
             return;
         }
@@ -2204,6 +2314,7 @@ impl Marginal {
                     kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
                     rows: &self.rows_t,
                     lag: self.lag.as_ref().map(|l| l.moments()),
+                    qt_lo: &self.qt_lo,
                     lam,
                 });
         }
@@ -2644,6 +2755,9 @@ impl Marginal {
             // its moments hold, as `ewridge` treats a missing target.
             self.wt[t] *= lam;
             self.qt[t] *= lam * lam;
+            if let Some(lo) = self.qt_lo.get_mut(t) {
+                *lo *= lam * lam;
+            }
             return None;
         };
         let w_new = lam * self.wt[t] + w;
@@ -2656,6 +2770,9 @@ impl Marginal {
             // gap while the model's does not.
             self.wt[t] = 0.0;
             self.qt[t] = 0.0;
+            if let Some(lo) = self.qt_lo.get_mut(t) {
+                *lo = 0.0;
+            }
             return None;
         }
         if w == 0.0 {
@@ -2666,6 +2783,9 @@ impl Marginal {
             // row's cost at width (task 270, E-3).
             self.wt[t] = w_new;
             self.qt[t] *= lam * lam;
+            if let Some(lo) = self.qt_lo.get_mut(t) {
+                *lo *= lam * lam;
+            }
             return None;
         }
         let a = lam * self.wt[t] / w_new;
@@ -2698,7 +2818,10 @@ impl Marginal {
             add(&mut self.my[t], &mut self.my_lo[t], b * dy);
         }
         self.wt[t] = w_new;
-        self.qt[t] = lam * lam * self.qt[t] + w * w;
+        match self.qt_lo.get_mut(t) {
+            Some(lo) => crate::sqsum::add_pair_plain(&mut self.qt[t], lo, lam, w),
+            None => self.qt[t] = lam * lam * self.qt[t] + w * w,
+        }
         Some(TargetMix {
             a,
             b,
@@ -3354,6 +3477,25 @@ fn deal<'a, E>(
 }
 
 impl OnlineModel for Marginal {
+    fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// `Q_t` is kept whatever the floor, so the floor reads it from the
+    /// first row, a loaded state's too.
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        if !self.min_weight_kish {
+            return false;
+        }
+        out.extend((0..self.cfg.n_targets).map(|t| self.target_kish(t)));
+        true
+    }
+
     fn settle(&mut self, stamp: crate::Stamp) {
         self.settle_at(stamp);
     }
@@ -3655,6 +3797,10 @@ impl OnlineModel for Marginal {
                 let snaps_ok = m.win.as_ref().is_none_or(|w| {
                     w.snaps.iter().all(|s| {
                         [&s.wt, &s.qt, &s.my, &s.syy].iter().all(|v| v.len() == t)
+                            && (s.qt_lo.is_empty() || s.qt_lo.len() == t)
+                            && s.qt_lo.iter().all(|v| v.is_finite())
+                            // A low part only beside a live one (PLAN 778).
+                            && (s.qt_lo.is_empty() || !m.qt_lo.is_empty())
                             && s.rows.as_ref().is_none_or(|r| r.len() == t)
                             && [&s.mx, &s.sxx].iter().all(|v| v.len() == fx)
                             && s.sxy.len() == p * t
@@ -3671,6 +3817,8 @@ impl OnlineModel for Marginal {
                 if [&m.wt, &m.qt, &m.my, &m.syy, &m.my_lo]
                     .iter()
                     .any(|v| v.len() != t)
+                    || !(m.qt_lo.is_empty() || m.qt_lo.len() == t)
+                    || m.qt_lo.iter().any(|v| !v.is_finite())
                     || [&m.mx, &m.sxx, &m.mx_lo].iter().any(|v| v.len() != fx)
                     || m.rows_t.len() != t
                     || m.sxy.len() != p * t

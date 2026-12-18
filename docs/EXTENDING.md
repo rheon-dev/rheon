@@ -396,6 +396,14 @@ The bank in `crates/rheon-polars` turns a spec into a model, steps it over
 each chunk's rows and lays its outputs out as columns. A new model joins it
 in three files.
 
+**Do not call `rmp_serde` or `serde_json` with a state or a spec in
+`rheon-polars`.** A model's state reaches the bank's file through its
+`ModelState` variant, with nothing to add here. A new save, load or export
+goes in a function generic over `C: Codec`, whose encoding is compiled in
+`crates/rheon-codec` (`src/codec.rs` says why: serde's code is most of what
+the crate would otherwise compile, and the wheel's build must fit a 7 GB
+machine). `tests/codec_boundary.rs` fails on a call outside one.
+
 ### Step 6 — `src/spec.rs`
 
 Add a `ModelKind::<Model> { ... }` variant. It is serde-tagged, so its

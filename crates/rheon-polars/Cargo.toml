@@ -68,6 +68,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The save and load entry points under their plain names, for the
+# integration tests and doctests (src/codec.rs).
+rheon-codec.workspace = true
 # The identification rule's reference in the fixtures' sixty-first exception
 # (`tests/state_fixtures_extra/identified.rs`): faer's self-adjoint
 # eigensolver. Already linked through rheon-core; a test binary only.

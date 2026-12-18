@@ -1174,24 +1174,17 @@ impl Spec {
                     );
                 }
             }
-            // Its features are checked above. No decay: the recursion is per
-            // observation and the estimate weighs every row it learned. The
+            // Its features are checked above. A decay is of the evidence the
+            // parameters are fitted from, the shared checks' to read; the
             // start is rows or a span of the clock, not both; every other
-            // value is the model's own to check, here at the call, where the
-            // state's size against its cap is known too.
+            // value is the model's own to check, here at the call, under the
+            // first decay the spec's grid gives, where the state's size
+            // against its cap is known too.
             ModelKind::Garch {
                 warm_rows,
                 warm_span,
                 ..
             } => {
-                if self.half_life.is_some() || self.lam.is_some() {
-                    no.refuse(format!(
-                        "spec {:?}: {decay_key} does not apply to garch, whose variance \
-                     recursion is per observation and whose estimate weighs every row it has \
-                     learned. Leave {decay_key} out.",
-                        self.name
-                    ));
-                }
                 if warm_rows.is_some() && warm_span.is_some() {
                     no.refuse(format!(
                         "spec {:?}: warm_rows (a count of rows) and warm_span (a span of the \
@@ -1203,9 +1196,18 @@ impl Spec {
                 // variance after the newest return learned, which under a
                 // delay is the delay's rows behind the row predicted.
                 self.refuse_late_lags("garch", "the newest return learned", no);
-                no.take(crate::stream::garch_cfg(self).map(|_| ()).map_err(|e| {
-                    format!("spec {:?}: {}", self.name, e.trim_start_matches("garch: "))
-                }));
+                let decay = self
+                    .decays()
+                    .ok()
+                    .and_then(|d| d.first().map(|(_, d)| *d))
+                    .unwrap_or(rheon_core::Decay::Halflife(f64::INFINITY));
+                no.take(
+                    crate::stream::garch_cfg(self, decay)
+                        .map(|_| ())
+                        .map_err(|e| {
+                            format!("spec {:?}: {}", self.name, e.trim_start_matches("garch: "))
+                        }),
+                );
             }
             // Its features are checked above; the decay and `min_weight` are
             // the shared checks', and every value of its own the model's.

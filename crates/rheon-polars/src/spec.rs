@@ -3373,7 +3373,6 @@ impl Spec {
             | ModelKind::Rcov { .. }
             | ModelKind::Bocpd { .. }
             | ModelKind::Audit { .. }
-            | ModelKind::Garch { .. }
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::AmfClassifier(_)
@@ -3418,10 +3417,12 @@ impl Spec {
                 // A sketch with no half-life never forgets, or forgets by
                 // its window: no decay is the plain form. So is an isotonic
                 // fit, scikit-learn's on every row learned, and a SARIMA
-                // estimate, statsmodels' on every row.
+                // estimate, statsmodels' on every row. So is a `garch`, whose
+                // recursive QML weighs every row learned alike without one.
                 ModelKind::DdSketch { .. }
                 | ModelKind::TDigest { .. }
                 | ModelKind::Sarima { .. }
+                | ModelKind::Garch { .. }
                 | ModelKind::Isotonic { .. }
                 | ModelKind::Krls(_)
                 | ModelKind::Dependence(_) => {

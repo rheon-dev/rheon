@@ -25,7 +25,11 @@ pub(super) fn near(text: &str, line: usize) -> String {
 /// `file` as JSON, every non-finite float tagged wherever it sits
 /// ([`rheon_core::tagged`]): `serde_json` alone writes NaN and the
 /// infinities as `null`, which no `f64` reads back.
-pub(super) fn to_json(file: &BankFile, pretty: bool) -> Result<String, String> {
+#[expect(
+    clippy::extra_unused_type_parameters,
+    reason = "`C` says which crate compiles the encoding (src/codec.rs)"
+)]
+pub(super) fn to_json<C: crate::Codec>(file: &BankFile, pretty: bool) -> Result<String, String> {
     let mut out = Vec::new();
     let done = if pretty {
         file.serialize(rheon_core::tagged::Ser(
@@ -42,7 +46,11 @@ pub(super) fn to_json(file: &BankFile, pretty: bool) -> Result<String, String> {
 
 /// A bank file from the text [`to_json`] wrote, every tag read back as the
 /// float it was written from.
-pub(super) fn from_json(text: &str) -> Result<BankFile, serde_json::Error> {
+#[expect(
+    clippy::extra_unused_type_parameters,
+    reason = "`C` says which crate compiles the encoding (src/codec.rs)"
+)]
+pub(super) fn from_json<C: crate::Codec>(text: &str) -> Result<BankFile, serde_json::Error> {
     let mut de = serde_json::Deserializer::from_str(text);
     let file = BankFile::deserialize(rheon_core::tagged::De(&mut de))?;
     de.end()?;
@@ -66,9 +74,9 @@ pub(super) fn from_json(text: &str) -> Result<BankFile, serde_json::Error> {
 /// The interception is in a wrapper around `serde_json`'s *serializer*,
 /// not in a formatter: `serialize_f64` sends a non-finite value to
 /// `write_null` before any `Formatter` sees it.
-pub(super) fn json_is_faithful(file: &BankFile, text: &str) -> Result<(), String> {
+pub(super) fn json_is_faithful<C: crate::Codec>(file: &BankFile, text: &str) -> Result<(), String> {
     let want = rmp_serde::to_vec_named(file).map_err(|e| e.to_string())?;
-    let back = from_json(text).map_err(|e| {
+    let back = from_json::<C>(text).map_err(|e| {
         format!(
             // A float serde buffered (an untagged enum, a flattened field)
             // read its tag back as a string: annotate it with
@@ -241,18 +249,18 @@ impl Bank {
     /// and keeps the kind (the Python side raises `FileNotFoundError` for a
     /// directory that is not there, `PermissionError` for one it cannot
     /// write, ... from it).
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        self.save_through_mode(path, false, |bank, w| bank.write_msgpack_io(w))
+    pub fn save_in<C: crate::Codec>(&self, path: &Path) -> std::io::Result<()> {
+        self.save_through_mode(path, false, |bank, w| bank.write_msgpack_io::<C, _>(w))
     }
 
-    /// [`Bank::save`], and make the rename itself durable
+    /// [`Bank::save_in`], and make the rename itself durable
     /// (`AtomicFile::commit_durable`): syncs the parent directory after the
     /// rename on Unix and requests write-through rename on Windows.
-    pub(crate) fn save_durable(&self, path: &Path) -> std::io::Result<()> {
-        self.save_through_mode(path, true, |bank, w| bank.write_msgpack_io(w))
+    pub(crate) fn save_durable<C: crate::Codec>(&self, path: &Path) -> std::io::Result<()> {
+        self.save_through_mode(path, true, |bank, w| bank.write_msgpack_io::<C, _>(w))
     }
 
-    /// [`Bank::save`] with the encoding written by `encode`, so a test can
+    /// [`Bank::save_in`] with the encoding written by `encode`, so a test can
     /// hand it a writer that fails part way.
     #[cfg(test)]
     fn save_through(
@@ -283,13 +291,16 @@ impl Bank {
         }
     }
 
-    /// [`Bank::load_bytes`] over a file. The error is a message, whichever
+    /// [`Bank::load_bytes_in`] over a file. The error is a message, whichever
     /// step failed; a caller who needs to tell the two apart -- a file that
     /// could not be read from a file that is not a bank -- does the read
     /// itself (`RunConfig::open_bank`, the Python `ModelBank.load`).
-    pub fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
+    pub fn load_in<C: crate::Codec>(
+        path: &Path,
+        expected_specs: Option<&[Spec]>,
+    ) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::load_bytes(&bytes, expected_specs)
+        Self::load_bytes_in::<C>(&bytes, expected_specs)
     }
 }
 
@@ -297,8 +308,22 @@ impl Bank {
 /// `specs[*].model.model_selector_decay` keys to `leaf_selector_decay`
 /// without exposing the removed name in the public spec schema or buffering
 /// floats through JSON.
-pub(super) fn from_slice_v73(bytes: &[u8]) -> Result<BankFile, rmp_serde::decode::Error> {
-    let mut de = rmp_serde::Deserializer::new(bytes);
+///
+/// The deserializer is the one `rmp_serde::from_slice` builds (a
+/// `ReadRefReader` over the slice, default config), not
+/// `Deserializer::new(bytes)` (a `ReadReader<&[u8]>`): every other load reads
+/// through `from_slice`, and a second reader type monomorphises the whole
+/// bank-file and model-state deserialisation tree a second time. Measured on
+/// the aarch64-apple-darwin release wheel, that copy alone took the thin-LTO
+/// link's peak memory from 8.6 GB to 10.1 GB.
+#[expect(
+    clippy::extra_unused_type_parameters,
+    reason = "`C` says which crate compiles the encoding (src/codec.rs)"
+)]
+pub(super) fn from_slice_v73<C: crate::Codec>(
+    bytes: &[u8],
+) -> Result<BankFile, rmp_serde::decode::Error> {
+    let mut de = rmp_serde::Deserializer::from_read_ref(bytes);
     BankFile::deserialize(v73_spec_rename::BankDe(&mut de))
 }
 
@@ -835,11 +860,16 @@ mod tests {
             ErrorKind::StorageFull,
             ErrorKind::NotFound,
         ] {
-            let e = bank.write_msgpack_io(&mut Failing(kind, None)).unwrap_err();
+            let e = bank
+                .write_msgpack_io::<crate::codec::TestCodec, _>(&mut Failing(kind, None))
+                .unwrap_err();
             assert_eq!(e.kind(), kind);
         }
         let e = bank
-            .write_msgpack_io(&mut Failing(ErrorKind::Other, Some(libc_enospc())))
+            .write_msgpack_io::<crate::codec::TestCodec, _>(&mut Failing(
+                ErrorKind::Other,
+                Some(libc_enospc()),
+            ))
             .unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc_enospc()));
     }
@@ -886,7 +916,9 @@ mod tests {
             interrupts: 1,
             writes: 0,
         };
-        let e = bank.write_msgpack_io(&mut w).unwrap_err();
+        let e = bank
+            .write_msgpack_io::<crate::codec::TestCodec, _>(&mut w)
+            .unwrap_err();
         assert!(w.writes > 3, "the write that fails was reached");
         assert_eq!(e.kind(), ErrorKind::StorageFull, "{e}");
         // Interrupted twice in a row, and every other write after: the same.
@@ -895,7 +927,9 @@ mod tests {
             interrupts: 2,
             writes: 0,
         };
-        let e = bank.write_msgpack_io(&mut w).unwrap_err();
+        let e = bank
+            .write_msgpack_io::<crate::codec::TestCodec, _>(&mut w)
+            .unwrap_err();
         assert_eq!(e.kind(), ErrorKind::PermissionDenied, "{e}");
     }
 
@@ -954,7 +988,10 @@ mod tests {
         for ok in [0usize, 1, 100, (1 << 20) + 17, full.len() - 1] {
             let e = bank
                 .save_through(&dest, |b, w| {
-                    b.write_msgpack_io(&mut FailAfter { inner: w, left: ok })
+                    b.write_msgpack_io::<crate::codec::TestCodec, _>(&mut FailAfter {
+                        inner: w,
+                        left: ok,
+                    })
                 })
                 .unwrap_err();
             assert_eq!(e.kind(), ErrorKind::StorageFull, "after {ok} bytes: {e}");

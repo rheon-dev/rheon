@@ -76,7 +76,7 @@ pub use regressor::{
 /// times it.
 // PLAN 694; the user, 2026-12-12: "Raise the amf default to match river".
 // The measurement: CHANGELOG, Unreleased, Changed, and
-// docs/records/DELEGATION-2026-12-11.md §6.2.
+// docs/records/TREES-AND-ENSEMBLES-DESIGN.md §8.7.
 pub const AMF_DEFAULT_STATE_BYTES: u64 = 64 << 20;
 
 /// Packed forest-level header bytes (`w_sum`, `labeled_weight`/`rows_learned`,

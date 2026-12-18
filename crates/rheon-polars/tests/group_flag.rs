@@ -6,6 +6,7 @@
 //! closing row and the flag's just after theirs.
 
 use polars::prelude::*;
+use rheon_codec::BankFiles;
 use rheon_polars::{Bank, GroupKey, Spec};
 
 /// A grouped ridge, `close` spliced in as JSON.
