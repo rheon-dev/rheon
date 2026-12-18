@@ -4435,14 +4435,23 @@ runs"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "shift_due"
 mutation = "replace || with &&"
-line_has = "fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+line_has = "fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
 columns = [19]
 why = """`a` is a sum of non-negative weights, so below 0 never, and a NaN or a \
 0 makes every other conjunct fail: `m = b / a` is infinite or not a \
-number, so `m != 0` holds but `yy = s − m b` is not above `SPREAD s` \
-(infinite below, NaN) or `s > LEVEL yy` fails; at `a < 0`, `yy = s + \
-b²/|a| >= s`, so `s > LEVEL yy` fails for `s >= 0` and `yy > SPREAD s` \
-fails for `s < 0` past the level. The early return changes no answer"""
+number, so `m != 0` holds but `yy = s − m b` is `-inf` or NaN, above \
+neither `SPREAD s` nor `held`'s rounding `R` (so not `Held::Spread`), \
+and `s > LEVEL yy` fails for NaN. The early return changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "resolved_under_guard"
+mutation = "replace || with &&"
+line_has = "fn resolved_under_guard([a, b, s, q]: [f64; 4]) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """as `shift_due`'s: at `a` NaN or 0, `yy = s − m b` is `-inf` or NaN, \
+which `held` reads as one value (not above its rounding `R`), so `None` \
+either way; `a` is a sum of non-negative weights, never below 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/spectral.rs"

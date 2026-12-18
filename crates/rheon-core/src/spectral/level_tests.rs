@@ -425,6 +425,37 @@ fn a_window_that_jumps_to_a_level_is_the_definition() {
         close_to(&m.powers()[0], &want, 1e-3, &format!("after row {i}"));
     }
     assert!(!m.anchors.is_empty(), "the anchor moved to the level");
+    // Without `detrend` the power sees the level and no anchor is kept:
+    // the same stream is the definition without the constant, raw.
+    let mut m = Spectral::new(SpectralCfg {
+        method: SpectralMethod::LombScargle,
+        detrend: false,
+        window: Some(width),
+        ..super::tests::cfg(freqs.to_vec(), Decay::Halflife(h))
+    })
+    .unwrap();
+    for i in 0..n {
+        m.step(&[], &[Some(x[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        if i < 15 {
+            continue;
+        }
+        let r = i + 1 - 15..i + 1;
+        let want: Vec<f64> = freqs
+            .iter()
+            .map(|f| {
+                ls_longhand(
+                    *f,
+                    &x[r.clone()],
+                    &tau[r.clone()],
+                    &ones[r.clone()],
+                    h,
+                    false,
+                )
+            })
+            .collect();
+        close(&m.powers()[0], &want, &format!("no detrend, row {i}"));
+    }
+    assert!(m.anchors.is_empty());
 }
 
 /// Without a window: a series that jumps to a level `1e6` across a gap of

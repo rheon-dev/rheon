@@ -34,6 +34,9 @@ fn shift_due_asks_for_a_level_with_a_spread() {
     // The same at `1e6` Kish rows (`q = 1e-6`): the rounding `1.8e-3`
     // is past the spread, which the sums do not hold.
     assert_eq!(shift_due([1.0, 1000.0, 1e6 + 1e-6, 1e-6]), None);
+    // A spread the guard sees moves them whatever the rounding's bound:
+    // `0.01` at `1e6` Kish rows, where `R` is past a tenth of its error.
+    assert_eq!(shift_due([1.0, 1000.0, 1e6 + 0.01, 1e-6]), Some(1000.0));
     assert_eq!(
         shift_due([1.0, 0.0, 5.0, 1.0]),
         None,
