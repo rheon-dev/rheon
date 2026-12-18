@@ -225,7 +225,7 @@ impl AnyModel {
         limit: f64,
     ) -> bool {
         if let AnyModel::Kalman(m) = self {
-            m.bound_gate_into(out) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
+            m.bound_gate_into(out, limit) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
         } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             if m.cfg().constraint.is_some() {
                 out.clear();

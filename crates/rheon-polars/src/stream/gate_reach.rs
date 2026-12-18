@@ -66,7 +66,10 @@
 //! ages that direction less and the retention is nearer 1, so the sums
 //! pass `(1 + λ)/(1 − λ)`. Whether and how far the cap binds depends on
 //! the rows (their spread and the noise against `p0`, and any two features
-//! that copy each other), so no ceiling is certain before them. Measured
+//! that copy each other), so no ceiling is certain before them. Nor is the
+//! need: the gate counts the coefficients less the prior's share of them
+//! (`kalman/gate.rs`), which a prior not yet faded keeps under `k_total`.
+//! Measured
 //! at 40 features and `coef_half_life = 10` (a ceiling of 28.9 against a
 //! need of 81), 600 rows of standard normal features and unit noise: at
 //! the default `p0` every row stayed withheld, but at `p0 = 0.05` and

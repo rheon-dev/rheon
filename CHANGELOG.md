@@ -59,10 +59,10 @@ functions or window operators, outside the `Moves:` grammar.
   given `max_error_inflation` reads the bound too;
   `error_inflation_form = "in_sample"` (`rls`) or `"per_row"` (`kalman`)
   keeps the statistic each read before, and `max_error_inflation = inf`
-  turns the gate off (the default `min_weight` floor then returns). The
-  gate counts rows, not a prior: a spec whose `coef_prior` is trusted
-  withholds its first rows too, and `max_error_inflation = inf` serves it
-  from the first. The
+  turns the gate off (the default `min_weight` floor then returns). On
+  `rls` the gate counts rows, not a prior: a strong `delta` withholds its
+  first rows too, and `max_error_inflation = inf` serves them earlier
+  (`kalman` credits its prior, below). The
   `error_inflation` field still reports each row's own ratio, which on
   `kalman` counts the coefficients' drift, about twice `rls`'s at the
   same memory. What continues for saved states: everything, to the bit. A
@@ -79,6 +79,37 @@ functions or window operators, outside the `Moves:` grammar.
   `kalman.zscore_*`, `kalman.lo_*`, `kalman.hi_*`, `kalman.coverage_*`,
   `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`, `kalman.abs_resid_q*`,
   `kalman.autocorr_*`.
+
+- **A linear-Gaussian `kalman`'s noise gate credits its prior for what it
+  is worth** (PLAN 792). The bound above counted every coefficient
+  whatever the prior, so a confident `p0` (or a trusted `coef_prior`) was
+  withheld as long as no prior. A prior is information, and precisions
+  add: a fresh row's estimation variance over the noise obeys `1/V >=
+  1/V_prior + 1/V_rows`, and the bound read at `e` in place of the count,
+  `sqrt(1 + e/(n − e − 1))`, is at or above it at every `n`. Each slope
+  counts `min(1, s₁ P_ii)`, its posterior variance in the current
+  standardized coordinates in units of the noise times the rows' weight
+  `s₁`; the intercept, whose prior is diffuse, and a slope not yet sized
+  count 1, and without `standardize` `e` is the count. No new state, and
+  `e` is read only on a row the count withholds (`O(k)`; a 200,000-row
+  fit at 8 features moved by no measurable instruction count). Against a
+  truth drawn from the stated prior (400 streams a cell, 5 and 10
+  features, with and without a `coef_half_life`), the rows the credit adds
+  read an estimation error of 0.31 to 0.71 times the noise, under the
+  gate's own claim of 0.53 to 0.95: `p0 = 0.01` is served from the fourth
+  row at the earliest and 7 to 11 rows before the count on average, `p0
+  = 0.1` about 1 to 2 rows before it, and `p0 = 1`, the default, and `p0
+  = 1e9` withhold the count's rows, row for row, on the same streams. The
+  credit ages with the rows: a filter capped at a small `p0` counts every
+  coefficient again once settled, its claim within 2 to 9% of the
+  realized error (20 and 100 coefficients, `coef_half_life = 10`). It
+  holds given the prior: one three of its own deviations off the truth was
+  served on rows reading about twice the noise. `bank.summary()`'s
+  `error_inflation` reads the same statistic. What continues for saved
+  states: everything; a state of schema 76 gating on the bound reads the
+  credit from the covariance it holds, and every earlier state reads the
+  form it was pinned to. Moves: `kalman.pred_*`, `kalman.resid_*`,
+  `kalman.withheld_reason`.
 
 - **A state written by a development build at a schema no release carried
   is refused** (PLAN 791; the user's decision of 2026-12-18). Releases
