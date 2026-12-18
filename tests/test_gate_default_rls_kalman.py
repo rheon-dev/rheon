@@ -13,8 +13,9 @@ On unit weights the first rows it serves read an error under the noise
 served rows of 1.3 to 2.5; it withholds no settled row of a fit whose
 memory clears ``2 k_total + 1``, and every row of one whose memory cannot,
 saying so before the first row on ``rls`` (``kalman``'s prior cap can hold
-its memory past ``coef_half_life``'s ceiling, so it is told nothing); after a gap long enough for ``rls``'s
-prior to fade it withholds the rows that would read 1.6 to 6.5, and after
+its memory past ``coef_half_life``'s ceiling, so it is told nothing); after
+a gap long enough for ``rls``'s prior to fade it withholds the rows that
+would read 1.6 to 6.5, and after
 a clock jump under ``coef_half_life = inf``, where the filter forgets
 nothing, it withholds none.
 """
