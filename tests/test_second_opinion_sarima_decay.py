@@ -31,7 +31,7 @@ from scipy.signal import lfilter
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def arma(phi: float, theta: float, n: int, seed: int) -> np.ndarray:

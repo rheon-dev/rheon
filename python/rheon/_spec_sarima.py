@@ -159,7 +159,7 @@ def sarima(
     differencing back to the original level of ``y_t``. ``f`` is the row's
     decay factor, ``0.5 ** (age / half_life)`` for its clock step ``age``
     (``1`` without a decay): this is Ljung and Söderström's recursive
-    prediction error method with a forgetting factor, so ``R``, ``x`` and
+    prediction error method with exponential decay, so ``R``, ``x`` and
     ``sigma2`` are exponentially weighted means of the rows' evidence.
 
     .. rubric:: Examples
@@ -225,10 +225,10 @@ def sarima(
     **Decay.** Under ``half_life`` (or ``lam``) the estimate is that of the
     decayed conditional likelihood ``sum_t w_t f(age_t) e_t**2``. The start
     buffers its slots at their decayed weights and fits them as an undecayed
-    start fits its slots, under the same gate; Kish's count settles near
+    start fits its slots, under the same gate; Kish's count tends to about
     ``2.885 * half_life`` rows at unit weights, so a half-life too short for
     the standard errors to pass ``max_se`` never starts. Once started, ``V``
-    settles near ``half_life / ln 2`` rows and the gain near
+    tends to ``half_life / ln 2`` rows and the gain to
     ``ln 2 / half_life``. With ``enforce_invertibility=False`` a step that
     would take the moving-average polynomial out of the invertible region is
     not taken (its parameters stay; ``R`` and ``sigma2`` step), since the

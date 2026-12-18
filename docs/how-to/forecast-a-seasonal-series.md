@@ -17,7 +17,7 @@ Before you start, make sure you have:
 
 ## Fit a seasonal ARIMA
 
-`sarima` uses statsmodels' `SARIMAX` parameterization. It buffers initial slots to fit a maximum-likelihood start, then steps parameters one row at a time via recursive prediction error. Without a `half_life`, every learned row carries equal weight. Give one when the dynamics drift: the start then fits the decayed likelihood, and each step weighs the row by its share of the decayed weight, as recursive prediction error with a forgetting factor does.
+`sarima` uses statsmodels' `SARIMAX` parameterization. It buffers initial slots to fit a maximum-likelihood start, then steps parameters one row at a time via recursive prediction error. Without a `half_life`, every learned row carries equal weight. Give one when the dynamics drift: the start then fits the decayed likelihood, and each step weighs the row by its share of the decayed weight, as recursive prediction error under exponential decay does.
 
 1. **Set `seasonal_order=(P, D, Q, s)`** where `s` is the cycle length in slots. Setting `D=1` removes a fixed seasonal pattern by differencing against the same slot one cycle ago, and `Q=1` lets that pattern drift over time.
 2. **Set `order=(p, d, q)` for the non-seasonal dynamics.** Setting `p=1` models autocorrelation in the departure from the seasonal pattern, and `d=1` differences a wandering level.
