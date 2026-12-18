@@ -9422,6 +9422,116 @@ n = 40
 ideal = 0.0
 n = 40
 
+[group."second_opinion_sarima_decay.decay_grids"]
+tests = [
+    "tests/test_second_opinion_sarima_decay.py::test_eight_half_lives_after_a_change_the_recursion_is_the_exact_fit_again",
+    "tests/test_second_opinion_sarima_decay.py::test_the_recursion_is_the_exact_decayed_fit_on_the_grid[1000.0]",
+    "tests/test_second_opinion_sarima_decay.py::test_the_recursion_is_the_exact_decayed_fit_on_the_grid[250.0]",
+    "tests/test_second_opinion_sarima_decay.py::test_the_recursion_is_the_exact_decayed_fit_on_the_grid[4000.0]",
+]
+oracles = { "scipy" = "1.18.1" }
+dataset = ""
+
+[case."second_opinion_sarima_decay.decay_grids.change_h300_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_arma_05_04_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_arma_05_04_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_arma_09_m06_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_arma_09_m06_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_ma_m09_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_ma_m09_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_seasonal_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h1000_seasonal_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_arma_05_04_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_arma_05_04_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_arma_09_m06_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_arma_09_m06_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_ma_m09_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_ma_m09_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_seasonal_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h250_seasonal_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_arma_05_04_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_arma_05_04_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_arma_09_m06_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_arma_09_m06_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_ma_m09_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_ma_m09_gap_se"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_seasonal_d2"]
+ideal = 0.0
+n = 40
+
+[case."second_opinion_sarima_decay.decay_grids.h4000_seasonal_gap_se"]
+ideal = 0.0
+n = 40
+
 # --- raises
 
 [[raised]]

@@ -30,7 +30,6 @@ that share none of the bank's arithmetic:
 
 from __future__ import annotations
 
-import ledger
 import numpy as np
 import polars as pl
 import pytest
@@ -38,6 +37,7 @@ import statsmodels.api as sm
 from scipy.optimize import minimize
 from scipy.signal import lfilter
 
+import ledger
 from rheon import polars as rp
 
 TIER = "mixed"

@@ -134,13 +134,14 @@ functions or window operators, outside the `Moves:` grammar.
   11,080 to 12,620 for EGARCH, for the decay's factor, the decayed sums and
   the running identification gate's Cholesky of `H` on each report. The
   undecayed path adds two branches a row.
-- **`sarima` under a decay** costs about 400 instructions more a row
+- **`sarima` under a decay** costs about 500 instructions more a row
   through the bank on arm64 (the dev-wheel build, an ARMA(1,1) with a
   seasonal MA at 24, one target, 200,000 rows, counted by
-  `/usr/bin/time -l`, two runs each: about 11,100 a row undecayed, 11,500
-  decayed), for the decay's factor and the decayed weight (and, with
-  `enforce_invertibility` off, the invertibility check of each candidate
-  step). The undecayed path adds a few branches a row.
+  `/usr/bin/time -l` less a run that only builds the frame, two runs each:
+  about 11,700 a row undecayed, 12,200 decayed), for the decay's factor,
+  the decayed weights, the region check of each candidate step and the
+  running gate's Cholesky factor and inverse of `R`. The undecayed path
+  adds a few branches a row.
 
 ## [2.2.0] — 2026-12-17
 
