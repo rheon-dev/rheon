@@ -2590,3 +2590,31 @@ move their specs' pins and, where the gate now withholds, `pred_*` and
 (`specs`, `kept`, `tier_a`, `since`) holds it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec/gate_form_tests.rs` holds the pins.
+
+An eighty-fifth, **granted by the user** (2026-12-18, in chat: "Exception
+granted", relayed by the coordinator; drafted by PLAN 795's worker; the
+eighty-third and eighty-fourth are two 2.1.0 cases on another branch). From
+795 a `kalman` re-map that cannot carry a slot -- its scale moved by more
+than a factor of `REMAP_LIMIT` (1024) either way, its mean by more than 1024
+of the anchor's scale, or one of its own numbers (`b_i a_i`, `P_ii a_i²`,
+the factor's `a_i C_i·`) not finite -- re-opens that slot: its coefficient
+and its row and column of `P` go to 0, the other slots are re-mapped, and
+the next row that observes the target sizes it again at its prior. 2.2.0
+refused such a re-map whole and kept `b` and `P` as numbers of the new
+coordinates, which reads the slot's variance `a_i²` times too small and,
+with no process noise, pinned the slope for good (a feature whose first two
+values fell within about 2e-3 of its spread: -0.01 against a truth of 2
+after 3,000 rows). A change of definition (tier (c)). What continues: every
+saved state loads, re-saves its own bytes and goes on under the new rule; a
+slot a released state already holds pinned stays as it was saved (a
+collapsed variance cannot be told from a converged one by reading a state),
+and any later re-map past the limit re-opens. The relaxation: the kept
+fixture `v75/kalman_smooth_break` (its case steps a feature of 1e7 on
+purpose, so its build passes through such a re-map) cannot save the current
+fixture's bytes of the same case, whose slot this build re-opened on the
+same rows. It loads, saves bytes that load back the same (tier (a)), and
+goes on to its frozen continuation to the bit. `v72/kalman_smooth_break`
+was already held to tier (a) alone (`kalman_discount::kept`). The current
+schema-76 `kalman_smooth_break` is regenerated. `REOPENED_SLOT` in
+`crates/rheon-core/tests/state_fixtures.rs` holds it, in
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

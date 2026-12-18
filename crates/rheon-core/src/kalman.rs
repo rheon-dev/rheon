@@ -3712,7 +3712,11 @@ fn transit(b: &mut [f64], phi: &[f64], g: Option<&[f64]>) {
 /// re-map left a slope's variance at −3.6e149 and the filter never
 /// recovered (`tests/model_contract.rs`, `kalman_recovers_from_bounded_extremes`,
 /// the reverting filter). A row of ordinary data moves a mean by a fraction
-/// of a scale: past this it is thousands of standard deviations out.
+/// of a settled scale: past this it is thousands of standard deviations
+/// out, or the anchor's scale was not yet settled (a feature's first two
+/// values within about 2e-3 of its spread). Either way a slot past it is
+/// re-opened, not carried ([`Kalman::follow_the_moments`]; docs/PLAN.md
+/// task 795).
 const REMAP_LIMIT: f64 = 1024.0;
 
 /// Whether a configuration keeps the weight scale's counts: the linear

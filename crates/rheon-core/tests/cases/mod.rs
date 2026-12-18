@@ -2018,8 +2018,9 @@ pub fn all() -> Vec<Case> {
             3
         ),
         // A break inside the ring: twenty rows, then one whose feature moves
-        // the moments past what a re-map carries, so the re-map is refused
-        // and the slot before it keeps its filtered pair (an empty gain).
+        // the moments past what a re-map carries, so the slot is re-opened
+        // (2.2.0 refused the re-map whole) and the smoother's slot before it
+        // keeps its filtered pair (an empty gain).
         case!(
             "kalman_smooth_break",
             "Kalman",
