@@ -555,8 +555,10 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/spectral.rs",
         case: Case::DeferredOverlap,
-        fns: &["cos", "sin"],
-        note: "running phase rotation (Case 2); deferred for active spectral branch",
+        fns: &["cos", "hypot", "sin"],
+        note: "running phase rotation (Case 2), and `hypot` in the linear sums' certificate, \
+               which decides a restart at the rounding (Case 1); deferred for active spectral \
+               branch",
     },
     Entry {
         path: "rheon-core/src/streampca.rs",

@@ -354,10 +354,9 @@ use rheon_core::{
 /// exactly and continues to the bit. The form with anchors is the cases
 /// `spectral_ls_level` and `spectral_window_level`
 /// ([`spectral_keeps_each_targets_anchor`]). 2.1.0 wrote states at a
-/// level too, and its own files of both cases do not convert: they load
-/// and re-save the same, but go on with numbers where 2.1.0 went on with
-/// none (and `spectral_window_level`'s `weight_sum` moves). No exception
-/// covers that, so `v72/` keeps neither until the user decides (task 793).
+/// level too, and its own files of both cases do not convert: they go on
+/// with numbers where 2.1.0 went on with none. `v72/` keeps both since
+/// task 798, under rule 5's 87th exception (`spectral_level_kept`).
 ///
 /// Also 72 kept since 73 (PLAN 641; review 2026-12-05, THY-23): `gmm`
 /// under `tied` keeps the shared covariance as the components' covariances
@@ -1448,7 +1447,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 47),
     (64, 78),
     (67, 84),
-    (72, 315),
+    (72, 317),
     (75, 394),
 ];
 
@@ -1672,6 +1671,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if glm_own_size::kept(schema, f.name) {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
+                continue;
+            }
+            if spectral_level_kept::kept(schema, f.name) {
+                spectral_level_kept::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
@@ -2666,6 +2669,8 @@ mod realized_bv;
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
+#[path = "state_fixtures_parts/spectral_level_kept.rs"]
+mod spectral_level_kept;
 
 /// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
 /// `sgd_huber_refit` are saved with every target's buffer part full -- rows
