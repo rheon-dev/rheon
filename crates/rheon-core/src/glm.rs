@@ -498,9 +498,13 @@
 //! with each counted by its weight and its decay squared; `W/Q`'s inverse
 //! without decay), so the error is `u` times the form above: `G` and the
 //! ridge in units of the mean row, the scores' spread `Σ λ^(2 age) w² W
-//! x̃x̃' ≈ u ρ G`. A row's weight says how much it counts beside the others,
-//! not how precise its target is, so a factor on every weight moves no
-//! reading of the rows: read at the weights themselves, weights of `1e-3`
+//! x̃x̃' ≈ u ρ G`, the weighted fit's own sandwich `G⁻¹BG⁻¹` collapsed where
+//! the weights do not vary with the features (statsmodels' `var_weights`
+//! HC0 is the oracle). Each row is one observation, and its weight says how
+//! much it counts beside the others, not how precise its target is or how
+//! many observations it stands for, so a factor on every weight moves no
+//! reading of the rows (a row of `w` trials or exposure `w` reads about `√u`
+//! too wide): read at the weights themselves, weights of `1e-3`
 //! read every row's error 1,000 times too large, and 2,518 to 3,000 rows of
 //! 3,000 were withheld where 15 to 51 were at weights of 1. `u` is 1 to the bit
 //! while every weight has been 0 or 1. The ridge itself is `R` pseudo-rows
@@ -643,8 +647,9 @@
 //! the target's weight) and `n_features + 1` more (each feature's mean
 //! square over the target's rows, and their weight), 4 more a target for
 //! the Gamma's and the Tweedie's dispersion under the gate, the shared weight,
-//! once a row has weighed other than 0 or 1 the squares `Q` beside it (a
-//! number and a power of two a target, *The gate*),
+//! the squares `Q` beside it (a number and a power of two a target, *The
+//! gate*), kept once: in the default `min_weight` floor's sums for Kish's
+//! size where it keeps them, else once a row has weighed other than 0 or 1,
 //! with no refit `k + 2` more a target while its level waits,
 //! and until each target's refit runs its buffer of `n_features + 2`
 //! numbers a row: `refit_rows` rows under a count, and under the adaptive
@@ -1321,10 +1326,12 @@ pub struct Glm {
     /// decay squared as in `w_target_d2` (`Q ← λ² Q + w²`): the weights' own
     /// size `u = Q / w_target_d2` ([`Glm::weight_unit`]), at which the gate
     /// reads the rows (the module docs, *The gate*), so that a factor on
-    /// every weight moves no reading. Kept from the first learned row
-    /// whose weight is neither 0 nor 1, started there from `w_target_d2`
-    /// (the same sum to the bit while every weight has been 0 or 1); empty,
-    /// and not written, before then, where `Q` is `w_target_d2` itself.
+    /// every weight moves no reading. The same sum as [`Glm::kish`]'s, so
+    /// kept only while that one is not: from the first learned row whose
+    /// weight is neither 0 nor 1, started there from `w_target_d2` (the same
+    /// sum to the bit while every weight has been 0 or 1), and handed to
+    /// `kish` when the floor takes up Kish's size. Empty, and not written,
+    /// otherwise, where `Q` is `kish`'s or `w_target_d2` itself.
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     w_target_sq: crate::sqsum::Squares,
     /// Per target, `G`'s lower triangle packed row by row.
@@ -1420,7 +1427,9 @@ pub struct Glm {
     /// by the square of the decay: kept while the default `min_weight`
     /// floor reads Kish's size `w_target² / Σw²`
     /// ([`OnlineModel::min_weight_kish`]), and empty, and not written,
-    /// while the floor reads the weight (schema 75).
+    /// while the floor reads the weight (schema 75). The weights' own size
+    /// reads it too while it is kept ([`Glm::weight_unit`]), so that a
+    /// state saved with it goes on at the `u` of its history.
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
 }
@@ -2573,12 +2582,24 @@ impl Glm {
     /// moves. 1 to the bit while every weight has been 0 or 1.
     #[inline]
     fn weight_unit(&self, j: usize) -> f64 {
-        if self.w_target_sq.is_on() {
-            self.w_target_sq
-                .share(j, self.w_target_d2[j])
-                .unwrap_or(1.0)
+        match self.squares() {
+            Some(sq) => sq.share(j, self.w_target_d2[j]).unwrap_or(1.0),
+            None => 1.0,
+        }
+    }
+
+    /// The sums of squared weights the model keeps: the floor's
+    /// ([`Glm::kish`]) where it keeps them, else the gate's own
+    /// ([`Glm::w_target_sq`]); never both. `None` while neither is kept,
+    /// where `Q` is `w_target_d2`.
+    #[inline]
+    fn squares(&self) -> Option<&crate::sqsum::Squares> {
+        if self.kish.is_on() {
+            Some(&self.kish)
+        } else if self.w_target_sq.is_on() {
+            Some(&self.w_target_sq)
         } else {
-            1.0
+            None
         }
     }
 
@@ -2832,8 +2853,11 @@ impl Glm {
                     // `G₀₀` over the weight of its rows: the rows' mean
                     // `μ^(2−p)`, whatever the weights' size. `S_rows`, a
                     // count of the same rows, is that weight to the bit while
-                    // every weight has been 0 or 1.
-                    let rows_w = if self.w_target_sq.is_on() {
+                    // every weight has been 0 or 1 (`Q` the sum `d` itself).
+                    let rows_w = if self
+                        .squares()
+                        .is_some_and(|sq| !sq.is_weight(j, self.w_target_d2[j]))
+                    {
                         self.w_target[j]
                     } else {
                         s_rows
@@ -4569,8 +4593,27 @@ impl OnlineModel for Glm {
         self.kish.is_on()
     }
 
+    /// The floor's sums are the gate's ([`Glm::squares`]): taken up from
+    /// the gate's own where it keeps them, else from `w_target_d2` (the sum
+    /// of the squares to the bit while every weight has been 0 or 1, decay
+    /// and all, so the floor reads what a stream that kept them from its
+    /// first row reads); dropped to the gate's own where they say more than
+    /// `w_target_d2` does.
     fn set_min_weight_kish(&mut self, on: bool) {
-        self.kish.set_on(on, &self.w_target);
+        if on {
+            if !self.kish.is_on() {
+                self.kish = if self.w_target_sq.is_on() {
+                    std::mem::take(&mut self.w_target_sq)
+                } else {
+                    crate::sqsum::Squares::as_counts(&self.w_target_d2)
+                };
+            }
+        } else if self.kish.is_on() {
+            let sq = std::mem::take(&mut self.kish);
+            if !sq.is_weights(&self.w_target_d2) {
+                self.w_target_sq = sq;
+            }
+        }
     }
 
     fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
@@ -4986,7 +5029,8 @@ impl OnlineModel for Glm {
         );
         // The squares part from `w_target_d2` at the first row whose
         // weight's square is not itself: the two sums to the bit until then.
-        if !self.w_target_sq.is_on() && weight != 0.0 && weight != 1.0 {
+        // The floor's sums, where kept, are the same sums already.
+        if !self.kish.is_on() && !self.w_target_sq.is_on() && weight != 0.0 && weight != 1.0 {
             self.w_target_sq = crate::sqsum::Squares::as_counts(&self.w_target_d2);
         }
         crate::model::age_target_weights(
@@ -5193,6 +5237,8 @@ impl OnlineModel for Glm {
                     && m.w_target_d2.len() == n
                     && m.w_target_sq.fits(n)
                     && m.kish.fits(n)
+                    // One sum of the squares, never two.
+                    && !(m.w_target_sq.is_on() && m.kish.is_on())
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n

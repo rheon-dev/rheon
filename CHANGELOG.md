@@ -124,33 +124,55 @@ functions or window operators, outside the `Moves:` grammar.
   the fit's error at the weights as precisions: weights times `1e-3` read
   every row's error 1,000 times too large, and 2,518 to 3,000 rows of 3,000
   were withheld as `not_identified` where 15 to 51 were at weights of 1 (four
-  families, with and without a half-life, log-normal weights). The rows are
-  now read at their weights over `u = Q/d`, `Q` the decayed sum of the
-  squared weights and `d` that of the weights with each decay squared (the
-  weights' mean, `W/Q`'s inverse without decay): in the gate's `s²`, its
-  `se_eta`, the dispersion's count and the degrees of freedom a refit hands
-  it, the refit's precision check, the observed events' bound, the error
-  inflation, and the second-order term, whose bias correction read at the
-  weights moved the fit itself: over 20 Poisson streams of 4,000 rows at
-  log-normal weights the intercept's mean signed gap to statsmodels' batch
-  fit was 0.058 of its standard error, and -1.17 at the weights times
-  `2^-10`; it is 0.005 at both (binomial: -0.013 and 0.054, now 0.002).
-  The Tweedie's zero-fraction bound reads the rows' mean `μ^(2−p)` from
-  `G₀₀` over their weight rather than their count. Weights times `c` beside
-  `ridge` times `c` now give the same predictions, nulls and `se_eta`, to
-  the bit at a power of two. The ridge is still `R` pseudo-rows of weight 1,
-  so a factor on the weights alone still moves the fit, and the gate with
-  it: at weights times `1e-3` the default ridge is a thousand rows' worth,
-  and withholds fewer rows than at weights of 1 (8 to 33 against 27 to 108
-  on the streams above). With every weight 0 or 1, `u` is 1 to the bit and
-  nothing moves. *Saved states* (tier (c)): `u`'s squares are kept from the
-  first row whose weight is neither 0 nor 1 (8 bytes and a power of two a
-  target), and a state saved without them starts them there from `d`, so a
-  state whose rows all weighed 0 or 1 continues to the bit, and one with
-  other weights continues from its fit and its sums as saved, `u` reading 1
-  for its history and moving to the weights' own size as the rows after the
-  load outweigh it. Moves: `glm.pred_*`, `glm.resid_*`, `glm.coef`,
-  `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
+  families, with and without a half-life, log-normal weights). A weight now
+  means one thing throughout `glm`, as in `ewridge`, `rls` and the default
+  `min_weight` floor: each row is one observation, and its weight how much it
+  counts. The rows are read at their weights over their own size `u = Q/d`,
+  `Q` the decayed sum of the squared weights and `d` that of the weights with
+  each decay squared (`Σw²/Σw` without decay), so they sum to Kish's size:
+  in the gate's `s²`, its `se_eta`, the dispersion's count and the degrees
+  of freedom a refit hands it, the refit's precision check, the observed
+  events' bound, the error inflation, and the second-order term. `se_eta` is
+  then the weighted fit's sampling error: against statsmodels' HC0 sandwich
+  of the same fit (`var_weights`, weights drawn apart from the features) it
+  agrees within its sampling noise, and over 1,000 simulated streams at
+  log-normal weights `η̂ ± 1.96 se_eta` covers the true `η` 95% of the time,
+  where the old reading covered 66%. The second-order term's bias
+  correction, read at the weights, moved the fit itself: over 20 Poisson
+  streams of 4,000 rows at log-normal weights the intercept's mean signed gap
+  to statsmodels' batch fit was 0.058 of its standard error, and -1.17 at the
+  weights times `2^-10`; it is 0.005 at both (binomial: -0.013 and 0.054, now
+  0.002). The Tweedie's zero-fraction bound reads the rows' mean `μ^(2−p)`
+  from `G₀₀` over their weight rather than their count. Weights times `c`
+  beside `ridge` times `c` now give the same predictions, nulls and
+  `se_eta`, to the bit at a power of two. With every weight 0 or 1, `u` is 1
+  to the bit and nothing moves. What it costs: a row that stands for `w`
+  observations (a binomial proportion with `weight = trials`, a Poisson rate
+  with `weight = exposure`) was read exactly and is now read as one
+  observation, its `se_eta` about `√u` too wide (5 times at trials of 2 to
+  40), the gate later, and the second-order term over-corrects its intercept
+  by 0.2 to 0.9 of the batch fit's standard error (exposures of 20 to 500).
+  The ridge is still `R` pseudo-rows of weight 1, so a factor on the weights
+  alone still moves the fit: at weights times `1e-3` the default ridge is a
+  thousand rows' worth, its bias is in no standard error, and every row is
+  served while `η̂ ± 1.96 se_eta` covers the true `η` only 61% to 72% of the
+  time (Poisson, binomial and Gamma, 1,000 simulated streams); 8 to 33 rows
+  are withheld against 27 to 108 at weights of 1 on the streams above.
+  *Saved states* (tier (c)): `Q` is the sum the default `min_weight` floor
+  already keeps for Kish's size, and is kept once: in the floor's sums where
+  it reads them, else from the first row whose weight is neither 0 nor 1 (8
+  bytes and a power of two a target). A state saved with the floor's sums
+  continues at its history's own `u`; one saved without them starts them
+  from `d` (the sum of the squares to the bit while every weight has been 0
+  or 1), so a state whose rows all weighed 0 or 1 continues to the bit, and
+  one with other weights continues from its fit and sums as saved, `u`
+  reading 1 for its history until the rows after the load outweigh it. A
+  floor taken up on a loaded state that kept no sums (a state saved before
+  the floor read Kish's size) starts from `d` too, where it started from the
+  weight: the same under unit weights without decay, and under decay Kish's
+  size of the unit-weight rows a stream that kept them from its first row
+  reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
 
 ### Performance
 

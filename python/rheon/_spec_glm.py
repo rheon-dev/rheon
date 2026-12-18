@@ -49,12 +49,21 @@ def glm(
 
     Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
-    :mod:`rheon.spec`. Row weights weigh each row's deviance in the fit, as
-    statsmodels ``freq_weights`` do, and ``min_weight`` counts each target's own
-    valid rows. The standard errors the ``max_se`` gate reads take the weights
-    as relative, at their own mean (``sum(w**2) / sum(w)``, decayed), so
-    multiplying every weight by a constant moves no gate; only ``ridge``,
-    ``R`` pseudo-rows of weight 1, is in the weights' units.
+    :mod:`rheon.spec`. Each row is one observation from the family, whatever
+    its weight; the weight says how much it counts beside the other rows. The
+    fit weighs each row's deviance by it, and the standard errors (the ones
+    ``max_se`` gates on, ``se_eta``, the error inflation) are the weighted
+    fit's own sampling error, which has ``sum(w**2)`` in it: the rows read at
+    their weights over their own mean ``u = sum(w**2) / sum(w)`` (decayed),
+    so they sum to Kish's size, as in ``ewridge`` and ``rls``. Multiplying
+    every weight by a constant therefore moves no standard error and no gate;
+    only ``ridge``, ``R`` pseudo-rows of weight 1, is in the weights' units.
+    Two limits follow. A row that stands for ``w`` observations (a proportion
+    of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
+    standard errors read about ``sqrt(u)`` too wide and the gate opens later.
+    And weights that vary with the features are read through the one number
+    ``u``: the error of a direction the heavy rows favour reads somewhat low.
+    ``min_weight`` counts each target's own valid rows.
 
     ``targets``
         Target columns to fit independently. Any non-null value outside the

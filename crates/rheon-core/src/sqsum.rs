@@ -601,6 +601,26 @@ impl Squares {
         (r > 0.0 && r.is_finite()).then_some(r)
     }
 
+    /// Whether every tracker's sum is `weights`' own, to the bit, at no
+    /// power of two: the sums a row of weight 0 or 1 at a time leaves, where
+    /// the squares say nothing the weights do not.
+    pub(crate) fn is_weights(&self, weights: &[f64]) -> bool {
+        self.q.len() == weights.len()
+            && self.s.iter().all(|&s| s == 0)
+            && self
+                .q
+                .iter()
+                .zip(weights)
+                .all(|(q, w)| q.to_bits() == w.to_bits())
+    }
+
+    /// Whether tracker `j`'s sum is the weight `w` itself, to the bit
+    /// ([`Self::is_weights`] for one tracker).
+    #[inline]
+    pub(crate) fn is_weight(&self, j: usize, w: f64) -> bool {
+        self.s[j] == 0 && self.q[j].to_bits() == w.to_bits()
+    }
+
     /// Whether a loaded set is whole: none kept, or one sum a tracker of
     /// `n`, each a number of at least 0 at a power a weight makes.
     pub(crate) fn fits(&self, n: usize) -> bool {

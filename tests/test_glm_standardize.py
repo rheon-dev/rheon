@@ -177,10 +177,17 @@ def test_a_feature_with_no_spread_yet_takes_the_unit_penalty(varies_from):
     got = out.unnest("m")
     pred = got["pred_y"].to_numpy()
     # The feature's first move off its one value is withheld: with no spread
-    # it has no scale, so no ridge identifies a departure from it. The next
-    # row it has a spread, and the one pass serves from there on.
-    assert got["withheld_reason"][300] == "not_identified"
-    assert np.isfinite(np.delete(pred[50:], 250)).all()
+    # it has no scale, so no ridge identifies a departure from it. From the
+    # next row it has a spread, which the gate reads at the weights' own size
+    # (here about 1.4, so a row or two more while that spread is one move's),
+    # and once it serves, the one pass serves from there on.
+    why = got["withheld_reason"].to_list()
+    assert why[300] == "not_identified"
+    served = np.isfinite(pred)
+    assert served[50:300].all()
+    first = 300 + int(np.argmax(served[300:]))
+    assert first > 300 and served[first:].all(), first
+    assert all(r == "not_identified" for r in why[300:first])
 
 
 def test_the_builders_default_is_true_and_none_leaves_the_key_out():

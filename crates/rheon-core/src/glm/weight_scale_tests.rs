@@ -186,3 +186,90 @@ fn unit_weights_scaled_by_a_power_of_two_move_no_bit() {
         }
     }
 }
+
+/// **The floor's sums are the gate's.** With the default floor reading
+/// Kish's size the model keeps `Σ λ^(2 age) w²` once, in `kish`, and `u`
+/// reads it: the same sums, to the bit, as the gate's own where the floor
+/// reads the weight, so every prediction and `se_eta` agrees. A state saved
+/// with the floor's sums goes on at its history's `u` (not 1); the sums pass
+/// to the gate's own when the floor drops them and back when it takes them
+/// up; and at weights of 0 and 1 the floor's sums are `d` itself, so `u` is
+/// 1 to the bit there under decay too.
+#[test]
+fn the_floor_and_the_gate_keep_one_sum_of_squares() {
+    for half in [f64::INFINITY, 30.0] {
+        let cfg = GlmCfg {
+            decay: if half.is_finite() {
+                Decay::Halflife(half)
+            } else {
+                Decay::Lam(1.0)
+            },
+            standardize: Some(true),
+            adaptive_refit: true,
+            emit_se_eta: true,
+            ..cfg_of(GlmFamily::Poisson, 3, 0)
+        };
+        let data = rows(GlmFamily::Poisson, 400, 5);
+        let step = |m: &mut Glm, i: usize, w: f64| {
+            let out = m.step(&data[i].0, &[Some(data[i].1)], 1.0, w);
+            let se = match &out.extra {
+                Some(crate::Extra::Glm { se_eta }) => se_eta[0],
+                _ => f64::NAN,
+            };
+            (out.pred[0].to_bits(), se.to_bits())
+        };
+        let mut own = Glm::new(cfg.clone()).unwrap();
+        let mut floor = Glm::new(cfg.clone()).unwrap();
+        floor.set_min_weight_kish(true);
+        // Unit weights first: the floor's sums are `d` to the bit.
+        for i in 0..50 {
+            let w = f64::from(i % 9 != 4);
+            assert_eq!(
+                step(&mut own, i, w),
+                step(&mut floor, i, w),
+                "{half}: row {i}"
+            );
+        }
+        assert!(floor.kish.is_weights(&floor.w_target_d2), "{half}");
+        assert_eq!(floor.weight_unit(0).to_bits(), 1.0_f64.to_bits());
+        for i in 50..250 {
+            let w = weight(i);
+            assert_eq!(
+                step(&mut own, i, w),
+                step(&mut floor, i, w),
+                "{half}: row {i}"
+            );
+        }
+        assert!(own.w_target_sq.is_on() && !own.kish.is_on());
+        assert!(floor.kish.is_on() && !floor.w_target_sq.is_on());
+        let u = floor.weight_unit(0);
+        assert!(u > 1.0, "{half}: {u}");
+        assert_eq!(own.weight_unit(0).to_bits(), u.to_bits());
+        // Saved and loaded, the floor's state reads its own `u`.
+        let back: Glm = serde_json::from_str(&serde_json::to_string(&floor).unwrap()).unwrap();
+        assert_eq!(back.weight_unit(0).to_bits(), u.to_bits());
+        // The floor dropped: the sums pass to the gate's own, and back.
+        floor.set_min_weight_kish(false);
+        assert!(floor.w_target_sq.is_on() && !floor.kish.is_on());
+        assert_eq!(floor.weight_unit(0).to_bits(), u.to_bits());
+        floor.set_min_weight_kish(true);
+        assert!(floor.kish.is_on() && !floor.w_target_sq.is_on());
+        for i in 250..400 {
+            let w = weight(i);
+            assert_eq!(
+                step(&mut own, i, w),
+                step(&mut floor, i, w),
+                "{half}: row {i}"
+            );
+        }
+        // Dropped at weights of 0 and 1, the floor's sums say nothing `d`
+        // does not, and none are kept.
+        let mut unit = Glm::new(cfg).unwrap();
+        unit.set_min_weight_kish(true);
+        for i in 0..40 {
+            step(&mut unit, i, 1.0);
+        }
+        unit.set_min_weight_kish(false);
+        assert!(!unit.kish.is_on() && !unit.w_target_sq.is_on());
+    }
+}
