@@ -208,9 +208,13 @@
 //! target's at most its share of what `max_state_bytes` leaves beside the
 //! rest ([`SarimaCfg::buffer_slots`]): past it the oldest entries are
 //! dropped, so the state never passes the cap and no run is stopped.
-//! Under a decay, the decay in the settings (written only when it decays)
-//! and the forward scale `g`, written only while it is not 1, which is only
-//! while some target buffers.
+//! Under a decay, the decay in the settings (written only when it decays:
+//! 25 bytes for a half-life) and the forward scale `g`, written only while
+//! it is not 1, which is only while some target buffers (17 bytes); the
+//! bound above counts 48 for the two. Measured on a saved ARMA(1,1) bank,
+//! 4,207 bytes buffering and 2,619 started without a decay, 4,257 and
+//! 2,652 with a half-life of 200 (the bank's spec writes its `half_life`
+//! too).
 
 mod est;
 mod poly;

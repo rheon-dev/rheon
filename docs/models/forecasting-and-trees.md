@@ -264,12 +264,12 @@ Online seasonal ARIMA with optional exogenous features (`SARIMAX(order, seasonal
 | **Use when** | A series needs exact non-seasonal or seasonal differencing and moving-average error terms (`SARIMAX`); use [`ar`](#ar--an-autoregression-on-the-targets-own-past) for decaying pure autoregression. |
 | **Inputs & outputs** | `targets`, optional `features`, `order`, `seasonal_order` → `pred_<t>`, `resid_<t>`, `coef`. |
 | **Cost & state** | $O(n^3)$ RPE step per row per target ($n = k + p + q + P + Q$); $O(n^2 + L k)$ state (+ startup buffer). |
-| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (weights every learned row equally). |
+| **Decay & window** | `half_life` or `lam` where the parameters are estimated (a weighted likelihood, recursive prediction error with a forgetting factor); without one, every learned row weighs equally. Refuses a decay beside `params`, and `window_size`. |
 | **Warm-up & gates** | Default `min_weight=0`; buffers startup until MLE clears `max_se`, emitting `below_warm_rows`, `not_identified`, `not_converged`, `on_bound`, or `above_max_state_bytes`. |
 
-Use `sarima` to predict a series one step ahead when moving-average terms or seasonal differencing are essential—such as hourly load with a daily cycle or weekly counts. The model performs exact differencing and maintains its own lag buffers. All learned rows receive equal weight (exponential decay is not supported).
+Use `sarima` to predict a series one step ahead when moving-average terms or seasonal differencing are essential—such as hourly load with a daily cycle or weekly counts. The model performs exact differencing and maintains its own lag buffers. Without a `half_life`, every learned row carries equal weight; with one, the estimated parameters follow a series whose dynamics drift, each row weighted by `0.5 ** (age / half_life)`.
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima), and output fields in [OUTPUTS.md](../OUTPUTS.md#sarima). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes). `features` is optional, and `half_life` and `lam` are refused.
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima), and output fields in [OUTPUTS.md](../OUTPUTS.md#sarima). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes). `features` is optional. `half_life` and `lam` are taken where the parameters are estimated, and refused beside `params`, which a decay would not move.
 
 #### The update
 
@@ -282,20 +282,20 @@ The feature check catches collinear inputs that identify ARMA polynomials while 
 ```math
 \begin{aligned}
 \text{pred}_t &= xw_t^\top \beta - \sum_i A_i z_{t-i} + \sum_j C_j e_{t-j}, & z &= w - xw^\top \beta \\
-V' &= V + w, & a &= \frac{w}{V'} \\
+V' &= f V + w, & a &= \frac{w}{V'} \\
 R' &= R + a(\psi \psi^\top - R) \\
 x' &= x + a\, (R')^{-1} \psi e_t \\
 \sigma'^2 &= \sigma^2 + a(e_t^2 - \sigma^2)
 \end{aligned}
 ```
 
-Here `A` and `C` hold the non-leading coefficients of `φ(B)Φ(B^s)` and `θ(B)Θ(B^s)`, and `pred` inverts differencing back to the original level. Zero-weight rows and null targets preserve seasonal lag alignment without changing parameters and predict through cleanly. Before startup acceptance, rows emit `withheld_reason = "below_warm_rows"` while buffering or `"not_identified"` while trial fits remain above `max_se`.
+Here `f` is the row's decay factor, `0.5 ** (age / half_life)` for its clock step (`1` without a decay), so `V` is the decayed weight of the rows learned and `a` the row's share of it: Ljung and Söderström's recursive prediction error with a forgetting factor. Under a decay the start buffers each slot at its decayed weight and maximizes the decayed conditional likelihood `Σ w f(age) e²`; Kish's count of the decayed weights gates it. A started target whose decayed weight falls below the parameter count's worth of rows' weight (as after a long gap) goes back to its start, and a step that would take the moving-average polynomial from invertible to not is not taken. `A` and `C` hold the non-leading coefficients of `φ(B)Φ(B^s)` and `θ(B)Θ(B^s)`, and `pred` inverts differencing back to the original level. Zero-weight rows and null targets preserve seasonal lag alignment without changing parameters and predict through cleanly. Before startup acceptance, rows emit `withheld_reason = "below_warm_rows"` while buffering or `"not_identified"` while trial fits remain above `max_se`.
 
 #### Notes
 
 **Reference parity.** Across fifty `3,000`-row seeds of `(1,0,0)(0,0,1,4)`, `(1,0,1)`, and `(0,1,1)`, startup opened between `162` and `366` rows. Final online parameters landed within `0.0071` of statsmodels' `SARIMAX.fit` on every ARMA term and `0.0042` relative on `σ²` (`≤ 0.35` standard errors).
 
-**State footprint.** After startup, each target uses `9 (n + 2 + n² + L (6 + 2k))` bytes, with `n = k + p + q + P + Q` and `L = max(p + sP, q + sQ, 1)`. That comes to `1,548` bytes for `(1,1,1)(1,1,1,24)` and `9,324` bytes at `s = 168`. During startup buffering, each buffered row takes `9 (2 + k)` bytes under `max_state_bytes`.
+**State footprint.** After startup, each target uses `9 (n + 2 + n² + L (6 + 2k))` bytes, with `n = k + p + q + P + Q` and `L = max(p + sP, q + sQ, 1)`. That comes to `1,548` bytes for `(1,1,1)(1,1,1,24)` and `9,324` bytes at `s = 168`. During startup buffering, each buffered row takes `9 (2 + k)` bytes under `max_state_bytes`. A decay adds its setting (25 bytes for a half-life) and, while a target buffers, a forward scale (17 bytes).
 
 ### `vector_ar` — a vector autoregression with Granger tests
 

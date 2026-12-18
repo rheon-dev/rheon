@@ -59,8 +59,13 @@ def exact(z: np.ndarray, w: np.ndarray, start: np.ndarray) -> tuple[np.ndarray, 
     def ssq(par: np.ndarray) -> float:
         return float(np.dot(w, residuals(par, z) ** 2))
 
-    best = minimize(ssq, start, method="L-BFGS-B", bounds=[(-0.999, 0.999)] * 2,
-                    options={"ftol": 1e-15, "gtol": 1e-12, "maxiter": 2000})
+    best = minimize(
+        ssq,
+        start,
+        method="L-BFGS-B",
+        bounds=[(-0.999, 0.999)] * 2,
+        options={"ftol": 1e-15, "gtol": 1e-12, "maxiter": 2000},
+    )
     par = best.x
     e = residuals(par, z)
     sw = w.sum()
@@ -85,8 +90,10 @@ def bank(y: np.ndarray, **kw) -> pl.DataFrame:  # noqa: ANN003
 
 def coefs(out: pl.DataFrame) -> np.ndarray:
     """Each row's ``(phi, theta)``, NaN before the start."""
-    rows = [np.nan * np.ones(2) if c is None else np.asarray(c, float).ravel()[:2]
-            for c in out["coef"].to_list()]
+    rows = [
+        np.nan * np.ones(2) if c is None else np.asarray(c, float).ravel()[:2]
+        for c in out["coef"].to_list()
+    ]
     return np.stack(rows)
 
 

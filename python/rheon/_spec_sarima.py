@@ -244,8 +244,8 @@ def sarima(
     features (oldest slots roll off at the cap); after startup, each target
     holds ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
     ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``. A
-    decay adds its setting (about 20 bytes) and, while a target buffers, a
-    forward scale (17 bytes).
+    decay adds its setting (25 bytes for a half-life) and, while a target
+    buffers, a forward scale (17 bytes).
     """
     model: dict[str, Any] = {
         "type": "sarima",

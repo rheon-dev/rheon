@@ -72,6 +72,37 @@ functions or window operators, outside the `Moves:` grammar.
   more a target under a decay (184 for `garch`), the forward scale's 8
   while starting.
 
+- **`sarima` takes `half_life` or `lam` where its parameters are estimated
+  (PLAN 767).** Each learned row weighs `weight * 0.5 ** (age / half_life)`,
+  on rows or on the clock, so `phi`, `theta` and their seasonal terms follow
+  a series whose dynamics drift. The step is Ljung and Söderström's
+  recursive prediction error with a forgetting factor: the weight it divides
+  by is decayed, `V <- f V + w`, and the gain `a = w / V` steps the
+  information, the parameters and the innovation variance as before. The
+  start buffers its slots at their decayed weights (one forward scale,
+  brought down by an exact power of two past `2^64`) and maximizes the
+  decayed conditional likelihood `sum w f(age) e²`, gated by Kish's count of
+  those weights. A started target whose decayed weight, the row's own
+  included, falls under the parameter count times the row's weight (as after
+  a long gap, or a factor of 0) goes back to its start. Under a decay with
+  `enforce_invertibility` off, a step that would take the moving-average
+  polynomial from invertible to not is not taken, since the filtered
+  gradients run through its inverse. A decay beside `params` is refused (a
+  decay moves no given parameter), and `window_size` stays refused. Against
+  scipy's maximum of the exact decayed likelihood of every row: the start
+  within 1e-5 (three seeds); the recursion's parameters a median 0.09, 0.05
+  and 0.04 of the exact fit's standard error from it at half-lives of 250,
+  500 and 2,000 (at most 0.45, 30 rows checked each); after an AR(1)'s `phi`
+  moves from 0.7 to -0.5, 20 half-lives of 300 rows later the decayed
+  estimate is (-0.35, -0.21) against the exact decayed fit's (-0.35, -0.21),
+  where the undecayed estimate is (0.48, -0.43), a mix of the two
+  regimes. In Rust, the step is
+  held to a hand-written RPEM with a forgetting factor to 1e-9. No default
+  moves: without `half_life` or `lam` the model and its saved bytes are
+  unchanged to the bit (schema 75 is extended, not bumped). State: the decay
+  in the settings, 25 bytes for a half-life, and while a target buffers the
+  forward scale's 17.
+
 ### Performance
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
@@ -80,6 +111,13 @@ functions or window operators, outside the `Moves:` grammar.
   11,080 to 12,620 for EGARCH, for the decay's factor, the decayed sums and
   the running identification gate's Cholesky of `H` on each report. The
   undecayed path adds two branches a row.
+- **`sarima` under a decay** costs about 400 instructions more a row
+  through the bank on arm64 (the dev-wheel build, an ARMA(1,1) with a
+  seasonal MA at 24, one target, 200,000 rows, counted by
+  `/usr/bin/time -l`, two runs each: about 11,100 a row undecayed, 11,500
+  decayed), for the decay's factor and the decayed weight (and, with
+  `enforce_invertibility` off, the invertibility check of each candidate
+  step). The undecayed path adds a few branches a row.
 
 ## [2.2.0] — 2026-12-17
 

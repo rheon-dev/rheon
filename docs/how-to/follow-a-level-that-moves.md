@@ -143,7 +143,7 @@ At the default 500-row scale half-life, `"mad"` suffers seven times the error of
 
 ## Let `sarima` difference a seasonal series
 
-**`sarima` applies both regular and seasonal differencing internally, removing wandering levels and repeating cycles automatically.** It fits statsmodels' `SARIMAX` online: `order=(p, d, q)` takes `d` adjacent differences, and `seasonal_order=(P, D, Q, s)` takes `D` differences separated by period `s`. Each row's `pred_<t>` predicts the next observation from prior observations. Because `sarima` does not decay past rows, omit `half_life`. See [Forecast a seasonal series](forecast-a-seasonal-series.md) for seasonal modeling guidance.
+**`sarima` applies both regular and seasonal differencing internally, removing wandering levels and repeating cycles automatically.** It fits statsmodels' `SARIMAX` online: `order=(p, d, q)` takes `d` adjacent differences, and `seasonal_order=(P, D, Q, s)` takes `D` differences separated by period `s`. Each row's `pred_<t>` predicts the next observation from prior observations. Differencing follows the level without a decay; give `half_life` only when the dynamics themselves (its `phi` and `theta`) drift. See [Forecast a seasonal series](forecast-a-seasonal-series.md) for seasonal modeling guidance.
 
 1. **Set `order` and `seasonal_order`**, such as `(0, 1, 1)` and `(0, 1, 1, 24)` (the classic airline model for hourly data with a 24-hour cycle).
 2. **Run the query and read `pred_<t>` and `resid_<t>`.** Early rows remain withheld until parameter standard errors fall below `max_se`.

@@ -788,8 +788,8 @@ suffixes. Diagnostic switches add:
        horizon). ``break_wald`` computes the exact-variance ``chi2(k)`` Wald
        distance between twin least-squares fits at ``breaks_half_life`` and
        ``4 * breaks_half_life`` (waiting for ``2k`` rows; null when
-       ``breaks_half_life=inf``). On non-decaying models such as ``sarima``,
-       requires explicit ``breaks_half_life``.
+       ``breaks_half_life=inf``). On a model that decays nothing (``sarima``
+       with no ``half_life``, say), requires explicit ``breaks_half_life``.
    * - ``emit_specification``
      - ``ljung_box_<slot>``, ``breusch_pagan_<slot>``, ``ramsey_reset_<slot>``
      - Model-misspecification tests at ``specification_half_life`` and Kish size
