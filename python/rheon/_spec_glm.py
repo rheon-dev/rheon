@@ -49,9 +49,12 @@ def glm(
 
     Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
-    :mod:`rheon.spec`. Row weights act as likelihood frequency weights (like
-    statsmodels ``freq_weights``), and ``min_weight`` counts each target's own
-    valid rows.
+    :mod:`rheon.spec`. Row weights weigh each row's deviance in the fit, as
+    statsmodels ``freq_weights`` do, and ``min_weight`` counts each target's own
+    valid rows. The standard errors the ``max_se`` gate reads take the weights
+    as relative, at their own mean (``sum(w**2) / sum(w)``, decayed), so
+    multiplying every weight by a constant moves no gate; only ``ridge``,
+    ``R`` pseudo-rows of weight 1, is in the weights' units.
 
     ``targets``
         Target columns to fit independently. Any non-null value outside the

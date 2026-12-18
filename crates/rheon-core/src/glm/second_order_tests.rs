@@ -146,7 +146,9 @@ fn stream(family: GlmFamily, n: usize, seed: u64) -> Vec<([f64; 2], f64)> {
 /// cap, the exact step off, a half-life of 50 rows and weights 1 to 2:
 /// on every row from the 20th, a clone replays it longhand -- `G` decayed,
 /// the fit re-solved at the row's penalty, `v = min(ρ x̃'A G A x̃, 1/16)`
-/// by the LU, `ρ = λ Σ λ^{2a} w / Σ λ^a w` from sums kept here, `s' = w
+/// by the LU, `ρ = λ Σ λ^{2a} w² / Σ λ^a w` from sums kept here (the
+/// decay's share `λ Σ λ^{2a} w / Σ λ^a w` at the weights over their own
+/// size `Σ λ^{2a} w² / Σ λ^{2a} w`), `s' = w
 /// (y − μ) − ½ w μ'' v` (`μ''` = `μ`, `μ (1 − μ)(1 − 2μ)`), and `β' + s'
 /// a'` with `a'` by the LU -- and the model's coefficients are that to 1e-10
 /// relative. With the term switched off they are not (its size is held
@@ -163,7 +165,7 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
         let lam = c.decay.factor(1.0);
         let mut m = Glm::new(c.clone()).unwrap().unlevelled();
         m.work.unguarded = true;
-        let (mut sw, mut sw2) = (0.0, 0.0);
+        let (mut sw, mut sq) = (0.0, 0.0);
         let mut largest = 0.0_f64;
         for (i, (x, y)) in stream(family, 120, 7).iter().enumerate() {
             let w = 1.0 + (i % 3) as f64 * 0.5;
@@ -186,7 +188,7 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
                 let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
                 let xt = [1.0, x[0], x[1]];
                 let wk = fam.working(dot_aug(&before, x, true), *y).unwrap();
-                let rho = lam * sw2 / sw;
+                let rho = lam * sq / sw;
                 let v = (rho * sandwich(&g, &pen, &xt)).min(ADAPTIVE_H_CUT);
                 let mu2 = match family {
                     GlmFamily::Poisson => wk.mu,
@@ -211,7 +213,7 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
                 m.step(x, &[Some(*y)], 1.0, w);
             }
             sw = lam * sw + w;
-            sw2 = lam * lam * sw2 + w;
+            sq = lam * lam * sq + w * w;
         }
         assert!(largest > 1e-8, "{family:?}: the term moved nothing");
     }

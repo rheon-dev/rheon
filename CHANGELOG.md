@@ -117,6 +117,41 @@ functions or window operators, outside the `Moves:` grammar.
   (every node's watch with its rise and fall prefixes, live alternates on a
   branch and on a leaf with their races, a race all zero, the counters).
 
+### Fixed
+
+- **`glm` reads its rows at their weights over their own size, so a factor
+  on every weight moves no gate (PLAN 782).** The identification gate read
+  the fit's error at the weights as precisions: weights times `1e-3` read
+  every row's error 1,000 times too large, and 2,518 to 3,000 rows of 3,000
+  were withheld as `not_identified` where 15 to 51 were at weights of 1 (four
+  families, with and without a half-life, log-normal weights). The rows are
+  now read at their weights over `u = Q/d`, `Q` the decayed sum of the
+  squared weights and `d` that of the weights with each decay squared (the
+  weights' mean, `W/Q`'s inverse without decay): in the gate's `s²`, its
+  `se_eta`, the dispersion's count and the degrees of freedom a refit hands
+  it, the refit's precision check, the observed events' bound, the error
+  inflation, and the second-order term, whose bias correction read at the
+  weights moved the fit itself: over 20 Poisson streams of 4,000 rows at
+  log-normal weights the intercept's mean signed gap to statsmodels' batch
+  fit was 0.058 of its standard error, and -1.17 at the weights times
+  `2^-10`; it is 0.005 at both (binomial: -0.013 and 0.054, now 0.002).
+  The Tweedie's zero-fraction bound reads the rows' mean `μ^(2−p)` from
+  `G₀₀` over their weight rather than their count. Weights times `c` beside
+  `ridge` times `c` now give the same predictions, nulls and `se_eta`, to
+  the bit at a power of two. The ridge is still `R` pseudo-rows of weight 1,
+  so a factor on the weights alone still moves the fit, and the gate with
+  it: at weights times `1e-3` the default ridge is a thousand rows' worth,
+  and withholds fewer rows than at weights of 1 (8 to 33 against 27 to 108
+  on the streams above). With every weight 0 or 1, `u` is 1 to the bit and
+  nothing moves. *Saved states* (tier (c)): `u`'s squares are kept from the
+  first row whose weight is neither 0 nor 1 (8 bytes and a power of two a
+  target), and a state saved without them starts them there from `d`, so a
+  state whose rows all weighed 0 or 1 continues to the bit, and one with
+  other weights continues from its fit and its sums as saved, `u` reading 1
+  for its history and moving to the weights' own size as the rows after the
+  load outweigh it. Moves: `glm.pred_*`, `glm.resid_*`, `glm.coef`,
+  `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
+
 ### Performance
 
 - **`garch` under a decay** costs about 1,500 instructions more a row

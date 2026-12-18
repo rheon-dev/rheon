@@ -582,6 +582,25 @@ impl Squares {
         count(w, self.q[j], self.s[j]).unwrap_or(0.0)
     }
 
+    /// Tracker `j`'s `Σw² / W` from its weight `w`: the weights' own size,
+    /// `1 / n_kish` of `W`, which scales with them where Kish's size does
+    /// not. `None` where it has no weight or no sum, or the ratio is not a
+    /// positive double.
+    #[inline]
+    pub(crate) fn share(&self, j: usize, w: f64) -> Option<f64> {
+        let (q, s) = (self.q[j], self.s[j]);
+        if !(q > 0.0 && w > 0.0) {
+            return None;
+        }
+        // `q 4^s / w = (q / (w 2^-s)) 2^s`, each a double where the ratio is.
+        let r = if s == 0 {
+            q / w
+        } else {
+            ldexp(q / ldexp(w, -i64::from(s)), i64::from(s))
+        };
+        (r > 0.0 && r.is_finite()).then_some(r)
+    }
+
     /// Whether a loaded set is whole: none kept, or one sum a tracker of
     /// `n`, each a number of at least 0 at a power a weight makes.
     pub(crate) fn fits(&self, n: usize) -> bool {
