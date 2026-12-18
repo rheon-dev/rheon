@@ -18,6 +18,19 @@ a gap long enough for ``rls``'s prior to fade it withholds the rows that
 would read 1.6 to 6.5, and after
 a clock jump under ``coef_half_life = inf``, where the filter forgets
 nothing, it withholds none.
+
+``kalman`` reads the bound at ``e`` in place of ``k_total``, the
+coefficients its rows have determined: each slope counts ``min(1, s₁
+P_ii)``, its posterior variance in standardized noise units times the rows'
+weight, so a confident prior is served earlier. Held against a truth drawn
+from the stated prior, the rows it adds read under the noise; with no prior
+(``p0 = 1e9``) or the default ``p0 = 1`` it withholds the count's rows, row
+for row, on these streams; it is the same at every scale of the weights; a
+settled filter capped at a small ``p0`` counts every coefficient again; and
+a prior three of its own deviations off is served on rows above the noise,
+the limit the docs state as "given the prior". The gate's claim against the
+realized error on the added rows, which needs ``e`` itself, is held in
+``kalman/tests/gate.rs``.
 """
 
 from __future__ import annotations
@@ -240,3 +253,124 @@ def test_the_per_row_form_reads_each_rows_own_ratio():
     # first; past it, the per-row ratio alone decides.
     read = np.isfinite(ratio) & np.array([r != "below_min_weight" for r in reason])
     assert (gated[read] == by_ratio[read]).all()
+
+
+def make_prior(
+    groups: int, rows: int, k: int, slope_var: float, *, seed: int, weights: float | None = None
+) -> tuple[pl.DataFrame, np.ndarray]:
+    """Each group's slopes drawn ``N(0, slope_var)`` on standard normal
+    features, unit noise; uneven weights times ``weights`` where given."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((groups, rows, k))
+    b = rng.standard_normal((groups, k)) * math.sqrt(slope_var)
+    mu = 0.5 + np.einsum("grk,gk->gr", x, b)
+    y = mu + rng.standard_normal((groups, rows))
+    data = {f"x{i}": x[:, :, i].ravel() for i in range(k)}
+    data.update(y=y.ravel(), g=np.repeat(np.arange(groups), rows))
+    if weights is not None:
+        data["w"] = rng.uniform(0.3, 3.0, groups * rows) * weights
+    return pl.DataFrame(data), mu
+
+
+def count_pattern(pred: np.ndarray, k: int) -> np.ndarray:
+    """The count's served rows at unit weights: Kish's size is the row's
+    index while the filter forgets nothing, past ``2 k_total + 1``."""
+    return np.broadcast_to(np.arange(pred.shape[1]) >= 2 * (k + 1) + 2, pred.shape)
+
+
+@pytest.mark.parametrize("coef_half_life", [float("inf"), 50.0])
+@pytest.mark.parametrize("p0", [0.1, 0.01])
+@pytest.mark.parametrize("k", [5, 10])
+def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
+    k, p0, coef_half_life
+):
+    groups, need = 400, 2 * (k + 1) + 2
+    df, mu = make_prior(groups, need + 6, k, p0, seed=k)
+    pred, _, _ = fit("kalman", df, k, p0=p0, coef_half_life=coef_half_life, half_life=200.0)
+    served = np.isfinite(pred)
+    # Kish's size never passes the row's index, so the count withholds every
+    # row before ``need`` under either memory: the rows served there are the
+    # credit's.
+    added = served[:, :need]
+    assert added.sum() >= groups, added.sum()
+    err = ((pred - mu) ** 2)[:, :need][added]
+    assert err.mean() < 0.8, err.mean()
+    assert served[:, need:].all()
+    first = first_served(pred)
+    if p0 == 0.01:
+        # About 100 rows a slope: the diffuse intercept takes the first row,
+        # the slopes are sized on the third, and the earliest row served is
+        # the fourth (the bound is infinite through n = e + 1, e above 1).
+        assert first.min() == 4, first.min()
+        assert first.mean() < need - 6, first.mean()
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_kalman_without_a_prior_withholds_the_counts_rows(k):
+    # With no prior to speak of (``p0 = 1e9``), and at the default ``p0 =
+    # 1`` on these streams, every slope counts whole: the rows' own
+    # information on a standardized slope is at least ``s₁``. Not on every
+    # seed: where a feature's first two values lie within about 2e-3 of its
+    # spread, the standardizer's first usable scale is past what the next
+    # row's re-map carries (a factor over 1024), the re-map is refused, and
+    # the filter holds that slope pinned at its prior mean whatever ``p0``
+    # (a fault of the filter's first rows, not of the gate, which reads the
+    # filter's own variance and credits the pin).
+    groups = 200
+    df, _ = make_prior(groups, 2 * (k + 1) + 8, k, 1.0, seed=90 + k)
+    for kw in ({"p0": 1e9, "covariance_form": "square_root"}, {}):
+        pred, _, _ = fit("kalman", df, k, coef_half_life=float("inf"), half_life=200.0, **kw)
+        assert (np.isfinite(pred) == count_pattern(pred, k)).all(), kw
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_kalmans_credit_is_the_same_at_every_scale_of_the_weights(k):
+    patterns = []
+    for scale in (1.0, 1e-3, 1e3):
+        df, _ = make_prior(100, 40, k, 0.01, seed=30 + k, weights=scale)
+        pred, _, _ = fit("kalman", df, k, p0=0.01, coef_half_life=30.0, half_life=200.0, weight="w")
+        patterns.append(np.isfinite(pred))
+    assert all((p == patterns[0]).all() for p in patterns[1:])
+    assert patterns[0][:, : 2 * (k + 1) + 2].any()
+
+
+@pytest.mark.parametrize("k", [19, 99])
+def test_a_settled_capped_kalman_counts_every_coefficient(k):
+    # coef_half_life = 10 forgets the prior as it forgets the rows, and the
+    # cap at p0 = 0.01 holds the filter's memory past the need: every
+    # settled row is served, and the gate's claim, the stream's own
+    # ``error_inflation`` squared less 1, reads the realized error within
+    # 15% (2% and 8% here). Counted whole for good, as ``1 - P_ii / p0``
+    # would count it, the prior would have the claim 25 to 90 times under.
+    real, claim = [], []
+    for seed in range(4):
+        df, mu = make_prior(1, 1000, k, 0.01, seed=100 + seed)
+        spec = rp.spec.kalman(
+            "m",
+            targets=["y"],
+            features=[f"x{i}" for i in range(k)],
+            coef_half_life=10.0,
+            half_life=200.0,
+            p0=0.01,
+        )
+        bank = rp.ModelBank([spec])
+        pred = bank.fit_predict(df.drop("g"))["m"].struct.field("pred_y").to_numpy()
+        assert np.isfinite(pred[500:]).all()
+        real.append(((pred[500:] - mu[0, 500:]) ** 2).mean())
+        claim.append(float(bank.summary("m")["error_inflation"][0]) ** 2 - 1.0)
+    ratio = np.mean(claim) / np.mean(real)
+    assert 0.85 < ratio < 1.15, (np.mean(claim), np.mean(real))
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_kalmans_credit_is_given_the_prior(k):
+    # The truth three prior deviations off (p0 = 0.1, slopes of variance
+    # 0.9): the gate takes the prior at its word, and the rows it adds read
+    # about twice the noise. The docs state the credit "given the prior".
+    groups, need = 400, 2 * (k + 1) + 2
+    df, mu = make_prior(groups, need + 6, k, 0.9, seed=40 + k)
+    pred, _, _ = fit("kalman", df, k, p0=0.1, coef_half_life=float("inf"), half_life=200.0)
+    added = np.isfinite(pred[:, :need])
+    assert added.sum() >= groups // 2, added.sum()
+    err = ((pred - mu) ** 2)[:, :need][added]
+    assert err.mean() > 1.2, err.mean()

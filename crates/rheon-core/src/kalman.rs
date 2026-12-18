@@ -4199,9 +4199,10 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// Under the bound, the gate's own statistic, `sqrt(1 + k_total /
-    /// (n_kish - k_total - 1))` at Kish's size of the rows the filter
-    /// learned at its own memory (`kalman/gate.rs`). Under the per-row form,
+    /// Under the bound, the gate's own statistic, `sqrt(1 + e / (n_kish -
+    /// e - 1))` at Kish's size of the rows the filter learned at its own
+    /// memory and `e` the coefficients those rows have determined, the
+    /// prior's share taken off (`kalman/gate.rs`). Under the per-row form,
     /// without a row: the per-row statistic's mean field over the design at
     /// the posterior, `sqrt(1 + Σ_i P_ii E[z_i²] / R)` in the current
     /// coordinates (the module doc).
@@ -4209,7 +4210,7 @@ impl OnlineModel for Kalman {
         if !self.cfg.obs.is_gaussian_identity() {
             return false;
         }
-        if self.gate_bound_into(out) {
+        if self.gate_bound_into(out, f64::NEG_INFINITY) {
             return true;
         }
         let m = self.cfg.n_targets;
@@ -4230,16 +4231,17 @@ impl OnlineModel for Kalman {
     }
 
     /// Under the bound, the stream's statistic ([`Self::error_inflation_into`]),
-    /// `O(1)` a target. Under the per-row form, a state's saved before
+    /// `O(1)` a target where the count's ratio is below `limit` and `O(k)`
+    /// where it is not. Under the per-row form, a state's saved before
     /// schema 76, the row's own `sqrt(1 + z' P⁻ z / R)`: exact, `O(k²)`.
     fn error_inflation_gate_into(
         &self,
         x: &[f64],
         d_clock: f64,
         out: &mut Vec<f64>,
-        _limit: f64,
+        limit: f64,
     ) -> bool {
-        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out) {
+        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out, limit) {
             return true;
         }
         self.row_error_inflation_at(x, d_clock, None, out)

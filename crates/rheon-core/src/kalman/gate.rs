@@ -9,9 +9,43 @@
 //! ```
 //!
 //! infinite while `n_kish <= k_total + 1`, so the default gate at `√2`
-//! withholds while `n_kish <= 2 k_total + 1`. `k_total` counts every
-//! coefficient, the intercept's included: the prior's share of the fit is
-//! not taken off, which errs toward withholding.
+//! withholds while `n_kish <= 2 k_total + 1`, and read at the count the rows
+//! have determined, `e` in place of `k_total` (below).
+//!
+//! **The prior is credited.** A prior is information, and precisions add:
+//! with `V_prior` the prior's own predictive variance at an average row over
+//! that row's noise and `V_rows = k / (n_kish - k - 1)` the rows', a fresh
+//! row's estimation variance obeys `1/V >= 1/V_prior + 1/V_rows` (the trace
+//! of a parallel sum is at most the parallel sum of the traces, Anderson and
+//! Duffin 1969, and Jensen takes the mean over the design inside). With `m =
+//! k / V_prior`, the prior's worth in Kish rows, `V <= k / (m + n_kish - k -
+//! 1)`, and the same formula read at `e = k n / (n + m)` is at or above that
+//! at every `n` and `m`: the rows' share of the information, coefficient by
+//! coefficient. Standardized, the rows' information on slope `i` is `s₁`
+//! and its share `s₁ / A_ii <= s₁ (A⁻¹)_ii = s₁ P_ii`, so
+//!
+//! ```text
+//! e = Σ_i min(1, s₁ P_ii)
+//! ```
+//!
+//! with `P_ii` slope `i`'s variance in the current standardized coordinates
+//! and in units of the noise (`a_i² P_ii` of the anchor's; over `obs_var`
+//! where `P` is absolute). The intercept counts 1, its prior diffuse (under
+//! `obs_var`, where it has one, it is counted whole, which errs toward
+//! withholding), and so does a slot not yet sized. Without `standardize` the
+//! features' scales are not in the state, and `e = k_total`. At unit weights
+//! with no drift a slope reads `n / (n + 1 / p0)`: a prior is `1 / p0` rows
+//! a slope, and `p0`'s default of 1 moves the gate by under a row. Both `s₁`
+//! and `P` are scale-free together (the prior is `p0 / w̄` in units of the
+//! noise), and the filter's retention ages the rows and the prior alike, so
+//! under a cap that binds for good `s₁ P_ii` returns to 1 and the count is
+//! whole again; `1 - P_ii / p0`, the prior counted whole for ever, read 25
+//! to 90 times under the realized error there. `e` never exceeds `k_total`,
+//! so the gate reads it only on a row the count would withhold, `O(k)`; it
+//! takes the prior at its word, as `ewridge`'s ridge does, and does not see
+//! a prior that is wrong. One formula serves from a learned row: a prior
+//! strong enough alone still waits for four rows, the diffuse intercept's
+//! first among them.
 //!
 //! **Why not the filter's own per-row variance.** Under `coef_half_life`
 //! the filter is the discount form, `P⁻ = P / λ^d` (capped at the prior),
@@ -78,7 +112,7 @@ use crate::sqsum::Squares;
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub(super) struct GateSums {
     /// `s₁`, the learned rows' weights aged by `ρ`.
-    s1: Vec<f64>,
+    pub(super) s1: Vec<f64>,
     /// `s₂`, their squares aged by `ρ²`.
     s2: Squares,
 }
@@ -181,25 +215,88 @@ impl Kalman {
     }
 
     /// The noise gate's statistic per target under the bound, the same for
-    /// every row ([`Kalman::error_inflation_into`]'s field): `false`, and
-    /// `out` untouched, where the gate reads each row's own variance.
-    pub fn bound_gate_into(&self, out: &mut Vec<f64>) -> bool {
-        self.gate_bound_into(out)
+    /// every row ([`Kalman::error_inflation_into`]'s field), for the gate at
+    /// `limit`: `false`, and `out` untouched, where the gate reads each
+    /// row's own variance. Below `limit` the count's ratio may stand in
+    /// ([`crate::OnlineModel::error_inflation_gate_into`]).
+    pub fn bound_gate_into(&self, out: &mut Vec<f64>, limit: f64) -> bool {
+        self.gate_bound_into(out, limit)
     }
 
     /// The gate's statistic per target under the bound (the module doc),
     /// into `out`: `false`, and `out` untouched, under the per-row form.
-    pub(super) fn gate_bound_into(&self, out: &mut Vec<f64>) -> bool {
+    /// Read at `e` wherever the count's ratio is at or above `limit`; below
+    /// it the count's stands in, `e` never exceeding the count, so a slot's
+    /// side of `limit` is exact (`f64::NEG_INFINITY` reads `e` always).
+    pub(super) fn gate_bound_into(&self, out: &mut Vec<f64>, limit: f64) -> bool {
         if !self.gate.is_on() {
             return false;
         }
         let k = self.cfg.k_total() as f64;
+        let mut shared: Option<f64> = None;
         out.clear();
         out.extend((0..self.cfg.n_targets).map(|j| {
             let pi = if self.cfg.share_p { 0 } else { j };
-            crate::bound_ratio(k, self.gate.kish(pi))
+            let n = self.gate.kish(pi);
+            let by_count = crate::bound_ratio(k, n);
+            if by_count < limit {
+                return by_count;
+            }
+            let e = if self.cfg.share_p {
+                *shared.get_or_insert_with(|| self.gate_count(pi))
+            } else {
+                self.gate_count(pi)
+            };
+            crate::bound_ratio(e, n)
         }));
         true
+    }
+
+    /// `e`, the coefficients covariance `pi`'s rows have determined: `Σ_i
+    /// min(1, s₁ P_ii)` in the current standardized coordinates and in units
+    /// of the noise, the intercept and a slot not yet sized counting 1, and
+    /// `k_total` where the scales or the noise are not in the state (the
+    /// module doc). At most `k_total`, and `O(k)`.
+    pub(super) fn gate_count(&self, pi: usize) -> f64 {
+        let k = self.cfg.k_total();
+        if !self.cfg.standardize {
+            return k as f64;
+        }
+        // `P` in units of the noise, or absolute over a given noise; a
+        // noise learned into the gain (a state before the noise was a
+        // scale) is the row's, and earns no credit.
+        let unit = if self.units() {
+            1.0
+        } else if let Some(r) = self.cfg.obs_var {
+            1.0 / r
+        } else {
+            return k as f64;
+        };
+        let s1 = self.gate.s1[pi];
+        let off = usize::from(self.cfg.fit_intercept);
+        let factor = self.factor();
+        let p = &self.p[pi];
+        let mut e = off as f64;
+        for i in off..k {
+            // `P_ii` held, or on the factor `L = Cᵀ` the squares of its
+            // column `i` from row `i`.
+            let pii = if factor {
+                (i..k).map(|r| p[r * k + i] * p[r * k + i]).sum::<f64>()
+            } else {
+                p[i * k + i]
+            };
+            let (scale, usable) = self.current_scale(i);
+            let a = scale / self.anchor_scale[i];
+            let share = s1 * (a * a * pii) * unit;
+            // Unsized (`P_ii` 0), a scale not usable now, or a share that is
+            // not a number above 0: the slot counts whole.
+            e += if usable && share > 0.0 {
+                share.min(1.0)
+            } else {
+                1.0
+            };
+        }
+        e
     }
 
     /// Have the gate read the bound, or the per-row form: the sums started
