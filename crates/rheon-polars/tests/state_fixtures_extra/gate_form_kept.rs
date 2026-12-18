@@ -1,6 +1,6 @@
 //! Kept bank fixtures with an `rls` or a linear-Gaussian `kalman` spec that
 //! leaves its noise gate's form to the default (PLAN 763, schema 76; rule
-//! 5's eighty-first exception, PENDING the user's grant). Before schema 76
+//! 5's eighty-second exception, granted 2026-12-18). Before schema 76
 //! that gate was off by default (`max_error_inflation = inf`, pinned from
 //! 74) and read the in-sample form (`rls`) or each row's own variance
 //! (`kalman`), with the default `min_weight` floor of a row a coefficient.

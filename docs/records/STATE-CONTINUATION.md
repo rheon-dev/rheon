@@ -2463,8 +2463,10 @@ rule itself is held by `n_eff_and_min_weight_read_the_reference_periods_weight`
 `half_space_trees` probes (`probe_windowed` past the first window; inside
 it, `probe_with` under `NO_DECAY`, the rows learned).
 
-An eighty-first, **PENDING the user's grant** (drafted 2026-12-18 by PLAN
-763's worker; not counted in CLAUDE.md until granted). The user decided
+An eighty-second, **granted by the user** (2026-12-18, in chat: "Yes" to
+keeping the old defaults and continuing to the bit in place of converting
+to the new fixtures' bytes; drafted by PLAN 763's worker; the eighty-first
+is `glm`'s, PLAN 782). The user decided
 (2026-12-18, in chat, relayed by the coordinator) that `rls` and a
 linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
 (`max_error_inflation`, `error_inflation_form = "bound"`, no default

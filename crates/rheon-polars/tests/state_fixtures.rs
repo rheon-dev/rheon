@@ -5031,7 +5031,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // cannot reach.
                 refit_fixed_kept::tier_a(&kind, &again, current, f, &what);
             } else if gate_form_kept::kept(schema, f) {
-                // The eighty-first, as the seventy-seventh.
+                // The eighty-second, as the seventy-seventh.
                 gate_form_kept::tier_a(&kind, &again, current, f, &what);
             } else if cross_left_rank::kept(schema, f.name) {
                 cross_left_rank::tier_a(&kind, &again, current, f, &what);
