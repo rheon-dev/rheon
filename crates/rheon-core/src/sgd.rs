@@ -4361,13 +4361,14 @@ impl OnlineModel for Sgd {
         if track_avg {
             avg_taught.resize(m, false);
         }
+        // The shared rate; under `inv_scaling` it reads the weight in rows
+        // of each target's own size, so it is taken where a target learns
+        // (`inv_at`), once a row for the targets whose size is 1.
         let lr_shared = match self.cfg.schedule {
             LearningRate::Constant => Some(self.cfg.learning_rate),
-            LearningRate::InvScaling { power } => {
-                Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum).powf(power))
-            }
-            LearningRate::AdaGrad | LearningRate::Optimal => None,
+            LearningRate::InvScaling { .. } | LearningRate::AdaGrad | LearningRate::Optimal => None,
         };
+        let mut inv_at_one: Option<f64> = None;
         let (lr0, l1, l2, clip0) = (
             self.cfg.learning_rate,
             self.cfg.l1,
@@ -4461,8 +4462,14 @@ impl OnlineModel for Sgd {
             };
             let step_w = weight / unit_w;
             let lr_row = match self.cfg.schedule {
-                LearningRate::InvScaling { power } if unit_w != 1.0 => {
-                    Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum / unit_w).powf(power))
+                LearningRate::InvScaling { power } => {
+                    let inv_at =
+                        |u: f64| self.cfg.learning_rate / (1.0 + lam * self.w_sum / u).powf(power);
+                    Some(if unit_w == 1.0 {
+                        *inv_at_one.get_or_insert_with(|| inv_at(1.0))
+                    } else {
+                        inv_at(unit_w)
+                    })
                 }
                 _ => lr_row,
             };

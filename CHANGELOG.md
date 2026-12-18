@@ -407,6 +407,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`pa`, `ftrl` and `sgd`** read a row's weight over the weights' own size
+  (PLAN 788): about 50 to 90 instructions a row more (2.5 to 4%), counted on
+  arm64 by `/usr/bin/time -l` over 1,000,000 rows of five features, one
+  target, a half-life of 200 and `standardize`, at log-normal weights and at
+  weights of 1, against the same build's code before the change: `pa`
+  2,036 to 2,112 and 1,913 to 1,964 a row, `ftrl` 2,275 to 2,361 and 2,011 to
+  2,069, `sgd` (`inv_scaling`) 2,614 to 2,693 and 2,489 to 2,546. A state
+  keeps 8 bytes and the field's name a target (about 10 + 9 bytes) where the
+  weights are not all 0 and 1, and nothing where they are.
+
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only

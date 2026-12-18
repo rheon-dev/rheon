@@ -35,6 +35,12 @@
 /// decayed to nothing), else the weighted mean's step.
 #[inline]
 pub(crate) fn after(u: f64, held: f64, weight: f64) -> f64 {
+    // A row of the stream's own size leaves it where it is, whatever the
+    // history (the mean's step is 0): every row of a stream of weights 0
+    // and 1, for a compare.
+    if weight == u {
+        return u;
+    }
     if !(weight > 0.0 && weight.is_finite()) {
         return u;
     }

@@ -1621,7 +1621,8 @@ impl OnlineModel for Ftrl {
             } else {
                 1.0
             };
-            let taught = self.teach(j, p, y[j], lam, weight, weight / unit);
+            let step_w = if unit == 1.0 { weight } else { weight / unit };
+            let taught = self.teach(j, p, y[j], lam, weight, step_w);
             if taught && weight > 0.0 {
                 crate::own_size::set(&mut self.own_size, m, j, unit);
             }
