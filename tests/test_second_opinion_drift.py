@@ -62,7 +62,10 @@ def _spec(kind: str, **kw):
     if kind == "holt":
         return rp.spec.holt("m", **common)
     if kind == "rls":
-        return rp.spec.rls("m", features=["x"], delta=1.0, **common)
+        # The noise gate off, so `min_weight` alone withholds, as on the others.
+        return rp.spec.rls(
+            "m", features=["x"], delta=1.0, max_error_inflation=float("inf"), **common
+        )
     return rp.spec.sgd("m", features=["x"], learning_rate=0.02, **common)
 
 

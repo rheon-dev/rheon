@@ -96,37 +96,42 @@ def test_the_readme_min_weight_table_is_what_the_bank_resolves():
                 got = resolved(spec)["stream"]["min_weight"]
                 assert got == [want] * len(got) and got, (name, k, intercept, got, want)
                 checked += 1
-    # 10 models by the first rule at 2 counts x 2 intercepts, 26 others at
+    # 8 models by the first rule at 2 counts x 2 intercepts (`rls` and
+    # `kalman` left it for the noise gate's 0, PLAN 763), 28 others at
     # 2 counts, `isotonic` at its one feature, and `holt`, `seqtest`,
     # `audit`, `hawkes`, `garch`, `dcc`, `realized`, `power_variation`,
     # `tdigest`, `ddsketch`, `spectral` and `dist_fit`,
     # which take no features (an audit's are its `columns`; a hawkes node's
     # events, a tdigest's or ddsketch's columns, a spectrum's series and the
     # others' returns are their targets), at one.
-    assert checked == 10 * 4 + 26 * 2 + 1 + 12
+    assert checked == 8 * 4 + 28 * 2 + 1 + 12
 
 
 def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
     """The two readiness gates, in the README's table above `min_weight`'s:
     `min_settled_frac` off, `max_error_inflation` sqrt(2) on `ewridge`, `ar`,
-    `vector_ar` and `hawkes` and off on the other models that have it
-    (docs/PLAN.md task 116; PLAN 584 M12-5, M13-14, M16-8)."""
+    `vector_ar`, `hawkes`, `rls` and a linear-Gaussian `kalman` (PLAN 763)
+    and off on the other models that have it (docs/PLAN.md task 116; PLAN
+    584 M12-5, M13-14, M16-8)."""
     defaults = {row[0]: row[1] for row in table_after("#### Warm-up gates")}
     assert defaults == {
         "`min_weight`": "by model, as the table of defaults gives",
         "`min_settled_frac`": "`0`, off",
         "`max_error_inflation`": (
-            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, "
-            "`lasso` and `glm`"
+            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls` and a linear-Gaussian "
+            "`kalman`; off on `lasso` and `glm`"
         ),
     }
     kw = {"targets": ["y"], "features": ["x0"], "half_life": 50.0}
     stream = resolved(rp.spec.ewridge("m", **kw))["stream"]
     assert stream["min_settled_frac"] == 0.0
     assert stream["max_error_inflation"] == 2**0.5
+    for spec in (rp.spec.rls("m", **kw), rp.spec.kalman("m", coef_half_life=50.0, **kw)):
+        stream = resolved(spec)["stream"]
+        assert stream["max_error_inflation"] == 2**0.5, spec["model"]
+        assert stream["error_inflation_form"] == "bound", spec["model"]
     for spec in (
-        rp.spec.rls("m", **kw),
-        rp.spec.kalman("m", coef_half_life=50.0, **kw),
+        rp.spec.kalman("m", q=[1e-4, 1e-4], family="poisson", link="log", filter="ekf", **kw),
         rp.spec.lasso("m", penalties=[0.1], **kw),
         rp.spec.glm("m", **kw),
     ):

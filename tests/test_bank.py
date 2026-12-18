@@ -285,13 +285,20 @@ class TestPerTargetMinPeriods:
         spec = {
             "ewridge": lambda: rp.spec.ewridge("m", **solves, **common),
             "lasso": lambda: rp.spec.lasso("m", penalties=[1e-6], **solves, **common),
+            # `rls`'s and `kalman`'s noise gates off: the floor alone gates.
             "kalman": lambda: rp.spec.kalman(
-                "m", features=["x0"], coef_half_life=float("inf"), **common
+                "m",
+                features=["x0"],
+                coef_half_life=float("inf"),
+                max_error_inflation=float("inf"),
+                **common,
             ),
             "huber": lambda: rp.spec.huber("m", **solves, **common),
             "quantile": lambda: rp.spec.quantile("m", quantile=0.5, **solves, **common),
             "holt": lambda: rp.spec.holt("m", **common),
-            "rls": lambda: rp.spec.rls("m", features=["x0"], **common),
+            "rls": lambda: rp.spec.rls(
+                "m", features=["x0"], max_error_inflation=float("inf"), **common
+            ),
             "ftrl": lambda: rp.spec.ftrl("m", features=["x0"], loss="squared", **common),
             "sgd": lambda: rp.spec.sgd("m", features=["x0"], learning_rate=0.01, **common),
             "pa": lambda: rp.spec.pa("m", features=["x0"], **common),

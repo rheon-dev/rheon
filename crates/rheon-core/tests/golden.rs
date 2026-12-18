@@ -6142,17 +6142,19 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // FABLE-B F6); `ewm_moments` and `power_variation` stayed to the bit.
     // Every one moved again with schema 75 (PLAN 707, the bank's idle
     // closes; PLAN 753, the Kish floor's sums; PLAN 712, window state 16),
-    // the version each state carries, no byte of a model's own.
+    // the version each state carries, no byte of a model's own. And again
+    // with schema 76 (PLAN 763, the noise gate's bound on rls and kalman),
+    // as with 75.
     let want: [u64; 9] = [
-        0x73bd_044f_d3ad_42c5,
-        0x0eee_9432_6aca_5fca,
-        0xc498_95a7_f438_861b,
-        0xe6db_fbc7_a114_3fda,
-        0x6b33_1e0b_6905_2b47,
-        0x271f_e776_411f_0d13,
-        0x1316_026e_5988_a434,
-        0xed3d_e3e0_636f_1e0b,
-        0xca9f_1e3d_e6c1_6051,
+        0xf2ff_0ffd_0017_21bb,
+        0xaf65_86d6_cc32_2bc6,
+        0xa68c_7403_fd3e_a5cf,
+        0xb5df_624f_3f90_2448,
+        0x7b6d_1120_5fd5_e08d,
+        0xc6e8_b7aa_a653_2459,
+        0xdf8b_f85d_25cf_cdba,
+        0xcc33_60dd_c4ca_c675,
+        0xffdd_d7aa_d5a8_d2bd,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

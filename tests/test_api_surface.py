@@ -874,7 +874,15 @@ ENUM_PROBES: list[
         {"pinball": {"metric_quantiles": [0.5]}},
     ),
     ("spec.drift_action", "ewridge", {"emit_drift": True}, "drift_action", "word"),
-    ("spec.error_inflation_form", "ewridge", {}, "error_inflation_form", "word"),
+    # `"per_row"` is a linear-Gaussian `kalman`'s form alone: probed on one.
+    (
+        "spec.error_inflation_form",
+        "ewridge",
+        {},
+        "error_inflation_form",
+        "word",
+        {"per_row": {"model": {"type": "kalman", "coef_half_life": 50.0}}},
+    ),
     (
         "spec.selection_half_life",
         "ewridge",

@@ -112,6 +112,7 @@ class TestOracle:
             p0=kw.get("p0"),
             share_p=kw.get("share_p", False),
             min_weight=kw.get("min_weight", 10.0),
+            max_error_inflation=float("inf"),
             revert_half_life=kw.get("revert_half_life"),
             fit_intercept=kw.get("fit_intercept", True),
             standardize=kw.get("standardize", True),

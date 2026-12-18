@@ -1076,8 +1076,11 @@ def test_schema_version_is_current():
     floor reads Kish's size from, which a loaded state starts from its
     weights (PLAN 753; rule 5's seventy-sixth exception), and for a window
     run's carried cross-sections, which a bank's formula target's core may
-    keep (task 712)."""
-    assert rp.schema_version() == 75
+    keep (task 712), and 76 for the noise gate's bound on ``rls`` and
+    ``kalman``: ``rls``'s form and ``kalman``'s sums of its own memory's
+    weights, which a state of 75 has none of and goes on without (PLAN
+    763)."""
+    assert rp.schema_version() == 76
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

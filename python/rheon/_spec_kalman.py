@@ -65,7 +65,18 @@ def kalman(
     Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
     :mod:`rheon.spec`. Here ``half_life`` controls feature standardization and
-    residual-noise estimation rather than coefficient drift.
+    residual-noise estimation rather than coefficient drift. On a
+    linear-Gaussian filter the noise gate is on by default: a row is served
+    once Kish's size of the rows the filter remembers, each row's weight
+    fading by the filter's retention (``2 ** (-d / coef_half_life)`` under a
+    scalar ``coef_half_life``), exceeds ``2 k_total + 1``
+    (``max_error_inflation = sqrt(2)`` on the bound), and no ``min_weight``
+    floor is set beside it. A ``coef_half_life`` so short that the memory
+    never holds that many rows (``(1 + λ)/(1 - λ) <= 2 k_total + 1``) keeps
+    every row withheld, and the bank says so before the first row.
+    ``error_inflation_form = "per_row"`` gates on each row's own
+    ``sqrt(1 + z' P⁻ z / R)`` instead, which counts the drift's variance as
+    well as the estimate's.
 
     ``targets``
         Target columns to track independently (or sharing covariance when

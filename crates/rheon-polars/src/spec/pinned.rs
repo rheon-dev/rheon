@@ -854,8 +854,15 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
         // A state of schema 74 (a development build before 2.2.0) holds every
         // pin but those added since, which it resolved as 2.1.0 did.
         if schema < REFIT_PINNED_FROM_SCHEMA {
-            for s in specs {
+            for s in specs.iter_mut() {
                 s.pin_refit_rule(Era::Released);
+            }
+        }
+        // One of 74 or 75 (2.2.0) wrote no form for `rls`'s and `kalman`'s
+        // gate, which read their released forms (PLAN 763).
+        if schema < GATE_FORM_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_gate_form(Era::Released);
             }
         }
         return;
@@ -893,6 +900,14 @@ pub(crate) const REFIT_PINNED_FROM_SCHEMA: u32 = 75;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= REFIT_PINNED_FROM_SCHEMA);
 
+/// The schema from which a saved `rls` or `kalman` spec holds its gate's
+/// `error_inflation_form` pin: one of 74 or 75 (2.2.0) read the in-sample
+/// form on `rls` and the per-row form on `kalman`, with the gate off by
+/// default (its `max_error_inflation` pin, `inf`, it holds).
+pub(crate) const GATE_FORM_PINNED_FROM_SCHEMA: u32 = 76;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= GATE_FORM_PINNED_FROM_SCHEMA);
+
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
 impl Spec {
@@ -914,6 +929,18 @@ impl Spec {
             && let Some(v) = self.d_refit_rule(era)
         {
             self.pinned.get_or_insert_default().refit_rule = Some(v);
+        }
+    }
+
+    /// Pin `error_inflation_form` at `era`'s value on an `rls` or `kalman`
+    /// spec that leaves it out and holds no pin of it.
+    pub(crate) fn pin_gate_form(&mut self, era: Era) {
+        if matches!(self.model, ModelKind::Rls { .. } | ModelKind::Kalman { .. })
+            && self.error_inflation_form.is_none()
+            && self.pins().is_none_or(|p| p.error_inflation_form.is_none())
+            && let Some(v) = self.d_error_inflation_form(era)
+        {
+            self.pinned.get_or_insert_default().error_inflation_form = Some(v);
         }
     }
 
@@ -1426,6 +1453,14 @@ impl Spec {
             | ModelKind::Ar { .. }
             | ModelKind::VectorAr(_)
             | ModelKind::Hawkes { .. } => era.num("max_error_inflation", 2f64.sqrt()),
+            // `rls` and a linear-Gaussian `kalman` read the bound on their
+            // own Kish size: on now, off through 2.2.0.
+            ModelKind::Rls { .. } | ModelKind::Kalman { .. } if self.takes_inflation_form() => {
+                match era {
+                    Era::Current => code("max_error_inflation", 2f64.sqrt()),
+                    Era::Released => f64::INFINITY,
+                }
+            }
             _ => f64::INFINITY,
         }))
     }
@@ -2234,7 +2269,9 @@ mod tests {
 
     /// The values a state saved before schema 74 is given at its load are
     /// 2.1.0's, frozen: a default whose rule a later change moves must keep
-    /// its old rule for [`Era::Released`].
+    /// its old rule for [`Era::Released`]. `rls`'s `error_inflation_form`
+    /// joined them at schema 76 (PLAN 763): 2.1.0 read the in-sample form
+    /// there too, which no key said while the model took none.
     #[test]
     fn released_defaults_are_frozen() {
         let mut seen = std::collections::BTreeSet::new();
@@ -2302,7 +2339,8 @@ mod tests {
     /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01);
     /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
     /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
-    const MOVED: [&str; 25] = [
+    /// - `max_error_inflation`: `rls` and linear-Gaussian `kalman` from `inf` to `√2`, on the bound (PLAN 763).
+    const MOVED: [&str; 26] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2315,6 +2353,7 @@ mod tests {
         "l2",
         "learning_rate",
         "limits",
+        "max_error_inflation",
         "mean_precision_prior",
         "measures",
         "power",
@@ -2332,9 +2371,9 @@ mod tests {
 
     const RELEASED: &str = r#"
 a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_options":{"cap":"inf"},"drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
-b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"max_error_inflation":"inf","min_settled_frac":0.0}
-c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
-d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}
+b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
+c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
+d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
 e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"error_inflation_form":"in_sample","max_error_inflation":1.4142135623730951,"min_settled_frac":0.0,"selection_half_life":"own"}
 f: {"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
 g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}

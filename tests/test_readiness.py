@@ -1037,8 +1037,16 @@ class TestSettledWeight:
         df = frame(n).with_columns(
             w=pl.when(pl.int_range(pl.len()) == 25).then(20.0).otherwise(1.0)
         )
+        # The noise gate off: a half-life of 5 rows never opens the bound
+        # for three coefficients, and the floor is the gate read here.
         s = rp.spec.rls(
-            "m", targets=["y"], features=["x0", "x1"], half_life=5.0, min_weight=floor, weight="w"
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            half_life=5.0,
+            min_weight=floor,
+            max_error_inflation=float("inf"),
+            weight="w",
         )
         why = reasons(_fit_noting(rp.ModelBank([s]), df).out)
         met = [i for i in range(23, n) if why[i] is None]

@@ -259,8 +259,10 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // moved; was 02d43fb11cb624c5. Then by schema 75 (PLAN 707's bank
         // closes, PLAN 753's Kish floor sums, which `ew_cov` keeps already,
         // and task 712's carried cross-sections in a window run), the
-        // version alone; was b4ffa06be3e7d8c5.
-        "63d2ff88eebed921",
+        // version alone; was b4ffa06be3e7d8c5. Then by schema 76 (PLAN 763,
+        // the noise gate's bound on rls and kalman), the version alone; was
+        // 63d2ff88eebed921.
+        "c6df250b6f0b9c49",
         "ew_cov without shrinkage moved"
     );
 }
@@ -360,8 +362,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // 3168141e76131d37. Then by PLAN 670's follow-up, as above; was
         // 336db2561b44a0ec. Then by schema 74, as above; was
         // ff4763167afc45c4. Then by schema 75, as above; was
-        // e169ad8a56c430be.
-        "6feb9c5689499aac",
+        // e169ad8a56c430be. Then by schema 76, as above; was
+        // 6feb9c5689499aac.
+        "f150721a1b318882",
         "ew_class without shrinkage moved"
     );
 }

@@ -76,6 +76,7 @@ class TestKalmanOracle:
             p0=kw.get("p0"),
             share_p=kw.get("share_p", False),
             min_weight=kw.get("min_weight", 10.0),
+            max_error_inflation=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(df).filter(counts())
         for j, t in enumerate(targets):
@@ -192,6 +193,7 @@ class TestKalmanOracle:
             half_life=500.0,
             coef_half_life=100.0,
             min_weight=10.0,
+            max_error_inflation=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(df).filter(counts())
         _close(

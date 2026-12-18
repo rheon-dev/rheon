@@ -32,6 +32,44 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Changed
+
+- **`rls` and a linear-Gaussian `kalman` withhold a fit read from too few
+  rows by default, as `ewridge` does.** Both served from a row a
+  coefficient (the default `min_weight`) with their noise gate off, so the
+  first rows served carried an error past the noise's: on 5 and 10
+  features of a still truth, the first three rows served read an
+  estimation error 1.3 to 2.5 times the noise's variance, where the gate's
+  first three read 0.6 to 0.75. Each now gates by default at
+  `max_error_inflation = √2` on the bound `ewridge` reads,
+  `sqrt(1 + k/(n − k − 1))` with `k` the coefficients and `n` Kish's size
+  `(Σw)²/Σw²` of the rows the fit is read from: a row is served once
+  `n > 2k + 1`, and the default `min_weight` floor beside it is dropped.
+  On `kalman` the weights are its filter's own memory: each step ages them
+  by the share of the covariance the step's forgetting left,
+  `tr(P)/tr(P⁻)`, so `coef_half_life` sets the ceiling, not the spec's
+  `half_life`. A memory whose ceiling is at or below `2k + 1` withholds
+  every row, and the bank says so once, at build, naming the setting to
+  raise (`half_life` on `rls`, a scalar `coef_half_life` on `kalman`). A
+  given `max_error_inflation` reads the bound too;
+  `error_inflation_form = "in_sample"` (`rls`) or `"per_row"` (`kalman`)
+  keeps the statistic each read before, and `max_error_inflation = inf`
+  turns the gate off (the default `min_weight` floor then returns). The
+  gate counts rows, not a prior: a spec whose `coef_prior` is trusted
+  withholds its first rows too, and `max_error_inflation = inf` serves it
+  from the first. The
+  `error_inflation` field still reports each row's own ratio, which on
+  `kalman` counts the coefficients' drift, about twice `rls`'s at the
+  same memory. What continues for saved states: everything, to the bit. A
+  bank saved by 2.2.0 or earlier keeps the defaults its specs resolved,
+  pinned in its file (gate off, the in-sample or per-row form, the floor),
+  for its existing groups and any group met after the load; a model state
+  saved alone reads the form it was built with. Schema 76: `rls` keeps
+  its gate's form, `kalman` two sums a covariance while it gates on the
+  bound. Moves: `rls.pred_*`, `rls.resid_*`, `rls.sigma_*`,
+  `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
+  `kalman.withheld_reason`.
+
 ### Added
 
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
@@ -224,6 +262,20 @@ functions or window operators, outside the `Moves:` grammar.
     again from new rows.
 
 ### Performance
+
+- **`rls` and a linear-Gaussian `kalman` under their new default noise
+  gate** (the dev-wheel build on arm64, 8 features and an intercept, one
+  target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only
+  builds the frame, two runs each, agreeing within 0.5%): `kalman`
+  (`coef_half_life = 50`) costs about 430 instructions more a row, 7,710
+  against 7,280 with the gate off on its earlier form, for the covariance's
+  trace before and after each step's ageing and the two decayed sums; its
+  per-row form at `√2`, the statistic a given limit read before, costs
+  10,800. `rls` costs about 600 fewer, 4,630 against 5,250, the bound read
+  at its stored sums with no `min_weight` floor beside it. Peak memory did
+  not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
+  for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
+  to 2.66 MB, 3.588 to 3.596 MB).
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
   through the bank on arm64 (the dev-wheel build, one target, 200,000

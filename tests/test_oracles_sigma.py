@@ -116,11 +116,12 @@ def _spec(model, half_life, *, gated=True):
         # 9.4: the floor is lowered to keep 150 scored rows of each.
         if gated:
             kw["min_weight"] = [5.0, 5.0, 5.0]
-        return rp.spec.rls("m", delta=1.0, **kw)
+        # The noise gate off, so `min_weight` is the gate this test reads.
+        return rp.spec.rls("m", delta=1.0, max_error_inflation=float("inf"), **kw)
     if model == "kalman":
         # `min_weight` withholds kalman's output alone (task 278, D10), so
         # the ungated run's residuals are the gated run's own predictions'.
-        return rp.spec.kalman("m", coef_half_life=100.0, **kw)
+        return rp.spec.kalman("m", coef_half_life=100.0, max_error_inflation=float("inf"), **kw)
     if model == "quantile":
         return rp.spec.quantile("m", quantile=0.5, **kw)
     if model == "pa":

@@ -4783,12 +4783,11 @@ fn run_instance(
         // still above the threshold -- a projection that rows coming faster
         // can still beat (review round 5, F3). Said once per instance, with
         // the way out (§3). Not for
-        // `kalman`, whose gate reads each row's own value: its `P` settles
-        // on `coef_half_life`'s clock, not the spec's decay, and a row
-        // nearer the design's centre reads below the average, so one
-        // withheld row, settled or not, says nothing of the rows after it
-        // and the projection to steady state here is Kish's, which `P`
-        // does not follow (docs/PLAN.md task 116).
+        // `kalman`, whose memory is `coef_half_life`'s, not the decay the
+        // projection reads (the spec-time notice says when that memory
+        // shuts the bound for good); per row, a row nearer the design's
+        // centre reads below the average, so one withheld row says nothing
+        // of the rows after it (docs/PLAN.md tasks 116, 763).
         let waited = if per_row_gate || inst.notified.unreachable || plan.weightless() {
             f64::NAN
         } else {
@@ -4805,7 +4804,7 @@ fn run_instance(
                     steps: rounding_steps(inst.steps, inst.notified),
                     // Under a prior the gate reads `edf / n` (the fit given
                     // the prior), the in-sample form's notice.
-                    bound: (inst.bound_warmup && !inst.spec.model.has_dynamic_prior())
+                    bound: (inst.spec.gate_reads_bound(inst.bound_warmup))
                         .then(|| inst.spec.gate_params() as f64),
                     row_lam: inst.spec.clock.is_none().then(|| inst.decay.factor(1.0)),
                 })

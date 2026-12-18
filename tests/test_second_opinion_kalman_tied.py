@@ -84,6 +84,7 @@ def test_a_rows_readouts_are_statsmodels_univariate_filter(k_rows):
         weight="w",
         half_life=50.0,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         obs_var=R,
         q=[Q, Q],
         p0=P0,

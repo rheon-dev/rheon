@@ -284,7 +284,8 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
         .collect();
     // The ungated spec: `min_weight` 0, but on `ewridge` unset -- its own
     // floor, a row per unknown, below which its system has fewer rows than
-    // unknowns -- and its noise gate off.
+    // unknowns -- and its noise gate off (on `rls` too, whose default gate
+    // is on).
     const IN_SAMPLE: &str = r#", "error_inflation_form": "in_sample""#;
     for (model, ungated, gate, half_life, bound) in [
         (
@@ -303,8 +304,8 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
         ),
         (
             r#"{"type": "rls"}"#,
-            r#", "min_weight": 0.0"#,
-            r#", "min_weight": 25.0"#,
+            r#", "min_weight": 0.0, "max_error_inflation": "inf""#,
+            r#", "min_weight": 25.0, "max_error_inflation": "inf""#,
             30.0,
             false,
         ),

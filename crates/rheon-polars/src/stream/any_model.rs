@@ -213,8 +213,9 @@ impl AnyModel {
     }
 
     /// `&self` error-inflation gate with an optional cold-start `prior_pre`
-    /// slice for `ewridge` scoring (`Bank::predict`). `kalman` reads the row
-    /// at its own `weight` (`Kalman::row_error_inflation_at`).
+    /// slice for `ewridge` scoring (`Bank::predict`). `kalman` reads its
+    /// bound where its gate is on it (`Kalman::bound_gate_into`), else the
+    /// row at its own `weight` (`Kalman::row_error_inflation_at`).
     pub fn error_inflation_gate_with_prior_into(
         &self,
         x: &[f64],
@@ -224,7 +225,7 @@ impl AnyModel {
         limit: f64,
     ) -> bool {
         if let AnyModel::Kalman(m) = self {
-            m.row_error_inflation_at(x, d_clock, Some(weight), out)
+            m.bound_gate_into(out) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
         } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             if m.cfg().constraint.is_some() {
                 out.clear();

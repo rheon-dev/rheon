@@ -4833,6 +4833,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 72),
     (73, 81),
     (74, 87),
+    (75, 91),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -5029,6 +5030,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // compare with the current bytes, which a kept fixed refit
                 // cannot reach.
                 refit_fixed_kept::tier_a(&kind, &again, current, f, &what);
+            } else if gate_form_kept::kept(schema, f) {
+                // The eighty-second, as the seventy-seventh.
+                gate_form_kept::tier_a(&kind, &again, current, f, &what);
             } else if cross_left_rank::kept(schema, f.name) {
                 cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
@@ -5155,7 +5159,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let since = if quantile_warm_kept(schema, f.name) {
                     got.clone()
                 } else {
-                    refit_fixed_kept::since(schema, f.name, from_ipc(now), got)
+                    let now = refit_fixed_kept::since(schema, f.name, from_ipc(now), got);
+                    gate_form_kept::since(schema, f, now, got)
                 };
                 let want = moved_since(&kept_frame, &since);
                 let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
@@ -5819,6 +5824,8 @@ mod envelope;
 mod extra;
 #[path = "state_fixtures_extra/factor_restarted.rs"]
 mod factor_restarted;
+#[path = "state_fixtures_extra/gate_form_kept.rs"]
+mod gate_form_kept;
 #[path = "state_fixtures_extra/glm_first_rows.rs"]
 mod glm_first_rows;
 #[path = "state_fixtures_extra/hac_review.rs"]

@@ -75,7 +75,7 @@ def pred_field(kind: str) -> str:
 
 
 class TestTheGatesAreOffUnlessSet:
-    @pytest.mark.parametrize("kind", ["kalman", "rls", "lasso"])
+    @pytest.mark.parametrize("kind", ["lasso"])
     def test_no_row_is_withheld_for_noise_by_default(self, kind):
         """D8: no default moves. The gate is off on these models until
         ``max_error_inflation`` is set, and their ``min_weight`` keeps its
@@ -83,6 +83,15 @@ class TestTheGatesAreOffUnlessSet:
         out = rp.ModelBank([build(kind)]).fit_predict(frame(200))
         assert LIMIT_REASON not in set(reasons(out))
         assert resolved_limit(build(kind)) == "inf"
+
+    @pytest.mark.parametrize("kind", ["kalman", "rls"])
+    def test_rls_and_kalman_gate_on_the_bound_by_default(self, kind):
+        """PLAN 763: ``rls`` and a linear-Gaussian ``kalman`` read
+        ``ewridge``'s bound at ``√2`` by default, and withhold their first
+        rows for it."""
+        out = rp.ModelBank([build(kind)]).fit_predict(frame(200))
+        assert LIMIT_REASON in set(reasons(out))
+        assert resolved_limit(build(kind)) == pytest.approx(math.sqrt(2.0))
 
     def test_ewridge_keeps_root_two(self):
         assert resolved_limit(build("ewridge")) == pytest.approx(math.sqrt(2.0))
@@ -95,7 +104,13 @@ class TestKalman:
         ``error_inflation`` is at or above the limit."""
         limit = 1.05
         df = frame(400)
-        s = build("kalman", max_error_inflation=limit, emit_error_inflation=True, min_weight=0.0)
+        s = build(
+            "kalman",
+            max_error_inflation=limit,
+            error_inflation_form="per_row",
+            emit_error_inflation=True,
+            min_weight=0.0,
+        )
         out = unnest(rp.ModelBank([s]).fit_predict(df))
         # Infinite -- `P` unsized, no noise yet -- is written as null.
         infl = out["error_inflation_y"].fill_null(math.inf).to_numpy()
@@ -134,6 +149,7 @@ class TestKalman:
             p0=p0,
             standardize=False,
             min_weight=0.0,
+            max_error_inflation=math.inf,
             emit_error_inflation=True,
         )
         out = unnest(rp.ModelBank([s]).fit_predict(df))
@@ -158,7 +174,7 @@ class TestKalman:
 
 class TestRls:
     def test_the_gate_opens_where_its_bound_says(self):
-        """The gate reads ``sqrt(1 + k_total / n_kish)``: on unit rows, a row
+        """The in-sample form reads ``sqrt(1 + k_total / n_kish)``: on unit rows, a row
         clock and ``λ = 2^(-1/h)``, ``n_kish`` before row ``i`` is
         ``(1 - λ^i)² (1 - λ²) / ((1 - λ)² (1 - λ^(2i)))``, so the first row it
         lets through is the first where ``1 + 3 / n_kish < limit²``."""
@@ -169,7 +185,13 @@ class TestRls:
             return (1 - lam**i) ** 2 * (1 - lam**2) / ((1 - lam) ** 2 * (1 - lam ** (2 * i)))
 
         want = next(i for i in range(1, 400) if 1.0 + 3.0 / n_kish(i) < limit**2)
-        s = build("rls", half_life=h, max_error_inflation=limit, min_weight=0.0)
+        s = build(
+            "rls",
+            half_life=h,
+            max_error_inflation=limit,
+            error_inflation_form="in_sample",
+            min_weight=0.0,
+        )
         why = reasons(rp.ModelBank([s]).fit_predict(frame(200)))
         assert why[:want] == [LIMIT_REASON] * want
         assert all(r is None for r in why[want:]), why[want : want + 5]
@@ -487,9 +509,8 @@ class TestSeCoef:
         """``rls``'s prior ``delta·I`` is ``ewridge``'s ridge on the sums,
         ``ridge_scale="sum"``: the same fit, residuals and spread, so the
         same ``se_coef``, run once and under a memory, with weights.
-        ``ewridge``'s noise gate (``max_error_inflation``, default ``√2``)
-        withholds its first rows where ``rls``'s, off by default, does not;
-        it is opened so both score the same rows. Measured 2026-10-26 over
+        Both noise gates (``max_error_inflation``, default ``√2`` on each
+        since PLAN 763) are opened so both score the same rows. Measured 2026-10-26 over
         the four cases: ``se_coef`` 4.3e-15 relative at most, ``coef``
         2.1e-13 (the first rows at ``delta = 1e-3``), ``pred`` 2.1e-14
         absolute.
@@ -518,7 +539,11 @@ class TestSeCoef:
             emit_sigma=True,
             coef_every=1,
         )
-        a = unnest(rp.ModelBank([rp.spec.rls("m", delta=delta, **common)]).fit_predict(df))
+        a = unnest(
+            rp.ModelBank(
+                [rp.spec.rls("m", delta=delta, max_error_inflation=math.inf, **common)]
+            ).fit_predict(df)
+        )
         b = unnest(
             rp.ModelBank(
                 [

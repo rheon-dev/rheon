@@ -1,0 +1,216 @@
+"""``rls``'s and ``kalman``'s default noise gate, held to the true mean.
+
+Each stream is ``y = 0.5 + x b + N(0, 1)`` with ``k`` standard normal
+features, so a served row's realized estimation error over the noise is
+``(pred - mu)²``, ``mu`` the true mean. The gate withholds a row while
+``k_total / (n_kish - k_total - 1) >= 1`` (``max_error_inflation =
+sqrt(2)`` on the bound), ``n_kish`` Kish's size of the rows the fit
+remembers: ``rls``'s at its ``half_life``, ``kalman``'s at its filter's own
+retention, ``2 ** (-d / coef_half_life)`` under a scalar ``coef_half_life``.
+
+On unit weights the first rows it serves read an error under the noise
+(0.6 to 0.75 of it), where the floor of ``k_total`` rows that came before
+served rows of 1.3 to 2.5; it withholds no settled row of a fit whose
+memory clears ``2 k_total + 1``, and every row of one whose memory cannot,
+saying so before the first row; after a gap long enough for ``rls``'s
+prior to fade it withholds the rows that would read 1.6 to 6.5, and after
+a clock jump under ``coef_half_life = inf``, where the filter forgets
+nothing, it withholds none.
+"""
+
+from __future__ import annotations
+
+import math
+import warnings
+
+import numpy as np
+import polars as pl
+import pytest
+
+from rheon import polars as rp
+
+TIER = "essential"
+
+SQ2 = math.sqrt(2.0)
+SHUT = "can never be met, so every prediction stays withheld"
+INFLATION = "above_max_error_inflation"
+
+
+def make(
+    groups: int, rows: int, k: int, *, seed: int = 0, gap_at: int | None = None, gap: float = 0.0
+):
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((groups, rows, k))
+    mu = 0.5 + x @ np.linspace(1.0, -1.0, k)
+    y = mu + rng.standard_normal((groups, rows))
+    t = np.broadcast_to(np.arange(rows, dtype=float), (groups, rows)).copy()
+    if gap_at is not None:
+        t[:, gap_at:] += gap
+    data = {f"x{i}": x[:, :, i].ravel() for i in range(k)}
+    data.update(y=y.ravel(), t=t.ravel(), g=np.repeat(np.arange(groups), rows))
+    return pl.DataFrame(data), mu
+
+
+def fit(
+    model: str, df: pl.DataFrame, k: int, **kw
+) -> tuple[np.ndarray, list[list[str | None]], list[str]]:
+    """Each group's predictions (NaN where withheld) and reasons, and the
+    warnings that say the gate is shut."""
+    build = rp.spec.rls if model == "rls" else rp.spec.kalman
+    spec = build("m", targets=["y"], features=[f"x{i}" for i in range(k)], group="g", **kw)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    groups = df["g"].n_unique()
+    pred = out["pred_y"].fill_null(float("nan")).to_numpy().reshape(groups, -1)
+    reason = out["withheld_reason"].cast(pl.String).to_list()
+    rows = len(reason) // groups
+    reasons = [reason[g * rows : (g + 1) * rows] for g in range(groups)]
+    told = [str(w.message) for w in caught if SHUT in str(w.message)]
+    return pred, reasons, told
+
+
+def first_served(pred: np.ndarray) -> np.ndarray:
+    return np.array([np.flatnonzero(np.isfinite(p))[0] for p in pred])
+
+
+@pytest.mark.parametrize(
+    ("model", "kw"),
+    [
+        ("rls", {"half_life": float("inf")}),
+        ("kalman", {"coef_half_life": float("inf"), "half_life": 200.0}),
+    ],
+)
+@pytest.mark.parametrize("k", [5, 10])
+def test_the_first_rows_served_read_under_the_noise(model, kw, k):
+    groups = 40
+    df, mu = make(groups, 6 * (k + 1), k, seed=k)
+    pred, reasons, told = fit(model, df, k, **kw)
+    assert not told
+    # Undecayed and of unit weights, Kish's size before row i is i: the
+    # gate withholds through n = 2 k_total + 1 and serves row 2 k_total + 2.
+    k_total = k + 1
+    first = first_served(pred)
+    assert (first == 2 * k_total + 2).all(), first
+    assert all(r[0] is not None for r in reasons)
+    assert {r[2 * k_total + 1] for r in reasons} == {INFLATION}
+    rows = first[:, None] + np.arange(3)
+    err = (np.take_along_axis(pred, rows, 1) - np.take_along_axis(mu, rows, 1)) ** 2
+    assert np.isfinite(err).all()
+    assert err.mean() < 0.9, err.mean()
+    # The gate off, as before: the floor of a row a coefficient served from
+    # k_total rows (``kalman`` one later, its first row learning only the
+    # standardizer's moments), and its first three rows read above the noise.
+    old, _, _ = fit(model, df, k, max_error_inflation=float("inf"), **kw)
+    first_old = first_served(old)
+    assert (first_old == k_total + (model == "kalman")).all(), first_old
+    rows = first_old[:, None] + np.arange(3)
+    err_old = (np.take_along_axis(old, rows, 1) - np.take_along_axis(mu, rows, 1)) ** 2
+    assert err_old.mean() > 1.0, err_old.mean()
+
+
+@pytest.mark.parametrize(
+    ("model", "kw"),
+    [
+        ("rls", {"half_life": 10.0}),
+        ("kalman", {"coef_half_life": 10.0, "half_life": 50.0}),
+    ],
+)
+def test_a_memory_past_the_need_withholds_no_settled_row(model, kw):
+    # k = 5: the need is 13 rows and a half-life of 10 rows holds 28.9.
+    df, mu = make(20, 300, 5, seed=3)
+    pred, reasons, told = fit(model, df, 5, **kw)
+    assert not told
+    settled = pred[:, 100:]
+    assert np.isfinite(settled).all()
+    assert ((settled - mu[:, 100:]) ** 2).mean() < 0.5
+
+
+@pytest.mark.parametrize(
+    ("model", "kw", "setting"),
+    [
+        ("rls", {"half_life": 5.0}, "half_life"),
+        ("kalman", {"coef_half_life": 5.0, "half_life": 50.0}, "coef_half_life"),
+    ],
+)
+def test_a_memory_short_of_the_need_is_told_and_never_served(model, kw, setting):
+    # k = 10: the need is 23 rows and a half-life of 5 rows holds 14.5.
+    df, _ = make(4, 200, 10, seed=4)
+    pred, reasons, told = fit(model, df, 10, **kw)
+    assert np.isnan(pred).all()
+    assert all(r is not None for rs in reasons for r in rs)
+    assert len(told) == 1, told
+    msg = told[0]
+    assert f"{setting} 5 keeps the rows' effective number (Kish's size) below 14.5" in msg, msg
+    assert f"Increase {setting} above" in msg, msg
+    assert "ridge" not in msg, msg
+
+
+def test_after_rls_prior_has_faded_the_gate_withholds_the_bad_rows():
+    # A gap of 20 half-lives: the fit's weight and its prior fade alike, so
+    # the rows after it are a new warm-up with no prior to carry it.
+    k, hl, groups = 5, 20.0, 40
+    df, mu = make(groups, 200, k, seed=6, gap_at=150, gap=20 * hl)
+    pred, reasons, _ = fit("rls", df, k, half_life=hl, clock="t", gap_cap=1e9)
+    old, _, _ = fit(
+        "rls",
+        df,
+        k,
+        half_life=hl,
+        clock="t",
+        gap_cap=1e9,
+        max_error_inflation=float("inf"),
+    )
+    after = slice(150, 170)
+    withheld_now = np.isnan(pred[:, after])
+    served_old = np.isfinite(old[:, after])
+    # The old floor serves rows the gate withholds, and those rows are bad.
+    moved = withheld_now & served_old
+    assert moved.sum() >= groups
+    err_old = (old[:, after] - mu[:, after]) ** 2
+    assert err_old[moved].mean() > 1.5, err_old[moved].mean()
+    served = np.isfinite(pred[:, after])
+    err = (pred[:, after] - mu[:, after]) ** 2
+    assert err[served].mean() < 1.0, err[served].mean()
+
+
+def test_kalmans_memory_is_its_filters_not_the_specs_decay():
+    # coef_half_life = inf: the filter forgets nothing over a clock jump of
+    # 1,000 half-lives of the spec's own decay, and its gate withholds no
+    # row after it (sums aged at the spec's half-life withheld 13).
+    k, groups = 5, 20
+    df, mu = make(groups, 200, k, seed=7, gap_at=100, gap=1000 * 5.0)
+    pred, _, _ = fit(
+        "kalman", df, k, coef_half_life=float("inf"), half_life=5.0, clock="t", gap_cap=1e9
+    )
+    assert np.isfinite(pred[:, 100:]).all()
+    assert ((pred[:, 100:] - mu[:, 100:]) ** 2).mean() < 0.2
+
+
+def test_the_per_row_form_reads_each_rows_own_ratio():
+    k = 5
+    df, _ = make(4, 300, k, seed=8)
+    spec = rp.spec.kalman(
+        "m",
+        targets=["y"],
+        features=[f"x{i}" for i in range(k)],
+        group="g",
+        coef_half_life=30.0,
+        half_life=50.0,
+        error_inflation_form="per_row",
+        max_error_inflation=SQ2,
+        emit_error_inflation=True,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    ratio = out["error_inflation_y"].to_numpy()
+    reason = out["withheld_reason"].cast(pl.String).to_list()
+    by_ratio = np.isfinite(ratio) & (ratio >= SQ2)
+    gated = np.array([r == INFLATION for r in reason])
+    # The per-row form withholds settled rows of high leverage too.
+    assert gated[100:].any()
+    # Off the bound, the floor of a row a coefficient returns and is read
+    # first; past it, the per-row ratio alone decides.
+    read = np.isfinite(ratio) & np.array([r != "below_min_weight" for r in reason])
+    assert (gated[read] == by_ratio[read]).all()

@@ -290,6 +290,7 @@ def test_a_short_history_fits_from_its_first_rows(half_life, floor):
         coef_half_life=50.0,
         half_life=half_life,
         min_weight=25.0,
+        max_error_inflation=float("inf"),
     )
     pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
     pos = np.arange(len(y)) % rows
@@ -329,6 +330,7 @@ def test_the_first_row_takes_the_level_and_no_prediction_is_zero():
         coef_half_life=100.0,
         emit_sigma=True,
         min_weight=2.0,
+        max_error_inflation=float("inf"),
     )
     out = rp.ModelBank([spec]).fit_predict(frame)["m"].struct.unnest()
     pred = out["pred_y"].to_numpy().astype(float)
@@ -449,7 +451,7 @@ def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
     prediction beyond rounding either (1.4e-14). Both at ``min_weight=0``,
     so every row from the second learned one is compared."""
     df = _relations_frame()
-    kw = dict(half_life=float("inf"), min_weight=0.0)
+    kw = dict(half_life=float("inf"), min_weight=0.0, max_error_inflation=float("inf"))
     filt, _ = _run(df, q=[0.0] * 4, obs_var=1.0, p0=p0, standardize=False, **kw)
     # The prior is as uncertain as one observation at the stream's weight
     # scale, which on the first row that observes the target is that row's

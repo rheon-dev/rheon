@@ -192,22 +192,25 @@
 //! (for `D` well under `r_i` that is about `q_i D r_i / (2 ln2)`, which grows
 //! with the spacing as the gain matching's own variance does).
 //!
-//! **Process noise from a per-factor half-life.** On standardized features, the
-//! steady-state gain of a random-walk-beta filter matches EW-RLS with half-life
-//! `h_i` when the noise added for an observation `D` clock units after the
-//! last is `sigma^2 * (ln2 * D / h_i)^2 = q_i D^2` with `q_i = sigma^2 *
-//! (ln2 / h_i)^2` (docs/PLAN.md §4.4, task 150): EW-RLS forgets `2^(-D/h)` of
-//! its information between the two observations, a half-life of `h/D`
-//! observations, and that is the half-life the matching is done at. Per
-//! direction, with `p = P / R` before the observation, the filter's steady
-//! state solves `p² / (p + 1) = c²`, `c = ln2 D / h`, and its gain `p / (p +
-//! 1)` is EW-RLS's `1 - 2^(-D/h)` to first order in `D/h`: the exact noise
-//! is `sigma^2 g^2 / (1 - g)` with `g = 1 - 2^(-D/h)`, which `c²` is within
-//! 1% of for observations closer than half a half-life and 4% at one.
-//! `half_life` may be scalar or per factor; `half_life = inf` gives `q_i =
-//! 0`, pinning that coefficient. An explicit `q` overrides the derivation
-//! and is added as `q_i D^2` too: the noise an observation one clock unit
-//! after the last adds, not a variance per unit of elapsed clock.
+//! **Forgetting from a per-factor half-life.** Under `coef_half_life = h`
+//! the filter forgets by discounting, not by adding a variance: over a
+//! clock step `d` each direction's prior information scales by `2^(-d/h)`,
+//! `P⁻ = F P F` with `F = 2^(d/(2h))`, capped along each eigen-direction at
+//! the prior (`kalman/discount.rs` states it). In information form that is
+//! `A <- 2^(-d/h) A + w z z'`, the recursion of exponentially weighted least
+//! squares, so the filter's memory is EW-RLS's at half-life `h` exactly, on
+//! any spacing and however a gap is cut, where the additive noise the
+//! derivation below matched it with did so only to first order in `d/h`.
+//! Every state ages so, one saved before the discount form included: its
+//! load applies any ageing it still held pending under the discount law
+//! (`Kalman::apply_legacy_elapsed`), and no state reads the additive form
+//! below for a half-life. That derivation is kept for an explicit `q`, which
+//! is added: `sigma^2 (ln2 D / h_i)^2 = q_i D^2` with `q_i = sigma^2 (ln2 /
+//! h_i)^2` is the noise whose steady-state gain matches EW-RLS's to first
+//! order, so an explicit `q` near that reads as that half-life. `half_life`
+//! may be scalar or per factor; `half_life = inf` pins that coefficient. An
+//! explicit `q` is added as `q_i D^2`: the noise an observation one clock
+//! unit after the last adds, not a variance per unit of elapsed clock.
 //!
 //! **The noise is charged once per observation, for the whole clock since
 //! the last (docs/PLAN.md task 211).** `D` is the clock since the
@@ -536,9 +539,14 @@
 //! rule 2), so the ratio is infinite while `P` is unsized or the target has
 //! no residual variance yet. `z' P⁻ z + R` is the prior predictive variance
 //! a Kalman filter's `predict` step gives: exact where the model is
-//! specified exactly, and per row, so the noise gate reads it per row.
-//! `O(k²)`, paid only when the gate is set or the field emitted. It is
-//! exact *under the model*, and so is `R` under `calibrated_noise` (above).
+//! specified exactly, and per row. It is the field `emit_error_inflation`
+//! writes, `O(k²)`, paid only when the field is emitted or a state saved
+//! before schema 76 gates on it. The noise gate a spec builds reads the
+//! bound on the filter's own Kish size instead (`kalman/gate.rs`): this
+//! statistic counts the coefficients' walk with the estimate's sampling
+//! variance, and a fixed threshold on the sum withheld settled rows for
+//! good. It is exact *under the model*, and so is `R` under
+//! `calibrated_noise` (above).
 //! With `R` the EW residual variance of the out-of-sample errors, the form
 //! a state saved before it keeps, which already carry the estimation error,
 //! the ratio counts that error twice, and measured the mean squared error
@@ -551,11 +559,25 @@
 //! and above the average of `h` over the design while `P` tracks it (a
 //! correlation matrix's inverse has a trace of at least `k`).
 //!
-//! Under process noise `P` never reaches 0. Per direction, on standardized
-//! features with the half-life-derived `q`, `p = P⁻ / R` settles where
-//! `p² / (p + 1) = c²`, `c = ln 2 · D / coef_half_life`, so
-//! `p = (c² + sqrt(c⁴ + 4 c²)) / 2`, and the average row reads about
-//! `sqrt(1 + k p)`: 1.07 at `k = 10`, `D = 1`, `coef_half_life = 50`.
+//! Under a finite `coef_half_life` `P` never reaches 0. Per direction of
+//! the population design, `p = P⁻ / R` settles where the discount and the
+//! row's information balance, `p = 2^(D/h) p / (1 + p)`, so `p = 2^(D/h) −
+//! 1`; and the design the filter has learned is the rows of its own memory,
+//! of Kish's size `n̄ = (1 + λ)/(1 − λ)`, `λ = 2^(−D/h)`, whose inverse's mean
+//! is an inverse Wishart's. So the average row reads
+//!
+//! ```text
+//! E[z' P⁻ z] = k p · n̄ / (n̄ − k − 1)        (k the coefficients, the intercept's counted)
+//! ```
+//!
+//! measured 0.0725 and 0.1505 at `k` = 5 and 10, `D = 1`, `h = 50` against
+//! 0.0728 and 0.1511, where `k p` alone reads 4% and 7% low. Past a mean of
+//! about 1 the prior's cap bites and the form reads high: 1.117 against
+//! 1.271 at `k = 5`, `h = 5`, and at `k = 10`, `h = 5`, where `n̄ = 14.4`
+//! barely clears `k + 1`, 3.2 against 6.2. That mean is the sampling
+//! variance of the estimate and the walk's together (`kalman/gate.rs`), about
+//! twice `rls`'s or `ewridge`'s ratio on the same fit once settled, so a
+//! threshold on it does not carry from those models to this one.
 //!
 //! **Coefficient standard errors** (`se_coef`). `P` after the row is the
 //! coefficients' posterior covariance in the anchor's coordinates, the noise
@@ -587,6 +609,7 @@ use crate::{Decay, EwDiag};
 
 mod discount;
 mod forms;
+mod gate;
 mod horizons;
 mod innovation;
 mod nonlinear;
@@ -634,9 +657,8 @@ pub struct KalmanCfg {
     /// filter's state following the moments once they have warmed up (the
     /// module doc; docs/PLAN.md task 206).
     ///
-    /// On by default because the half-life-derived process noise
-    /// `q_i = sigma^2 (ln2/h_i)^2` is only comparable across features on a
-    /// common scale. Turn it off when the features are already on a sensible
+    /// On by default because the prior `p0` and an explicit `q` are only
+    /// comparable across features on a common scale. Turn it off when the features are already on a sensible
     /// scale and you want the filter to operate on them directly — that makes
     /// this exactly a Bayesian linear regression (with `q = 0` and a fixed
     /// `obs_var`), which is how it is cross-checked against river.
@@ -1207,6 +1229,10 @@ pub struct Kalman {
     /// Kish's size `W² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty,
     /// and not written, while the floor reads the weight (schema 75).
     kish: crate::sqsum::Squares,
+    /// The noise gate's sums under the bound (`kalman/gate.rs`): empty, and
+    /// not written, under the per-row form a state saved before schema 76
+    /// reads.
+    gate: gate::GateSums,
 }
 
 /// The layout `Kalman` loads, checked on the way in: every vector at the
@@ -1260,6 +1286,10 @@ struct KalmanV4 {
     /// weight, and in a state of schema 74 or earlier.
     #[serde(default)]
     kish: crate::sqsum::Squares,
+    /// The gate's sums ([`Kalman::gate`]); absent under the per-row form,
+    /// and in a state of schema 75 or earlier.
+    #[serde(default)]
+    gate: gate::GateSums,
 }
 
 /// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order (without the
@@ -1282,7 +1312,8 @@ impl Serialize for Kalman {
             + usize::from(write_gap)
             + usize::from(write_smoother)
             + 3 * usize::from(write_wn)
-            + usize::from(self.kish.is_on());
+            + usize::from(self.kish.is_on())
+            + usize::from(self.gate.is_on());
         let mut st = s.serialize_struct("Kalman", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("stats", &self.stats)?;
@@ -1323,6 +1354,11 @@ impl Serialize for Kalman {
             st.serialize_field("kish", &self.kish)?;
         } else {
             st.skip_field("kish")?;
+        }
+        if self.gate.is_on() {
+            st.serialize_field("gate", &self.gate)?;
+        } else {
+            st.skip_field("gate")?;
         }
         st.end()
     }
@@ -1374,6 +1410,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.wsig.len() != m
             || v.wj.len() != m
             || !v.kish.fits(m + 1)
+            || !v.gate.fits(n_p)
             || v.wn.len() != if keeps_ws { m } else { 0 }
             || (!v.observed_at_instant.is_empty()
                 && v.observed_at_instant.len() != if keeps_ws { n_p } else { 0 })
@@ -1529,6 +1566,7 @@ impl TryFrom<KalmanV4> for Kalman {
             nl_work: None,
             revert_underflow: RevertUnderflow::default(),
             kish: v.kish,
+            gate: v.gate,
         };
         // Pre-74 states saved inside a run of null targets carry pending
         // covariance ageing in `elapsed`; apply it once under the current law
@@ -1626,6 +1664,7 @@ impl Kalman {
             nl_work: None,
             revert_underflow: RevertUnderflow::default(),
             kish: Default::default(),
+            gate: Default::default(),
             cfg,
         };
         model.ensure_buffers();
@@ -1648,10 +1687,10 @@ impl Kalman {
     /// variance: that would carry `P` through the transition and add the
     /// process noise for the clock since the last observation, `zᵀ(Φ P Φᵀ +
     /// Q·D²)z + R`. The two differ by `zᵀ(Φ P Φᵀ − P + Q·D²)z`, which the
-    /// default random walk (`Φ = I`) reduces to `Q·D²`: negligible under a
-    /// half-life-derived `q` (`q/R = (ln2/h)²`, 0.005 % at half-life 100 and
-    /// unit spacing, `D²` times that at spacing `D`), not under a large
-    /// explicit `q` (review 2026-09-18, D2).
+    /// default random walk (`Φ = I`) reduces to `Q·D²` under an explicit `q`
+    /// and to `(2^(D/h) − 1) zᵀ P z` under `coef_half_life`'s discount:
+    /// 0.7 % of `zᵀ P z` at half-life 100 and unit spacing, not small under a
+    /// large `q` or a short half-life (review 2026-09-18, D2).
     ///
     /// This is the piece `sigma` alone cannot give. `sigma` is the spread of
     /// realized errors; this also knows how unsure the filter is about its own
@@ -2928,11 +2967,13 @@ impl Kalman {
                 for (i, sb) in sized_before.iter_mut().enumerate() {
                     *sb = self.sized::<FACTOR>(pi, i);
                 }
+                let before = self.gate_trace::<FACTOR>(pi);
                 if reverts {
                     forms::transit_cov::<FACTOR>(&mut self.p[pi], &self.phi, g_opt, &mut self.vbuf);
                 }
                 let sigma2 = self.readiness_noise(pi);
                 self.add_process_noise::<FACTOR>(pi, sigma2, d_clock, open, &sized_before);
+                self.age_gate::<FACTOR>(pi, before);
             }
             self.sized_buf = sized_before;
         } else {
@@ -2946,6 +2987,10 @@ impl Kalman {
                 if forms::unsized_of::<FACTOR>(p_pi, k) {
                     continue;
                 }
+                let before = self
+                    .gate
+                    .is_on()
+                    .then(|| forms::trace_of::<FACTOR>(p_pi, k));
                 let noise = self.readiness_noise(pi);
                 let cap = self.prior_cap(pi, noise);
                 let uniform = self.apply_discount_with_f::<FACTOR>(
@@ -2965,6 +3010,10 @@ impl Kalman {
                     && let Some(s) = self.smoother.as_deref_mut()
                 {
                     s.mark_nonuniform(pi);
+                }
+                if let Some(b) = before {
+                    let rho = gate::retention(b, forms::trace_of::<FACTOR>(p_pi, k));
+                    self.gate.age(pi, rho);
                 }
             }
             self.p = p_all;
@@ -3156,6 +3205,10 @@ impl Kalman {
     fn size_again(&mut self, pi: usize) {
         if let Some(s) = self.smoother.as_deref_mut() {
             s.cut(Some(pi));
+        }
+        // The fit's information goes with its `P` (`kalman/gate.rs`).
+        if self.gate.is_on() {
+            self.gate.restart(pi);
         }
         self.p[pi].fill(0.0);
         // At the stream's weight scale under `calibrated_noise`.
@@ -4146,12 +4199,18 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// Without a row: the per-row statistic's mean field over the design at
+    /// Under the bound, the gate's own statistic, `sqrt(1 + k_total /
+    /// (n_kish - k_total - 1))` at Kish's size of the rows the filter
+    /// learned at its own memory (`kalman/gate.rs`). Under the per-row form,
+    /// without a row: the per-row statistic's mean field over the design at
     /// the posterior, `sqrt(1 + Σ_i P_ii E[z_i²] / R)` in the current
     /// coordinates (the module doc).
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
         if !self.cfg.obs.is_gaussian_identity() {
             return false;
+        }
+        if self.gate_bound_into(out) {
+            return true;
         }
         let m = self.cfg.n_targets;
         out.clear();
@@ -4170,7 +4229,9 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// The gate reads the row's own `sqrt(1 + z' P⁻ z / R)`: exact, `O(k²)`.
+    /// Under the bound, the stream's statistic ([`Self::error_inflation_into`]),
+    /// `O(1)` a target. Under the per-row form, a state's saved before
+    /// schema 76, the row's own `sqrt(1 + z' P⁻ z / R)`: exact, `O(k²)`.
     fn error_inflation_gate_into(
         &self,
         x: &[f64],
@@ -4178,7 +4239,17 @@ impl OnlineModel for Kalman {
         out: &mut Vec<f64>,
         _limit: f64,
     ) -> bool {
+        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out) {
+            return true;
+        }
         self.row_error_inflation_at(x, d_clock, None, out)
+    }
+
+    /// [`crate::InflationForm::Bound`] has the gate read the bound on the
+    /// filter's own Kish size (`kalman/gate.rs`); any other form, the row's
+    /// own variance. A spec sets it as it builds the model.
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        self.set_gate_bound(form.is_bound());
     }
 
     fn row_error_inflation_into(&self, x: &[f64], d_clock: f64, out: &mut Vec<f64>) -> bool {
@@ -5205,6 +5276,9 @@ impl Kalman {
                     shared_r = r_inn / weight;
                 } else {
                     self.take::<FACTOR>(pi, open, s_inn, r_inn / weight);
+                    if self.gate.is_on() {
+                        self.gate.take(pi, weight);
+                    }
                 }
             }
             // EW residual variance from the out-of-sample prediction. Its
@@ -5266,6 +5340,9 @@ impl Kalman {
         // so the same gain: `P` takes the row once.
         if shared_update {
             self.take::<FACTOR>(0, open_shared, shared_s, shared_r);
+            if self.gate.is_on() {
+                self.gate.take(0, weight);
+            }
         }
         if self.smoother.is_some() {
             self.smooth_observe(y, weight, ready);

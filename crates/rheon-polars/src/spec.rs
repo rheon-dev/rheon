@@ -3677,6 +3677,8 @@ impl Spec {
             | ModelKind::Micro { .. }
             | ModelKind::EwClass { .. }
             | ModelKind::Holt { .. } => (self.k() + 1) as f64,
+            // The noise gate's bound is the floor (`gate_replaces_floor`).
+            ModelKind::Rls { .. } | ModelKind::Kalman { .. } if self.gate_replaces_floor() => 0.0,
             _ => (self.k() + usize::from(self.fit_intercept)) as f64,
         }
     }
@@ -4913,6 +4915,9 @@ mod clock_tests;
 
 #[cfg(test)]
 mod sgd_tests;
+
+#[cfg(test)]
+mod gate_form_tests;
 
 #[cfg(test)]
 mod huber_scale_tests;

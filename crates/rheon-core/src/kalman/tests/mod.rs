@@ -2632,29 +2632,46 @@ fn settled_readiness(n_feat: usize, coef_hl: f64) -> (f64, f64, f64) {
     (sum_h / rows, sum_field / rows, p)
 }
 
-/// The steady-state floor under the discount form: per direction `p = P⁻ / R`
-/// satisfies `p = 2^(d/h) p / (1 + p) => p = 2^(d/h) - 1`, so the average row
-/// reads about `sqrt(1 + k p)` -- 1.0675 at `k = 10`, `d = 1`, `h = 50`. At
-/// fast drift (`h = 5` with `k = 10`), `n_eff < k` and `mean_h` exceeds `k p`
-/// by more than 2x.
+/// The steady state under the discount form: per direction `p = P⁻ / R`
+/// satisfies `p = 2^(d/h) p / (1 + p) => p = 2^(d/h) - 1` at the population
+/// design, and the design the filter has seen is the rows of its own memory,
+/// of Kish's size `n̄ = (1 + λ)/(1 − λ)`, `λ = 2^(−d/h)`, whose inverse's mean
+/// is the inverse Wishart's: the average row reads `k p n̄ / (n̄ − k − 1)`
+/// (`k` counts the intercept). Measured over rows 5,000 to 20,000 it is
+/// within 2% at `h = 50` (0.1505 against 0.1511 at `k = 10`), where `k p`
+/// reads 7% low. Past a mean of about 1 the prior's cap bites and the form
+/// reads high: at `h = 5` and `k = 10`, `n̄ = 14.4` barely clears `k + 1`,
+/// and the average row reads 3.2 against its 6.2 (and `k p`'s 1.5).
 #[test]
 fn the_average_row_settles_near_the_floor_the_doc_derives() {
-    let k = 10.0;
-    let (mean_h, field, p) = settled_readiness(9, 50.0);
-    let floor = k * p;
-    assert!(((1.0 + floor).sqrt() - 1.0675).abs() < 1e-4, "{floor}");
+    let at = |n_feat: usize, h: f64| {
+        let (mean_h, field, p) = settled_readiness(n_feat, h);
+        let k = (n_feat + 1) as f64;
+        let lam = (-1.0 / h).exp2();
+        let n = (1.0 + lam) / (1.0 - lam);
+        (mean_h, field, p, k * p, k * p * n / (n - k - 1.0))
+    };
+    let (mean_h, field, p, kp, settled) = at(9, 50.0);
     assert!(
-        mean_h > floor && mean_h < 1.08 * floor,
-        "mean h {mean_h} vs k p {floor}"
+        (mean_h / settled - 1.0).abs() < 0.02,
+        "mean h {mean_h} vs k p n / (n - k - 1) {settled}"
     );
-    let posterior = floor / (p + 1.0);
+    assert!(mean_h > 1.05 * kp, "mean h {mean_h} vs k p {kp}");
+    let posterior = kp / (p + 1.0);
     assert!(
         field > posterior && field < 1.08 * posterior,
         "mean field {field} vs k p / (p + 1) {posterior}"
     );
-    let (fast, _, p5) = settled_readiness(9, 5.0);
-    let ratio = fast / (k * p5);
-    assert!(ratio > 2.0 && ratio < 2.5, "{ratio}");
+    let (mean_h, _, _, _, settled) = at(4, 20.0);
+    assert!(
+        (mean_h / settled - 1.0).abs() < 0.02,
+        "{mean_h} vs {settled}"
+    );
+    let (fast, _, _, kp5, settled5) = at(9, 5.0);
+    assert!(
+        fast < settled5 && fast > 2.0 * kp5,
+        "{fast}: {kp5} {settled5}"
+    );
 }
 
 /// Review round 5, A1: under `share_p` the noise is the mean `σ²` over
@@ -2755,4 +2772,5 @@ mod tied;
 mod merwe_guards;
 
 mod discount;
+mod gate;
 mod gram_leverage;
