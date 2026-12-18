@@ -16,10 +16,19 @@ thread_local! {
     /// The alternates' reads: a step's own `out` holds the main tree's.
     static ALT_READ: Cell<Option<Box<Step>>> = const { Cell::new(None) };
     /// The branches above the node a walk is at, on the main tree's path.
-    static ABOVE: Cell<Option<Box<Vec<usize>>>> = const { Cell::new(None) };
+    static ABOVE: Cell<Option<Box<Above>>> = const { Cell::new(None) };
     /// The row's read along the main tree's path, taken before the row.
     pub(super) static PATH: Cell<Option<Box<PathRead>>> = const { Cell::new(None) };
 }
+
+/// The branches above the node a walk is at, by index.
+#[derive(Debug, Default)]
+struct Above(Vec<usize>);
+
+/// A leaf's lean terms for a row's class, where it read them.
+type Terms = Option<(f64, f64)>;
+/// A leaf's naive Bayes class, where it read naive Bayes at all.
+type NbRead = Option<Option<usize>>;
 
 /// A row's read along the main tree's path under `alternates`, taken before
 /// the row: per node on the path, top-down, its alternate's leaf and read,
@@ -32,12 +41,12 @@ pub(super) struct PathRead {
     alt_leaf: Vec<Option<(usize, bool)>>,
     /// Per node: its alternate's class (`None` where it reads none) and its
     /// lean terms for the row's class.
-    alt_read: Vec<(Option<usize>, Option<(f64, f64)>)>,
+    alt_read: Vec<(Option<usize>, Terms)>,
     /// Per node: the class read from below it.
     below: Vec<Option<usize>>,
     /// The main leaf's read: its class, its naive Bayes class (where it
     /// read one) and its lean terms, where the emitted read was another's.
-    pub(super) main: Option<(Option<Option<usize>>, Option<(f64, f64)>)>,
+    pub(super) main: Option<(NbRead, Terms)>,
 }
 
 impl PathRead {
@@ -274,12 +283,7 @@ impl HoeffdingTreeClassifier {
     /// Leaf `li`'s read of `x`: its class (`None` where it has no weight),
     /// its naive Bayes class where it read one, and its lean terms for the
     /// row's class `y` (where given).
-    fn class_read(
-        &self,
-        li: usize,
-        x: &[f64],
-        y: Option<usize>,
-    ) -> (Option<usize>, Option<Option<usize>>, Option<(f64, f64)>) {
+    fn class_read(&self, li: usize, x: &[f64], y: Option<usize>) -> (Option<usize>, NbRead, Terms) {
         let leaf = &self.leaves[li];
         let ly = y.filter(|_| self.leans());
         let (class, nb, terms) = crate::scratch::lend(&ALT_READ, |st| {
@@ -307,7 +311,7 @@ impl HoeffdingTreeClassifier {
         out: &mut Step,
         y: Option<usize>,
         pr: &mut PathRead,
-    ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
+    ) -> (NbRead, Terms) {
         pr.clear();
         let mut node = self.root;
         let mut lead_any = false;
@@ -416,7 +420,7 @@ impl HoeffdingTreeClassifier {
             .alternates
             .expect("alternates are on")
             .ln_inv_delta();
-        crate::scratch::lend(&ABOVE, |above| {
+        crate::scratch::lend(&ABOVE, |Above(above)| {
             above.clear();
             let mut node = self.root;
             let mut link = Link::Root;
