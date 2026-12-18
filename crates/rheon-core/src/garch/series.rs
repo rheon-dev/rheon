@@ -541,6 +541,26 @@ impl Series {
         dl: &[f64],
         replay: bool,
     ) {
+        if cfg.decays() {
+            self.learn_as::<true>(cfg, e, x, w, s, dl, replay);
+        } else {
+            self.learn_as::<false>(cfg, e, x, w, s, dl, replay);
+        }
+    }
+
+    /// [`Self::learn`] with `DECAY` the config's [`GarchCfg::decays`] given
+    /// as a constant, so the undecayed row has none of the decay's work.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn learn_as<const DECAY: bool>(
+        &mut self,
+        cfg: &GarchCfg,
+        e: f64,
+        x: &[f64],
+        w: f64,
+        s: f64,
+        dl: &[f64],
+        replay: bool,
+    ) {
         let (vol, k, nf) = (cfg.vol, cfg.k(), cfg.n_free());
         let w_sum = self.w_sum + w;
         let a = w / w_sum;
@@ -548,7 +568,7 @@ impl Series {
         let mean_e2 = self.mean_e2 + a * (e2 - self.mean_e2);
         // under a decay, the squared weights for Kish's count and the mean
         // of `z⁴` for the running gate ([`super::decay`])
-        let (w2_sum, mean_z4) = if cfg.decays() {
+        let (w2_sum, mean_z4) = if DECAY {
             let z2 = e2 / s;
             (
                 self.w2_sum + w * w,
@@ -612,8 +632,7 @@ impl Series {
         if !(mean_e2.is_finite()
             && kappa.is_finite()
             && slope.is_finite()
-            && w2_sum.is_finite()
-            && mean_z4.is_finite()
+            && (!DECAY || (w2_sum.is_finite() && mean_z4.is_finite()))
             && h.iter().all(|v| v.is_finite()))
         {
             return;

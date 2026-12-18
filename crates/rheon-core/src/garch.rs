@@ -879,6 +879,10 @@ impl Garch {
     /// `d` is the row's decay factor (1 without a decay): a series it takes
     /// back to its start ([`series::Series::restarts`], or a factor of 0)
     /// buffers the row as its first.
+    ///
+    /// Only a start of a clock span is held to this check, so a model without
+    /// one returns here, in its caller, and every row pays the test alone.
+    #[inline]
     pub(crate) fn span_cap_check(
         &self,
         x: &[f64],
@@ -886,6 +890,12 @@ impl Garch {
         weight: f64,
         d: f64,
     ) -> Option<u64> {
+        self.cfg.warm_span.as_ref()?;
+        self.span_cap_total(x, y, weight, d)
+    }
+
+    #[inline(never)]
+    fn span_cap_total(&self, x: &[f64], y: &[Option<f64>], weight: f64, d: f64) -> Option<u64> {
         if !(weight > 0.0 && self.cfg.warm_span.is_some()) || self.cfg.refuses_inputs(x) {
             return None;
         }
@@ -1045,11 +1055,108 @@ impl Garch {
             .collect()
     }
 
+    /// A row of [`OnlineModel::step_row_into`] past its refusals, `DECAY`
+    /// whether the evidence decays ([`GarchCfg::decays`]).
+    fn row<const DECAY: bool>(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let handed = self.next.take();
+        // The row's decay factor, 1 without a decay ([`decay`]).
+        let d = if DECAY {
+            self.cfg.decay.portable_factor(d_clock)
+        } else {
+            1.0
+        };
+        // Check total post-row bytes across all targets before advancing `own`,
+        // `w_sum`, or mutating any target's series.
+        let span_total = self.span_cap_check(x, y, weight, d);
+        if let Some(total) = span_total {
+            let cap = self.cfg.cap();
+            let mut held = self.held_cap();
+            if !held.admit(total, cap) {
+                self.read_into(x, Some(y), out);
+                return;
+            }
+            held.note(total, cap);
+        }
+        let now = self.cfg.warm_span.map(|_| {
+            self.own += d_clock;
+            handed.unwrap_or(Stamp::from(self.own))
+        });
+        let (n, k) = (self.cfg.n_targets, self.cfg.k());
+        out.pred.clear();
+        out.pred.resize(n * self.cfg.slots(), f64::NAN);
+        out.n_eff = self.w_sum;
+        out.extra = None;
+        let learns = weight > 0.0;
+        if DECAY && d != 1.0 {
+            self.w_sum *= d;
+        }
+        if learns {
+            self.w_sum += weight;
+        }
+        let mut dl = [0.0; MAX_K];
+        for j in 0..n {
+            let e = y.get(j).copied().flatten();
+            let s = self.series[j].read(&self.cfg, x, &mut dl[..k]);
+            if self.report::<DECAY>(j, s, e, &mut out.pred) {
+                out.withhold(crate::Reason::NotIdentified);
+            }
+            // A row of weight 0, or with no residual for this target, is
+            // not learned: the recursion does not step, so the next row
+            // reads this target's lags as the last learned row left them.
+            // Under a decay its weight still decays with the row's step.
+            let Some(e) = e.filter(|_| learns) else {
+                if DECAY {
+                    self.series[j].decay_by(&self.cfg, d);
+                }
+                continue;
+            };
+            // Under a decay, a fit the weight it holds no longer determines
+            // goes back to its start, this row its first ([`decay`]).
+            let series = &mut self.series[j];
+            if DECAY {
+                let restarts = series.restarts(&self.cfg, d, weight);
+                series.decay_by(&self.cfg, d);
+                if restarts {
+                    *series = series::Series::new(&self.cfg);
+                }
+            }
+            if series.started {
+                // A variance that is not a positive number has no score: the
+                // row is not learned, as an absent residual is not (the
+                // bounds on the parameters keep every variance above 0, so
+                // only a state from outside this build reaches it).
+                if s > 0.0 && s.is_finite() {
+                    let (c, _) = series.factors();
+                    series.learn_as::<DECAY>(&self.cfg, e * c, x, weight, s, &dl[..k], false);
+                }
+                continue;
+            }
+            // The start's buffer. After a try the buffer grows to its share of
+            // the cap ([`bound`]) while the state holds a row more, and then
+            // keeps its latest rows.
+            let mine = self.series[j].bytes(&self.cfg);
+            let rows = self.series[j].buffer.len();
+            let with = self.bytes() - mine + Self::series_bytes(&self.cfg, rows + 1);
+            let cap = self.cfg.cap();
+            let grows = with <= cap && (rows as u64) < bound(&self.cfg);
+            if self.series[j].buffer_row(&self.cfg, e, x, weight, now, grows) {
+                self.series[j].start(&self.cfg);
+            }
+        }
+    }
+
     /// Write the row's report for target `j` into `out` at its slots, the
     /// variance `s` given; `e` the row's residual where there is one. True
     /// where a decay's running gate withholds it ([`decay`]): the fit is
     /// not localized by the evidence it holds now.
-    fn report(&self, j: usize, s: f64, e: Option<f64>, out: &mut [f64]) -> bool {
+    fn report<const DECAY: bool>(&self, j: usize, s: f64, e: Option<f64>, out: &mut [f64]) -> bool {
         let series = &self.series[j];
         // `s` is in the series' own units ([`series::Series::unit`]); the
         // report in the returns'
@@ -1057,7 +1164,7 @@ impl Garch {
         // a variance that is not a positive number is withheld (review
         // 2026-11-23, GARCH-12)
         let open = series.w_sum >= self.cfg.min_weight && s > 0.0 && s.is_finite();
-        let gated = open && self.cfg.decays() && !series.localized(&self.cfg);
+        let gated = DECAY && open && !series.localized(&self.cfg);
         let open = open && !gated;
         let base = j * self.cfg.slots();
         out[base] = if open { s * back } else { f64::NAN };
@@ -1100,10 +1207,16 @@ impl Garch {
             out.withhold(crate::Reason::FeatureNegative);
             return;
         }
+        let decays = self.cfg.decays();
         for j in 0..self.cfg.n_targets {
             let s = self.series[j].variance(&self.cfg, x);
             let e = y.and_then(|y| y.get(j).copied().flatten());
-            if self.report(j, s, e, &mut out.pred) {
+            let gated = if decays {
+                self.report::<true>(j, s, e, &mut out.pred)
+            } else {
+                self.report::<false>(j, s, e, &mut out.pred)
+            };
+            if gated {
                 out.withhold(crate::Reason::NotIdentified);
             }
         }
@@ -1163,86 +1276,12 @@ impl OnlineModel for Garch {
             out.withhold(crate::Reason::FeatureNegative);
             return;
         }
-        let handed = self.next.take();
-        // The row's decay factor, 1 without a decay ([`decay`]).
-        let d = if self.cfg.decays() {
-            self.cfg.decay.portable_factor(d_clock)
+        // The row's own code is one for each of the two forms, so that the
+        // undecayed one has no decay's branch in it ([`decay`]).
+        if self.cfg.decays() {
+            self.row::<true>(x, y, d_clock, weight, out);
         } else {
-            1.0
-        };
-        // Check total post-row bytes across all targets before advancing `own`,
-        // `w_sum`, or mutating any target's series.
-        let span_total = self.span_cap_check(x, y, weight, d);
-        if let Some(total) = span_total {
-            let cap = self.cfg.cap();
-            let mut held = self.held_cap();
-            if !held.admit(total, cap) {
-                self.read_into(x, Some(y), out);
-                return;
-            }
-            held.note(total, cap);
-        }
-        let now = self.cfg.warm_span.map(|_| {
-            self.own += d_clock;
-            handed.unwrap_or(Stamp::from(self.own))
-        });
-        let (n, k) = (self.cfg.n_targets, self.cfg.k());
-        out.pred.clear();
-        out.pred.resize(n * self.cfg.slots(), f64::NAN);
-        out.n_eff = self.w_sum;
-        out.extra = None;
-        let learns = weight > 0.0;
-        if d != 1.0 {
-            self.w_sum *= d;
-        }
-        if learns {
-            self.w_sum += weight;
-        }
-        let mut dl = [0.0; MAX_K];
-        for j in 0..n {
-            let e = y.get(j).copied().flatten();
-            let s = self.series[j].read(&self.cfg, x, &mut dl[..k]);
-            if self.report(j, s, e, &mut out.pred) {
-                out.withhold(crate::Reason::NotIdentified);
-            }
-            // A row of weight 0, or with no residual for this target, is
-            // not learned: the recursion does not step, so the next row
-            // reads this target's lags as the last learned row left them.
-            // Under a decay its weight still decays with the row's step.
-            let Some(e) = e.filter(|_| learns) else {
-                self.series[j].decay_by(&self.cfg, d);
-                continue;
-            };
-            // Under a decay, a fit the weight it holds no longer determines
-            // goes back to its start, this row its first ([`decay`]).
-            let restarts = self.series[j].restarts(&self.cfg, d, weight);
-            let series = &mut self.series[j];
-            series.decay_by(&self.cfg, d);
-            if restarts {
-                *series = series::Series::new(&self.cfg);
-            }
-            if series.started {
-                // A variance that is not a positive number has no score: the
-                // row is not learned, as an absent residual is not (the
-                // bounds on the parameters keep every variance above 0, so
-                // only a state from outside this build reaches it).
-                if s > 0.0 && s.is_finite() {
-                    let (c, _) = series.factors();
-                    series.learn(&self.cfg, e * c, x, weight, s, &dl[..k], false);
-                }
-                continue;
-            }
-            // The start's buffer. After a try the buffer grows to its share of
-            // the cap ([`bound`]) while the state holds a row more, and then
-            // keeps its latest rows.
-            let mine = self.series[j].bytes(&self.cfg);
-            let rows = self.series[j].buffer.len();
-            let with = self.bytes() - mine + Self::series_bytes(&self.cfg, rows + 1);
-            let cap = self.cfg.cap();
-            let grows = with <= cap && (rows as u64) < bound(&self.cfg);
-            if self.series[j].buffer_row(&self.cfg, e, x, weight, now, grows) {
-                self.series[j].start(&self.cfg);
-            }
+            self.row::<false>(x, y, d_clock, weight, out);
         }
     }
 
