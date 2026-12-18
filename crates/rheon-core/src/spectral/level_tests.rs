@@ -369,3 +369,169 @@ fn a_leaving_block_is_retotalled_only_past_its_residue() {
         );
     }
 }
+
+/// A cycle of period 5 rows (amplitude 2) and noise of spread 1 about 0
+/// for rows before `at`, about `level` from it: a row a clock unit.
+fn jump(n: usize, at: usize, level: f64, seed: u64) -> Vec<f64> {
+    let mut s = seed;
+    (0..n)
+        .map(|i| {
+            let base = if i < at { 0.0 } else { level };
+            base + 2.0 * (std::f64::consts::TAU * 0.2 * i as f64).sin() + normal(&mut s)
+        })
+        .collect()
+}
+
+/// The definition over rows `r` of `x`, `tau`, `w`: the rows less their
+/// first value, exact where they share its level (Sterbenz), which the
+/// power under `detrend` does not see.
+fn definition(freqs: &[f64], x: &[f64], tau: &[f64], w: &[f64], h: f64) -> Vec<f64> {
+    let c: Vec<f64> = x.iter().map(|v| v - x[0]).collect();
+    freqs
+        .iter()
+        .map(|f| ls_longhand(*f, &c, tau, w, h, true))
+        .collect()
+}
+
+/// A window that jumps to a level `1e6` spreads away (PLAN 796): while it
+/// holds both levels its spread is large; when the last row before the
+/// jump leaves, it holds only rows at the level about an anchor of 0, and
+/// the guard sees no spread in sums that hold one to about `1e-2` of
+/// itself. Every read from the first full window on is the definition
+/// over the window's rows, the row's own read (the window cut at its
+/// stamp, where the last row before the jump leaves) and the read after
+/// it: before the fix the read at the cut was withheld, the sums were set
+/// to rows that each held their mean at the next row, and the next 14
+/// reads were 13% to 700% off.
+#[test]
+fn a_window_that_jumps_to_a_level_is_the_definition() {
+    let (n, at, width, h) = (110, 40, 15.0, 10.0);
+    let freqs = [0.2, 0.45];
+    let x = jump(n, at, 1e6, 7);
+    let tau: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let ones = vec![1.0; n];
+    let mut m = ls(&freqs, h, Some(width));
+    for i in 0..n {
+        let read = m.step(&[], &[Some(x[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        if i < 16 {
+            continue;
+        }
+        // The row's read: the rows before it less than 15 old at its stamp.
+        let r = i - 14..i;
+        let want = definition(&freqs, &x[r.clone()], &tau[r.clone()], &ones[r], h);
+        close_to(&read.pred, &want, 1e-3, &format!("the read at row {i}"));
+        let r = i + 1 - 15..i + 1;
+        let want = definition(&freqs, &x[r.clone()], &tau[r.clone()], &ones[r], h);
+        close_to(&m.powers()[0], &want, 1e-3, &format!("after row {i}"));
+    }
+    assert!(!m.anchors.is_empty(), "the anchor moved to the level");
+}
+
+/// Without a window: a series that jumps to a level `1e6` across a gap of
+/// 40 half-lives. The rows before the gap keep `2^-40` of their weight,
+/// and their distance from the level a spread of about 13 against a raw
+/// `Σ a x²` of `1e12`: under the guard after the first row at the level,
+/// resolved by the sums to `1e-4` of itself. Every read is the definition
+/// over every row, the old ones with their decayed weights; before the
+/// fix the history was set to rows of one value on the second row at the
+/// level, the spread the old rows hold was lost, and the reads were up
+/// to 3.7 times the definition's, 6% off 24 rows on.
+#[test]
+fn a_jump_to_a_level_across_a_gap_is_the_definition() {
+    let (n, at, h) = (120, 60, 10.0);
+    let freqs = [0.2, 0.45];
+    let x = jump(n, at, 1e6, 11);
+    let steps: Vec<f64> = (0..n)
+        .map(|i| match i {
+            0 => 0.0,
+            i if i == at => 40.0 * h,
+            _ => 1.0,
+        })
+        .collect();
+    let tau = clocks(&steps);
+    let ones = vec![1.0; n];
+    let mut m = ls(&freqs, h, None);
+    let mut numbers = 0;
+    for i in 0..n {
+        m.step(&[], &[Some(x[i])], steps[i], 1.0);
+        if i < at {
+            continue;
+        }
+        let got = m.powers()[0].clone();
+        if got.iter().any(|p| p.is_nan()) {
+            assert!(i < at + 3, "row {i} withheld: {got:?}");
+            continue;
+        }
+        // The rows less the level: exact for the rows at it, and within
+        // `ε` of `1e6` for those before the gap.
+        let c: Vec<f64> = x[..=i].iter().map(|v| v - x[at]).collect();
+        let want: Vec<f64> = freqs
+            .iter()
+            .map(|f| ls_longhand(*f, &c, &tau[..=i], &ones[..=i], h, true))
+            .collect();
+        close_to(&got, &want, 1e-3, &format!("row {i}"));
+        numbers += 1;
+    }
+    assert!(numbers > 50, "{numbers}");
+}
+
+/// Past the shift's edge the sums see a spread they cannot give, and the
+/// target restarts, as a break does: its sums zeroed (under a window in
+/// the total and every block) and anchored at the level. It is withheld
+/// until the rows from the restart identify the fit (three, for a cosine,
+/// a sine and the mean), and from then on it is the definition over those
+/// rows: in a window of 15 rows that jumps `5e6` spreads away, and across
+/// a gap that leaves the old rows `2^-51.4` of their weight. Under the
+/// window, once the rows before the restart have left, that is the
+/// window's own definition again.
+#[test]
+fn past_the_shifts_edge_the_target_restarts() {
+    let (n, at, h) = (110, 40, 10.0);
+    let freqs = [0.2, 0.45];
+    let ones = vec![1.0; n];
+    for window in [Some(15.0), None] {
+        let x = jump(n, at, 5e6, 7);
+        let steps: Vec<f64> = (0..n)
+            .map(|i| match i {
+                0 => 0.0,
+                i if i == at && window.is_none() => 51.4 * h,
+                _ => 1.0,
+            })
+            .collect();
+        let tau = clocks(&steps);
+        let mut m = ls(&freqs, h, window);
+        let mut from = None;
+        for i in 0..n {
+            m.step(&[], &[Some(x[i])], steps[i], 1.0);
+            if from.is_none() && !m.anchors.is_empty() {
+                from = Some(i);
+            }
+            let Some(r0) = from else { continue };
+            let got = m.powers()[0].clone();
+            if i == r0 {
+                // The restart's row alone: its weight, exactly.
+                let mut a = Vec::new();
+                assert!(m.target_n_eff_into(&mut a));
+                assert_eq!(a, vec![1.0], "{window:?}");
+            }
+            if i < r0 + 2 {
+                assert!(
+                    got.iter().all(|p| p.is_nan()),
+                    "{window:?} row {i}: {got:?}"
+                );
+                continue;
+            }
+            let start = match window {
+                Some(_) => r0.max(i + 1 - 15),
+                None => r0,
+            };
+            let r = start..i + 1;
+            let want = definition(&freqs, &x[r.clone()], &tau[r.clone()], &ones[r], h);
+            close(&got, &want, &format!("{window:?} row {i}"));
+        }
+        let r0 = from.expect("the anchor moved");
+        assert!(r0 > at && r0 < at + 20, "{window:?}: {r0}");
+        // The anchor is the level the restarted rows are about.
+        assert!((m.anchors[0] - 5e6).abs() < 10.0, "{:?}", m.anchors);
+    }
+}
