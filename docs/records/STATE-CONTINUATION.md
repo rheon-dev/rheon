@@ -2465,7 +2465,7 @@ it, `probe_with` under `NO_DECAY`, the rows learned).
 
 An eighty-first, **granted by the user** (2026-12-18, in chat, relayed by the
 coordinator: "The rule-5 exception for the glm fixtures is GRANTED. It is
-rule 5's 81st"; PLAN 782, `glm-gate-782/fable/FABLE.md`). `glm` reads its
+rule 5's 81st"; PLAN 782, `glm-gate-782/fable/FABLE.md`). Widened by the user on 2026-12-18, once the ridge in row units had moved the kept states by up to 0.099 where the first grant saw 3e-3: "Yes" to holding continuation within 0.15 of `1 + |frozen|`. `glm` reads its
 rows at their weights over their own size `u = Q/d` (`Q = Σ λ^(2 age) w²`,
 `d = Σ λ^(2 age) w`, so the rows sum to Kish's size): the identification
 gate's `s²` and `se_eta`, the error inflation, the dispersion's count and
