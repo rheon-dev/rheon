@@ -1809,7 +1809,7 @@ fn a_sarima_decay_is_taken_where_its_parameters_are_estimated() {
     accepted(&spec(est, r#", "lam": 0.999"#));
     accepted(&spec(est, r#", "half_life": [250.0, 1000.0, "inf"]"#));
     refused(&spec(est, r#", "lam": 1.5"#), &["lam"]);
-    let given = r#"{"type": "sarima", "order": [1, 0, 0], "params": [0.5, 1.0]}"#;
+    let given = r#"{"type": "sarima", "order": [1, 0, 0], "params": [[0.5, 1.0]]}"#;
     accepted(&spec(given, ""));
     refused(
         &spec(given, r#", "half_life": 500.0"#),
@@ -1854,7 +1854,7 @@ fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_d
     );
     let e = check(
         r#"{"name": "m", "model": {"type": "bocpd"}, "targets": ["y"],
-            "features": [], "min_settled_frac": 0.5}"#,
+            "features": ["x"], "min_settled_frac": 0.5}"#,
     )
     .unwrap_err();
     assert!(!e.contains("Set half_life to a finite value"), "{e}");

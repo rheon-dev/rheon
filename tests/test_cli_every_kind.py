@@ -1392,14 +1392,14 @@ CASES: list[Case] = [
     ),
     # Each target a seasonal ARMA with the features as regressors, its
     # parameters estimated, every diagnostic on, its groups run to a close;
-    # its estimate decayed, with no gate on settling toward the half-life. A slot
+    # its estimate decayed, and gated on settling toward the half-life. A slot
     # is half a clock unit, so every step is whole slots; the bound is loose
     # so the starts open on this stream.
     Case(
         "sarima",
         "sarima",
         {
-            **{k: v for k, v in STREAM.items() if k not in ("half_life", "min_settled_frac")},
+            **{k: v for k, v in STREAM.items() if k != "half_life"},
             **OUTPUTS,
             **CLOSE,
             **XY,
@@ -1421,7 +1421,7 @@ CASES: list[Case] = [
         "sarima_differenced",
         "sarima",
         {
-            **{k: v for k, v in STREAM2.items() if k not in ("lam", "embargo")},
+            **{k: v for k, v in STREAM2.items() if k != "embargo"},
             **XY,
             "order": (0, 1, 1),
             "seasonal_order": (0, 1, 1, 4),

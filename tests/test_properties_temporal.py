@@ -1000,6 +1000,8 @@ N_EFF_ARGS: dict[str, dict] = {
     "kalman": {"coef_half_life": float("inf")},
     # Its periods as durations, as a temporal clock reads them.
     "spectral": {"periods": ["8s", "3s"]},
+    # A slot of the clock, which a temporal clock needs as a duration.
+    "sarima": {"spacing": "1d"},
 }
 
 #: Every kind -- each emits ``weight_sum`` -- with what it needs besides a

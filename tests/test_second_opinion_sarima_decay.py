@@ -126,9 +126,10 @@ def test_the_recursion_is_the_exact_decayed_fit_to_first_order(seed):
 
 
 def test_weight_sum_is_the_decayed_weight_on_an_irregular_clock():
-    """``weight_sum`` is every row's weight before this one, decayed to its
-    stamp, as numpy sums it: on a clock with steps of 0 to 3 and uneven
-    weights."""
+    """``weight_sum`` is every row's weight before this one, decayed to the
+    stamp of the row before it (before this row's own decay, the age it
+    shares with every row), as numpy sums it: on a clock with steps of 0 to 3
+    and uneven weights."""
     n = 600
     rng = np.random.default_rng(5)
     y = arma(0.5, 0.0, n, 5)
@@ -137,23 +138,34 @@ def test_weight_sum_is_the_decayed_weight_on_an_irregular_clock():
     w = rng.uniform(0.2, 2.0, n)
     h = 40.0
     spec = rp.spec.sarima(
-        "m", targets=["y"], order=(1, 0, 1), clock="t", weight="w", half_life=h
+        "m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap=10.0, weight="w", half_life=h
     )
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"y": y, "t": t, "w": w})).unnest("m")
     got = out["weight_sum"].to_numpy()
-    want = np.array([np.dot(w[:i], 0.5 ** ((t[i] - t[:i]) / h)) for i in range(n)])
+    want = np.array(
+        [np.dot(w[:i], 0.5 ** ((t[i - 1] - t[:i]) / h)) if i else 0.0 for i in range(n)]
+    )
     np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-300)
 
 
 @pytest.mark.extended(reason="two 12,000-row series, a fit each, 1 s")
 def test_after_a_change_the_decayed_estimate_finds_the_new_parameter():
-    """An AR(1)-plus-MA whose ``phi`` moves from 0.6 to -0.4 at row 6,000:
-    6,000 rows later the decayed estimate (half-life 300 rows) is within 0.1
-    of -0.4, the undecayed one more than 0.3 from it."""
-    a = arma(0.6, 0.3, 6000, 40)
-    b = arma(-0.4, 0.3, 6000, 41)
+    """An AR(1), fitted as an ARMA(1, 1), whose ``phi`` moves from 0.7 to
+    -0.5 at row 6,000 (``theta`` 0 throughout, so no factor of the two
+    polynomials cancels on either side). 6,000 rows later, 20 half-lives of
+    300 rows, the decayed estimate is within half a standard error of the
+    exact decayed fit of every row (the oracle above) and within 0.25 of
+    ``(-0.5, 0)`` (the decayed fit's own spread at Kish's count of about 866
+    rows is about 0.06), where the undecayed one's ``phi`` is more than 0.3
+    from -0.5."""
+    h = 300.0
+    a = arma(0.7, 0.0, 6000, 40)
+    b = arma(-0.5, 0.0, 6000, 41)
     y = np.concatenate([a, b])
-    with_ = coefs(bank(y, half_life=300.0))[-1, 0]
-    without = coefs(bank(y))[-1, 0]
-    assert abs(with_ + 0.4) < 0.1, with_
-    assert abs(without + 0.4) > 0.3, without
+    with_ = coefs(bank(y, half_life=h))[-1]
+    without = coefs(bank(y))[-1]
+    w = 0.5 ** (np.arange(len(y) - 1, -1, -1.0) / h)
+    want, se = exact(y, w, with_)
+    assert (np.abs(with_ - want) / se).max() < 0.5, (with_, want, se)
+    assert np.abs(with_ - [-0.5, 0.0]).max() < 0.25, with_
+    assert abs(without[0] + 0.5) > 0.3, without

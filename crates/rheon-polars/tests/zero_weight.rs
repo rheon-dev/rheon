@@ -249,9 +249,9 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     // decayed (PLAN 767): the start's forward weights, the decayed `V`
     (
         "sarima_decayed",
-        r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4], "max_se": 1000.0}"#,
+        r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4], "spacing": @0.25, "max_se": 1000.0}"#,
         r#""targets": ["y"], "features": ["x0"], "half_life": @200"#,
-        ALL,
+        CLOCKED,
     ),
     // `hazard_rows`, a count of rows on every clock; `hazard`, the clock
     // time between changepoints on every clock, rows without one (task 547).
