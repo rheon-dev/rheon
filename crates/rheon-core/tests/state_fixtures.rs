@@ -371,8 +371,7 @@ use rheon_core::{
 /// components is the case `gmm_tied_pair`
 /// ([`gmm_tied_keeps_its_pooled_covariance`]). 2.1.0's own file of it loads
 /// and re-saves the same but goes on 4.6e-15 of `1 + |pred|` from its
-/// frozen continuation, not to the bit; no exception covers that, so
-/// `v72/` does not keep it until the user decides (task 793).
+/// frozen continuation: kept under the 84th exception ([`tied_pooled`]).
 ///
 /// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
 /// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
@@ -386,8 +385,8 @@ use rheon_core::{
 /// ([`pcas_fourth_moments_keep_their_power`]). 2.1.0's own files of both
 /// hold sums already past the doubles' range (`ew_cov_lw_far`'s fourth
 /// moment is infinite), so they continue to their frozen continuations to
-/// the bit but do not convert to the current bytes; no exception covers
-/// that, so `v72/` keeps neither until the user decides (task 793).
+/// the bit but do not convert to the current bytes: kept under the 83rd
+/// exception ([`far_sums`]).
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
@@ -399,8 +398,8 @@ use rheon_core::{
 /// ridge at `tau = 0.8`, so none converts to the current bytes. The form
 /// without an intercept is the case `expectile_ridge_no_intercept`. 2.1.0's
 /// own file of it, at a ridge of 0.3, goes on 0.134 of `1 + |pred|` from its
-/// frozen continuation, past the exception's 1e-5; `v72/` does not keep it
-/// until the user decides (task 793).
+/// frozen continuation, past 1e-5: kept under the fiftieth as widened
+/// ([`ridge_binding`]).
 ///
 /// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
 /// state; frozen in `dist_fit_t_resolution`.
@@ -1087,7 +1086,8 @@ const SQUARES_FROM_LOAD: &[&str] = &[
 /// rows were fitted under the new one from the first fit, is another: a
 /// kept state is held to loading, to its seeded moments being its sums', to
 /// saving bytes that load back the same, and to its continuation within
-/// [`MOMENTS_SEEDED_BOUND`] of the frozen one.
+/// [`MOMENTS_SEEDED_BOUND`] of the frozen one (`expectile_ridge_no_intercept`:
+/// [`ridge_binding`]).
 const MOMENTS_SEEDED: &[&str] = &[
     "expectile",
     "expectile_adaptive",
@@ -1458,7 +1458,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 47),
     (64, 78),
     (67, 84),
-    (72, 315),
+    (72, 319),
     (75, 394),
 ];
 
@@ -1682,6 +1682,18 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if glm_own_size::kept(schema, f.name) {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
+                continue;
+            }
+            if far_sums::kept(schema, f.name) {
+                far_sums::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
+            if tied_pooled::kept(schema, f.name) {
+                tied_pooled::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
+            if ridge_binding::kept(schema, f.name) {
+                ridge_binding::check(&case, &mut m, f, current, &what);
                 continue;
             }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
@@ -2657,6 +2669,8 @@ mod tree_leaves;
 mod brier;
 #[path = "state_fixtures_parts/faded.rs"]
 mod faded;
+#[path = "state_fixtures_parts/far_sums.rs"]
+mod far_sums;
 #[path = "state_fixtures_parts/glm_first_rows.rs"]
 mod glm_first_rows;
 #[path = "state_fixtures_parts/glm_own_size.rs"]
@@ -2669,6 +2683,8 @@ mod kish;
 mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
 mod prior_at_read;
+#[path = "state_fixtures_parts/ridge_binding.rs"]
+mod ridge_binding;
 #[path = "state_fixtures_parts/sequential_level.rs"]
 mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
@@ -2684,6 +2700,8 @@ mod realized_bv;
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
+#[path = "state_fixtures_parts/tied_pooled.rs"]
+mod tied_pooled;
 
 /// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
 /// `sgd_huber_refit` are saved with every target's buffer part full -- rows
