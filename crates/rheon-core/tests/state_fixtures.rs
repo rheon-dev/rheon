@@ -93,7 +93,16 @@ use rheon_core::{
 /// 73 and 74, which development builds alone wrote, were deleted, and a
 /// state of those schemas is refused by its number. The paragraphs below
 /// name each change by the schema before it; a change after a schema
-/// with no set is held by the kept sets older than it. None before 1.0,
+/// with no set is held by the kept sets older than it. A form whose only
+/// frozen copy was in a deleted set is kept where a release wrote it, as
+/// that release's own build wrote it (task 793: the 64, 67 and 72 files
+/// the paragraphs below name). A form no release wrote needs no fixture:
+/// the cases first frozen at 73 or 74 of a configuration 2.1.0 could not
+/// build are held by `v75/` as 2.2.0 wrote them, and a form only 65, 66 or
+/// 68 to 71 wrote (the first forms of `marginal_bins_refit_first_value_frozen`,
+/// `kalman_square_root` and `hmm_full_warming`, whose 72 forms `v72/`
+/// holds) by none.
+/// The released forms not yet kept are task 794's. None before 1.0,
 /// where a layout change regenerates the set instead (the module doc has
 /// the steps from 1.0). 61, 1.0's, kept since 62 moved a blocked
 /// `ewridge`'s layout (docs/PLAN.md task 257): its states load through the
