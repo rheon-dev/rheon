@@ -147,7 +147,7 @@ budget = 2041171
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
-budget = 9240569
+budget = 9760569
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
@@ -396,7 +396,7 @@ what = "Bank::fit_predict of one 40,000-row frame, ewridge with 5 features, cloc
 budget = 4242642841
 [instructions.bank_kalman_smooth_span]
 what = "Bank::fit_predict of one 2,000-row frame, kalman with 5 features, coef_half_life 2000, smooth_span 12.5 and emit_smoothed_se at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass and flat CSR buffers avoid per-row allocations; its budget is CI's first count (locally 83,725,033)"
-budget = 83865723
+budget = 85930792
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
@@ -2897,6 +2897,22 @@ to = 131.5275
 date = 2026-11-29
 reason = "not a growth: the budget was measured on a workload whose z was a constant (stream()'s GARCH loop reassigned the name; fixed in 075759d6), which is collinear with vector_ar's intercept, so its Gram was singular on every platform, every row was not_identified and the list was null on every row (8.125 bytes a row, the offsets and the validity). On the stream with z varying the model learns: 16 coefficients of 8 bytes on the 94.9% of rows that are not skipped or withheld, plus the offsets and validity, 129.629 bytes a row (se_coef 131.5275, the same terms and their standard errors); the bytes are the data's and the model's count, the same on every platform. Checked on the old stream, where it measured 8.125 again"
 changelog = "`vector_ar`'s `coef` and `se_coef` memory budgets"
+
+[[raised]]
+key = "instructions.kalman"
+from = 9240569
+to = 9760569
+date = 2026-12-18
+reason = "PLAN 763's bound gate: kalman's Kish sums aged by the filter's retention and the covariance's trace read before and after each step's ageing, about 430 instructions a row on arm64 (7,280 to 7,710 at 8 features, +5.9%, two runs each agreeing within 0.5%); CI Linux x86-64 at 0cb7b2329 measures 9,760,569 (+5.63%) at 20 features"
+changelog = "`rls` and a linear-Gaussian `kalman` under their new default noise gate"
+
+[[raised]]
+key = "instructions.bank_kalman_smooth_span"
+from = 83865723
+to = 85930792
+date = 2026-12-18
+reason = "PLAN 763's bound gate on kalman's step (about 430 instructions a row, +5.9% of the bare step at 8 features), diluted by the smoother's own work in this case; CI Linux x86-64 at 0cb7b2329 measures 85,930,792 (+2.46%)"
+changelog = "`rls` and a linear-Gaussian `kalman` under their new default noise gate"
 
 [[signoff]]
 key = "instructions.clock_temporal"
