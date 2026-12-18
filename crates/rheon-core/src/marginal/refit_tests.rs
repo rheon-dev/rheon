@@ -709,9 +709,9 @@ fn a_restored_hold_is_reserved_for_the_refits_count() {
 /// ([`Binned::start`]) and is cleared (schema 67, task 340; until it the
 /// mark outlived the freeze and was written on every later save, task 335,
 /// F10). From the freeze the state saves the current form, without the
-/// field, and the model goes on to the bit. A state of schema 65 or 66
-/// saved past its freeze, which carries the mark still, loads without it
-/// and saves that form too, going on to the bit.
+/// field, and the model goes on to the bit. (A state of schema 65 or 66
+/// saved past its freeze carried the mark still; no release carried
+/// either, and such a state is refused, task 791.)
 #[test]
 fn the_schema_64_mark_is_cleared_at_the_freeze() {
     let data = rows(80);
@@ -744,25 +744,11 @@ fn the_schema_64_mark_is_cleared_at_the_freeze() {
     assert!(b.hist.is_some() && b.refit.done, "frozen and refit");
     assert!(!b.before_65, "the mark does not outlive the freeze");
     assert!(!written(&kept));
-    // The current form: what a build before 67 wrote past the freeze was
-    // this state with the mark, which loads to it, saves its bytes and
-    // goes on to the bit.
-    let bytes = named(&kept);
-    let mut marked = kept.clone();
-    marked.bins.as_mut().unwrap().before_65 = true;
-    let mut old = marked.state();
-    old.schema_version = 66;
-    assert_ne!(rmp_serde::to_vec_named(&old).unwrap(), bytes);
-    let mut back = Marginal::restore(&old).unwrap();
-    assert!(!back.bins.as_ref().unwrap().before_65, "loaded without it");
-    assert_eq!(named(&back), bytes, "and saves the current form");
     let mut again = Marginal::restore(&kept.state()).unwrap();
     for (x, y, w) in &data[30..] {
         let a = kept.step(x, y, 1.0, *w);
-        let b = back.step(x, y, 1.0, *w);
         let c = again.step(x, y, 1.0, *w);
-        assert_eq!(format!("{a:?}"), format!("{b:?}"));
         assert_eq!(format!("{a:?}"), format!("{c:?}"));
     }
-    assert_eq!(named(&kept), named(&back));
+    assert_eq!(named(&kept), named(&again));
 }

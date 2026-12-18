@@ -374,6 +374,43 @@ fn a_schema_refusal_says_which_side_of_the_range_the_file_is_on() {
     );
 }
 
+/// A file of a schema between two releases, which only a development build
+/// wrote, is refused by its number before a byte of its body is read, saying
+/// so; the current schema's loads (the user, 2026-12-18; task 791).
+#[test]
+fn a_file_of_a_schema_no_release_carried_is_refused() {
+    let specs = vec![ridge()];
+    let mut bank = Bank::new(specs.clone()).unwrap();
+    bank.fit_predict(&frame()).unwrap();
+    let bytes = bank.save_bytes().unwrap();
+    // A schema before the envelope is written as a build of it wrote its
+    // file, the legacy head first; a later one in the envelope.
+    let at = |v: u32| {
+        let file = reencoded(&bytes, |f| f.schema_version = v);
+        if v <= super::LAST_LEGACY_SCHEMA {
+            crate::envelope::legacy::bank(&file, v)
+        } else {
+            file
+        }
+    };
+    assert!(Bank::load_bytes(&at(rheon_core::SCHEMA_VERSION), Some(&specs)).is_ok());
+    let unreleased: Vec<u32> = (super::MIN_BANK_SCHEMA_VERSION..rheon_core::SCHEMA_VERSION)
+        .filter(|v| !rheon_core::RELEASED_SCHEMA_VERSIONS.contains(v))
+        .collect();
+    assert!(unreleased.starts_with(&[65, 66, 68, 69, 70, 71, 73, 74]));
+    for v in unreleased {
+        assert_eq!(
+            Bank::load_bytes(&at(v), Some(&specs)).err(),
+            Some(format!(
+                "state file: it was written at schema {v} by a development build of rheon: no \
+                 release carried that schema, and this version does not read it. Build the bank \
+                 again from its specs and fit it on its input."
+            )),
+            "schema {v}"
+        );
+    }
+}
+
 /// PA2: a closed row whose spec index, targets or Gram do not fit its
 /// spec loaded, saved again, and panicked in `closed_groups`.
 #[test]
@@ -943,7 +980,7 @@ fn the_decoders_own_failures_are_said_in_plain_words() {
          short. Load a whole file that ModelBank.save or the command line's save_state wrote."
     );
     // A file written before the envelope, cut, is said as it was.
-    let old = crate::envelope::legacy::bank(&bytes, 70);
+    let old = crate::envelope::legacy::bank(&bytes, 67);
     let cut = Bank::load_bytes(&old[..old.len() - 7], None)
         .err()
         .expect("loaded");

@@ -922,7 +922,7 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         }),
         // Task 321: a pair grid sliced among one tick's points holds the
         // rest, the file then version 2 (3, with or without them, since
-        // PLAN 542's envelope; `v71/` keeps the 2), and the tick's row in
+        // PLAN 542's envelope; `v71/` kept the 2 until task 791), and the tick's row in
         // each form a held value takes.
         ("refresh_time_held", "version 3 holding points", |p, v| {
             p == ".version" && v.as_u64() == Some(3)
@@ -1930,12 +1930,13 @@ fn the_fixture_discovery_is_one_build_script() {
 /// CLAUDE.md rule 5's exception of 2026-11-09, task 368) holds the radius
 /// `q` where one now holds `m`. No kept fixture holds a conformal tracker,
 /// so the form is written here from a current bank, its trackers' `m`
-/// renamed to `q` (a radius of 1.75) and the file's schema set to 66: it
+/// renamed to `q` (a radius of 1.75) and the file's schema set to 64,
+/// 1.4.0's (66 and 65, which no release carried, are refused since task 791): it
 /// loads, saves its `q` again, shows that radius on the next row to the bit,
 /// and from the first row with an error scale holds `m = q / σ`, stepped,
 /// its radius `m·σ` for the `σ` each later row reads, and writes no `q`.
 #[test]
-fn a_conformal_radius_of_schema_66_is_shown_then_converted() {
+fn a_conformal_radius_of_schema_64_is_shown_then_converted() {
     if regenerating() {
         return;
     }
@@ -1953,7 +1954,7 @@ fn a_conformal_radius_of_schema_66_is_shown_then_converted() {
     bank.fit_predict(&df.slice(0, 60)).unwrap();
     // The file as a build before the multiplier wrote it.
     let mut v = rmpv::decode::read_value(&mut &bank.save_bytes().unwrap()[..]).unwrap();
-    fn to_66(v: &mut rmpv::Value, found: &mut usize) {
+    fn to_64(v: &mut rmpv::Value, found: &mut usize) {
         match v {
             rmpv::Value::Map(m) => {
                 let tracker = m.iter().any(|(k, _)| k.as_str() == Some("cov_w"))
@@ -1964,20 +1965,20 @@ fn a_conformal_radius_of_schema_66_is_shown_then_converted() {
                         *val = rmpv::Value::from(1.75);
                         *found += 1;
                     } else if k.as_str() == Some("schema_version") {
-                        *val = rmpv::Value::from(66);
+                        *val = rmpv::Value::from(64);
                     } else {
-                        to_66(val, found);
+                        to_64(val, found);
                     }
                 }
             }
-            rmpv::Value::Array(a) => a.iter_mut().for_each(|x| to_66(x, found)),
+            rmpv::Value::Array(a) => a.iter_mut().for_each(|x| to_64(x, found)),
             _ => {}
         }
     }
     let mut found = 0;
-    to_66(&mut v, &mut found);
+    to_64(&mut v, &mut found);
     assert_eq!(found, 1, "one tracker");
-    // A file of 66 begins with the bank's magic before the envelope, names
+    // A file of 64 begins with the bank's magic before the envelope, names
     // its schema `schema_version`, and ends with no checksum (schema 71's).
     if let rmpv::Value::Map(m) = &mut v {
         m.retain(|(k, _)| !matches!(k.as_str(), Some("checksum" | "kind")));
@@ -1986,7 +1987,7 @@ fn a_conformal_radius_of_schema_66_is_shown_then_converted() {
                 Some("magic") => *val = "polars-online-bank".into(),
                 Some("version") => {
                     *k = "schema_version".into();
-                    *val = 66.into();
+                    *val = 64.into();
                 }
                 _ => {}
             }
@@ -2223,19 +2224,14 @@ pub(super) fn smooth_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&smooth_span_specs(), bytes, input)
 }
 
-/// Kept frames of schema 73 and before for two read-side fixes:
-/// - `smoothed_tail`'s withheld standard errors are now null instead of 0.0
-///   (where the matching `smoothed_coef` element is null); every other cell
-///   stays held to the frozen value for `same_within`.
-/// - `v73/bank_smooth_span` froze `smooth_span`'s unreleased flat
-///   `smoothed_coef` / `smoothed_se_coef` layout before per-target
-///   `smoothed_coef_<t>` / `smoothed_se_coef_<t>`: reshapes `want`'s padded
-///   slices into the per-target layout without replacing their values, so
-///   `same_within` checks `got` against the frozen numbers (and any declared
-///   `WITHIN` tolerance, e.g. `kalman_discount`).
+/// Kept frames of schema 73 and before for a read-side fix:
+/// `smoothed_tail`'s withheld standard errors are now null instead of 0.0
+/// (where the matching `smoothed_coef` element is null); every other cell
+/// stays held to the frozen value for `same_within`. (A second fix, for
+/// `v73/bank_smooth_span`'s unreleased flat `smoothed_coef` layout, went
+/// with that set in task 791.)
 pub(super) fn smooth_v73(
     schema: u32,
-    fixture: &str,
     frame: &str,
     mut want: DataFrame,
     got: &DataFrame,
@@ -2286,132 +2282,6 @@ pub(super) fn smooth_v73(
         let new_se = Series::new(w_se.name().clone(), adjusted);
         want.replace("smoothed_se_coef", new_se.into()).unwrap();
         return want;
-    }
-    if fixture == "bank_smooth_span" && frame == "fit_predict" {
-        let cols: Vec<Column> = want
-            .columns()
-            .iter()
-            .map(|c| {
-                let s = c.as_materialized_series();
-                let (DataType::Struct(_), Ok(gc)) = (s.dtype(), got.column(c.name())) else {
-                    return c.clone();
-                };
-                let (wst, gst) = (
-                    s.struct_().unwrap(),
-                    gc.as_materialized_series().struct_().unwrap(),
-                );
-                if wst.field_by_name("smoothed_coef").is_err() {
-                    return c.clone();
-                }
-                // Identify targets from `smoothed_for_<t>` fields in `wst`.
-                let targets: Vec<String> = wst
-                    .fields_as_series()
-                    .iter()
-                    .filter_map(|f| f.name().strip_prefix("smoothed_for_").map(str::to_owned))
-                    .collect();
-                let m = targets.len();
-                let w_coef = wst.field_by_name("smoothed_coef").unwrap();
-                let w_se = wst.field_by_name("smoothed_se_coef").ok();
-                let wcl = w_coef.list().unwrap();
-                let wsl = w_se.as_ref().map(|x| x.list().unwrap());
-                let mut reshaped: std::collections::HashMap<String, Series> =
-                    std::collections::HashMap::new();
-                for (ti, tname) in targets.iter().enumerate() {
-                    let w_for = wst.field_by_name(&format!("smoothed_for_{tname}")).unwrap();
-                    let wfl = w_for.list().unwrap();
-                    let mut for_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
-                    let mut coef_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
-                    let mut se_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
-                    for row in 0..s.len() {
-                        let kept_idx: Vec<usize> = match wfl.get_as_series(row) {
-                            Some(fs) => fs
-                                .f64()
-                                .unwrap()
-                                .iter()
-                                .enumerate()
-                                .filter_map(|(idx, v)| v.map(|_| idx))
-                                .collect(),
-                            None => Vec::new(),
-                        };
-                        if kept_idx.is_empty() {
-                            for_rows.push(None);
-                            coef_rows.push(None);
-                            se_rows.push(None);
-                            continue;
-                        }
-                        let w_fs = wfl.get_as_series(row).unwrap();
-                        let w_cs = wcl.get_as_series(row).unwrap();
-                        let f_vals: Vec<Option<f64>> = kept_idx
-                            .iter()
-                            .map(|&idx| w_fs.f64().unwrap().get(idx))
-                            .collect();
-                        for_rows.push(Some(Series::new(PlSmallStr::EMPTY, f_vals)));
-                        let c_slices: Vec<Option<Series>> = kept_idx
-                            .iter()
-                            .map(|&idx| {
-                                let w_inner = w_cs.list().unwrap().get_as_series(idx).unwrap();
-                                let k = w_inner.len() / m;
-                                let wf = w_inner.f64().unwrap();
-                                let vals: Vec<Option<f64>> =
-                                    (0..k).map(|j| wf.get(ti * k + j)).collect();
-                                Some(Series::new(PlSmallStr::EMPTY, vals))
-                            })
-                            .collect();
-                        coef_rows.push(Some(Series::new(PlSmallStr::EMPTY, c_slices)));
-                        if let Some(wsl) = wsl {
-                            let w_ss = wsl.get_as_series(row).unwrap();
-                            let s_slices: Vec<Option<Series>> = kept_idx
-                                .iter()
-                                .map(|&idx| {
-                                    let w_si = w_ss.list().unwrap().get_as_series(idx).unwrap();
-                                    let k = w_si.len() / m;
-                                    let wsf = w_si.f64().unwrap();
-                                    let vals: Vec<Option<f64>> =
-                                        (0..k).map(|j| wsf.get(ti * k + j)).collect();
-                                    Some(Series::new(PlSmallStr::EMPTY, vals))
-                                })
-                                .collect();
-                            se_rows.push(Some(Series::new(PlSmallStr::EMPTY, s_slices)));
-                        }
-                    }
-                    let f_name = format!("smoothed_for_{tname}");
-                    let c_name = format!("smoothed_coef_{tname}");
-                    reshaped.insert(
-                        f_name.clone(),
-                        Series::new(PlSmallStr::from(f_name), for_rows),
-                    );
-                    reshaped.insert(
-                        c_name.clone(),
-                        Series::new(PlSmallStr::from(c_name), coef_rows),
-                    );
-                    if wsl.is_some() {
-                        let s_name = format!("smoothed_se_coef_{tname}");
-                        reshaped.insert(
-                            s_name.clone(),
-                            Series::new(PlSmallStr::from(s_name), se_rows),
-                        );
-                    }
-                }
-                // Build expected struct in `gst`'s field order: non-smoothed
-                // fields from frozen `wst`, per-target smoothed fields reshaped
-                // from frozen `wst` so `same_within` verifies `got` directly.
-                let mut fields: Vec<Series> = Vec::new();
-                for gf in gst.fields_as_series() {
-                    let fname = gf.name().as_str();
-                    if let Some(rs) = reshaped.remove(fname) {
-                        fields.push(rs);
-                    } else {
-                        fields.push(wst.field_by_name(fname).unwrap());
-                    }
-                }
-                StructChunked::from_series(s.name().clone(), s.len(), fields.iter())
-                    .unwrap()
-                    .with_outer_validity(wst.rechunk_validity())
-                    .into_series()
-                    .into_column()
-            })
-            .collect();
-        return DataFrame::new(want.height(), cols).unwrap();
     }
     want
 }

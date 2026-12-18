@@ -3972,7 +3972,7 @@ fn a_window_state_before_66_is_numbered_from_its_oldest_row() {
     }
     assert_eq!(m.ring_rows, 333);
     let mut old = m.state();
-    old.schema_version = 65;
+    old.schema_version = 64;
     if let crate::ModelState::CorrChange(c) = &mut old.model {
         c.ring_rows = 0;
     }

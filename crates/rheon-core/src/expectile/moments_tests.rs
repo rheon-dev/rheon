@@ -348,8 +348,8 @@ fn the_moments_are_kept_under_a_ridge_alone() {
 
 /// A state of schema 72 keeps no raw moments: it loads with them seeded
 /// from the side-weighted sums it holds, so its penalty, and its fit, at
-/// the load are the ones it was saved with; a state of 73 under a ridge
-/// without them is damaged.
+/// the load are the ones it was saved with; a state of a later schema under
+/// a ridge without them is damaged.
 #[test]
 fn a_state_of_72_loads_with_its_moments_seeded_from_its_sums() {
     for icpt in [true, false] {
@@ -392,7 +392,10 @@ fn a_state_of_72_loads_with_its_moments_seeded_from_its_sums() {
                 "icpt {icpt}: {got} against {w}"
             );
         }
-        st.schema_version = 73;
-        assert!(Expectile::restore(&st).is_err(), "icpt {icpt}: 73 without");
+        st.schema_version = crate::SCHEMA_VERSION;
+        assert!(
+            Expectile::restore(&st).is_err(),
+            "icpt {icpt}: current without"
+        );
     }
 }

@@ -716,13 +716,6 @@ impl Checks {
         }
     }
 
-    /// Whether the set holds an accumulator of a reader that takes the
-    /// horizon on the clock: the breaks', the specification tests' or a
-    /// robust sandwich.
-    pub fn holds_horizon_readers(&self) -> bool {
-        !(self.breaks.is_empty() && self.specification.is_empty() && self.sandwich.is_empty())
-    }
-
     /// Whether the calibration (or a quantile fit's coverage) holds its
     /// clock-duration accumulator: a state of a clocked `embargo` saved by
     /// 2.1.0 or later. A release before read no horizon in it.

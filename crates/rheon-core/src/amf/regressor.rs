@@ -1158,15 +1158,10 @@ impl OnlineModel for AmfRegressor {
         check_schema(s)?;
         match &s.model {
             ModelState::AmfRegressor(m) => {
-                let mut m = (**m).clone().validate_restored()?;
-                // Schema 73's loader (PLAN 694): no state of it records the
-                // cap notice. A forest saved at its cap had passed the row
-                // that raises it, so it loads as noticed, the state this
-                // build reaches from the same rows.
-                if s.schema_version < 74 {
-                    m.cap_warned = m.any_tree_at_cap();
-                }
-                Ok(m)
+                // Schema 73's loader (PLAN 694), for a state that recorded
+                // no cap notice, went with task 791: no release carried 73,
+                // and the first to carry these models is 75's.
+                (**m).clone().validate_restored()
             }
             other => Err(StateError::WrongModel {
                 expected: "amf_regressor",

@@ -3865,16 +3865,12 @@ impl OnlineModel for Marginal {
                         }
                     }
                 }
-                // A state of schema 65 or 66 converted from one of 64 and
-                // saved past its freeze wrote the mark on every save (task
-                // 335, F10): it acts nowhere once the histogram exists, so
-                // it loads without it (schema 67, task 340), and the state
-                // saves the current form.
-                if let Some(b) = m.bins.as_mut()
-                    && b.hist.is_some()
-                {
-                    b.before_65 = false;
-                }
+                // A state of schema 65 or 66 saved past its freeze carried
+                // the mark, cleared here at the load (task 340); no release
+                // carried either schema, so such a state is refused by its
+                // number and the clearing went with task 791. A released
+                // build clears the mark at the freeze and never writes it
+                // past one.
                 // A windowed state saved before the lag moments kept their
                 // sides over the matched rows starts them here, at 0
                 // ([`crate::LagOrigin`]; review 2026-11-23, MARG-1), marked

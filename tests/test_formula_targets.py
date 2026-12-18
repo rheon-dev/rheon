@@ -1063,7 +1063,10 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     record of the groups it closed at rows, the sums of squared weights
     the default ``min_weight`` floor reads, started from the weights at the
     load, and a window run's carried cross-sections, so 74 loads too; 76
-    since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too. A file
+    since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too.
+    Since task 791 only a schema a release carried loads (61 to 64, 67, 72
+    and 75): 65, 66, 68 to 71, 73 and 74, written by development builds
+    alone, are refused by their number as never released. A file
     before 71 has no checksum
     entry and a file before 72 begins with the bank's old magic, so the files here
     drop the one and rewrite the other as well as naming an older number: a
@@ -1081,8 +1084,14 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
             match="^state file: it was written by a version of rheon older than this one reads",
         ):
             rp.ModelBank.load_bytes(old)
-    for kept in (61, 62, 70):
+    for kept in (61, 62, 67):
         rp.ModelBank.load_bytes(state[:i] + bytes([kept]) + state[i + 1 :])
+    for unreleased in (65, 66, 68, 69, 70):
+        with pytest.raises(
+            ValueError,
+            match=f"^state file: it was written at schema {unreleased} by a development build",
+        ):
+            rp.ModelBank.load_bytes(state[:i] + bytes([unreleased]) + state[i + 1 :])
 
 
 def test_a_target_named_after_its_own_column_is_refused_at_the_builder(

@@ -209,6 +209,26 @@ functions or window operators, outside the `Moves:` grammar.
   (every node's watch with its rise and fall prefixes, live alternates on a
   branch and on a leaf with their races, a race all zero, the counters).
 
+### Changed
+
+- **A state written by a development build at a schema no release carried
+  is refused** (PLAN 791; the user's decision of 2026-12-18). Releases
+  wrote schemas 61 (1.0.0, 1.0.1), 62 (1.1.0, 1.2.0), 63 (1.3.0), 64
+  (1.4.0), 67 (1.5.0, 1.6.0, 2.0.0), 72 (2.1.0) and 75 (2.2.0); every one of
+  them loads as before. A model state or a bank file at 65, 66, 68, 69, 70,
+  71, 73 or 74, which only builds from between releases wrote, is now
+  refused by its number with an error that names the schema and says no
+  release carried it, where it used to load through a loader held by a
+  frozen fixture of that schema. Those eight fixture sets are gone from
+  both crates (1,498 files, about 33.5 MB), and with them the loaders
+  only they reached: `amf`'s `cap_warned` restored from a state before 74,
+  `marginal`'s cleared `before_65` history for a state of 65 or 66, and the
+  bank's horizon pin decided by a schema-73 state's contents. The released
+  list is `RELEASED_SCHEMA_VERSIONS` in `rheon-core`; a release appends its
+  schema there, which `scripts/release_version.py --publish` checks, and
+  a layout change keeps a frozen copy of the schema it leaves only if a
+  release carried that schema.
+
 ### Fixed
 
 - **`sarima` with `enforce_invertibility=False` no longer starts from a

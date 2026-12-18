@@ -207,11 +207,19 @@ parameter](contributing/change-the-api.md#add-a-spec-parameter)).
 **Frozen states hold the format inside the repository, and the
 released-state test holds it against what PyPI shipped.** A state of every
 `ModelState` variant, a bank file, a `with_windows` state and a
-`refresh_time` state are frozen at each schema this build loads, from
-`MIN_SCHEMA_VERSION` and `MIN_BANK_SCHEMA_VERSION` to `SCHEMA_VERSION`
+`refresh_time` state are frozen at each schema this build loads:
+`SCHEMA_VERSION`, and every schema a release carried from
+`MIN_SCHEMA_VERSION` and `MIN_BANK_SCHEMA_VERSION` on, as
+`RELEASED_SCHEMA_VERSIONS` (`crates/rheon-core/src/lib.rs`) lists them
 (`crates/rheon-core/tests/state_fixtures.rs`,
 `crates/rheon-polars/tests/state_fixtures.rs`). For 1.0.0 all three
-constants stood at 61. [The versions a state file
+constants stood at 61. A schema between two releases was written only by
+development builds: its state is refused by its number, and it keeps no
+frozen set, since a loader only it reaches would be held by no test. So a
+release whose schema is not yet in `RELEASED_SCHEMA_VERSIONS` adds it there
+([Cut a release](contributing/cut-a-release.md#steps), step 5), and the
+next layout change copies the current sets to `v<N>/` before it moves
+the schema. [The versions a state file
 carries](#the-versions-a-state-file-carries) names where each version is
 kept.
 

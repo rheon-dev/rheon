@@ -255,7 +255,7 @@ fn the_pooled_step_is_the_components_steps_summed() {
 /// Schema 72's loader: a tied state that kept every row's moments loads
 /// with `C_W` the covariance 72 read from them, the total less the
 /// components' spread about the total mean, to the bit, and writes no
-/// total again; a total in a state of 73 is damage.
+/// total again; a total in a state of a later schema is damage.
 #[test]
 fn a_schema_72_total_loads_as_the_covariance_72_read() {
     let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Tied)).unwrap();
@@ -317,7 +317,7 @@ fn a_schema_72_total_loads_as_the_covariance_72_read() {
     let bytes = rmp_serde::to_vec_named(&back).unwrap();
     let again: Gmm = rmp_serde::from_slice(&bytes).unwrap();
     assert_eq!(rmp_serde::to_vec_named(&again).unwrap(), bytes);
-    assert!(Gmm::restore(&at(73)).is_err());
+    assert!(Gmm::restore(&at(crate::SCHEMA_VERSION)).is_err());
 }
 
 /// A tied state that holds both forms, or a total of another shape, is left

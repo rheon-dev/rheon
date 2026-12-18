@@ -305,16 +305,17 @@ fn child_inherits_stats_w2_and_outlier_drop_does_not_stall_splits() {
         m.predict_scales(&[-1.0, 0.0])[0].to_bits(),
         restored.predict_scales(&[-1.0, 0.0])[0].to_bits()
     );
-    // Missing `stats_w2` at schema 74 is refused; schema 73 seeds `stats_w2 = stats.n`.
+    // Missing `stats_w2` at the current schema is refused; schema 72, the
+    // last released before it, seeds `stats_w2 = stats.n`.
     let mut damaged = m.clone();
     damaged.trees[0].leaves[0].stats_w2 = 0.0;
     let s74 = damaged.state();
     assert!(HoeffdingTreeRegressor::restore(&s74).is_err());
-    let s73 = State {
-        schema_version: 73,
+    let s72 = State {
+        schema_version: 72,
         model: s74.model,
     };
-    let seeded = HoeffdingTreeRegressor::restore(&s73).unwrap();
+    let seeded = HoeffdingTreeRegressor::restore(&s72).unwrap();
     assert_eq!(
         seeded.trees[0].leaves[0].stats_w2.to_bits(),
         seeded.trees[0].leaves[0].stats.n.to_bits()

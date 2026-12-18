@@ -1,7 +1,7 @@
-//! Kept `v72/` and `v73/` `bank_parent_prior` and `v73/` `bank_held_prior`
-//! states under read-time settling for non-decaying `prior_weight` beside
+//! Kept `v72/` `bank_parent_prior` states under read-time settling for non-decaying `prior_weight` beside
 //! finite decay (review 2026-12-11, FABLE-A F5 / GAP-02; rule 5's NN-th
-//! exception).
+//! exception). The `v73/` states of it and of `bank_held_prior` went with
+//! task 791: no release carried schema 73.
 //!
 //! Each kept state was saved without `fit_age` / `prior_clock` and with
 //! pre-GAP-02 un-decayed prior solves. Each loads cleanly, saves bytes that
@@ -13,8 +13,7 @@
 use super::*;
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
-    (matches!(schema, 72 | 73) && name == "bank_parent_prior")
-        || (schema == 73 && name == "bank_held_prior")
+    schema == 72 && name == "bank_parent_prior"
 }
 
 pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, what: &str) {
@@ -31,14 +30,11 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
 /// `W` at the read clock, paired with the measured upper bound on
 /// `|got - frozen| / (1 + |frozen|)` on macOS arm64.
 const PRIOR_SPECS: &[(&str, &str, f64)] = &[
-    // `bank_parent_prior` (v72 & v73): measured 2.18e-3, 3.88e-3, 1.63e-2.
+    // `bank_parent_prior` (v72; and v73 until task 791): measured 2.18e-3,
+    // 3.88e-3, 1.63e-2.
     ("bank_parent_prior", "child_all", 3e-3),
     ("bank_parent_prior", "child_slopes", 5e-3),
     ("bank_parent_prior", "child_col", 2e-2),
-    // `bank_held_prior` (v73): measured 4.68e-2, 3.56e-2, 4.41e-2.
-    ("bank_held_prior", "embargoed", 5e-2),
-    ("bank_held_prior", "labelled", 4e-2),
-    ("bank_held_prior", "ahead", 5e-2),
 ];
 
 /// On a [`kept`] bank frame, hold invariant fields (`weight_sum`,

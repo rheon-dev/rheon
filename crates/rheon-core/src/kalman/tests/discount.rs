@@ -944,11 +944,11 @@ fn kal_02_legacy_pre74_state_with_pending_elapsed_matches_whole_stream() {
             }
             let raw = rmp_serde::to_vec_named(&legacy.state()).unwrap();
             let mut val = rmpv::decode::read_value(&mut &raw[..]).unwrap();
-            // Inject schema 73 `elapsed = [40.0]` and strip `observed_at_instant`.
+            // Inject schema 72 (2.1.0's) `elapsed = [40.0]` and strip `observed_at_instant`.
             if let rmpv::Value::Map(ref mut top) = val {
                 for (k, v) in top.iter_mut() {
                     if k.as_str() == Some("schema") {
-                        *v = rmpv::Value::from(73u32);
+                        *v = rmpv::Value::from(72u32);
                     }
                     if k.as_str() == Some("model")
                         && let rmpv::Value::Map(model_map) = v

@@ -191,23 +191,24 @@ fn a_failed_calls_notices_outlive_a_save() {
 }
 
 /// A stream saved with a pending notice by a build of schema 66 or
-/// earlier has no `pending` list -- the notices were held in memory alone
+/// earlier (64, the last released; 65 and 66, which no release carried,
+/// are refused since task 791) has no `pending` list -- the notices were held in memory alone
 /// -- and loads with none: the flags that they were raised are saved, so
 /// such a bank says nothing for them, as it did. The file is the current
 /// one with its `pending` lists removed (the clock's `pending`, a number,
-/// stays) and every schema at 66, the header's and the model state's, the
+/// stays) and every schema at 64, the header's and the model state's, the
 /// one layout difference.
 #[test]
-fn a_bank_of_schema_66_loads_its_streams_with_no_pending_notice() {
-    let name = "fails-after-learning-66";
+fn a_bank_of_schema_64_loads_its_streams_with_no_pending_notice() {
+    let name = "fails-after-learning-64";
     let mut bank = Bank::new(vec![spec(name, "")]).unwrap();
     bank.fit_predict(&rows(1, 0, 19)).unwrap();
     arm(&mut bank);
     assert!(bank.fit_predict(&rows(1, 19, 1)).is_err());
     assert!(reached(&bank));
-    // A file of 66 begins with the magic before the envelope, and ends
+    // A file of 64 begins with the magic before the envelope, and ends
     // with no checksum (schema 71's).
-    let bytes = crate::envelope::legacy::bank(&bank.save_bytes().unwrap(), 66);
+    let bytes = crate::envelope::legacy::bank(&bank.save_bytes().unwrap(), 64);
     fn strip(v: &mut rmpv::Value, pending: &mut usize, schema: &mut usize) {
         match v {
             rmpv::Value::Map(m) => {
@@ -218,7 +219,7 @@ fn a_bank_of_schema_66_loads_its_streams_with_no_pending_notice() {
                     if k.as_str() == Some("schema_version")
                         && v.as_u64() == Some(u64::from(rheon_core::SCHEMA_VERSION))
                     {
-                        *v = rmpv::Value::from(66);
+                        *v = rmpv::Value::from(64);
                         *schema += 1;
                     }
                     strip(v, pending, schema);
@@ -234,7 +235,7 @@ fn a_bank_of_schema_66_loads_its_streams_with_no_pending_notice() {
     assert_eq!(
         (pending, schema),
         (1, 1),
-        "one pending list; the one model state's schema (the header's is 66 already)"
+        "one pending list; the one model state's schema (the header's is 64 already)"
     );
     let mut old = Vec::new();
     rmpv::encode::write_value(&mut old, &v).unwrap();
@@ -246,7 +247,7 @@ fn a_bank_of_schema_66_loads_its_streams_with_no_pending_notice() {
         .flat_map(|s| &s.persisted.notified)
         .map(|n| n.pending.len())
         .sum();
-    assert_eq!(held, 0, "a 66 stream holds no notice");
+    assert_eq!(held, 0, "a 64 stream holds no notice");
     assert!(
         loaded.states[0]
             .values()

@@ -78,11 +78,15 @@ impl std::fmt::Display for GroupKey {
 const BANK_FORMAT_VERSION: u32 = 3;
 
 /// The oldest schema a bank file loads from: every schema from it to
-/// `rheon_core::SCHEMA_VERSION` has a frozen bank file, `with_windows` state
-/// and `refresh_time` state, each held to loading, going on to the bit and
-/// saving its bytes again (`tests/state_fixtures.rs`; docs/PLAN.md task 198).
-/// Before 1.0 it moves with the schema; from 1.0 it stays at 1.0's, and a
-/// layout change ships a loader for the file before it.
+/// `rheon_core::SCHEMA_VERSION` that a release carried
+/// (`rheon_core::RELEASED_SCHEMA_VERSIONS`), and the current one, has a
+/// frozen bank file, `with_windows` state and `refresh_time` state, each
+/// held to loading, going on to the bit and saving its bytes again
+/// (`tests/state_fixtures.rs`; docs/PLAN.md tasks 198 and 791). A file of a
+/// schema between two releases, which a development build alone wrote, is
+/// refused by its number (`rheon_core::loads_schema`). Before 1.0 it moves
+/// with the schema; from 1.0 it stays at 1.0's, and a layout change ships a
+/// loader for the file before it.
 ///
 /// It was 19, above the models'
 /// own `rheon_core::MIN_SCHEMA_VERSION`: a bank file names every spec's
@@ -201,6 +205,9 @@ const BANK_FORMAT_VERSION: u32 = 3;
 /// and words take the names they keep at 1.0; a file from before it is
 /// refit.
 pub const MIN_BANK_SCHEMA_VERSION: u32 = 61;
+
+// The bank reads the models' released schemas from 1.0's on.
+const _: () = assert!(MIN_BANK_SCHEMA_VERSION == rheon_core::RELEASED_SCHEMA_VERSIONS[0]);
 
 /// The version of the envelope a bank with these specs needs: 3 with a
 /// duration in a spec.
@@ -1848,9 +1855,10 @@ const SEALED_FROM_SCHEMA: u32 = 71;
 /// The first schema whose `bocpd` spec reads a number `hazard` as clock
 /// units (docs/PLAN.md task 547): in a file of an earlier one a number
 /// `hazard` is the expected rows between changepoints, which this build
-/// calls `hazard_rows`, and the loader says so. Every release wrote an
-/// earlier schema. Schema 72 was written by development builds on both
-/// sides of the change and never released; its files read as this build's.
+/// calls `hazard_rows`, and the loader says so. Every release before 2.1.0
+/// wrote an earlier schema; 2.1.0, the first to write 72, has the change, so
+/// a 72 file reads as this build's (development builds before the change
+/// also wrote 72, as no release did).
 const HAZARD_ON_THE_CLOCK_SCHEMA: u32 = 72;
 
 /// A file's `bocpd` specs in this build's words: a number `hazard` from a
@@ -5146,6 +5154,15 @@ impl Bank {
                 "state file: it is damaged (its version {found} is not one the envelope was \
                  written at). Load an undamaged copy of the state file, or rebuild it from its \
                  input."
+            ));
+        }
+        // A schema between two releases was written by a development build
+        // alone, and no frozen file holds its loader (task 791).
+        if !rheon_core::loads_schema(found) {
+            return Err(format!(
+                "state file: it was written at schema {found} by a development build of rheon: \
+                 no release carried that schema, and this version does not read it. Build the \
+                 bank again from its specs and fit it on its input."
             ));
         }
         // Past the header a refusal is damage (`file_encoding::damaged`).

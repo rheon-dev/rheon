@@ -443,9 +443,10 @@ fn a_spec_that_leaves_out_what_the_file_gave_takes_the_files_value() {
     );
 }
 
-/// `bytes`, a current bank file, as a schema-73 build wrote it: the same
-/// layout, with no pins in its specs.
-fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
+/// `bytes`, a current bank file, as 2.1.0 (schema 72) wrote it: the same
+/// layout here, with no pins in its specs. (Schema 73, which these tests
+/// stamped until task 791, was carried by no release and is refused.)
+fn as_schema_72(bytes: &[u8]) -> Vec<u8> {
     let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
     let rmpv::Value::Map(m) = &mut v else {
         panic!("a state file is a map")
@@ -453,7 +454,7 @@ fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
     let mut unpinned = 0;
     for (k, val) in m.iter_mut() {
         match k.as_str() {
-            Some("version") => *val = 73.into(),
+            Some("version") => *val = 72.into(),
             Some("specs") => {
                 let rmpv::Value::Array(all) = val else {
                     panic!("specs are a list")
@@ -494,7 +495,7 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
         );
     let specs = vec![spec(&grouped)];
     let (bytes, went_on) = saved(&specs);
-    let old = as_schema_73(&bytes);
+    let old = as_schema_72(&bytes);
     let moved = [
         ("ridge", 10.0),
         ("drift_delta", 0.05),
@@ -507,20 +508,20 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     });
     assert!(
         same(&resumed, &went_on),
-        "a schema-73 state moved with the code"
+        "a schema-72 state moved with the code"
     );
     assert_eq!(
         resaved, bytes,
         "it re-saves as the current file of the same bank"
     );
     // Leaving `error_inflation_form`, `ridge`, `drift_threshold` and
-    // `drift_options` out on a schema-73 file pins 2.1.0's `"in_sample"`,
+    // `drift_options` out on a schema-72 file pins 2.1.0's `"in_sample"`,
     // absolute `1e-6`, `threshold = 20.0` and uncapped `cap = "inf"`, so a
     // group new after the load stays on 2.1.0.
     let unset = vec![spec(
         &RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#),
     )];
-    let mut old_unset = as_schema_73(&bytes);
+    let mut old_unset = as_schema_72(&bytes);
     let mut v = rmpv::decode::read_value(&mut &old_unset[..]).unwrap();
     if let rmpv::Value::Map(m) = &mut v {
         for (k, val) in m.iter_mut() {
@@ -554,16 +555,16 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     let resumed_unset = fit(&mut loaded_unset, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_unset, &went_on),
-        "a schema-73 ewridge without error_inflation_form/ridge/drift defaults did not stay on 2.1.0"
+        "a schema-72 ewridge without error_inflation_form/ridge/drift defaults did not stay on 2.1.0"
     );
 }
 
-/// Review 2026-12-11 (GLM-01, GLM-03): schema-73 `sgd` and `ftrl` files
+/// Review 2026-12-11 (GLM-01, GLM-03): schema-72 `sgd` and `ftrl` files
 /// saved with unset defaults take 2.1.0's defaults (`schedule="constant"`,
 /// `learning_rate=0.01` for `sgd`; `l2=1.0`, `standardize=false` for `ftrl`)
 /// on load, while a fresh bank of the same spec takes the new defaults.
 #[test]
-fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
+fn schema_72_sgd_and_ftrl_keep_released_defaults_on_load() {
     // 1. SGD with finite half-life and unset schedule/learning_rate.
     let sgd_unset = spec(
         r#"{"name": "s", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
@@ -572,10 +573,10 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
         r#"{"name": "s", "model": {"type": "sgd", "schedule": "constant", "learning_rate": 0.01}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
     );
     let (bytes_210, went_on_210) = saved(&[sgd_210]);
-    // Strip pins & set version=73, and drop explicit `schedule`/`learning_rate`
+    // Strip pins & set version=72, and drop explicit `schedule`/`learning_rate`
     // from the saved spec so it looks like a 2.1.0 file that left them unset.
     let old_sgd = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&bytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -606,7 +607,7 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     let resumed_sgd = fit(&mut loaded_sgd, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_sgd, &went_on_210),
-        "schema-73 sgd moved off 2.1.0 defaults"
+        "schema-72 sgd moved off 2.1.0 defaults"
     );
     let (_, fresh_sgd) = saved(&[sgd_unset]);
     assert!(
@@ -623,7 +624,7 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     );
     let (fbytes_210, fwent_210) = saved(&[ftrl_210]);
     let old_ftrl = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&fbytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&fbytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -654,7 +655,7 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     let resumed_ftrl = fit(&mut loaded_ftrl, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_ftrl, &fwent_210),
-        "schema-73 ftrl moved off 2.1.0 l2=1.0/standardize=false pins"
+        "schema-72 ftrl moved off 2.1.0 l2=1.0/standardize=false pins"
     );
     let (_, fresh_ftrl) = saved(&[ftrl_unset]);
     assert!(
@@ -672,7 +673,7 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     );
     let (kbytes_210, kwent_210) = saved(&[krls_210]);
     let old_krls = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&kbytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&kbytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -701,7 +702,7 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     let resumed_krls = fit(&mut loaded_krls, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_krls, &kwent_210),
-        "schema-73 krls moved off 2.1.0 absolute gamma=1/k pin"
+        "schema-72 krls moved off 2.1.0 absolute gamma=1/k pin"
     );
     let (_, fresh_krls) = saved(&[krls_unset]);
     assert!(
@@ -710,9 +711,9 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     );
 }
 
-/// Strip `model_keys` from `specs[0].model` in a schema-73 copy of `bytes`.
-fn as_schema_73_without_model_keys(bytes: &[u8], model_keys: &[&str]) -> Vec<u8> {
-    let mut v = rmpv::decode::read_value(&mut &as_schema_73(bytes)[..]).unwrap();
+/// Strip `model_keys` from `specs[0].model` in a schema-72 copy of `bytes`.
+fn as_schema_72_without_model_keys(bytes: &[u8], model_keys: &[&str]) -> Vec<u8> {
+    let mut v = rmpv::decode::read_value(&mut &as_schema_72(bytes)[..]).unwrap();
     let rmpv::Value::Map(m) = &mut v else {
         panic!()
     };
@@ -737,13 +738,13 @@ fn as_schema_73_without_model_keys(bytes: &[u8], model_keys: &[&str]) -> Vec<u8>
     crate::reseal(&out)
 }
 
-/// Review 2026-12-11 (COV-01, COV-02): schema-73 `ew_cov`, `ew_class`, and
+/// Review 2026-12-11 (COV-01, COV-02): schema-72 `ew_cov`, `ew_class`, and
 /// `dependence` files saved with unset `shrinkage_target` / `measures` take
 /// 2.1.0's defaults (`"identity"` and `["mi"]`) on load and continue to the
 /// bit (including groups first seen after the load), while fresh banks take
 /// the new defaults (`"diagonal"` and `["mi_mm"]`).
 #[test]
-fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_load() {
+fn schema_72_shrinkage_target_and_dependence_measures_keep_released_defaults_on_load() {
     // 1. ew_cov with ledoit_wolf shrinkage and unset shrinkage_target.
     let cov_unset = spec(
         r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "corr", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
@@ -755,18 +756,18 @@ fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_
         r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "corr", "shrinkage"], "shrinkage": "ledoit_wolf", "shrinkage_target": "diagonal"}, "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
     );
     let (cbytes_210, cwent_210) = saved(std::slice::from_ref(&cov_210));
-    let old_cov = as_schema_73_without_model_keys(&cbytes_210, &["shrinkage_target"]);
+    let old_cov = as_schema_72_without_model_keys(&cbytes_210, &["shrinkage_target"]);
     let mut loaded_cov =
         Bank::load_bytes(&old_cov, Some(std::slice::from_ref(&cov_unset))).unwrap();
     let resumed_cov = fit(&mut loaded_cov, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_cov, &cwent_210),
-        "schema-73 ew_cov moved off 2.1.0 identity target"
+        "schema-72 ew_cov moved off 2.1.0 identity target"
     );
     assert!(Bank::load_bytes(&old_cov, Some(&[cov_210])).is_ok());
     let err = Bank::load_bytes(&old_cov, Some(&[cov_diag]))
         .err()
-        .expect("explicit diagonal on schema-73 identity file must be refused");
+        .expect("explicit diagonal on schema-72 identity file must be refused");
     assert!(err.contains("shrinkage_target"), "{err}");
     let (_, fresh_cov) = saved(&[cov_unset]);
     assert!(
@@ -785,18 +786,18 @@ fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_
         r#"{"name": "cls", "model": {"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1e-6, "shrinkage": "oas", "shrinkage_target": "diagonal"}, "targets": ["arm"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
     );
     let (clbytes_210, clwent_210) = saved(std::slice::from_ref(&cls_210));
-    let old_cls = as_schema_73_without_model_keys(&clbytes_210, &["shrinkage_target"]);
+    let old_cls = as_schema_72_without_model_keys(&clbytes_210, &["shrinkage_target"]);
     let mut loaded_cls =
         Bank::load_bytes(&old_cls, Some(std::slice::from_ref(&cls_unset))).unwrap();
     let resumed_cls = fit(&mut loaded_cls, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_cls, &clwent_210),
-        "schema-73 ew_class moved off 2.1.0 identity target"
+        "schema-72 ew_class moved off 2.1.0 identity target"
     );
     assert!(Bank::load_bytes(&old_cls, Some(&[cls_210])).is_ok());
     let err = Bank::load_bytes(&old_cls, Some(&[cls_diag]))
         .err()
-        .expect("explicit diagonal on schema-73 ew_class file must be refused");
+        .expect("explicit diagonal on schema-72 ew_class file must be refused");
     assert!(err.contains("shrinkage_target"), "{err}");
     let (_, fresh_cls) = saved(&[cls_unset]);
     assert!(
@@ -815,18 +816,18 @@ fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_
         r#"{"name": "dep", "model": {"type": "dependence", "measures": ["mi_mm"]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
     );
     let (dbytes_210, dwent_210) = saved(std::slice::from_ref(&dep_210));
-    let old_dep = as_schema_73_without_model_keys(&dbytes_210, &["measures"]);
+    let old_dep = as_schema_72_without_model_keys(&dbytes_210, &["measures"]);
     let mut loaded_dep =
         Bank::load_bytes(&old_dep, Some(std::slice::from_ref(&dep_unset))).unwrap();
     let resumed_dep = fit(&mut loaded_dep, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_dep, &dwent_210),
-        "schema-73 dependence moved off 2.1.0 [\"mi\"] default"
+        "schema-72 dependence moved off 2.1.0 [\"mi\"] default"
     );
     assert!(Bank::load_bytes(&old_dep, Some(&[dep_210])).is_ok());
     let err = Bank::load_bytes(&old_dep, Some(&[dep_new]))
         .err()
-        .expect("explicit [\"mi_mm\"] on schema-73 [\"mi\"] file must be refused");
+        .expect("explicit [\"mi_mm\"] on schema-72 [\"mi\"] file must be refused");
     assert!(err.contains("measures"), "{err}");
     let (_, fresh_dep) = saved(&[dep_unset]);
     assert!(
@@ -835,12 +836,12 @@ fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_
     );
 }
 
-/// Review 2026-12-11 (TREE-08/RUN-09): a schema-73 `half_space_trees` file
+/// Review 2026-12-11 (TREE-08/RUN-09): a schema-72 `half_space_trees` file
 /// saved with unset `limits` pins 2.1.0's `[0.0, 1.0]` per feature on load and
 /// continues to the bit (including on a group new after load), while a fresh
 /// bank of the same spec learns limits from the first window.
 #[test]
-fn schema_73_hst_keeps_released_limits_on_load() {
+fn schema_72_hst_keeps_released_limits_on_load() {
     let hst_unset = spec(
         r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 4, "height": 4, "window_rows": 10, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
     );
@@ -848,10 +849,10 @@ fn schema_73_hst_keeps_released_limits_on_load() {
         r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 4, "height": 4, "window_rows": 10, "limits": {"x0": [0.0, 1.0], "x1": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     let (bytes_210, went_on_210) = saved(&[hst_210]);
-    // Strip pins, downgrade version to 73, and remove explicit `limits` from
+    // Strip pins, downgrade version to 72, and remove explicit `limits` from
     // the saved spec so it matches a 2.1.0 file built with unset `limits`.
     let old_hst = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&bytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -885,7 +886,7 @@ fn schema_73_hst_keeps_released_limits_on_load() {
     let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed, &went_on_210),
-        "schema-73 hst moved off 2.1.0 [0.0, 1.0] limits"
+        "schema-72 hst moved off 2.1.0 [0.0, 1.0] limits"
     );
     let (_, fresh) = saved(&[hst_unset]);
     assert!(
@@ -894,14 +895,14 @@ fn schema_73_hst_keeps_released_limits_on_load() {
     );
 }
 
-/// Review 2026-12-11 (TREE-02, CEN-01): schema-73 `bandit` banks (`linucb`,
+/// Review 2026-12-11 (TREE-02, CEN-01): schema-72 `bandit` banks (`linucb`,
 /// `lints`, `epsilon_greedy`) continue under 2.1.0's absolute prior, zero
 /// reward centre, unscaled width, and `alpha = 1.0` on load — both in groups
 /// saved in the file and in new groups met after the load — while fresh banks
 /// take the standardized prior, pooled reward centring, `sigma_hat`-scaled
 /// width, and `alpha = "auto"` for `linucb`.
 #[test]
-fn schema_73_bandit_keeps_released_defaults_on_load() {
+fn schema_72_bandit_keeps_released_defaults_on_load() {
     use crate::spec::pinned::Era;
 
     for (label, text) in [
@@ -922,12 +923,12 @@ fn schema_73_bandit_keeps_released_defaults_on_load() {
         let mut s_210 = unset.clone();
         s_210.pin(Era::Released);
         let (bytes_210, went_on_210) = saved(&[s_210]);
-        let old_bytes = as_schema_73(&bytes_210);
+        let old_bytes = as_schema_72(&bytes_210);
         let mut loaded = Bank::load_bytes(&old_bytes, Some(std::slice::from_ref(&unset))).unwrap();
         let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
         assert!(
             same(&resumed, &went_on_210),
-            "schema-73 {label} moved off 2.1.0 defaults"
+            "schema-72 {label} moved off 2.1.0 defaults"
         );
         let (_, fresh) = saved(&[unset]);
         assert!(
@@ -937,13 +938,13 @@ fn schema_73_bandit_keeps_released_defaults_on_load() {
     }
 }
 
-/// Review 2026-12-11 (TREE-03): schema-73 `hoeffding_tree_regressor` files
+/// Review 2026-12-11 (TREE-03): schema-72 `hoeffding_tree_regressor` files
 /// saved with unset `radius` pin 2.1.0's absolute `0.25` on load (in saved
 /// groups and new groups alike), emit a notice naming `radius`, and continue
 /// to the bit; a fresh bank takes the adaptive default and refuses an
 /// explicit fixed `radius` mismatch.
 #[test]
-fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
+fn schema_72_hoeffding_tree_regressor_keeps_released_radius_on_load() {
     let htr_unset = spec(
         r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
     );
@@ -964,10 +965,10 @@ fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
     let bytes_210 = b210.save_bytes().unwrap();
     let went_on_210 = fit(&mut b210, &scaled_rows(SAVED_AT, MORE));
 
-    // Strip pins, set version=73, and drop explicit `radius` from the saved spec
+    // Strip pins, set version=72, and drop explicit `radius` from the saved spec
     // so it matches a 2.1.0 file saved with default `radius`.
     let old_htr = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&bytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -998,12 +999,12 @@ fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
         notices
             .iter()
             .any(|n| n.contains("radius") && n.contains("0.25") && n.contains("\"auto\"")),
-        "expected radius notice on schema-73 load, got {notices:#?}"
+        "expected radius notice on schema-72 load, got {notices:#?}"
     );
     let resumed = fit(&mut loaded_unset, &scaled_rows(SAVED_AT, MORE));
     assert!(
         same(&resumed, &went_on_210),
-        "schema-73 hoeffding_tree_regressor moved off 2.1.0 radius=0.25"
+        "schema-72 hoeffding_tree_regressor moved off 2.1.0 radius=0.25"
     );
 
     // Explicitly passing `radius=0.25` loads silently; another value is refused.
@@ -1019,7 +1020,7 @@ fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
         r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.5}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     let err = match Bank::load_bytes(&old_htr, Some(&[htr_other])) {
-        Ok(_) => panic!("mismatched radius accepted on schema-73 file"),
+        Ok(_) => panic!("mismatched radius accepted on schema-72 file"),
         Err(e) => e,
     };
     assert!(
@@ -1050,12 +1051,12 @@ fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
     );
 }
 
-/// Review 2026-12-11 (REG-01, REG-05): schema-73 `bocpd` and `gmm` files saved
+/// Review 2026-12-11 (REG-01, REG-05): schema-72 `bocpd` and `gmm` files saved
 /// with unset defaults take 2.1.0's defaults (`prior_level="fixed"`,
 /// `mean_precision_prior=1.0` for `bocpd`; `reg_covar=1e-6` for `gmm`) on load,
 /// including in a group met after load, while fresh banks take the new defaults.
 #[test]
-fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
+fn schema_72_bocpd_and_gmm_keep_released_defaults_on_load() {
     // 1. BOCPD with unset prior_level and mean_precision_prior.
     let bocpd_unset = spec(
         r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
@@ -1065,7 +1066,7 @@ fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
     );
     let (bbytes_210, bwent_210) = saved(&[bocpd_210]);
     let old_bocpd = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bbytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&bbytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -1099,7 +1100,7 @@ fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
     let resumed_bocpd = fit(&mut loaded_bocpd, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_bocpd, &bwent_210),
-        "schema-73 bocpd moved off 2.1.0 fixed/kappa=1 defaults"
+        "schema-72 bocpd moved off 2.1.0 fixed/kappa=1 defaults"
     );
     let (_, fresh_bocpd) = saved(&[bocpd_unset]);
     assert!(
@@ -1116,7 +1117,7 @@ fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
     );
     let (gbytes_210, gwent_210) = saved(&[gmm_210]);
     let old_gmm = {
-        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&gbytes_210)[..]).unwrap();
+        let mut v = rmpv::decode::read_value(&mut &as_schema_72(&gbytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!()
         };
@@ -1145,7 +1146,7 @@ fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
     let resumed_gmm = fit(&mut loaded_gmm, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_gmm, &gwent_210),
-        "schema-73 gmm moved off 2.1.0 reg_covar=1e-6 default"
+        "schema-72 gmm moved off 2.1.0 reg_covar=1e-6 default"
     );
     let (_, fresh_gmm) = saved(&[gmm_unset]);
     assert!(

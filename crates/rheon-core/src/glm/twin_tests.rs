@@ -315,9 +315,9 @@ fn the_refits_gram_gives_a_clipped_row_no_curvature() {
 
 /// Schema 72's loader: a multi-target state that holds one set of mean
 /// squares and one weight, as 72 wrote, loads with them copied to each
-/// target, its file's weight a number; at 73 that form is no state this
-/// build writes, and is refused. A model of one target writes its weight
-/// as a number, as 72 did.
+/// target, its file's weight a number; at a later schema that form is no
+/// state this build writes, and is refused. A model of one target writes
+/// its weight as a number, as 72 did.
 #[test]
 fn a_shared_scale_of_schema_72_is_each_targets() {
     let c = base(GlmFamily::Poisson, GlmLink::Log);
@@ -337,7 +337,7 @@ fn a_shared_scale_of_schema_72_is_each_targets() {
     let loaded = read(&file(72)).unwrap();
     assert_eq!(loaded.x_square, shared.x_square.repeat(3));
     assert_eq!(loaded.x_weight, vec![shared.x_weight[0]; 3]);
-    assert!(read(&file(73)).is_err());
+    assert!(read(&file(crate::SCHEMA_VERSION)).is_err());
     let own = rmp_serde::to_vec_named(&m.state()).unwrap();
     assert_eq!(read(&own).unwrap(), m);
     let one = Glm::new(GlmCfg { n_targets: 1, ..c }).unwrap();

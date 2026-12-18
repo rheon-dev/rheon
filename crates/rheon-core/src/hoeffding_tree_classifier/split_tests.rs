@@ -592,7 +592,7 @@ fn spl03_multi_feature_weak_signal_splits_without_waiting_for_tau() {
 /// range 1.0, unclipped cuts and unclipped observers) and preserves them across
 /// save/load round-trips, while fresh schema-74 trees keep the new rules.
 #[test]
-fn stc01_schema_73_restore_pins_all_four_v210_split_rules_consistently() {
+fn stc01_schema_72_restore_pins_all_four_v210_split_rules_consistently() {
     let mut fresh = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
         n_features: 2,
         n_classes: 2,
@@ -612,9 +612,9 @@ fn stc01_schema_73_restore_pins_all_four_v210_split_rules_consistently() {
         fresh.step(&x, &[Some(c as f64)], 1.0, 1.0);
     }
 
-    // Stamp the saved state as schema 73 (v2.1.0) and restore.
+    // Stamp the saved state as schema 72 (v2.1.0) and restore.
     let mut st = fresh.state();
-    st.schema_version = 73;
+    st.schema_version = 72;
     let mut legacy = HoeffdingTreeClassifier::restore(&st).unwrap();
     assert!(legacy.is_legacy_v210_split_rules());
     assert_eq!(legacy.cfg().split_test, SplitTest::Hoeffding);
@@ -659,7 +659,7 @@ fn stc01_schema_73_restore_pins_all_four_v210_split_rules_consistently() {
     })
     .unwrap();
     let mut st_n = noise_fresh.state();
-    st_n.schema_version = 73;
+    st_n.schema_version = 72;
     let mut noise_legacy = HoeffdingTreeClassifier::restore(&st_n).unwrap();
     let mut rng2 = 5502u64;
     for _ in 0..4_500 {
