@@ -109,7 +109,9 @@ functions or window operators, outside the `Moves:` grammar.
   states: everything; a state of schema 76 gating on the bound reads the
   credit from the covariance it holds, and every earlier state reads the
   form it was pinned to. Moves: `kalman.pred_*`, `kalman.resid_*`,
-  `kalman.withheld_reason`.
+  `kalman.withheld_reason`, `kalman.zscore_*`, `kalman.lo_*`,
+  `kalman.hi_*`, `kalman.coverage_*`, `kalman.ic_*`, `kalman.r2_*`,
+  `kalman.hit_rate_*`, `kalman.abs_resid_q*`, `kalman.autocorr_*`.
 
 - **A state written by a development build at a schema no release carried
   is refused** (PLAN 791; the user's decision of 2026-12-18). Releases
