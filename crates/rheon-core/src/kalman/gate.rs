@@ -5,12 +5,12 @@
 //! ([`crate::InflationForm::Bound`]),
 //!
 //! ```text
-//! error_inflation = sqrt(1 + k_total / (n_kish - k_total - 1))
+//! error_inflation = sqrt(1 + e / (n_kish - e - 1))
 //! ```
 //!
-//! infinite while `n_kish <= k_total + 1`, so the default gate at `√2`
-//! withholds while `n_kish <= 2 k_total + 1`, and read at the count the rows
-//! have determined, `e` in place of `k_total` (below).
+//! with `e` the coefficients the rows have determined, at most `k_total`
+//! (below): infinite while `n_kish <= e + 1`, so the default gate at `√2`
+//! withholds while `n_kish <= 2 e + 1`.
 //!
 //! **The prior is credited.** A prior is information, and precisions add:
 //! with `V_prior` the prior's own predictive variance at an average row over
