@@ -9,8 +9,8 @@
 //! The load pins the horizon it was saved under, `horizon_span = 0`, says
 //! so, and the state goes on to the bit as one saved under that pin does,
 //! re-saving stably. No definition changes, so no exception of rule 5 is
-//! needed. A state whose accumulators hold the clock forms (`v73/`'s
-//! `bank_horizon_span`, the current set) is not pinned, nor is a clocked
+//! needed. A state whose accumulators hold the clock forms (the current
+//! set's `bank_horizon_span`; `v73/`'s too, until task 791) is not pinned, nor is a clocked
 //! embargo with no reader the horizon moved (`bank_calibration_clock_embargo`).
 use super::*;
 use rheon_codec::BankFiles;
@@ -106,14 +106,15 @@ fn pin_notices(bank: &mut Bank) -> Vec<String> {
         .collect()
 }
 
-/// A state of schema 73 written before the horizon on the clock loads,
+/// A state of schema 72 (2.1.0's), written before the horizon on the
+/// clock, loads (73, which these tests stamped until task 791, is refused),
 /// with the caller's spec or the file's, under the pin; says so once a
 /// spec; goes on to the bit as the same state saved under the pin does;
 /// re-saves its bytes; and what it saves loads back to the same bytes.
 #[test]
 fn a_state_from_before_the_clock_horizon_goes_on_without_one() {
     let (pinned, rest) = saved_pinned();
-    let old = as_written_at(&pinned, 73, |_| {});
+    let old = as_written_at(&pinned, 72, |_| {});
     let (want_again, want_frames) = bank_run_of(&pinned_specs(), &pinned, &rest).unwrap();
     for given in [None, Some(old_specs()), Some(pinned_specs())] {
         let what = format!(
@@ -154,10 +155,11 @@ fn a_state_from_before_the_clock_horizon_goes_on_without_one() {
     }
 }
 
-/// The pin is by what the state holds, not by its schema: a state of 73
-/// whose accumulators hold the clock forms -- `v73/`'s `bank_horizon_span`,
-/// written after the horizon on the clock -- and a state of this build's
-/// are not pinned, and say nothing.
+/// The pin is by what the state holds, not by its schema: a state whose
+/// accumulators hold the clock forms -- this build's `bank_horizon_span`,
+/// and any kept set's that holds the case (`v73/`'s, written after the
+/// horizon on the clock, until task 791) -- is not pinned, and says
+/// nothing.
 #[test]
 fn a_state_holding_the_clock_forms_is_not_pinned() {
     let mut kept: Vec<(String, Vec<u8>)> = previous_sets()
@@ -166,7 +168,6 @@ fn a_state_holding_the_clock_forms_is_not_pinned() {
         .filter(|(_, f)| f.name == "bank_horizon_span")
         .map(|(schema, f)| (format!("v{schema}/{}", f.name), unhex(f.state)))
         .collect();
-    assert!(!kept.is_empty(), "v73/ keeps bank_horizon_span");
     kept.push(("this build's".into(), extra::horizon_span_first().0));
     let specs = extra::horizon_span_specs();
     for (what, bytes) in kept {
@@ -220,12 +221,12 @@ fn a_clocked_embargo_without_the_moved_readers_loads_unchanged() {
     }
 }
 
-/// The pin excuses nothing else: a state of 73 whose robust sandwich is
+/// The pin excuses nothing else: a state of 72 whose robust sandwich is
 /// shaped for other lags than its spec reads is still refused as damaged.
 #[test]
 fn a_mis_shaped_set_is_still_damaged_under_the_pin() {
     let (pinned, _) = saved_pinned();
-    let old = as_written_at(&pinned, 73, |s| {
+    let old = as_written_at(&pinned, 72, |s| {
         let robust = s
             .iter()
             .any(|(k, v)| k.as_str() == Some("emit_robust_se") && v.as_bool() == Some(true));

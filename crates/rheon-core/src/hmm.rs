@@ -3245,9 +3245,10 @@ mod tests {
     use crate::{EwClass, EwClassCfg, OnlineModel};
 
     /// A `diag` model keeps each state's variances alone and no matrix. A
-    /// `diag` state of schema 65, which kept whole matrices, loads as their
-    /// diagonals (the frozen fixtures hold the numbers it then goes on to);
-    /// the same layout at schema 66, one holding both lists, a short one,
+    /// `diag` state of schema 64, which kept whole matrices, loads as their
+    /// diagonals (no frozen fixture holds one: the schema-65 set that did,
+    /// of the same layout, went with the unreleased schemas in task 791);
+    /// the same layout at schema 67, one holding both lists, a short one,
     /// or a whole shape holding diagonals, is refused (task 327).
     #[test]
     fn a_diagonal_state_keeps_its_variances_and_an_old_one_loads_as_them() {
@@ -3285,11 +3286,11 @@ mod tests {
             edit(inner);
             Hmm::restore(&s)
         };
-        let as_65 = |h: &mut Hmm| {
+        let as_64 = |h: &mut Hmm| {
             h.diag_states.clear();
             h.states = whole.clone();
         };
-        let back = old(65, &as_65).unwrap();
+        let back = old(64, &as_64).unwrap();
         assert!(back.states.is_empty());
         let want: Vec<EwCovDiag> = whole.iter().map(EwCovDiag::of).collect();
         assert_eq!(back.diag_states, want);
@@ -3301,14 +3302,14 @@ mod tests {
         assert!(pending.has_pending() && pending.has_shape(3));
         type Edit<'a> = (u32, &'a dyn Fn(&mut Hmm));
         let refused: [Edit; 5] = [
-            (66, &as_65),
-            (66, &|h| h.states = whole.clone()),
-            (66, &|h| {
+            (67, &as_64),
+            (67, &|h| h.states = whole.clone()),
+            (67, &|h| {
                 h.diag_states.pop();
             }),
-            (65, &|h| h.cfg.covariance = Covariance::Full),
-            (65, &|h| {
-                as_65(h);
+            (64, &|h| h.cfg.covariance = Covariance::Full),
+            (64, &|h| {
+                as_64(h);
                 h.states[1] = pending.clone();
             }),
         ];
@@ -3321,7 +3322,7 @@ mod tests {
         // The whole shapes load as they were, with no diagonal list.
         let full = Hmm::new(cfg(3, 2)).unwrap();
         let mut s = full.state();
-        s.schema_version = 65;
+        s.schema_version = 64;
         let ModelState::Hmm(inner) = &mut s.model else {
             unreachable!()
         };

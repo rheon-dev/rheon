@@ -742,6 +742,7 @@ PLACES = [
     "CHANGELOG.md",
     "docs/VERSIONS.md",
     "tests/test_released_state.py",
+    "crates/rheon-core/src/lib.rs",
 ]
 
 
@@ -791,6 +792,21 @@ def _release_day_tables(root: Path) -> None:
             if release_version._key(first) > release_version._key(version):
                 body = body.replace(f'"{first}"', f'"{version}"')
     state.write_text(body, encoding="utf-8")
+    # And a release whose schema no release carried yet appends it to the
+    # released list (cut-a-release, step 5).
+    writes = release_version.schema(root)
+    if writes not in release_version.released_schemas(root):
+        lib = root / "crates/rheon-core/src/lib.rs"
+        lib.write_text(
+            re.sub(
+                r"^(pub const RELEASED_SCHEMA_VERSIONS: &\[u32\] = &\[[^\]]*)\];$",
+                rf"\1, {writes}];",
+                lib.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.M,
+            ),
+            encoding="utf-8",
+        )
 
 
 def test_the_repository_agrees_with_itself():
@@ -1055,6 +1071,29 @@ def test_the_release_check_passes_on_this_build_and_refuses_a_wrong_version_or_s
     if Path(rp.__file__).resolve().is_relative_to(REPO / "python"):
         with pytest.raises(SystemExit, match="came from the checkout"):
             verify.check(rp.__version__, rp.schema_version())
+
+
+def test_publishing_refuses_a_schema_missing_from_the_released_list(copy):
+    """A state of a schema no release carried is refused by its number, so
+    a release must add the schema it writes to ``RELEASED_SCHEMA_VERSIONS``:
+    ``--publish`` refuses a build whose schema is not the list's last entry,
+    and a rehearsal does not ask."""
+    _promoted(copy)
+    writes = release_version.schema(copy)
+    released = release_version.released_schemas(copy)
+    assert released[-1] == writes
+    assert released == sorted(set(released))
+    assert release_version.problems(copy, publish=True, tag_exists=lambda t: False) == []
+    lib = copy / "crates/rheon-core/src/lib.rs"
+    text = lib.read_text(encoding="utf-8")
+    listed = ", ".join(str(v) for v in released)
+    lib.write_text(
+        text.replace(listed, ", ".join(str(v) for v in released[:-1]), 1), encoding="utf-8"
+    )
+    assert release_version.released_schemas(copy) == released[:-1]
+    (bad,) = release_version.problems(copy, publish=True, tag_exists=lambda t: False)
+    assert f"the build writes schema {writes}" in bad and "RELEASED_SCHEMA_VERSIONS" in bad, bad
+    assert release_version.problems(copy, tag_exists=lambda t: False) == []
 
 
 def test_the_version_job_prints_the_schema_the_build_writes():

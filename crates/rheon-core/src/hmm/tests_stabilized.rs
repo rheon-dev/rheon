@@ -596,10 +596,11 @@ struct Loaded {
 
 /// A state of schema 69 or earlier under `full` or `diag` that learns
 /// (rule 5's twenty-second exception): it was saved by a build before the
-/// prior, under the decaying ridge, in co-moments (schema 68, or below 13
-/// features, or `diag`) or in the factor form under the ridge (schema 69,
-/// 13 features or more), and keeps no `ŝ`, `V` or `f`. It loads as this
-/// build would continue from its moments:
+/// prior, under the decaying ridge, in co-moments, and keeps no `ŝ`, `V` or
+/// `f`. Of those schemas a release carried 67 alone, whose states are held
+/// here; 69's factor form under the ridge was written by development builds
+/// only and is refused (task 791). It loads as this build would continue
+/// from its moments:
 ///
 /// - `ŝ` the states' variances pooled by weight, `V` their total weight
 ///   (a factor form's variances read from `σ·L Lᵀ` less its ridge);
@@ -624,7 +625,10 @@ fn loaded_under_the_prior(widths: &[(usize, Covariance)], n: usize) -> Loaded {
             Decay::Halflife(f64::INFINITY),
         ] {
             let factor_width = covariance == Covariance::Full && d >= Hmm::FACTOR_FROM;
-            let schemas: &[u32] = if factor_width { &[68, 69] } else { &[69] };
+            // 67, the last released schema before the prior: its wide
+            // `full` states held co-moments. (68 and 69, which no release
+            // carried, are refused: task 791.)
+            let schemas: &[u32] = &[67];
             for &schema in schemas {
                 for at in [60, 600] {
                     let cfg = HmmCfg {
@@ -634,9 +638,9 @@ fn loaded_under_the_prior(widths: &[(usize, Covariance)], n: usize) -> Loaded {
                     let what = format!("{d} {covariance:?} {decay:?} schema {schema} at {at}");
                     let rows = blobs(d, n, 41 + d as u64);
                     let w_of = |i: usize| if i % 19 == 7 { 0.0 } else { 1.0 };
-                    // The old build: no prior; at 68, no factor form either.
+                    // The old build: no prior, and no factor form either.
                     let step_old = |m: &mut Hmm, x: &[f64], dt: f64, w: f64| {
-                        if schema == 68 {
+                        if factor_width {
                             super::tests_factor::old(|| m.step(x, &[], dt, w))
                         } else {
                             m.step(x, &[], dt, w)

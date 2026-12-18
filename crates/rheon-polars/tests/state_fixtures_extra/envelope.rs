@@ -104,8 +104,9 @@ fn every_current_fixture_is_written_in_the_envelope() {
         }
     }
     assert!(cores > 0, "a core held across the save");
-    // The sets before 72 wrote no envelope, and only 71's were sealed; the
-    // sets from 72 are in it and sealed, as the current set is.
+    // The sets before 72 wrote no envelope and are not sealed (71's, the
+    // only sealed ones, went with task 791); the sets from 72 are in it and
+    // sealed, as the current set is.
     for (schema, set) in previous_sets() {
         for f in set {
             let bytes = unhex(f.state);
@@ -126,8 +127,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
                 continue;
             }
             assert_eq!(envelope_head(&bytes), None, "v{schema}/{}", f.name);
-            let want = schema == 71 && !f.name.starts_with("refresh_time");
-            assert_eq!(sealed(&bytes), want, "v{schema}/{}", f.name);
+            assert!(!sealed(&bytes), "v{schema}/{}", f.name);
         }
     }
 }

@@ -28,10 +28,9 @@ use super::*;
 /// 2026-11-23, STRM-1), so a kept state whose saved rows wait on such a row
 /// continues further from its frozen frame. Each bound is the figure
 /// measured on macOS arm64 that day, rounded up, and `bank_gated` parts in
-/// two other cells of its `gated` frame. The schema-71 set, written by the build
-/// that counted such rows in no clock but released at them, still converts
-/// to the current bytes; its frozen frames were rewritten to what its
-/// unchanged state now continues to.
+/// two other cells of its `gated` frame. The bounds were measured over every
+/// kept set then, `v61/` to `v71/`; since task 791 the sets of 68 to 71,
+/// which no release wrote, are gone, and the bounds hold the rest.
 pub(super) const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     // 3.77e-2, `int_clock`'s `pred_y`; `dated` 2.28e-3.
     ("bank", 0.04, 0),
@@ -50,12 +49,6 @@ pub(super) const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     // other cells of `waiting`.
     ("bank_conformal_auto", 0.19, 5),
 ];
-
-/// The label kinds whose kept states of schema 71 continue by the arrival
-/// dating of review 584, P4a-11, and are held to [`ZERO_WEIGHT_CLOCK`]'s
-/// bound rather than converted to the current bytes (rule 5's forty-second
-/// exception, the user's, 2026-12-02).
-pub(super) const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
 /// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.
 pub(super) fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {

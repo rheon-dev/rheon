@@ -12,7 +12,8 @@
 //! horizon (`horizon_span = 0`, as every release read a clocked embargo),
 //! and `C`, the calibration alone under the embargo's horizon on the clock.
 //! The old file is `F`'s, this build's of the full spec, with `P`'s
-//! accumulators of the moved readers in each slot, at schema 73.
+//! accumulators of the moved readers in each slot, at schema 72 (2.1.0's,
+//! the first release whose calibration read the clock).
 use super::*;
 use rheon_codec::BankFiles;
 
@@ -119,7 +120,7 @@ fn checks_of(file: &mut rmpv::Value) -> Vec<&mut Vec<rmpv::Value>> {
 }
 
 /// The old file: `F`'s, this build's of the full spec, with `P`'s breaks,
-/// specification sets and robust sandwiches in each slot, at schema 73.
+/// specification sets and robust sandwiches in each slot, at schema 72.
 fn old_file(f: &[u8], p: &[u8]) -> Vec<u8> {
     const MOVED: [&str; 3] = ["breaks", "specification", "sandwich"];
     let mut v = rmpv::decode::read_value(&mut &f[..]).unwrap();
@@ -145,7 +146,7 @@ fn old_file(f: &[u8], p: &[u8]) -> Vec<u8> {
         }
     }
     assert!(grafted > 0);
-    *entry(map(&mut v), "version") = rmpv::Value::from(73u32);
+    *entry(map(&mut v), "version") = rmpv::Value::from(72u32);
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &v).unwrap();
     rheon_polars::reseal(&out)

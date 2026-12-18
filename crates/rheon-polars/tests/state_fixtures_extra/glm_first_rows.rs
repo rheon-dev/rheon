@@ -4,7 +4,7 @@
 //! starts from `g(ȳ)` once the level's SE meets `max_se`, and a row after a
 //! `WAITING_CAP`-cut step is withheld as `not_identified`.
 //!
-//! Kept `v72/` and `v73/` `bank_refit_span` states were saved before F13
+//! Kept `v72/` `bank_refit_span` states (and `v73/`'s, until task 791) were saved before F13
 //! (no waiting level), so their bytes differ from the current fixture's.
 //! Each loads with `cut_step = false`, saves bytes that load back the same
 //! (tier (a)), and continues to the bit on every row and field except rows
@@ -15,7 +15,7 @@
 use super::*;
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
-    matches!(schema, 72 | 73) && name == "bank_refit_span"
+    schema == 72 && name == "bank_refit_span"
 }
 
 pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, what: &str) {

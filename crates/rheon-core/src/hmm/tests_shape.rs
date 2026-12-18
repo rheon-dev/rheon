@@ -526,7 +526,7 @@ fn the_faults_the_prior_ended_stay_ended_under_a_shape() {
     }
 }
 
-/// A state of schema 69 or earlier whose states were given (rule 5's
+/// A state of schema 67 (the last released before 70) whose states were given (rule 5's
 /// twenty-second exception) kept no prior: it loads under each state's own
 /// shape, `ŝ` its states' variances over the given ones, pooled by weight,
 /// and `V` their total weight; a factor form held under the ridge is taken
@@ -540,12 +540,23 @@ fn a_state_before_schema_70_loads_under_its_shape() {
         let cfg = shaped(d, cov, Decay::Halflife(40.0));
         let all = rows(d, 500, 33);
         let mut was = before_the_prior(|| Hmm::new(cfg.clone()).unwrap());
+        // Schema 67, the last released before the prior, kept no factor
+        // form either: a wide `full` state held its co-moments (task 791
+        // moved this from 69, which no release carried).
+        let wide = cov == Covariance::Full && d >= Hmm::FACTOR_FROM;
+        let step_old = |m: &mut Hmm, x: &[f64], dt: f64, w: f64| {
+            if wide {
+                super::tests_factor::old(|| m.step(x, &[], dt, w))
+            } else {
+                m.step(x, &[], dt, w)
+            }
+        };
         for (x, dt, w) in &all[..300] {
-            was.step(x, &[], *dt, *w);
+            step_old(&mut was, x, *dt, *w);
         }
         assert!(was.stabilized.is_none());
         let mut state = was.state();
-        state.schema_version = 69;
+        state.schema_version = 67;
         let mut back = Hmm::restore(&state).unwrap();
         let st = back.stabilized.as_deref().expect("a prior");
         assert!(st.shape().is_some(), "{d} {cov:?}");
@@ -609,7 +620,7 @@ fn a_state_before_schema_70_loads_under_its_shape() {
         assert_eq!(twin, back, "{d} {cov:?}");
         for (x, dt, w) in &all[300..] {
             let (a, t) = (back.step(x, &[], *dt, *w), twin.step(x, &[], *dt, *w));
-            let b = was.step(x, &[], *dt, *w);
+            let b = step_old(&mut was, x, *dt, *w);
             let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(&a.pred), bits(&t.pred), "{d} {cov:?}: the twin");
             assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits(), "{d} {cov:?}");

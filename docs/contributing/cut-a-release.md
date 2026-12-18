@@ -121,7 +121,12 @@ Nothing leaves your checkout before step 13.
 5. **Set the version in its six places:** `pyproject.toml`, `Cargo.toml`
    three times, `python/rheon/__init__.py`, and
    `docs/VALIDATION.md`, regenerated with
-   `uv run python scripts/validate.py > docs/VALIDATION.md`.
+   `uv run python scripts/validate.py > docs/VALIDATION.md`. **If the
+   release's `SCHEMA_VERSION` is not yet in `RELEASED_SCHEMA_VERSIONS`**
+   (`crates/rheon-core/src/lib.rs`), append it: a state of a schema no
+   release carried is refused, and the next layout change keeps a frozen
+   set only for a released schema. `scripts/release_version.py` checks
+   it (step 10).
 6. **Refresh the two locks** with `cargo update --workspace` and
    `uv lock`. Each then names the new version.
 7. **Promote the CHANGELOG's `[Unreleased]` to `## [X.Y.Z] — <date>`,**
@@ -149,6 +154,7 @@ Nothing leaves your checkout before step 13.
       `[Unreleased]`.
     - the example pin is on the version's minor.
     - the tag is new.
+    - `SCHEMA_VERSION` is the last entry of `RELEASED_SCHEMA_VERSIONS`.
     - no spec or kind in `tests/test_released_state.py`'s
       `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
 11. **Run the suite on the floor of the Polars range, in a scratch copy of

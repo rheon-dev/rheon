@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{MIN_SCHEMA_VERSION, SCHEMA_VERSION};
+use crate::{MIN_SCHEMA_VERSION, SCHEMA_VERSION, loads_schema};
 
 /// Output of one [`OnlineModel::step`]. The default is empty, a buffer for
 /// [`OnlineModel::step_into`] to fill.
@@ -287,9 +287,11 @@ pub enum ModelState {
 #[derive(Debug, Error)]
 pub enum StateError {
     /// A version [`check_schema`] does not accept: older than
-    /// [`MIN_SCHEMA_VERSION`], or newer than [`SCHEMA_VERSION`], a file a
-    /// later build wrote. The message says which side of the range the
-    /// version is on (review 2026-10-06, CF11), and what to do.
+    /// [`MIN_SCHEMA_VERSION`], newer than [`SCHEMA_VERSION`], a file a
+    /// later build wrote, or between them at a schema no release carried
+    /// ([`crate::RELEASED_SCHEMA_VERSIONS`]), which only a development build
+    /// wrote. The message says which of the three it is (review 2026-10-06,
+    /// CF11; task 791), and what to do.
     #[error("{}", schema_refusal(*.found, *.current))]
     SchemaVersion { found: u32, current: u32 },
     /// The saved model is of another kind than the one restoring it. Each
@@ -323,6 +325,11 @@ fn schema_refusal(found: u32, current: u32) -> String {
         "it was written by a newer version of rheon than this one reads. Upgrade \
          rheon to load it."
             .into()
+    } else if found >= MIN_SCHEMA_VERSION {
+        format!(
+            "it was written at schema {found} by a development build of rheon: no release \
+             carried that schema, and this version does not read it. Rebuild it from its input."
+        )
     } else {
         "it was written by a version of rheon older than this one reads. Rebuild it \
          from its input."
@@ -776,9 +783,10 @@ impl<T> std::ops::DerefMut for Fit<T> {
 /// visible inside a model's `Deserialize`, so a loader tells the old layout
 /// by its shape, the way `sgd`'s `SgdV3` checks the current one. No
 /// converter is live at the minimum schema (docs/PLAN.md tasks 194-202).
-/// This gate only rejects versions no model can convert.
+/// This gate rejects versions no model can convert, and a version between
+/// two releases that only a development build wrote ([`loads_schema`]).
 pub fn check_schema(state: &State) -> Result<(), StateError> {
-    if !(MIN_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&state.schema_version) {
+    if !loads_schema(state.schema_version) {
         return Err(StateError::SchemaVersion {
             found: state.schema_version,
             current: SCHEMA_VERSION,
@@ -2117,6 +2125,43 @@ mod tests {
                 Err(StateError::SchemaVersion { .. })
             ));
         }
+    }
+
+    /// Between the minimum and the current schema, a state loads at a
+    /// schema a release carried and is refused at one only a development
+    /// build wrote, by its number (the user, 2026-12-18; task 791).
+    #[test]
+    fn only_a_released_schema_or_the_current_one_loads() {
+        let s = State::new(ModelState::EwCov(Box::new(crate::EwCov::new(1))));
+        let at = |v: u32| State {
+            schema_version: v,
+            ..s.clone()
+        };
+        let released = crate::RELEASED_SCHEMA_VERSIONS;
+        let mut refused = Vec::new();
+        for v in MIN_SCHEMA_VERSION..=SCHEMA_VERSION {
+            let checked = check_schema(&at(v));
+            if released.contains(&v) || v == SCHEMA_VERSION {
+                assert!(checked.is_ok(), "schema {v}: {checked:?}");
+                assert!(loads_schema(v), "schema {v}");
+            } else {
+                assert!(!loads_schema(v), "schema {v}");
+                assert_eq!(
+                    checked.unwrap_err().to_string(),
+                    format!(
+                        "it was written at schema {v} by a development build of rheon: no \
+                         release carried that schema, and this version does not read it. \
+                         Rebuild it from its input."
+                    )
+                );
+                refused.push(v);
+            }
+        }
+        // The schemas between 1.0's and 2.2.0's that no release carried.
+        let before_2_2: Vec<u32> = refused.iter().copied().filter(|v| *v < 75).collect();
+        assert_eq!(before_2_2, [65, 66, 68, 69, 70, 71, 73, 74]);
+        assert!(!loads_schema(MIN_SCHEMA_VERSION - 1));
+        assert!(!loads_schema(SCHEMA_VERSION + 1));
     }
 
     /// The refusal names the oldest version the gate accepts, and a state

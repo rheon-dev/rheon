@@ -2599,10 +2599,11 @@ mod tests {
     }
 
     /// A `diagonal` model keeps each class's variances alone, and each
-    /// window snapshot's, and no matrix. A `diagonal` state of schema 65,
+    /// window snapshot's, and no matrix. A `diagonal` state of schema 64,
     /// which kept whole matrices in the model and in its snapshots, loads as
-    /// their diagonals (the frozen fixtures hold the numbers it then goes on
-    /// to); the same layout at schema 66, one holding both lists, or a whole
+    /// their diagonals (no frozen fixture holds one: the schema-65 set that
+    /// did, of the same layout, went with the unreleased schemas in task
+    /// 791); the same layout at schema 67, one holding both lists, or a whole
     /// shape holding diagonals, is refused (task 327).
     #[test]
     fn a_diagonal_state_keeps_its_variances_and_an_old_one_loads_as_them() {
@@ -2651,7 +2652,7 @@ mod tests {
             edit(inner);
             EwClass::restore(&s)
         };
-        let as_65 = |e: &mut EwClass| {
+        let as_64 = |e: &mut EwClass| {
             e.diag_classes.clear();
             e.classes = whole.clone();
             for s in e.win.as_mut().unwrap().snaps.edit().iter_mut() {
@@ -2659,7 +2660,7 @@ mod tests {
                 s.classes = vec![snap.clone(); 2];
             }
         };
-        let back = old(65, &as_65).unwrap();
+        let back = old(64, &as_64).unwrap();
         assert!(back.classes.is_empty());
         let want: Vec<EwCovDiag> = whole.iter().map(EwCovDiag::of).collect();
         assert_eq!(back.diag_classes, want);
@@ -2676,17 +2677,17 @@ mod tests {
         assert!(pending.has_pending() && pending.has_shape(3));
         type Edit<'a> = (u32, &'a dyn Fn(&mut EwClass));
         let refused: [Edit; 6] = [
-            (66, &as_65),
-            (66, &|e| e.classes = whole.clone()),
-            (66, &|e| {
+            (67, &as_64),
+            (67, &|e| e.classes = whole.clone()),
+            (67, &|e| {
                 e.diag_classes.pop();
             }),
-            (65, &|e| e.cfg.covariance = Covariance::Full),
-            (65, &|e| {
-                as_65(e);
+            (64, &|e| e.cfg.covariance = Covariance::Full),
+            (64, &|e| {
+                as_64(e);
                 e.classes[1] = pending.clone();
             }),
-            (66, &|e| {
+            (67, &|e| {
                 let mut snaps = e.win.as_mut().unwrap().snaps.edit();
                 snaps.iter_mut().nth(1).unwrap().diag_classes[0].v.pop();
             }),

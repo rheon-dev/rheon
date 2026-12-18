@@ -32,13 +32,16 @@
 //! pipeline checkpoint are kept with a loader like the rest.
 //!
 //! **From 1.0** a layout change keeps the fixtures of the schema before it
-//! (docs/PLAN.md §18 D1; review round 5, D1 and D2), as `rheon-core`'s
-//! harness does. The first 1.x layout change, from schema 44 to 45:
+//! where a release carried that schema (docs/PLAN.md §18 D1 and task 791;
+//! review round 5, D1 and D2), as `rheon-core`'s harness does. The first 1.x layout change, from schema 44 to 45:
 //!
-//! 1. copy the kinds the promise covers -- every current file, since PLAN
+//! 1. if 44 shipped in a release (`rheon_core::RELEASED_SCHEMA_VERSIONS`),
+//!    copy the kinds the promise covers -- every current file, since PLAN
 //!    542 the window runs' and the checkpoint's too -- to
 //!    `tests/state_fixtures/v44/`, the directory the kept set, which
-//!    `build.rs` finds;
+//!    `build.rs` finds, and add its count to `KEPT_COUNTS`; if no release
+//!    carried 44, copy nothing (a file of 44 is refused once the schema
+//!    moves past it; the user, 2026-12-18, task 791);
 //! 2. raise `SCHEMA_VERSION` to 45 and write the loader;
 //! 3. regenerate the current set.
 //!
@@ -65,8 +68,8 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use polars::prelude::*;
-use rheon_polars::rheon_core::SCHEMA_VERSION;
 use rheon_polars::rheon_core::bars::BarKind;
+use rheon_polars::rheon_core::{SCHEMA_VERSION, loads_schema};
 use rheon_polars::{
     AggKind, AggSpec, Bank, BarThreshold, Bars, BarsConfig, MIN_BANK_SCHEMA_VERSION, Merge,
     MergeClose, MergeConfig, RefreshCols, RefreshTime, Spec, StateKind, WindowsConfig, WindowsRun,
@@ -93,8 +96,14 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// The schemas before the current one whose fixtures are kept, each under
 /// `tests/state_fixtures/v<N>/` and loaded by this build: `previous` lists
 /// them, and `previous_sets` is each set as `build.rs` found it in its
-/// directory. None before 1.0
-/// (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
+/// directory. Only a schema a release carried keeps a set
+/// (`rheon_core::RELEASED_SCHEMA_VERSIONS`; the user, 2026-12-18, task
+/// 791): 61, 62, 63, 64, 67 and 72 before the current 75. The sets of 65,
+/// 66, 68 to 71, 73 and 74, which development builds alone wrote, were
+/// deleted, and a file of those schemas is refused by its number. The
+/// paragraphs below name each change by the schema before it; a change
+/// after a schema with no set is held by the kept sets older than it. None
+/// before 1.0 (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
 /// (docs/PLAN.md task 257): the bank files and `refresh_time` states. 62
 /// kept since 63 moved `huber`'s and `sgd`'s layout (docs/PLAN.md task
 /// 271): no bank fixture holds either model, so each converts to the
@@ -140,7 +149,7 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// refit (`bank_refit`), is held to its marks and to saving bytes that load
 /// back to the same ([`kept_scale_rule`]).
 ///
-/// 65 kept since 66 made two changes (tasks 327 and 328): `hmm` and
+/// 66 made two changes (tasks 327 and 328): `hmm` and
 /// `ew_class` under `covariance_type = "diag"` keep their variances alone,
 /// and `corrchange(kind = "window")` keeps the count of rows its ring has
 /// taken (`ring_rows`). No bank file holds a diagonal `hmm` or `ew_class`
@@ -152,7 +161,7 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// whose default is now the window's rows: a kept state's config keeps the
 /// 50 it was saved with, and goes on with it.
 ///
-/// 66 kept since 67 made two changes (task 340). A stream keeps the
+/// 67 made two changes (task 340). A stream keeps the
 /// readiness notices a call that learned and then failed left in it
 /// (`Notified::pending`), which a build before held in memory alone, so a
 /// bank saved and loaded between such a call and its next never said them;
@@ -180,24 +189,22 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// changed. PLAN 539 then counts such a row in no clock, and holds it for
 /// nothing ([`zero_weight_clock::ZERO_WEIGHT_CLOCK`]).
 ///
-/// 69 kept since 70 put `hmm` under `"full"` and `"diag"` that learns under
+/// 70 put `hmm` under `"full"` and `"diag"` that learns under
 /// a stabilized prior (rule 5's twenty-second exception, the user's,
 /// 2026-11-20): its state gains the prior, and every `hmm` state writes its
 /// factor list and its configuration's `prior_rows`, and a spec its
 /// `prior_rows`. The bank files hold one `hmm`, under `"tied"`, which takes
 /// no prior and goes on to the bit, so every kept kind converts to the
-/// current bytes exactly. The 69 set was written by the build that held the
-/// zero-weight rows, so its two label kinds converted exactly too, until
-/// PLAN 539 ([`zero_weight_clock::ZERO_WEIGHT_CLOCK`]).
+/// current bytes exactly.
 ///
-/// 70 kept since 71 ended a bank file and a window run's state (version 11)
+/// 71 ended a bank file and a window run's state (version 11)
 /// with a checksum of their bytes (review P7). A kept file has none and
 /// loads as it did, so every kept kind goes on to the bit and converts to
 /// the current bytes exactly, the windows states included. No bank file
-/// here holds a formula target; a 70 bank whose target's core is version 10
+/// here holds a formula target; a 67 bank whose target's core is version 10
 /// is held by `state_checksum.rs`.
 ///
-/// 71 kept since 72 wrote every state file in one envelope (PLAN 542): its
+/// 72 wrote every state file in one envelope (PLAN 542): its
 /// first entries are `magic` (`"rheon-state"`), `kind` and `version`, its
 /// last the checksum; a window run's state is version 12 and a
 /// `refresh_time` state version 3, which gains the checksum and names its
@@ -212,9 +219,9 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// `merge_by`; and, from PLAN 556, `merge_carry`, a merge carrying values
 /// forward, and `refresh_time_age` and `refresh_time_age_held`, grids that
 /// give each value's age, each new at 72 in a version that did not move,
-/// since a state without either writes the bytes it did. The 71 set was written by the build that counts a
-/// zero-weight row in no clock (PLAN 539), so [`zero_weight_clock::ZERO_WEIGHT_CLOCK`] is for
-/// the sets before it.
+/// since a state without either writes the bytes it did.
+/// [`zero_weight_clock::ZERO_WEIGHT_CLOCK`] is for the sets before 71, whose
+/// builds counted a zero-weight row in the clock (PLAN 539).
 ///
 /// 72 kept since 73 gave each row held for its label under a column
 /// `coef_prior` its own row's prior (task 626), and `kalman` under
@@ -230,7 +237,9 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// bank with `emit_robust_se` loads with them at 0, a scale of 1, and is
 /// held to rule 5's forty-seventh exception ([`robust_cover::COVER_SEEDED`]).
 ///
-/// 74 kept since 75 (task 712, window state 16): each converts exactly.
+/// 74 and 75 (task 712, window state 16) moved the kept `v72/` set as the
+/// modules under `state_fixtures_extra/` say, each naming the schemas it
+/// holds; the sets of 73 and 74 went with task 791.
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -4784,11 +4793,17 @@ fn the_bank_fixtures_cover_the_schemas_a_bank_loads() {
     );
     let previous = previous();
     let covered: Vec<u32> = previous.iter().copied().chain([bank.schema]).collect();
-    let claimed: Vec<u32> = (MIN_BANK_SCHEMA_VERSION..=SCHEMA_VERSION).collect();
+    // The schemas a release carried and the current one: a file of a
+    // schema between two releases is refused, and keeps no set (task 791).
+    let claimed: Vec<u32> = (MIN_BANK_SCHEMA_VERSION..=SCHEMA_VERSION)
+        .filter(|v| loads_schema(*v))
+        .collect();
     assert_eq!(
         claimed, covered,
-        "a bank loads schemas {MIN_BANK_SCHEMA_VERSION}..={SCHEMA_VERSION} and fixtures cover \
-         {covered:?}: each needs a frozen file, held to its loader"
+        "a bank loads schemas {claimed:?} (each a release carried, and the current one) and \
+         fixtures cover {covered:?}: each needs a frozen file, held to its loader, and a schema \
+         no release carried keeps none (copy the current set to v<N>/ only when N is in \
+         RELEASED_SCHEMA_VERSIONS)"
     );
     for (schema, set) in &previous_sets() {
         let on_disk = set_on_disk(&dir(), *schema).unwrap_or_else(|e| panic!("{e}"));
@@ -4817,29 +4832,16 @@ fn the_bank_fixtures_cover_the_schemas_a_bank_loads() {
 /// loader, and the check above holds only that a set has a bank file and
 /// that what was compiled in is what is on disk, so a deleted file or a
 /// partial copy passed. A new kept set adds its line here, with the count
-/// of the current set it was copied from.
-const KEPT_COUNTS: &[(u32, usize)] = &[
-    (61, 4),
-    (62, 6),
-    (63, 8),
-    (64, 11),
-    (65, 12),
-    (66, 15),
-    (67, 18),
-    (68, 18),
-    (69, 18),
-    (70, 18),
-    (71, 19),
-    (72, 72),
-    (73, 81),
-    (74, 87),
-];
+/// of the current set it was copied from. Only a schema a release carried
+/// keeps a set (the user, 2026-12-18; task 791): the sets of 65, 66, 68 to
+/// 71, 73 and 74, which development builds alone wrote, were deleted.
+const KEPT_COUNTS: &[(u32, usize)] = &[(61, 4), (62, 6), (63, 8), (64, 11), (67, 18), (72, 72)];
 
 /// The one place a set lacks a case of the set before it: the window
-/// runs' fixtures were not copied into `v64/` and `v65/` when those sets
-/// were kept, so `v63/`'s three are not in `v64/`; `v66/` has them again.
-/// Found by review S4's check; the states of schemas 64 and 65 cannot be
-/// written now, so the gap is named rather than filled.
+/// runs' fixtures were not copied into `v64/` when it was kept, so
+/// `v63/`'s three are not in `v64/`; `v67/` has them again. Found by review
+/// S4's check; a state of schema 64 cannot be written now, so the gap is
+/// named rather than filled.
 const KNOWN_GAPS: &[(&str, &str)] = &[
     ("v63", "with_windows"),
     ("v63", "with_windows_int"),
@@ -4978,12 +4980,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let what = format!("v{schema}/{}", f.name);
             assert_eq!(f.schema, schema, "{what}: a fixture of schema {}", f.schema);
             let kind = kind_of(f);
-            // Review 584, P4a-11 (rule 5's forty-second exception, the
-            // user's, 2026-12-02, a widening of the twenty-fifth): a late label's row is
-            // dated by its arrival, so the two label kinds' kept states of
-            // schema 71 continue by the new rule too, held to the bound.
-            let late_label = schema == 71 && zero_weight_clock::LATE_LABEL_DATED.contains(&f.name);
-            if (schema <= 70 || late_label)
+            // (Review 584, P4a-11, rule 5's forty-second exception, held the
+            // two label kinds' kept states of schema 71 to the same bound;
+            // the 71 set went with task 791.)
+            if schema <= 70
                 && zero_weight_clock::ZERO_WEIGHT_CLOCK
                     .iter()
                     .any(|z| z.0 == f.name)
@@ -5097,8 +5097,6 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let (resaved, _) = (kind.run)(&again, &from_ipc(f.input))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(resaved == again, "{what}: saved, loaded, saved");
-            } else if w2_seeded::kept_73(schema, f.name) {
-                w2_seeded::tier_a_73(&kind, &again, current, f, &what);
             } else if robust_cover::seeded(schema, f.name) {
                 robust_cover::rule(&kind, &again, current, f, &what);
             } else if pit_seeded::kept(schema, f.name) {
@@ -5192,9 +5190,6 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else if w2_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, w2_seeded::WITHIN].concat();
                     &centred[..]
-                } else if w2_seeded::kept_73(schema, f.name) {
-                    centred = [CONTINUES_WITHIN, w2_seeded::WITHIN_73].concat();
-                    &centred[..]
                 } else if pit_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, pit_seeded::WITHIN].concat();
                     &centred[..]
@@ -5219,7 +5214,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 };
                 let want = factor_restarted::leading_nulls(schema, f.name, &got, want);
                 let want = glm_first_rows::cut_withheld(schema, f, name, &got, want, now);
-                let want = extra::smooth_v73(schema, f.name, name, want, &got, &what);
+                let want = extra::smooth_v73(schema, name, want, &got, &what);
                 // Exceptions 61 and 57 of rule 5.
                 let (got, want) = &cut_at_read::split_identified(
                     schema, f.name, name, &got, want, now, f.input, &what,

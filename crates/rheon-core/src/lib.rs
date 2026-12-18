@@ -1080,7 +1080,8 @@ pub use window::{
 ///     statistic, as every numbering's are. A window short enough to be
 ///     read whole (fewer than four blocks) reports the bits it did.
 ///
-///   Schema 65's fixtures are kept (`tests/state_fixtures/v65/`).
+///   Schema 65's fixtures were kept until task 791: no release carried
+///   65, and a state of it is refused.
 /// - 67 (2026-11-05, task 340, the user's two decisions of the same day;
 ///   task 341, queued by the user the same day; task 342b, the user's
 ///   decision of 2026-11-07), four changes in one schema:
@@ -1136,7 +1137,8 @@ pub use window::{
 ///     `a_conformal_radius_of_schema_66_is_shown_then_converted` holds the
 ///     form, written from a current bank.
 ///
-///   Schema 66's fixtures are kept (`tests/state_fixtures/v66/`).
+///   Schema 66's fixtures were kept until task 791: no release carried
+///   66, and a state of it is refused.
 /// - 68 (2026-11-20, task 281 (3), the user's decision of the same day):
 ///   `kalman` may hold its covariance as the square root's triangular
 ///   factor (a spec's `covariance_form = "square_root"`,
@@ -1161,9 +1163,10 @@ pub use window::{
 ///   one its next row read, and goes on in the factor form within rounding
 ///   of the old build's rows, not to the bit (CLAUDE.md rule 5's twentieth
 ///   exception); a state still in its warm-up loads as it was and takes
-///   its factor up at its seeding. Schema 68's fixtures are kept
-///   (`tests/state_fixtures/v68/`), with the cases `hmm_full` (13 features)
-///   and `hmm_full_narrow` (12) written into it by the schema-68 build.
+///   its factor up at its seeding. Schema 68's fixtures, with the
+///   cases `hmm_full` (13 features) and `hmm_full_narrow` (12) written into
+///   them by the schema-68 build, were kept until task 791: no release
+///   carried 68, and a state of it is refused.
 /// - 70 (2026-11-20, the user's decision of the same day): `hmm` under
 ///   `covariance_type` `"full"` and `"diag"` in a model that learns forgets
 ///   each state's covariance toward a stabilized prior worth `prior_rows`
@@ -1181,7 +1184,8 @@ pub use window::{
 ///   build (CLAUDE.md rule 5's twenty-second exception); a state still in
 ///   its warm-up goes on to the bit of this build's run. `tied`, a model
 ///   that does not learn, and every other model keep their bits. Schema
-///   69's fixtures are kept (`tests/state_fixtures/v69/`); the new form
+///   69's fixtures were kept until task 791 (no release carried 69, and a
+///   state of it is refused); the new form
 ///   saved inside the warm-up is the case `hmm_full_warming`.
 /// - 71 (2026-11-21, review P7): a bank file, and the window run's state
 ///   it embeds per formula target (version 11), ends with `checksum`, the
@@ -1190,7 +1194,8 @@ pub use window::{
 ///   silence, panicking at its next chunk or aborting the process. No
 ///   model's own state moved. A bank file of 70 or earlier has none and
 ///   loads as it did, to the bit, re-saving the current fixture's bytes.
-///   Schema 70's fixtures are kept (`tests/state_fixtures/v70/`).
+///   Schema 70's fixtures were kept until task 791: no release carried
+///   70, and a state of it is refused.
 /// - 72 (2026-11-22, PLAN 542): every state file of the library -- a bank's,
 ///   a window run's (version 12), a `refresh_time` sampler's (version 3) and
 ///   the new pipeline checkpoint -- is written in one envelope: a map whose
@@ -1199,8 +1204,9 @@ pub use window::{
 ///   this schema, where 71 and earlier began with `"polars-online-bank"`
 ///   and named it `schema_version`. No model's own state moved. A bank file
 ///   of 71 or earlier loads as it did, to the bit, and re-saves the current
-///   fixture's bytes. Schema 71's fixtures are kept
-///   (`tests/state_fixtures/v71/`). A new model's state rides on the same
+///   fixture's bytes. Schema 71's fixtures were kept
+///   until task 791: no release carried 71, and a state of it is refused.
+///   A new model's state rides on the same
 ///   schema: `ewm_moments`' [`ModelState::EwmMoments`], appended, which
 ///   moves no other layout (the cases `ewm_moments` and
 ///   `ewm_moments_plugin`; its lag buffers and window ring, row and clock,
@@ -1369,8 +1375,8 @@ pub use window::{
 ///   restarted, every other sum going on: the old products were of other
 ///   terms at another memory, and are not read under the new meaning. A
 ///   state without a horizon has none of these fields and loads, goes on
-///   and re-saves to the bit. Schema 73's fixtures are kept
-///   (`tests/state_fixtures/v73/`).
+///   and re-saves to the bit. Schema 73's fixtures were kept
+///   until task 791: no release carried 73, and a state of it is refused.
 ///   Also at 74 (2026-12-13, review 2026-12-11, TS-01 / RUN-10; rule 5's
 ///   seventy-third exception): `kalman` retires `elapsed` (ageing now runs on
 ///   every row by `d_clock` alone, using eigen-direction capped multiplicative
@@ -1403,7 +1409,8 @@ pub use window::{
 ///   (exact at unit weights without decay); every other sum goes on. A
 ///   state whose floor reads the weight has no new field, and loads, goes
 ///   on and re-saves to the bit. Schema 74's fixtures (a development
-///   schema, never released) are kept (`tests/state_fixtures/v74/`).
+///   schema, never released) were kept until task 791; a state of it is
+///   refused.
 ///   Also at 75 (2026-12-16, task 712): a window run's state is version 16,
 ///   which may keep a cross operator's carried cross-section (each group's
 ///   latest row, `carry`) and writes a cross operator's `carry` and
@@ -1589,6 +1596,54 @@ pub fn solve_never(solve_every: f64) -> bool {
 /// compatibility. Schema 7's conversions were held to schema-6 fixtures
 /// until 8 raised the minimum again.
 pub const MIN_SCHEMA_VERSION: u32 = 61;
+
+/// The schemas a release of rheon carried, oldest first: 61 (1.0.0, 1.0.1),
+/// 62 (1.1.0, 1.2.0), 63 (1.3.0), 64 (1.4.0), 67 (1.5.0, 1.6.0, 2.0.0), 72
+/// (2.1.0) and 75 (2.2.0). A release whose schema is not here yet adds it
+/// (docs/RELEASE-READINESS.md).
+///
+/// **A state is loaded only at a schema a release carried, or at
+/// [`SCHEMA_VERSION`]** (the user, 2026-12-18; docs/PLAN.md task 791). A
+/// schema between two releases was written only by a development build
+/// between them, and the frozen fixtures keep a set for a released schema
+/// alone: a loader reached only by such a state is held by no test, so
+/// loading one would promise what nothing checks. [`check_schema`] refuses
+/// it by its number, as `rheon_polars`' bank does a bank file of it, saying
+/// that no release wrote it. The loaders stay: each serves every released
+/// schema older than the change it converts.
+pub const RELEASED_SCHEMA_VERSIONS: &[u32] = &[61, 62, 63, 64, 67, 72, 75];
+
+/// Whether this build loads a state of schema `version`: the one it writes,
+/// [`SCHEMA_VERSION`], or one a release carried ([`RELEASED_SCHEMA_VERSIONS`])
+/// from [`MIN_SCHEMA_VERSION`] on.
+pub const fn loads_schema(version: u32) -> bool {
+    if version == SCHEMA_VERSION {
+        return true;
+    }
+    if version < MIN_SCHEMA_VERSION || version > SCHEMA_VERSION {
+        return false;
+    }
+    let mut i = 0;
+    while i < RELEASED_SCHEMA_VERSIONS.len() {
+        if RELEASED_SCHEMA_VERSIONS[i] == version {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// The released list starts at the minimum, rises, and names no schema this
+// build has not reached.
+const _: () = {
+    assert!(RELEASED_SCHEMA_VERSIONS[0] == MIN_SCHEMA_VERSION);
+    let mut i = 1;
+    while i < RELEASED_SCHEMA_VERSIONS.len() {
+        assert!(RELEASED_SCHEMA_VERSIONS[i - 1] < RELEASED_SCHEMA_VERSIONS[i]);
+        i += 1;
+    }
+    assert!(RELEASED_SCHEMA_VERSIONS[RELEASED_SCHEMA_VERSIONS.len() - 1] <= SCHEMA_VERSION);
+};
 
 #[cfg(test)]
 mod tests {

@@ -237,9 +237,10 @@ fn vol03_edge_cases_scaling_and_v73_continuation_pin() {
         }
     }
 
-    // Schema <= 73 pin: restored v73 state emits unscaled BV = (pi/2) * s_bv.
+    // Schema <= 73 pin: a restored state of 72 (2.1.0's, the last released
+    // before 74) emits unscaled BV = (pi/2) * s_bv.
     let mut st = m_unit.state();
-    st.schema_version = 73;
+    st.schema_version = 72;
     let mut v73 = Realized::restore(&st).unwrap();
     let out_new = m_unit.predict(&[], 1.0);
     let out_v73 = v73.predict(&[], 1.0);

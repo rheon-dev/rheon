@@ -22,7 +22,11 @@ out after the builds wastes their hour and a half. And no version named in
 ``tests/test_released_state.py``'s ``PARAMETER_INTRODUCED`` or ``INTRODUCED``
 may be newer than the one published: a spec or kind is entered there under
 the next minor release when it is added, and publishing an older version
-would ship a release that test then believes builds it.
+would ship a release that test then believes builds it. And the schema the
+build writes must be the last entry of ``RELEASED_SCHEMA_VERSIONS`` in
+rheon-core: a state of a schema no release carried is refused, so a release
+that left its own schema out would refuse the files it writes once the next
+layout change lands, and that change would keep no frozen set for it.
 
 Prints ``version=<X.Y.Z>``, ``tag=v<X.Y.Z>`` and ``schema=<N>``, the state
 schema the build writes (``SCHEMA_VERSION`` in ``crates/rheon-core``),
@@ -93,6 +97,16 @@ def schema(root: Path = REPO) -> int:
     text = (root / "crates/rheon-core/src/lib.rs").read_text(encoding="utf-8")
     (found,) = re.findall(r"^pub const SCHEMA_VERSION: u32 = (\d+);$", text, re.M)
     return int(found)
+
+
+def released_schemas(root: Path = REPO) -> list[int]:
+    """The schemas a release carried, ``RELEASED_SCHEMA_VERSIONS`` in
+    rheon-core, oldest first."""
+    text = (root / "crates/rheon-core/src/lib.rs").read_text(encoding="utf-8")
+    (body,) = re.findall(
+        r"^pub const RELEASED_SCHEMA_VERSIONS: &\[u32\] = &\[([^\]]*)\];$", text, re.M
+    )
+    return [int(v) for v in body.split(",") if v.strip()]
 
 
 #: docs/VERSIONS.md's example pin: ``rheon~=0.13.0`` names the 0.13 series.
@@ -204,6 +218,14 @@ def problems(root: Path = REPO, *, publish: bool = False, tag_exists=None) -> li
                 + ", ".join(ahead)
                 + "; a spec is entered under the release that first builds it, "
                 "so publish that release, or correct the entry"
+            )
+        writes, released = schema(root), released_schemas(root)
+        if released[-1:] != [writes]:
+            out.append(
+                f"the build writes schema {writes}, but the last schema in "
+                f"RELEASED_SCHEMA_VERSIONS (crates/rheon-core/src/lib.rs) is "
+                f"{released[-1] if released else 'none'}: append {writes}, or this "
+                "release's state files are refused once the schema moves on"
             )
         exists = tag_exists if tag_exists is not None else _remote_tag_exists
         if exists(f"v{version}"):

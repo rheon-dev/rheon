@@ -255,8 +255,11 @@ fn a_file_of_the_sealed_schema_without_its_checksum_is_damaged() {
     .expect("refused");
     assert_eq!(err, missing);
     // The resolvers' own cores stay as they were saved, enveloped, and load
-    // so; only the bank's head moves.
-    for schema in [70, 71] {
+    // so; only the bank's head moves. A legacy file loads at a schema a
+    // release wrote (67 the last); 70 and 71, which development builds
+    // alone wrote, are refused by their number since task 791.
+    {
+        let schema = 67;
         let bank = Bank::load_bytes(&legacy_bank(&bytes, schema), Some(&specs())).unwrap();
         assert_eq!(bank.save_bytes().unwrap(), bytes, "{schema}");
     }
@@ -362,17 +365,20 @@ fn a_saved_file_is_the_saved_bytes() {
     assert_eq!(on_disk, bank.save_bytes().unwrap());
 }
 
-/// A bank file of schema 70 holding a formula target's window core of
-/// version 10, neither with a checksum, and one of 71 holding cores of 11,
-/// both sealed, each as its build wrote it: it loads, goes on to the bit of
-/// the current file loaded, and then saves that bank's bytes.
+/// A bank file of schema 67 (the last a release wrote before the envelope)
+/// holding a formula target's window core of version 10, neither with a
+/// checksum, as its build wrote it: it loads, goes on to the bit of the
+/// current file loaded, and then saves that bank's bytes. (Until task 791
+/// this held files of 70 and of 71, the latter sealed with cores of 11,
+/// which no release wrote and which are refused by their number since.)
 #[test]
 fn a_bank_written_before_the_envelope_with_its_cores_goes_on_to_the_bit() {
     let df = stream(60);
     let mut bank = Bank::new(specs()).unwrap();
     bank.fit_predict(&df.slice(0, 40)).unwrap();
     let bytes = bank.save_bytes().unwrap();
-    for (schema, core_version) in [(70, 10), (71, 11)] {
+    {
+        let (schema, core_version) = (67, 10);
         let mut v = rmpv::decode::read_value(&mut &legacy_bank(&bytes, schema)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
             panic!("a bank file is a map")

@@ -88,21 +88,29 @@ shipped the schema the field joins:
 | any other change to a layout a state file holds | a new schema, under hard rule 5, by the numbered steps that follow this table |
 | a new model's `ModelState` variant, appended | no bump; a fixture case and its frozen name, as [Add a model](../EXTENDING.md#step-3--srcmodelrs)'s step 3 says |
 
-**A layout change cannot land without its fixtures.** Every schema from
-`MIN_SCHEMA_VERSION` and `MIN_BANK_SCHEMA_VERSION` to `SCHEMA_VERSION` has
-a frozen set of state fixtures, in `crates/rheon-core/tests/state_fixtures/`
-and `crates/rheon-polars/tests/state_fixtures/`. Each crate's `build.rs`
-finds every `<case>.rs` there, and every one under each `v<N>/`. Since 1.0,
-the two minimums stay at 1.0's schema, 61, so every state saved since then
-keeps loading. `SCHEMA_VERSION` is one number for both crates, and each
-crate demands a set for every schema up to it. So take a layout change
-from schema `N` to `N + 1` in these steps, in both crates:
+**A layout change cannot land without its fixtures.** This build loads a
+state of `SCHEMA_VERSION`, the schema it writes, and of every schema a
+release carried from `MIN_SCHEMA_VERSION` (and `MIN_BANK_SCHEMA_VERSION`)
+on, which `RELEASED_SCHEMA_VERSIONS` in `crates/rheon-core/src/lib.rs`
+lists. Each of those has a frozen set of state fixtures, in
+`crates/rheon-core/tests/state_fixtures/` and
+`crates/rheon-polars/tests/state_fixtures/`. Each crate's `build.rs` finds
+every `<case>.rs` there, and every one under each `v<N>/`. Since 1.0, the
+two minimums stay at 1.0's schema, 61, so every state a release saved since
+then keeps loading. A schema between two releases was written only by
+development builds; such a state is refused by its number, and keeps no
+set, since a loader reached only by it would be held by no test.
+`SCHEMA_VERSION` is one number for both crates, and each crate demands a set
+for every schema it loads. So take a layout change from schema `N` to
+`N + 1` in these steps, in both crates:
 
-1. Copy the current set (every `<case>.rs`) unchanged to
-   `tests/state_fixtures/v<N>/` as the kept set. Add `(N, <file count>)` to
-   `KEPT_COUNTS` in the crate's `tests/state_fixtures.rs`. Each kept set is
-   held to that file count and to every case from the previous set, so a
-   dropped fixture fails the test.
+1. If `N` is in `RELEASED_SCHEMA_VERSIONS` (a release shipped it), copy the
+   current set (every `<case>.rs`) unchanged to `tests/state_fixtures/v<N>/`
+   as the kept set, and add `(N, <file count>)` to `KEPT_COUNTS` in the
+   crate's `tests/state_fixtures.rs`. Each kept set is held to that file
+   count and to every case from the previous set, so a dropped fixture fails
+   the test. If `N` was never released, copy nothing: the current set is
+   simply regenerated in step 4, and a state of `N` is refused from then on.
 2. Set `SCHEMA_VERSION` (`crates/rheon-core/src/lib.rs`) to `N + 1`.
 3. Write the loader the change needs where the moved layout is read. A
    model's state is read in its `Deserialize` implementation, as

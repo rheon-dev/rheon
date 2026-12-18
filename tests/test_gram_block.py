@@ -348,12 +348,14 @@ def test_a_state_written_before_the_field_loads_with_blocking_off(tmp_path):
     assert b"checksum" in now, "a current file ends with its checksum entry"
     # A file from before the field is also one from before the checksum, which
     # a file of schema 70 or earlier does not carry: the entry is dropped and
-    # the version named is the last without it. (A file of 71 that lacks the
+    # the version named is the last a release wrote without it, 67 (2.0.0's;
+    # 68 to 70 were written by development builds alone and are refused).
+    # (A file of 71 that lacks the
     # entry, or whose bytes were edited, is refused as damaged.) And from
     # before the envelope (schema 72): the bank's old magic, no `kind`, and
     # the version named `schema_version`.
     older = _without_key(_without_key(tree, "gram_block_rows"), "checksum")
-    legacy = {"magic": ("magic", "polars-online-bank"), "version": ("schema_version", 70)}
+    legacy = {"magic": ("magic", "polars-online-bank"), "version": ("schema_version", 67)}
     older = ("map", [legacy.get(k, (k, x)) for k, x in older[1] if k != "kind"])
     before = _msgpack_write(older)
     assert b"gram_block_rows" not in before

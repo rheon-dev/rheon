@@ -319,9 +319,10 @@ fn vol01_pre_schema_74_auto_bandwidth_state_pins_raw_sparse_iv() {
         prev_obs = obs;
     }
     let est_new = m.estimate();
-    // Simulate a schema-73 saved state (no `iv_floor`, `schema_version = 73`).
+    // Simulate a state of schema 72, 2.1.0's, the last released before
+    // `iv_floor` (73, which no release carried, is refused).
     let mut st = m.state();
-    st.schema_version = 73;
+    st.schema_version = 72;
     let restored = Rcov::restore(&st).unwrap();
     assert_eq!(restored.cfg().iv_floor, Some(1.0));
     let est_v73 = restored.estimate();

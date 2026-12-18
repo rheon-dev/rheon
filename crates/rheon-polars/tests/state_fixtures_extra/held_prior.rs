@@ -238,55 +238,14 @@ pub(crate) fn given_none(schema: u32, name: &str) -> bool {
     schema < 73 && name == "bank_held_prior"
 }
 
-/// `kept` as the loader is to read it: each held row given a prior of NaN
-/// after its features, and the file's version set to 73, sealed again.
-fn with_nan_priors(kept: &[u8]) -> Vec<u8> {
-    fn walk(v: &mut rmpv::Value, width: usize, held: &mut usize) {
-        match v {
-            rmpv::Value::Map(m) => {
-                let is_held = m.iter().any(|(k, _)| k.as_str() == Some("arrived"));
-                for (k, v) in m.iter_mut() {
-                    match (is_held, k.as_str(), v) {
-                        (true, Some("xs"), rmpv::Value::Array(xs)) => {
-                            xs.extend((0..width).map(|_| rmpv::Value::F64(f64::NAN)));
-                            *held += 1;
-                        }
-                        (_, _, v) => walk(v, width, held),
-                    }
-                }
-            }
-            rmpv::Value::Array(a) => a.iter_mut().for_each(|v| walk(v, width, held)),
-            _ => {}
-        }
-    }
-    let mut v = rmpv::decode::read_value(&mut &kept[..]).unwrap();
-    let rmpv::Value::Map(m) = &mut v else {
-        panic!("a bank file is a map")
-    };
-    let mut held = 0;
-    for (k, val) in m.iter_mut() {
-        match (k.as_str(), val) {
-            (Some("version"), val) => *val = rmpv::Value::from(73u32),
-            (Some("states"), rmpv::Value::Array(specs)) => {
-                for (si, groups) in specs.iter_mut().enumerate() {
-                    walk(groups, WIDTHS[si].1, &mut held);
-                }
-            }
-            _ => {}
-        }
-    }
-    assert!(held > 0, "the kept file holds rows");
-    let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &v).unwrap();
-    rheon_polars::reseal(&out)
-}
-
 /// A kept file of [`given_none`] (rule 5's forty-fifth exception, the
 /// user's, 2026-12-05): it loads through this build's loader, its held rows
-/// keep their features alone and are each given a prior of NaN, and it goes
-/// on to the bit as the same state written at 73 with those NaN priors
-/// does -- in the bytes it saves at once and in every frame of its
-/// continuation; and what it saves loads back to the same bytes. It is not
+/// keep their features alone and are each given a prior of NaN, and what it
+/// saves loads back to the same bytes. That such a state goes on to the bit
+/// as one written with those NaN priors does is held by
+/// `held_prior_loader.rs` against a file of the current schema; until task
+/// 791 it was held here too, against the kept file restamped at 73, a
+/// schema no release carried, which is refused since. It is not
 /// held to its own frozen frames, which 2.1.0 wrote by learning each
 /// released row with the releasing row's prior, nor to the current
 /// fixture's bytes, whose rows before the save were learned with their own.
@@ -310,16 +269,7 @@ pub(crate) fn kept_rows_given_no_prior(f: &Fixture, what: &str) {
             );
         }
     }
-    let (want_again, want_frames) =
-        run(&with_nan_priors(&kept), &input).unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(
-        again == want_again,
-        "{what}: the loaded state is not the NaN form's"
-    );
-    assert_eq!(frames.len(), want_frames.len(), "{what}");
-    for ((name, got), (_, want)) in frames.iter().zip(&want_frames) {
-        same(&format!("{what}: {name}"), got, want, 0.0);
-    }
+    assert!(!frames.is_empty(), "{what}: no frame");
     let (resaved, _) = run(&again, &input).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(resaved == again, "{what}: saved, loaded, saved");
 }

@@ -170,8 +170,9 @@ section it belongs to, in the same session.
 4. Models live in `rheon-core` behind the `OnlineModel` trait and know nothing about
    Polars, Python, or clocks-as-columns. Plumbing lives in `rheon-polars` / `rheon-py`.
 5. State files are versioned msgpack and must load on both OSes; bump `SCHEMA_VERSION`
-   on any layout change. Every schema from `MIN_SCHEMA_VERSION` / `MIN_BANK_SCHEMA_VERSION`
-   to `SCHEMA_VERSION` has frozen fixtures (`crates/*/tests/state_fixtures.rs`): the
+   on any layout change. `SCHEMA_VERSION` and every schema a release carried from
+   `MIN_SCHEMA_VERSION` / `MIN_BANK_SCHEMA_VERSION` on (`RELEASED_SCHEMA_VERSIONS`,
+   `crates/rheon-core/src/lib.rs`) has frozen fixtures (`crates/*/tests/state_fixtures.rs`): the
    current schema's load, continue to the bit and re-save byte for byte; a previous
    schema's load through its loader, continue to the bit and re-save as the current
    schema's fixture bytes of the same case (`state_fixtures/v<N>/`, found by each crate's `build.rs`).
@@ -180,8 +181,11 @@ section it belongs to, in the same session.
    5, B1 and D3). Pre-1.0 (the user, 2026-09-14 and 2026-09-28): a state saved before
    the next release need not load, so regenerate the fixtures (`PRINT_STATE_FIXTURES=1`)
    and raise both minimums instead of writing a loader. From 1.0 (decided 2026-10-06,
-   PLAN §18 D1): the minimums stay at 1.0's schema, and each layout change copies the
-   current sets to `v<N>/`, ships a loader and regenerates the current sets. A bank
+   PLAN §18 D1): the minimums stay at 1.0's schema, and each layout change from schema
+   `N` ships a loader and regenerates the current sets, first copying them to `v<N>/`
+   only if `N` shipped in a release; a schema no release carried keeps no set, and a
+   state of it is refused by its number (the user, 2026-12-18; PLAN 791). A release
+   adds its schema to `RELEASED_SCHEMA_VERSIONS`. A bank
    file carries no package version (one written with it loads, the value passed
    over), so a version bump regenerates no fixture (review 584, P5-10).
    `ModelState`'s variant names are frozen: they are the file's tags.

@@ -18,10 +18,13 @@
 //! `refresh_time` state -- are `rheon-polars`' `tests/state_fixtures.rs`,
 //! on the same three checks.
 //!
-//! **The fixtures are the schema's.** Every schema from `MIN_SCHEMA_VERSION`
-//! to `SCHEMA_VERSION` has a set, and `the_fixtures_cover_the_schemas_this_build_loads`
-//! refuses a range one does not cover: a layout change cannot land without
-//! its fixtures. Before 1.0 a layout change regenerates the set and raises
+//! **The fixtures are the schema's.** Every schema this build loads has a
+//! set -- `SCHEMA_VERSION`, and each one a release carried from
+//! `MIN_SCHEMA_VERSION` on (`RELEASED_SCHEMA_VERSIONS`; a schema between two
+//! releases, which development builds alone wrote, is refused by its number
+//! and keeps none, the user's decision of 2026-12-18, task 791) -- and
+//! `the_fixtures_cover_the_schemas_this_build_loads` refuses a schema one
+//! does not cover: a layout change cannot land without its fixtures. Before 1.0 a layout change regenerates the set and raises
 //! the minimum with the version (hard rule 5's waiver):
 //!
 //! ```text
@@ -37,13 +40,17 @@
 //! edited. Regenerate a moved number only once the move is intended.
 //!
 //! **From 1.0** the minimum stays at 1.0's schema, and a layout change
-//! keeps the fixtures of the schema before it (docs/PLAN.md §18 D1; review
-//! round 5, D1 and D2). The first 1.x layout change, from schema 44 to 45,
+//! keeps the fixtures of the schema before it where a release carried that
+//! schema (docs/PLAN.md §18 D1 and task 791; review round 5, D1 and D2).
+//! The first 1.x layout change, from schema 44 to 45,
 //! goes like this:
 //!
-//! 1. copy the current set, every `<case>.rs`, to
+//! 1. if 44 shipped in a release (it is in `RELEASED_SCHEMA_VERSIONS`),
+//!    copy the current set, every `<case>.rs`, to
 //!    `tests/state_fixtures/v44/` as it is -- the files are the schema's,
-//!    and the directory is the kept set, which `build.rs` finds;
+//!    and the directory is the kept set, which `build.rs` finds -- and add
+//!    its count to `KEPT_COUNTS`; if no release carried 44, copy nothing:
+//!    a state of 44 is refused once the schema moves past it;
 //! 2. raise `SCHEMA_VERSION` to 45 and write the loader the change needs,
 //!    in the model's `Deserialize` (`check_schema`'s doc);
 //! 3. regenerate the current set, which is then schema 45's.
@@ -73,12 +80,20 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use cases::{Case, Fixture, Out, agree, all, hex, load, named, saved, writer};
-use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
+use rheon_core::{
+    MIN_SCHEMA_VERSION, ModelState, RELEASED_SCHEMA_VERSIONS, SCHEMA_VERSION, State, loads_schema,
+};
 
 /// The schemas before the current one whose fixtures are kept, each under
 /// `tests/state_fixtures/v<N>/` and loaded by this build: `previous` lists
 /// them, and `previous_sets` is each set as `build.rs` found it in its
-/// directory. None before 1.0,
+/// directory. Only a schema a release carried keeps a set
+/// (`RELEASED_SCHEMA_VERSIONS`; the user, 2026-12-18, task 791): 61, 62,
+/// 63, 64, 67 and 72 before the current 75. The sets of 65, 66, 68 to 71,
+/// 73 and 74, which development builds alone wrote, were deleted, and a
+/// state of those schemas is refused by its number. The paragraphs below
+/// name each change by the schema before it; a change after a schema
+/// with no set is held by the kept sets older than it. None before 1.0,
 /// where a layout change regenerates the set instead (the module doc has
 /// the steps from 1.0). 61, 1.0's, kept since 62 moved a blocked
 /// `ewridge`'s layout (docs/PLAN.md task 257): its states load through the
@@ -210,7 +225,7 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// saving bytes that load back to the same ([`kept_scale_rule`]), not to
 /// the current fixture's bytes.
 ///
-/// 65 kept since 66 made two changes (tasks 327 and 328). First, `hmm` and
+/// 66 made two changes (tasks 327 and 328). First, `hmm` and
 /// `ew_class` under `covariance_type = "diag"` keep their variances alone
 /// (task 327): a 65 state keeps each state's or class's whole co-moments,
 /// and each window snapshot's, of which the shape read the diagonal alone,
@@ -219,25 +234,26 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// `ew_class_window` too, its snapshots carrying their running products
 /// since 63 (the windowed rule below is for the sets before them). The
 /// cases `hmm_diag` and `ew_class_diag` were written into `v65/` by the
-/// schema-65 build, so the conversion of each diagonal form is held,
-/// windowed and not. Second, `corrchange(kind = "window")` keeps the count
+/// schema-65 build, which held the conversion of each diagonal form; no
+/// kept set older than 66 holds either case, so since task 791 no frozen
+/// file does (the models' unit tests convert one built by hand). Second, `corrchange(kind = "window")` keeps the count
 /// of rows its ring has taken, `ring_rows`, which numbers the rows its
 /// merged sums are cut by (task 328). It is written only where it is not 0,
 /// so a monitor or sequential state's bytes are as they were; a window's
 /// state of 65 has none and is numbered from its ring's oldest row. The
 /// case `corrchange_window` was written into `v65/` by the schema-65
-/// build, so that conversion is held: [`RENUMBERED`] says how.
+/// build, which held that conversion; no kept set older than 66 holds the
+/// case, so since task 791 `corrchange_tests.rs` holds it alone.
 ///
-/// 66 kept since 67 made two changes (task 340), of which one touches a
+/// 67 made two changes (task 340), of which one touches a
 /// model's state: `marginal`'s mark `before_65` -- carried by a histogram
 /// still to be built from a state of schema 64 or earlier, which the freeze
 /// then builds by that build's rule -- is cleared at the freeze, where it
 /// acts last, so from there the state saves the current form; a build
 /// before wrote it on every later save. A state of 65 or 66 saved past its
-/// freeze carries the mark still and loads without it, going on to the
-/// bit: the case `marginal_bins_refit_first_value_frozen`, saved past its
-/// freeze and before its refit, was written into `v66/` by the schema-66
-/// build, marked, and converts to the current fixture's bytes exactly;
+/// freeze carried the mark still and loaded without it; no release carried
+/// either schema, and since task 791 such a state is refused, and the
+/// loader's clearing and `v66/`'s marked file went with it.
 /// `marginal_bins_refit_first_value`, saved inside its warm-up, loads
 /// marked as before, and its kept file is the current one. The other
 /// change, the notices a bank's stream keeps, is the bank harness's. Every
@@ -250,7 +266,7 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// converts to the current bytes exactly. The new form is the case
 /// `kalman_square_root`, which has no kept file.
 ///
-/// 68 kept since 69 made a wide `full` `hmm` state keep the Cholesky
+/// 69 made a wide `full` `hmm` state keep the Cholesky
 /// factor of its matrix as the state (task 479; rule 5's twentieth
 /// exception, the user's, 2026-11-20): at 13 features or more, once seeded,
 /// a state is its weight, means and `M = σ·L Lᵀ`, written in
@@ -258,20 +274,21 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// factor by rotations. A 68 state of that width holds co-moments; it loads
 /// as their factor and goes on in the factor form. The cases `hmm_full`
 /// (13 features) and `hmm_full_narrow` (12, which keeps the co-moments)
-/// were written into `v68/` by the schema-68 build, so the conversion and
-/// the width it starts at are held. Since 70 both go on under the
-/// stabilized prior ([`UNDER_THE_PRIOR`]), where 69's build held the wide
-/// one within rounding of its frozen continuation.
+/// were written into `v68/` by the schema-68 build, which held the
+/// conversion and the width it starts at; no kept set older than 69 holds
+/// either case, so since task 791 `hmm/tests_stabilized.rs` and
+/// `hmm/tests_shape.rs` hold that conversion, from a 67 state built by
+/// hand.
 ///
-/// 69 kept since 70 put each `full` and `diag` `hmm` state of a model that
+/// 70 put each `full` and `diag` `hmm` state of a model that
 /// learns under a stabilized prior (rule 5's twenty-second exception, the
 /// user's, 2026-11-20): the model keeps `ŝ`, `V` and, in the factor form,
 /// `f`, in `stabilized`, written only where the model has a prior, and
 /// writes `factor_states` always, empty or not, since it is no longer the
 /// last field. A state of 69 or earlier holds no prior and loads with one
-/// seeded from its moments ([`UNDER_THE_PRIOR`]); the `tied` case `hmm`
-/// takes none, and converts to the current bytes exactly, as every other
-/// kept case does. The case `hmm_full_warming`, saved inside its warm-up
+/// seeded from its moments ([`UNDER_THE_PRIOR`]: of the kept sets, `v67/`'s
+/// `hmm_diag`); the `tied` case `hmm` takes none, and converts to the
+/// current bytes exactly, as every other kept case does. The case `hmm_full_warming`, saved inside its warm-up
 /// with a `prior_rows` of its own, has no kept file.
 ///
 /// And since review C1 (rule 5's twenty-third exception, the user's,
@@ -281,12 +298,9 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// regenerated and a kept state of those cases of 68 or earlier continues
 /// by the new read, within [`READ_ANEW`]'s bounds of its frozen
 /// continuation, not to the bit; it saves bytes that load back to the same.
-/// The kept `v69/` set of those cases was written by the schema-69 build
-/// with C1's read (no release carried 69 before C1), so it converts to the
-/// current bytes exactly and continues to the bit, as every other kept case
-/// does.
+/// (The `v69/` set, written with C1's read, went with task 791.)
 ///
-/// 71 kept since 72 (PLAN 542's envelope, then PLAN 551 before any release
+/// 72 (PLAN 542's envelope, then PLAN 551 before any release
 /// carried 72): `deco`'s level is the ratio of the means, in `ratio`, where
 /// `rho_bar` kept the EW mean of `u`. A `deco` state of 71 or earlier loads
 /// with its level restarted (rule 5's twenty-sixth exception,
@@ -359,9 +373,10 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
 /// state; frozen in `dist_fit_t_resolution`.
 ///
-/// 73 kept since 74 (the bank's breaks): no model moved, each to the bit.
-///
-/// 74 kept since 75 (idle closes, Kish sums, carried cross-sections; 74 was never released): each to the bit.
+/// 74 (the bank's breaks) and 75 (idle closes, Kish sums, carried
+/// cross-sections) reach the kept `v72/` set as the tables below say, each
+/// naming the schemas it holds; the sets of 73 and 74, each of which went
+/// on to the bit, went with task 791.
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -419,10 +434,10 @@ fn previous_sets() -> Vec<(u32, &'static [&'static Fixture])> {
 ///   draws', by a few percent in general and as the rows are few here by
 ///   more. On these rows `perm_crit` moved by 0.115 and the redrawn `crit`
 ///   by 0.140 of `1 + |crit|` (schemas 65 and 66, over the rows after the save,
-///   measured 2026-11-18 as each kept set against the regenerated one);
+///   measured 2026-11-18 as each kept set against the regenerated one;
+///   those sets went with task 791, and `v67/` holds the case since);
 ///   no `flag` flipped. The bound, 0.25, is under the 0.5 a flipped flag
-///   would be, so a flip fails the test. A schema-65 state is also
-///   renumbered ([`RENUMBERED`]).
+///   would be, so a flip fails the test.
 /// - `micro`: the rows' mean weight is taken at the old mean's and the
 ///   row's shares, where the Welford step cancelled (rule 5's thirtieth
 ///   exception, the user's, 2026-11-23: "Exception 30, full fix"), so a
@@ -571,25 +586,6 @@ const CONTINUES_WITHIN: &[(&str, f64, std::ops::Range<usize>)] = &[
     ("ew_cov_accumulator", 1e-15, 3..4),
 ];
 
-/// The `corrchange(kind = "window")` cases of schema 65, each with how far
-/// its statistic may part from the frozen one by [`agree`]'s measure, and
-/// the slots that statistic fills. A state of 65 keeps no `ring_rows`
-/// (task 328), so it loads numbered from its ring's oldest row: converted,
-/// it is the current fixture's field for field but that count, which is the
-/// ring's length where the current fixture's counts every row the ring has
-/// taken ([`renumbered_rule`]). The statistic is merged from blocks cut by
-/// that numbering, where the schema-65 build computed it in two passes over
-/// the ring, so it continues within the merged sums' rounding of the frozen
-/// one; every other slot -- `crit`, `flag`, `since_flag`, `since_change`
-/// and the weight -- continues to the bit.
-///
-/// - `corrchange_window`: two windows of 16 rows over two columns, four
-///   blocks a window, the ring saved past its first row (32 rows held, 36
-///   taken). On these rows the statistic moved by at most 4.1e-16 of
-///   `1 + |stat|` (a few units in its last place), measured 2026-11-05 on
-///   macOS arm64; the bound is 24 times that.
-const RENUMBERED: &[(&str, f64, std::ops::Range<usize>)] = &[("corrchange_window", 1e-14, 0..1)];
-
 /// `garch`'s states of schema 71 and before, whose forecast was one
 /// `horizon` (task 559): each loads as the one horizon it named, and goes
 /// on reporting its sum beside it, so a target's slots are four where they
@@ -622,8 +618,10 @@ fn narrowed(got: &Out) -> Out {
 /// hold the prior ([`under_the_prior_rule`]), to the frozen continuation's
 /// `weight_sum` to the bit, and to a number wherever the frozen
 /// continuation has one. The `tied` case `hmm` takes no prior, and goes on
-/// to the bit.
-const UNDER_THE_PRIOR: &[&str] = &["hmm_diag", "hmm_full", "hmm_full_narrow"];
+/// to the bit. Of the kept sets older than 70 only `v67/` holds such a
+/// case, `hmm_diag`: `hmm_full` and `hmm_full_narrow` were held from `v68/`
+/// and `v69/` until task 791, and are in no kept set before 72.
+const UNDER_THE_PRIOR: &[&str] = &["hmm_diag"];
 
 /// The `deco` cases a kept set holds, whose level restarts on load (PLAN
 /// 551; rule 5's twenty-sixth exception, the user's "Switch, restarting the
@@ -728,8 +726,8 @@ const COUNTED_ZERO_WEIGHT: &[&str] = &["audit", "audit_exact", "audit_scaled"];
 /// gap after such rows (here 2, where this build keeps 0). The rows are not
 /// in the state, so no loader can know it. Such a state loads, continues to
 /// the bit of its frozen continuation, and saves bytes that load back the
-/// same; it is not held to the current fixture's bytes. The sets `v64/` to
-/// `v71/`.
+/// same; it is not held to the current fixture's bytes. The sets `v64/` and
+/// `v67/`.
 const MOMENTS_GAP: &[&str] = &["kalman_noise_units"];
 
 /// The `sgd`, `pa` and `ftrl` cases a kept set holds (schemas 71 and
@@ -747,21 +745,6 @@ fn rules_before_584(name: &str) -> bool {
     name.starts_with("sgd") || name.starts_with("pa") || name.starts_with("ftrl_standardized")
 }
 
-/// The `hmm` cases under the stabilized prior whose kept states (schemas 70
-/// and 71) were saved before the bound on a row's influence on the prior's
-/// scale and, under `full`, before the pooled within-state covariance as its
-/// target (review 584, M2-2 and M2-3). Such a state writes neither flag; it
-/// loads as the build that wrote it read it, unbounded and on `diag(ψ)`, so
-/// it continues to the bit of its frozen continuation and saves bytes that
-/// load back the same, and is not held to the current fixture's bytes, which
-/// this build writes with both.
-const BEFORE_THE_BOUND: &[&str] = &[
-    "hmm_diag",
-    "hmm_full",
-    "hmm_full_narrow",
-    "hmm_full_warming",
-];
-
 /// The `lasso` cases whose first rows a floor on Kish's size reads apart
 /// from one on the count of rows ever learned (review 584, M7-6): the
 /// selection scores, and a target's first solve falls, where the Gram's
@@ -771,7 +754,7 @@ const BEFORE_THE_BOUND: &[&str] = &[
 /// frozen continuation, and saves bytes that load back the same. The
 /// current fixture's state, run from the same rows by this build, scored
 /// and solved those first rows otherwise, so a kept state is not held to
-/// its bytes. The sets `v64/` to `v71/`. Rule 5's thirty-eighth
+/// its bytes. The sets `v64/` and `v67/`. Rule 5's thirty-eighth
 /// exception, the user's, 2026-12-01.
 const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
 
@@ -1353,12 +1336,25 @@ fn the_fixtures_cover_the_schemas_this_build_loads() {
     );
     let previous = previous();
     let covered: Vec<u32> = previous.iter().copied().chain([schema]).collect();
-    let claimed: Vec<u32> = (MIN_SCHEMA_VERSION..=SCHEMA_VERSION).collect();
+    // The schemas a release carried and the current one: a schema between
+    // two releases is refused (`loads_schema`), and keeps no set.
+    let claimed: Vec<u32> = (MIN_SCHEMA_VERSION..=SCHEMA_VERSION)
+        .filter(|v| loads_schema(*v))
+        .collect();
     assert_eq!(
         claimed, covered,
-        "this build loads schemas {MIN_SCHEMA_VERSION}..={SCHEMA_VERSION} and fixtures cover \
-         {covered:?}: each schema it loads needs a frozen set, held to its loader"
+        "this build loads schemas {claimed:?} (each a release carried, and the current one) and \
+         fixtures cover {covered:?}: each schema it loads needs a frozen set, held to its \
+         loader, and a schema no release carried keeps none (copy the current set to v<N>/ \
+         only when N is in RELEASED_SCHEMA_VERSIONS)"
     );
+    for v in MIN_SCHEMA_VERSION..SCHEMA_VERSION {
+        assert_eq!(
+            loads_schema(v),
+            RELEASED_SCHEMA_VERSIONS.contains(&v),
+            "schema {v}: this build loads exactly the released schemas before the current one"
+        );
+    }
     for (schema, set) in &previous_sets() {
         let on_disk = set_on_disk(&dir(), *schema).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
@@ -1382,29 +1378,11 @@ fn the_fixtures_cover_the_schemas_this_build_loads() {
 /// loader, and the checks above hold only that a set is not empty and
 /// that what was compiled in is what is on disk, so a deleted file or a
 /// partial copy passed. A new kept set adds its line here, with the count
-/// of the current set it was copied from. `v71/` was copied with 104 and
-/// holds 96: rule 5's thirty-sixth exception (the user's, 2026-11-24)
-/// removed `glm_cap` and `glm_refit_done` from it, states no release wrote
-/// whose generating streams the log link's target guard now fires on; the
-/// thirty-ninth (the user's, 2026-12-01; PLAN 584, M8) removes `glm_refit`
-/// and the five `expectile` states, models no release has (2.0.0's schema
-/// was 67), whose penalty, score and one-pass layout moved.
-const KEPT_COUNTS: &[(u32, usize)] = &[
-    (61, 41),
-    (62, 42),
-    (63, 47),
-    (64, 75),
-    (65, 81),
-    (66, 82),
-    (67, 82),
-    (68, 85),
-    (69, 85),
-    (70, 86),
-    (71, 96),
-    (72, 310),
-    (73, 347),
-    (74, 368),
-];
+/// of the current set it was copied from. Only a schema a release carried
+/// keeps a set (the user, 2026-12-18; task 791): the sets of 65, 66, 68 to
+/// 71, 73 and 74, which development builds alone wrote, were deleted, and
+/// a state of those schemas is refused by its number.
+const KEPT_COUNTS: &[(u32, usize)] = &[(61, 41), (62, 42), (63, 47), (64, 75), (67, 82), (72, 310)];
 
 /// The names one set holds that the next does not, each set given as a
 /// label and its fixtures' names, oldest first: a later set is copied from
@@ -1541,15 +1519,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             let windowed = holds_a_window(&f.bytes());
             let moved = MOVED.iter().find(|(n, _)| *n == f.name).map(|&(_, b)| b);
-            let renumbered = RENUMBERED
-                .iter()
-                .find(|(n, _, _)| *n == f.name && schema == 65)
-                .map(|(_, b, slots)| (*b, slots.clone()));
             let within = CONTINUES_WITHIN
                 .iter()
                 .find(|(n, _, _)| *n == f.name)
-                .map(|(_, b, slots)| (*b, slots.clone()))
-                .or_else(|| renumbered.clone());
+                .map(|(_, b, slots)| (*b, slots.clone()));
             // Seeded by the `lloyd` rule before task 278 (plain k-means++
             // starts, ten Lloyd passes): the rule since finds the same
             // centres in another order (the doc above `previous`).
@@ -1676,11 +1649,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 if let Some(bound) = moved.filter(|_| !windowed) {
                     let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
                     let at = |path: &str| moved_bound_at(f.name, bound, path);
-                    if renumbered.is_some() {
-                        // A schema-65 window's count is the ring's length
-                        // ([`RENUMBERED`]), and its floats are within the bound.
-                        renumbered_rule(&case, &saved, &current.bytes(), &at, &what);
-                    } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
+                    if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
                         // The count of descents starts at the load
                         // ([`ATTEMPTS_FROM_LOAD`]).
                         same_but_floats(
@@ -1741,12 +1710,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     without_matched(&decode(&current.bytes())),
                     "{what}: converted, but for the sides over the matched rows"
                 );
-            } else if (schema <= 71 && rules_before_584(f.name))
-                || ((70..=71).contains(&schema) && BEFORE_THE_BOUND.contains(&f.name))
-            {
+            } else if schema <= 71 && rules_before_584(f.name) {
                 // Kept under the rules it was saved under
-                // ([`rules_before_584`]), or as the build that wrote it read
-                // it ([`BEFORE_THE_BOUND`]): held to loading back the same.
+                // ([`rules_before_584`]): held to loading back the same.
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(
@@ -1892,9 +1858,6 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if realized_bv::kept(schema, f.name) {
                 realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
-            } else if renumbered.is_some() {
-                assert_eq!(schema, 65, "{what}: RENUMBERED is for schema 65's windows");
-                renumbered_rule(&case, &named(&m.state()), &current.bytes(), &|_| 0.0, &what);
             } else if same_writer {
                 assert!(
                     named(&m.state()) == current.bytes(),
@@ -2301,79 +2264,6 @@ fn kept_scale_rule(case: &Case, kept: &rmpv::Value, saved: &[u8], what: &str) {
         !holds_for_a_refit(saved),
         "{what}: held for a refit by the new rule"
     );
-    let again = load(case, saved).unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(
-        named(&again.state()) == saved,
-        "{what}: saved, loaded, saved"
-    );
-}
-
-/// A `corrchange(kind = "window")` state of schema 65, converted to
-/// `saved` ([`RENUMBERED`]): numbered from its ring's oldest row, so its
-/// `ring_rows` is the ring's length, and every other field is the current
-/// fixture's, `current`, exactly -- each float within `bound` of its twin
-/// by [`agree`]'s measure, 0 for the bit -- and the state saves bytes that
-/// load back to the same.
-fn renumbered_rule(
-    case: &Case,
-    saved: &[u8],
-    current: &[u8],
-    bound: &dyn Fn(&str) -> f64,
-    what: &str,
-) {
-    let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
-    let (got, want) = (decode(saved), decode(current));
-    let model = ["model", "CorrChange"];
-    let count =
-        |v: &rmpv::Value| at(v, &[model[0], model[1], "ring_rows"]).and_then(rmpv::Value::as_u64);
-    let ring = at(&got, &[model[0], model[1], "ring"])
-        .and_then(rmpv::Value::as_array)
-        .map_or(0, Vec::len) as u64;
-    assert_eq!(
-        count(&got),
-        Some(ring),
-        "{what}: numbered from the ring's oldest row"
-    );
-    let taken = count(&want).unwrap_or_else(|| panic!("{what}: the current fixture has no count"));
-    assert!(
-        taken > ring,
-        "{what}: the current fixture's ring has taken no more rows than it holds"
-    );
-    // The count aside, the converted state is the current one's.
-    fn same_but_count(
-        got: &rmpv::Value,
-        want: &rmpv::Value,
-        bound: &dyn Fn(&str) -> f64,
-        what: &str,
-    ) {
-        use rmpv::Value as V;
-        match (got, want) {
-            (V::Map(g), V::Map(w)) => {
-                assert_eq!(g.len(), w.len(), "{what}: a map of another size");
-                for ((gk, gv), (wk, wv)) in g.iter().zip(w) {
-                    assert_eq!(gk, wk, "{what}: another key");
-                    if gk.as_str() != Some("ring_rows") {
-                        same_but_count(gv, wv, bound, &format!("{what}.{gk}"));
-                    }
-                }
-            }
-            (V::Array(g), V::Array(w)) => {
-                assert_eq!(g.len(), w.len(), "{what}: an array of another length");
-                for (i, (gv, wv)) in g.iter().zip(w).enumerate() {
-                    same_but_count(gv, wv, bound, &format!("{what}[{i}]"));
-                }
-            }
-            (V::F64(g), V::F64(w)) => {
-                let b = bound(what);
-                assert!(
-                    agree(*g, *w, b),
-                    "{what}: {g:e} against {w:e} (bound {b:e})"
-                );
-            }
-            _ => assert_eq!(got, want, "{what}"),
-        }
-    }
-    same_but_count(&got, &want, bound, what);
     let again = load(case, saved).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(
         named(&again.state()) == saved,
@@ -4416,7 +4306,8 @@ fn the_anchored_sketch_forms_are_written() {
     );
     // Past its freeze the mark is cleared (schema 67, task 340): the
     // histogram is built, the refit's rows are held on, and the field is
-    // not written; the schema-66 build's file of the same case carries it.
+    // not written. (The schema-66 build's file of the same case, marked
+    // past its freeze, went with the unreleased sets in task 791.)
     let v = decoded("marginal_bins_refit_first_value_frozen");
     let b = at(&v, &["model", "Marginal", "bins"]).unwrap();
     assert!(at(b, &["hist"]).is_some_and(|h| !h.is_nil()));
@@ -4426,18 +4317,6 @@ fn the_anchored_sketch_forms_are_written() {
             .and_then(rmpv::Value::as_array)
             .is_some_and(|h| !h.is_empty()),
         "saved before its refit"
-    );
-    let kept = frozen::v66::ALL
-        .iter()
-        .find(|f| f.name == "marginal_bins_refit_first_value_frozen")
-        .expect("the 66 build's file of the case");
-    let v = rmpv::decode::read_value(&mut kept.bytes().as_slice()).unwrap();
-    let b = at(&v, &["model", "Marginal", "bins"]).unwrap();
-    assert!(at(b, &["hist"]).is_some_and(|h| !h.is_nil()));
-    assert_eq!(
-        at(b, &["before_65"]).and_then(rmpv::Value::as_bool),
-        Some(true),
-        "the kept file is marked past its freeze"
     );
     for f in frozen::ALL {
         if f.name != "marginal_bins_refit_first_value" {

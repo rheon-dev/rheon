@@ -11,8 +11,11 @@
 //! state goes on to the bit as it would have, and a re-save writes the pin.
 //! No definition moves, so nothing restarts.
 //!
-//! A schema-73 state written after `horizon_span` holds the clock forms,
-//! so at 73 the pin is decided by what the state holds, not its number.
+//! A schema-73 state, written by development builds on both sides of
+//! `horizon_span`, was told apart by what it held; no release carried 73,
+//! and since task 791 such a state is refused by its number, so the pin is
+//! decided by the number alone: every state of 72 or earlier was saved
+//! without the horizon on the clock, and every later one with it.
 //!
 //! The calibration read `2 * embargo` on the clock from 2.1.0 (schema 72)
 //! on, so a state whose calibration was saved reading the clock (its
@@ -38,10 +41,7 @@ use crate::stream::StreamState;
 /// the horizon on the clock.
 const BEFORE_CLOCK_HORIZON: u32 = 72;
 
-/// The schema at which some were and some were not: decided by shape.
-const MIXED: u32 = 73;
-
-const _: () = assert!(SCHEMA_VERSION > MIXED);
+const _: () = assert!(SCHEMA_VERSION > BEFORE_CLOCK_HORIZON);
 
 /// A clock, an `embargo` above 0 and no horizon given: the spec whose
 /// horizon on the clock defaults to its embargo.
@@ -53,12 +53,6 @@ fn horizon_from_embargo(spec: &Spec) -> bool {
             .embargo
             .as_ref()
             .is_some_and(|e| e.value().is_finite() && e.value() > 0.0)
-}
-
-/// The readers refused under a horizon on the clock, which a state saved
-/// before it could hold.
-fn independence_readers(spec: &Spec) -> bool {
-    spec.emit_arch_lm || spec.emit_white || spec.emit_spiegelhalter
 }
 
 /// The readers whose form the horizon on the clock moved, switched on.
@@ -131,8 +125,7 @@ pub(super) fn restarted(
         .enumerate()
         .map(|(si, spec)| {
             let groups = states.get(si).map(Vec::as_slice);
-            if !(kept_for_calibration(spec, groups, schema) && saved_without(spec, groups, schema))
-            {
+            if !(kept_for_calibration(spec, groups, schema) && saved_without(schema)) {
                 return Ok(false);
             }
             let refused: Vec<&str> = [
@@ -199,32 +192,11 @@ fn is_zero(s: Option<&Span>) -> bool {
     s.is_some_and(|s| s.value() == 0.0)
 }
 
-/// Whether a state of `schema` of `spec`'s groups was saved without the
-/// horizon on the clock.
-fn saved_without(
-    spec: &Spec,
-    groups: Option<&[(crate::GroupKey, StreamState)]>,
-    schema: u32,
-) -> bool {
-    if schema <= BEFORE_CLOCK_HORIZON {
-        return true;
-    }
-    if schema > MIXED {
-        return false;
-    }
-    // A spec after `horizon_span` refuses these under the embargo.
-    if independence_readers(spec) {
-        return true;
-    }
-    groups.is_some_and(|gs| {
-        gs.iter().any(|(_, st)| {
-            let checks = &st.persisted.checks;
-            checks
-                .iter()
-                .any(crate::checks::Checks::holds_horizon_readers)
-                && !checks.iter().any(crate::checks::Checks::holds_clock_forms)
-        })
-    })
+/// Whether a state of `schema` was saved without the horizon on the
+/// clock: every one a release wrote before 2.2.0 (the schemas between,
+/// 73 and 74, are refused by their number).
+fn saved_without(schema: u32) -> bool {
+    schema <= BEFORE_CLOCK_HORIZON
 }
 
 /// Pin `horizon_span = 0` on each of the file's specs saved without the
@@ -239,7 +211,7 @@ pub(super) fn pin(
         .enumerate()
         .map(|(si, spec)| {
             let groups = states.get(si).map(Vec::as_slice);
-            let pinned = pinnable(spec, groups, schema) && saved_without(spec, groups, schema);
+            let pinned = pinnable(spec, groups, schema) && saved_without(schema);
             if pinned {
                 spec.horizon_span = Some(zero_like(spec.embargo.as_ref()));
             }
@@ -323,14 +295,6 @@ mod tests {
     }
 
     #[test]
-    fn at_73_the_independence_readers_pin_and_no_groups_do_not() {
-        let mut s = [spec(r#", "emit_arch_lm": true"#)];
-        assert_eq!(pin(&mut s, &[], MIXED), [true]);
-        let mut s = [spec(r#", "emit_breaks": true"#)];
-        assert_eq!(pin(&mut s, &[vec![]], MIXED), [false]);
-    }
-
-    #[test]
     fn a_calibration_on_the_clock_keeps_the_horizon_and_arch_lm_is_refused() {
         let base = r#", "emit_calibration": true, "emit_breaks": true, "emit_robust_se": true"#;
         let s = [spec(base)];
@@ -340,7 +304,6 @@ mod tests {
         assert_eq!(pin(&mut s.clone(), &[], BEFORE_CLOCK_HORIZON), [false]);
         assert_eq!(restarted(&s, &[], 67), Ok(vec![false]));
         assert_eq!(pin(&mut s.clone(), &[], 67), [true]);
-        assert_eq!(restarted(&s, &[vec![]], MIXED), Ok(vec![false]));
         assert_eq!(restarted(&s, &[], SCHEMA_VERSION), Ok(vec![false]));
         // The calibration alone moved nothing.
         assert_eq!(
