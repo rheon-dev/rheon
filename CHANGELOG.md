@@ -347,17 +347,65 @@ functions or window operators, outside the `Moves:` grammar.
   with the null pattern of that continuation after the first learned row and
   `weight_sum` to the bit. A state 2.2.0 already flattened and saved cannot be
   repaired: it reads right again once the flattened rows have left its window,
-  or as the decay forgets them. A jump past the shift's bound restarts (a
-  window of 15 rows that jumps to `5e6`: withheld for two rows, then the power
-  of the rows from the restart, which is the window's again once the rows
-  before it have left); one past about `1/√(8 ε n)` spreads (`6e6` at 14 Kish
-  rows), where the sums keep less than their rounding of it, is still read as
-  one value, as before. No state layout changes; speed unchanged within the
+  or as the decay forgets them. A jump past the shift's bound restarts, and
+  one past about `1/√(8 ε n)` spreads (`6e6` at 14 Kish rows), where the sums
+  keep less than their rounding of it, is told from one value by the sums
+  linear in the rows (the next entry). No state layout changes; speed unchanged within the
   noise (a window of 100, four frequencies, two targets, 200,000 rows:
   1,582-1,614 ns a row against 1,587-1,592; no window 68.7-71.7 against
   70.1-70.6). Moves: `spectral.power_*` and `spectral.withheld_reason` under
   `method="lomb_scargle"` with `detrend` for a series whose sums reach a level
   with a spread under the guard.
+- **`spectral(method="lomb_scargle")` tells a level's spread from one value
+  past where its sum of squares keeps it** (PLAN 798; in 2.2.0). Under
+  `detrend`, sums under the guard against a series with no spread whose
+  `S − B²/A` had lost the spread to its rounding, past about `1/√(8 ε n)`
+  spreads, were set to rows of one value. The sums linear in the rows hold
+  the spread much further: rows of one value give `X_k = m U_k` but for
+  their rounding, so `X_k − m U_k` past `16 ε n |m| A` (at most 1.1 of those
+  units measured on rows of one value without a window, 2.5 under one)
+  certifies a spread, and the target restarts as at a break instead. Without
+  a window (a state saved before the anchor was kept, its raw sums at `3e7`
+  to `1e13`: set to rows of one value, 120 times the definition at first and
+  1.4 times four half-lives on) the target is now withheld three reads, then
+  reads the power of the rows since the restart within `2e-13`. Under a
+  window of a block a row, the default, each block holds its row to an ulp,
+  so where the blocks' values are more than `4ε` apart the window is rebuilt
+  about its mean exactly, at any level, where blocks leave and at a row that
+  departs: a window of 15 rows that jumps `5e6` spreads away (before: three
+  reads withheld and a restart), `1e8` to `1e14` (25 and 13 times the
+  definition) or `1e15` and past (every read withheld to the end of the
+  stream: no row passed the departure test, so the anchor never moved) now
+  reads the window's definition from its first full window, every read a
+  number within `2.4e-13` (`1.7e-6` with weights from 0.5 to 1.5 at `1e9`,
+  the rounding of `w x`), with one anchor move. Under blocks of several rows
+  (a cadence above a row, a thinning budget's merges), a block's mean off the
+  window's past `8 ε N |m|` or the window's `X_k − m U_k` summed afresh past
+  `16 ε N |m| A`, `N` the rows the blocks hold, restarts the target instead
+  of setting it to one value (a jump to `1e8` at 2 and 4 rows a block: 58
+  and 84 times the definition before; now two or three reads withheld, then
+  the power of the rows since the restart within `2.1e-13`). A window of a
+  block a row whose rows hold one value now takes a row as departing only
+  if it is off the value its blocks hold by more than `4ε` too: Kish's rows
+  undercount the roundings `B/A` takes after one row of weight far above the
+  rest, and the value again read as a departure, set the window to a mean
+  off the value, and read a power where the definition has none (48 and 26
+  of 60 constant series with one row of weight `1e4` among weights of 1, no
+  decay and a half-life of 10; none now). Without a window that case stays:
+  a constant series with one row of weight about `1e6` times the rest still
+  reads a power (60 of 60 at `1e6`, 24 at `1e8`, half-life 20), the count of
+  roundings it needs not being in the state. After a restart the target
+  reads the rows since it, as after a break: its own weight, which its
+  `min_weight` reads, is theirs, and `weight_sum` keeps the window's. Rows of
+  one value and then a departure are set to that value as before, to the
+  bit: every frozen fixture and golden continues to the bit, and the two
+  2.1.0 states held out of the fixtures go on as under the previous entry,
+  and are now kept as frozen fixtures held to it.
+  No state layout changes. Moves: `spectral.power_*` and
+  `spectral.withheld_reason` under `method="lomb_scargle"` with `detrend`
+  for a series whose sums reach a level with a spread under the guard, and
+  for a constant series under a window with one row of weight far above the
+  rest.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform
@@ -482,6 +530,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`spectral(method="lomb_scargle")`'s level zones** (PLAN 798; the
+  dev-wheel build on arm64, `detrend`, four frequencies, two targets, a
+  half-life of 50, 200,000 rows, counted by `/usr/bin/time -l` less a run
+  that only builds the frame, two runs each, agreeing within 0.3%): a
+  series with a spread costs what it did, under a window of 100 (34,420
+  instructions a row against 34,470), at levels of `1e8` and `3e9` (34,410
+  against 34,420), under blocks of 4 rows (26,770 against 26,750) and
+  without a window (3,980 against 4,040). A series of one value at a level
+  under a window of a block a row costs 42,490 against 34,170, 24% more:
+  each cut where a block leaves reads every block's value to see whether
+  the window holds rows apart that its sum of squares has lost, about 40
+  instructions a block and target, and every read of such a series is
+  withheld. No state layout changes: a saved bank is the same size (72,649
+  bytes at a window of 100 after 2,000 rows, 3,270 without one).
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only

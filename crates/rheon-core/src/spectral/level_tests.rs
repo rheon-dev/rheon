@@ -27,7 +27,7 @@ fn uneven(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (steps, w, tau)
 }
 
-fn ls(freqs: &[f64], h: f64, window: Option<f64>) -> Spectral {
+pub(super) fn ls(freqs: &[f64], h: f64, window: Option<f64>) -> Spectral {
     Spectral::new(SpectralCfg {
         method: SpectralMethod::LombScargle,
         detrend: true,
@@ -38,7 +38,7 @@ fn ls(freqs: &[f64], h: f64, window: Option<f64>) -> Spectral {
 }
 
 /// `|got − want| <= tol max(want, 1e-3)` at each frequency.
-fn close_to(got: &[f64], want: &[f64], tol: f64, what: &str) {
+pub(super) fn close_to(got: &[f64], want: &[f64], tol: f64, what: &str) {
     for (k, (g, w)) in got.iter().zip(want).enumerate() {
         assert!(
             (g - w).abs() <= tol * w.abs().max(1e-3),
@@ -47,7 +47,7 @@ fn close_to(got: &[f64], want: &[f64], tol: f64, what: &str) {
     }
 }
 
-fn close(got: &[f64], want: &[f64], what: &str) {
+pub(super) fn close(got: &[f64], want: &[f64], what: &str) {
     close_to(got, want, 1e-9, what);
 }
 
@@ -372,7 +372,7 @@ fn a_leaving_block_is_retotalled_only_past_its_residue() {
 
 /// A cycle of period 5 rows (amplitude 2) and noise of spread 1 about 0
 /// for rows before `at`, about `level` from it: a row a clock unit.
-fn jump(n: usize, at: usize, level: f64, seed: u64) -> Vec<f64> {
+pub(super) fn jump(n: usize, at: usize, level: f64, seed: u64) -> Vec<f64> {
     let mut s = seed;
     (0..n)
         .map(|i| {
@@ -385,7 +385,7 @@ fn jump(n: usize, at: usize, level: f64, seed: u64) -> Vec<f64> {
 /// The definition over rows `r` of `x`, `tau`, `w`: the rows less their
 /// first value, exact where they share its level (Sterbenz), which the
 /// power under `detrend` does not see.
-fn definition(freqs: &[f64], x: &[f64], tau: &[f64], w: &[f64], h: f64) -> Vec<f64> {
+pub(super) fn definition(freqs: &[f64], x: &[f64], tau: &[f64], w: &[f64], h: f64) -> Vec<f64> {
     let c: Vec<f64> = x.iter().map(|v| v - x[0]).collect();
     freqs
         .iter()
@@ -419,10 +419,10 @@ fn a_window_that_jumps_to_a_level_is_the_definition() {
         // The row's read: the rows before it less than 15 old at its stamp.
         let r = i - 14..i;
         let want = definition(&freqs, &x[r.clone()], &tau[r.clone()], &ones[r], h);
-        close_to(&read.pred, &want, 1e-3, &format!("the read at row {i}"));
+        close(&read.pred, &want, &format!("the read at row {i}"));
         let r = i + 1 - 15..i + 1;
         let want = definition(&freqs, &x[r.clone()], &tau[r.clone()], &ones[r], h);
-        close_to(&m.powers()[0], &want, 1e-3, &format!("after row {i}"));
+        close(&m.powers()[0], &want, &format!("after row {i}"));
     }
     assert!(!m.anchors.is_empty(), "the anchor moved to the level");
     // Without `detrend` the power sees the level and no anchor is kept:
@@ -507,20 +507,20 @@ fn a_jump_to_a_level_across_a_gap_is_the_definition() {
 }
 
 /// Past the shift's edge the sums see a spread they cannot give, and the
-/// target restarts, as a break does: its sums zeroed (under a window in
-/// the total and every block) and anchored at the level. It is withheld
-/// until the rows from the restart identify the fit (three, for a cosine,
-/// a sine and the mean), and from then on it is the definition over those
-/// rows: in a window of 15 rows that jumps `5e6` spreads away, and across
-/// a gap that leaves the old rows `2^-51.4` of their weight. Under the
-/// window, once the rows before the restart have left, that is the
-/// window's own definition again.
+/// target restarts, as a break does: its sums zeroed and anchored at the
+/// level. It is withheld until the rows from the restart identify the fit
+/// (three, for a cosine, a sine and the mean), and from then on it is the
+/// definition over those rows: across a gap that leaves the rows before
+/// it `2^-51.4` of their weight, a jump `5e6` spreads away. (Under a
+/// window of a block a row the same jump no longer restarts: the blocks
+/// rebuild the window about its mean, PLAN 798. A window of several rows
+/// a block is `zone_tests`' restart.)
 #[test]
 fn past_the_shifts_edge_the_target_restarts() {
     let (n, at, h) = (110, 40, 10.0);
     let freqs = [0.2, 0.45];
     let ones = vec![1.0; n];
-    for window in [Some(15.0), None] {
+    for window in [None::<f64>] {
         let x = jump(n, at, 5e6, 7);
         let steps: Vec<f64> = (0..n)
             .map(|i| match i {

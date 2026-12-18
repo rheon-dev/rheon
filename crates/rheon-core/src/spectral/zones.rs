@@ -1,0 +1,165 @@
+//! A window's target under the guard (PLAN 798; the module docs, "A
+//! level"): whether the rows it holds are of one value or of a spread its
+//! sums of squares lost, read from what is linear in the rows. A block of
+//! one row holds that row to an ulp (`b = fl(w x)`), so a window of such
+//! blocks is rebuilt about its mean exactly; blocks of several rows are
+//! read by their means and by the window's `X_k − m U_k`, summed afresh.
+
+use super::*;
+
+/// Whether every block of the window holds at most one row of target `j`:
+/// `a == 0`, or `q == a·a`, exact for a single row (`a = w`, `q = w·w`). A
+/// block a row is the default cadence, and a shift, a flatten or a rebuild
+/// keeps it.
+pub(super) fn one_row_blocks(win: &SpectralWindow, j: usize) -> bool {
+    win.blocks.iter().all(|b| {
+        let t = &b.sums[j];
+        t.a == 0.0 || t.q == t.a * t.a
+    })
+}
+
+/// Whether sums `[a, b, s, q]` are under the guard at a level: weight, a
+/// spread at or under `SPREAD · S`, and a mean off the anchor.
+pub(super) fn under_the_guard([a, b, s, _]: [f64; 4]) -> bool {
+    if a.is_nan() || a <= 0.0 {
+        return false;
+    }
+    let m = b / a;
+    let yy = s - m * b;
+    let seen = yy > Spectral::SPREAD * s;
+    !seen && m != 0.0
+}
+
+impl Spectral {
+    /// Target `j`'s weight and weighted sum over every block, each decayed
+    /// from its last row to the clock: the window's mean as the total
+    /// written afresh holds it.
+    fn from_blocks(win: &SpectralWindow, cfg: &SpectralCfg, j: usize) -> (f64, f64) {
+        let (mut a, mut b) = (0.0, 0.0);
+        for blk in &win.blocks {
+            let g = cfg.decay.factor(win.clock - blk.last);
+            a += g * blk.sums[j].a;
+            b += g * blk.sums[j].b;
+        }
+        (a, b)
+    }
+
+    /// Under one row a block: where the blocks' values `b/a` are apart
+    /// ([`values_apart`]), a spread is certified, and the window's mean
+    /// about the anchor is what it is rebuilt about.
+    pub(super) fn blocks_apart(win: &SpectralWindow, cfg: &SpectralCfg, j: usize) -> Option<f64> {
+        let values = win
+            .blocks
+            .iter()
+            .map(|blk| &blk.sums[j])
+            .filter(|t| t.a > 0.0)
+            .map(|t| t.b / t.a);
+        if !values_apart(values) {
+            return None;
+        }
+        // The decay is read only once the values are apart: a window of
+        // one value at a level, read under the guard at every cut, pays a
+        // division a block.
+        let (a, b) = Self::from_blocks(win, cfg, j);
+        (a > 0.0).then_some(b / a)
+    }
+
+    /// Under blocks of several rows: whether their sums certify a spread
+    /// that `N` rows' roundings cannot leave (`N` the rows the blocks with
+    /// weight hold): a block's mean off the window's by more than `8 ε N
+    /// |m|`, or the window's `X_k − m U_k`, summed afresh from the blocks,
+    /// past [`LINEAR`]` ε N |m| A`.
+    pub(super) fn several_apart(win: &SpectralWindow, cfg: &SpectralCfg, j: usize) -> bool {
+        let (a, b) = Self::from_blocks(win, cfg, j);
+        let weighted = a > 0.0;
+        if !weighted {
+            return false;
+        }
+        let m = b / a;
+        let rows = win
+            .blocks
+            .iter()
+            .filter(|blk| blk.sums[j].a > 0.0)
+            .map(|blk| blk.rows)
+            .sum::<usize>() as f64;
+        let rounding = 8.0 * f64::EPSILON * rows * m.abs();
+        let off = win
+            .blocks
+            .iter()
+            .map(|blk| &blk.sums[j])
+            .filter(|t| t.a > 0.0)
+            .any(|t| (t.b / t.a - m).abs() > rounding);
+        if off {
+            return true;
+        }
+        let (nf, ls) = (cfg.frequencies.len(), cfg.lomb_scargle());
+        let mut fresh = Sums::new(nf, ls);
+        for blk in &win.blocks {
+            let g = cfg.decay.factor(win.clock - blk.last);
+            add_turned_one(
+                &mut fresh,
+                &blk.sums[j],
+                cfg,
+                blk.origin - win.reference,
+                g,
+                1.0,
+            );
+        }
+        fresh.a > 0.0 && certifies_spread(&fresh, fresh.b / fresh.a, rows, fresh.a)
+    }
+
+    /// Target `j`'s window rebuilt about `m` further from its anchor: each
+    /// block of one row moved exactly ([`Sums::shift_one_row`]), the anchor
+    /// with it, and the closed blocks' total written afresh for the target.
+    pub(super) fn rebuild(
+        win: &mut SpectralWindow,
+        cfg: &SpectralCfg,
+        anchors: &mut Vec<f64>,
+        j: usize,
+        m: f64,
+    ) {
+        for blk in &mut win.blocks {
+            blk.sums[j].shift_one_row(m);
+        }
+        let r = anchor_of(anchors, j) + m;
+        set_anchor(anchors, cfg.n_targets, j, r);
+        let Some(total) = win.total.get_mut(j) else {
+            return;
+        };
+        total.zero();
+        let closed = win.blocks.len().saturating_sub(1);
+        for blk in win.blocks.iter().take(closed) {
+            let g = cfg.decay.factor(win.clock - blk.last);
+            add_turned_one(total, &blk.sums[j], cfg, blk.origin - win.reference, g, 1.0);
+        }
+    }
+}
+
+/// [`add_turned`] for one target's sums: `src` turned by `e^{−iω d}` (`V`
+/// by `e^{−2iω d}`), times `g`, added to `dst` with `sign`, in the same
+/// arithmetic.
+fn add_turned_one(dst: &mut Sums, src: &Sums, cfg: &SpectralCfg, d: f64, g: f64, sign: f64) {
+    let ls = cfg.lomb_scargle();
+    let m = sign * g;
+    for (k, f) in cfg.frequencies.iter().enumerate() {
+        let [c, sn] = rotation(std::f64::consts::TAU * f * d);
+        let [c2, s2] = if ls {
+            rotation(2.0 * std::f64::consts::TAU * f * d)
+        } else {
+            [1.0, 0.0]
+        };
+        let t =
+            |z: [f64; 2], c: f64, sn: f64| [m * (c * z[0] + sn * z[1]), m * (c * z[1] - sn * z[0])];
+        let (x, u) = (t(src.x[k], c, sn), t(src.u[k], c, sn));
+        dst.x[k] = [dst.x[k][0] + x[0], dst.x[k][1] + x[1]];
+        dst.u[k] = [dst.u[k][0] + u[0], dst.u[k][1] + u[1]];
+        if let (Some(o), Some(&v)) = (dst.v.get_mut(k), src.v.get(k)) {
+            let v = t(v, c2, s2);
+            *o = [o[0] + v[0], o[1] + v[1]];
+        }
+    }
+    dst.a += m * src.a;
+    dst.b += m * src.b;
+    dst.q += m * g * src.q;
+    dst.s += m * src.s;
+}

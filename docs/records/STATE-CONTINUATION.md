@@ -2753,3 +2753,36 @@ was already held to tier (a) alone (`kalman_discount::kept`). The current
 schema-76 `kalman_smooth_break` is regenerated. `REOPENED_SLOT` in
 `crates/rheon-core/tests/state_fixtures.rs` holds it, in
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+An eighty-sixth, **granted by the user** (2026-12-18, in chat, relayed by
+the coordinator: "Exception granted, follow your reco"; PLAN 798, closing
+PLAN 794's spectral items; Fable's triage, items 4, 5 and 9,
+`.claude/coord/released-forms-793/fable/TRIAGE.md`; numbered 86th at merge (granted as the 87th, 2026-12-18)). Which states:
+2.1.0's own files of `spectral_ls_level` and `spectral_window_level`, kept
+in `v72/` since task 798. Both series sit at a level (`1e6`, `2e6`) with a
+spread of a few units; 2.1.0 kept raw sums whose `S − B²/A` its guard read
+as no spread, and withheld every read, though the state's own doubles hold
+the spread to `6.6e-7` and `7.3e-6` of its value. Since PLAN 796 the
+Lomb-Scargle `detrend` sums are anchored and read the spread, and since
+PLAN 798 a spread the linear sums certify restarts rather than flattens: a
+change of definition (tier (c)), under which what 2.1.0 read as null is the
+power of the rows. What continues: the state loads and re-saves bytes that
+load back the same (tier (a)); its `weight_sum` is the current fixture's
+continuation's to the bit (2.1.0's frozen continuation's without a window;
+under one the weight of the window cut at the row read, the fifty-seventh
+exception's rule, which moves `spectral_window_level`'s on rows 0, 1, 2, 11
+and 14). The relaxation: its predictions are held not to its frozen
+continuation (null throughout) nor to the bit of the current fixture's, but
+to the current fixture's null pattern, but for the rows before the first
+read with a number, where 2.1.0's state has learned no row it can read
+about an anchor (`spectral_ls_level`'s rows 0 and 1, 8 slots, null as
+2.1.0's), and each number within a bound of `1 + |current|` of the current
+fixture's: `2e-7` for `spectral_ls_level` (measured `1.14e-7`, `1.88e-6`
+relative) and `5e-4` for `spectral_window_level` (measured `3.89e-4`,
+`9.30e-4` relative, on the rows before the loaded blocks leave the window;
+32 numbers, as the current fixture's), the rounding 2.1.0's raw sums
+carried. Neither converts to the current bytes (2.1.0's sums are not
+anchored). Measured on macOS arm64 on the build of task 798, the same
+figures as task 796's build. `crates/rheon-core/tests/state_fixtures_parts/spectral_level_kept.rs`
+holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
