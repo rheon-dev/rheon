@@ -565,6 +565,12 @@ const AUDIT: &[Entry] = &[
         note: "discrete eigenvalue-gap test (Case 1); deferred for active pca branch",
     },
     Entry {
+        path: "rheon-core/src/tree_drift.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "Hoeffding drift flag and the alternate's swap/prune verdict decide discrete tree changes",
+    },
+    Entry {
         path: "rheon-core/src/vector_ar/fit.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],

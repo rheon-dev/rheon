@@ -195,6 +195,7 @@ mod tdigest_model;
 /// sizes, held within what a Windows runner can commit.
 #[cfg(test)]
 mod test_pool;
+mod tree_drift;
 mod vector_ar;
 mod warmup;
 mod window;
@@ -432,6 +433,7 @@ pub use power_variation::{
     outputs_per_target as power_variation_outputs,
 };
 pub use sqsum::kish_meets;
+pub use tree_drift::{AlternateCfg, DEFAULT_DRIFT_DELTA, DEFAULT_SWITCH_SIGNIFICANCE};
 // No spec reaches P²; the wheel's river comparison alone reads it.
 #[doc(hidden)]
 pub use psquared::PSquared;

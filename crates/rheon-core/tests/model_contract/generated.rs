@@ -2010,10 +2010,19 @@ mod generated {
             }, &rows, split)?;
         }
 
-        /// `hoeffding_tree_classifier` on bounded stream across splits.
+        /// `hoeffding_tree_classifier` on bounded stream across splits, with
+        /// and without drift adaptation's alternate subtrees (PLAN 735).
         #[test]
-        fn hoeffding_tree_classifier(rows in stream(2, true), split in 0usize..60) {
-            contract(|| HoeffdingTreeClassifier::new(hoeffding_tree_classifier_cfg()).unwrap(), &rows, split)?;
+        fn hoeffding_tree_classifier(rows in stream(2, true), split in 0usize..60, alternates in proptest::bool::ANY) {
+            let cfg = HoeffdingTreeClassifierCfg {
+                alternates: alternates.then_some(AlternateCfg {
+                    share: 0.3,
+                    delta: 0.05,
+                    switch_significance: 0.2,
+                }),
+                ..hoeffding_tree_classifier_cfg()
+            };
+            contract(move || HoeffdingTreeClassifier::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
         /// `hoeffding_tree_regressor` on bounded stream across splits.

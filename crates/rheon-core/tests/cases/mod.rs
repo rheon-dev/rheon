@@ -19,6 +19,7 @@ mod bandit;
 mod garch_series;
 mod hst_learned;
 mod krls_scale;
+mod tree_alternates;
 mod tree_local_conformal;
 mod tree_nb_prior;
 mod tree_radius;
@@ -6421,6 +6422,7 @@ pub fn all() -> Vec<Case> {
         },
         tree_nb_prior::case(),
         tree_nb_prior::hoeffding_case(),
+        tree_alternates::case(),
         // Aggregated Mondrian forest classifier: three trees grown past their
         // roots, CTW weights moved.
         case!(
