@@ -389,7 +389,7 @@ functions or window operators, outside the `Moves:` grammar.
   about 11,700 a row undecayed, 12,200 decayed), for the decay's factor,
   the decayed weights, the region check of each candidate step and the
   running gate's Cholesky factor and inverse of `R`. The undecayed path
-  adds a few branches a row.
+  costs about 200 instructions a row more (below).
 - **`sarima` costs about 200 instructions a row more on its undecayed
   path** (+2.7%: 7,610 to 7,817 a row on arm64, the instructions retired by
   1,000 rows of an ARMA(1,1) with a seasonal MA at 24 after its start,
