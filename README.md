@@ -1,7 +1,7 @@
 <!-- kind: landing -->
 # rheon
 
-Online statistical and machine learning models in Rust for Polars streams — forty-nine models, strictly out-of-sample, in bounded memory.
+Streaming online models with a Rust core. Highly optimized, bounded memory over unlimited data, rolling/decaying models
 
 [GitHub](https://github.com/rheon-dev/rheon) · [Feature index](docs/FEATURES.md) · [End-to-end highlights](docs/HIGHLIGHTS.md) · [API reference](https://rheon-dev.github.io/rheon/)
 
