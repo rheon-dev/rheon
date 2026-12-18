@@ -148,9 +148,9 @@ NO_DECAY = frozenset(
 SETTLED_KINDS = [k for k in KINDS if k not in NO_DECAY]
 #: The kinds whose ridge system reads ``max_error_inflation``.
 INFLATION_KINDS = ["ewridge", "rls", "lasso", "kalman", "glm"]
-#: ``max_error_inflation`` is off unless set on these; ``ewridge``'s is
-#: ``sqrt(2)``.
-INFLATION_OFF_BY_DEFAULT = ("rls", "lasso", "kalman", "glm")
+#: ``max_error_inflation`` is off unless set on these; ``ewridge``'s,
+#: ``rls``'s and a linear-Gaussian ``kalman``'s is ``sqrt(2)`` (PLAN 763).
+INFLATION_OFF_BY_DEFAULT = ("lasso", "glm")
 #: A floor of the kind's own that ``min_weight`` cannot lower: a variance
 #: needs two rows (``tests/test_readiness.py``,
 #: ``test_a_models_own_floor_and_warm_up_say_why``).

@@ -1414,7 +1414,14 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
         file_bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
         # A released file before `PINS_HELD` keeps the in-sample warm-up
         # (review 1211, EWR-01), so this build's own is under it too.
-        own = rp.ModelBank(specs if _holds_its_pins(version) else _in_sample(specs))
+        if version == THIS_BUILD:
+            own = rp.ModelBank(specs)
+        elif _holds_its_pins(version):
+            # A file of 2.2.0 holds its pins, but not the noise gate's form
+            # 763 added after it: it loads with that pinned (`pin_released`).
+            own = rp.ModelBank(_gate_released(specs))
+        else:
+            own = rp.ModelBank(_in_sample(specs))
         own.fit_predict(first)
         got_rows = file_bank.fit_predict(second).select(name)
         want_rows = own.fit_predict(second).select(name)
@@ -1606,9 +1613,34 @@ RESETS = {"ridge_reset": "drift_y"}
 INFLATION_FORM_KINDS = frozenset({"ewridge", "ar", "vector_ar", "hawkes"})
 
 
+def _gate_released(specs: list[dict]) -> list[dict]:
+    """``specs`` under the noise gate every release through 2.2.0 resolved
+    for ``rls`` and a linear-Gaussian ``kalman`` (PLAN 763, schema 76): off,
+    on the in-sample (``rls``) or per-row (``kalman``) form, which a file of
+    those releases pins at its load."""
+    out = []
+    for s in specs:
+        model = s.get("model", {})
+        linear = model.get("type") == "kalman" and (
+            model.get("family") in (None, "gaussian")
+            and model.get("link") in (None, "identity")
+            and model.get("filter") in (None, "linear")
+        )
+        if (model.get("type") == "rls" or linear) and s.get("error_inflation_form") is None:
+            s = {
+                **s,
+                "error_inflation_form": "in_sample" if model.get("type") == "rls" else "per_row",
+            }
+            if s.get("max_error_inflation") is None:
+                s = {**s, "max_error_inflation": float("inf")}
+        out.append(s)
+    return out
+
+
 def _in_sample(specs: list[dict]) -> list[dict]:
     """``specs`` under the warm-up, selection, default-ridge and drift settings
-    a released file pins."""
+    a released file pins, the noise gate's among them (`_gate_released`)."""
+    specs = _gate_released(specs)
     out = []
     for s in specs:
         extra: dict[str, object] = {}
