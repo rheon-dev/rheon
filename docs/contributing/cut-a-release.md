@@ -125,8 +125,11 @@ Nothing leaves your checkout before step 13.
    release's `SCHEMA_VERSION` is not yet in `RELEASED_SCHEMA_VERSIONS`**
    (`crates/rheon-core/src/lib.rs`), append it: a state of a schema no
    release carried is refused, and the next layout change keeps a frozen
-   set only for a released schema. `scripts/release_version.py` checks
-   it (step 10).
+   set only for a released schema. Likewise, **if the release's
+   `WINDOWS_VERSION` is not yet in `RELEASED_WINDOWS_VERSIONS`**
+   (`crates/rheon-polars/src/windows_frame.rs`), append it: a window
+   run's state of a version no release wrote is refused too.
+   `scripts/release_version.py` checks both (step 10).
 6. **Refresh the two locks** with `cargo update --workspace` and
    `uv lock`. Each then names the new version.
 7. **Promote the CHANGELOG's `[Unreleased]` to `## [X.Y.Z] — <date>`,**
@@ -154,7 +157,8 @@ Nothing leaves your checkout before step 13.
       `[Unreleased]`.
     - the example pin is on the version's minor.
     - the tag is new.
-    - `SCHEMA_VERSION` is the last entry of `RELEASED_SCHEMA_VERSIONS`.
+    - `SCHEMA_VERSION` is the last entry of `RELEASED_SCHEMA_VERSIONS`,
+      and `WINDOWS_VERSION` the last of `RELEASED_WINDOWS_VERSIONS`.
     - no spec or kind in `tests/test_released_state.py`'s
       `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
 11. **Run the suite on the floor of the Polars range, in a scratch copy of

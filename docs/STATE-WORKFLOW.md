@@ -113,7 +113,7 @@ Every resume case and its test coverage are summarized here:
 | input without a clock column and without a new session | refused because a row-count clock advances on every row | `test_without_a_clock_the_next_file_begins_with_a_new_session` |
 | mismatched version or damaged file | refused by version number or reported as damaged | `test_a_windows_state_of_another_version_is_refused_by_its_version`, `test_a_damaged_windows_state_says_so` |
 
-The windows state is version 16, and this build also loads versions 9 through 15 transparently:
+The windows state is version 16, and this build also loads the versions earlier releases wrote, 9, 10 and 15, transparently. Versions 11 to 14 were written only by development builds between two releases; no release wrote them, so this build refuses a state of those versions by its number rather than read it through a loader no saved release state exercises. The changes between the versions:
 
 - **Version 15 → 16:** adds the carried cross-sections (`carry=True` on `cross_mean`, `cross_std`, `cross_quantile` and `cross_rank`, and `cross_min` and `cross_max`); a version 15 state holds none and loads unchanged.
 - **Version 14 → 15:** removes the placeholder one-row sum used when a call contained only row operators (`increment`, `tick_sign`, `run_length`, `clock_lag`, `clock_drift`, or `clock_step`); version 14 states strip it on load.
@@ -123,7 +123,7 @@ The windows state is version 16, and this build also loads versions 9 through 15
 - **Version 10 → 11:** adds the trailing checksum.
 - **Version 9 → 10:** adds quantile operators.
 
-Each release ships backward-compatible loaders tested against frozen fixtures of every prior version, including embedded formula trees. Because a bank file embeds a windows state for every formula target, a Rust test locks both version numbers together so windows format changes cannot bypass bank versioning. A saved window state resumes only the exact operator call that created it (`test_a_state_resumes_only_its_own_call`). Two limits noted in `with_windows`' docstring still apply. A clock that resets daily requires a session column, and a different input whose boundary rows match the saved cut point is treated as the same input.
+Each release ships backward-compatible loaders tested against frozen fixtures of every prior version a release wrote, including embedded formula trees. Because a bank file embeds a windows state for every formula target, a Rust test locks both version numbers together so windows format changes cannot bypass bank versioning. A saved window state resumes only the exact operator call that created it (`test_a_state_resumes_only_its_own_call`). Two limits noted in `with_windows`' docstring still apply. A clock that resets daily requires a session column, and a different input whose boundary rows match the saved cut point is treated as the same input.
 
 ## A `refresh_time` run's state
 

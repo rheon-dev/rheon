@@ -93,7 +93,16 @@ use rheon_core::{
 /// 73 and 74, which development builds alone wrote, were deleted, and a
 /// state of those schemas is refused by its number. The paragraphs below
 /// name each change by the schema before it; a change after a schema
-/// with no set is held by the kept sets older than it. None before 1.0,
+/// with no set is held by the kept sets older than it. A form whose only
+/// frozen copy was in a deleted set is kept where a release wrote it, as
+/// that release's own build wrote it (task 793: the 64, 67 and 72 files
+/// the paragraphs below name). A form no release wrote needs no fixture:
+/// the cases first frozen at 73 or 74 of a configuration 2.1.0 could not
+/// build are held by `v75/` as 2.2.0 wrote them, and a form only 65, 66 or
+/// 68 to 71 wrote (the first forms of `marginal_bins_refit_first_value_frozen`,
+/// `kalman_square_root` and `hmm_full_warming`, whose 72 forms `v72/`
+/// holds) by none.
+/// The released forms not yet kept are task 794's. None before 1.0,
 /// where a layout change regenerates the set instead (the module doc has
 /// the steps from 1.0). 61, 1.0's, kept since 62 moved a blocked
 /// `ewridge`'s layout (docs/PLAN.md task 257): its states load through the
@@ -234,16 +243,18 @@ use rheon_core::{
 /// `ew_class_window` too, its snapshots carrying their running products
 /// since 63 (the windowed rule below is for the sets before them). The
 /// cases `hmm_diag` and `ew_class_diag` were written into `v65/` by the
-/// schema-65 build, which held the conversion of each diagonal form; no
-/// kept set older than 66 holds either case, so since task 791 no frozen
-/// file does (the models' unit tests convert one built by hand). Second, `corrchange(kind = "window")` keeps the count
+/// schema-65 build until task 791 deleted that set; since task 793 `v64/`
+/// holds each as 1.4.0's own build wrote it (a 1.4.0 checkout with the
+/// cases added, its printer run), which converts: `ew_class_diag` to the
+/// current bytes exactly, and `hmm_diag` under the prior
+/// ([`UNDER_THE_PRIOR`]). Second, `corrchange(kind = "window")` keeps the count
 /// of rows its ring has taken, `ring_rows`, which numbers the rows its
 /// merged sums are cut by (task 328). It is written only where it is not 0,
 /// so a monitor or sequential state's bytes are as they were; a window's
 /// state of 65 has none and is numbered from its ring's oldest row. The
 /// case `corrchange_window` was written into `v65/` by the schema-65
-/// build, which held that conversion; no kept set older than 66 holds the
-/// case, so since task 791 `corrchange_tests.rs` holds it alone.
+/// build until task 791; since task 793 `v64/` holds it as 1.4.0's own
+/// build wrote it, renumbered on load ([`RENUMBERED`]).
 ///
 /// 67 made two changes (task 340), of which one touches a
 /// model's state: `marginal`'s mark `before_65` -- carried by a histogram
@@ -274,10 +285,11 @@ use rheon_core::{
 /// factor by rotations. A 68 state of that width holds co-moments; it loads
 /// as their factor and goes on in the factor form. The cases `hmm_full`
 /// (13 features) and `hmm_full_narrow` (12, which keeps the co-moments)
-/// were written into `v68/` by the schema-68 build, which held the
-/// conversion and the width it starts at; no kept set older than 69 holds
-/// either case, so since task 791 `hmm/tests_stabilized.rs` and
-/// `hmm/tests_shape.rs` hold that conversion, from a 67 state built by
+/// were written into `v68/` by the schema-68 build until task 791; since
+/// task 793 `v67/` holds each as 2.0.0's own build wrote it, co-moments at
+/// both widths, and each goes on under the prior ([`UNDER_THE_PRIOR`]),
+/// the wide one taken up as its factor; `hmm/tests_stabilized.rs` and
+/// `hmm/tests_shape.rs` hold the conversion too, from a 67 state built by
 /// hand.
 ///
 /// 70 put each `full` and `diag` `hmm` state of a model that
@@ -286,8 +298,9 @@ use rheon_core::{
 /// `f`, in `stabilized`, written only where the model has a prior, and
 /// writes `factor_states` always, empty or not, since it is no longer the
 /// last field. A state of 69 or earlier holds no prior and loads with one
-/// seeded from its moments ([`UNDER_THE_PRIOR`]: of the kept sets, `v67/`'s
-/// `hmm_diag`); the `tied` case `hmm` takes none, and converts to the
+/// seeded from its moments ([`UNDER_THE_PRIOR`]: of the kept sets, `v64/`'s
+/// `hmm_diag` and `v67/`'s `hmm_diag`, `hmm_full` and `hmm_full_narrow`);
+/// the `tied` case `hmm` takes none, and converts to the
 /// current bytes exactly, as every other kept case does. The case `hmm_full_warming`, saved inside its warm-up
 /// with a `prior_rows` of its own, has no kept file.
 ///
@@ -317,7 +330,9 @@ use rheon_core::{
 /// converts to the current bytes exactly and continues to the bit: every
 /// kept case but `kalman_smooth_break`, held to rule 5's forty-sixth
 /// exception ([`ROWS_COUNT_FROM_LOAD`]). The form with the counts apart is
-/// the case `kalman_tied`.
+/// the case `kalman_tied`; since task 793 `v72/` holds 2.1.0's own file of
+/// it, held, as every kept `kalman` of 73 or earlier is, to rule 5's
+/// seventy-third exception (`kalman_discount`).
 ///
 /// Also 72 kept since 73 (PLAN 635; review 2026-12-05, THY-08): `glm`
 /// keeps each target's mean squares of the features and their weight,
@@ -326,7 +341,10 @@ use rheon_core::{
 /// its targets null on the same rows, so each converts to the current
 /// bytes exactly and continues to the bit. A single target's are written
 /// as before. The form with the targets' scales apart is the case
-/// `glm_null_target` ([`glm_keeps_each_targets_scales`]).
+/// `glm_null_target` ([`glm_keeps_each_targets_scales`]); since task 793
+/// `v72/` holds 2.1.0's own file of it, held, as every kept `glm` of 72
+/// is, to rule 5's eighty-first exception (`glm_own_size`; it moves 8.4e-2
+/// at most, inside that exception's 0.15).
 ///
 /// Also 72 kept since 73 (PLAN 639; review 2026-12-05, THY-27 (1)):
 /// `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
@@ -335,7 +353,11 @@ use rheon_core::{
 /// spectral case is at no level, so each converts to the current bytes
 /// exactly and continues to the bit. The form with anchors is the cases
 /// `spectral_ls_level` and `spectral_window_level`
-/// ([`spectral_keeps_each_targets_anchor`]).
+/// ([`spectral_keeps_each_targets_anchor`]). 2.1.0 wrote states at a
+/// level too, and its own files of both cases do not convert: they load
+/// and re-save the same, but go on with numbers where 2.1.0 went on with
+/// none (and `spectral_window_level`'s `weight_sum` moves). No exception
+/// covers that, so `v72/` keeps neither until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 641; review 2026-12-05, THY-23): `gmm`
 /// under `tied` keeps the shared covariance as the components' covariances
@@ -347,7 +369,10 @@ use rheon_core::{
 /// spread is 0 and the total's steps are the pooled steps: it converts to
 /// the current bytes exactly and continues to the bit. The form with two
 /// components is the case `gmm_tied_pair`
-/// ([`gmm_tied_keeps_its_pooled_covariance`]).
+/// ([`gmm_tied_keeps_its_pooled_covariance`]). 2.1.0's own file of it loads
+/// and re-saves the same but goes on 4.6e-15 of `1 + |pred|` from its
+/// frozen continuation, not to the bit; no exception covers that, so
+/// `v72/` does not keep it until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
 /// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
@@ -358,7 +383,11 @@ use rheon_core::{
 /// to the current bytes exactly and continues to the bit. The forms with a
 /// power are the cases `ew_cov_lw_far`
 /// ([`ledoit_wolfs_fourth_moments_keep_their_power`]) and `pca_far`
-/// ([`pcas_fourth_moments_keep_their_power`]).
+/// ([`pcas_fourth_moments_keep_their_power`]). 2.1.0's own files of both
+/// hold sums already past the doubles' range (`ew_cov_lw_far`'s fourth
+/// moment is infinite), so they continue to their frozen continuations to
+/// the bit but do not convert to the current bytes; no exception covers
+/// that, so `v72/` keeps neither until the user decides (task 793).
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
@@ -368,7 +397,10 @@ use rheon_core::{
 /// load is the one it was saved with ([`MOMENTS_SEEDED`]). Every kept case
 /// but the windows (which keep no moments and convert exactly) is under a
 /// ridge at `tau = 0.8`, so none converts to the current bytes. The form
-/// without an intercept is the case `expectile_ridge_no_intercept`.
+/// without an intercept is the case `expectile_ridge_no_intercept`. 2.1.0's
+/// own file of it, at a ridge of 0.3, goes on 0.134 of `1 + |pred|` from its
+/// frozen continuation, past the exception's 1e-5; `v72/` does not keep it
+/// until the user decides (task 793).
 ///
 /// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
 /// state; frozen in `dist_fit_t_resolution`.
@@ -586,6 +618,30 @@ const CONTINUES_WITHIN: &[(&str, f64, std::ops::Range<usize>)] = &[
     ("ew_cov_accumulator", 1e-15, 3..4),
 ];
 
+/// The `corrchange(kind = "window")` cases of schema 64, written by 1.4.0's
+/// own build into `v64/` (task 793; until task 791 the schema-65 build's
+/// `v65/` file held the form, which no release wrote), each with how far
+/// its statistic may part from the frozen one by [`agree`]'s measure, and
+/// the slots that statistic fills. A state of 65 or earlier keeps no
+/// `ring_rows` (task 328), so it loads numbered from its ring's oldest
+/// row: converted, it is the current fixture's field for field but that
+/// count, which is the ring's length where the current fixture's counts
+/// every row the ring has taken ([`renumbered_rule`]). The statistic is
+/// merged from blocks cut by that numbering, where the build that saved it
+/// computed it in two passes over the ring, so it continues within the
+/// merged sums' rounding of the frozen one; every other slot -- `crit`,
+/// `flag`, `since_flag`, `since_change` and the weight -- continues to the
+/// bit, but for the redrawn critical value ([`MOVED`]). Rule 5's ninth
+/// exception, the user's (2026-11-05).
+///
+/// - `corrchange_window`: two windows of 16 rows over two columns, four
+///   blocks a window, the ring saved past its first row (32 rows held, 36
+///   taken). On these rows the statistic moved by at most 4.1e-16 of
+///   `1 + |stat|` (a few units in its last place), measured 2026-11-05 on
+///   macOS arm64 on the schema-65 build's file of the same rows; the bound
+///   is 24 times that.
+const RENUMBERED: &[(&str, f64, std::ops::Range<usize>)] = &[("corrchange_window", 1e-14, 0..1)];
+
 /// `garch`'s states of schema 71 and before, whose forecast was one
 /// `horizon` (task 559): each loads as the one horizon it named, and goes
 /// on reporting its sum beside it, so a target's slots are four where they
@@ -618,10 +674,12 @@ fn narrowed(got: &Out) -> Out {
 /// hold the prior ([`under_the_prior_rule`]), to the frozen continuation's
 /// `weight_sum` to the bit, and to a number wherever the frozen
 /// continuation has one. The `tied` case `hmm` takes no prior, and goes on
-/// to the bit. Of the kept sets older than 70 only `v67/` holds such a
-/// case, `hmm_diag`: `hmm_full` and `hmm_full_narrow` were held from `v68/`
-/// and `v69/` until task 791, and are in no kept set before 72.
-const UNDER_THE_PRIOR: &[&str] = &["hmm_diag"];
+/// to the bit. Of the kept sets older than 70, `v64/` and `v67/` hold
+/// `hmm_diag`, and `v67/` `hmm_full` and `hmm_full_narrow`, each written
+/// by its release's own build (1.4.0 and 2.0.0; task 793): until task 791
+/// the two full cases were held from `v68/` and `v69/`, which no release
+/// wrote.
+const UNDER_THE_PRIOR: &[&str] = &["hmm_diag", "hmm_full", "hmm_full_narrow"];
 
 /// The `deco` cases a kept set holds, whose level restarts on load (PLAN
 /// 551; rule 5's twenty-sixth exception, the user's "Switch, restarting the
@@ -995,13 +1053,15 @@ fn kept_as_stored(ours: &rmpv::Value, theirs: &rmpv::Value, keys: &[&str]) -> rm
 /// bytes that load back the same, `wsq` empty. The case's rows are weighted
 /// (0, 0.5, 1 and 2.5), so the current fixture's fit, whose warm-up read
 /// Kish's size of them from the first row, is another: a kept state is not
-/// held to its bytes.
+/// held to its bytes. `quantile_uneven` (weights to the eighth power) is
+/// 2.1.0's own file of that case, kept since task 793 under the same rule.
 const SQUARES_FROM_LOAD: &[&str] = &[
     "quantile",
     "quantile_mad",
     "quantile_refit",
     "quantile_refit_done",
     "quantile_refit_span",
+    "quantile_uneven",
 ];
 
 /// The `expectile` cases of schema 72 under a ridge at a level other than
@@ -1386,9 +1446,9 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (61, 41),
     (62, 42),
     (63, 47),
-    (64, 75),
-    (67, 82),
-    (72, 310),
+    (64, 78),
+    (67, 84),
+    (72, 315),
     (75, 394),
 ];
 
@@ -1527,10 +1587,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             let windowed = holds_a_window(&f.bytes());
             let moved = MOVED.iter().find(|(n, _)| *n == f.name).map(|&(_, b)| b);
+            let renumbered = RENUMBERED
+                .iter()
+                .find(|(n, _, _)| *n == f.name && schema < 66)
+                .map(|(_, b, slots)| (*b, slots.clone()));
             let within = CONTINUES_WITHIN
                 .iter()
                 .find(|(n, _, _)| *n == f.name)
-                .map(|(_, b, slots)| (*b, slots.clone()));
+                .map(|(_, b, slots)| (*b, slots.clone()))
+                .or_else(|| renumbered.clone());
             // Seeded by the `lloyd` rule before task 278 (plain k-means++
             // starts, ten Lloyd passes): the rule since finds the same
             // centres in another order (the doc above `previous`).
@@ -1661,7 +1726,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 if let Some(bound) = moved.filter(|_| !windowed) {
                     let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
                     let at = |path: &str| moved_bound_at(f.name, bound, path);
-                    if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
+                    if renumbered.is_some() {
+                        // A window of 65 or earlier: its count is the
+                        // ring's length ([`RENUMBERED`]), and its floats are
+                        // within the bound.
+                        renumbered_rule(&saved, &current.bytes(), &at, &what);
+                    } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
                         // The count of descents starts at the load
                         // ([`ATTEMPTS_FROM_LOAD`]).
                         same_but_floats(
@@ -1870,6 +1940,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if realized_bv::kept(schema, f.name) {
                 realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if renumbered.is_some() {
+                renumbered_rule(&named(&m.state()), &current.bytes(), &|_| 0.0, &what);
             } else if same_writer {
                 assert!(
                     named(&m.state()) == current.bytes(),
@@ -2281,6 +2353,46 @@ fn kept_scale_rule(case: &Case, kept: &rmpv::Value, saved: &[u8], what: &str) {
         named(&again.state()) == saved,
         "{what}: saved, loaded, saved"
     );
+}
+
+/// A `corrchange(kind = "window")` state of schema 64, converted to
+/// `saved` ([`RENUMBERED`]): numbered from its ring's oldest row, so its
+/// `ring_rows` is the ring's length, and every other field is the current
+/// fixture's, `current`, exactly -- each float within `bound` of its twin
+/// by [`agree`]'s measure, 0 for the bit.
+fn renumbered_rule(saved: &[u8], current: &[u8], bound: &dyn Fn(&str) -> f64, what: &str) {
+    let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+    let (got, want) = (decode(saved), decode(current));
+    let model = ["model", "CorrChange"];
+    let count =
+        |v: &rmpv::Value| at(v, &[model[0], model[1], "ring_rows"]).and_then(rmpv::Value::as_u64);
+    let ring = at(&got, &[model[0], model[1], "ring"])
+        .and_then(rmpv::Value::as_array)
+        .map_or(0, Vec::len) as u64;
+    assert_eq!(
+        count(&got),
+        Some(ring),
+        "{what}: numbered from the ring's oldest row"
+    );
+    let taken = count(&want).unwrap_or_else(|| panic!("{what}: the current fixture has no count"));
+    assert!(
+        taken > ring,
+        "{what}: the current fixture's ring has taken no more rows than it holds"
+    );
+    // The count aside, the converted state is the current one's.
+    fn without_count(v: &rmpv::Value) -> rmpv::Value {
+        match v {
+            rmpv::Value::Map(m) => rmpv::Value::Map(
+                m.iter()
+                    .filter(|(k, _)| k.as_str() != Some("ring_rows"))
+                    .map(|(k, v)| (k.clone(), without_count(v)))
+                    .collect(),
+            ),
+            rmpv::Value::Array(a) => rmpv::Value::Array(a.iter().map(without_count).collect()),
+            v => v.clone(),
+        }
+    }
+    same_but_floats(&without_count(&got), &without_count(&want), bound, what);
 }
 
 /// `got` is `want` field for field -- the same map keys in the same order,
