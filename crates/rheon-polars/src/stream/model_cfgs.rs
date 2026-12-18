@@ -445,10 +445,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
 /// target, the features its exogenous regressors, every target's parameters
 /// given (`params`) or estimated, an estimate decayed by `decay`. Every
 /// value is the model's own to check.
-pub fn sarima_cfg(
-    spec: &Spec,
-    decay: rheon_core::Decay,
-) -> Result<rheon_core::SarimaCfg, String> {
+pub fn sarima_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::SarimaCfg, String> {
     let ModelKind::Sarima {
         order,
         seasonal_order,

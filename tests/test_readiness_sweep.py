@@ -126,8 +126,9 @@ EXTRA: dict[str, dict[str, Any]] = {
 TABLE_KINDS = frozenset({"marginal", "rcov"})
 ROW_KINDS = [k for k in KINDS if k not in TABLE_KINDS]
 #: The kinds with no decay: ``min_settled_frac`` has nothing to settle.
-#: ``garch`` takes a half-life, but ``MINIMAL`` builds it without one: a
-#: half-life short enough for this file's frames never identifies its fit.
+#: ``garch`` and ``sarima`` take a half-life, but ``MINIMAL`` builds them
+#: without one: a half-life short enough for this file's frames never
+#: identifies their fits.
 NO_DECAY = frozenset(
     {
         "seqtest",

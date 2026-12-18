@@ -130,7 +130,7 @@
 //!
 //! ```text
 //! V <- f_r V,   then the step with a = w / (f_r V + w)     a started target
-//! g <- g / f_r                    the forward scale, 1 at the start
+//! g <- g / f_r                    the forward scale, while a buffer holds an entry
 //! buffer <- (w_t, w g, xw_t)      a slot buffered before the start
 //! W_j <- f_r W_j + w,   n_eff <- f_r n_eff + w
 //! ```
@@ -151,25 +151,36 @@
 //! decayed weights' ratios, and the fit, its gate and Kish's count read only
 //! such ratios, so a row's decay is `O(targets)` rather than a pass over the
 //! buffers. On acceptance `V` is the buffer's forward weight over `g`, its
-//! decayed weight now. Where `g` reaches `2^64`, every buffered weight and
-//! `g` are scaled by the same power of two, which is exact. A factor of
-//! exactly 0 (a step past about 1075 half-lives) forgets every buffered
-//! slot. Kish's count settles under a decay, so a start not accepted is
-//! tried again also once half the buffer's entries are new since the last
-//! try, as at the buffer's cap: the tries cost a bounded multiple of the
-//! rows. With `enforce_invertibility` off, a step to parameters whose
-//! moving-average polynomial `C(B)` has a root on or inside the unit circle
-//! is not taken (the parameters stay, `R` and `sigma2` step): the filters
-//! `1 / C(B)` the gradient and the residuals pass through diverge there, and
-//! a decayed gain, which does not shrink, can take a step across. That is
-//! Ljung and Söderström's projection into the stability region; with the
-//! transform on, every step stays inside it.
+//! decayed weight now. With no entry buffered in any target `g` is 1 (an
+//! empty buffer can start from any scale), so a started model writes none.
+//! Where `g` reaches `2^64`, every buffered weight and `g` are scaled by the
+//! same power of two, which is exact; a weight that would reach 0 stops at
+//! the least subnormal, so a slot about 1,075 half-lives old carries no
+//! evidence and stays a lag of the recursion. Kish's count settles under a
+//! decay, so a start not accepted is tried again also once half the buffer's
+//! entries are new since the last try, as at the buffer's cap: the tries
+//! cost a bounded multiple of the rows. With `enforce_invertibility` off, a
+//! step from parameters whose moving-average polynomial `C(B)` is invertible
+//! to ones where it has a root on or inside the unit circle is not taken
+//! (the parameters stay, `R` and `sigma2` step): the filters `1 / C(B)` the
+//! gradient and the residuals pass through diverge there, and a decayed
+//! gain, which does not shrink, can take a step across. That is Ljung and
+//! Söderström's projection into the stability region, a condition on the
+//! step and not a count of rows; with the transform on, every step stays
+//! inside it.
 //!
 //! A break keeps `V`, `R` and the parameters (they describe the process);
-//! the decay runs on across it by the clock's step. After a gap long enough
-//! that `V` decays to nearly 0, the first rows' steps are large (`gamma` near
-//! 1) and `R` is built again from them: `min_weight`, against each target's
-//! decayed weight, withholds the predictions while it does.
+//! the decay runs on across it by the clock's step. A started target goes
+//! back to its start where its decayed weight no longer determines the step:
+//! where `V' = f_r V + w < n w`, `n` the parameters stepped (the gain past
+//! `1 / n`), `R`, a weighted mean of `psi psi'`, holds fewer rows' worth of
+//! evidence than it has directions, and its inverse would step the
+//! parameters by the newest rows' noise. The row is reported from the run,
+//! then buffered as the new start's first. This meets a long gap (many
+//! half-lives) and a row far heavier than the rest; without a decay `V` only
+//! grows and it is never met. A factor of exactly 0 (a step past about 1,075
+//! half-lives) leaves no weight of any row: every target goes back to its
+//! start before the row is reported.
 //!
 //! **Math library.** The factor is the `libm` crate's `exp2` and `pow`
 //! ([`crate::Decay::portable_factor`]), not the platform's: a weight decides
@@ -197,8 +208,9 @@
 //! target's at most its share of what `max_state_bytes` leaves beside the
 //! rest ([`SarimaCfg::buffer_slots`]): past it the oldest entries are
 //! dropped, so the state never passes the cap and no run is stopped.
-//! Under a decay, the decay in the settings and the forward scale `g`, each
-//! written only when set (about 40 bytes a group).
+//! Under a decay, the decay in the settings (written only when it decays)
+//! and the forward scale `g`, written only while it is not 1, which is only
+//! while some target buffers.
 
 mod est;
 mod poly;
@@ -212,6 +224,25 @@ use serde::{Deserialize, Serialize};
 use crate::Decay;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::tdigest_model::{FORWARD_CEILING, split};
+
+#[cfg(test)]
+thread_local! {
+    /// A test's ceiling in place of [`FORWARD_CEILING`], to run a stream
+    /// with no rescaling beside the same stream rescaled.
+    static TEST_CEILING: std::cell::Cell<f64> = const { std::cell::Cell::new(FORWARD_CEILING) };
+}
+
+/// The forward scale's ceiling: [`FORWARD_CEILING`], or a test's own.
+fn forward_ceiling() -> f64 {
+    #[cfg(test)]
+    {
+        TEST_CEILING.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        FORWARD_CEILING
+    }
+}
 pub use est::SarimaWait;
 use poly::Ssm;
 use series::{Diff, Series, Work};
@@ -778,16 +809,14 @@ impl Sarima {
     }
 
     /// The row's decay by `f`, before anything is learned from it: each
-    /// started estimator's weight `V` decays, and the forward scale grows
-    /// by `1 / f`, every buffered weight and the scale brought back down by
-    /// the same power of two where it would pass the ceiling (exact, so no
-    /// fit moves). A factor of exactly 0 forgets every buffered slot.
+    /// started estimator's weight `V` decays, and while some target's
+    /// buffer holds an entry the forward scale grows by `1 / f`, every
+    /// buffered weight and the scale brought back down by the same power of
+    /// two where it would pass the ceiling (exact, so every ratio the start
+    /// reads is kept). With no entry buffered the scale is 1: an empty
+    /// buffer's weights can start from any scale. A factor of exactly 0
+    /// leaves no weight of any row: every target goes back to its start.
     fn decay_by(&mut self, f: f64) {
-        for e in &mut self.est {
-            if let Some(run) = e.run.as_mut() {
-                run.v *= f;
-            }
-        }
         if f == 0.0 {
             for e in &mut self.est {
                 e.forget();
@@ -795,8 +824,17 @@ impl Sarima {
             self.forward = 1.0;
             return;
         }
+        for e in &mut self.est {
+            if let Some(run) = e.run.as_mut() {
+                run.v *= f;
+            }
+        }
+        if !self.est.iter().any(est::Est::buffering) {
+            self.forward = 1.0;
+            return;
+        }
         let g = self.forward / f;
-        if g < FORWARD_CEILING {
+        if g < forward_ceiling() {
             self.forward = g;
             return;
         }
@@ -1034,6 +1072,32 @@ impl Sarima {
         // would leave the moving-average polynomial non-invertible is not
         // taken (the module docs, "A decay").
         let project = decays && !shape.invertible;
+        // Under a decay, a run whose weight no longer determines its step
+        // reports the slot and goes back to its start, the slot its first.
+        if decays
+            && w.is_some()
+            && weight > 0.0
+            && self.est[j]
+                .run
+                .as_ref()
+                .is_some_and(|run| run.restarts(shape.n(), weight))
+        {
+            let y_hat = match self.est[j].run.as_mut() {
+                Some(run) => run.slot(&shape, None, 0.0, xw, None, project, &mut self.est_work),
+                None => f64::NAN,
+            };
+            self.est[j].forget();
+            let at = est::Gate {
+                floor,
+                bound,
+                cap: self.cfg.buffer_slots(),
+                forward: self.forward,
+                decays,
+            };
+            self.est[j].buffer(&shape, w, weight * self.forward, kept_xw, &at);
+            self.series[j].push(y.unwrap_or(f64::NAN), y.is_some(), depth);
+            return y_hat - lpart;
+        }
         let y_hat = match self.est[j].run.as_mut() {
             Some(run) => {
                 run.slot(&shape, w, weight, xw, kept_xw, project, &mut self.est_work) - lpart
@@ -1191,6 +1255,11 @@ impl Sarima {
             }
             self.put_xw(xw);
             self.push_x(learns.then_some(x));
+            // A start accepted on this row may have emptied the last buffer:
+            // the scale is 1 whenever none holds an entry.
+            if self.forward != 1.0 && !self.est.iter().any(est::Est::buffering) {
+                self.forward = 1.0;
+            }
             if f != 1.0 {
                 self.n_eff *= f;
             }
@@ -1381,9 +1450,12 @@ impl OnlineModel for Sarima {
                 }
                 let cap = m.cfg.buffer_slots();
                 // The forward scale: at least the `1/2` a scaling leaves and
-                // below the ceiling under a decay, 1 without one.
+                // below the ceiling under a decay, and 1 where no buffer
+                // holds an entry; 1 without a decay.
                 let forward_ok = if m.cfg.decay.decays() {
-                    m.forward >= 0.5 && m.forward < FORWARD_CEILING
+                    m.forward >= 0.5
+                        && m.forward < forward_ceiling()
+                        && (m.forward == 1.0 || m.est.iter().any(est::Est::buffering))
                 } else {
                     m.forward == 1.0
                 };

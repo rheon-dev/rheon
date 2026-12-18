@@ -38,8 +38,11 @@ def sarima(
     .. rubric:: Parameters
 
     Shared stream parameters such as ``clock``, ``gap_cap``, ``min_weight``,
-    ``weight``, and ``group`` live in :mod:`rheon.spec`. Every learned row
-    counts equally without decay, so ``half_life`` and ``lam`` are refused.
+    ``weight``, and ``group`` live in :mod:`rheon.spec`. Without ``half_life``
+    or ``lam`` every learned row counts equally in the estimate; with one, a
+    row's weight decays with its age, so estimated parameters follow a process
+    that changes (see Notes). A decay is refused beside ``params``, which
+    nothing estimates. ``window_size`` is not taken.
     ``fit_intercept`` has no effect (matching statsmodels'
     ``SARIMAX(..., trend="n")``): add a column of ones in ``features`` for a
     mean when ``d = D = 0``, or difference a series with a level so it does not
@@ -102,7 +105,8 @@ def sarima(
         ``min_weight``, or when differencing needs an unobserved slot or
         feature.
     ``weight_sum``
-        Undecayed accumulated weight across all rows before this row.
+        Accumulated weight across all rows before this row and its decay
+        (decayed under ``half_life`` or ``lam``).
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` may
         also read ``below_warm_rows`` while buffering or missing lags,
@@ -122,7 +126,8 @@ def sarima(
     ``TypeError``
         For invalid shared parameter types (:mod:`rheon.spec`).
     ``ValueError``
-        For ``half_life`` or ``lam``, orders past the lag ceiling, seasonal
+        For ``half_life`` or ``lam`` beside ``params``, orders past the lag
+        ceiling, seasonal
         period ``s < 2`` with positive seasonal orders, non-positive or
         non-finite ``spacing`` or ``max_se``, missing ``spacing`` on a temporal
         clock, or state exceeding ``max_state_bytes``.
@@ -144,14 +149,18 @@ def sarima(
     .. code-block:: text
 
         pred_t  = xw_t' b - sum_i A_i z_{t-i} + sum_j C_j e_{t-j},   z = w - xw' b
-        V'      = V + w,   a = w / V'
+        V'      = f * V + w,   a = w / V'
         R'      = R + a * (J' psi psi' J - R)
         x'      = x + a * R'^-1 J' psi e_t
         sigma2' = sigma2 + a * (e_t**2 - sigma2)
 
     Here ``A`` and ``C`` are the non-leading coefficients of
     ``phi(B) Phi(B^s)`` and ``theta(B) Theta(B^s)``, and ``pred`` inverts
-    differencing back to the original level of ``y_t``.
+    differencing back to the original level of ``y_t``. ``f`` is the row's
+    decay factor, ``0.5 ** (age / half_life)`` for its clock step ``age``
+    (``1`` without a decay): this is Ljung and Söderström's recursive
+    prediction error method with a forgetting factor, so ``R``, ``x`` and
+    ``sigma2`` are exponentially weighted means of the rows' evidence.
 
     .. rubric:: Examples
 
@@ -208,17 +217,35 @@ def sarima(
     statsmodels ``SARIMAX.fit`` standard errors (versus ``4.5`` to ``8`` off at
     ``0.15``–``0.2`` on near-canceling seasons). Online predictions use the
     conditional recursion so state stays linear in ``s``; passing ``params``
-    runs the exact Kalman filter instead. Because ``sarima`` has no decay or
-    bounded loss, clean gross outliers before the bank: a single ``100``-sigma
-    spike on an ARMA(1, 1) can flip the autoregressive sign for thousands of
-    rows.
+    runs the exact Kalman filter instead. Because ``sarima`` has no bounded
+    loss, clean gross outliers before the bank: without a decay a single
+    ``100``-sigma spike on an ARMA(1, 1) can flip the autoregressive sign for
+    thousands of rows (under a decay it leaves at the decay's rate).
+
+    **Decay.** Under ``half_life`` (or ``lam``) the estimate is that of the
+    decayed conditional likelihood ``sum_t w_t f(age_t) e_t**2``. The start
+    buffers its slots at their decayed weights and fits them as an undecayed
+    start fits its slots, under the same gate; Kish's count settles near
+    ``2.885 * half_life`` rows at unit weights, so a half-life too short for
+    the standard errors to pass ``max_se`` never starts. Once started, ``V``
+    settles near ``half_life / ln 2`` rows and the gain near
+    ``ln 2 / half_life``. With ``enforce_invertibility=False`` a step that
+    would take the moving-average polynomial out of the invertible region is
+    not taken (its parameters stay; ``R`` and ``sigma2`` step), since the
+    filters ``1 / C(B)`` the gradient runs through diverge there; with the
+    transform on every step stays inside. A started target whose decayed
+    weight, the row's own included, falls under ``n`` times the row's weight
+    (``n`` the parameters stepped; after a gap of many half-lives) holds too
+    little evidence to determine its step, and goes back to its start.
 
     **Clock breaks and state sizing.** Session changes or gaps past ``gap_cap``
     reset the differencing and lag buffers while keeping fitted parameters.
     Before startup, each buffered slot takes ``9 * (2 + k)`` bytes for ``k``
     features (oldest slots roll off at the cap); after startup, each target
     holds ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
-    ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``.
+    ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``. A
+    decay adds its setting (about 20 bytes) and, while a target buffers, a
+    forward scale (17 bytes).
     """
     model: dict[str, Any] = {
         "type": "sarima",

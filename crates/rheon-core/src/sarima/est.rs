@@ -418,10 +418,10 @@ pub(crate) struct Rings {
 
 #[cfg(test)]
 impl Rings {
-    /// The newest value of each signal, `(z, e, u, v, r, g)`: what a test
+    /// Each signal's ring, `(z, e, u, v, r, g)`, oldest first: what a test
     /// starts its own recursion from.
-    pub(crate) fn newest(&self) -> [f64; 6] {
-        [&self.z, &self.e, &self.u, &self.v, &self.r, &self.g].map(|r| back(r, 1))
+    pub(crate) fn history(&self) -> [Vec<f64>; 6] {
+        [&self.z, &self.e, &self.u, &self.v, &self.r, &self.g].map(|r| r.iter().copied().collect())
     }
 }
 
@@ -1276,9 +1276,9 @@ impl Run {
     /// weight above 0, the step, the residual kept at the new parameters.
     /// `xw` is what the prediction reads; `kept`, what the rings keep: the
     /// same on a learned row, `None` on a row of weight 0, which keeps
-    /// nothing of its own. With `project`, a step to parameters whose
-    /// moving-average polynomial is not invertible is not taken (the
-    /// parameters stay; `R` and `sigma2` step). `work` is the slot's
+    /// nothing of its own. With `project`, a step from parameters whose
+    /// moving-average polynomial is invertible to ones whose is not is not
+    /// taken (the parameters stay; `R` and `sigma2` step). `work` is the slot's
     /// working space.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn slot(
@@ -1330,7 +1330,10 @@ impl Run {
             // (Ljung and Söderström's): the filters `1 / C(B)` the gradient
             // and the residuals run through diverge where `C` has a root on
             // or inside the unit circle.
-            let stable = !project || {
+            // A run outside it already (a start fitted with the transform
+            // off) steps as it would without a decay: only a step that
+            // leaves the region is held.
+            let stable = !project || !shape.ma_invertible(par) || {
                 pu.clear();
                 pu.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
                 shape.params_into(pu, par, jac, con);
@@ -1358,6 +1361,17 @@ impl Run {
     /// The parameters, `(beta, phi, theta, Phi, Theta)`.
     pub(crate) fn params(&self, shape: &Shape) -> Vec<f64> {
         shape.params(&self.x).0
+    }
+
+    /// Whether a row of weight `w` is learned only by going back to the
+    /// start, under a decay: the weight the run would hold after it, `V +
+    /// w` (`V` decayed by the row's factor already), is worth fewer rows
+    /// like this one than the step has coordinates, `V + w < n w` (the gain
+    /// `w / V'` past `1 / n`), so `R`, a weighted mean of `psi psi'`, is
+    /// underdetermined by the evidence left and its inverse steps the
+    /// parameters by the newest rows' noise. Never for `n = 0`.
+    pub(crate) fn restarts(&self, n: usize, w: f64) -> bool {
+        self.v + w < n as f64 * w
     }
 }
 
@@ -1420,35 +1434,40 @@ impl Est {
         }
     }
 
-    /// Every buffered slot forgotten (a decay factor of 0): the buffer
-    /// empties and its sums with it, and the tries start their schedule
-    /// again. A started run is not touched (its `V` decays to 0 with the
-    /// factor).
+    /// Back to the start, every row's weight gone (a decay factor of 0, or
+    /// a run whose decayed weight no longer determines its step,
+    /// [`Run::restarts`]): the run or the buffer dropped, the sums and the
+    /// tries' schedule with them. The differencing's ring is the series',
+    /// so a target past its fill buffers its next slot at once.
     pub(crate) fn forget(&mut self) {
-        if self.run.is_some() {
-            return;
-        }
-        self.buf = Buffer::default();
-        self.sw = 0.0;
-        self.sw2 = 0.0;
-        self.since = 0;
-        self.next_try = 0.0;
-        if self.wait != SarimaWait::Filling {
+        let filling = self.run.is_none() && self.wait == SarimaWait::Filling;
+        *self = Self::new();
+        if !filling {
             self.wait = SarimaWait::Buffering;
         }
     }
 
+    /// Whether the buffer holds an entry.
+    pub(crate) fn buffering(&self) -> bool {
+        self.run.is_none() && self.buf.len() > 0
+    }
+
     /// Every buffered weight and `sum w` times `2^-k`, `sum w^2` times
-    /// `2^-2k`: exact (but where a weight leaves the normal range), so
-    /// every ratio the start reads is kept. Runs and breaks are not weights.
+    /// `2^-2k`: exact, so every ratio the start reads is kept, but where a
+    /// weight leaves the normal range. A weight that would reach 0 stops at
+    /// the least subnormal: a slot more than about 1,075 half-lives old
+    /// carries no evidence, but its value stays a lag of the recursion the
+    /// slots after it read (a weight of 0 is a slot not observed). Runs and
+    /// breaks are not weights.
     pub(crate) fn scale_down(&mut self, k: u32) {
+        let least = f64::from_bits(1);
         let mut left = k;
         while left > 0 {
             // In steps a double holds: `2^-k` itself is 0 past `k = 1074`.
             let step = left.min(500);
             let by = f64::from_bits((1023 - u64::from(step)) << 52);
             for w in self.buf.weight.iter_mut().filter(|w| **w > 0.0) {
-                *w *= by;
+                *w = (*w * by).max(least);
             }
             self.sw *= by;
             self.sw2 *= by * by;

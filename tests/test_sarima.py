@@ -179,7 +179,10 @@ def test_coef_is_named_as_statsmodels_names_the_parameters():
 @pytest.mark.parametrize(
     ("kw", "words"),
     [
-        ({"half_life": 50.0}, "half_life does not apply to sarima"),
+        (
+            {"half_life": 50.0, "params": [0.5, 1.0]},
+            "Leave out half_life and lam, or leave out params",
+        ),
         ({"max_se": 0.0}, "max_se must be finite and above 0"),
         ({"seasonal_order": (1, 0, 0, 1)}, "a season s of at least 2 slots"),
         ({"spacing": -1.0}, "spacing must be finite and above 0"),

@@ -1796,13 +1796,40 @@ fn a_hawkes_clock_window_is_refused_where_it_conflicts() {
     );
 }
 
+/// A decay of `sarima`'s estimate (PLAN 767): `half_life` or `lam` taken,
+/// a grid of them too; refused beside `params`, which nothing estimates;
+/// a decay out of range refused by the shared check; no window.
+#[test]
+fn a_sarima_decay_is_taken_where_its_parameters_are_estimated() {
+    let spec = |model: &str, decay: &str| {
+        format!(r#"{{"name": "m", "model": {model}, "targets": ["a"], "features": []{decay}}}"#)
+    };
+    let est = r#"{"type": "sarima", "order": [1, 0, 1]}"#;
+    accepted(&spec(est, r#", "half_life": 500.0"#));
+    accepted(&spec(est, r#", "lam": 0.999"#));
+    accepted(&spec(est, r#", "half_life": [250.0, 1000.0, "inf"]"#));
+    refused(&spec(est, r#", "lam": 1.5"#), &["lam"]);
+    let given = r#"{"type": "sarima", "order": [1, 0, 0], "params": [0.5, 1.0]}"#;
+    accepted(&spec(given, ""));
+    refused(
+        &spec(given, r#", "half_life": 500.0"#),
+        &["Leave out half_life and lam, or leave out params"],
+    );
+    let e = check(&spec(
+        r#"{"type": "sarima", "order": [1, 0, 1], "window_size": 100}"#,
+        r#", "half_life": 500.0"#,
+    ))
+    .unwrap_err();
+    assert!(e.contains("unknown field `window_size`"), "{e}");
+}
+
 /// `emit_feature_health` beside an `expectile` window reads the window's
 /// memory, as beside an `ewridge` window: refused as "half_life is inf, with
 /// no window_size" though the window was set (review 2026-11-23, SPEC-8
 /// (2)). A window of rows on a clock has no span of the clock to read, and
-/// says so. And a model that refuses a finite `half_life` (`sarima`) is not
-/// told to set one for `min_settled_frac` (SPEC-8 (1)); `garch`, which takes
-/// one since PLAN 768, is.
+/// says so. And a model that refuses a finite `half_life` (`bocpd`) is not
+/// told to set one for `min_settled_frac` (SPEC-8 (1)); `garch` and
+/// `sarima`, which take one since PLAN 768 and 767, are.
 #[test]
 fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_decay() {
     let expectile = |window: &str, clock: &str| {
@@ -1826,18 +1853,26 @@ fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_d
         &["window_rows counts rows"],
     );
     let e = check(
-        r#"{"name": "m", "model": {"type": "sarima", "order": [1, 0, 0]}, "targets": ["y"],
+        r#"{"name": "m", "model": {"type": "bocpd"}, "targets": ["y"],
             "features": [], "min_settled_frac": 0.5}"#,
     )
     .unwrap_err();
     assert!(!e.contains("Set half_life to a finite value"), "{e}");
     assert!(e.contains("min_settled_frac"), "{e}");
-    let e = check(
-        r#"{"name": "m", "model": {"type": "garch"}, "targets": ["y"], "features": [],
-            "min_settled_frac": 0.5}"#,
-    )
-    .unwrap_err();
-    assert!(e.contains("Set half_life to a finite value"), "{e}");
+    for model in [
+        r#"{"type": "garch"}"#,
+        r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+    ] {
+        let e = check(&format!(
+            r#"{{"name": "m", "model": {model}, "targets": ["y"], "features": [],
+                "min_settled_frac": 0.5}}"#
+        ))
+        .unwrap_err();
+        assert!(
+            e.contains("Set half_life to a finite value"),
+            "{model}: {e}"
+        );
+    }
 }
 
 /// Review 584, P3-1 and P4a-3: a model whose prediction reads its newest

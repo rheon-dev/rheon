@@ -11,19 +11,25 @@ use super::*;
 use crate::model::OnlineModel;
 use serde::{Deserialize, Serialize};
 
-fn lcg(s: &mut u64) -> f64 {
+pub(super) fn lcg(s: &mut u64) -> f64 {
     *s = s
         .wrapping_mul(6364136223846793005)
         .wrapping_add(1442695040888963407);
     ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
-fn normal(s: &mut u64) -> f64 {
+pub(super) fn normal(s: &mut u64) -> f64 {
     let (u, v) = (lcg(s), lcg(s));
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
-fn params(ar: &[f64], ma: &[f64], sar: &[f64], sma: &[f64], sigma2: f64) -> SarimaParams {
+pub(super) fn params(
+    ar: &[f64],
+    ma: &[f64],
+    sar: &[f64],
+    sma: &[f64],
+    sigma2: f64,
+) -> SarimaParams {
     SarimaParams {
         exog: vec![],
         ar: ar.to_vec(),
@@ -37,7 +43,7 @@ fn params(ar: &[f64], ma: &[f64], sar: &[f64], sma: &[f64], sigma2: f64) -> Sari
 /// `n` values of the model with `truth`'s parameters and `x` its regressors
 /// (`n x k`, row-major), after a burn-in: the ARMA part by its two
 /// polynomials, integrated, the regressors' part added.
-fn simulate(
+pub(super) fn simulate(
     order: [usize; 3],
     seasonal_order: [usize; 4],
     truth: &SarimaParams,
@@ -92,7 +98,7 @@ fn simulate(
     y.iter().map(|v| v + 10.0).collect()
 }
 
-fn estimated(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaCfg {
+pub(super) fn estimated(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaCfg {
     SarimaCfg {
         n_targets: 1,
         n_features: k,
@@ -108,7 +114,7 @@ fn estimated(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaC
 }
 
 /// Each row's prediction, through `step` with unit clock steps and weights.
-fn run(m: &mut Sarima, ys: &[Option<f64>], x: &[f64], w: &[f64]) -> Vec<f64> {
+pub(super) fn run(m: &mut Sarima, ys: &[Option<f64>], x: &[f64], w: &[f64]) -> Vec<f64> {
     let k = m.cfg().n_features;
     let mut out = Step::default();
     let mut preds = Vec::with_capacity(ys.len());
@@ -119,12 +125,12 @@ fn run(m: &mut Sarima, ys: &[Option<f64>], x: &[f64], w: &[f64]) -> Vec<f64> {
     preds
 }
 
-fn some(ys: &[f64]) -> Vec<Option<f64>> {
+pub(super) fn some(ys: &[f64]) -> Vec<Option<f64>> {
     ys.iter().map(|v| Some(*v)).collect()
 }
 
 /// The first row whose prediction is a number.
-fn opened(preds: &[f64]) -> Option<usize> {
+pub(super) fn opened(preds: &[f64]) -> Option<usize> {
     preds.iter().position(|v| v.is_finite())
 }
 

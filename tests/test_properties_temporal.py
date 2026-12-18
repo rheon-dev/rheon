@@ -980,7 +980,6 @@ N_EFF_EXEMPT = {
     "random_cut_forest": (
         "which forgets by evicting the oldest point once a tree holds tree_size points"
     ),
-    "sarima": "whose estimate weighs every row it has learned",
 }
 
 #: The kinds with a rate for a parameter (``hawkes``' ``kernel_decays``, per

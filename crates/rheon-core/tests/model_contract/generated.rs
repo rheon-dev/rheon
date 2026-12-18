@@ -2041,10 +2041,20 @@ mod generated {
             contract(|| Bandit::new(BanditCfg { policy: p, ..bandit_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// Given and estimated, the estimate plain and decayed (PLAN 767: a
+        /// half-life of 40 rows, whose start buffers at forward weights).
         #[test]
-        fn sarima(rows in stream(2, false), split in 0usize..60, estimated in proptest::bool::ANY) {
+        fn sarima(
+            rows in stream(2, false),
+            split in 0usize..60,
+            estimated in proptest::bool::ANY,
+            decayed in proptest::bool::ANY,
+        ) {
             contract(|| {
-                let c = if estimated { sarima_estimated_cfg() } else { sarima_cfg() };
+                let mut c = if estimated { sarima_estimated_cfg() } else { sarima_cfg() };
+                if estimated && decayed {
+                    c.decay = Decay::Halflife(40.0);
+                }
                 Sarima::new(c).unwrap()
             }, &rows, split)?;
         }
@@ -3498,6 +3508,24 @@ fn sarima_estimated_predict_is_the_step() {
         Some(&waits),
         None,
         HALFLIFE,
+    );
+    // decayed (PLAN 767): `predict` reads the run before the row and its
+    // decay, as the step does, and a step past the factor's underflow takes
+    // each target back to its start in both
+    predict_is_the_step_naming_waits(
+        || {
+            Sarima::new(SarimaCfg {
+                min_weight: 0.0,
+                decay: Decay::Halflife(2000.0),
+                ..sarima_estimated_cfg()
+            })
+            .unwrap()
+        },
+        2,
+        false,
+        Some(&waits),
+        None,
+        2000.0,
     );
 }
 

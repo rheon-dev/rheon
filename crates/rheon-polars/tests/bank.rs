@@ -1138,12 +1138,8 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         } else {
             r#"["y"]"#
         };
-        // `sarima` decays nothing, and refuses a half-life.
-        let decay = if model.contains("sarima") {
-            ""
-        } else {
-            r#""half_life": 50.0, "#
-        };
+        // every kind here takes a half-life (`sarima`'s estimate since PLAN 767)
+        let decay = r#""half_life": 50.0, "#;
         let spec: Spec = serde_json::from_str(&format!(
             r#"{{"name": "s", "model": {model}, "targets": {targets}, "features": {features},
                 {decay}"min_weight": 2.0}}"#

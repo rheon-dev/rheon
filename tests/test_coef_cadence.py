@@ -176,8 +176,8 @@ def kind(name: str, h: float | str, **common) -> dict:
         "garch": dict(targets=["y"], warm_rows=50),
         "dcc": dict(targets=["y", "x1"], margin_warm_rows=50, warm_rows=50),
     }[name]
-    # No half-life: `garch`'s recursion is per observation, and `sarima`
-    # weighs every row it has learned alike.
+    # No half-life: `garch` and `sarima` take one, but a half-life short
+    # enough for this frame never identifies their starts.
     decay = {} if name in ("garch", "sarima") else {"half_life": h}
     return getattr(rp.spec, name)("m", weight="w", **decay, **own, **common)
 

@@ -356,10 +356,9 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
     writes a row, ``T = i - 1`` on a row-count clock (a group's first row
     decays by nothing), and ``min_settled_frac = 0.5`` withholds rows 0 to
     10, naming that gate, with the kind's first field null there, and no row
-    after them for that reason. `seqtest`, `bocpd` and `sarima` take no
-    half-life and are refused by name: an e-process does not forget, a
-    run-length posterior is what forgets, and a SARIMA estimate weighs every
-    row it has learned. It was
+    after them for that reason. `seqtest` and `bocpd` take no half-life and
+    are refused by name: an e-process does not forget, and a run-length
+    posterior is what forgets. It was
     value-tested on `ewridge` alone, the rest for the fields' presence
     (review 2026-10-06, TB7)."""
     kw: dict[str, object] = dict(
@@ -381,7 +380,6 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
         "amf_regressor",
         "half_space_trees",
         "random_cut_forest",
-        "sarima",
     ):
         with pytest.raises(ValueError, match=f"- half_life does not apply to {name}, "):
             build()

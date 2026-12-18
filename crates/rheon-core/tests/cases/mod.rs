@@ -7168,6 +7168,37 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Decayed (PLAN 767), a half-life of 200 rows: the decay in the
+        // settings, and saved 40 rows in, both targets buffering at forward
+        // weights with the forward scale beside them; saved 1,000 rows in,
+        // both targets' runs, each `V` its decayed weight, and the scale,
+        // with no buffer left, back at 1 and not written.
+        case!(
+            "sarima_decayed_buffering",
+            "Sarima",
+            Sarima,
+            Sarima::new(SarimaCfg {
+                decay: Decay::Halflife(200.0),
+                ..sarima_estimated_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        case!(
+            "sarima_decayed_started",
+            "Sarima",
+            Sarima,
+            Sarima::new(SarimaCfg {
+                decay: Decay::Halflife(200.0),
+                ..sarima_estimated_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            1000
+        ),
     ]
     .into_iter()
     .chain(corrchange_clock::cases())

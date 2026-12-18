@@ -1392,8 +1392,7 @@ CASES: list[Case] = [
     ),
     # Each target a seasonal ARMA with the features as regressors, its
     # parameters estimated, every diagnostic on, its groups run to a close;
-    # no half-life (every learned
-    # row counts alike), so no gate on settling toward one either. A slot
+    # its estimate decayed, with no gate on settling toward the half-life. A slot
     # is half a clock unit, so every step is whole slots; the bound is loose
     # so the starts open on this stream.
     Case(
@@ -1404,6 +1403,7 @@ CASES: list[Case] = [
             **OUTPUTS,
             **CLOSE,
             **XY,
+            "half_life": 200.0,
             "order": (1, 0, 1),
             "seasonal_order": (1, 0, 0, 4),
             # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
