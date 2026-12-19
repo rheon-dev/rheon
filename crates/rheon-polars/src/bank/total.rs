@@ -127,9 +127,19 @@ fn analytic_large_model_bytes(spec: &Spec) -> Option<u64> {
             k,
             smooth_lag,
             exog_tvtp,
+            target,
+            order,
+            learn,
             ..
         } => {
-            let chain = rheon_core::Hmm::chain_bytes(*k, spec.k());
+            let chain = if target.is_some() {
+                let order = order.unwrap_or(0);
+                let m = usize::from(spec.fit_intercept) + spec.k() + order;
+                let learn = learn.unwrap_or(true);
+                rheon_core::Hmm::regression_bytes(*k, m, order, learn, learn && exog_tvtp.is_none())
+            } else {
+                rheon_core::Hmm::chain_bytes(*k, spec.k())
+            };
             let smooth = smooth_lag.map_or(0, |l| {
                 usize::try_from(l).map_or(u64::MAX, |lag| {
                     rheon_core::Hmm::smoother_bytes(*k, lag, exog_tvtp.is_some())

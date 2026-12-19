@@ -1704,9 +1704,9 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
-        // Hierarchical dynamic parent prior on EwRidge (schema 72): `prior_weight`,
-        // `prior_include_intercept`, `dynamic_prior`, and `intercept_weight` serialized
-        // non-empty and restored across save/load.
+        // EwRidge's dynamic parent prior (schema 72): `prior_weight`,
+        // `prior_include_intercept`, `dynamic_prior` and `intercept_weight`
+        // non-empty across a save and load.
         case!(
             "ewridge_parent_prior",
             "EwRidge",
@@ -7232,6 +7232,7 @@ pub fn all() -> Vec<Case> {
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
     .chain(spectral_owed::cases())
+    .chain(hmm_switching::cases())
     .collect()
 }
 
@@ -7930,6 +7931,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 // After `case!`, which the part uses.
 mod corrchange_clock;
 mod gate_bound;
+mod hmm_switching;
 mod kish_floor;
 mod rcov_auto;
 mod rv_bocpd_gmm;

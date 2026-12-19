@@ -605,6 +605,22 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             }
         }
         t
+    } else if let crate::ModelKind::Hmm {
+        target: Some(_),
+        order,
+        ..
+    } = &spec.model
+    {
+        // A regime's regression: the intercept, the features, `lag<i>`, then
+        // its variance (`Hmm::regime_fit`).
+        let mut t = Vec::with_capacity(spec.features.len() + 2);
+        if spec.fit_intercept {
+            t.push("intercept".to_string());
+        }
+        t.extend(spec.features.iter().cloned());
+        t.extend((1..=order.unwrap_or(0)).map(|i| format!("lag{i}")));
+        t.push("variance".to_string());
+        t
     } else if matches!(
         spec.model,
         crate::ModelKind::KMeans { .. }
@@ -1564,14 +1580,15 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // hmm's state is hidden: per instance, the filtered and predicted
     // posteriors, the state, the row's log-likelihood, `n_eff` and the
     // state means as `coef`.
-    if let crate::ModelKind::Hmm { k, .. } = &spec.model {
+    if let crate::ModelKind::Hmm { k, target, .. } = &spec.model {
         let smoothed = spec.has_smoother();
         let list = spec.smoothed_is_list();
-        let labels = rheon_core::Hmm::labels_with(*k, smoothed);
-        // Flat slots per instance in `pred`: `2*k + 2` when smoothed states
-        // live in `smoothed_state_list`, matching `SpecDerived::per_model`.
+        let labels = rheon_core::Hmm::labels_full(*k, smoothed, target.is_some());
+        // Flat slots per instance in `pred`: `2*k + 2` (and `pred` under a
+        // target) when smoothed states live in `smoothed_state_list`,
+        // matching `SpecDerived::per_model`.
         let flat_slots = if list {
-            rheon_core::Hmm::n_outputs_for(*k)
+            rheon_core::Hmm::n_outputs_full(*k, false, target.is_some())
         } else {
             labels.len()
         };
@@ -1593,11 +1610,18 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     Some((kind, s)) => (kind, s.parse().ok()),
                     None => (l.as_str(), None),
                 };
-                let mut m = FieldMeta::new(format!("{l}{suffix}"), kind)
-                    .decay(suffix, d)
-                    .src(src);
+                // `pred_<t>` is the target's, the regime-weighted mean,
+                // named as every model's prediction of a target is.
+                let name = match l.as_str() {
+                    "pred" => format!("pred_{}{suffix}", spec.targets[0]),
+                    _ => format!("{l}{suffix}"),
+                };
+                let mut m = FieldMeta::new(name, kind).decay(suffix, d).src(src);
                 m.columns = Some(spec.features.clone());
                 m.state = state;
+                if l == "pred" {
+                    m = m.target(&spec.targets[0]);
+                }
                 fields.push(m);
             }
             if smoothed {

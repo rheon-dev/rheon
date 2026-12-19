@@ -1,0 +1,1564 @@
+//! `hmm` with a target: Markov-switching regression and Markov-switching
+//! autoregression in the intercept form (PLAN 806).
+//!
+//! Each hidden regime `l` regresses the target on the row's regressors
+//! `z` -- an intercept where `fit_intercept` is on, the features, and the
+//! target's last `p` values under `order = p` -- with its own coefficients
+//! and variance:
+//!
+//! ```text
+//! yₜ | zₜ, sₜ = l  ~  N(zₜ'βₗ, σₗ²)
+//! ```
+//!
+//! A coefficient that does not switch is one number shared by every regime,
+//! and so is the variance under `switching_variance = false`, as in
+//! statsmodels' `MarkovRegression`. Under `order = p` this is the
+//! Markov-switching intercept autoregression, `yₜ = νₛₜ + Σᵢ φᵢ,ₛₜ yₜ₋ᵢ +
+//! εₜ` (Krolzig's MSI-AR): the lags are regressors, the chain stays `K`
+//! states, and statsmodels' `MarkovRegression` with the lags as `exog`
+//! computes the same filter. Hamilton's mean form, `yₜ − μₛₜ = Σᵢ φᵢ (yₜ₋ᵢ −
+//! μₛₜ₋ᵢ)` (`MarkovAutoregression`), filters over `K^(p+1)` joint states and
+//! has no closed-form M-step; PLAN 814 holds it, with its cost.
+//!
+//! # The filter
+//!
+//! Hamilton's, as the Gaussian `hmm`'s (`hmm.rs`), with the regime's
+//! density of the target in place of the state's density of the features:
+//!
+//! ```text
+//! p̃ₗ = Σₖ pₖ Πₖₗ                    μₗ = z'βₗ
+//! pred = Σₗ p̃ₗ μₗ                   fₗ = N(y | μₗ, σₗ²)
+//! loglik = ln Σₗ p̃ₗ fₗ              pₗ ← p̃ₗ fₗ / Σ
+//! ```
+//!
+//! At given parameters this is exact. A row whose target is absent steps
+//! the chain without evidence, `p ← p̃`, and learns nothing.
+//!
+//! # Learning: online EM
+//!
+//! The parameters are an online EM's (Cappé 2011, "Online EM algorithm for
+//! hidden Markov models", J. Comput. Graph. Stat. 20(3)). The complete-data
+//! statistics of a row are, for the regime it is in, `w·(z z', z y, y², 1)`,
+//! and for the transition into it, `w·1{sₜ₋₁ = a, sₜ = b}`. The model keeps
+//! their decayed sums' expectations *conditioned on the current regime*,
+//! `ρ(k) = E[Σ λ^age w s | sₜ = k, y₀..ₜ]`, by the forward recursion
+//!
+//! ```text
+//! r(i | k) = pᵢ Πᵢₖ / p̃ₖ                       the regime before, given the one now
+//! ρₜ(k) = Σᵢ r(i | k) · λ ρₜ₋₁(i) + w · s(i, k, yₜ)
+//! Ŝ = Σₖ pₜ(k) ρₜ(k)
+//! ```
+//!
+//! which at fixed parameters is the exact smoothed expectation of the
+//! decayed statistic given every row so far -- what a batch E-step reads --
+//! at `O(K³·D)` a row (`D` the statistic's length). The M-step reads `Ŝ`
+//! aged to the row:
+//!
+//! ```text
+//! (G, b, c, n)ₗ = Ŝ's regime-l block       Σ w z z', Σ w z ỹ, Σ w ỹ², Σ w
+//! β = argmin Σₗ ωₗ [β'(Gₗ + rI)β − 2β'(bₗ + rβ̄ₗ)]   ωₗ = 1/σₗ² where both switch
+//! RSSₗ = cₗ − 2βₗ'bₗ + βₗ'Gₗβₗ
+//! σₗ² = (RSSₗ + P₀ψₗ)/(nₗ + P₀)             or pooled over ℓ when it is shared
+//! Πₖₗ = (Ŝₖₗ + τₖₗ)/Σₗ(Ŝₖₗ + τₖₗ)
+//! ```
+//!
+//! with `r = precision_prior` a ridge toward the prior's coefficients `β̄`,
+//! and `P₀ = prior_rows` rows of a prior variance `ψ`: given parameters, or
+//! the seed's fit. Without them a regime the rows have left keeps
+//! no fit: its Gram is singular and its residual variance 0, where the
+//! likelihood is unbounded. Where every coefficient switches, or the
+//! variance is shared, the coefficient step is exact; where some are shared
+//! and the variances switch, the two are coupled and the step is the
+//! conditional one at the variances in force (ECM, Meng and Rubin 1993),
+//! which still raises the expected likelihood. `ỹ = y − y₀`, `y₀` the first
+//! learned target, under an intercept: a shift the intercept absorbs, which
+//! keeps `c − 2β'b + β'Gβ` from cancelling at a target far from 0.
+//!
+//! What this gives up against statsmodels' batch fit: each row's statistic is
+//! weighed by the parameters in force when it came, not by the final ones,
+//! so the online fit is the batch MLE only in the limit of a slow decay at a
+//! converged fit; EM finds a local optimum, and the regimes are found up to a
+//! permutation; and the prior's `r` and `P₀` move the answer by their share
+//! of the weight.
+//!
+//! # The start
+//!
+//! Given `coefs` and `variances`, the model filters from the first row, and
+//! those parameters are the prior's centre. Otherwise it holds its first
+//! `warm_rows` learned rows (or `warm_span` of the clock), as the Gaussian
+//! `hmm` holds rows to seed its states, and fits them by batch EM to
+//! convergence: a pooled ridge regression, its rows cut into `K` bins of
+//! equal weight by their residual (by its size, where only the variance
+//! switches), each bin's fit the regime's start, then forward-backward
+//! E-steps and the M-step above until the log-likelihood stops rising. A fit
+//! at its iteration cap is a solve failure. The online statistics then start
+//! from one pass of the recursion over the held rows at the fit, so the
+//! first online row continues the batch fit.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Hmm, RowWork};
+
+/// The batch EM's iteration cap at the seeding: a fit that has not stopped
+/// rising by then is a solve failure, and the model goes on from it.
+pub(super) const SEED_ITERATIONS: usize = 1000;
+
+/// The settings that make an [`Hmm`] a Markov-switching regression.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwitchingCfg {
+    /// An intercept, the first regressor (`fit_intercept`).
+    pub intercept: bool,
+    /// Lags of the target as regressors, after the features.
+    pub order: usize,
+    /// Whether each regressor's coefficient switches, in regressor order:
+    /// the intercept, the features, the lags.
+    pub switching: Vec<bool>,
+    /// Whether each regime has its own variance.
+    pub switching_variance: bool,
+    /// Given coefficients, `K` rows of the regressors, row-major.
+    pub coefs: Option<Vec<f64>>,
+    /// Given variances, one per regime.
+    pub variances: Option<Vec<f64>>,
+}
+
+impl SwitchingCfg {
+    /// The regressors: the intercept, `d` features and the lags.
+    pub fn n_regressors(&self, d: usize) -> usize {
+        usize::from(self.intercept) + d + self.order
+    }
+
+    /// One regime's statistic: `z z'`'s packed lower triangle, `z y`, `y²`
+    /// and the weight.
+    pub fn stat_len(m: usize) -> usize {
+        m * (m + 1) / 2 + m + 2
+    }
+
+    /// The state's bytes at `k` regimes and `m` regressors, `None` past
+    /// 64 bits: coefficients, the prior's centre, variances and the prior's
+    /// (`2·K·m + 2·K`), the lags, and Cappé's statistics, `K²·D` for the
+    /// emissions and `K³` for the transitions where they learn.
+    pub fn bytes(k: usize, m: usize, order: usize, learn: bool, learn_t: bool) -> Option<u64> {
+        let (k, m) = (k as u64, m as u64);
+        let d = (m.checked_mul(m.checked_add(1)?)? / 2)
+            .checked_add(m)?
+            .checked_add(2)?;
+        let mut n = k
+            .checked_mul(m)?
+            .checked_mul(2)?
+            .checked_add(k.checked_mul(2)?)?
+            .checked_add(order as u64)?
+            .checked_add(1)?;
+        if learn {
+            n = n.checked_add(k.checked_mul(k)?.checked_mul(d)?)?;
+        }
+        if learn_t {
+            n = n.checked_add(k.checked_mul(k)?.checked_mul(k)?)?;
+        }
+        n.checked_mul(8)
+    }
+
+    /// The checks of the regression's own settings at `k` regimes and `d`
+    /// features.
+    pub(super) fn validate(&self, k: usize, d: usize, learn: bool, no: &mut crate::Refusals) {
+        let m = self.n_regressors(d);
+        if m == 0 {
+            no.refuse(
+                "hmm: a target needs at least one regressor, but there is none: no feature, no \
+                 intercept and no lag. Name a feature, turn fit_intercept on, or set order.",
+            );
+            return;
+        }
+        if self.switching.len() != m {
+            no.refuse(format!(
+                "hmm: the switching flags must hold one value for each of the {m} regressors, \
+                 but they hold {}.",
+                self.switching.len()
+            ));
+            return;
+        }
+        match (&self.coefs, &self.variances) {
+            (Some(c), Some(v)) => {
+                let mut shaped = true;
+                if c.len() != k * m {
+                    shaped = false;
+                    no.refuse(format!(
+                        "hmm: coefs must hold one row of {m} coefficients for each of the {k} \
+                         regimes (the intercept first, then the features, then the lags), but \
+                         it has {} values. Give {} values, in row order.",
+                        c.len(),
+                        k * m
+                    ));
+                }
+                if v.len() != k {
+                    shaped = false;
+                    no.refuse(format!(
+                        "hmm: variances must hold one variance for each of the {k} regimes, but \
+                         it has {} values. Give {k} values.",
+                        v.len()
+                    ));
+                }
+                if let Some(bad) = c.iter().find(|x| !x.is_finite()) {
+                    no.refuse(format!(
+                        "hmm: coefs must be finite, but it holds {bad}. Replace {bad} with a \
+                         finite value."
+                    ));
+                }
+                if let Some(bad) = v.iter().find(|x| !(x.is_finite() && **x > 0.0)) {
+                    no.refuse(format!(
+                        "hmm: each of variances must be finite and above 0, but it holds {bad}. \
+                         Give each regime a positive variance."
+                    ));
+                }
+                if shaped {
+                    for (j, sw) in self.switching.iter().enumerate() {
+                        if !sw && (1..k).any(|l| c[l * m + j] != c[j]) {
+                            no.refuse(format!(
+                                "hmm: regressor {j} (counting from 0) does not switch, so every \
+                                 regime's coefficient on it is the same number, but coefs gives \
+                                 the regimes different ones. Give the same value in each row, or \
+                                 let it switch."
+                            ));
+                        }
+                    }
+                    if !self.switching_variance && v.iter().any(|x| *x != v[0]) {
+                        no.refuse(
+                            "hmm: the variance does not switch, so every regime's is the same \
+                             number, but variances gives the regimes different ones. Give the \
+                             same value for each, or set switching_variance on.",
+                        );
+                    }
+                }
+            }
+            (None, None) => {
+                if !learn {
+                    no.refuse(
+                        "hmm: with learn off, a target's regimes need coefs and variances to \
+                         filter with, but neither is given. Give coefs and variances, or turn \
+                         learn on so the model fits its first rows.",
+                    );
+                }
+            }
+            (c, _) => no.refuse(format!(
+                "hmm: coefs and variances must be given together, but only {} is. Give both, or \
+                 leave out both.",
+                if c.is_some() { "coefs" } else { "variances" }
+            )),
+        }
+    }
+}
+
+/// Working space kept between rows, never state: shown by no `Debug`,
+/// compared equal always, and not copied.
+#[derive(Default)]
+pub(super) struct SwWork {
+    z: Vec<f64>,
+    coef: Vec<f64>,
+    var: Vec<f64>,
+    mu: Vec<f64>,
+    stats: Vec<f64>,
+    solve: Solve,
+    r: Vec<f64>,
+    next_e: Vec<f64>,
+    next_t: Vec<f64>,
+    stat: Vec<f64>,
+}
+
+impl Clone for SwWork {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for SwWork {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for SwWork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SwWork")
+    }
+}
+
+/// The M-step's normal equations and the index maps.
+#[derive(Default)]
+struct Solve {
+    n: Vec<f64>,
+    h: Vec<f64>,
+    rss: Vec<f64>,
+}
+
+/// The regression's state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Switching {
+    /// The coefficients the last learned row left, `K*m` row-major.
+    pub(super) coef: Vec<f64>,
+    /// The variances the last learned row left, one per regime.
+    pub(super) var: Vec<f64>,
+    /// The prior's coefficients `β̄`, `K*m`.
+    pub(super) centre: Vec<f64>,
+    /// The prior's variances `ψ`, one per regime.
+    pub(super) psi: Vec<f64>,
+    /// Cappé's emission statistics, `K*K*D`: conditioned on the regime now
+    /// (outer), each regime's statistic (inner). Empty where nothing learns.
+    pub(super) rho_e: Vec<f64>,
+    /// Cappé's transition statistics, `K*K*K`: conditioned on the regime now
+    /// (outer), the `K*K` counts. Empty where transitions do not learn.
+    pub(super) rho_t: Vec<f64>,
+    /// The target's last values, newest first, at most `order`; `None`
+    /// where a row's target was absent.
+    pub(super) lags: Vec<Option<f64>>,
+    /// `y₀`, the shift of the statistics' target under an intercept: the
+    /// first learned target. `None` before it, and without an intercept.
+    pub(super) y0: Option<f64>,
+    #[serde(skip)]
+    pub(super) work: SwWork,
+}
+
+/// What a read found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SwRead {
+    /// Not seeded: every output null.
+    NotSeeded,
+    /// A lag the row's regressors need is not in hand.
+    NoLags,
+    /// A density or the M-step failed.
+    Failed,
+    /// Read; the update has what it needs. `true` where the target was there.
+    Read(bool),
+}
+
+impl Switching {
+    fn new(k: usize, m: usize, cfg: &SwitchingCfg, learn: bool, learn_t: bool) -> Self {
+        let d = SwitchingCfg::stat_len(m);
+        let (coef, var) = match (&cfg.coefs, &cfg.variances) {
+            (Some(c), Some(v)) => (c.clone(), v.clone()),
+            _ => (vec![0.0; k * m], vec![1.0; k]),
+        };
+        Self {
+            centre: coef.clone(),
+            psi: var.clone(),
+            coef,
+            var,
+            rho_e: if learn {
+                vec![0.0; k * k * d]
+            } else {
+                Vec::new()
+            },
+            rho_t: if learn_t {
+                vec![0.0; k * k * k]
+            } else {
+                Vec::new()
+            },
+            lags: Vec::new(),
+            y0: None,
+            work: SwWork::default(),
+        }
+    }
+
+    /// Whether every saved field has the shape `k`, `m` and the settings
+    /// give it, and holds a value a stream writes.
+    pub(super) fn is_valid(&self, k: usize, m: usize, order: usize, learn: bool, lt: bool) -> bool {
+        let d = SwitchingCfg::stat_len(m);
+        let pos = |v: &f64| v.is_finite() && *v > 0.0;
+        self.coef.len() == k * m
+            && self.centre.len() == k * m
+            && self.var.len() == k
+            && self.psi.len() == k
+            && self.rho_e.len() == if learn { k * k * d } else { 0 }
+            && self.rho_t.len() == if lt { k * k * k } else { 0 }
+            && self.lags.len() <= order
+            && self.lags.iter().flatten().all(|v| v.is_finite())
+            && self.coef.iter().chain(&self.centre).all(|v| v.is_finite())
+            && self.var.iter().all(pos)
+            && self.psi.iter().all(pos)
+            && self.rho_e.iter().chain(&self.rho_t).all(|v| v.is_finite())
+            && self.rho_t.iter().all(|v| *v >= 0.0)
+            && self.y0.is_none_or(f64::is_finite)
+    }
+
+    /// The row's regressors into `z`: `false` where a lag is not in hand.
+    fn regressors(&self, cfg: &SwitchingCfg, x: &[f64], z: &mut Vec<f64>) -> bool {
+        z.clear();
+        if cfg.intercept {
+            z.push(1.0);
+        }
+        z.extend_from_slice(x);
+        if self.lags.len() < cfg.order || self.lags.iter().any(Option::is_none) {
+            return false;
+        }
+        z.extend(self.lags.iter().flatten());
+        true
+    }
+}
+
+/// `w` times the row's statistic, added to `dst`: `z z'`'s packed lower
+/// triangle, `z ỹ`, `ỹ²`, `1`.
+fn add_stat(dst: &mut [f64], z: &[f64], yt: f64, w: f64) {
+    let m = z.len();
+    let mut at = 0;
+    for i in 0..m {
+        let wi = w * z[i];
+        for zj in &z[..=i] {
+            dst[at] += wi * zj;
+            at += 1;
+        }
+    }
+    for zi in z {
+        dst[at] += w * zi * yt;
+        at += 1;
+    }
+    dst[at] += w * yt * yt;
+    dst[at + 1] += w;
+}
+
+/// `G`'s entry `(i, j)` from its packed lower triangle.
+#[inline]
+fn packed(g: &[f64], i: usize, j: usize) -> f64 {
+    let (a, b) = if i >= j { (i, j) } else { (j, i) };
+    g[a * (a + 1) / 2 + b]
+}
+
+/// Cholesky of the `n*n` row-major symmetric matrix in place (its lower
+/// triangle), `false` at a pivot not above 0.
+fn cholesky(a: &mut [f64], n: usize) -> bool {
+    for j in 0..n {
+        let mut s = a[j * n + j];
+        for k in 0..j {
+            s -= a[j * n + k] * a[j * n + k];
+        }
+        if !(s > 0.0 && s.is_finite()) {
+            return false;
+        }
+        let d = s.sqrt();
+        a[j * n + j] = d;
+        for i in (j + 1)..n {
+            let mut s = a[i * n + j];
+            for k in 0..j {
+                s -= a[i * n + k] * a[j * n + k];
+            }
+            a[i * n + j] = s / d;
+        }
+    }
+    true
+}
+
+/// Solve `L L' x = b` in place in `b`, `L` from [`cholesky`].
+fn cholesky_solve(l: &[f64], n: usize, b: &mut [f64]) {
+    for i in 0..n {
+        let mut s = b[i];
+        for k in 0..i {
+            s -= l[i * n + k] * b[k];
+        }
+        b[i] = s / l[i * n + i];
+    }
+    for i in (0..n).rev() {
+        let mut s = b[i];
+        for k in (i + 1)..n {
+            s -= l[k * n + i] * b[k];
+        }
+        b[i] = s / l[i * n + i];
+    }
+}
+
+/// The M-step's inputs beside the statistics.
+pub(super) struct MStep<'a> {
+    pub(super) cfg: &'a SwitchingCfg,
+    pub(super) k: usize,
+    pub(super) m: usize,
+    pub(super) ridge: f64,
+    pub(super) p0: f64,
+    pub(super) centre: &'a [f64],
+    pub(super) psi: &'a [f64],
+    /// The variances in force, the weights of a coupled step.
+    pub(super) var_in: &'a [f64],
+    pub(super) y0: f64,
+}
+
+impl MStep<'_> {
+    /// The parameters of `stats` (`K*D`, each regime's block, `lam` times),
+    /// into `coef` and `var`: `false` where a system will not factorize or a
+    /// variance is not positive, and the outputs are then not to be read.
+    fn solve(
+        &self,
+        stats: &[f64],
+        lam: f64,
+        coef: &mut Vec<f64>,
+        var: &mut Vec<f64>,
+        s: &mut Solve,
+    ) -> bool {
+        let (k, m, sw) = (self.k, self.m, &self.cfg.switching);
+        let dl = SwitchingCfg::stat_len(m);
+        let tri = m * (m + 1) / 2;
+        let w = sw.iter().filter(|v| **v).count();
+        let shared = m - w;
+        // `θ`'s index of regime `l`'s coefficient `j`.
+        let pos = |l: usize, j: usize| -> usize {
+            let before = sw[..j].iter().filter(|v| **v == sw[j]).count();
+            if sw[j] {
+                shared + l * w + before
+            } else {
+                before
+            }
+        };
+        // The intercept's shift: `β̃ = β − y₀ e₀`.
+        let shift = |j: usize| -> f64 {
+            if self.cfg.intercept && j == 0 {
+                self.y0
+            } else {
+                0.0
+            }
+        };
+        coef.clear();
+        coef.resize(k * m, 0.0);
+        var.clear();
+        var.resize(k, 0.0);
+        let coupled = shared > 0 && self.cfg.switching_variance;
+        if shared == 0 {
+            // Every coefficient switches: one system per regime.
+            for l in 0..k {
+                let g = &stats[l * dl..l * dl + tri];
+                let b = &stats[l * dl + tri..l * dl + tri + m];
+                s.n.clear();
+                s.n.resize(m * m, 0.0);
+                for i in 0..m {
+                    for j in 0..=i {
+                        s.n[i * m + j] =
+                            lam * packed(g, i, j) + if i == j { self.ridge } else { 0.0 };
+                    }
+                }
+                s.h.clear();
+                s.h.extend(
+                    (0..m).map(|j| lam * b[j] + self.ridge * (self.centre[l * m + j] - shift(j))),
+                );
+                if !cholesky(&mut s.n, m) {
+                    return false;
+                }
+                cholesky_solve(&s.n, m, &mut s.h);
+                coef[l * m..(l + 1) * m].copy_from_slice(&s.h);
+            }
+        } else {
+            let nt = shared + k * w;
+            s.n.clear();
+            s.n.resize(nt * nt, 0.0);
+            s.h.clear();
+            s.h.resize(nt, 0.0);
+            for l in 0..k {
+                let om = if coupled { 1.0 / self.var_in[l] } else { 1.0 };
+                let g = &stats[l * dl..l * dl + tri];
+                let b = &stats[l * dl + tri..l * dl + tri + m];
+                for (i, bi) in b.iter().enumerate() {
+                    let pi = pos(l, i);
+                    for j in 0..m {
+                        let pj = pos(l, j);
+                        if pj > pi {
+                            continue;
+                        }
+                        let v = lam * packed(g, i, j) + if i == j { self.ridge } else { 0.0 };
+                        s.n[pi * nt + pj] += om * v;
+                    }
+                    s.h[pi] += om * (lam * bi + self.ridge * (self.centre[l * m + i] - shift(i)));
+                }
+            }
+            if !cholesky(&mut s.n, nt) {
+                return false;
+            }
+            cholesky_solve(&s.n, nt, &mut s.h);
+            for l in 0..k {
+                for j in 0..m {
+                    coef[l * m + j] = s.h[pos(l, j)];
+                }
+            }
+        }
+        // The variances, from each regime's residual sum at its `β̃`.
+        s.rss.clear();
+        let (mut rss_all, mut n_all) = (0.0, 0.0);
+        for l in 0..k {
+            let base = l * dl;
+            let g = &stats[base..base + tri];
+            let b = &stats[base + tri..base + tri + m];
+            let c = lam * stats[base + tri + m];
+            let n = lam * stats[base + tri + m + 1];
+            let beta = &coef[l * m..(l + 1) * m];
+            let mut quad = 0.0;
+            let mut cross = 0.0;
+            for (i, (bi, ci)) in beta.iter().zip(b).enumerate() {
+                cross += bi * ci;
+                let mut row = 0.0;
+                for (j, bj) in beta.iter().enumerate() {
+                    row += packed(g, i, j) * bj;
+                }
+                quad += bi * row;
+            }
+            let rss = (c - 2.0 * lam * cross + lam * quad).max(0.0);
+            s.rss.push(rss);
+            rss_all += rss;
+            n_all += n;
+            if self.cfg.switching_variance {
+                var[l] = (rss + self.p0 * self.psi[l]) / (n + self.p0);
+            }
+        }
+        if !self.cfg.switching_variance {
+            let v = (rss_all + self.p0 * self.psi[0]) / (n_all + self.p0);
+            var.iter_mut().for_each(|x| *x = v);
+        }
+        for l in 0..k {
+            for j in 0..m {
+                coef[l * m + j] += shift(j);
+            }
+        }
+        var.iter().all(|v| v.is_finite() && *v > 0.0) && coef.iter().all(|v| v.is_finite())
+    }
+}
+
+/// `ln N(y | μ, σ²)`.
+#[inline]
+fn log_normal(y: f64, mu: f64, var: f64) -> f64 {
+    let e = y - mu;
+    -0.5 * ((2.0 * std::f64::consts::PI * var).ln() + e * e / var)
+}
+
+impl Hmm {
+    /// The regression's settings, where the model has a target.
+    pub fn switching_cfg(&self) -> Option<&SwitchingCfg> {
+        self.cfg.switching()
+    }
+
+    pub(super) fn sw(&self) -> Option<&Switching> {
+        self.extras.as_deref().and_then(|e| e.switching.as_deref())
+    }
+
+    fn sw_mut(&mut self) -> Option<&mut Switching> {
+        self.extras
+            .as_deref_mut()
+            .and_then(|e| e.switching.as_deref_mut())
+    }
+
+    /// The regressors, where the model has a target.
+    pub fn n_regressors(&self) -> Option<usize> {
+        self.cfg
+            .switching()
+            .map(|c| c.n_regressors(self.cfg.n_features))
+    }
+
+    /// Each regime's coefficients then its variance, as the last learned row
+    /// left them, where the model has a target.
+    pub fn regime_fit(&self, l: usize) -> Option<Vec<f64>> {
+        let (sw, m) = (self.sw()?, self.n_regressors()?);
+        let mut out = sw.coef[l * m..(l + 1) * m].to_vec();
+        out.push(sw.var[l]);
+        Some(out)
+    }
+
+    /// The prior variance's rows, `P₀`: `prior_rows`, 1 by default.
+    fn sw_p0(&self) -> f64 {
+        self.cfg.prior_rows.unwrap_or(1.0)
+    }
+
+    fn sw_learns(&self) -> bool {
+        self.cfg.learn
+    }
+
+    /// The regression's state at the build.
+    pub(super) fn switching_state(cfg: &super::HmmCfg) -> Option<Box<Switching>> {
+        let sc = cfg.switching()?;
+        let m = sc.n_regressors(cfg.n_features);
+        let learn_t = cfg.learn && cfg.tvtp.is_none();
+        Some(Box::new(Switching::new(cfg.k, m, sc, cfg.learn, learn_t)))
+    }
+
+    /// `Ŝ`'s emission blocks, `Σₖ pₖ (lam · ρₑ(k))`, into `stats`.
+    fn sw_expected(sw: &Switching, p: &[f64], k: usize, lam: f64, stats: &mut Vec<f64>) {
+        let dd = sw.rho_e.len() / (k * k).max(1);
+        stats.clear();
+        stats.resize(k * dd, 0.0);
+        for (kk, &pk) in p.iter().enumerate() {
+            let block = &sw.rho_e[kk * k * dd..(kk + 1) * k * dd];
+            for (o, v) in stats.iter_mut().zip(block) {
+                *o += pk * (lam * v);
+            }
+        }
+    }
+
+    /// The parameters in force at a row whose clock decays by `lam`, into
+    /// `work.coef` and `work.var`: the M-step of the statistics aged to the
+    /// row where the model learns, the fixed ones where it does not.
+    fn sw_params_into(&self, lam: f64, work: &mut SwWork) -> bool {
+        let sw = self.sw().expect("switching");
+        let sc = self.cfg.switching().expect("switching");
+        if !self.sw_learns() {
+            work.coef.clone_from(&sw.coef);
+            work.var.clone_from(&sw.var);
+            return true;
+        }
+        let (k, m) = (self.cfg.k, sc.n_regressors(self.cfg.n_features));
+        Self::sw_expected(sw, &self.p, k, lam, &mut work.stats);
+        let ms = MStep {
+            cfg: sc,
+            k,
+            m,
+            ridge: self.cfg.precision_prior,
+            p0: self.sw_p0(),
+            centre: &sw.centre,
+            psi: &sw.psi,
+            var_in: &sw.var,
+            y0: sw.y0.unwrap_or(0.0),
+        };
+        ms.solve(
+            &work.stats,
+            1.0,
+            &mut work.coef,
+            &mut work.var,
+            &mut work.solve,
+        )
+    }
+
+    /// The row's outputs under a target, written over `out`, with what the
+    /// update needs in `work` and `sw_work`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn sw_read_into(
+        &self,
+        x: &[f64],
+        y: Option<f64>,
+        exog: Option<f64>,
+        lam: f64,
+        out: &mut Vec<f64>,
+        work: &mut RowWork,
+        sw_work: &mut SwWork,
+    ) -> SwRead {
+        let k = self.cfg.k;
+        let smooth = self.smoother().is_some();
+        let n_out = Self::n_outputs_full(k, smooth, true);
+        let nan = |out: &mut Vec<f64>| {
+            out.clear();
+            out.resize(n_out, f64::NAN);
+        };
+        if !self.seeded {
+            nan(out);
+            return SwRead::NotSeeded;
+        }
+        let sw = self.sw().expect("switching");
+        let sc = self.cfg.switching().expect("switching");
+        let m = sc.n_regressors(self.cfg.n_features);
+        if !sw.regressors(sc, x, &mut sw_work.z) {
+            nan(out);
+            return SwRead::NoLags;
+        }
+        self.transition_at_into(exog, lam, work);
+        if !self.sw_params_into(lam, sw_work) {
+            nan(out);
+            return SwRead::Failed;
+        }
+        let RowWork {
+            pi,
+            pred,
+            logf,
+            f_cur,
+            post,
+            terms,
+            exps,
+            ..
+        } = work;
+        pred.clear();
+        pred.resize(k, 0.0);
+        for (kk, &pk) in self.p.iter().enumerate() {
+            for (l, o) in pred.iter_mut().enumerate() {
+                *o += pk * pi[kk * k + l];
+            }
+        }
+        sw_work.mu.clear();
+        for l in 0..k {
+            let beta = &sw_work.coef[l * m..(l + 1) * m];
+            sw_work
+                .mu
+                .push(beta.iter().zip(&sw_work.z).map(|(b, z)| b * z).sum::<f64>());
+        }
+        let mean: f64 = pred.iter().zip(&sw_work.mu).map(|(p, mu)| p * mu).sum();
+        logf.clear();
+        let loglik = if let Some(y) = y {
+            logf.extend((0..k).map(|l| log_normal(y, sw_work.mu[l], sw_work.var[l])));
+            terms.clear();
+            terms.extend((0..k).map(|l| {
+                if pred[l] > 0.0 {
+                    pred[l].ln() + logf[l]
+                } else {
+                    f64::NEG_INFINITY
+                }
+            }));
+            let top = terms.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            if !top.is_finite() {
+                nan(out);
+                return SwRead::Failed;
+            }
+            exps.clear();
+            exps.extend(terms.iter().map(|v| (v - top).exp()));
+            let z: f64 = exps.iter().sum();
+            post.clear();
+            post.extend(exps.iter().map(|e| e / z));
+            top + z.ln()
+        } else {
+            // No evidence: every regime's density is 1.
+            logf.resize(k, 0.0);
+            post.clone_from(pred);
+            f64::NAN
+        };
+        let mut best = 0;
+        for l in 1..k {
+            if pred[l] > pred[best] {
+                best = l;
+            }
+        }
+        out.clear();
+        out.extend_from_slice(&self.p);
+        out.extend_from_slice(pred);
+        out.push(best as f64);
+        out.push(loglik);
+        out.push(mean);
+        if let Some(sm) = self.smoother() {
+            let top_f = logf
+                .iter()
+                .zip(pred.iter())
+                .filter(|(_, p)| **p > 0.0)
+                .map(|(v, _)| *v)
+                .fold(f64::NEG_INFINITY, f64::max);
+            f_cur.clear();
+            f_cur.extend(logf.iter().map(|v| (v - top_f).min(0.0).exp()));
+            let start = out.len();
+            out.resize(start + k, f64::NAN);
+            if sm.span().is_none() {
+                sm.read(pi, f_cur, &mut out[start..start + k]);
+            }
+        }
+        if self.n_eff < self.cfg.min_weight {
+            nan(out);
+        }
+        SwRead::Read(y.is_some())
+    }
+
+    /// `predict` under a target: the read at the row's decay, nothing moved.
+    pub(super) fn sw_predict(
+        &self,
+        x: &[f64],
+        y: Option<f64>,
+        exog: Option<f64>,
+        d_clock: f64,
+    ) -> crate::Step {
+        let mut out = crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
+            pred: Vec::new(),
+            n_eff: self.n_eff,
+            extra: None,
+        };
+        let mut work = RowWork::default();
+        let mut sw_work = SwWork::default();
+        let lam = self.counts_lam(d_clock);
+        let lam_e = if self.sw_learns() {
+            self.cfg.decay.factor(d_clock)
+        } else {
+            1.0
+        };
+        // The emission statistics age by the row's decay as the counts do;
+        // the read takes one factor, so where only one of them learns the
+        // other's is 1 and reads nothing.
+        let lam = if self.cfg.tvtp.is_some() { lam_e } else { lam };
+        if self.sw_read_into(x, y, exog, lam, &mut out.pred, &mut work, &mut sw_work)
+            == SwRead::NoLags
+        {
+            out.withheld = crate::Reason::WarmRows;
+        }
+        out
+    }
+
+    /// A usable row's step under a target.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn sw_step_in(
+        &mut self,
+        x: &[f64],
+        y: Option<f64>,
+        exog: Option<f64>,
+        d_clock: f64,
+        weight: f64,
+        out: &mut crate::Step,
+        work: &mut RowWork,
+    ) {
+        let learn = self.sw_learns();
+        let lam = self.cfg.decay.factor(d_clock);
+        // Every decayed sum ages over the row's clock before it is read, on
+        // every row, as the Gaussian model's counts do: a zero-weight row
+        // ages them as the gap it sits in would.
+        if learn {
+            self.a.iter_mut().for_each(|v| *v *= lam);
+            let sw = self.sw_mut().expect("switching");
+            sw.rho_e.iter_mut().for_each(|v| *v *= lam);
+            sw.rho_t.iter_mut().for_each(|v| *v *= lam);
+        }
+        let mut sw_work = std::mem::take(&mut self.sw_mut().expect("switching").work);
+        let read = self.sw_read_into(x, y, exog, 1.0, &mut out.pred, work, &mut sw_work);
+        out.n_eff = self.n_eff;
+        out.extra = None;
+        if read == SwRead::NoLags {
+            out.withheld = crate::Reason::WarmRows;
+        }
+        for (_, w) in &mut self.buffer {
+            *w *= lam;
+        }
+        if weight <= 0.0 {
+            let emitted_ok =
+                self.seeded && matches!(read, SwRead::Read(_)) && self.smoothed_read(&out.pred);
+            self.n_eff *= lam;
+            if let Some(sm) = self.smoother_mut() {
+                sm.zero_weight(emitted_ok);
+            }
+            self.sw_mut().expect("switching").work = sw_work;
+            return;
+        }
+        let before = self.n_eff;
+        self.n_eff = lam * before + if y.is_some() { weight } else { 0.0 };
+        let has_z = read != SwRead::NoLags && {
+            let sw = self.sw().expect("switching");
+            let sc = self.cfg.switching().expect("switching");
+            sw.regressors(sc, x, &mut sw_work.z)
+        };
+        if !self.seeded {
+            if let Some(sm) = self.smoother_mut() {
+                sm.discard_row();
+            }
+            if let (true, Some(yv)) = (has_z, y) {
+                let mut row = sw_work.z.clone();
+                row.push(yv);
+                if self.cfg.tvtp.is_some() {
+                    row.push(exog.filter(|v| v.is_finite()).unwrap_or(0.0));
+                }
+                self.buffer.push((row, weight));
+            }
+            self.sw_push_lag(y);
+            let span = self.cfg.warm_clock.zip(self.row_stamp);
+            let due = match span {
+                Some((d, now)) => crate::clock_span::start_due(
+                    &mut self.warm_first,
+                    now,
+                    d,
+                    self.buffer.len(),
+                    self.cfg.k,
+                ),
+                None => self.buffer.len() >= self.cfg.warm_rows,
+            };
+            if span.is_some() {
+                let (bytes, cap) = (self.warm_bytes(self.buffer.len()), self.warm_cap());
+                self.held_cap().note(bytes, cap);
+            }
+            self.sw_mut().expect("switching").work = sw_work;
+            if due && !self.buffer.is_empty() {
+                self.sw_seed();
+            }
+            return;
+        }
+        let SwRead::Read(_) = read else {
+            if read == SwRead::Failed {
+                self.solve_failures += 1;
+            }
+            // A row the model could not read teaches nothing, and the chain
+            // stays where it was.
+            self.n_eff = lam * before;
+            if let Some(sm) = self.smoother_mut() {
+                sm.discard_row();
+            }
+            self.sw_push_lag(y);
+            self.sw_mut().expect("switching").work = sw_work;
+            return;
+        };
+        if learn {
+            self.sw_update(y, weight, work, &mut sw_work);
+        }
+        let emitted_ok = self.smoothed_read(&out.pred);
+        self.smooth_advance(work, emitted_ok);
+        std::mem::swap(&mut self.p, &mut work.post);
+        self.sw_push_lag(y);
+        if learn {
+            // The fit after the row, which `coef` reports and the next row's
+            // coupled step weighs by.
+            let ok = self.sw_params_into(1.0, &mut sw_work);
+            let sw = self.sw_mut().expect("switching");
+            if ok {
+                sw.coef.clone_from(&sw_work.coef);
+                sw.var.clone_from(&sw_work.var);
+            } else {
+                self.solve_failures += 1;
+            }
+        }
+        self.sw_mut().expect("switching").work = sw_work;
+    }
+
+    /// The target into the lag ring, newest first; `None` where it is absent.
+    fn sw_push_lag(&mut self, y: Option<f64>) {
+        let order = self.cfg.switching().map_or(0, |c| c.order);
+        if order == 0 {
+            return;
+        }
+        let sw = self.sw_mut().expect("switching");
+        sw.lags.insert(0, y);
+        sw.lags.truncate(order);
+    }
+
+    /// Cappé's recursion over the row: `ρ(k) ← Σᵢ r(i|k) ρ(i) + w s(i, k,
+    /// y)` from the row's `Π` and `p̃` in `work`, then `a = Σₖ pₖ ρₜ(k)`
+    /// at the row's filtered `p` (`work.post`). The statistics have aged
+    /// already.
+    fn sw_update(&mut self, y: Option<f64>, weight: f64, work: &RowWork, sw_work: &mut SwWork) {
+        let k = self.cfg.k;
+        let m = self.n_regressors().expect("switching");
+        let dl = SwitchingCfg::stat_len(m);
+        // `r(i|k)`, `K*K` with `k` outer.
+        sw_work.r.clear();
+        sw_work.r.resize(k * k, 0.0);
+        for kk in 0..k {
+            let den = work.pred[kk];
+            for i in 0..k {
+                sw_work.r[kk * k + i] = if den > 0.0 {
+                    self.p[i] * work.pi[i * k + kk] / den
+                } else {
+                    self.p[i]
+                };
+            }
+        }
+        let y0 = {
+            let intercept = self.cfg.switching().is_some_and(|c| c.intercept);
+            let sw = self.sw_mut().expect("switching");
+            if intercept && sw.y0.is_none() {
+                sw.y0 = y;
+            }
+            sw.y0.unwrap_or(0.0)
+        };
+        sw_work.stat.clear();
+        sw_work.stat.resize(dl, 0.0);
+        if let Some(yv) = y {
+            add_stat(&mut sw_work.stat, &sw_work.z, yv - y0, weight);
+        }
+        let sw = self.sw_mut().expect("switching");
+        let kd = k * dl;
+        sw_work.next_e.clear();
+        sw_work.next_e.resize(k * kd, 0.0);
+        for kk in 0..k {
+            let dst = &mut sw_work.next_e[kk * kd..(kk + 1) * kd];
+            for i in 0..k {
+                let r = sw_work.r[kk * k + i];
+                if r == 0.0 {
+                    continue;
+                }
+                for (o, v) in dst.iter_mut().zip(&sw.rho_e[i * kd..(i + 1) * kd]) {
+                    *o += r * v;
+                }
+            }
+            if y.is_some() {
+                for (o, v) in dst[kk * dl..(kk + 1) * dl].iter_mut().zip(&sw_work.stat) {
+                    *o += v;
+                }
+            }
+        }
+        std::mem::swap(&mut sw.rho_e, &mut sw_work.next_e);
+        if !sw.rho_t.is_empty() {
+            let kt = k * k;
+            sw_work.next_t.clear();
+            sw_work.next_t.resize(k * kt, 0.0);
+            for kk in 0..k {
+                let dst = &mut sw_work.next_t[kk * kt..(kk + 1) * kt];
+                for i in 0..k {
+                    let r = sw_work.r[kk * k + i];
+                    if r == 0.0 {
+                        continue;
+                    }
+                    for (o, v) in dst.iter_mut().zip(&sw.rho_t[i * kt..(i + 1) * kt]) {
+                        *o += r * v;
+                    }
+                }
+                if y.is_some() {
+                    for a in 0..k {
+                        dst[a * k + kk] += weight * sw_work.r[kk * k + a];
+                    }
+                }
+            }
+            std::mem::swap(&mut sw.rho_t, &mut sw_work.next_t);
+            let rho_t = std::mem::take(&mut sw.rho_t);
+            self.a.iter_mut().for_each(|v| *v = 0.0);
+            for (kk, &pk) in work.post.iter().enumerate() {
+                for (o, v) in self.a.iter_mut().zip(&rho_t[kk * kt..(kk + 1) * kt]) {
+                    *o += pk * v;
+                }
+            }
+            self.sw_mut().expect("switching").rho_t = rho_t;
+        }
+    }
+}
+
+impl Hmm {
+    /// A break in the lag ring (a session change, a capped gap): the lags
+    /// start over, and nothing else moves.
+    pub(super) fn sw_clear_lags(&mut self) {
+        if let Some(sw) = self.sw_mut() {
+            sw.lags.clear();
+        }
+    }
+
+    /// A loaded state with a target, checked as `restore` checks the
+    /// Gaussian one: every field the shape its settings give it, and every
+    /// weight a value a stream writes.
+    pub(super) fn sw_restored(self) -> Result<Self, crate::StateError> {
+        let sc = self.cfg.switching().expect("switching");
+        let (k, d) = (self.cfg.k, self.cfg.n_features);
+        let m = sc.n_regressors(d);
+        let width = m + 1 + usize::from(self.cfg.tvtp.is_some());
+        let learn_t = self.cfg.learn && self.cfg.tvtp.is_none();
+        let smoother_ok = match (self.cfg.smooth_lag(), self.smoother()) {
+            (Some(lag), Some(sm)) => sm.is_valid(k, lag, self.cfg.tvtp.is_some()),
+            (None, Some(sm)) if self.cfg.smooth_span().is_some() => {
+                sm.span() == self.cfg.smooth_span() && sm.is_valid(k, 0, self.cfg.tvtp.is_some())
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+        let shaped = self.states.is_empty()
+            && self.diag_states.is_empty()
+            && self.factor_states.is_empty()
+            && self.spherical_states().is_empty()
+            && self.data_w().is_empty()
+            && self.stabilized.is_none()
+            && self.p.len() == k
+            && self.a.len() == k * k
+            && self.buffer.iter().all(|(x, _)| x.len() == width)
+            && !(self.seeded && !self.buffer.is_empty())
+            && self.place.is_some()
+                == (self.cfg.warm_clock.is_some() || self.cfg.smooth_span().is_some())
+            && !(self.warm_first.is_some() && self.cfg.warm_clock.is_none())
+            && !(self.over.is_some()
+                && self.cfg.warm_clock.is_none()
+                && self.cfg.smooth_span().is_none())
+            && smoother_ok
+            && self
+                .sw()
+                .is_some_and(|sw| sw.is_valid(k, m, sc.order, self.cfg.learn, learn_t));
+        if !shaped {
+            return Err(crate::model::damaged(
+                "hmm",
+                "its saved values have the wrong shape",
+            ));
+        }
+        let weights_ok = non_neg(self.n_eff)
+            && self.p.iter().copied().all(non_neg)
+            && self.p.iter().sum::<f64>() > 0.0
+            && self.a.iter().copied().all(non_neg)
+            && self
+                .buffer
+                .iter()
+                .all(|(x, w)| non_neg(*w) && x.iter().all(|v| v.is_finite()));
+        if !weights_ok {
+            return Err(crate::model::damaged(
+                "hmm",
+                "its saved weights hold a value no stream writes",
+            ));
+        }
+        if self.cfg.warm_clock.is_some() {
+            let bytes = self.warm_bytes(self.buffer.len());
+            let cap = self.warm_cap();
+            if bytes > cap {
+                return Err(crate::model::damaged(
+                    "hmm",
+                    format!("it holds {bytes} bytes, past its warm-up cap of {cap}"),
+                ));
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// One row the seeding holds: regressors, target, exogenous value, weight.
+pub(super) struct HeldRow<'a> {
+    pub(super) z: &'a [f64],
+    pub(super) y: f64,
+    pub(super) exog: Option<f64>,
+    pub(super) w: f64,
+}
+
+impl Hmm {
+    /// The rows the seeding holds, read from the buffer.
+    fn sw_held(&self, m: usize) -> Vec<HeldRow<'_>> {
+        let tvtp = self.cfg.tvtp.is_some();
+        self.buffer
+            .iter()
+            .map(|(row, w)| HeldRow {
+                z: &row[..m],
+                y: row[m],
+                exog: tvtp.then(|| row[m + 1]),
+                w: *w,
+            })
+            .collect()
+    }
+
+    /// Seed the regimes from the held rows by batch EM (the module docs).
+    pub(super) fn sw_seed(&mut self) {
+        let k = self.cfg.k;
+        let sc = self.cfg.switching().expect("switching").clone();
+        let m = sc.n_regressors(self.cfg.n_features);
+        let dl = SwitchingCfg::stat_len(m);
+        let ridge = self.cfg.precision_prior;
+        let p0 = self.sw_p0();
+        let rows_owned: Vec<(Vec<f64>, f64, Option<f64>, f64)> = self
+            .sw_held(m)
+            .iter()
+            .map(|r| (r.z.to_vec(), r.y, r.exog, r.w))
+            .collect();
+        let held: Vec<HeldRow<'_>> = rows_owned
+            .iter()
+            .map(|(z, y, e, w)| HeldRow {
+                z,
+                y: *y,
+                exog: *e,
+                w: *w,
+            })
+            .collect();
+        let y0 = if sc.intercept { held[0].y } else { 0.0 };
+        // The pooled ridge fit, its residuals, and their variance.
+        let mut pooled = vec![0.0; dl];
+        for r in &held {
+            add_stat(&mut pooled, r.z, r.y - y0, r.w);
+        }
+        let mut s = Solve::default();
+        let mut pc = Vec::new();
+        let mut pv = Vec::new();
+        let one = SwitchingCfg {
+            switching: vec![true; m],
+            switching_variance: true,
+            ..sc.clone()
+        };
+        let zeros = vec![0.0; m];
+        let (one_psi, one_var) = ([1.0], [1.0]);
+        let pooled_ms = MStep {
+            cfg: &one,
+            k: 1,
+            m,
+            ridge,
+            p0: 0.0,
+            centre: &zeros,
+            psi: &one_psi,
+            var_in: &one_var,
+            y0: 0.0,
+        };
+        // `pc` is in shifted units here: the centre is 0 and `y₀` is 0.
+        let ok = pooled_ms.solve(&pooled, 1.0, &mut pc, &mut pv, &mut s);
+        let resid: Vec<f64> = held
+            .iter()
+            .map(|r| {
+                let fit: f64 = if ok {
+                    r.z.iter().zip(&pc).map(|(z, b)| z * b).sum()
+                } else {
+                    0.0
+                };
+                r.y - y0 - fit
+            })
+            .collect();
+        let wsum: f64 = held.iter().map(|r| r.w).sum();
+        let rmean = held.iter().zip(&resid).map(|(r, e)| r.w * e).sum::<f64>() / wsum;
+        let mut v = held
+            .iter()
+            .zip(&resid)
+            .map(|(r, e)| r.w * (e - rmean) * (e - rmean))
+            .sum::<f64>()
+            / wsum;
+        if !(v > 0.0 && v.is_finite()) {
+            // A target the regressors fit exactly: a variance at the rounding
+            // of the target's scale, so that every density is finite.
+            let scale = held.iter().map(|r| r.w * (r.y - y0).powi(2)).sum::<f64>() / wsum;
+            v = f64::EPSILON * (1.0 + scale);
+        }
+        // The pooled fit in the target's units, every regime's prior centre.
+        let mut centre = vec![0.0; k * m];
+        for l in 0..k {
+            for j in 0..m {
+                centre[l * m + j] =
+                    if ok { pc[j] } else { 0.0 } + if sc.intercept && j == 0 { y0 } else { 0.0 };
+            }
+        }
+        let psi = vec![v; k];
+        // The rows cut into `K` bins of equal weight by their residual, or
+        // its size where only the variance switches.
+        let any_switch = sc.switching.iter().any(|v| *v);
+        let mut order: Vec<usize> = (0..held.len()).collect();
+        let key = |i: usize| if any_switch { resid[i] } else { resid[i].abs() };
+        order.sort_by(|&a, &b| key(a).total_cmp(&key(b)).then(a.cmp(&b)));
+        let mut stats = vec![0.0; k * dl];
+        let mut cum = 0.0;
+        for &i in &order {
+            let r = &held[i];
+            let mid = cum + 0.5 * r.w;
+            cum += r.w;
+            let l = ((mid / wsum * k as f64) as usize).min(k - 1);
+            add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w);
+        }
+        let mut coef = Vec::new();
+        let mut var = Vec::new();
+        let start = MStep {
+            cfg: &sc,
+            k,
+            m,
+            ridge,
+            p0,
+            centre: &centre,
+            psi: &psi,
+            var_in: &psi,
+            y0,
+        };
+        if !start.solve(&stats, 1.0, &mut coef, &mut var, &mut s) {
+            coef.clone_from(&centre);
+            var.clone_from(&psi);
+            self.solve_failures += 1;
+        }
+        let learn_t = self.cfg.tvtp.is_none();
+        self.a.iter_mut().for_each(|v| *v = 0.0);
+        // Batch EM: forward-backward at the parameters, the M-step of what it
+        // expects, until the log-likelihood stops rising.
+        let mut last = f64::NEG_INFINITY;
+        let mut converged = false;
+        let mut trans = vec![0.0; k * k];
+        for _ in 0..SEED_ITERATIONS {
+            let Some(ll) = self.sw_forward_backward(&held, &coef, &var, y0, &mut stats, &mut trans)
+            else {
+                self.solve_failures += 1;
+                break;
+            };
+            if learn_t {
+                self.a.copy_from_slice(&trans);
+            }
+            let ms = MStep {
+                cfg: &sc,
+                k,
+                m,
+                ridge,
+                p0,
+                centre: &centre,
+                psi: &psi,
+                var_in: &var,
+                y0,
+            };
+            let (mut c2, mut v2) = (Vec::new(), Vec::new());
+            if !ms.solve(&stats, 1.0, &mut c2, &mut v2, &mut s) {
+                self.solve_failures += 1;
+                break;
+            }
+            coef = c2;
+            var = v2;
+            // EM raises the likelihood at every step; a rise at the rounding
+            // of its size is the fixed point.
+            let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());
+            if ll - last <= tol {
+                converged = true;
+                break;
+            }
+            last = ll;
+        }
+        if !converged {
+            self.solve_failures += 1;
+        }
+        // The online statistics from one pass of the recursion at the fit,
+        // which is the batch E-step's expectation conditioned on the last
+        // held row's regime.
+        self.seeded = true;
+        {
+            let sw = self.sw_mut().expect("switching");
+            sw.coef.clone_from(&coef);
+            sw.var.clone_from(&var);
+            sw.centre.clone_from(&coef);
+            sw.psi.clone_from(&var);
+            sw.y0 = sc.intercept.then_some(y0);
+        }
+        self.sw_replay(&held, &coef, &var, y0);
+        self.buffer.clear();
+        if let Some(sm) = self.smoother_mut() {
+            sm.discard_row();
+        }
+    }
+
+    /// Cappé's recursion over `held` from the start, at fixed parameters --
+    /// `coef`, `var`, and the `Π` the counts in force give -- leaving the
+    /// statistics, the counts and the filter of the rows at them (`y₀` the
+    /// statistics' shift).
+    pub(super) fn sw_replay(&mut self, held: &[HeldRow<'_>], coef: &[f64], var: &[f64], y0: f64) {
+        let k = self.cfg.k;
+        let m = coef.len() / k;
+        {
+            let intercept = self.cfg.switching().is_some_and(|c| c.intercept);
+            let sw = self.sw_mut().expect("switching");
+            sw.rho_e.iter_mut().for_each(|v| *v = 0.0);
+            sw.rho_t.iter_mut().for_each(|v| *v = 0.0);
+            sw.y0 = intercept.then_some(y0);
+        }
+        // `Π` is the fit's throughout: the counts it is read from are put
+        // back for each row's read, and the recursion's left at the end.
+        let counts = self.a.clone();
+        self.p.iter_mut().for_each(|v| *v = 1.0 / k as f64);
+        let mut work = RowWork::default();
+        let mut sw_work = SwWork::default();
+        for r in held {
+            let after = std::mem::replace(&mut self.a, counts.clone());
+            self.transition_at_into(r.exog, 1.0, &mut work);
+            self.a = after;
+            sw_work.z.clear();
+            sw_work.z.extend_from_slice(r.z);
+            let RowWork { pi, pred, post, .. } = &mut work;
+            pred.clear();
+            pred.resize(k, 0.0);
+            for (kk, &pk) in self.p.iter().enumerate() {
+                for (l, o) in pred.iter_mut().enumerate() {
+                    *o += pk * pi[kk * k + l];
+                }
+            }
+            let terms: Vec<f64> = (0..k)
+                .map(|l| {
+                    let mu: f64 = coef[l * m..(l + 1) * m]
+                        .iter()
+                        .zip(r.z)
+                        .map(|(b, z)| b * z)
+                        .sum();
+                    if pred[l] > 0.0 {
+                        pred[l].ln() + log_normal(r.y, mu, var[l])
+                    } else {
+                        f64::NEG_INFINITY
+                    }
+                })
+                .collect();
+            let top = terms.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            post.clear();
+            if top.is_finite() {
+                let e: Vec<f64> = terms.iter().map(|t| (t - top).exp()).collect();
+                let zsum: f64 = e.iter().sum();
+                post.extend(e.iter().map(|v| v / zsum));
+            } else {
+                post.clone_from(pred);
+            }
+            self.sw_update(Some(r.y), r.w, &work, &mut sw_work);
+            std::mem::swap(&mut self.p, &mut work.post);
+        }
+    }
+
+    /// One forward-backward pass over the held rows at the parameters:
+    /// each regime's expected statistic into `stats` (`K*D`), the expected
+    /// transitions into `trans` (`K*K`), and the log-likelihood. `None` where
+    /// a row has no density under any regime.
+    pub(super) fn sw_forward_backward(
+        &self,
+        held: &[HeldRow<'_>],
+        coef: &[f64],
+        var: &[f64],
+        y0: f64,
+        stats: &mut [f64],
+        trans: &mut [f64],
+    ) -> Option<f64> {
+        let k = self.cfg.k;
+        let n = held.len();
+        let m = coef.len() / k;
+        let dl = SwitchingCfg::stat_len(m);
+        let mut work = RowWork::default();
+        let mut pis = Vec::with_capacity(n * k * k);
+        let mut f = vec![0.0; n * k];
+        let mut alpha = vec![0.0; n * k];
+        let mut ll = 0.0;
+        let mut prev = vec![1.0 / k as f64; k];
+        for (t, r) in held.iter().enumerate() {
+            self.transition_at_into(r.exog, 1.0, &mut work);
+            pis.extend_from_slice(&work.pi);
+            let logf: Vec<f64> = (0..k)
+                .map(|l| {
+                    let mu: f64 = coef[l * m..(l + 1) * m]
+                        .iter()
+                        .zip(r.z)
+                        .map(|(b, z)| b * z)
+                        .sum();
+                    log_normal(r.y, mu, var[l])
+                })
+                .collect();
+            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            if !top.is_finite() {
+                return None;
+            }
+            for l in 0..k {
+                f[t * k + l] = (logf[l] - top).exp();
+            }
+            let mut z = 0.0;
+            for l in 0..k {
+                let s: f64 = prev
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| p * work.pi[i * k + l])
+                    .sum();
+                alpha[t * k + l] = s * f[t * k + l];
+                z += alpha[t * k + l];
+            }
+            // Also refuses a NaN.
+            if z.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                return None;
+            }
+            ll += top + z.ln();
+            for l in 0..k {
+                alpha[t * k + l] /= z;
+            }
+            prev.copy_from_slice(&alpha[t * k..(t + 1) * k]);
+        }
+        stats.iter_mut().for_each(|v| *v = 0.0);
+        trans.iter_mut().for_each(|v| *v = 0.0);
+        let mut beta = vec![1.0; k];
+        let mut next = vec![0.0; k];
+        let uniform = vec![1.0 / k as f64; k];
+        for t in (0..n).rev() {
+            let r = &held[t];
+            // `γₜ ∝ αₜ βₜ`.
+            let g: Vec<f64> = (0..k).map(|l| alpha[t * k + l] * beta[l]).collect();
+            let gs: f64 = g.iter().sum();
+            for l in 0..k {
+                add_stat(
+                    &mut stats[l * dl..(l + 1) * dl],
+                    r.z,
+                    r.y - y0,
+                    r.w * g[l] / gs,
+                );
+            }
+            // `ξₜ(i, j) ∝ αₜ₋₁(i) Πᵢⱼ(t) fₜ(j) βₜ(j)`, from the uniform start at
+            // the first row, as the online recursion takes it.
+            let before = if t == 0 {
+                &uniform[..]
+            } else {
+                &alpha[(t - 1) * k..t * k]
+            };
+            let pi = &pis[t * k * k..(t + 1) * k * k];
+            let mut xs = 0.0;
+            for i in 0..k {
+                for j in 0..k {
+                    xs += before[i] * pi[i * k + j] * f[t * k + j] * beta[j];
+                }
+            }
+            if xs > 0.0 {
+                for i in 0..k {
+                    for j in 0..k {
+                        trans[i * k + j] +=
+                            r.w * before[i] * pi[i * k + j] * f[t * k + j] * beta[j] / xs;
+                    }
+                }
+            }
+            // `βₜ₋₁(i) ∝ Σⱼ Πᵢⱼ(t) fₜ(j) βₜ(j)`.
+            for i in 0..k {
+                next[i] = (0..k).map(|j| pi[i * k + j] * f[t * k + j] * beta[j]).sum();
+            }
+            let ns: f64 = next.iter().sum();
+            if ns > 0.0 {
+                for i in 0..k {
+                    beta[i] = next[i] / ns;
+                }
+            }
+        }
+        Some(ll)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests;

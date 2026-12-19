@@ -1867,7 +1867,12 @@ impl Spec {
                     }
                 }
             }
-            ModelKind::Hmm { k, exog_tvtp, .. } => {
+            ModelKind::Hmm {
+                k,
+                exog_tvtp,
+                target,
+                ..
+            } => {
                 // `k` sizes the transition matrix and the states before the
                 // first row, as `kmeans`' sizes its centres; held here before
                 // the configuration is built from it (review 2026-10-06,
@@ -1875,7 +1880,30 @@ impl Spec {
                 // `k` stops the model's checks here.
                 let k_ok = no.take(rheon_core::Hmm::check_k(*k));
                 // As `bocpd`'s `hazard_col` (review 2026-09-12, C20).
-                if let Some(z) = exog_tvtp
+                if let Some(y) = target {
+                    let mut want = vec![crate::targets::TargetDef::plain(y.clone())];
+                    want.extend(
+                        exog_tvtp
+                            .iter()
+                            .map(|z| crate::targets::TargetDef::plain(z.clone())),
+                    );
+                    if self.targets.defs() != want.as_slice() {
+                        let cols: Vec<&str> = std::iter::once(y.as_str())
+                            .chain(exog_tvtp.as_deref())
+                            .collect();
+                        no.refuse(format!(
+                            "spec {:?}: hmm regresses target {y:?}{} as its targets, but targets \
+                             is {:?}. Set targets to {cols:?}.",
+                            self.name,
+                            if exog_tvtp.is_some() {
+                                " and reads exog_tvtp after it"
+                            } else {
+                                ""
+                            },
+                            self.targets.as_slice()
+                        ));
+                    }
+                } else if let Some(z) = exog_tvtp
                     && self.targets.defs() != [crate::targets::TargetDef::plain(z.clone())]
                 {
                     no.refuse(format!(

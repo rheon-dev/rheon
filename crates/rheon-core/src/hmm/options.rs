@@ -167,6 +167,11 @@ pub struct HmmCfgExtras {
     /// `smooth_lag` (`hmm/smooth.rs`, [`super::smooth::HmmSpan`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smooth_span: Option<f64>,
+    /// A target regressed within each regime: the model is a
+    /// Markov-switching regression (`hmm/switching.rs`). Written only when
+    /// set, so a state without it keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switching: Option<Box<super::switching::SwitchingCfg>>,
 }
 
 impl HmmCfgExtras {
@@ -178,6 +183,7 @@ impl HmmCfgExtras {
             && self.covariance_prior.is_none()
             && self.covariance_weight.is_none()
             && self.smooth_span.is_none()
+            && self.switching.is_none()
     }
 }
 
@@ -191,11 +197,18 @@ pub(super) struct HmmExtras {
     /// Decayed data weight `G_l` per state when conjugate `covariance_prior` /
     /// `covariance_weight` is active; empty otherwise.
     pub(super) data_w: Vec<f64>,
+    /// The regression's state under a target (`hmm/switching.rs`); written
+    /// only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) switching: Option<Box<super::switching::Switching>>,
 }
 
 impl HmmExtras {
     pub(super) fn is_empty(&self) -> bool {
-        self.spherical_states.is_empty() && self.smoother.is_none() && self.data_w.is_empty()
+        self.spherical_states.is_empty()
+            && self.smoother.is_none()
+            && self.data_w.is_empty()
+            && self.switching.is_none()
     }
 }
 
@@ -219,6 +232,11 @@ impl HmmCfg {
         } else {
             HmmParams::NONE
         }
+    }
+
+    /// The regression's settings, where the model has a target.
+    pub fn switching(&self) -> Option<&super::switching::SwitchingCfg> {
+        self.extras.as_deref().and_then(|e| e.switching.as_deref())
     }
 
     /// Configured fixed-lag smoothing lag, if any.
@@ -340,6 +358,22 @@ impl HmmCfg {
             return;
         };
         let (k, d) = (self.k, self.n_features);
+        if ex.switching.is_some() {
+            for (param, given) in [
+                ("params", ex.params.is_some()),
+                ("means_weight", ex.means_weight.is_some()),
+                ("covariance_prior", ex.covariance_prior.is_some()),
+                ("covariance_weight", ex.covariance_weight.is_some()),
+            ] {
+                if given {
+                    no.refuse(format!(
+                        "hmm: {param} is a Gaussian state's parameter, and a model with a target \
+                         has regimes of a regression instead. Leave {param} out, or leave the \
+                         target out."
+                    ));
+                }
+            }
+        }
         // Partial learning `params`.
         let mut parsed_params = None;
         if let Some(p) = &ex.params {

@@ -540,6 +540,13 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "means_weight",
             "covariance_prior",
             "covariance_weight",
+            "order",
+            "switching_trend",
+            "switching_exog",
+            "switching_ar",
+            "switching_variance",
+            "coefs",
+            "variances",
         }
     ),
     "bocpd": frozenset(

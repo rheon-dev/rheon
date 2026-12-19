@@ -143,6 +143,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`hmm` takes a target: Markov-switching regression and autoregression
+  (PLAN 806).** `rp.spec.hmm(..., targets=["y"])` regresses `y` within each
+  of `n_components` regimes on an intercept (`fit_intercept`), the
+  `features` and `order` lags of `y`, each regime with its own coefficients
+  and, under `switching_variance=True`, its own variance;
+  `switching_trend`, `switching_exog` and `switching_ar` share a group of
+  coefficients across the regimes, as statsmodels' `MarkovRegression` does.
+  The filter is Hamilton's at the parameters in force, and the parameters
+  are fitted by online EM (Cappé, 2011): each regime's decayed regression
+  statistics, kept as their expectation given the regime now, then a ridge
+  (`precision_prior`) and a prior variance worth `prior_rows` rows
+  (default 1) in the M-step. Without `coefs` and `variances` it fits its
+  first `warm_rows` learned rows by batch EM to convergence first; with
+  them and `learn=False` it filters at them. A new field `pred_<t>`, the
+  regime means weighted by `predicted_state<j>`, is read before the row;
+  `coef` holds each regime's coefficients, then its variance. Against
+  statsmodels at given parameters the filtered and predicted probabilities
+  and the row log-likelihoods agree within `1e-14` (`2.3e-12` under
+  `exog_tvtp` at three regimes); the batch start lands within 0.005 of a
+  standard error of `MarkovRegression.fit()`, and the online fit, which
+  reads each row at the parameters in force when it came, within 0.05 on
+  the test's stream (2.2 at worst over 20 simulated streams, where the
+  regimes overlap most). Hamilton's mean-form autoregression
+  (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
+  statistics outgrow the state cap at four lags. Cost: about 500 ns a row at
+  two regimes and three regressors (the Gaussian `hmm` on two features,
+  350 ns), 180 ns at given parameters; state `8·(2Km + 2K + p + 1 + K²D +
+  K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
+  regimes and four regressors. Saved states without a target are
+  unchanged.
+
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
   rows or on the clock, so the parameters follow a process that changes. The

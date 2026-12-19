@@ -661,8 +661,8 @@ Under `margins="garch"`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
-| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's margin's start is fitted | its row |
+| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's margin's start is fitted | its row |
 
 ## `realized`
 
@@ -908,13 +908,14 @@ The fields of `rp.spec.hmm("m", features=["x0", "x1"], half_life=50.0, n_compone
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
-Under `smooth_lag=5`, it also writes:
+Under `targets=["y"], smooth_lag=5`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
+| `pred_y` | `f64` | with `targets`, the prediction for `<t>` before this row: each regime's regression mean, weighted by `predicted_state<j>` | while withheld, which includes the `warm_rows` learned rows that fit the regimes and the rows before the target's `order` lags are in hand | its row |
 | `smoothed_state0` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release. Under `smooth_span`, `list[f64]` on every row: one element per learned row whose span this row closes, its probability given every row learned before the clock was `smooth_span` past it, read before this row | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict`; under `smooth_span`, on every row that closes no span | its row |
 | `smoothed_state1` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release. Under `smooth_span`, `list[f64]` on every row: one element per learned row whose span this row closes, its probability given every row learned before the clock was `smooth_span` past it, read before this row | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict`; under `smooth_span`, on every row that closes no span | its row |
-| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` or `smooth_span` | where `smoothed_state<j>` is | its row |
+| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` or `smooth_span` | where `smoothed_state<j>` is | the row's known time |
 
 ## `hawkes`
 

@@ -302,7 +302,7 @@ Online Gaussian hidden Markov model filtering latent regime probabilities and st
 | property | specification |
 |---|---|
 | **Use when** | A stream cycles among a known number of recurring latent Gaussian regimes with sticky state transitions; use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when class values are observed or [`bocpd`](#bocpd--how-long-has-this-regime-lasted) for open-ended breaks. |
-| **Inputs & outputs** | `features` (no `targets`), `n_components` → `filtered_state<j>`, `predicted_state<j>`, `state`, `loglik`, `coef`, optional `smoothed_state<j>` and `smoothed_for`. |
+| **Inputs & outputs** | `features` (and, for a switching regression, one column in `targets`), `n_components` → `filtered_state<j>`, `predicted_state<j>`, `state`, `loglik`, `coef`, optional `smoothed_state<j>` and `smoothed_for`. |
 | **Cost & state** | $O(K^2 + K d^2)$ (`d >= 13` Cholesky fast path) or $O(K d^3)$ (`d < 13`, `"full"`); $O(K^2 + K d^2)$ state (+ smoother ring). |
 | **Decay & window** | `half_life` decays transition counts and state moments toward stabilized prior `Psi`; refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight=0`; withholds `below_warm_rows` during seeding (`warm_rows=1000` default or `warm_span`). |
@@ -412,6 +412,31 @@ L' L'^\top &= L L^\top + \frac{a w p_l}{(W' + P_0) s'}\, \delta \delta^\top && \
 ```
 
 Under `diag(ψ)`, quadratic forms stay within factor `16/15` of the exact recursion. Under the pooled target, feature scales stay within `√(1 ± 1/16)`. On `a·aᵀ + 0.3·I` correlated states (`13`–`20` features, `h = 30`), posteriors differed up to `0.27` over `200` rows (`0.33` nats log-density, vs `0.050` under `diag(ψ)`), shrinking to `0.009` by `2,000` rows. Refactors fire roughly every `1.5·(1/16)·h / ln 2` rows (`7` at `h = 50`, `68` at `h = 500`). On arm64 (`2` states, `13`–`32` features), the factor form runs at `1.12`–`1.26×` exact-form time at `h = 20`, `0.84`–`0.97×` at `h = 50`, and `0.57`–`0.83×` at `h = 500`–`1,000`. Relative to the older decaying ridge, stabilized priors take `0.95`–`1.2×` runtime, and pooled targets plus winsorized scale add `1.11×` (`d = 4`), `1.15×` (`d = 12`), and `1.12`–`1.19×` in factor form (`h = 1,000`).
+
+**Markov-switching regression (`targets`).** Given one target column, each regime regresses it on the regressors `z`: an intercept (`fit_intercept`), the `features`, and the target's own last `order` values. A coefficient may switch by regime or be shared (`switching_trend`, `switching_exog`, `switching_ar`), as may the variance (`switching_variance`, default off), as in statsmodels' `MarkovRegression`. Under `order = p` this is the switching intercept autoregression `y_t = ν_s + Σ_i φ_{i,s} y_{t−i} + ε_t`: the lags are regressors, so the chain keeps `K` states. The filter is Hamilton's with the regime's regression density, and the row's prediction `pred_<t>` is the regime means weighted by the predicted probabilities, read before the row:
+
+```math
+\begin{aligned}
+f_l &= \mathcal{N}(y \mid z^\top \beta_l, \sigma_l^2), \qquad \text{pred} = \sum_l p_{1,l}\, z^\top \beta_l
+\end{aligned}
+```
+
+The parameters are fitted by online EM (Cappé, 2011). The row's complete-data statistic, `s = w·(z zᵀ, z y, y², 1)` for its regime and `w` for the transition into it, is kept as the expectation of its decayed sum given the regime now, `ρ(k)`, and the M-step reads their sum:
+
+```math
+\begin{aligned}
+r(i \mid k) &= p_i \Pi_{ik} / p_{1,k} && \text{(the regime before, given } k\text{)} \\
+\rho(k) &\leftarrow \sum_i r(i \mid k) \bigl(\lambda \rho(i) + s(i, k, y)\bigr), \qquad S = \sum_k p_k \rho(k) \\
+\beta_l &= (G_l + r I)^{-1} (b_l + r \bar\beta_l), \qquad
+\sigma_l^2 = \frac{c_l - 2\beta_l^\top b_l + \beta_l^\top G_l \beta_l + P_0 \psi_l}{n_l + P_0}
+\end{aligned}
+```
+
+with `r = precision_prior`, a ridge toward the prior's coefficients `β̄`, and `P₀ = prior_rows` (default 1) rows at a prior variance `ψ`: the given `coefs` and `variances`, or the start's fit. Shared coefficients beside switching variances are solved with each regime's residuals weighted by `1/σ_l²` at the variances in force. Without `coefs` and `variances`, the model holds `warm_rows` (or `warm_span`) learned rows, starts the regimes from a pooled fit by binning the rows on their residuals, and runs batch EM (the forward-backward pass) over them to convergence before its first output.
+
+At given parameters `ρ` is the exact smoothed expectation of the decayed statistic, and the filter matches statsmodels' `MarkovRegression.filter` to `1e-14` in the probabilities and the log-likelihood, `2.3e-12` under `exog_tvtp`. What the online fit gives up against batch maximum likelihood: each row's statistic is read at the parameters in force when the row came, never revisited, so without decay the online estimates on 20 simulated streams of 5,000 rows (300 to the start) were within 0.16 of statsmodels' standard errors at the median and 2.2 at worst, where the regimes overlapped most; the start's batch fit over 2,000 rows was within 0.10. Like any EM it finds a local optimum, and the regimes may come out in either order. Hamilton's mean-form autoregression (`MarkovAutoregression`), whose chain runs over `K^(p+1)` joint states and whose M-step has no closed form, is not offered.
+
+Cost per row is two M-steps (one for the row's read, one for the fit it writes to `coef`), each a `K`-fold solve of `m` regressors, and the update of `K²` statistics of `m(m + 1)/2 + m + 2` numbers: measured at 500 ns a row for two regimes and three regressors against 350 ns for the Gaussian `hmm` on two features, 750 ns at five regressors, 830 ns for three regimes and four, and 180 ns at given parameters with `learn = False`. The state holds `8·(2Km + 2K + p + 1 + K²D + K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2` (the last two terms only where it learns, the `K³` transition statistics only without `exog_tvtp`): 752 bytes at two regimes and four regressors. It counts against `max_state_bytes`. `coef` holds each regime's coefficients, then its variance.
 
 #### Example
 
