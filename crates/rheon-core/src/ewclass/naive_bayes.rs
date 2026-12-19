@@ -384,8 +384,7 @@ impl NaiveBayes {
                     let n = lam * weights[c];
                     let (mut s, mut at) = (0.0, 0);
                     for (&v, &m) in x.iter().zip(&self.n_categories) {
-                        s += (count(cov, n, at + v as usize) + a).ln()
-                            - (n + a * m as f64).ln();
+                        s += (count(cov, n, at + v as usize) + a).ln() - (n + a * m as f64).ln();
                         at += m;
                     }
                     ell[c] = log_prior(c) + s;

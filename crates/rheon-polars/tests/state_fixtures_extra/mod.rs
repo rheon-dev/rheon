@@ -1348,9 +1348,13 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_naive_bayes", "a likelihood's written cap", |p, v| {
             p.ends_with(".EwClass.opts.naive_bayes.max_state_bytes") && v.as_u64().is_some()
         }),
-        ("bank_naive_bayes", "a categorical class's counts", |p, v| {
-            p.contains(".EwClass.diag_classes.") && p.contains(".m.5") && v.as_f64().is_some()
-        }),
+        (
+            "bank_naive_bayes",
+            "a categorical class's counts",
+            |p, v| {
+                p.contains(".EwClass.diag_classes.") && p.contains(".m.5") && v.as_f64().is_some()
+            },
+        ),
         ("bank_naive_bayes", "the spec's likelihood", |p, v| {
             p.ends_with(".model.likelihood") && v.as_str() == Some("categorical")
         }),

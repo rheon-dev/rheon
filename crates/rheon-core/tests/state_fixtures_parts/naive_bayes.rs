@@ -46,14 +46,17 @@ fn the_naive_bayes_forms_are_written() {
     ] {
         let v = decoded(name);
         let m = at(&v, &["model", "EwClass"]).unwrap_or_else(|| panic!("{name}"));
-        let nb = at(m, &["opts", "naive_bayes"]).unwrap_or_else(|| panic!("{name}: no naive_bayes"));
+        let nb =
+            at(m, &["opts", "naive_bayes"]).unwrap_or_else(|| panic!("{name}: no naive_bayes"));
         assert_eq!(
             at(nb, &["likelihood"]).and_then(rmpv::Value::as_str),
             Some(likelihood),
             "{name}"
         );
         assert!(
-            at(nb, &["alpha"]).and_then(rmpv::Value::as_f64).is_some_and(|a| a > 0.0),
+            at(nb, &["alpha"])
+                .and_then(rmpv::Value::as_f64)
+                .is_some_and(|a| a > 0.0),
             "{name}"
         );
         if let Some(key) = own {

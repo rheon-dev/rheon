@@ -979,9 +979,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. "
         "`feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its "
         "variance equation cannot read: the row reports nothing and is learned as a row of "
-        "weight 0; and an `ew_class` row under `likelihood=\"multinomial\"` or "
-        "`\"complement\"` with a count below 0, refused the same way. "
-        "`feature_not_a_category` is an `ew_class` row under `likelihood=\"categorical\"` with "
+        'weight 0; and an `ew_class` row under `likelihood="multinomial"` or '
+        '`"complement"` with a count below 0, refused the same way. '
+        '`feature_not_a_category` is an `ew_class` row under `likelihood="categorical"` with '
         "a feature that is not a whole number from 0 to its `n_categories` less 1, refused the "
         "same way. "
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "

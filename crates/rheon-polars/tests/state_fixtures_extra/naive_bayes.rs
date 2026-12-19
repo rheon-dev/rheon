@@ -52,7 +52,10 @@ pub(crate) fn first() -> (Vec<u8>, DataFrame) {
     let df = naive_frame();
     let mut bank = crate::kept_bank(specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
-    (bank.save_bytes().unwrap(), df.slice(SPLIT as i64, N - SPLIT))
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
 }
 
 pub(crate) fn run(bytes: &[u8], input: &DataFrame) -> Ran {

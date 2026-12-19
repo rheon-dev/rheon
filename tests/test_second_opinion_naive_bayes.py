@@ -252,7 +252,7 @@ def test_a_row_the_likelihood_cannot_read_is_withheld_and_learns_nothing():
             likelihood=likelihood,
             half_life=10.0,
             clock="t",
-        gap_cap=100.0,
+            gap_cap=100.0,
             weight="w",
             min_weight=0.0,
             **extra,
@@ -305,7 +305,7 @@ def test_settings_a_likelihood_does_not_read_are_refused():
         ({"alpha": 0.5, "precision_prior": 0.1}, "applies only under a naive Bayes likelihood"),
         ({"likelihood": "categorical"}, "needs n_categories"),
         ({"likelihood": "bernoulli", "precision_prior": 0.1}, "precision_prior"),
-        ({"likelihood": "bernoulli", "covariance_type": "full"}, "covariance_type"),
+        ({"likelihood": "bernoulli", "covariance_type": "tied"}, "covariance_type"),
         ({"likelihood": "complement", "priors": [0.2, 0.3, 0.5]}, "reads no class prior"),
         ({"likelihood": "multinomial", "alpha": 0.0}, "alpha must be finite and above 0"),
         (

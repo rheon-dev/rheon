@@ -66,7 +66,10 @@ fn learn(m: &mut EwClass, rows: &[(&[f64], usize, f64)]) {
 
 #[test]
 fn multinomial_counts_by_hand() {
-    let mut m = model(cfg(3, 2, Decay::Halflife(f64::INFINITY)), nb(Likelihood::Multinomial));
+    let mut m = model(
+        cfg(3, 2, Decay::Halflife(f64::INFINITY)),
+        nb(Likelihood::Multinomial),
+    );
     learn(
         &mut m,
         &[
@@ -176,9 +179,11 @@ fn categorical_counts_by_hand() {
     // class 1 (1 row): feature 0 (0, 0, 1), feature 1 (1, 0).
     let x = [2.0, 1.0];
     let a: f64 = 2.0;
-    let l0 = (3.0f64 / 4.0).ln() + ((1.0 + a) / (3.0 + 3.0 * a)).ln()
+    let l0 = (3.0f64 / 4.0).ln()
+        + ((1.0 + a) / (3.0 + 3.0 * a)).ln()
         + ((3.0 + a) / (3.0 + 2.0 * a)).ln();
-    let l1 = (1.0f64 / 4.0).ln() + ((1.0 + a) / (1.0 + 3.0 * a)).ln()
+    let l1 = (1.0f64 / 4.0).ln()
+        + ((1.0 + a) / (1.0 + 3.0 * a)).ln()
         + ((0.0 + a) / (1.0 + 2.0 * a)).ln();
     let s = m.step(&x, &[None], 1.0, 1.0);
     close(&s.pred[1..], &softmax(&[l0, l1]), 1e-14);
@@ -209,8 +214,11 @@ fn a_row_the_likelihood_cannot_read_is_a_row_of_weight_zero() {
         (cat.clone(), [1.0, 0.5], crate::Reason::FeatureNotACategory),
         (cat, [-1.0, 0.0], crate::Reason::FeatureNotACategory),
     ] {
-        let rows: [(&[f64], usize, f64); 3] =
-            [(&[1.0, 2.0], 0, 1.0), (&[0.0, 1.0], 1, 1.0), (&[1.0, 0.0], 0, 2.0)];
+        let rows: [(&[f64], usize, f64); 3] = [
+            (&[1.0, 2.0], 0, 1.0),
+            (&[0.0, 1.0], 1, 1.0),
+            (&[1.0, 0.0], 0, 2.0),
+        ];
         let mut m = model(cfg(2, 2, Decay::Halflife(3.0)), lk.clone());
         let mut zero = m.clone();
         learn(&mut m, &rows);
@@ -274,7 +282,11 @@ fn the_state_round_trips_and_goes_on_to_the_bit() {
         let mut m = model(cfg(2, 3, Decay::Halflife(5.0)), lk.clone());
         learn(
             &mut m,
-            &[(&[1.0, 3.0], 0, 1.0), (&[0.0, 2.0], 2, 1.0), (&[1.0, 0.0], 1, 1.0)],
+            &[
+                (&[1.0, 3.0], 0, 1.0),
+                (&[0.0, 2.0], 2, 1.0),
+                (&[1.0, 0.0], 1, 1.0),
+            ],
         );
         let mut back = EwClass::restore(&m.state()).unwrap();
         assert_eq!(back, m);
@@ -300,7 +312,11 @@ fn each_setting_is_refused_where_its_likelihood_does_not_read_it() {
     let base = cfg(2, 2, Decay::Halflife(f64::INFINITY));
     let mut bad_alpha = nb(Likelihood::Multinomial);
     bad_alpha.alpha = 0.0;
-    refused(base.clone(), with(bad_alpha), "alpha must be finite and above 0");
+    refused(
+        base.clone(),
+        with(bad_alpha),
+        "alpha must be finite and above 0",
+    );
     let mut stray = nb(Likelihood::Multinomial);
     stray.binarize = Some(0.0);
     refused(base.clone(), with(stray), "binarize applies only");
@@ -308,7 +324,11 @@ fn each_setting_is_refused_where_its_likelihood_does_not_read_it() {
     stray.norm = true;
     refused(base.clone(), with(stray), "norm applies only");
     let mut cat = nb(Likelihood::Categorical);
-    refused(base.clone(), with(cat.clone()), "one count of categories per feature");
+    refused(
+        base.clone(),
+        with(cat.clone()),
+        "one count of categories per feature",
+    );
     cat.n_categories = vec![2, 0];
     refused(base.clone(), with(cat.clone()), "at least 1");
     cat.n_categories = vec![200_000, 2];

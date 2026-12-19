@@ -21,7 +21,7 @@ def ew_class(
     features: list[str],
     label: str,
     classes: list[str],
-    covariance_type: Literal["full", "tied", "diag"] | None = None,
+    covariance_type: Literal["full", "tied", "diag"] = "full",
     precision_prior: float | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
@@ -47,9 +47,9 @@ def ew_class(
     Use it to predict a row's class from a ``label`` column using quadratic discriminant
     analysis (``"full"``), linear discriminant analysis (``"tied"``), Gaussian naive
     Bayes (``"diag"``), or a discrete naive Bayes ``likelihood`` on counts, indicators or
-    category codes (multinomial, Bernoulli, complement, categorical). Use :func:`hoeffding_tree_classifier` for nonlinear decision
-    boundaries, :func:`hmm` for unlabeled hidden regimes, or :func:`kmeans` for
-    unsupervised clustering.
+    category codes (multinomial, Bernoulli, complement, categorical). Use
+    :func:`hoeffding_tree_classifier` for nonlinear decision boundaries, :func:`hmm` for
+    unlabeled hidden regimes, or :func:`kmeans` for unsupervised clustering.
 
     .. rubric:: Parameters
 
@@ -142,9 +142,10 @@ def ew_class(
         ``"complement"`` (``ComplementNB``: non-negative counts, scored by the other
         classes' counts, with no class prior), or ``"categorical"`` (``CategoricalNB``:
         each feature an integer code below its ``n_categories`` entry). Gaussian naive
-        Bayes is ``covariance_type="diag"``. A discrete likelihood takes no
-        ``covariance_type`` but ``"diag"``, ``precision_prior``, ``reg_param``,
-        ``var_smoothing`` or ``shrinkage``. A row with a negative count (multinomial,
+        Bayes is ``covariance_type="diag"``. A discrete likelihood reads no
+        ``covariance_type`` (leave it at its default, or give ``"diag"``; ``"tied"`` is
+        refused) and takes no ``precision_prior``, ``reg_param``, ``var_smoothing`` or
+        ``shrinkage``. A row with a negative count (multinomial,
         complement) or a code outside its feature's categories (categorical) is predicted
         as null with ``withheld_reason`` ``"feature_negative"`` or
         ``"feature_not_a_category"`` and learned as a row of weight 0.
@@ -240,8 +241,8 @@ def ew_class(
         categorical  l_c = ln pi_c + sum_j [ln(S_c,j,x_j + alpha) - ln(N_c + alpha * m_j)]
 
     The slots are the features (multinomial, complement), their indicators
-    ``b_j`` (Bernoulli), or one indicator per category (categorical). Then the row's class ``c`` learns ``x`` while every other class
-    ``c'`` decays:
+    ``b_j`` (Bernoulli), or one indicator per category (categorical). Then the row's
+    class ``c`` learns ``x`` while every other class ``c'`` decays:
 
     .. code-block:: text
 
@@ -320,8 +321,10 @@ def ew_class(
     learning or advancing the clock.
     """
     discrete = likelihood != "gaussian"
-    if covariance_type is None:
-        covariance_type = "diag" if discrete else "full"
+    if discrete and covariance_type == "full":
+        # A discrete likelihood keeps each class's counts as the "diag" shape
+        # keeps its means; the default shape is not read.
+        covariance_type = "diag"
     if precision_prior is None:
         if discrete or reg_param is not None or var_smoothing is not None:
             precision_prior = 0.0

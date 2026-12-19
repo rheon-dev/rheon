@@ -56,7 +56,11 @@ impl Run for Mapped {
 /// starts past the rows before the save, which are 40 in every case here.
 fn restore_with(s: &State, map: fn(usize, &[f64]) -> Vec<f64>) -> Result<Box<dyn Run>, String> {
     let model = EwClass::restore(s).map_err(|e| e.to_string())?;
-    Ok(Box::new(Mapped { model, map, row: 40 }))
+    Ok(Box::new(Mapped {
+        model,
+        map,
+        row: 40,
+    }))
 }
 
 fn restore_counts(s: &State) -> Result<Box<dyn Run>, String> {
