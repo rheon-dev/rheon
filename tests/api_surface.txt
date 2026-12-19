@@ -492,7 +492,7 @@
     means_weight = None
     covariance_prior = None
     covariance_weight = None
-    targets = None
+    target = None
     order = None
     switching_trend = None
     switching_exog = None

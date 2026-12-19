@@ -1,4 +1,4 @@
-"""``hmm`` with ``targets``: a Markov-switching regression (PLAN 806).
+"""``hmm`` with a ``target``: a Markov-switching regression (PLAN 806).
 
 The oracle is statsmodels' ``MarkovRegression``:
 
@@ -124,7 +124,7 @@ def filter_errors(seed: int, case: tuple) -> tuple[float, float, float]:
     coefs, variances = given_params(sim, sw_exog, sw_var)
     spec = rp.spec.hmm(
         "h",
-        targets=["y"],
+        target="y",
         features=features(sim),
         n_components=k,
         precision_prior=1e-2,
@@ -199,7 +199,7 @@ def tvtp_errors(seed: int, k: int) -> tuple[float, float, float]:
     coefs, variances = given_params(sim, True, True)
     spec = rp.spec.hmm(
         "h",
-        targets=["y"],
+        target="y",
         features=["x0"],
         n_components=k,
         precision_prior=1e-2,
@@ -258,7 +258,7 @@ def test_the_prediction_is_the_regime_weighted_mean():
     coefs, variances = given_params(sim, True, True)
     spec = rp.spec.hmm(
         "h",
-        targets=["y"],
+        target="y",
         features=["x0"],
         n_components=2,
         precision_prior=1e-2,
@@ -288,7 +288,7 @@ def fit_spec(warm_rows: int, **kw: Any) -> dict[str, Any]:
         **kw,
     }
     return rp.spec.hmm(
-        "h", targets=["y"], features=["x0"], n_components=2, warm_rows=warm_rows, **settings
+        "h", target="y", features=["x0"], n_components=2, warm_rows=warm_rows, **settings
     )
 
 
@@ -379,12 +379,14 @@ def test_rows_of_weight_zero_are_predicted_and_teach_nothing():
 
 
 def test_settings_that_do_not_fit_are_refused():
-    with pytest.raises(TypeError, match="list of one column"):
-        rp.spec.hmm("h", targets=["y", "z"], features=["x"], n_components=2, precision_prior=1.0)
+    with pytest.raises(TypeError, match="takes no targets"):
+        rp.spec.hmm(
+            "h", target="y", targets=["y"], features=["x"], n_components=2, precision_prior=1.0
+        )
     with pytest.raises(ValueError, match="covariance_type"):
         rp.spec.hmm(
             "h",
-            targets=["y"],
+            target="y",
             features=["x"],
             n_components=2,
             precision_prior=1.0,

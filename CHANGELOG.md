@@ -144,7 +144,7 @@ functions or window operators, outside the `Moves:` grammar.
 ### Added
 
 - **`hmm` takes a target: Markov-switching regression and autoregression
-  (PLAN 806).** `rp.spec.hmm(..., targets=["y"])` regresses `y` within each
+  (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
   of `n_components` regimes on an intercept (`fit_intercept`), the
   `features` and `order` lags of `y`, each regime with its own coefficients
   and, under `switching_variance=True`, its own variance;

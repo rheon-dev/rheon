@@ -665,15 +665,13 @@ def test_an_empty_features_list_is_named_by_a_model_with_no_target(builder):
 
 @pytest.mark.parametrize(
     "builder",
-    [rp.spec.deco, rp.spec.bocpd, rp.spec.corrchange, rp.spec.rcov],
+    [rp.spec.deco, rp.spec.bocpd, rp.spec.corrchange, rp.spec.hmm, rp.spec.rcov],
     ids=lambda b: b.__name__,
 )
 def test_a_model_with_no_target_refuses_targets_by_name(builder):
     """Review 2026-10-05 (YA5): five builders passed ``targets=`` on to
     ``_common`` beside their own, and the ``TypeError`` named ``_common()``
-    with "multiple values"; they refuse it as ``ew_cov`` does. ``hmm`` left
-    the list when ``targets`` came to mean its switching regression's
-    target (PLAN 806)."""
+    with "multiple values"; they refuse it as ``ew_cov`` does."""
     merged = {k: v for k, v in {**BASE, **BUILDERS[builder]}.items() if v is not None}
     with pytest.raises(TypeError, match=rf'^spec "m": {builder.__name__}\(\) takes no targets'):
         builder("m", **merged, targets=["y"])
