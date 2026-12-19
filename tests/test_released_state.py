@@ -1021,7 +1021,7 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: gate where the release served it, so the floor and break checks of an
 #: `OWN_SIZE` spec leave a row of `OWN_SIZE_GATES` to `_own_size`. Rule 5's
 #: eighty-ninth exception (the user's, 2026-12-19: "Switch").
-#: Empty since PLAN 824: under its decay `full_expectile`'s next try is on
+#: Empty since PLAN 827: under its decay `full_expectile`'s next try is on
 #: the plateau, where the replay holds nothing back, and it commits as the
 #: release did; the measurements above are from before that change.
 REPLAYED: dict[str, str] = {}
