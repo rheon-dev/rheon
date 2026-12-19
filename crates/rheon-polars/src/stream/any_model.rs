@@ -54,6 +54,9 @@ pub enum AnyModel {
     HatRegressor(Box<rheon_core::HatRegressor>),
     ArfClassifier(Box<rheon_core::ArfClassifier>),
     ArfRegressor(Box<rheon_core::ArfRegressor>),
+    OnlineBaggingClassifier(Box<rheon_core::BaggingClassifierModel>),
+    OnlineBaggingRegressor(Box<rheon_core::BaggingRegressorModel>),
+    OnlineBoostingClassifier(Box<rheon_core::BoostingClassifierModel>),
     SgtClassifier(Box<rheon_core::SgtClassifier>),
     SgtRegressor(Box<rheon_core::SgtRegressor>),
     AmRules(Box<rheon_core::AmRules>),
@@ -169,6 +172,9 @@ macro_rules! dispatch {
             AnyModel::HatRegressor($m) => $body,
             AnyModel::ArfClassifier($m) => $body,
             AnyModel::ArfRegressor($m) => $body,
+            AnyModel::OnlineBaggingClassifier($m) => $body,
+            AnyModel::OnlineBaggingRegressor($m) => $body,
+            AnyModel::OnlineBoostingClassifier($m) => $body,
             AnyModel::SgtClassifier($m) => $body,
             AnyModel::SgtRegressor($m) => $body,
             AnyModel::AmRules($m) => $body,
@@ -779,6 +785,9 @@ impl AnyModel {
                 | AnyModel::HatRegressor(_)
                 | AnyModel::ArfClassifier(_)
                 | AnyModel::ArfRegressor(_)
+                | AnyModel::OnlineBaggingClassifier(_)
+                | AnyModel::OnlineBaggingRegressor(_)
+                | AnyModel::OnlineBoostingClassifier(_)
                 | AnyModel::SgtClassifier(_)
                 | AnyModel::SgtRegressor(_)
                 | AnyModel::AmRules(_)
@@ -1030,6 +1039,9 @@ impl AnyModel {
         match self {
             AnyModel::ArfClassifier(m) => (Some(m.n_drifts_detected()), None),
             AnyModel::ArfRegressor(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::OnlineBaggingClassifier(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::OnlineBaggingRegressor(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::OnlineBoostingClassifier(m) => (Some(m.n_drifts_detected()), None),
             AnyModel::HatClassifier(m) => (Some(m.n_switch_alternate_trees()), None),
             AnyModel::HatRegressor(m) => (Some(m.n_switch_alternate_trees()), None),
             AnyModel::AmRules(m) => (None, Some(m.n_drifts_detected())),
@@ -1091,6 +1103,9 @@ impl AnyModel {
             | AnyModel::HatRegressor(_)
             | AnyModel::ArfClassifier(_)
             | AnyModel::ArfRegressor(_)
+            | AnyModel::OnlineBaggingClassifier(_)
+            | AnyModel::OnlineBaggingRegressor(_)
+            | AnyModel::OnlineBoostingClassifier(_)
             | AnyModel::SgtClassifier(_)
             | AnyModel::SgtRegressor(_)
             | AnyModel::AmRules(_)
@@ -1246,7 +1261,10 @@ impl AnyModel {
             AnyModel::HatClassifier(_)
             | AnyModel::HatRegressor(_)
             | AnyModel::ArfClassifier(_)
-            | AnyModel::ArfRegressor(_) => None,
+            | AnyModel::ArfRegressor(_)
+            | AnyModel::OnlineBaggingClassifier(_)
+            | AnyModel::OnlineBaggingRegressor(_)
+            | AnyModel::OnlineBoostingClassifier(_) => None,
             AnyModel::SgtClassifier(_) | AnyModel::SgtRegressor(_) => None,
             AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),

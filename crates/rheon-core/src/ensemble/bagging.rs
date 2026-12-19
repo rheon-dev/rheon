@@ -11,8 +11,8 @@ use crate::ensemble::{
     BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleAggregation, EnsembleMember,
-    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d, own_factor,
-    ensemble_adwin_bytes, finish_pool, new_clf_adwin, new_reg_adwin, parse_class_label,
+    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d,
+    ensemble_adwin_bytes, finish_pool, new_clf_adwin, new_reg_adwin, own_factor, parse_class_label,
     read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
     worst_adwin_idx,
 };

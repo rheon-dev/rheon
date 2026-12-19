@@ -113,6 +113,21 @@ impl AnyModel {
             ModelState::ArfRegressor(_) => Ok(AnyModel::ArfRegressor(Box::new(
                 rheon_core::ArfRegressor::restore(s)?,
             ))),
+            ModelState::OnlineBaggingClassifier(_) => {
+                Ok(AnyModel::OnlineBaggingClassifier(Box::new(
+                    <rheon_core::BaggingClassifierModel as rheon_core::OnlineModel>::restore(s)?,
+                )))
+            }
+            ModelState::OnlineBaggingRegressor(_) => {
+                Ok(AnyModel::OnlineBaggingRegressor(Box::new(
+                    <rheon_core::BaggingRegressorModel as rheon_core::OnlineModel>::restore(s)?,
+                )))
+            }
+            ModelState::OnlineBoostingClassifier(_) => {
+                Ok(AnyModel::OnlineBoostingClassifier(Box::new(
+                    <rheon_core::BoostingClassifierModel as rheon_core::OnlineModel>::restore(s)?,
+                )))
+            }
             ModelState::SgtClassifier(_) => Ok(AnyModel::SgtClassifier(Box::new(
                 rheon_core::SgtClassifier::restore(s)?,
             ))),

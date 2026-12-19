@@ -94,6 +94,7 @@ pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
 pub use pool_calibrator::{
     CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
 };
+pub use wired::{BaggingClassifierModel, BaggingRegressorModel, BoostingClassifierModel, Wired};
 
 /// Default ensemble size (number of base learners).
 pub const DEFAULT_ENSEMBLE_N_MODELS: usize = 10;
@@ -1099,7 +1100,7 @@ mod n_models_tests {
 
     fn check(n: usize) -> Result<(), String> {
         let mut no = crate::Refusals::new();
-        validate_shared_ensemble_cfg("bag", n, 2048, 5, 0.0, None, &mut no);
+        validate_shared_ensemble_cfg("bag", n, 2048, 5, 0.0, None, crate::Decay::Halflife(f64::INFINITY), &mut no);
         no.finish()
     }
 

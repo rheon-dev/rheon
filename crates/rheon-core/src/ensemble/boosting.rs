@@ -15,10 +15,10 @@ use crate::ensemble::{
     BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleMember, MAX_POISSON_LAMBDA,
-    MIN_BOOST_LAMBDA, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d, own_factor,
-    ensemble_adwin_bytes, extract_clf_probs, finish_pool, new_clf_adwin, parse_class_label,
-    read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
-    worst_adwin_idx,
+    MIN_BOOST_LAMBDA, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d,
+    ensemble_adwin_bytes, extract_clf_probs, finish_pool, new_clf_adwin, own_factor,
+    parse_class_label, read_member, step_member_k, validate_clf_template,
+    validate_shared_ensemble_cfg, worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW};

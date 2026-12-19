@@ -84,6 +84,9 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
                 | ModelKind::HatRegressor(_)
                 | ModelKind::ArfClassifier(_)
                 | ModelKind::ArfRegressor(_)
+                | ModelKind::OnlineBaggingClassifier(_)
+                | ModelKind::OnlineBaggingRegressor(_)
+                | ModelKind::OnlineBoostingClassifier(_)
         )
     {
         return 0;
@@ -419,6 +422,27 @@ pub(super) fn resid_window(spec: &Spec) -> Result<Option<ResidWindow>, String> {
         spec.model.window_budget(),
     )
     .map(Some)
+}
+
+/// A wrapper's base: the spec's own model with `model` replaced by the
+/// base ([`Spec::base_spec`]), built as any spec's is, under the spec's
+/// decay, and taken as the closed set's kind its saved form names.
+fn ensemble_base(
+    spec: &Spec,
+    decay: Decay,
+    group_hash: u64,
+) -> Result<rheon_core::EnsembleBase, String> {
+    let base = spec
+        .base_spec()
+        .ok_or_else(|| format!("spec {:?} wraps no base", spec.name))??;
+    let m = build_one_for(&base, decay, group_hash)?;
+    rheon_core::EnsembleBase::from_model_state(m.state().model).map_err(|other| {
+        format!(
+            "spec {:?}: its base, a {} model, is not one a wrapper holds.",
+            spec.name,
+            other.kind()
+        )
+    })
 }
 
 fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, String> {
@@ -1378,6 +1402,39 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 group_hash,
                 draw_slot(spec),
             )?)?,
+        ))),
+        ModelKind::OnlineBaggingClassifier(_) => Ok(AnyModel::OnlineBaggingClassifier(Box::new(
+            rheon_core::BaggingClassifierModel::wired(
+                crate::spec::online_bagging_classifier_cfg(
+                    spec,
+                    decay,
+                    group_hash,
+                    draw_slot(spec),
+                )?,
+                ensemble_base(spec, decay, group_hash)?,
+            )?,
+        ))),
+        ModelKind::OnlineBaggingRegressor(_) => Ok(AnyModel::OnlineBaggingRegressor(Box::new(
+            rheon_core::BaggingRegressorModel::wired(
+                crate::spec::online_bagging_regressor_cfg(
+                    spec,
+                    decay,
+                    group_hash,
+                    draw_slot(spec),
+                )?,
+                ensemble_base(spec, decay, group_hash)?,
+            )?,
+        ))),
+        ModelKind::OnlineBoostingClassifier(_) => Ok(AnyModel::OnlineBoostingClassifier(Box::new(
+            rheon_core::BoostingClassifierModel::wired(
+                crate::spec::online_boosting_classifier_cfg(
+                    spec,
+                    decay,
+                    group_hash,
+                    draw_slot(spec),
+                )?,
+                ensemble_base(spec, decay, group_hash)?,
+            )?,
         ))),
         ModelKind::AmfRegressor(_) => Ok(AnyModel::AmfRegressor(Box::new(
             rheon_core::AmfRegressor::new(crate::spec::amf_regressor_cfg(

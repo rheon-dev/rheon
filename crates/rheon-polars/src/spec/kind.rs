@@ -103,6 +103,9 @@ impl ModelKind {
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "online_bagging_classifier",
+        "online_bagging_regressor",
+        "online_boosting_classifier",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -160,6 +163,9 @@ impl ModelKind {
             ModelKind::HatRegressor(_) => "hat_regressor",
             ModelKind::ArfClassifier(_) => "arf_classifier",
             ModelKind::ArfRegressor(_) => "arf_regressor",
+            ModelKind::OnlineBaggingClassifier(_) => "online_bagging_classifier",
+            ModelKind::OnlineBaggingRegressor(_) => "online_bagging_regressor",
+            ModelKind::OnlineBoostingClassifier(_) => "online_boosting_classifier",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -246,6 +252,9 @@ impl ModelKind {
                 | ModelKind::HatRegressor(_)
                 | ModelKind::ArfClassifier(_)
                 | ModelKind::ArfRegressor(_)
+                | ModelKind::OnlineBaggingClassifier(_)
+                | ModelKind::OnlineBaggingRegressor(_)
+                | ModelKind::OnlineBoostingClassifier(_)
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
                 | ModelKind::AmRules(_)
@@ -706,6 +715,8 @@ impl ModelKind {
             ModelKind::AmfClassifier(t) => Some(&t.classes),
             ModelKind::HatClassifier(t) => Some(&t.classes),
             ModelKind::ArfClassifier(t) => Some(&t.classes),
+            ModelKind::OnlineBaggingClassifier(t) => Some(&t.classes),
+            ModelKind::OnlineBoostingClassifier(t) => Some(&t.classes),
             ModelKind::SgtClassifier(t) => Some(&t.classes),
             _ => None,
         }

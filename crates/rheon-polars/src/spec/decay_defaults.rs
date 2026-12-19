@@ -7,6 +7,11 @@ use super::*;
 impl Spec {
     /// Decay values, one per half-life grid entry (one model instance each).
     pub fn decays(&self) -> Result<Vec<(String, Decay)>, String> {
+        // A wrapper's members are its base's model under the spec's decay,
+        // and the wrapper's own sums decay by the same factor.
+        if let Some(Ok(base)) = self.base_spec() {
+            return base.decays();
+        }
         // A model that takes no decay has one undecayed instance whatever
         // `half_life` or `lam` hold: its own check refuses either given, and
         // a second refusal here, of their values, would ask the reader to
@@ -152,6 +157,11 @@ impl Spec {
     }
 
     pub(super) fn default_min_periods(&self) -> f64 {
+        // A wrapper holds its base's floor; its members hold none.
+        if let Some(Ok(mut base)) = self.base_spec() {
+            base.min_weight = None;
+            return base.default_min_periods();
+        }
         match self.model {
             // An e-value is valid from the first row (it is 1 before it).
             ModelKind::SeqTest { .. } => 0.0,
