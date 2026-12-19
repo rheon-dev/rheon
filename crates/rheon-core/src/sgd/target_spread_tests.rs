@@ -310,7 +310,12 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
             let scale = m.scale(0);
             let p = m.step(&x, &[y], 1.0, w).pred[0];
             assert_eq!(p.to_bits(), b0.to_bits(), "{what}, row {i}: the prediction");
-            let lam = Decay::Halflife(300.0).factor(1.0);
+            // `black_box`: as a constant, `factor(1.0)` is folded at
+            // opt-level 1 by the compiler's own `exp2`, where the model calls
+            // the platform's at run time; on Windows Server 2022
+            // (`ucrtbase.dll`) the two differ by an ulp at `-1/300`, and the
+            // replica drifted an ulp from the model at row 108.
+            let lam = std::hint::black_box(Decay::Halflife(300.0)).factor(1.0);
             let held = lam * w_t;
             w_t = held;
             let Some(y) = y.filter(|_| w > 0.0) else {
