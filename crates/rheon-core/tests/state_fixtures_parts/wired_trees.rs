@@ -127,11 +127,35 @@ fn strs(p: &[String]) -> Vec<&str> {
     p.iter().map(String::as_str).collect()
 }
 
-/// `sgt_classifier` and `sgt_regressor`: branches grown, a leaf with
-/// observers and one without (capped or split), an observer still
-/// provisional (the adaptive root's first grid) and one settled, the cfg's
-/// fixed `radius` and its `None`, a `max_depth`, and the softmax
-/// classifier's tree a class.
+/// The entries of the column at `path`.
+fn col<'a>(v: &'a rmpv::Value, path: &[&str]) -> Vec<&'a rmpv::Value> {
+    items(v, path)
+}
+
+/// Whether some entry of the column at `path` is `true`, and some `false`.
+fn bools(v: &rmpv::Value, path: &[&str]) -> (bool, bool) {
+    let c = col(v, path);
+    (
+        c.iter().any(|x| x.as_bool() == Some(true)),
+        c.iter().any(|x| x.as_bool() == Some(false)),
+    )
+}
+
+/// Whether some entry of the column at `path` is held (a non-zero number
+/// or a non-empty list), and some is null, zero or empty.
+fn some_set(v: &rmpv::Value, path: &[&str]) -> (bool, bool) {
+    let c = col(v, path);
+    (
+        c.iter().any(|x| held(x) > 0),
+        c.iter().any(|x| held(x) == 0),
+    )
+}
+
+/// `sgt_classifier` and `sgt_regressor`, written as columns: branches
+/// grown, a leaf with observers and one without (capped or split), an
+/// observer still provisional (the adaptive root's first grid) and one
+/// settled, the cfg's fixed `radius` and its `None`, a `max_depth`, and the
+/// softmax classifier's tree a class.
 #[test]
 fn the_sgt_forms_are_written() {
     if regenerating() {
@@ -146,25 +170,22 @@ fn the_sgt_forms_are_written() {
     let (mut prov, mut settled) = (false, false);
     for name in names {
         let v = decoded(name);
-        let branches = sgt_trees(&v, name, "branches");
-        assert!(!branches.is_empty(), "{name}: no trees");
+        let trees = sgt_trees(&v, name, "branch_feature");
+        assert!(!trees.is_empty(), "{name}: no trees");
         assert!(
-            branches.iter().any(|p| !items(&v, &strs(p)).is_empty()),
+            trees.iter().any(|p| !col(&v, &strs(p)).is_empty()),
             "{name}: no tree grew a branch"
         );
         let (mut obs, mut no_obs) = (false, false);
-        for p in sgt_trees(&v, name, "leaves") {
-            let (h, l) = some_hold(&v, &strs(&p), "observers");
+        for p in sgt_trees(&v, name, "observers") {
+            let (h, l) = some_set(&v, &strs(&p));
             obs |= h;
             no_obs |= l;
-            for leaf in items(&v, &strs(&p)) {
-                for o in items(leaf, &["observers"]) {
-                    match at(o, &["provisional"]).and_then(rmpv::Value::as_bool) {
-                        Some(true) => prov = true,
-                        _ => settled = true,
-                    }
-                }
-            }
+        }
+        for p in sgt_trees(&v, name, "obs_provisional") {
+            let (t, f) = bools(&v, &strs(&p));
+            prov |= t;
+            settled |= f;
         }
         if name.ends_with("softmax") || name.ends_with("capped") {
             assert!(
@@ -199,20 +220,22 @@ fn the_sgt_forms_are_written() {
     assert_eq!(depth.and_then(rmpv::Value::as_u64), Some(4));
 }
 
-/// Every rule of an `amrules` fixture, its default rules included.
+/// Every target's rules of an `amrules` fixture, and its default rule,
+/// each a set of columns.
 fn amrules_rules(v: &rmpv::Value) -> Vec<&rmpv::Value> {
     let mut out = Vec::new();
     for t in items(v, &["model", "AmRules", "targets"]) {
-        out.extend(items(t, &["rules"]));
+        out.extend(at(t, &["rules"]));
         out.extend(at(t, &["default_rule"]));
     }
     out
 }
 
-/// `amrules`: rules grown with literals, each rule's optional linear
-/// model, drift detector and bins written where set and left out where
-/// not (the mean consequent, `adwin_delta=0`, a capped rule), bins of an
-/// adaptive width provisional and settled and of a fixed one; the cfg's off forms (`adwin_delta` and
+/// `amrules`, written as columns: rules grown with literals, each rule's
+/// optional linear model (a perceptron and a ridge one), drift detector
+/// and bins written where set and null where not (the mean consequent,
+/// `adwin_delta=0`, a capped rule), bins of an adaptive width provisional
+/// and settled and of a fixed one; the cfg's off forms (`adwin_delta` and
 /// `anomaly_threshold` absent), a fixed radius and a rule cap.
 #[test]
 fn the_amrules_forms_are_written() {
@@ -222,15 +245,23 @@ fn the_amrules_forms_are_written() {
     let names = ["amrules", "amrules_mean_unordered", "amrules_ridge_capped"];
     let (mut prov, mut settled) = (false, false);
     let (mut active, mut inactive, mut fixed) = (false, false, false);
+    let mut families = std::collections::BTreeSet::new();
     for name in names {
         let v = decoded(name);
         let rules = amrules_rules(&v);
         assert!(
-            rules.iter().any(|r| !items(r, &["literals"]).is_empty()),
+            rules
+                .iter()
+                .any(|r| held(at(r, &["literals_len"]).unwrap()) > 0),
             "{name}: no rule grew a literal"
         );
-        let linear = rules.iter().any(|r| at(r, &["linear"]).is_some());
-        let detector = rules.iter().any(|r| at(r, &["drift_detector"]).is_some());
+        let set = |key: &[&str]| {
+            rules
+                .iter()
+                .any(|r| col(r, key).iter().any(|x| !x.is_nil()))
+        };
+        let linear = set(&["linear", "kind"]);
+        let detector = set(&["drift_detector"]);
         assert_eq!(linear, name != "amrules_mean_unordered", "{name}: linear");
         assert_eq!(
             detector,
@@ -238,19 +269,21 @@ fn the_amrules_forms_are_written() {
             "{name}: detector"
         );
         for r in &rules {
-            match at(r, &["active_splitter"]).and_then(rmpv::Value::as_bool) {
-                Some(true) => active = true,
-                _ => inactive = true,
-            }
-            for o in items(r, &["splitters"]) {
-                match at(o, &["adaptive", "provisional"]).and_then(rmpv::Value::as_bool) {
-                    Some(true) => prov = true,
-                    Some(false) => settled = true,
-                    None => fixed = true,
-                }
-            }
+            families.extend(
+                col(r, &["linear", "kind"])
+                    .iter()
+                    .filter_map(|x| x.as_u64()),
+            );
+            let (t, f) = bools(r, &["active_splitter"]);
+            active |= t;
+            inactive |= f;
+            let (p, s) = bools(r, &["splitters", "provisional"]);
+            prov |= p;
+            settled |= s;
+            fixed |= col(r, &["splitters", "radius"]).iter().any(|x| x.is_nil());
         }
     }
+    assert_eq!(families.len(), 2, "a perceptron rule and a ridge one");
     assert!(active && inactive, "a rule with bins and one without");
     assert!(
         prov && settled && fixed,
@@ -313,13 +346,14 @@ fn arf_member_forms(names: &[&str], key: &str) -> (bool, bool) {
     (has, lacks)
 }
 
-/// Whether some leaf of some member's tree holds `key` (non-empty, or
-/// `true`) and some leaf lacks it, across `names`.
-fn arf_leaf_forms(names: &[&str], key: &str) -> (bool, bool) {
+/// Across `names`, whether some entry of a member tree's leaf column
+/// `path` is held, and some is null, zero or empty.
+fn arf_leaf_forms(names: &[&str], path: &[&str]) -> (bool, bool) {
     let (mut has, mut lacks) = (false, false);
     for name in names {
         for m in arf_members(&decoded(name)) {
-            let (h, l) = some_hold(m, &["tree", "leaves"], key);
+            let p: Vec<&str> = ["tree", "leaves"].iter().chain(path).copied().collect();
+            let (h, l) = some_set(m, &p);
             has |= h;
             lacks |= l;
         }
@@ -327,10 +361,11 @@ fn arf_leaf_forms(names: &[&str], key: &str) -> (bool, bool) {
     (has, lacks)
 }
 
-/// `arf_classifier`, `arf_regressor`: a member's background tree and its
-/// warning and drift detectors, each written only when set, and a leaf's
-/// observers, squared weights, linear model and pending radii, each held
-/// and left out, with capped leaves; the settings' forms.
+/// `arf_classifier`, `arf_regressor`, their trees written as columns: a
+/// member's background tree and its warning and drift detectors, each
+/// written only when set, and a leaf's observers, squared weights, linear
+/// model (a perceptron and a ridge one) and pending radii, each held and
+/// not, with capped leaves; the settings' forms.
 #[test]
 fn the_arf_forms_are_written() {
     if regenerating() {
@@ -354,27 +389,39 @@ fn the_arf_forms_are_written() {
                 "{names:?}: a member with {key} and one without"
             );
         }
-        let (obs, no_obs) = arf_leaf_forms(names, "obs");
+        let (obs, no_obs) = arf_leaf_forms(names, &["obs", "per"]);
         assert!(
             obs && no_obs,
             "{names:?}: a leaf with observers and one without"
         );
-        let (capped, _) = arf_leaf_forms(names, "capped");
+        let capped = names.iter().any(|name| {
+            arf_members(&decoded(name))
+                .iter()
+                .any(|m| bools(m, &["tree", "leaves", "capped"]).0)
+        });
         assert!(capped, "{names:?}: a capped leaf");
-        let (w2, no_w2) = arf_leaf_forms(names, "last_split_attempt_w2");
-        assert!(
-            w2 && no_w2,
-            "{names:?}: last_split_attempt_w2 written and left out"
-        );
+        let (w2, no_w2) = arf_leaf_forms(names, &["last_split_attempt_w2"]);
+        assert!(w2 && no_w2, "{names:?}: last_split_attempt_w2 set and zero");
     }
-    let (w2, _) = arf_leaf_forms(&clf, "w2");
+    let (w2, _) = arf_leaf_forms(&clf, &["w2_len"]);
     assert!(w2, "a classifier leaf's squared weights");
-    let (lin, no_lin) = arf_leaf_forms(&reg, "linear");
+    let (lin, no_lin) = arf_leaf_forms(&reg, &["linear", "kind"]);
     assert!(
         lin && no_lin,
         "a regressor leaf with a linear model and one without"
     );
-    let (pend, _) = arf_leaf_forms(&reg, "pending_radii");
+    let mut families = std::collections::BTreeSet::new();
+    for name in reg {
+        for m in arf_members(&decoded(name)) {
+            families.extend(
+                col(m, &["tree", "leaves", "linear", "kind"])
+                    .iter()
+                    .filter_map(|x| x.as_u64()),
+            );
+        }
+    }
+    assert_eq!(families.len(), 2, "a perceptron leaf and a ridge one");
+    let (pend, _) = arf_leaf_forms(&reg, &["pending_radii_len"]);
     assert!(pend, "a regressor leaf's pending radii");
     let cfg = |name: &str, variant: &str, key: &str| {
         at(&decoded(name), &["model", variant, "cfg", key]).cloned()

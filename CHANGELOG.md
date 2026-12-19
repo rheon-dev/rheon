@@ -175,8 +175,10 @@ functions or window operators, outside the `Moves:` grammar.
   their bins and no rule is added, and a bank loaded under a smaller cap
   sheds bins, then rules. It does not decay. A row costs about 640 ns on
   four features through the bank (dev build), beside `hat_regressor`'s 535
-  in the same run. `SCHEMA_VERSION` stays `76` (unreleased): the new
-  `ModelState` variant `AmRules` is frozen in fixtures of every form
+  in the same run. A target's rules are saved as columns, each field
+  written once with a value a rule: after 100,000 rows on four features
+  the state is 128 KB, where a map a rule took 189 KB. `SCHEMA_VERSION`
+  stays `76` (unreleased): the new `ModelState` variant `AmRules` is frozen in fixtures of every form
   (adaptive with detectors and the filter, the mean consequent unordered
   with neither and a fixed bin width, a ridge model under a cap the rules
   reach).
@@ -211,8 +213,11 @@ functions or window operators, outside the `Moves:` grammar.
   was loaded from. It does not decay. A row costs about 2.3 us
   (regressor) and 1.4 us (classifier) on four features at the default 10
   trees through the bank (dev build), beside `hat_regressor`'s 0.47 and
-  `hat_classifier`'s 0.53 in the same run; the saved state after 100,000
-  rows is 414 KB and 370 KB. `SCHEMA_VERSION` stays `76` (unreleased): the
+  `hat_classifier`'s 0.53 in the same run. A tree's nodes are saved as
+  columns, each field written once with a value a node, so a state after
+  100,000 rows on four features is 251 KB (regressor) and 268 KB
+  (classifier, three classes), where a map a node took 414 KB and 541 KB,
+  half of it field names. `SCHEMA_VERSION` stays `76` (unreleased): the
   new `ModelState` variants `ArfClassifier` and `ArfRegressor` are frozen
   in fixtures of every form (with and without each detector and a
   background tree, each `max_features` form, the mean aggregation, leaves
@@ -244,7 +249,10 @@ functions or window operators, outside the `Moves:` grammar.
   splitting, and a bank loaded under a smaller cap sheds bins. Neither
   decays. A row costs about 175 ns for the regressor and 260 ns for the
   binary classifier on four features through the bank (dev build), beside
-  `hoeffding_tree_regressor`'s 172. `SCHEMA_VERSION` stays `76`
+  `hoeffding_tree_regressor`'s 172. A tree's nodes are saved as columns,
+  each field written once with a value a node: after 100,000 rows on four
+  features the regressor's state is 111 KB and the classifier's 108 KB,
+  where a map a node took 190 KB and 184 KB. `SCHEMA_VERSION` stays `76`
   (unreleased): the new `ModelState` variants `SgtClassifier` and
   `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
   fixed and adaptive radii, provisional and settled bins, capped leaves).

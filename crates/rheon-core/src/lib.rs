@@ -196,6 +196,7 @@ mod tdigest_model;
 /// sizes, held within what a Windows runner can commit.
 #[cfg(test)]
 mod test_pool;
+mod tree_columns;
 mod tree_drift;
 mod vector_ar;
 mod warmup;

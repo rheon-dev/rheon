@@ -42,6 +42,7 @@ use crate::model::check_min_weight;
 use crate::special::f_sf;
 
 pub mod classifier;
+mod columns;
 pub mod regressor;
 
 pub use classifier::{SgtClassifier, SgtClassifierCfg};
@@ -66,11 +67,6 @@ pub(crate) const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 /// Lower floor on adapted child quantization radii under explicit fixed `radius`
 /// to avoid `x / radius` saturating on near-constant features.
 const MIN_ADAPTED_RADIUS: f64 = 1e-12;
-
-#[inline]
-fn is_false(b: &bool) -> bool {
-    !*b
-}
 
 /// Packed structural bytes of one SGT tree (excluding active feature
 /// observers, including per-leaf `radii` vector of length `k`).
@@ -281,7 +277,7 @@ impl GradHessStats {
 }
 
 /// One quantization bucket for a single feature inside an active SGT leaf.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct SgtQoSlot {
     idx: i64,
     x_mean: f64,
@@ -373,7 +369,7 @@ struct SgtSplitCandidate {
 }
 
 /// Bounded dynamic quantization observer for one feature inside an SGT leaf.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtQoObserver {
     radius: f64,
     feat_stats: TargetVar,
@@ -381,7 +377,6 @@ struct SgtQoObserver {
     /// `true` while awaiting the leaf's first split/update attempt under
     /// adaptive root sizing (`radius == 0.0`: exact-points phase; `radius > 0`:
     /// dyadic provisional grid).
-    #[serde(default, skip_serializing_if = "is_false")]
     provisional: bool,
 }
 
@@ -839,7 +834,7 @@ impl SgtTreeParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtBranch {
     feature: u32,
     threshold: f64,
@@ -847,13 +842,12 @@ struct SgtBranch {
     right: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtLeaf {
     prediction: f64,
     last_split_attempt_at: f64,
     stats: GradHessStats,
     radii: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     observers: Vec<SgtQoObserver>,
     depth: u16,
     active: bool,
@@ -919,14 +913,21 @@ impl SgtLeaf {
 /// Single incremental Stochastic Gradient Tree (arena of branches and leaves).
 ///
 /// Negative child indices encode leaves (`-(idx + 1)`); non-negative indices
-/// encode internal branches (`idx`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// encode internal branches (`idx`). Saved as columns (`columns.rs`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "columns::SgtTreeCols")]
 pub(crate) struct SgtTree {
     root: i32,
     branches: Vec<SgtBranch>,
     leaves: Vec<SgtLeaf>,
     n_splits: u64,
     n_node_updates: u64,
+}
+
+impl Serialize for SgtTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        columns::SgtTreeCols::from(self).serialize(s)
+    }
 }
 
 impl SgtTree {

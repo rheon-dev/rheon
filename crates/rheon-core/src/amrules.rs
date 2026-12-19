@@ -52,6 +52,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod columns;
+
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 use crate::hoeffding_tree_regressor::qo::{
@@ -440,28 +442,20 @@ impl AmRulesCfg {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A rule, saved with its target's other rules as columns (`columns.rs`).
+#[derive(Debug, Clone, PartialEq)]
 struct AmRule {
     literals: Vec<RuleLiteral>,
     total_weight: f64,
-    #[serde(default)]
     total_w2: f64,
     last_expansion_at: f64,
     target_stats: TargetVar,
     feat_stats: Vec<TargetVar>,
-    #[serde(default)]
     feat_w2: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     drift_detector: Option<Adwin>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     splitters: Vec<QoObserver>,
     active_splitter: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
-    )]
     last_expansion_w2: f64,
 }
 
@@ -950,7 +944,9 @@ struct AmRulesTarget {
     fallback_weight: f64,
     n_drifts: u64,
     n_anomalies: u64,
+    #[serde(with = "columns::rules")]
     rules: Vec<AmRule>,
+    #[serde(with = "columns::one_rule")]
     default_rule: AmRule,
 }
 

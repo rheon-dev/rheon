@@ -32,12 +32,13 @@ use crate::hoeffding_tree_regressor::qo::{
     QoObserver, TargetVar, incremental_kish_n, kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
-use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
+use crate::leaf_linear::{LeafLinear, LeafLinearCfg, LinearCols, RegLeafPrediction};
 use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
     check_min_weight, check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
+use crate::tree_columns::{BranchCols, Lists, QoCols, VarCols, all_of_len, flatten, link, unlink};
 
 /// Packed forest-level header bytes.
 const ARF_REG_FOREST_HEADER_BYTES: u64 = 64;
@@ -382,13 +383,13 @@ impl ArfRegressorCfg {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NodeRef {
     Branch(u32),
     Leaf(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ArfRegBranch {
     feature: u32,
     threshold: f64,
@@ -396,28 +397,20 @@ struct ArfRegBranch {
     right: NodeRef,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct ArfRegLeaf {
     stats: TargetVar,
-    #[serde(default)]
     stats_w2: f64,
     last_split_attempt: f64,
     depth: u16,
     active: bool,
     capped: bool,
     subspace: Vec<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     obs: Option<Vec<QoObserver>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_radii: Vec<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
-    )]
     last_split_attempt_w2: f64,
-    #[serde(skip)]
+    /// Not saved: a load starts it empty, which forces one exact scan.
     kish_guard: ObsKishGuard,
 }
 
@@ -480,14 +473,168 @@ struct RegSplitCand {
     split_pos: usize,
 }
 
-/// One subspace FIMT-DD regression tree inside [`ArfRegressor`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One subspace FIMT-DD regression tree inside [`ArfRegressor`], saved as
+/// columns (`crate::tree_columns`): a field's values for every node at once.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "RegTreeCols")]
 struct ArfRegTree {
     root: NodeRef,
     branches: Vec<ArfRegBranch>,
     leaves: Vec<ArfRegLeaf>,
     target_weight: f64,
     rows_learned: u64,
+}
+
+fn link_of(n: NodeRef) -> i64 {
+    match n {
+        NodeRef::Leaf(i) => link(true, i),
+        NodeRef::Branch(i) => link(false, i),
+    }
+}
+
+fn node_of(code: i64) -> Result<NodeRef, String> {
+    unlink(code).map(|(leaf, i)| {
+        if leaf {
+            NodeRef::Leaf(i)
+        } else {
+            NodeRef::Branch(i)
+        }
+    })
+}
+
+/// [`ArfRegTree`]'s saved form.
+#[derive(Serialize, Deserialize)]
+struct RegTreeCols {
+    root: i64,
+    branches: BranchCols,
+    leaves: RegLeafCols,
+    target_weight: f64,
+    rows_learned: u64,
+}
+
+/// [`ArfRegLeaf`]'s fields, a column each; `subspace` and `pending_radii`
+/// end to end behind their lengths.
+#[derive(Default, Serialize, Deserialize)]
+struct RegLeafCols {
+    stats: VarCols,
+    stats_w2: Vec<f64>,
+    last_split_attempt: Vec<f64>,
+    depth: Vec<u16>,
+    active: Vec<bool>,
+    capped: Vec<bool>,
+    subspace_len: Vec<u32>,
+    subspace: Vec<u32>,
+    obs: QoCols,
+    linear: LinearCols,
+    pending_radii_len: Vec<u32>,
+    pending_radii: Vec<f64>,
+    last_split_attempt_w2: Vec<f64>,
+}
+
+impl Serialize for ArfRegTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut branches = BranchCols::default();
+        for b in &self.branches {
+            branches.push(b.feature, b.threshold, link_of(b.left), link_of(b.right));
+        }
+        let mut l = RegLeafCols::default();
+        let leaves = &self.leaves;
+        flatten(
+            leaves.iter().map(|x| x.subspace.as_slice()),
+            &mut l.subspace_len,
+            &mut l.subspace,
+        );
+        flatten(
+            leaves.iter().map(|x| x.pending_radii.as_slice()),
+            &mut l.pending_radii_len,
+            &mut l.pending_radii,
+        );
+        for x in leaves {
+            l.stats.push(&x.stats);
+            l.stats_w2.push(x.stats_w2);
+            l.last_split_attempt.push(x.last_split_attempt);
+            l.depth.push(x.depth);
+            l.active.push(x.active);
+            l.capped.push(x.capped);
+            l.obs.push(x.obs.as_deref());
+            l.linear.push(x.linear.as_ref());
+            l.last_split_attempt_w2.push(x.last_split_attempt_w2);
+        }
+        RegTreeCols {
+            root: link_of(self.root),
+            branches,
+            leaves: l,
+            target_weight: self.target_weight,
+            rows_learned: self.rows_learned,
+        }
+        .serialize(s)
+    }
+}
+
+impl TryFrom<RegTreeCols> for ArfRegTree {
+    type Error = String;
+
+    fn try_from(c: RegTreeCols) -> Result<Self, String> {
+        let b = &c.branches;
+        let branches = (0..b.len()?)
+            .map(|i| {
+                Ok(ArfRegBranch {
+                    feature: b.feature[i],
+                    threshold: b.threshold[i],
+                    left: node_of(b.left[i])?,
+                    right: node_of(b.right[i])?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let l = c.leaves;
+        let n = l.stats.len("leaf statistics")?;
+        if !all_of_len(
+            n,
+            &[
+                l.stats_w2.len(),
+                l.last_split_attempt.len(),
+                l.depth.len(),
+                l.active.len(),
+                l.capped.len(),
+                l.subspace_len.len(),
+                l.obs.per.len(),
+                l.linear.len(),
+                l.pending_radii_len.len(),
+                l.last_split_attempt_w2.len(),
+            ],
+        ) {
+            return Err("leaves: the columns differ in length".into());
+        }
+        let mut subspace = Lists::new(&l.subspace_len, &l.subspace, "leaf subspaces")?;
+        let mut radii = Lists::new(&l.pending_radii_len, &l.pending_radii, "leaf radii")?;
+        let mut obs = l.obs.read()?.into_iter();
+        let mut linear = l.linear.read()?.into_iter();
+        let leaves = (0..n)
+            .map(|i| {
+                Ok(ArfRegLeaf {
+                    stats: l.stats.get(i),
+                    stats_w2: l.stats_w2[i],
+                    last_split_attempt: l.last_split_attempt[i],
+                    depth: l.depth[i],
+                    active: l.active[i],
+                    capped: l.capped[i],
+                    subspace: subspace.take(l.subspace_len[i])?.to_vec(),
+                    obs: obs.next().flatten(),
+                    linear: linear.next().flatten(),
+                    pending_radii: radii.take(l.pending_radii_len[i])?.to_vec(),
+                    last_split_attempt_w2: l.last_split_attempt_w2[i],
+                    kish_guard: ObsKishGuard::default(),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Self {
+            root: node_of(c.root)?,
+            branches,
+            leaves,
+            target_weight: c.target_weight,
+            rows_learned: c.rows_learned,
+        })
+    }
 }
 
 impl ArfRegTree {

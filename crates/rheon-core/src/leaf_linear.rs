@@ -75,6 +75,9 @@ use crate::ddsketch::{
 };
 use crate::hoeffding_tree_regressor::qo::{TargetVar, reliability_var};
 
+mod columns;
+pub(crate) use columns::LinearCols;
+
 /// Default relative accuracy for per-leaf bounded residual quantile sketches:
 /// at `0.02` (`gamma = 1.02 / 0.98 ≈ 1.0408`), 128 shared buckets (~64 per
 /// sign, spanning a factor of ~12.9 in magnitude per sign) hold the full

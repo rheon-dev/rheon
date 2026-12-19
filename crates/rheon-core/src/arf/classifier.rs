@@ -33,6 +33,7 @@ use crate::model::{
     check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
+use crate::tree_columns::{BranchCols, GaussCols, Lists, all_of_len, flatten, link, unlink};
 
 /// Packed forest-level header bytes (`w_sum`, `labeled_weight`, `rows_learned`,
 /// plus settings metadata).
@@ -358,13 +359,13 @@ impl ArfClassifierCfg {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NodeRef {
     Branch(u32),
     Leaf(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ArfClfBranch {
     feature: u32,
     threshold: f64,
@@ -372,7 +373,7 @@ struct ArfClfBranch {
     right: NodeRef,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct ArfClfLeaf {
     counts: Vec<f64>,
     last_split_attempt: f64,
@@ -384,16 +385,10 @@ struct ArfClfLeaf {
     /// Sorted distinct feature indices in `0..k` sampled for this leaf.
     subspace: Vec<u32>,
     /// Row-major `(subspace_len x n_classes)` Gaussian observers while active.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     obs: Option<Vec<GaussianObs>>,
     /// Per-class sum of squared weights seen by `obs` (Kish's `W2`; `len == n_classes`
     /// while `obs` lives, empty otherwise).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     w2: Vec<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
-    )]
     last_split_attempt_w2: f64,
 }
 
@@ -482,14 +477,172 @@ struct SplitCand {
     right: Vec<f64>,
 }
 
-/// One subspace Hoeffding tree inside [`ArfClassifier`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One subspace Hoeffding tree inside [`ArfClassifier`], saved as columns
+/// (`crate::tree_columns`): a field's values for every node at once.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "ClfTreeCols")]
 struct ArfClfTree {
     root: NodeRef,
     branches: Vec<ArfClfBranch>,
     leaves: Vec<ArfClfLeaf>,
     labeled_weight: f64,
     rows_learned: u64,
+}
+
+fn link_of(n: NodeRef) -> i64 {
+    match n {
+        NodeRef::Leaf(i) => link(true, i),
+        NodeRef::Branch(i) => link(false, i),
+    }
+}
+
+fn node_of(code: i64) -> Result<NodeRef, String> {
+    unlink(code).map(|(leaf, i)| {
+        if leaf {
+            NodeRef::Leaf(i)
+        } else {
+            NodeRef::Branch(i)
+        }
+    })
+}
+
+/// [`ArfClfTree`]'s saved form.
+#[derive(Serialize, Deserialize)]
+struct ClfTreeCols {
+    root: i64,
+    branches: BranchCols,
+    leaves: ClfLeafCols,
+    labeled_weight: f64,
+    rows_learned: u64,
+}
+
+/// [`ArfClfLeaf`]'s fields, a column each; `counts`, `subspace` and `w2`
+/// end to end behind their lengths.
+#[derive(Default, Serialize, Deserialize)]
+struct ClfLeafCols {
+    counts_len: Vec<u32>,
+    counts: Vec<f64>,
+    last_split_attempt: Vec<f64>,
+    mc_correct: Vec<f64>,
+    nb_correct: Vec<f64>,
+    depth: Vec<u16>,
+    active: Vec<bool>,
+    capped: Vec<bool>,
+    subspace_len: Vec<u32>,
+    subspace: Vec<u32>,
+    obs: GaussCols,
+    w2_len: Vec<u32>,
+    w2: Vec<f64>,
+    last_split_attempt_w2: Vec<f64>,
+}
+
+impl Serialize for ArfClfTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut branches = BranchCols::default();
+        for b in &self.branches {
+            branches.push(b.feature, b.threshold, link_of(b.left), link_of(b.right));
+        }
+        let mut l = ClfLeafCols::default();
+        let leaves = &self.leaves;
+        flatten(
+            leaves.iter().map(|x| x.counts.as_slice()),
+            &mut l.counts_len,
+            &mut l.counts,
+        );
+        flatten(
+            leaves.iter().map(|x| x.subspace.as_slice()),
+            &mut l.subspace_len,
+            &mut l.subspace,
+        );
+        flatten(
+            leaves.iter().map(|x| x.w2.as_slice()),
+            &mut l.w2_len,
+            &mut l.w2,
+        );
+        for x in leaves {
+            l.last_split_attempt.push(x.last_split_attempt);
+            l.mc_correct.push(x.mc_correct);
+            l.nb_correct.push(x.nb_correct);
+            l.depth.push(x.depth);
+            l.active.push(x.active);
+            l.capped.push(x.capped);
+            l.obs.push(x.obs.as_deref());
+            l.last_split_attempt_w2.push(x.last_split_attempt_w2);
+        }
+        ClfTreeCols {
+            root: link_of(self.root),
+            branches,
+            leaves: l,
+            labeled_weight: self.labeled_weight,
+            rows_learned: self.rows_learned,
+        }
+        .serialize(s)
+    }
+}
+
+impl TryFrom<ClfTreeCols> for ArfClfTree {
+    type Error = String;
+
+    fn try_from(c: ClfTreeCols) -> Result<Self, String> {
+        let b = &c.branches;
+        let branches = (0..b.len()?)
+            .map(|i| {
+                Ok(ArfClfBranch {
+                    feature: b.feature[i],
+                    threshold: b.threshold[i],
+                    left: node_of(b.left[i])?,
+                    right: node_of(b.right[i])?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let l = &c.leaves;
+        let n = l.counts_len.len();
+        if !all_of_len(
+            n,
+            &[
+                l.last_split_attempt.len(),
+                l.mc_correct.len(),
+                l.nb_correct.len(),
+                l.depth.len(),
+                l.active.len(),
+                l.capped.len(),
+                l.subspace_len.len(),
+                l.obs.per.len(),
+                l.w2_len.len(),
+                l.last_split_attempt_w2.len(),
+            ],
+        ) {
+            return Err("leaves: the columns differ in length".into());
+        }
+        let mut counts = Lists::new(&l.counts_len, &l.counts, "leaf counts")?;
+        let mut subspace = Lists::new(&l.subspace_len, &l.subspace, "leaf subspaces")?;
+        let mut w2 = Lists::new(&l.w2_len, &l.w2, "leaf squared weights")?;
+        let mut obs = l.obs.read()?.into_iter();
+        let leaves = (0..n)
+            .map(|i| {
+                Ok(ArfClfLeaf {
+                    counts: counts.take(l.counts_len[i])?.to_vec(),
+                    last_split_attempt: l.last_split_attempt[i],
+                    mc_correct: l.mc_correct[i],
+                    nb_correct: l.nb_correct[i],
+                    depth: l.depth[i],
+                    active: l.active[i],
+                    capped: l.capped[i],
+                    subspace: subspace.take(l.subspace_len[i])?.to_vec(),
+                    obs: obs.next().flatten(),
+                    w2: w2.take(l.w2_len[i])?.to_vec(),
+                    last_split_attempt_w2: l.last_split_attempt_w2[i],
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Self {
+            root: node_of(c.root)?,
+            branches,
+            leaves,
+            labeled_weight: c.labeled_weight,
+            rows_learned: c.rows_learned,
+        })
+    }
 }
 
 impl ArfClfTree {
