@@ -158,8 +158,11 @@ pub(super) fn givens_rank1_update(
         let s = vi / rho;
         l[diag_idx] = rho;
         v[i] = 0.0;
-        for (j, vj) in v.iter_mut().enumerate().take(m).skip(i + 1) {
-            let idx = tri_row(j) + i;
+        // A slice from `i + 1`, not `.skip(i + 1)`: `skip` on an enumerated
+        // `take` lowers to an out-of-line `nth` once two functions share it,
+        // which cost `krls` a quarter of its time (PLAN 788).
+        for (off, vj) in v[i + 1..m].iter_mut().enumerate() {
+            let idx = tri_row(i + 1 + off) + i;
             let a = l[idx];
             let b = *vj;
             l[idx] = c * a + s * b;
@@ -202,8 +205,8 @@ pub(super) fn hyperbolic_rank1_downdate(
         let (c, s) = (rho / lii, vi / lii);
         l[diag_idx] = rho;
         v[i] = 0.0;
-        for (j, vj) in v.iter_mut().enumerate().take(m).skip(i + 1) {
-            let idx = tri_row(j) + i;
+        for (off, vj) in v[i + 1..m].iter_mut().enumerate() {
+            let idx = tri_row(i + 1 + off) + i;
             let a = (l[idx] - s * *vj) / c;
             l[idx] = a;
             *vj = c * *vj - s * a;
