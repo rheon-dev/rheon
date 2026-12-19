@@ -7214,6 +7214,7 @@ pub fn all() -> Vec<Case> {
     .chain(kish_floor::cases())
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
+    .chain(hat::cases())
     .collect()
 }
 
@@ -7912,6 +7913,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 // After `case!`, which the part uses.
 mod corrchange_clock;
 mod gate_bound;
+mod hat;
 mod kish_floor;
 mod rcov_auto;
 mod rv_bocpd_gmm;

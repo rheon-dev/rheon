@@ -1107,6 +1107,8 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         r#"{"type": "hoeffding_tree_regressor"}"#,
         r#"{"type": "amf_classifier", "classes": ["a", "b"]}"#,
         r#"{"type": "amf_regressor"}"#,
+        r#"{"type": "hat_classifier", "classes": ["a", "b"]}"#,
+        r#"{"type": "hat_regressor"}"#,
         r#"{"type": "bandit", "arms": ["a", "b"]}"#,
         r#"{"type": "half_space_trees"}"#,
         r#"{"type": "random_cut_forest"}"#,

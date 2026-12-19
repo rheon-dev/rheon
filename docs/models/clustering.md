@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Six models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Seven models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -11,6 +11,7 @@ Six models assign each row to a cluster discovered from features alone or to a s
 | [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) | accumulate | $O(C p^2)$ full or $O(C p)$ diag | decays per-class moments & shares | snapshot subtraction | supervised QDA, LDA, or Gaussian naive Bayes |
 | [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | nonlinear piecewise classification boundaries |
 | [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) | step | $O(T \cdot N (k + C))$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot (k + C))$ | refused (accumulates every row alike) | refused | nonlinear classification with calibrated probabilities from the first rows |
+| [`hat_classifier`](#hat_classifier--hoeffding-adaptive-tree-classification) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | class boundaries that move over the stream |
 
 ### `kmeans` — exponentially weighted k-means
 
@@ -532,6 +533,71 @@ log-loss: 0.256
 **Post-saturation behavior and resuming.** When a tree first reaches its node budget, the bank emits a one-time readiness warning (`ReadinessWarning`). The forest stops cutting and keeps learning in its existing nodes, stretching their leaf boxes without growing deeper. Increasing `max_state_bytes` on a saturated forest allows new splits only in newly reached regions outside already-stretched leaf boxes, so start under a larger `max_state_bytes` (or fewer `n_estimators`) when trees must deepen across a long stream. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused. Pass `max_state_bytes` at least as large as the saved forest to resume.
 
 **Accuracy, memory, and feature scale.** At `64 MiB` across `30` seeds of `1,500` rows, accuracy and log-loss matched river's `AMFClassifier` to `0.001` (`0.824` vs `0.823`, `0.410` vs `0.409`). On a ball in `3` of `10` features after `200,000` rows, tail log-loss stood `29%` above river's at `256 KiB`, `4.7%` above at `32 MiB`, and `2.3%` above at `64 MiB` (within seed spread). A node here takes `104` to `232` bytes versus `760` to `1,180` bytes in river. See [Choose a forest's memory cap](../how-to/choose-a-forests-memory-cap.md) to size the cap and `n_estimators`. Because cut rates depend on each feature's raw extent, give features of comparable spread.
+
+### `hat_classifier` — Hoeffding adaptive tree classification
+
+*API:* [`rheon.spec.hat_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_classifier) — *Rust:* [`hat/classifier.rs`](../../crates/rheon-core/src/hat/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#hat_classifier)
+
+A Hoeffding classification tree (Bifet and Gavaldà, 2009) whose every branch watches its own error rate with an ADWIN detector. When a branch's error rate rises, it grows an alternate subtree beside itself; once both have seen enough rows, a test swaps the alternate in when it errs less, or prunes it when it errs more.
+
+| property | specification |
+|---|---|
+| **Use when** | Class boundaries are nonlinear and move over the stream, and you want river's adaptive tree: a detector at every node and a Poisson(1) weight for every row. [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) with `alternate_share` adapts too, within a share of its cap and by a sequential sign test; use [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
+| **Cost & state** | A row walks the main and alternate paths, stepping each node's detector, and updates an active leaf's `k * C` Gaussian observers. Each node reserves `1,040` bytes for its detector (a window of at most `2048` errors), each branch `48` more and each leaf `51 + 8C`, and an active leaf's observers `40kC + 8C`, all within `max_state_bytes` (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates every row alike, and forgets a past concept through its detectors. |
+| **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#hat_classifier). It takes `label` instead of `targets`, and its parameter names are river's `tree.HoeffdingAdaptiveTreeClassifier`'s.
+
+#### The update
+
+The tree splits as [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree)'s does. A row of class $c$ and weight $w$ is weighted at the leaves by a draw $k \sim \text{Poisson}(1)$ (online bagging's, $k = 1$ without `bootstrap_sampling`). Every node $v$ on its main and alternate paths adds to its detector $e_v = 1$ if its pre-row class differs from $c$, else $0$. A detected rise grows an alternate leaf at $v$. Once both $v$ and its alternate have seen more than `drift_window_threshold` rows, with $\hat p$ their pooled error rate:
+
+```math
+\varepsilon = \sqrt{2 \hat p (1 - \hat p) \ln\frac{2}{\texttt{switch\_significance}} \left(\frac{1}{n_v} + \frac{1}{n_{\text{alt}}}\right)}, \qquad
+\bar e_v - \bar e_{\text{alt}} > \varepsilon \Rightarrow \text{swap}, \quad \bar e_{\text{alt}} - \bar e_v > \varepsilon \Rightarrow \text{prune}
+```
+
+A prediction combines every leaf the row reaches, main and alternate, each leaf's class distribution weighted by $1 / \min(\max(\bar e_L, 0.01), 1)^2$ ($1$ before the leaf has been scored), so a leaf that has erred less counts more.
+
+#### Example
+
+**Follow a class boundary that turns over halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Class "up" where x0 is above x1, until the boundary turns over halfway.
+rng = np.random.default_rng(21)
+n = 8_000
+x0, x1 = rng.uniform(-1.0, 1.0, (2, n))
+turned = np.arange(n) >= n // 2
+up = (x0 > x1) ^ turned
+df = pl.DataFrame({"x0": x0, "x1": x1, "side": np.where(up, "up", "down")})
+
+# The adaptive tree and a Hoeffding tree without alternates, on the same rows.
+kw = dict(features=["x0", "x1"], label="side", classes=["down", "up"], grace_period=50.0)
+adaptive = rp.spec.hat_classifier("adaptive", **kw)
+plain = rp.spec.hoeffding_tree_classifier("plain", **kw)
+out = rp.ModelBank([adaptive, plain]).fit_predict(df).tail(2_000)
+for name in ("adaptive", "plain"):
+    right = (out[name].struct.field("class").cast(pl.String) == out["side"]).mean()
+    print(f"{name:8} classed right after the turn: {right:.3f}")
+```
+
+```text
+adaptive classed right after the turn: 0.944
+plain    classed right after the turn: 0.402
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its class counts and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
+
+**Against river.** Over 12 seeds of 6,000 rows whose class boundary turns over halfway, tail accuracy `0.9991` against river 0.26.1's `0.9988`. On the core's stationary stream of four features with 5% noise, accuracy `0.894` and log-loss `0.401` against river's `0.889` and `0.490` (10 seeds).
 
 ## Where to go next
 

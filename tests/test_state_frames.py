@@ -27,6 +27,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 
 TIER = "essential"
@@ -307,7 +308,7 @@ def _each_kind_fitted():
             df = df.with_columns((pl.col(c) > 0).cast(pl.Float64) for c in ("y", "z"))
         if name == "glm":
             df = df.with_columns(pl.col("y", "z").abs().round())
-        if name in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+        if name in CLASSIFIERS:
             df = df.with_columns(
                 y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b"))
             )

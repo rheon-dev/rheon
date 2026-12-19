@@ -1,0 +1,100 @@
+// The trees and ensembles wired at schema 76 (PLAN 615, 616, 618, 619,
+// 620): their configurations, probes, predict parity and recovery, kept
+// in a section of their own; their proptests are in `generated.rs`'s block,
+// which `every_model_has_a_proptest` reads.
+
+fn hat_classifier_cfg() -> HatClassifierCfg {
+    HatClassifierCfg {
+        n_features: K,
+        n_classes: 2,
+        grace_period: 30.0,
+        delta: 1e-5,
+        drift_window_threshold: 30,
+        adwin_max_width: 64,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
+fn hat_regressor_cfg() -> HatRegressorCfg {
+    HatRegressorCfg {
+        n_features: K,
+        n_targets: 2,
+        grace_period: 30.0,
+        delta: 1e-5,
+        drift_window_threshold: 30,
+        adwin_max_width: 64,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn hat_classifier() {
+    let m = HatClassifier::new(hat_classifier_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 1);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 3);
+    let r = probe_with(m, 1, Some(&HatClassifier::n_eff));
+    assert_eq!(r.kind, "hat_classifier");
+    assert_eq!(r.pred_len, 3);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn hat_classifier_predict_is_the_step() {
+    for bootstrap_sampling in [true, false] {
+        let cfg = HatClassifierCfg {
+            bootstrap_sampling,
+            ..hat_classifier_cfg()
+        };
+        predict_is_the_step_without_the_step(move || HatClassifier::new(cfg.clone()).unwrap(), 1, true);
+    }
+}
+
+#[test]
+fn hat_regressor() {
+    let m = HatRegressor::new(hat_regressor_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 2);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 2);
+    let r = probe_with(m, 2, Some(&HatRegressor::n_eff));
+    assert_eq!(r.kind, "hat_regressor");
+    assert_eq!(r.pred_len, 2);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn hat_regressor_predict_is_the_step() {
+    for leaf_prediction in [
+        RegLeafPrediction::Mean,
+        RegLeafPrediction::Model,
+        RegLeafPrediction::Adaptive,
+    ] {
+        let cfg = HatRegressorCfg {
+            leaf_prediction,
+            ..hat_regressor_cfg()
+        };
+        predict_is_the_step_without_the_step(move || HatRegressor::new(cfg.clone()).unwrap(), 2, false);
+    }
+}
+
+#[test]
+fn hat_classifier_recovers_from_bounded_extremes() {
+    let mut rows = bounded_script(1);
+    for r in &mut rows {
+        r.y = vec![Some(f64::from(r.y[0].unwrap() > 0.0))];
+    }
+    stays_finite_over(&rows, || HatClassifier::new(hat_classifier_cfg()).unwrap());
+}
+
+#[test]
+fn hat_regressor_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(2), || {
+        HatRegressor::new(hat_regressor_cfg()).unwrap()
+    });
+}

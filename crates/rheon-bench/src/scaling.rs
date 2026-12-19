@@ -298,6 +298,16 @@ pub const CELLS: &[Cell] = &[
     cell("amf_regressor.n_estimators", 2, 8, Pow(1), Pow(1)),
     cell("amf_regressor.targets", 1, 8, Pow(1), Pow(1)),
     cell("amf_regressor.history", 10_000, 8, Const, Const),
+    // Hoeffding adaptive trees: a row walks the main and alternate paths,
+    // stepping each node's bounded ADWIN detector and, at an active leaf, its
+    // k observers (k * C for the classifier); under the byte cap the state
+    // and a row's work stay bounded at any stream age.
+    cell("hat_classifier.k", 4, 8, Pow(1), Pow(1)),
+    cell("hat_classifier.classes", 2, 8, Pow(1), Pow(1)),
+    cell("hat_classifier.history", 10_000, 8, Const, Const),
+    cell("hat_regressor.k", 4, 8, Pow(1), Pow(1)),
+    cell("hat_regressor.targets", 1, 8, Pow(1), Pow(1)),
+    cell("hat_regressor.history", 10_000, 8, Const, Const),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1411,6 +1421,55 @@ fn model_case(id: &str, n: usize) -> ModelCase {
                 c.warm(n).block(2_000)
             } else {
                 c.warm(256)
+            }
+        }
+        ("hat_classifier", "k" | "classes" | "history")
+        | ("hat_regressor", "k" | "targets" | "history") => {
+            let classify = kind == "hat_classifier";
+            // A grace no leaf reaches in the block for the sizes, under a cap
+            // that holds the root's observers at the largest; the history's
+            // small cap the tree reaches in its warm-up, as the Hoeffding
+            // trees' cells have it.
+            let (k, wide, grace, cap) = match dim {
+                "k" => (n, 1, 100_000.0, 4_194_304u64),
+                "classes" | "targets" => (4, n, 100_000.0, 4_194_304u64),
+                _ => (4, if classify { 3 } else { 1 }, 20.0, 32_768u64),
+            };
+            let mut model = json!({
+                "type": kind,
+                "grace_period": grace,
+                "seed": 7,
+                "max_state_bytes": cap,
+            });
+            if classify {
+                let wide = if dim == "k" { 3 } else { wide };
+                let labels: Vec<String> = (0..wide).map(|c| c.to_string()).collect();
+                model["classes"] = json!(labels);
+                model["leaf_prediction"] = json!("naive_bayes");
+            } else {
+                model["max_slots"] = json!(16);
+            }
+            if dim == "history" {
+                model["delta"] = json!(1e-2);
+                model["tau"] = json!(0.25);
+                model["max_depth"] = json!(1);
+            }
+            let t = if classify { 1 } else { wide };
+            let mut s = fit(model, k, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let shape = if classify {
+                let wide = if dim == "k" { 3 } else { wide };
+                Shape::Classes(wide)
+            } else {
+                lin
+            };
+            let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
             }
         }
         ("bandit", "arms" | "k" | "history") => {

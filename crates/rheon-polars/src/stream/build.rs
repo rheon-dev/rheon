@@ -60,8 +60,8 @@ pub fn draw_slot(spec: &Spec) -> u64 {
 /// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
 /// `FixedState::default().hash_one(key)` for a grouped spec whose model
 /// draws from a Philox stream (`bandit`, `random_cut_forest`,
-/// `half_space_trees`, `amf_classifier` and `amf_regressor`, the ones that
-/// do), and `0` for any other spec.
+/// `half_space_trees`, `amf_classifier`, `amf_regressor`, `hat_classifier`
+/// and `hat_regressor`, the ones that do), and `0` for any other spec.
 ///
 /// A draw stream's identity is this hash, not the key: two groups whose
 /// keys hash alike draw alike. [`rheon_core::FixedHasher`] is a table's
@@ -80,6 +80,8 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::AmfClassifier(_)
                 | ModelKind::AmfRegressor(_)
+                | ModelKind::HatClassifier(_)
+                | ModelKind::HatRegressor(_)
         )
     {
         return 0;
@@ -1352,6 +1354,20 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ))),
         ModelKind::AmfRegressor(_) => Ok(AnyModel::AmfRegressor(Box::new(
             rheon_core::AmfRegressor::new(crate::spec::amf_regressor_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::HatClassifier(_) => Ok(AnyModel::HatClassifier(Box::new(
+            rheon_core::HatClassifier::new(crate::spec::hat_classifier_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::HatRegressor(_) => Ok(AnyModel::HatRegressor(Box::new(
+            rheon_core::HatRegressor::new(crate::spec::hat_regressor_cfg(
                 spec,
                 group_hash,
                 draw_slot(spec),

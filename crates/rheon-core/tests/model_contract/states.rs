@@ -49,6 +49,8 @@ fn every_state_kind_is_distinct_and_named() {
         "gmm",
         "amf_classifier",
         "amf_regressor",
+        "hat_classifier",
+        "hat_regressor",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -110,6 +112,8 @@ fn every_state_kind_is_distinct_and_named() {
         Gmm::new(gmm_cfg()).unwrap().state(),
         AmfClassifier::new(amf_classifier_cfg()).unwrap().state(),
         AmfRegressor::new(amf_regressor_cfg()).unwrap().state(),
+        HatClassifier::new(hat_classifier_cfg()).unwrap().state(),
+        HatRegressor::new(hat_regressor_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -203,6 +207,8 @@ fn one_state_of_each_kind() -> Vec<State> {
         Gmm::new(gmm_cfg()).unwrap().state(),
         AmfClassifier::new(amf_classifier_cfg()).unwrap().state(),
         AmfRegressor::new(amf_regressor_cfg()).unwrap().state(),
+        HatClassifier::new(hat_classifier_cfg()).unwrap().state(),
+        HatRegressor::new(hat_regressor_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -273,6 +279,8 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<RandomCutForest>("random_cut_forest", &states);
     refuses_every_other_kind::<AmfClassifier>("amf_classifier", &states);
     refuses_every_other_kind::<AmfRegressor>("amf_regressor", &states);
+    refuses_every_other_kind::<HatClassifier>("hat_classifier", &states);
+    refuses_every_other_kind::<HatRegressor>("hat_regressor", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -402,4 +410,8 @@ fn every_model_hands_back_its_configuration() {
     same(AmfClassifier::new(c.clone()).unwrap(), &c, AmfClassifier::cfg);
     let c = amf_regressor_cfg();
     same(AmfRegressor::new(c.clone()).unwrap(), &c, AmfRegressor::cfg);
+    let c = hat_classifier_cfg();
+    same(HatClassifier::new(c.clone()).unwrap(), &c, HatClassifier::cfg);
+    let c = hat_regressor_cfg();
+    same(HatRegressor::new(c.clone()).unwrap(), &c, HatRegressor::cfg);
 }

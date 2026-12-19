@@ -33,6 +33,7 @@ MODELS = [
     "ew_class",
     "hoeffding_tree_classifier",
     "amf_classifier",
+    "hat_classifier",
     "seqtest",
     "corrchange",
     "bocpd",

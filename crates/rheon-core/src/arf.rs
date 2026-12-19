@@ -151,17 +151,17 @@ pub(crate) fn arf_adwin_bytes(max_width: u64, extents: bool) -> u64 {
 /// Validate ARF detector settings shared by classifier and regressor.
 pub(crate) fn validate_detectors(
     k_name: &str,
-    drift_delta: Option<f64>,
+    adwin_delta: Option<f64>,
     warning_delta: Option<f64>,
     adwin_max_width: u64,
     no: &mut crate::Refusals,
 ) {
-    if let Some(d) = drift_delta
+    if let Some(d) = adwin_delta
         && !(d.is_finite() && d > 0.0 && d < 1.0)
     {
         no.refuse(format!(
-            "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
-             drift_delta to a confidence such as 0.001 or leave it out."
+            "{k_name}: adwin_delta must be finite, above 0 and below 1, but it is {d}. Set \
+             adwin_delta to a confidence such as 0.001 or leave it out."
         ));
     }
     if let Some(w) = warning_delta
@@ -172,7 +172,7 @@ pub(crate) fn validate_detectors(
              warning_delta to a confidence such as 0.01 or leave it out."
         ));
     }
-    if let (Some(d), Some(w)) = (drift_delta, warning_delta)
+    if let (Some(d), Some(w)) = (adwin_delta, warning_delta)
         && d.is_finite()
         && w.is_finite()
         && d > 0.0
@@ -182,11 +182,11 @@ pub(crate) fn validate_detectors(
         && w < d
     {
         no.refuse(format!(
-            "{k_name}: warning_delta ({w}) must be at least drift_delta ({d}) so warnings fire \
-             before drift. Raise warning_delta or lower drift_delta."
+            "{k_name}: warning_delta ({w}) must be at least adwin_delta ({d}) so warnings fire \
+             before drift. Raise warning_delta or lower adwin_delta."
         ));
     }
-    if (drift_delta.is_some() || warning_delta.is_some())
+    if (adwin_delta.is_some() || warning_delta.is_some())
         && adwin_max_width < MIN_ARF_ADWIN_MAX_WIDTH
     {
         no.refuse(format!(

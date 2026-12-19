@@ -295,7 +295,7 @@ fn tier2_boosting_matches_a_mirror_multiclass_weighted_with_replacement_and_bole
             n_classes: 3,
             n_models: nm,
             method,
-            drift_delta: Some(0.05),
+            adwin_delta: Some(0.05),
             seed: 21,
             group_id: 3,
             slot_id: 9,
@@ -692,7 +692,7 @@ fn tier3_abrupt_drift_clf_e2_crushes_bugged_river_adwin_bagging_and_boosting() {
                 n_classes: 2,
                 n_models: 10,
                 method: BoostingMethod::Adwin,
-                drift_delta: Some(0.002),
+                adwin_delta: Some(0.002),
                 seed,
                 ..Default::default()
             },
@@ -1137,7 +1137,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
     assert!(
         OnlineBaggingClassifier::new(
             OnlineBaggingClassifierCfg {
-                drift_delta: 1.0,
+                adwin_delta: 1.0,
                 ..Default::default()
             },
             t_clf.clone(),
@@ -1178,7 +1178,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
         OnlineBoostingClassifier::new(
             OnlineBoostingClassifierCfg {
                 method: BoostingMethod::Adwin,
-                drift_delta: None,
+                adwin_delta: None,
                 ..Default::default()
             },
             t_clf.clone(),

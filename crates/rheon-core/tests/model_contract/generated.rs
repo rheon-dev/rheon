@@ -2044,6 +2044,19 @@ mod generated {
             contract(|| AmfRegressor::new(AmfRegressorCfg { step_scale, ..amf_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `hat_classifier` on bounded stream across splits, with and without bootstrap weights.
+        #[test]
+        fn hat_classifier(rows in stream(2, true), split in 0usize..60, boot in proptest::bool::ANY) {
+            contract(|| HatClassifier::new(HatClassifierCfg { bootstrap_sampling: boot, ..hat_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `hat_regressor` on bounded stream across splits, under each leaf prediction.
+        #[test]
+        fn hat_regressor(rows in stream(2, false), split in 0usize..60, leaf in 0usize..3) {
+            let leaf_prediction = [RegLeafPrediction::Mean, RegLeafPrediction::Model, RegLeafPrediction::Adaptive][leaf];
+            contract(|| HatRegressor::new(HatRegressorCfg { leaf_prediction, ..hat_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

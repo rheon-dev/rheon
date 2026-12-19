@@ -147,7 +147,7 @@ fn amrules_beats_river_on_piecewise_linear_and_abrupt_drift_streams() {
                 kind: LeafLinearKind::Ridge,
                 ..Default::default()
             },
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             ordered_rule_set: true,
             ..Default::default()
         })
@@ -162,7 +162,7 @@ fn amrules_beats_river_on_piecewise_linear_and_abrupt_drift_streams() {
                 kind: LeafLinearKind::Ridge,
                 ..Default::default()
             },
-            drift_delta: None,
+            adwin_delta: None,
             ordered_rule_set: true,
             ..Default::default()
         })
@@ -225,7 +225,7 @@ fn amrules_anomaly_filtering_protects_consequents_from_feature_target_spikes() {
         },
         anomaly_threshold,
         m_min: 30.0,
-        drift_delta: None,
+        adwin_delta: None,
         ..Default::default()
     };
     let mut guarded = AmRules::new(base_cfg(Some(-0.75))).unwrap();
@@ -346,7 +346,7 @@ fn amrules_validation_and_tight_memory_cap_and_shrink() {
     );
     assert!(
         AmRules::new(AmRulesCfg {
-            drift_delta: Some(1.0),
+            adwin_delta: Some(1.0),
             ..Default::default()
         })
         .is_err()

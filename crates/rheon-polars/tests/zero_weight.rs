@@ -316,6 +316,18 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "hat_classifier",
+        r#"{"type": "hat_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01, "seed": 7}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "hat_regressor",
+        r#"{"type": "hat_regressor", "grace_period": 15.0, "delta": 0.01, "seed": 7}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,

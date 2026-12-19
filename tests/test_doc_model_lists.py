@@ -16,6 +16,7 @@ import inspect
 import re
 from pathlib import Path
 
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 from rheon import spec as spec_module
 from test_model_registry import MINIMAL
@@ -91,11 +92,7 @@ def test_the_spec_module_names_every_model_without_targets_or_features():
     doc = " ".join((spec_module.__doc__ or "").split())
     no_target = doc[doc.index("A model with no target") :]
     no_target = no_target[: no_target.index("alone")]
-    untargeted = (
-        set(_builders())
-        - _taking("targets")
-        - {"audit", "ew_class", "hoeffding_tree_classifier", "amf_classifier", "bandit"}
-    )
+    untargeted = set(_builders()) - _taking("targets") - CLASSIFIERS - {"audit", "bandit"}
     assert untargeted <= _named(no_target), sorted(untargeted - _named(no_target))
     end = doc.index("take no features")
     no_features = doc[doc.rindex(". ", 0, end) : end]

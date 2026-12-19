@@ -1456,6 +1456,12 @@ impl Spec {
             ModelKind::AmfRegressor(_) => {
                 crate::spec::amf::validate_amf_regressor(self, decay_key, no);
             }
+            ModelKind::HatClassifier(t) => {
+                crate::spec::hat::validate_hat_classifier(self, t, decay_key, no);
+            }
+            ModelKind::HatRegressor(_) => {
+                crate::spec::hat::validate_hat_regressor(self, decay_key, no);
+            }
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

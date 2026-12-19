@@ -821,6 +821,35 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         dict(targets=["y", "z"], features=["x0", "x1"], n_estimators=4, seed=7, group="g", **CLOCK),
         [],
     ),
+    (
+        "hat_classifier",
+        "hat_classifier",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            grace_period=20.0,
+            delta=1e-2,
+            seed=7,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "hat_regressor",
+        "hat_regressor",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            grace_period=20.0,
+            delta=1e-2,
+            seed=7,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

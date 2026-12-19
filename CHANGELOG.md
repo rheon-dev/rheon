@@ -143,6 +143,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`hat_classifier` and `hat_regressor`, Hoeffding adaptive trees**
+  (PLAN 616; Bifet and Gavaldà 2009). Each is a Hoeffding tree whose every
+  node watches its own pre-row error with an ADWIN detector (0/1 for the
+  classifier, absolute for the regressor). A detected rise grows an
+  alternate subtree beside the node, taught the same rows; once both have
+  seen more than `drift_window_threshold` rows, the classifier swaps it in
+  or prunes it by a pooled Hoeffding bound on the error rates' difference
+  at `switch_significance`, the regressor by a two-sided Welch test of the
+  mean absolute errors. A split inside an alternate grows the alternate,
+  never the main branch beside it (river's leaf overwrites its main branch
+  there, so on an abrupt change it never swaps). A row is taught at a
+  Poisson(1) weight by default (`bootstrap_sampling`), a Philox draw keyed
+  by the seed, the spec's name and the group. Parameter names are river's.
+  The state is bounded by `max_state_bytes` (default 256 KiB; the
+  regressor's split over its targets): each node reserves its detector's
+  window at `2048` errors, `1,040` bytes for the classifier's and `1,976`
+  for the regressor's, beside the Hoeffding trees' node and observer bytes;
+  at the cap the leaves of least promise give up their observers, no
+  alternate is grown, and a bank loaded under a smaller cap sheds
+  observers, then alternates. Neither decays. Over 12 seeds of 6,000 rows
+  with an abrupt change halfway: tail accuracy 0.9991 against river
+  0.26.1's 0.9988, and tail MAE 0.119 against river's 0.177; on one such
+  stream the Hoeffding tree without alternates scored 0.136 and 0.434.
+  `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variants
+  `HatClassifier` and `HatRegressor` are frozen in fixtures of every form
+  (bootstrap on and off, the three leaf predictions, capped observers,
+  live alternates).
+
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
   rows or on the clock, so the parameters follow a process that changes. The

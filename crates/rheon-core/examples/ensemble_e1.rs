@@ -97,7 +97,7 @@ fn build(
             n_models: 10,
             method,
             seed,
-            drift_delta: drift.then_some(0.002),
+            adwin_delta: drift.then_some(0.002),
             calibration,
             ..Default::default()
         };

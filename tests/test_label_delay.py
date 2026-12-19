@@ -27,6 +27,7 @@ import polars as pl
 import pytest
 
 from conftest import run_online
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 from rheon.polars import stream
 from test_model_registry import MINIMAL, decays
@@ -1191,7 +1192,7 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+    if kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1697,6 +1698,8 @@ DOUBLED: dict[str, dict] = {
     "hoeffding_tree_regressor": {},
     "amf_classifier": {},
     "amf_regressor": {},
+    "hat_classifier": {},
+    "hat_regressor": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},

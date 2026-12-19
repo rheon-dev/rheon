@@ -80,14 +80,14 @@ grown!(SgtClassifier);
 grown!(AmRules);
 grown!(OnlineBaggingClassifier<HoeffdingTreeClassifier>);
 grown!(OnlineBoostingClassifier<HoeffdingTreeClassifier>);
-grown!(HatClassifier);
-grown!(HatRegressor);
 grown!(ArfClassifier);
 grown!(ArfRegressor);
-// The forests are wired models, whose trait's `set_state_cap` takes no
-// refusal: the one that does.
+// The wired models, whose trait's `set_state_cap` takes no refusal: the
+// one that does.
 grown!(AmfClassifier, try_set_state_cap);
 grown!(AmfRegressor, try_set_state_cap);
+grown!(HatClassifier, try_set_state_cap);
+grown!(HatRegressor, try_set_state_cap);
 
 fn tree() -> HoeffdingTreeClassifier {
     HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {

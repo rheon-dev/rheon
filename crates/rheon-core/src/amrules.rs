@@ -139,7 +139,7 @@ pub struct AmRulesCfg {
     pub max_slots: usize,
     /// Per-rule ADWIN drift confidence in `(0, 1)`, or `None` to disable drift
     /// pruning (default `Some(0.002)`).
-    pub drift_delta: Option<f64>,
+    pub adwin_delta: Option<f64>,
     /// Maximum window width of each rule's ADWIN detector (default `2048`).
     pub adwin_max_width: u64,
     /// Threshold on the Cantelli anomaly score (the mean of `ln p` over the
@@ -178,7 +178,7 @@ impl Default for AmRulesCfg {
             min_samples_split: 5.0,
             radius: None,
             max_slots: 32,
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             adwin_max_width: DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
             anomaly_threshold: Some(DEFAULT_AMRULES_ANOMALY_THRESHOLD),
             m_min: 30.0,
@@ -251,7 +251,7 @@ impl AmRulesCfg {
 
     #[inline]
     fn rule_adwin_bytes(&self) -> u64 {
-        if self.drift_delta.is_some() {
+        if self.adwin_delta.is_some() {
             Adwin::state_bytes_with(
                 self.adwin_max_width,
                 DEFAULT_AMRULES_ADWIN_MAX_BUCKETS,
@@ -264,7 +264,7 @@ impl AmRulesCfg {
 
     #[inline]
     fn new_adwin(&self) -> Option<Adwin> {
-        self.drift_delta.map(|delta| {
+        self.adwin_delta.map(|delta| {
             Adwin::new(AdwinCfg {
                 delta,
                 clock: 32,
@@ -360,11 +360,11 @@ impl AmRulesCfg {
                 self.max_slots
             ));
         }
-        if let Some(d) = self.drift_delta {
+        if let Some(d) = self.adwin_delta {
             if !(d.is_finite() && d > 0.0 && d < 1.0) {
                 no.refuse(format!(
-                    "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
-                     drift_delta to a confidence such as 0.002 or leave it out."
+                    "{k_name}: adwin_delta must be finite, above 0 and below 1, but it is {d}. Set \
+                     adwin_delta to a confidence such as 0.002 or leave it out."
                 ));
             }
             if self.adwin_max_width < MIN_AMRULES_ADWIN_MAX_WIDTH {
@@ -890,7 +890,7 @@ impl AmRule {
         {
             return false;
         }
-        let want_drift = cfg.drift_delta.is_some();
+        let want_drift = cfg.adwin_delta.is_some();
         if self.drift_detector.is_some() != want_drift {
             return false;
         }
@@ -1704,7 +1704,7 @@ mod tests {
                 ridge: 1e-2,
                 ..Default::default()
             },
-            drift_delta: Some(0.01),
+            adwin_delta: Some(0.01),
             anomaly_threshold: Some(-0.75),
             ..Default::default()
         };

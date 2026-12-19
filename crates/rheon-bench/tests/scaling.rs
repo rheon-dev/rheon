@@ -543,6 +543,8 @@ const SURFACES: &[&[&str]] = &[
         "hoeffding_tree_classifier.",
         "amf_classifier.",
         "amf_regressor.",
+        "hat_classifier.",
+        "hat_regressor.",
         "bandit.",
         "half_space_trees.",
         "random_cut_forest.",

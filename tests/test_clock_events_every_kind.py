@@ -78,6 +78,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 from test_model_registry import MINIMAL
 
@@ -109,6 +110,7 @@ OTHER_KINDS = sorted(
         "ew_class",
         "hoeffding_tree_classifier",
         "amf_classifier",
+        "hat_classifier",
         "bandit",
         "half_space_trees",
         "random_cut_forest",
@@ -166,7 +168,7 @@ def frame(kind: str) -> pl.DataFrame:
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+    if kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -437,6 +439,8 @@ STEP_BLIND: frozenset[str] = frozenset(
         "hoeffding_tree_regressor",
         "amf_classifier",
         "amf_regressor",
+        "hat_classifier",
+        "hat_regressor",
         "half_space_trees",
         "random_cut_forest",
     }
@@ -577,7 +581,14 @@ def test_monotone_close_moves_no_output(kind):
 #: independent trees per session while matching ``session_gap="reset"`` and
 #: all non-score fields bit-for-bit.
 GROUP_SEEDED = frozenset(
-    {"half_space_trees", "random_cut_forest", "amf_classifier", "amf_regressor"}
+    {
+        "half_space_trees",
+        "random_cut_forest",
+        "amf_classifier",
+        "amf_regressor",
+        "hat_classifier",
+        "hat_regressor",
+    }
 )
 #: The fields each group-seeded kind's draws decide, by their prefixes: the
 #: anomaly scores, and the forests' predictions (their trees are the draws').
@@ -586,6 +597,8 @@ DRAWN = {
     "random_cut_forest": ("score",),
     "amf_classifier": ("class", "p_"),
     "amf_regressor": ("pred_", "resid_"),
+    "hat_classifier": ("class", "p_"),
+    "hat_regressor": ("pred_", "resid_"),
 }
 
 

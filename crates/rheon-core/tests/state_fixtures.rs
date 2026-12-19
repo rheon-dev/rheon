@@ -2489,7 +2489,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 49] = [
+    const FROZEN: [&str; 51] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2539,6 +2539,8 @@ fn the_variant_names_are_frozen() {
         "Gmm",
         "AmfClassifier",
         "AmfRegressor",
+        "HatClassifier",
+        "HatRegressor",
     ];
     assert_eq!(
         variants(),
@@ -2709,6 +2711,8 @@ mod smooth_span;
 mod spectral_level_kept;
 #[path = "state_fixtures_parts/tied_pooled.rs"]
 mod tied_pooled;
+#[path = "state_fixtures_parts/wired_trees.rs"]
+mod wired_trees;
 
 /// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
 /// `sgd_huber_refit` are saved with every target's buffer part full -- rows
@@ -4033,6 +4037,8 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
             | "HoeffdingTreeRegressor"
             | "AmfClassifier"
             | "AmfRegressor"
+            | "HatClassifier"
+            | "HatRegressor"
     ) || exact_ddsketch
     {
         0.0

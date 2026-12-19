@@ -32,7 +32,7 @@ pub struct OnlineBaggingClassifierCfg {
     pub lambda: f64,
     /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
     /// `Leveraging(_)` (default `0.002`).
-    pub drift_delta: f64,
+    pub adwin_delta: f64,
     /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
     pub adwin_max_width: u64,
     /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
@@ -68,7 +68,7 @@ impl Default for OnlineBaggingClassifierCfg {
             n_models: DEFAULT_ENSEMBLE_N_MODELS,
             method: BaggingMethod::Oza,
             lambda: 1.0,
-            drift_delta: 0.002,
+            adwin_delta: 0.002,
             adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
             adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
             seed: 0,
@@ -135,11 +135,11 @@ impl OnlineBaggingClassifierCfg {
                 self.lambda
             ));
         }
-        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+        if !(self.adwin_delta.is_finite() && self.adwin_delta > 0.0 && self.adwin_delta < 1.0) {
             no.refuse(format!(
-                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
-                 drift_delta to a confidence level such as 0.002.",
-                self.drift_delta
+                "{OWNER}: adwin_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 adwin_delta to a confidence level such as 0.002.",
+                self.adwin_delta
             ));
         }
         validate_shared_ensemble_cfg(
@@ -223,7 +223,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
-                .map(|_| new_clf_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .map(|_| new_clf_adwin(cfg.adwin_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
                 .collect()
         } else {
             Vec::new()
@@ -806,7 +806,7 @@ pub struct OnlineBaggingRegressorCfg {
     pub aggregation: EnsembleAggregation,
     /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
     /// `Leveraging(_)` (default `0.002`).
-    pub drift_delta: f64,
+    pub adwin_delta: f64,
     /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
     pub adwin_max_width: u64,
     /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
@@ -833,7 +833,7 @@ impl Default for OnlineBaggingRegressorCfg {
             method: BaggingMethod::Oza,
             lambda: 1.0,
             aggregation: EnsembleAggregation::Mean,
-            drift_delta: 0.002,
+            adwin_delta: 0.002,
             adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
             adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
             seed: 0,
@@ -904,11 +904,11 @@ impl OnlineBaggingRegressorCfg {
                 self.lambda
             ));
         }
-        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+        if !(self.adwin_delta.is_finite() && self.adwin_delta > 0.0 && self.adwin_delta < 1.0) {
             no.refuse(format!(
-                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
-                 drift_delta to a confidence level such as 0.002.",
-                self.drift_delta
+                "{OWNER}: adwin_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 adwin_delta to a confidence level such as 0.002.",
+                self.adwin_delta
             ));
         }
         validate_shared_ensemble_cfg(
@@ -987,7 +987,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
-                .map(|_| new_reg_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .map(|_| new_reg_adwin(cfg.adwin_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
                 .collect()
         } else {
             Vec::new()
@@ -1697,7 +1697,7 @@ mod tests {
                 n_classes: 2,
                 n_models: 4,
                 method: BaggingMethod::Adwin,
-                drift_delta: 0.02,
+                adwin_delta: 0.02,
                 max_state_bytes: Some(clf_cap),
                 seed: 537,
                 ..Default::default()
@@ -1733,7 +1733,7 @@ mod tests {
                 n_targets: 1,
                 n_models: 4,
                 method: BaggingMethod::Adwin,
-                drift_delta: 0.02,
+                adwin_delta: 0.02,
                 max_state_bytes: Some(reg_cap),
                 seed: 537,
                 ..Default::default()

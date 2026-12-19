@@ -15,6 +15,7 @@ fn contract_source() -> String {
         include_str!("generated.rs"),
         include_str!("recovery_since_2_0.rs"),
         include_str!("kish_floor.rs"),
+        include_str!("wired_trees.rs"),
     ]
     .join("\n")
 }
@@ -335,6 +336,8 @@ const NO_DECAY: &[&str] = &[
     "garch",
     "amf_classifier",
     "amf_regressor",
+    "hat_classifier",
+    "hat_regressor",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
     "half_space_trees",

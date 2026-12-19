@@ -114,6 +114,7 @@ FAMILIES: tuple[Family, ...] = (
                 "krls",
                 "hoeffding_tree_regressor",
                 "amf_regressor",
+                "hat_regressor",
             )
         ),
     ),
@@ -163,6 +164,7 @@ FAMILIES: tuple[Family, ...] = (
                 "ew_class",
                 "hoeffding_tree_classifier",
                 "amf_classifier",
+                "hat_classifier",
             )
         ),
     ),

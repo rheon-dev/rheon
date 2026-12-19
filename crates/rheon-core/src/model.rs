@@ -282,6 +282,8 @@ pub enum ModelState {
     Gmm(Box<crate::Gmm>),
     AmfClassifier(Box<crate::AmfClassifier>),
     AmfRegressor(Box<crate::AmfRegressor>),
+    HatClassifier(Box<crate::HatClassifier>),
+    HatRegressor(Box<crate::HatRegressor>),
 }
 
 #[derive(Debug, Error)]
@@ -434,6 +436,8 @@ impl ModelState {
             ModelState::Gmm(_) => "gmm",
             ModelState::AmfClassifier(_) => "amf_classifier",
             ModelState::AmfRegressor(_) => "amf_regressor",
+            ModelState::HatClassifier(_) => "hat_classifier",
+            ModelState::HatRegressor(_) => "hat_regressor",
         }
     }
 }

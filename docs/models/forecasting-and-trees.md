@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Seven models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Eight models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -12,6 +12,7 @@ Seven models forecast time series from their own past or fit nonlinear relations
 | [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
 | [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | piecewise threshold splits and feature interactions |
 | [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) | step | $O(T \cdot N k)$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot k)$ | refused (accumulates every row alike) | refused | smooth or interacting nonlinear regression with no split test to tune |
+| [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression whose relationship changes abruptly |
 
 ### `holt` — Holt's linear trend
 
@@ -670,6 +671,71 @@ tree   tail MAE: 0.159
 **Post-saturation behavior and resuming.** When a tree first reaches its node budget, the bank emits a one-time readiness warning (`ReadinessWarning`). The forest stops cutting and keeps learning in its existing nodes, stretching their leaf boxes without growing deeper. Increasing `max_state_bytes` on a saturated forest allows new splits only in newly reached regions outside already-stretched leaf boxes, so start under a larger `max_state_bytes` (or fewer `n_estimators`) when trees must deepen across a long stream. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused. Pass `max_state_bytes` at least as large as the saved forest to resume.
 
 **Accuracy, memory, and feature scale.** A node here takes `96` to `224` bytes versus `870` to `1,190` bytes in river's unbounded Python trees. On a smooth target of `10` features after `20,000` rows, tail RMSE stood `60%` above river's at `256 KiB`, `8%` above at `16 MiB`, and `3%` below at `64 MiB`. At `2` features, every cap from `4 MiB` up stayed within `3.5%`. See [Choose a forest's memory cap](../how-to/choose-a-forests-memory-cap.md) to size the cap and `n_estimators`. Because cut rates depend on each feature's raw extent, give features of comparable spread.
+
+### `hat_regressor` — Hoeffding adaptive tree regression
+
+*API:* [`rheon.spec.hat_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor) — *Rust:* [`hat/regressor.rs`](../../crates/rheon-core/src/hat/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#hat_regressor)
+
+A Hoeffding regression tree for each target (Bifet and Gavaldà, 2009) whose every branch watches its own absolute error with an ADWIN detector. When a branch's error rises, it grows an alternate subtree beside itself from the rows that reach it; once both have seen enough rows, a test swaps the alternate in when it errs less, or prunes it when it errs more. The tree replaces what a drift made stale, branch by branch, with no decay.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features whose relationship changes abruptly; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a stationary stream or leaf intervals, [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) for a forest. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
+| **Cost & state** | A row walks the main and alternate paths, stepping each node's detector, and updates an active leaf's `k` observers; the state is what [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s nodes hold plus `1,976` bytes a node reserved for its detector (a window of at most `2048` errors), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates every row alike, and forgets a past concept through its detectors. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hat_regressor). Its parameter names are river's `tree.HoeffdingAdaptiveTreeRegressor`'s.
+
+#### The update
+
+The tree splits as [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s does, with the same leaf models. A row $(x, y)$ of weight $w$ is weighted at the leaves by a draw $k \sim \text{Poisson}(1)$ (online bagging's, $k = 1$ without `bootstrap_sampling`), and every node $v$ on its main and alternate paths adds its pre-row absolute error $e_v = |y - \hat y_v|$ to its detector. A detected rise grows an alternate leaf at $v$. Once both $v$ and its alternate have seen more than `drift_window_threshold` rows, a two-sided Welch test of their mean errors decides:
+
+```math
+z = \frac{|\bar e_{\text{alt}} - \bar e_v|}{\sqrt{s^2_{\text{alt}} / n_{\text{alt}} + s^2_v / n_v}}, \qquad
+2\Phi(-z) \le \texttt{switch\_significance} \Rightarrow \begin{cases}\text{swap the alternate in} & \bar e_{\text{alt}} < \bar e_v \\ \text{prune it} & \text{otherwise}\end{cases}
+```
+
+with a zero standard error significant when the means differ. A prediction averages every leaf the row reaches, main and alternate. A split inside an alternate grows the alternate, never the main branch beside it, and the subtrees a swap or prune leaves unreachable are freed at the end of the row.
+
+#### Example
+
+**Follow a relationship that changes sign halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# A target whose relationship to x0 changes sign halfway.
+rng = np.random.default_rng(22)
+n = 8_000
+x0, x1 = rng.uniform(-2.0, 2.0, (2, n))
+sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
+y = sign * np.where(x0 > 0.0, 1.5 * x1, 2.0 - x1) + 0.1 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+# The adaptive tree and the Hoeffding tree it extends, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1"], grace_period=50.0)
+adaptive = rp.spec.hat_regressor("adaptive", **kw)
+plain = rp.spec.hoeffding_tree_regressor("plain", **kw)
+out = rp.ModelBank([adaptive, plain]).fit_predict(df).tail(2_000)
+for name in ("adaptive", "plain"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:8} tail MAE after the flip: {mae:.3f}")
+```
+
+```text
+adaptive tail MAE after the flip: 0.118
+plain    tail MAE after the flip: 0.390
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its leaf sums, leaf models and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
+
+**Against river.** Over 12 seeds of 6,000 rows whose piecewise-linear target flips sign halfway, tail MAE `0.119` against river 0.26.1's `0.177`: river's alternate leaf, at its first split, overwrites the main branch it stands beside, so it never swaps.
 
 ## Where to go next
 

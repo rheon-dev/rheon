@@ -68,12 +68,14 @@ mod anomaly;
 mod bandit;
 mod dependence;
 mod gmm;
+mod hat;
 mod kind;
 mod krls;
 mod moments;
 mod tree;
 mod vector_ar;
 pub(crate) mod warmup_rules;
+mod wired_trees;
 pub use amf::{AmfClassifierSpec, AmfRegressorSpec, amf_classifier_cfg, amf_regressor_cfg};
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
@@ -81,6 +83,7 @@ pub use anomaly::{
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
 pub use gmm::{GmmSpec, RegCovar};
+pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
@@ -2426,6 +2429,12 @@ pub enum ModelKind {
     /// Aggregated Mondrian forest regressor (`rheon_core::AmfRegressor`).
     #[serde(rename = "amf_regressor")]
     AmfRegressor(AmfRegressorSpec),
+    /// Hoeffding adaptive tree classifier (`rheon_core::HatClassifier`).
+    #[serde(rename = "hat_classifier")]
+    HatClassifier(HatClassifierSpec),
+    /// Hoeffding adaptive tree regressor (`rheon_core::HatRegressor`).
+    #[serde(rename = "hat_regressor")]
+    HatRegressor(HatRegressorSpec),
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -3377,6 +3386,8 @@ impl Spec {
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::AmfClassifier(_)
             | ModelKind::AmfRegressor(_)
+            | ModelKind::HatClassifier(_)
+            | ModelKind::HatRegressor(_)
             | ModelKind::HalfSpaceTrees(_)
             | ModelKind::RandomCutForest(_) => true,
             ModelKind::CorrChange { scalar, .. } => !scalar.unwrap_or(false),
@@ -3631,7 +3642,9 @@ impl Spec {
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::AmfClassifier(_)
-            | ModelKind::AmfRegressor(_) => 0.0,
+            | ModelKind::AmfRegressor(_)
+            | ModelKind::HatClassifier(_)
+            | ModelKind::HatRegressor(_) => 0.0,
             // Each term is withheld by its own condition -- no weight, no
             // lagged pair, no spread to standardize by, an unbiased form's
             // denominator that keeps no digit -- not by a count of rows.
@@ -4344,12 +4357,7 @@ impl Spec {
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
             // 29); the glossary keeps the word for that name alone.
-            let role = if matches!(
-                self.model,
-                ModelKind::EwClass { .. }
-                    | ModelKind::HoeffdingTreeClassifier(_)
-                    | ModelKind::AmfClassifier(_)
-            ) {
+            let role = if self.model.is_classifier() {
                 "the column of classes"
             } else if matches!(self.model, ModelKind::Bandit(_)) {
                 "the reward or arm column"
@@ -4379,9 +4387,7 @@ impl Spec {
         if self.targets.any_formula() {
             let why = match &self.model {
                 m if m.is_unsupervised() => Some(("learns from no target", "")),
-                ModelKind::EwClass { .. }
-                | ModelKind::HoeffdingTreeClassifier(_)
-                | ModelKind::AmfClassifier(_) => Some((
+                m if m.is_classifier() => Some((
                     "classifies a column of classes",
                     ", and give that column in its place",
                 )),

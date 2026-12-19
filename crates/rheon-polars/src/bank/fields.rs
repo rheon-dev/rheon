@@ -360,6 +360,8 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::HoeffdingTreeRegressor(_)
             | crate::ModelKind::AmfClassifier(_)
             | crate::ModelKind::AmfRegressor(_)
+            | crate::ModelKind::HatClassifier(_)
+            | crate::ModelKind::HatRegressor(_)
             | crate::ModelKind::HalfSpaceTrees(_)
             | crate::ModelKind::RandomCutForest(_)
     ) {
@@ -1627,12 +1629,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // Classification models predict a label, not a number: per instance, the
     // class the row is assigned to and one posterior per class (read before
     // the row is learned), `weight_sum`, and (where `has_coef()`) `coef`.
-    if let Some(classes) = match &spec.model {
-        crate::ModelKind::EwClass { classes, .. } => Some(classes),
-        crate::ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
-        crate::ModelKind::AmfClassifier(t) => Some(&t.classes),
-        _ => None,
-    } {
+    if let Some(classes) = spec.model.classes() {
         let n_slots = 1 + classes.len();
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {

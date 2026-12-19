@@ -933,8 +933,8 @@ until `docs/FEATURES.md` has the builder's line.
 `test_every_model_has_a_section` and `test_no_field_is_left_undocumented`.
 
 **Bump the model count wherever it is spelled out.** Grep for the current
-count in words and figures (for example, `forty-nine`, `49 model`, and
-`all 49`). The count appears in these files:
+count in words and figures (for example, `fifty-one`, `51 model`, and
+`all 51`). The count appears in these files:
 
 | file | where | check |
 |---|---|---|

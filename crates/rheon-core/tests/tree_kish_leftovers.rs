@@ -154,7 +154,7 @@ fn arf_regressor_wires_w2_and_kish_grace_period() {
             delta: 1e-4,
             leaf_prediction: RegLeafPrediction::Mean,
             merit_preprune,
-            drift_delta: None,
+            adwin_delta: None,
             warning_delta: None,
             seed: 5,
             ..Default::default()
@@ -192,7 +192,7 @@ fn arf_regressor_wires_w2_and_kish_grace_period() {
             min_child_weight: 5.0,
             leaf_prediction: RegLeafPrediction::Mean,
             merit_preprune,
-            drift_delta: None,
+            adwin_delta: None,
             warning_delta: None,
             seed: 9,
             ..Default::default()
@@ -221,7 +221,7 @@ fn arf_regressor_wires_w2_and_kish_grace_period() {
             delta: 1e-3,
             leaf_prediction: RegLeafPrediction::Mean,
             merit_preprune: true,
-            drift_delta: None,
+            adwin_delta: None,
             warning_delta: None,
             seed: 11,
             ..Default::default()
@@ -351,7 +351,7 @@ fn hat_and_arf_classifiers_wire_w2_grace_period_and_nb_threshold() {
             leaf_prediction: LeafPrediction::NaiveBayes,
             nb_threshold: 20.0,
             merit_preprune,
-            drift_delta: None,
+            adwin_delta: None,
             warning_delta: None,
             seed: 17,
             ..Default::default()
@@ -380,7 +380,7 @@ fn hat_and_arf_classifiers_wire_w2_grace_period_and_nb_threshold() {
             delta: 0.01,
             leaf_prediction: LeafPrediction::NaiveBayesAdaptive,
             merit_preprune: true,
-            drift_delta: None,
+            adwin_delta: None,
             warning_delta: None,
             seed: 19,
             ..Default::default()
@@ -424,7 +424,7 @@ fn amrules_wires_w2_n_min_m_min_and_scale_invariance() {
         delta: 0.05,
         min_samples_split: 2.0,
         pred_type: RegLeafPrediction::Mean,
-        drift_delta: None,
+        adwin_delta: None,
         ..Default::default()
     })
     .unwrap();
@@ -448,7 +448,7 @@ fn amrules_wires_w2_n_min_m_min_and_scale_invariance() {
         delta: 0.05,
         min_samples_split: 5.0,
         pred_type: RegLeafPrediction::Mean,
-        drift_delta: None,
+        adwin_delta: None,
         ..Default::default()
     })
     .unwrap();
@@ -473,7 +473,7 @@ fn amrules_wires_w2_n_min_m_min_and_scale_invariance() {
             m_min: 20.0,
             delta: 0.01,
             pred_type: RegLeafPrediction::Mean,
-            drift_delta: None,
+            adwin_delta: None,
             ..Default::default()
         })
         .unwrap();
@@ -659,7 +659,7 @@ fn kish01_exponentially_growing_weights_keep_splitting_across_all_tree_models() 
         n_features: 3,
         n_targets: 1,
         n_min: 200.0,
-        drift_delta: None,
+        adwin_delta: None,
         ..Default::default()
     })
     .unwrap();

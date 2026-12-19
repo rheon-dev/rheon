@@ -65,7 +65,7 @@ pub struct ArfClassifierCfg {
     pub weighted_vote: bool,
     /// ADWIN drift detector confidence in `(0, 1)`, or `None` to disable
     /// (default `Some(0.001)`).
-    pub drift_delta: Option<f64>,
+    pub adwin_delta: Option<f64>,
     /// ADWIN warning detector confidence in `(0, 1)`, or `None` to disable
     /// background trees (default `Some(0.01)`).
     pub warning_delta: Option<f64>,
@@ -114,7 +114,7 @@ impl Default for ArfClassifierCfg {
             max_features: ArfMaxFeatures::Sqrt,
             lambda: 6.0,
             weighted_vote: true,
-            drift_delta: Some(0.001),
+            adwin_delta: Some(0.001),
             warning_delta: Some(0.01),
             adwin_max_width: DEFAULT_ARF_ADWIN_MAX_WIDTH,
             grace_period: 50.0,
@@ -181,7 +181,7 @@ impl ArfClassifierCfg {
     /// worst-case ADWIN detector reserves.
     pub fn fixed_overhead_bytes(&self) -> u64 {
         let det_each = arf_adwin_bytes(self.adwin_max_width, false);
-        let det_per_member = (u64::from(self.drift_delta.is_some())
+        let det_per_member = (u64::from(self.adwin_delta.is_some())
             + u64::from(self.warning_delta.is_some()))
         .saturating_mul(det_each);
         let per_member = ARF_CLF_MEMBER_FIXED_BYTES.saturating_add(det_per_member);
@@ -254,7 +254,7 @@ impl ArfClassifierCfg {
         }
         validate_detectors(
             k_name,
-            self.drift_delta,
+            self.adwin_delta,
             self.warning_delta,
             self.adwin_max_width,
             &mut no,
@@ -1205,7 +1205,7 @@ impl ArfClfMember {
                 AdwinRange::Fixed(1.0),
             ))
         });
-        let drift_detector = cfg.drift_delta.map(|d| {
+        let drift_detector = cfg.adwin_delta.map(|d| {
             Adwin::new(arf_adwin_cfg(
                 d,
                 cfg.adwin_max_width,
@@ -1346,7 +1346,7 @@ impl ArfClfMember {
             return false;
         }
         if self.warning_detector.is_some() != cfg.warning_delta.is_some()
-            || self.drift_detector.is_some() != cfg.drift_delta.is_some()
+            || self.drift_detector.is_some() != cfg.adwin_delta.is_some()
         {
             return false;
         }
@@ -1360,7 +1360,7 @@ impl ArfClfMember {
         {
             return false;
         }
-        if let (Some(dd), Some(d)) = (&self.drift_detector, cfg.drift_delta)
+        if let (Some(dd), Some(d)) = (&self.drift_detector, cfg.adwin_delta)
             && !(dd.sound()
                 && dd.fits(&arf_adwin_cfg(
                     d,
@@ -2013,7 +2013,7 @@ mod tests {
             m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
         }
         let (dd, wd, w) = (
-            cfg.drift_delta.unwrap(),
+            cfg.adwin_delta.unwrap(),
             cfg.warning_delta.unwrap(),
             cfg.adwin_max_width,
         );

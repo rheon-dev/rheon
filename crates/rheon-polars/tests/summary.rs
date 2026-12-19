@@ -1290,6 +1290,20 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             false,
         ),
         (
+            "hat_classifier",
+            r#"{"type": "hat_classifier", "classes": ["up", "down"], "seed": 7}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "hat_regressor",
+            r#"{"type": "hat_regressor", "seed": 7}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
             "random_cut_forest",
             r#"{"type": "random_cut_forest", "n_trees": 2, "tree_size": 8, "shingle_size": 2, "seed": 7}"#,
             "[]",

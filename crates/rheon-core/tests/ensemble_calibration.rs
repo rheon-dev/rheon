@@ -104,13 +104,13 @@ impl Wrapper {
             };
             Self::Bag(OnlineBaggingClassifier::new(cfg, tree()).unwrap())
         };
-        let boost = |method, drift_delta| {
+        let boost = |method, adwin_delta| {
             let cfg = OnlineBoostingClassifierCfg {
                 n_classes: 2,
                 n_models: 10,
                 method,
                 seed,
-                drift_delta,
+                adwin_delta,
                 calibration,
                 ..Default::default()
             };

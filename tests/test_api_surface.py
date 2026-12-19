@@ -355,6 +355,14 @@ def describe_api(cli: Path | None = None) -> str:
             "amf_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "hat_classifier",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b"]),
+        ),
+        (
+            "hat_regressor",
+            dict(targets=["y", "z"], features=["x0", "x1"]),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1334,6 +1342,11 @@ ENUM_PROBES: list[
     ("bandit.alpha", "bandit", {}, "model.alpha", "word"),
     ("half_space_trees.limits", "half_space_trees", {}, "model.limits", "word"),
     ("hoeffding_tree_regressor.radius", "hoeffding_tree_regressor", {}, "model.radius", "word"),
+    ("hat_classifier.split_criterion", "hat_classifier", {}, "model.split_criterion", "word"),
+    ("hat_classifier.leaf_prediction", "hat_classifier", {}, "model.leaf_prediction", "word"),
+    ("hat_regressor.leaf_prediction", "hat_regressor", {}, "model.leaf_prediction", "word"),
+    ("hat_regressor.leaf_model", "hat_regressor", {}, "model.leaf_model", "word"),
+    ("hat_regressor.radius", "hat_regressor", {}, "model.radius", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

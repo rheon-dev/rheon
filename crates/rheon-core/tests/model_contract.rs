@@ -31,3 +31,4 @@ include!("model_contract/recovery_since_2_0.rs");
 include!("model_contract/stamped.rs");
 include!("model_contract/kish_floor.rs");
 include!("model_contract/kish_window.rs");
+include!("model_contract/wired_trees.rs");

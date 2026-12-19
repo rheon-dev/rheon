@@ -96,6 +96,8 @@ impl ModelKind {
         "gmm",
         "amf_classifier",
         "amf_regressor",
+        "hat_classifier",
+        "hat_regressor",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -149,6 +151,8 @@ impl ModelKind {
             ModelKind::Gmm(_) => "gmm",
             ModelKind::AmfClassifier(_) => "amf_classifier",
             ModelKind::AmfRegressor(_) => "amf_regressor",
+            ModelKind::HatClassifier(_) => "hat_classifier",
+            ModelKind::HatRegressor(_) => "hat_regressor",
         }
     }
 
@@ -228,6 +232,8 @@ impl ModelKind {
                 | ModelKind::HoeffdingTreeRegressor(_)
                 | ModelKind::AmfClassifier(_)
                 | ModelKind::AmfRegressor(_)
+                | ModelKind::HatClassifier(_)
+                | ModelKind::HatRegressor(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::RandomCutForest(_)
         )
@@ -675,6 +681,25 @@ impl ModelKind {
         }
     }
 
+    /// The classes a classifier's spec lists, in the order its posteriors
+    /// are written: `ew_class`'s and each tree's, forest's or ensemble's
+    /// that reads a column of classes. `None` for every other kind.
+    pub fn classes(&self) -> Option<&[String]> {
+        match self {
+            ModelKind::EwClass { classes, .. } => Some(classes),
+            ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
+            ModelKind::AmfClassifier(t) => Some(&t.classes),
+            ModelKind::HatClassifier(t) => Some(&t.classes),
+            _ => None,
+        }
+    }
+
+    /// Whether the spec classifies a column of classes
+    /// ([`ModelKind::classes`]).
+    pub fn is_classifier(&self) -> bool {
+        self.classes().is_some()
+    }
+
     /// True for the models that predict no target as a number: the
     /// unsupervised ones, `ew_class`, whose target is a label it
     /// classifies, `bandit`, which recommends an arm and scores each arm,
@@ -688,12 +713,10 @@ impl ModelKind {
     /// `pred`, not targets × combos.
     pub fn predicts_no_target(&self) -> bool {
         self.is_unsupervised()
+            || self.is_classifier()
             || matches!(
                 self,
-                ModelKind::EwClass { .. }
-                    | ModelKind::HoeffdingTreeClassifier(_)
-                    | ModelKind::AmfClassifier(_)
-                    | ModelKind::SeqTest { .. }
+                ModelKind::SeqTest { .. }
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
                     | ModelKind::Garch { .. }

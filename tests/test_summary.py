@@ -13,6 +13,7 @@ import math
 import polars as pl
 import pytest
 
+from kinds import CLASSIFIERS
 from rheon import _spec
 from rheon import polars as rp
 from test_golden_pipeline import specs, stream
@@ -157,7 +158,7 @@ def test_summary_is_the_frame_s_count_per_group(fitted):
         if spec["model"]["type"] == "audit":
             needed = []  # an audit reads every row: what the others skip, it counts
         accept = pl.all_horizontal(needed) if needed else pl.lit(True)
-        if spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+        if spec["model"]["type"] in CLASSIFIERS:
             has_target = pl.col(spec["targets"][0]).is_not_null()
         elif spec["model"]["type"] == "bandit":
             has_target = usable(spec["targets"][0]) | pl.col(spec["targets"][1]).is_in(
@@ -228,10 +229,7 @@ def test_describe_is_the_frame_s_statistics_per_column(fitted):
                 a = out["ridge"].struct.field("resid_y0__r0.5")
                 b = out["kalman"].struct.field("resid_y0")
                 frame = df.with_columns((b.abs() - a.abs()).alias(column))
-            elif (
-                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier")
-                and role == "target"
-            ) or (
+            elif (spec["model"]["type"] in CLASSIFIERS and role == "target") or (
                 spec["model"]["type"] == "bandit"
                 and role == "target"
                 and column == spec["targets"][1]
@@ -262,10 +260,7 @@ def test_describe_is_the_frame_s_statistics_per_column(fitted):
             assert got["unusable_count"].to_list() == want["unusable_count"].to_list(), (
                 f"{name}/{column}"
             )
-            if (
-                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier")
-                and role == "target"
-            ) or (
+            if (spec["model"]["type"] in CLASSIFIERS and role == "target") or (
                 spec["model"]["type"] == "bandit"
                 and role == "target"
                 and column == spec["targets"][1]

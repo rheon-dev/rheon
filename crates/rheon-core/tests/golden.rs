@@ -1815,6 +1815,106 @@ fn amf_regressor_golden() {
     check_bits("amf_regressor", &got, GOLDEN_AMF_REGRESSOR);
 }
 
+/// `hat_classifier` over a 3-class stream whose classes move on by one at
+/// row 200, with a missing label and rows of weight 0, with and without
+/// bootstrap weights: the split bounds and draws are `libm`'s and the
+/// Philox stream's, so held to the bit everywhere.
+#[test]
+fn hat_classifier_golden() {
+    let mut got = Vec::new();
+    for bootstrap_sampling in [true, false] {
+        let mut m = HatClassifier::new(HatClassifierCfg {
+            n_features: 2,
+            n_classes: 3,
+            grace_period: 25.0,
+            delta: 1e-3,
+            drift_window_threshold: 40,
+            adwin_max_width: 128,
+            bootstrap_sampling,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let signal = 1.5 * x[0] - 0.8 * x[1] + 0.1 * lcg(&mut s);
+            let cls = if signal < -0.5 {
+                0.0
+            } else if signal < 0.5 {
+                1.0
+            } else {
+                2.0
+            };
+            let cls = if i >= 200 { (cls + 1.0) % 3.0 } else { cls };
+            let y = if i == 31 { None } else { Some(cls) };
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &[y], 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(
+            m.n_alternate_trees() > 0,
+            "classifier golden should grow an alternate"
+        );
+    }
+    check_bits("hat_classifier", &got, GOLDEN_HAT_CLASSIFIER);
+}
+
+/// `hat_regressor` over a 2-target stream whose targets change sign at
+/// row 200, with missing targets and rows of weight 0, under each leaf
+/// prediction: held to the bit everywhere, as `hat_classifier` is.
+#[test]
+fn hat_regressor_golden() {
+    let mut got = Vec::new();
+    for leaf_prediction in [
+        RegLeafPrediction::Mean,
+        RegLeafPrediction::Model,
+        RegLeafPrediction::Adaptive,
+    ] {
+        let mut m = HatRegressor::new(HatRegressorCfg {
+            n_features: 2,
+            n_targets: 2,
+            grace_period: 25.0,
+            delta: 1e-3,
+            drift_window_threshold: 40,
+            adwin_max_width: 128,
+            adwin_delta: 0.05,
+            leaf_prediction,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261220u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let sign = if i >= 200 { -1.0 } else { 1.0 };
+            let y0 = sign * (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = sign * (0.5 * x[0] - x[1]) + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(
+            m.n_alternate_trees() > 0,
+            "regressor golden should grow an alternate"
+        );
+    }
+    check_bits("hat_regressor", &got, GOLDEN_HAT_REGRESSOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -6391,4 +6491,66 @@ const GOLDEN_GMM: &[f64] = &[
     f64::NAN,
     2.0703429137350344,
     0.29201814894707856,
+];
+
+const GOLDEN_HAT_CLASSIFIER: &[f64] = &[
+    0.0,
+    0.49379104120645206,
+    0.26412038533510246,
+    0.24208857345844542,
+    2.0,
+    7.62786469150754e-21,
+    0.0006557705219468675,
+    0.9993442294780531,
+    0.0,
+    0.774219114736848,
+    0.16547834393593946,
+    0.06030254132721249,
+    0.0,
+    0.7235509235238289,
+    0.05980283710057733,
+    0.216646239375594,
+    0.0,
+    0.47058823529411764,
+    0.20588235294117643,
+    0.3235294117647059,
+    2.0,
+    7.320969883783055e-22,
+    9.57114929550485e-5,
+    0.9999042885070449,
+    0.0,
+    0.4892858392630843,
+    0.45835986291011466,
+    0.05235429782680097,
+    0.0,
+    0.7093851234348147,
+    0.07658378237502976,
+    0.21403109419015537,
+];
+
+const GOLDEN_HAT_REGRESSOR: &[f64] = &[
+    0.25917178415947617,
+    -0.3349661751033593,
+    0.09294136848264549,
+    1.0811220014299292,
+    -0.8344988415083627,
+    0.6362176324894845,
+    2.2623811041802724,
+    0.3680335354078919,
+    -0.5435592075287153,
+    -0.5405573853813315,
+    0.05482600857252512,
+    0.6510646164146734,
+    -0.4497792614976626,
+    -0.6536071835193065,
+    1.0005924799669943,
+    1.0222792406891192,
+    0.25917178415947617,
+    -0.5405573853813315,
+    0.05482600857252512,
+    0.6510646164146734,
+    -0.4497792614976626,
+    -0.6536071835193065,
+    1.0005924799669943,
+    1.0222792406891192,
 ];

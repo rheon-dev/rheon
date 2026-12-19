@@ -1045,6 +1045,8 @@ __all__ = [
     "hoeffding_tree_regressor",
     "amf_classifier",
     "amf_regressor",
+    "hat_classifier",
+    "hat_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3504,6 +3506,7 @@ from rheon._spec_expectile import expectile  # noqa: E402
 from rheon._spec_garch import garch  # noqa: E402
 from rheon._spec_glm import glm  # noqa: E402
 from rheon._spec_gradient import ftrl, pa, sgd  # noqa: E402
+from rheon._spec_hat import hat_classifier, hat_regressor  # noqa: E402
 from rheon._spec_isotonic import isotonic  # noqa: E402
 from rheon._spec_kalman import kalman  # noqa: E402
 from rheon._spec_krls import krls  # noqa: E402

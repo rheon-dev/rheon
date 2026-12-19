@@ -50,6 +50,8 @@ pub enum AnyModel {
     HoeffdingTreeRegressor(Box<rheon_core::HoeffdingTreeRegressor>),
     AmfClassifier(Box<rheon_core::AmfClassifier>),
     AmfRegressor(Box<rheon_core::AmfRegressor>),
+    HatClassifier(Box<rheon_core::HatClassifier>),
+    HatRegressor(Box<rheon_core::HatRegressor>),
     Bandit(Box<rheon_core::Bandit>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
@@ -158,6 +160,8 @@ macro_rules! dispatch {
             AnyModel::HoeffdingTreeRegressor($m) => $body,
             AnyModel::AmfClassifier($m) => $body,
             AnyModel::AmfRegressor($m) => $body,
+            AnyModel::HatClassifier($m) => $body,
+            AnyModel::HatRegressor($m) => $body,
             AnyModel::Bandit($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
@@ -761,6 +765,8 @@ impl AnyModel {
                 | AnyModel::Sgd(_)
                 | AnyModel::AmfClassifier(_)
                 | AnyModel::AmfRegressor(_)
+                | AnyModel::HatClassifier(_)
+                | AnyModel::HatRegressor(_)
         )
     }
 
@@ -1049,6 +1055,8 @@ impl AnyModel {
             | AnyModel::HoeffdingTreeRegressor(_)
             | AnyModel::AmfClassifier(_)
             | AnyModel::AmfRegressor(_)
+            | AnyModel::HatClassifier(_)
+            | AnyModel::HatRegressor(_)
             | AnyModel::Bandit(_)
             | AnyModel::HalfSpaceTrees(_)
             | AnyModel::RandomCutForest(_)
@@ -1198,6 +1206,7 @@ impl AnyModel {
             // Trees have no linear coefficients.
             AnyModel::HoeffdingTreeClassifier(_) | AnyModel::HoeffdingTreeRegressor(_) => None,
             AnyModel::AmfClassifier(_) | AnyModel::AmfRegressor(_) => None,
+            AnyModel::HatClassifier(_) | AnyModel::HatRegressor(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number

@@ -974,6 +974,14 @@ N_EFF_EXEMPT = {
         "whose trees and weights over their prunings accumulate every row alike, "
         "without exponential decay"
     ),
+    "hat_classifier": (
+        "whose tree accumulates every row alike, without exponential decay, and forgets a "
+        "past concept by its drift detectors"
+    ),
+    "hat_regressor": (
+        "whose tree accumulates every row alike, without exponential decay, and forgets a "
+        "past concept by its drift detectors"
+    ),
     "half_space_trees": (
         "which forgets by tumbling its reference and latest windows every window_rows learned rows"
     ),
