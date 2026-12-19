@@ -1213,9 +1213,10 @@ fn a_state_of_another_version_is_refused_by_its_version() {
     assert_eq!(&*current_bytes(&fourteen), &fourteen[..]);
     let damaged = at(15, false);
     assert_eq!(&*current_bytes(&damaged), &damaged[..]);
-    // Each version written before the envelope loads, and saves the
-    // enveloped state.
-    for version in [10, 11] {
+    // Each version a release wrote before the envelope loads, and saves
+    // the enveloped state (11, which no release wrote, is refused:
+    // `only_a_released_window_version_or_the_current_one_loads`).
+    for version in [9, 10] {
         let old = crate::envelope::legacy::windows(&now, version);
         let back = WindowsRun::load_bytes(&old, config(FORWARD), &input).unwrap();
         assert_eq!(back.save_bytes().unwrap(), now, "{version}");
@@ -1229,6 +1230,61 @@ fn a_state_of_another_version_is_refused_by_its_version() {
         .err()
         .expect("refused");
     assert!(err.contains("was not saved by a window run"), "{err}");
+}
+
+/// Task 793, the rule task 791 set for the model and bank schemas: a
+/// windows state loads only at a version a release wrote
+/// ([`RELEASED_WINDOWS_VERSIONS`]: 9, 10, 15 and 16) or at
+/// [`WINDOWS_VERSION`]. Every version from the minimum to the current one,
+/// both sides: a released one, before the envelope or in it, loads and
+/// saves the current bytes; one only a development build wrote (11 to 14)
+/// is refused by its number, with what to do.
+#[test]
+fn only_a_released_window_version_or_the_current_one_loads() {
+    let input = frame(&[0.0]).schema().clone();
+    let mut run = WindowsRun::new(config(FORWARD), &input).unwrap();
+    run.feed(&frame(&[0.0]), None).unwrap();
+    let now = run.save_bytes().unwrap();
+    let at = |version: u32| {
+        if version <= LAST_LEGACY_VERSION {
+            return crate::envelope::legacy::windows(&now, version);
+        }
+        let mut v = rmpv::decode::read_value(&mut &now[..]).unwrap();
+        if let rmpv::Value::Map(m) = &mut v {
+            m[2].1 = version.into();
+        }
+        let mut b = Vec::new();
+        rmpv::encode::write_value(&mut b, &v).unwrap();
+        crate::reseal(&b)
+    };
+    assert_eq!(RELEASED_WINDOWS_VERSIONS, [9, 10, 15, 16]);
+    let mut seen = (0, 0);
+    for version in MIN_WINDOWS_VERSION..=WINDOWS_VERSION {
+        let got = WindowsRun::load_bytes(&at(version), config(FORWARD), &input);
+        assert_eq!(reads_windows_version(version), got.is_ok(), "{version}");
+        if RELEASED_WINDOWS_VERSIONS.contains(&version) || version == WINDOWS_VERSION {
+            let back = got.unwrap_or_else(|e| panic!("{version}: {e}"));
+            assert_eq!(back.save_bytes().unwrap(), now, "{version}");
+            seen.0 += 1;
+        } else {
+            let err = got.err().expect("refused").to_string();
+            assert_eq!(
+                err,
+                format!(
+                    "with_windows: the state was written at version {version} by a development \
+                     build of rheon: no release carried that version, and this version does not \
+                     read it. Leave out load_state to start over."
+                ),
+            );
+            seen.1 += 1;
+        }
+    }
+    assert_eq!(seen, (4, 4));
+    // Outside the range the version is refused as one this build never
+    // reads, whatever the list says.
+    for version in [MIN_WINDOWS_VERSION - 1, WINDOWS_VERSION + 1] {
+        assert!(!reads_windows_version(version), "{version}");
+    }
 }
 
 /// Review R5, C1: a resumed run that satisfies its limit from the rows the
@@ -2381,14 +2437,25 @@ fn a_state_that_does_not_fit_its_call_or_its_frame_is_refused() {
         version: LAST_LEGACY_VERSION,
     })
     .unwrap();
-    // Unsealed, it is refused as damaged before it is decoded; sealed,
-    // by the decoder.
+    // Unsealed, it is refused as damaged before it is decoded; sealed, by
+    // its number, since no release wrote 11 (task 793); and at 10, which a
+    // release wrote unsealed, by the decoder.
     let err = load(&header);
     assert!(
         err.starts_with("with_windows: the state is damaged (the checksum it ends with"),
         "{err}"
     );
     let err = load(&crate::reseal(&header));
+    assert!(
+        err.starts_with("with_windows: the state was written at version 11 by a development"),
+        "{err}"
+    );
+    let ten = rmp_serde::to_vec_named(&Only {
+        magic: LEGACY_WINDOWS_MAGIC,
+        version: 10,
+    })
+    .unwrap();
+    let err = load(&ten);
     assert!(
         err.starts_with("with_windows: the state cannot be read ("),
         "{err}"

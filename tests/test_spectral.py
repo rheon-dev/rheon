@@ -160,6 +160,123 @@ def test_lomb_scargle_at_a_level_is_scipys(level, h, window):
     assert reads == 3
 
 
+def _jump(n: int, at: int, level: float, seed: int) -> np.ndarray:
+    """A cycle of period 5 rows (amplitude 2) and noise of spread 1, about
+    0 before row ``at`` and about ``level`` from it."""
+    rng = np.random.default_rng(seed)
+    i = np.arange(n)
+    return np.where(i < at, 0.0, level) + 2.0 * np.sin(2 * np.pi * i / 5) + rng.normal(size=n)
+
+
+@pytest.mark.parametrize("window", [15.0, None])
+def test_a_jump_to_a_level_is_scipys(window):
+    """A series that jumps from 0 to ``1e6`` spreads away reads scipy's
+    ``lombscargle`` of the rows before each read, centred first (the
+    floating mean does not see a constant): under a window of 15 rows
+    once the rows before the jump have left it, and without one across a
+    gap of 40 half-lives, which leaves the rows before it ``2^-40`` of
+    their weight. In both the sums at the level hold the spread to about
+    ``1e-4`` of itself while the guard against a series with no spread no
+    longer sees it. They were read as rows that each held their mean: the
+    read at the window's cut was withheld and the next 14 off by 13% to
+    700%; across the gap the reads were up to 3.7 times the definition's."""
+    n, at, h = 110, 40, 10.0
+    y = _jump(n, at, 1e6, 17)
+    step = np.ones(n)
+    if window is None:
+        step[at] = 40 * h
+    t = np.cumsum(step) - 1.0
+    df = pl.DataFrame({"t": t, "y": y})
+    periods = [5.0, 1 / 0.45]
+    spec = rp.spec.spectral(
+        "s", targets=["y"], periods=periods, method="lomb_scargle", window_size=window,
+        clock="t", gap_cap=1000.0, half_life=h,
+    )  # fmt: skip
+    out = _out(spec, df)
+    reads = 0
+    for end in range(at + 3, n):
+        keep = np.arange(end) if window is None else np.flatnonzero(t[end] - t[:end] < window)
+        tau, x = t[keep], y[keep]
+        a = 0.5 ** ((tau[-1] - tau) / h)
+        want = lombscargle(
+            tau, x - x.mean(), 2 * np.pi / np.array(periods), normalize=True, weights=a,
+            floating_mean=True,
+        )  # fmt: skip
+        got = [out[f"power_p{j}_y"][end] for j in range(len(periods))]
+        assert got == pytest.approx(list(want), rel=1e-3, abs=1e-6), end
+        reads += 1
+    assert reads == n - at - 3
+
+
+@pytest.mark.parametrize("level", [1e8, 1e12])
+def test_a_jump_past_the_sums_is_scipys(level):
+    """A window of 15 rows that jumps to a level of ``1e8`` or ``1e12``,
+    past where its sum of squares keeps the spread (``1/sqrt(8 eps n)``,
+    ``6e6`` at 14 rows): each block holds its one row to an ulp, so the
+    window is rebuilt about its mean where the rows before the jump leave
+    it, and every read from the first full window is scipy's
+    ``lombscargle`` of the window's rows, centred first. They were set to
+    rows of one value, 25 times the definition (PLAN 798)."""
+    n, at, h = 110, 40, 10.0
+    y = _jump(n, at, level, 17)
+    t = np.arange(n, dtype=float)
+    df = pl.DataFrame({"t": t, "y": y})
+    periods = [5.0, 1 / 0.45]
+    spec = rp.spec.spectral(
+        "s", targets=["y"], periods=periods, method="lomb_scargle", window_size=15.0,
+        clock="t", gap_cap=10.0, half_life=h,
+    )  # fmt: skip
+    out = _out(spec, df)
+    for end in range(16, n):
+        keep = np.flatnonzero(t[end] - t[:end] < 15.0)
+        tau, x = t[keep], y[keep]
+        a = 0.5 ** ((tau[-1] - tau) / h)
+        want = lombscargle(
+            tau, x - x.mean(), 2 * np.pi / np.array(periods), normalize=True, weights=a,
+            floating_mean=True,
+        )  # fmt: skip
+        got = [out[f"power_p{j}_y"][end] for j in range(len(periods))]
+        assert None not in got, end
+        assert got == pytest.approx(list(want), rel=1e-9, abs=1e-12), end
+
+
+def test_blocks_of_several_rows_restart_past_the_sums():
+    """The same jump to ``1e8`` under blocks of 3 rows, whose own sums of
+    squares hold their rows' spread: no rebuild is exact, so the target
+    restarts where its sums certify a spread they cannot give, as at a
+    break. Its reads are withheld as ``not_identified`` until three rows
+    from the restart identify the fit, and from then they are scipy's
+    ``lombscargle`` of the rows since the restart that the window holds."""
+    n, at, h, every = 110, 40, 10.0, 3
+    y = _jump(n, at, 1e8, 17)
+    t = np.arange(n, dtype=float)
+    df = pl.DataFrame({"t": t, "y": y})
+    periods = [5.0, 1 / 0.45]
+    spec = rp.spec.spectral(
+        "s", targets=["y"], periods=periods, method="lomb_scargle", window_size=15.0,
+        max_rows_between_snapshots=every, clock="t", gap_cap=10.0, half_life=h,
+    )  # fmt: skip
+    out = _out(spec, df)
+    power = out["power_p0_y"]
+    r0 = next(i for i in range(16, n) if power[i] is None)
+    assert at < r0 < at + 20, r0
+    for i in range(r0, r0 + 3):
+        assert power[i] is None and out["withheld_reason"][i] == "not_identified", i
+    for end in range(r0 + 3, n):
+        # The oldest block the window holds at the row read: blocks begin
+        # every `every` rows from the first.
+        lo = next(j for j in range(end) if t[end] - t[j // every * every] < 15.0)
+        keep = np.arange(max(r0, lo), end)
+        tau, x = t[keep], y[keep]
+        a = 0.5 ** ((tau[-1] - tau) / h)
+        want = lombscargle(
+            tau, x - x.mean(), 2 * np.pi / np.array(periods), normalize=True, weights=a,
+            floating_mean=True,
+        )  # fmt: skip
+        got = [out[f"power_p{j}_y"][end] for j in range(len(periods))]
+        assert got == pytest.approx(list(want), rel=1e-9, abs=1e-12), end
+
+
 def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
     """A period below twice ``spacing`` is refused for a periodogram and
     taken for Lomb-Scargle; an infinite one is refused, by the spec for

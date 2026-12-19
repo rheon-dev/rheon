@@ -950,7 +950,7 @@ for _name in KALMAN_DISCOUNT:
 OWN_SIZE: dict[str, str] = {name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "glm"}
 #: The workload's `pa`, `ftrl` and `sgd` specs, which read a row's weight in
 #: their steps over the weights' own size `u = Σλ^a w² / Σλ^a w` since PLAN
-#: 788 (the next release's Changed; rule 5's eighty-sixth exception, the
+#: 788 (the next release's Changed; rule 5's eighty-seventh exception, the
 #: user's, 2026-12-18: "Switch"), by the newest release whose files it
 #: covers. A released file keeps no `u`: it loads with `u` at 1 for its
 #: history and goes on under the new reading from its fit as saved, so on

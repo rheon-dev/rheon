@@ -17,10 +17,12 @@ use crate::cases::{Row, Run};
 /// "majority"` gives them) or a point between them and naive Bayes as the
 /// same kept state reads it (`leaf_prediction = "naive_bayes"`,
 /// `nb_threshold = 0`), never another number; `weight_sum` goes on to the
-/// bit.
+/// bit. `hoeffding_tree_classifier_sparse` is 2.1.0's own file of that case,
+/// kept since task 793 under this rule and [`super::kish::W2_SEEDED`]'s.
 pub(super) const RESTARTED: &[&str] = &[
     "hoeffding_tree_classifier",
     "hoeffding_tree_classifier_capped",
+    "hoeffding_tree_classifier_sparse",
 ];
 
 /// A classifier state's bytes with its leaf prediction set to `to`, and

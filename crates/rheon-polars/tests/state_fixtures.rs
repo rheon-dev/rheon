@@ -102,7 +102,12 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// 66, 68 to 71, 73 and 74, which development builds alone wrote, were
 /// deleted, and a file of those schemas is refused by its number. The
 /// paragraphs below name each change by the schema before it; a change
-/// after a schema with no set is held by the kept sets older than it. None
+/// after a schema with no set is held by the kept sets older than it. A
+/// form no release wrote needs no fixture: the fifteen bank cases first
+/// frozen at 73 or 74 are held by `v75/` as 2.2.0 wrote them, and twelve
+/// are of features after 2.1.0 (task 793). 2.1.0's own files of the other
+/// three, whose configuration it builds (`bank_robust_se_warming`,
+/// `bank_stale_prior`, `bank_label_window`), are task 794's. None
 /// before 1.0 (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
 /// (docs/PLAN.md task 257): the bank files and `refresh_time` states. 62
 /// kept since 63 moved `huber`'s and `sgd`'s layout (docs/PLAN.md task
@@ -4954,7 +4959,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
             } else if own_size_788::kept(schema, f.name) {
-                // Rule 5's eighty-sixth exception (PLAN 788).
+                // Rule 5's eighty-seventh exception (PLAN 788).
                 own_size_788::tier_a(&kind, &again, current, f, &what);
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.

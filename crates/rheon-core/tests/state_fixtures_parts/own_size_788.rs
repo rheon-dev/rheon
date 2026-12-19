@@ -1,5 +1,5 @@
 //! Kept `pa`, `ftrl` and `sgd` states (every kept set) under the weights'
-//! own size (PLAN 788, rule 5's eighty-sixth exception, the user's,
+//! own size (PLAN 788, rule 5's eighty-seventh exception, the user's,
 //! 2026-12-18: "Switch").
 //!
 //! `pa` reads its step's weight over the stream's own size, `min(w/u, 1)`,

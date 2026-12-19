@@ -4435,14 +4435,23 @@ runs"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "shift_due"
 mutation = "replace || with &&"
-line_has = "fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+line_has = "fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
 columns = [19]
 why = """`a` is a sum of non-negative weights, so below 0 never, and a NaN or a \
 0 makes every other conjunct fail: `m = b / a` is infinite or not a \
-number, so `m != 0` holds but `yy = s − m b` is not above `SPREAD s` \
-(infinite below, NaN) or `s > LEVEL yy` fails; at `a < 0`, `yy = s + \
-b²/|a| >= s`, so `s > LEVEL yy` fails for `s >= 0` and `yy > SPREAD s` \
-fails for `s < 0` past the level. The early return changes no answer"""
+number, so `m != 0` holds but `yy = s − m b` is `-inf` or NaN, above \
+neither `SPREAD s` nor `held`'s rounding `R` (so not `Held::Spread`), \
+and `s > LEVEL yy` fails for NaN. The early return changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "resolved_under_guard"
+mutation = "replace || with &&"
+line_has = "fn resolved_under_guard([a, b, s, q]: [f64; 4]) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """as `shift_due`'s: at `a` NaN or 0, `yy = s − m b` is `-inf` or NaN, \
+which `held` reads as one value (not above its rounding `R`), so `None` \
+either way; `a` is a sum of non-negative weights, never below 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/spectral.rs"
@@ -4738,3 +4747,24 @@ function = "t_as_normal"
 mutation = "replace < with <="
 line_has = "return if x < 0.0 { -z } else { z };"
 why = "`x == 0.0` returns at the top of the function, so `x < 0.0` and `x <= 0.0` agree wherever the line runs"
+
+# garch under decay (PLAN 799: CI's changed-lines pass at ba120222a, PLAN 768).
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::decay_step"
+mutation = "replace > with >="
+line_has = "while k > 0 {"
+why = """`k == 0` runs the loop once with `pow2_neg(0)`, the exact factor 1.0, and each \
+buffered weight times 1.0 is the same bits; `k` then falls to -1000 and the loop \
+ends as it would have at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace && with ||"
+line_has = "if !(n > 0.0 && n.is_finite()) {"
+why = """an early exit only: with `n` at most 0, infinite or not a number, `scale = n / c_z` \
+is at most 0, infinite or NaN, so `var = q / scale` is not a positive finite number \
+and every `se(..)` reads infinity; each branch below (variance targeting, and every \
+process's dynamics cut) compares an `se` to a finite cut first and returns false, as \
+the guard does"""

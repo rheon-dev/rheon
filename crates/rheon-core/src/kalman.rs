@@ -333,19 +333,32 @@
 //! sweeps over `P`: at `k = 10` a row cost 277 ns, and costs 221 here
 //! (2026-10-08, median of nine interleaved runs at a load of 5 to 7).
 //!
-//! A row of weight 0 moves no moment and nothing is re-mapped. A re-map past
-//! what a stretch of data makes -- a scale by more than a factor of 1024
-//! either way, or a mean by more than 1024 of the anchor's scale -- is
-//! refused whole, and so is one any of whose numbers would not be finite:
-//! `b` and `P` keep their numbers and are read in the new coordinates, as
-//! the row's other updates that would not be finite are skipped
-//! (docs/IMPROVEMENTS.md C2). The re-map puts `c² P_ii`
+//! A row of weight 0 moves no moment and nothing is re-mapped. A slot whose
+//! move is past what one re-map carries -- a scale by more than a factor of
+//! 1024 either way, or a mean by more than 1024 of the anchor's scale -- is
+//! re-opened, and so is one any of whose own numbers would not be finite
+//! (`b_i a_i`, `P_ii a_i²`): its coefficient and its row and column of `P`
+//! go to 0, so the other slots keep their joint posterior, their marginal,
+//! and are re-mapped; the next row that observes the target sizes the slot
+//! again at its prior in the moments as they stand, as a feature whose
+//! scale becomes usable late is sized (below). Where a number the re-mapped
+//! slots share would not be finite (`b'_0`, `P'_00`), every slope is
+//! re-opened and the intercept, whose coordinate the re-map does not move,
+//! keeps its numbers. The re-map puts `c² P_ii`
 //! into the intercept's variance, and every later row reads it back through
 //! a cancellation, so a shift of `c` costs `c²` rounding steps of `P`'s
 //! narrowest direction: at the input bound, where a feature of 1e100 shifts
 //! a mean by about 1e99 of its scale, the re-map left a slope's variance at
 //! −3.6e149 and the reverting filter never recovered; at 1024 the cost is
-//! 2.3e-10 of it.
+//! 2.3e-10 of it. A re-map refused once kept `b` and `P` as numbers of the
+//! new coordinates (docs/IMPROVEMENTS.md C2), which reads a slot's variance
+//! `a_i²` times too small: a feature whose first two values fell within
+//! 1e-3 of its spread had a first usable scale over 1024 times below the
+//! next row's, that row read at `z` in the thousands collapsed the slope's
+//! variance to about 1e-6 of the noise, and with no process noise the slope
+//! stayed at its prior for good, -0.01 against a truth of 2 after 3,000
+//! rows (docs/PLAN.md task 795; about one feature-stream in a thousand).
+//! Re-opened, it learns as a slot sized late does: 2.01.
 //!
 //! **After a long gap** the moments' history is a share `a` of the moments
 //! with the row in, and the row alone would move them by a scale of
@@ -2334,15 +2347,17 @@ impl Kalman {
 
     /// After a row that moved the moments, the drift from the anchor; past
     /// [`ANCHOR_DRIFT`], `b` and `P` re-mapped to the moments as they stand
-    /// and the anchor set to them (the module doc). A re-map is refused whole
-    /// where a factor `a_i` of a slot that holds anything is outside
-    /// `[1/1024, 1024]` or a shift `|c_i|` above 1024 ([`REMAP_LIMIT`]), or
-    /// where a number it would leave is not finite (each `b'`, `P'`'s
-    /// diagonal and `P'_00`, which bound the rest of a positive semi-definite
-    /// `P'`): `b` and `P` then keep their numbers, read in the new
-    /// coordinates (docs/IMPROVEMENTS.md C2). The anchor moves either way. A
-    /// slot that holds nothing is mapped by 1 and 0: its numbers are 0
-    /// whatever its anchor.
+    /// and the anchor set to them (the module doc). A slot the re-map cannot
+    /// carry is re-opened ([`Self::reopen_slot`]): one whose factor `a_i` is
+    /// outside `[1/1024, 1024]` or whose shift `|c_i|` is above 1024
+    /// ([`REMAP_LIMIT`]), or one of whose own numbers would not be finite
+    /// (`b_i a_i`, `P_ii a_i²`, or the factor's row `a_i C_i·`). The rest are
+    /// re-mapped; where a number they share would still not be finite (`b'_0`
+    /// or `P'_00`, which bound the rest of a positive semi-definite `P'`),
+    /// every slope is re-opened and the intercept, whose coordinate does not
+    /// move, keeps its numbers (docs/PLAN.md task 795). The anchor moves
+    /// either way. A slot that holds nothing is mapped by 1 and 0: its
+    /// numbers are 0 whatever its anchor.
     fn follow_the_moments(&mut self) {
         self.form_map();
         if !self.exceeds_anchor_drift() {
@@ -2350,25 +2365,97 @@ impl Kalman {
         }
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
-        let mut within = true;
+        let mut reopened = false;
         for i in off..k {
-            if self.live[i] {
-                let (a, c) = (self.map_a[i], self.map_c[i]);
-                within &= (1.0 / REMAP_LIMIT..=REMAP_LIMIT).contains(&a) && c.abs() <= REMAP_LIMIT;
-            } else {
+            if self.live[i] && !self.carries(i) {
+                self.reopen_slot(i);
+                reopened = true;
+            }
+            if !self.live[i] {
                 self.map_a[i] = 1.0;
                 self.map_c[i] = 0.0;
             }
         }
-        // The smoother's chain does not cross a re-map refused.
-        if !(within && self.remap())
-            && let Some(s) = self.smoother.as_deref_mut()
-        {
+        if !self.remap() {
+            for i in off..k {
+                if self.live[i] {
+                    self.reopen_slot(i);
+                    self.map_a[i] = 1.0;
+                    self.map_c[i] = 0.0;
+                }
+            }
+            reopened = true;
+        }
+        // The smoother's chain does not cross a slot re-opened.
+        if reopened && let Some(s) = self.smoother.as_deref_mut() {
             s.cut(None);
         }
         for i in off..k {
             self.anchor_slot_here(i);
         }
+    }
+
+    /// Whether the re-map carries slot `i` (a slope): its factor and shift
+    /// within [`REMAP_LIMIT`], and its own numbers finite once mapped, `b_i
+    /// a_i` in every target and `P_ii a_i²` in every covariance (the
+    /// factor's `a_i C_i·`, `L`'s column `i`).
+    fn carries(&self, i: usize) -> bool {
+        let (a, c) = (self.map_a[i], self.map_c[i]);
+        if !((1.0 / REMAP_LIMIT..=REMAP_LIMIT).contains(&a) && c.abs() <= REMAP_LIMIT) {
+            return false;
+        }
+        let k = self.cfg.k_total();
+        let factor = self.form == CovarianceForm::SquareRoot;
+        self.beta.iter().all(|b| (b[i] * a).is_finite())
+            && self.p.iter().all(|p| {
+                if factor {
+                    (i..k).all(|r| (p[r * k + i] * a).is_finite())
+                } else {
+                    (p[i * k + i] * (a * a)).is_finite()
+                }
+            })
+    }
+
+    /// Slot `i` (a slope) re-opened: what it learned cannot be carried into
+    /// the moments as they stand, so its posterior goes back to its prior.
+    /// Its coefficient is 0 in every target and its row and column of every
+    /// `P` (its row of the factor's `C`, `L`'s column) are 0, which leaves
+    /// the others' joint posterior as it was, their marginal; the slot holds
+    /// nothing, and the next row that observes its target sizes it again, at
+    /// `p0` times the noise in the moments then, as a feature whose scale
+    /// becomes usable late is sized. Under a `coef_prior` that sizing seeds
+    /// `b_i = c_i s^a_i` and `b_0 += c_i m^a_i` again, so the seeding's shift
+    /// of the intercept, at the anchor as it stands, is taken out here.
+    fn reopen_slot(&mut self, i: usize) {
+        let k = self.cfg.k_total();
+        let off = usize::from(self.cfg.fit_intercept);
+        let factor = self.form == CovarianceForm::SquareRoot;
+        for p in &mut self.p {
+            if factor {
+                for r in i..k {
+                    p[r * k + i] = 0.0;
+                }
+            } else {
+                p[i * k..(i + 1) * k].fill(0.0);
+                for r in 0..k {
+                    p[r * k + i] = 0.0;
+                }
+            }
+        }
+        let (hi, lo) = (self.anchor_hi[i], self.anchor_lo[i]);
+        for (j, b) in self.beta.iter_mut().enumerate() {
+            b[i] = 0.0;
+            if off == 1
+                && let Some(prior) = &self.cfg.coef_prior
+            {
+                let c = prior[j][i];
+                let shift = c * hi + c * lo;
+                if shift.is_finite() {
+                    b[0] -= shift;
+                }
+            }
+        }
+        self.live[i] = false;
     }
 
     /// `b <- Mᵀ b`, `P <- Mᵀ P M` from the kept map, unless a number it
@@ -3625,7 +3712,11 @@ fn transit(b: &mut [f64], phi: &[f64], g: Option<&[f64]>) {
 /// re-map left a slope's variance at −3.6e149 and the filter never
 /// recovered (`tests/model_contract.rs`, `kalman_recovers_from_bounded_extremes`,
 /// the reverting filter). A row of ordinary data moves a mean by a fraction
-/// of a scale: past this it is thousands of standard deviations out.
+/// of a settled scale: past this it is thousands of standard deviations
+/// out, or the anchor's scale was not yet settled (a feature's first two
+/// values within about 2e-3 of its spread). Either way a slot past it is
+/// re-opened, not carried ([`Kalman::follow_the_moments`]; docs/PLAN.md
+/// task 795).
 const REMAP_LIMIT: f64 = 1024.0;
 
 /// Whether a configuration keeps the weight scale's counts: the linear
@@ -4199,9 +4290,10 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// Under the bound, the gate's own statistic, `sqrt(1 + k_total /
-    /// (n_kish - k_total - 1))` at Kish's size of the rows the filter
-    /// learned at its own memory (`kalman/gate.rs`). Under the per-row form,
+    /// Under the bound, the gate's own statistic, `sqrt(1 + e / (n_kish -
+    /// e - 1))` at Kish's size of the rows the filter learned at its own
+    /// memory and `e` the coefficients those rows have determined, the
+    /// prior's share taken off (`kalman/gate.rs`). Under the per-row form,
     /// without a row: the per-row statistic's mean field over the design at
     /// the posterior, `sqrt(1 + Σ_i P_ii E[z_i²] / R)` in the current
     /// coordinates (the module doc).
@@ -4209,7 +4301,7 @@ impl OnlineModel for Kalman {
         if !self.cfg.obs.is_gaussian_identity() {
             return false;
         }
-        if self.gate_bound_into(out) {
+        if self.gate_bound_into(out, f64::NEG_INFINITY) {
             return true;
         }
         let m = self.cfg.n_targets;
@@ -4230,16 +4322,17 @@ impl OnlineModel for Kalman {
     }
 
     /// Under the bound, the stream's statistic ([`Self::error_inflation_into`]),
-    /// `O(1)` a target. Under the per-row form, a state's saved before
+    /// `O(1)` a target where the count's ratio is below `limit` and `O(k)`
+    /// where it is not. Under the per-row form, a state's saved before
     /// schema 76, the row's own `sqrt(1 + z' P⁻ z / R)`: exact, `O(k²)`.
     fn error_inflation_gate_into(
         &self,
         x: &[f64],
         d_clock: f64,
         out: &mut Vec<f64>,
-        _limit: f64,
+        limit: f64,
     ) -> bool {
-        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out) {
+        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out, limit) {
             return true;
         }
         self.row_error_inflation_at(x, d_clock, None, out)

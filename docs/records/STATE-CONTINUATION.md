@@ -1285,6 +1285,33 @@ current fixtures were regenerated, and `expectile_ridge_no_intercept`, the
 form without an intercept, is new at 73. Schema 73, shared with the
 forty-fifth to forty-seventh and the forty-ninth: no release wrote a 73
 state.
+Widened by the user on 2026-12-18 (in chat: "Exception granted, everything
+in the current project will go into the next minor version"; PLAN 797,
+Fable's triage `.claude/coord/released-forms-793/fable/TRIAGE.md`, item 6)
+to `v72/expectile_ridge_no_intercept` (`rheon-core`), 2.1.0's own file of
+the form without an intercept, written by 2.1.0's build at its tag (PLAN
+793), at a ridge of 0.3 and `τ = 0.8`. The definition is the one above and
+nothing else: from the state's bytes, 2.1.0's penalty `r (W/S) G_ii`
+reproduces its frozen continuation to `3e-16`, and today's `r (W/S) q_i`
+(`q` seeded from the mean squares `G_ii` at the load, each later row at its
+raw weight) gives the move measured. The ridge binds at 0.3 where the cases
+the 1e-5 was sized on sit at 1e-6, so the move is large: at most
+**0.13401528** of `1 + |pred|` (row 11, the second target; measured
+2026-12-18 on macOS arm64, PLAN 797's build). It is in the new definition's
+direction: on every one of the 32 slots the loaded state's prediction lies
+no farther from the current fixture's continuation (the new definition from
+row 0) than the frozen one does. The relaxation, for this case alone: its
+predictions within **0.15** of `1 + |frozen|` of its frozen continuation
+(1.12 times the measured), and beside that bound, which alone pins little:
+rows 0 and 1, read from the saved fit before an update reaches a
+prediction, to the bit of the frozen continuation; `weight_sum` to the bit
+on every row; each slot no farther from the current fixture's continuation
+than the frozen one; the moments seeded from the sums and every other field
+the kept state's (`moments_seeded_rule`); the state re-saves bytes that
+load back the same and is not the current fixture's. Schema 72 only.
+`crates/rheon-core/tests/state_fixtures_parts/ridge_binding.rs` (`kept`,
+`check`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
 A fifty-first, the user's (granted 2026-12-06, for the three cases the
 merge wave found; PLAN 638, review 2026-12-05 THY-07 (2), and PLAN 631,
@@ -2591,10 +2618,178 @@ move their specs' pins and, where the gate now withholds, `pred_*` and
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
 `spec/gate_form_tests.rs` holds the pins.
 
+Task 793 (2026-12-18) adds no exception. It freezes, in the kept sets, the
+files that released builds wrote of forms whose frozen copies were in the
+sets PLAN 791 deleted (each made by the release's own build at its tag),
+and holds each to an exception that already relaxes that model's check:
+`v64/corrchange_window` (1.4.0's ring before the renumbering) to the
+ninth (`RENUMBERED`, schema 65 or earlier); `v64/ew_class_diag` (1.4.0's
+whole co-moments) converts to the current bytes exactly, under no
+exception; `v64/hmm_diag` (1.4.0's) to the twenty-second, and
+`v67/hmm_full` and `v67/hmm_full_narrow` (2.0.0's co-moments, the wide one
+taken up as its factor) to the twentieth and twenty-second
+(`UNDER_THE_PRIOR`);
+and from 2.1.0's build, `v72/quantile_uneven` to the forty-ninth
+(`SQUARES_FROM_LOAD`), `v72/hoeffding_tree_classifier_sparse` to the
+fifty-sixth (`W2_SEEDED`, its bound of 3e-4) and the fifty-ninth (`brier`),
+`v72/kalman_tied` to the seventy-third (`kalman_discount`),
+`v72/corrchange_sequential_clock_monitoring` to the seventy-fifth
+(`sequential_level`, the `_clock` bound of 0.09; it moves 6.58e-2) and
+`v72/glm_null_target` to the eighty-first (`glm_own_size`; 8.4e-2 against
+0.15). Six more files 2.1.0 wrote fail every existing relaxation and are not
+kept, pending the user's decision (each loads and re-saves bytes that load
+back the same; measured on macOS arm64): `ew_cov_lw_far` and `pca_far`
+continue their frozen continuations to the bit but cannot convert to the
+current bytes, their sums already past the doubles' range in 2.1.0's own
+state (`ew_cov_lw_far`'s fourth moment is infinite); `gmm_tied_pair` goes
+on 4.6e-15 of `1 + |pred|` from its frozen continuation; `spectral_ls_level`
+and `spectral_window_level` go on with numbers on 56 and 28 slots where
+2.1.0 went on with none, and the second's `weight_sum` moves;
+`expectile_ridge_no_intercept`, under the fiftieth's definition, moves 0.134
+against its bound of 1e-5 (a ridge of 0.3, not 1e-6).
+Task 797 keeps four of the six under the exceptions below and the fiftieth
+as widened above; `spectral_ls_level` and `spectral_window_level` stay out
+(a defect in today's reading of a state at a level, PLAN 796; their
+exception is not yet granted).
+
+An eighty-third, **granted by the user** (2026-12-18, in chat: "Exception
+granted, everything in the current project will go into the next minor
+version"; PLAN 797, Fable's triage
+`.claude/coord/released-forms-793/fable/TRIAGE.md`, items 1 and 2).
+`v72/ew_cov_lw_far` and `v72/pca_far` (`rheon-core`) are 2.1.0's own files
+of a case saved five rows after a value at the input bound, written by
+2.1.0's build at its tag (PLAN 793). 2.1.0 kept the fourth moments as plain
+sums, so that value's fourth power had left the doubles before the save:
+`ew_cov`'s Ledoit-Wolf `shrink.fourth.f` is infinite and its `t` at
+`1e298`, and `pca`'s `fourth` is `[f64::MAX; 3]`, 2.1.0's clamp (the bugs
+PLAN 646 and 680 fixed by keeping the sums at a power of two of their own,
+`s` and `fourth_scale`). The information is not in the state, so no loader
+can give the current fixture's bytes. Each loads as it was and goes on as
+2.1.0 did, to the bit: `ew_cov`'s first learned row finds `f` not finite
+and restarts the fourth moments at a power `s > 0` (646's CHANGELOG entry: a
+state whose `F` had already left the doubles restarts its fourth moments at
+the next row), and its intensity reads 0, 2.1.0's own reading, until the
+far row decays out of `C`, where the definition gives 1; `pca`'s plain step
+runs from the clamped moments, 2.1.0's arithmetic (680's entry: one whose
+moments were held at the largest double goes on from that moment). Tier
+(b), kept to the letter. The relaxation is of the conversion check alone:
+each state is held to loading, to re-saving bytes that load back the same
+(tier (a)), to not being the current fixture's bytes, and to its frozen
+continuation **to the bit** (unrelaxed); converted, `ew_cov_lw_far` is the
+current fixture's but for `fourth` (`t`, `f`, and the absent `s`) and the
+last refresh's decomposition of the shrunk matrix, `eig` and `loadings`
+(2.1.0 read an intensity of 0 from its non-finite sums, the current fixture
+1: every variance `tr/3`, loading arbitrary); `pca_far` is the current
+fixture's on `cfg`, `moments`, `q_sum` and the envelope exactly, with
+`fourth` and `fourth_scale` not compared, `vals[j]` and the `j`th row of
+`rows` within 4 ulps for each component at or above `ε vals[0]` (here the
+first: `rows[2]` one ulp apart, `vals[0]` equal), and the components below
+the far one's rounding not compared (`vals` 2.32 and 0.13 against 0.70 and
+0.087, both withheld as not separated in both continuations; 681's Jacobi
+rows, whose CHANGELOG entry says so). Two guards keep the relaxation from
+hiding a loader's fault: the kept sums must be the overflowed ones
+(`ew_cov`'s kept `fourth.f` not finite; every kept `pca` `fourth[j]` equal
+to `f64::MAX`), so a finite state can never use it; and `ew_cov`'s restart
+must have run by the continuation's end (`fourth` finite with `s > 0`).
+Measured 2026-12-18 on macOS arm64 (PLAN 797's build): both continue to
+the bit; the converted states differ from the current fixtures in exactly
+the fields named. Schema 72 only.
+`crates/rheon-core/tests/state_fixtures_parts/far_sums.rs` (`kept`,
+`check`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+An eighty-fourth, **granted by the user** (2026-12-18, in chat: "Exception
+granted, everything in the current project will go into the next minor
+version"; PLAN 797, Fable's triage, item 3). `v72/gmm_tied_pair`
+(`rheon-core`) is 2.1.0's own file of a tied mixture of two components,
+written by 2.1.0's build at its tag (PLAN 793). PLAN 641 changed how the
+tied covariance is carried (`pooled`, each row adding each component's
+step) and not what it is, the within-component scatter, which is the total
+less the components' spread exactly: tier (b), no field read under another
+meaning. The loader (`pool_total`) forms `pooled` once from the saved
+`total` in 72's arithmetic, so the first read after the load is 2.1.0's to
+the bit; from the first learned row's step the two arithmetics part by
+their rounding. The relaxation: the state loads, re-saves bytes that load
+back the same (tier (a)) and is not the current fixture's; converted, it is
+the current fixture's field for field with every float within **1e-14** of
+`1 + |x|` (measured 2.4e-16: six numbers of `pooled` a few ulps, one
+component's `v[2]` one ulp, `m_lo` by `3e-21`); its continuation's row 0
+(read before the first step; the case's first row after the save weighs
+2.5) and `weight_sum` on every row are the frozen continuation's to the
+bit, and every other number within **1e-13** of `1 + |frozen|` of it
+(measured **4.6e-15**, 4.580667e-15, macOS arm64, 2026-12-18, PLAN 797's
+build; 2.1.0's frozen continuation and the current fixture's, two
+arithmetics of one quantity from row 0, part by 4.4e-15). 641's CHANGELOG
+entry states the bound. Schema 72 only: `v75/gmm_tied_pair`, 2.2.0's
+already `pooled`, continues to the bit and stays held to it.
+`crates/rheon-core/tests/state_fixtures_parts/tied_pooled.rs` (`kept`,
+`check`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+An eighty-fifth, **granted by the user** (2026-12-18, in chat: "Exception
+granted", relayed by the coordinator; drafted by PLAN 795's worker; the
+eighty-third and eighty-fourth are two 2.1.0 cases on another branch). From
+795 a `kalman` re-map that cannot carry a slot -- its scale moved by more
+than a factor of `REMAP_LIMIT` (1024) either way, its mean by more than 1024
+of the anchor's scale, or one of its own numbers (`b_i a_i`, `P_ii a_i²`,
+the factor's `a_i C_i·`) not finite -- re-opens that slot: its coefficient
+and its row and column of `P` go to 0, the other slots are re-mapped, and
+the next row that observes the target sizes it again at its prior. 2.2.0
+refused such a re-map whole and kept `b` and `P` as numbers of the new
+coordinates, which reads the slot's variance `a_i²` times too small and,
+with no process noise, pinned the slope for good (a feature whose first two
+values fell within about 2e-3 of its spread: -0.01 against a truth of 2
+after 3,000 rows). A change of definition (tier (c)). What continues: every
+saved state loads, re-saves its own bytes and goes on under the new rule; a
+slot a released state already holds pinned stays as it was saved (a
+collapsed variance cannot be told from a converged one by reading a state),
+and any later re-map past the limit re-opens. The relaxation: the kept
+fixture `v75/kalman_smooth_break` (its case steps a feature of 1e7 on
+purpose, so its build passes through such a re-map) cannot save the current
+fixture's bytes of the same case, whose slot this build re-opened on the
+same rows. It loads, saves bytes that load back the same (tier (a)), and
+goes on to its frozen continuation to the bit. `v72/kalman_smooth_break`
+was already held to tier (a) alone (`kalman_discount::kept`). The current
+schema-76 `kalman_smooth_break` is regenerated. `REOPENED_SLOT` in
+`crates/rheon-core/tests/state_fixtures.rs` holds it, in
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
 An eighty-sixth, **granted by the user** (2026-12-18, in chat, relayed by
+the coordinator: "Exception granted, follow your reco"; PLAN 798, closing
+PLAN 794's spectral items; Fable's triage, items 4, 5 and 9,
+`.claude/coord/released-forms-793/fable/TRIAGE.md`; numbered 86th at merge (granted as the 87th, 2026-12-18)). Which states:
+2.1.0's own files of `spectral_ls_level` and `spectral_window_level`, kept
+in `v72/` since task 798. Both series sit at a level (`1e6`, `2e6`) with a
+spread of a few units; 2.1.0 kept raw sums whose `S − B²/A` its guard read
+as no spread, and withheld every read, though the state's own doubles hold
+the spread to `6.6e-7` and `7.3e-6` of its value. Since PLAN 796 the
+Lomb-Scargle `detrend` sums are anchored and read the spread, and since
+PLAN 798 a spread the linear sums certify restarts rather than flattens: a
+change of definition (tier (c)), under which what 2.1.0 read as null is the
+power of the rows. What continues: the state loads and re-saves bytes that
+load back the same (tier (a)); its `weight_sum` is the current fixture's
+continuation's to the bit (2.1.0's frozen continuation's without a window;
+under one the weight of the window cut at the row read, the fifty-seventh
+exception's rule, which moves `spectral_window_level`'s on rows 0, 1, 2, 11
+and 14). The relaxation: its predictions are held not to its frozen
+continuation (null throughout) nor to the bit of the current fixture's, but
+to the current fixture's null pattern, but for the rows before the first
+read with a number, where 2.1.0's state has learned no row it can read
+about an anchor (`spectral_ls_level`'s rows 0 and 1, 8 slots, null as
+2.1.0's), and each number within a bound of `1 + |current|` of the current
+fixture's: `2e-7` for `spectral_ls_level` (measured `1.14e-7`, `1.88e-6`
+relative) and `5e-4` for `spectral_window_level` (measured `3.89e-4`,
+`9.30e-4` relative, on the rows before the loaded blocks leave the window;
+32 numbers, as the current fixture's), the rounding 2.1.0's raw sums
+carried. Neither converts to the current bytes (2.1.0's sums are not
+anchored). Measured on macOS arm64 on the build of task 798, the same
+figures as task 796's build. `crates/rheon-core/tests/state_fixtures_parts/spectral_level_kept.rs`
+holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+An eighty-seventh, **granted by the user** (2026-12-18, in chat, relayed by
 the coordinator: "Switch", to the choice between keeping the old reading
-for saved states and switching them to the new one; PLAN 788; the
-eighty-third to eighty-fifth are on other branches at this writing).
+for saved states and switching them to the new one; PLAN 788).
 `pa`, `ftrl` and `sgd` read a row's weight in their steps over the
 weights' own size `u = Σλ^a w² / Σλ^a w`, over the rows that carried the
 target (`pa`, `sgd`) or taught it (`ftrl`), the row in: `pa`'s `tau` takes

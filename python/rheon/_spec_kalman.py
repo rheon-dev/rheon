@@ -69,9 +69,19 @@ def kalman(
     linear-Gaussian filter the noise gate is on by default: a row is served
     once Kish's size of the rows the filter remembers, each row's weight
     fading by the filter's retention (``2 ** (-d / coef_half_life)`` under a
-    scalar ``coef_half_life``), exceeds ``2 k_total + 1``
+    scalar ``coef_half_life``), exceeds ``2 e + 1``
     (``max_error_inflation = sqrt(2)`` on the bound), and no ``min_weight``
-    floor is set beside it. A ``coef_half_life`` with ``(1 + λ)/(1 - λ) <=
+    floor is set beside it. ``e`` counts the coefficients the rows have
+    determined, the prior's share taken off: each slope counts ``min(1, s₁
+    P_ii)``, its posterior variance in standardized units of the noise times
+    the rows' weight ``s₁``, and the intercept and an unsized slope count 1.
+    A prior is information, and precisions add, so given the prior a fresh
+    row's estimation error is at most the noise's once ``n_kish > 2 e +
+    1``: a ``p0`` of ``0.01`` is worth about 100 rows a slope and is served
+    from the fourth row at the earliest, while the default ``p0 = 1`` rarely
+    moves the gate by a row. ``e`` is ``k_total`` without ``standardize``,
+    and returns to it as the filter forgets its prior. A
+    ``coef_half_life`` with ``(1 + λ)/(1 - λ) <=
     2 k_total + 1`` keeps every row withheld while the prior's cap binds in
     no direction; where it binds (a direction the rows have not reached, or
     a small ``p0``) the filter forgets more slowly and its rows can be

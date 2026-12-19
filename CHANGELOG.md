@@ -59,10 +59,10 @@ functions or window operators, outside the `Moves:` grammar.
   given `max_error_inflation` reads the bound too;
   `error_inflation_form = "in_sample"` (`rls`) or `"per_row"` (`kalman`)
   keeps the statistic each read before, and `max_error_inflation = inf`
-  turns the gate off (the default `min_weight` floor then returns). The
-  gate counts rows, not a prior: a spec whose `coef_prior` is trusted
-  withholds its first rows too, and `max_error_inflation = inf` serves it
-  from the first. The
+  turns the gate off (the default `min_weight` floor then returns). On
+  `rls` the gate counts rows, not a prior: a strong `delta` withholds its
+  first rows too, and `max_error_inflation = inf` serves them earlier
+  (`kalman` credits its prior, below). The
   `error_inflation` field still reports each row's own ratio, which on
   `kalman` counts the coefficients' drift, about twice `rls`'s at the
   same memory. What continues for saved states: everything, to the bit. A
@@ -73,7 +73,45 @@ functions or window operators, outside the `Moves:` grammar.
   its gate's form, `kalman` two sums a covariance while it gates on the
   bound. Moves: `rls.pred_*`, `rls.resid_*`, `rls.sigma_*`,
   `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
-  `kalman.withheld_reason`.
+  `kalman.withheld_reason`, `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`,
+  `rls.coverage_*`, `rls.ic_*`, `rls.r2_*`, `rls.hit_rate_*`,
+  `rls.abs_resid_q*`, `rls.autocorr_*`,
+  `kalman.zscore_*`, `kalman.lo_*`, `kalman.hi_*`, `kalman.coverage_*`,
+  `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`, `kalman.abs_resid_q*`,
+  `kalman.autocorr_*`.
+
+- **A linear-Gaussian `kalman`'s noise gate credits its prior for what it
+  is worth** (PLAN 792). The bound above counted every coefficient
+  whatever the prior, so a confident `p0` (or a trusted `coef_prior`) was
+  withheld as long as no prior. A prior is information, and precisions
+  add: a fresh row's estimation variance over the noise obeys `1/V >=
+  1/V_prior + 1/V_rows`, and the bound read at `e` in place of the count,
+  `sqrt(1 + e/(n − e − 1))`, is at or above it at every `n`. Each slope
+  counts `min(1, s₁ P_ii)`, its posterior variance in the current
+  standardized coordinates in units of the noise times the rows' weight
+  `s₁`; the intercept, whose prior is diffuse, and a slope not yet sized
+  count 1, and without `standardize` `e` is the count. No new state, and
+  `e` is read only on a row the count withholds (`O(k)`; a 200,000-row
+  fit at 8 features moved by no measurable instruction count). Against a
+  truth drawn from the stated prior (400 streams a cell, 5 and 10
+  features, with and without a `coef_half_life`), the rows the credit adds
+  read an estimation error of 0.31 to 0.71 times the noise, under the
+  gate's own claim of 0.53 to 0.95: `p0 = 0.01` is served from the fourth
+  row at the earliest and 7 to 11 rows before the count on average, `p0
+  = 0.1` about 1 to 2 rows before it, and `p0 = 1`, the default, and `p0
+  = 1e9` withhold the count's rows, row for row, on the same streams. The
+  credit ages with the rows: a filter capped at a small `p0` counts every
+  coefficient again once settled, its claim within 2 to 9% of the
+  realized error (20 and 100 coefficients, `coef_half_life = 10`). It
+  holds given the prior: one three of its own deviations off the truth was
+  served on rows reading about twice the noise. `bank.summary()`'s
+  `error_inflation` reads the same statistic. What continues for saved
+  states: everything; a state of schema 76 gating on the bound reads the
+  credit from the covariance it holds, and every earlier state reads the
+  form it was pinned to. Moves: `kalman.pred_*`, `kalman.resid_*`,
+  `kalman.withheld_reason`, `kalman.zscore_*`, `kalman.lo_*`,
+  `kalman.hi_*`, `kalman.coverage_*`, `kalman.ic_*`, `kalman.r2_*`,
+  `kalman.hit_rate_*`, `kalman.abs_resid_q*`, `kalman.autocorr_*`.
 
 - **A state written by a development build at a schema no release carried
   is refused** (PLAN 791; the user's decision of 2026-12-18). Releases
@@ -92,6 +130,16 @@ functions or window operators, outside the `Moves:` grammar.
   schema there, which `scripts/release_version.py --publish` checks, and
   a layout change keeps a frozen copy of the schema it leaves only if a
   release carried that schema.
+- **A window run's state written by a development build at a version no
+  release wrote is refused** (PLAN 793, the same rule for the window run's
+  own version). Releases wrote window states at versions 9 (1.0.0 to
+  1.2.0), 10 (1.3.0 to 2.0.0), 15 (2.1.0) and 16 (2.2.0); each loads as
+  before. A state at 11 to 14, which only builds between 2.0.0 and 2.1.0
+  wrote, is now refused by its number with an error that names the version
+  and says no release wrote it, after the checks for damage; a bank file
+  embedding such a core refuses it at its group's first chunk. The list is
+  `RELEASED_WINDOWS_VERSIONS` in `rheon-polars`; a release appends its
+  version there, which `scripts/release_version.py --publish` checks.
 
 ### Added
 
@@ -234,6 +282,130 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`kalman` no longer pins a slope for good when a feature's first two
+  values nearly tie** (PLAN 795). Under `standardize` a feature's first
+  usable scale rests on its first two values; where they fall within about
+  2e-3 of its spread, that scale is over 1024 times below the next row's.
+  The row that sizes the slope reads the feature thousands of scales out,
+  which shrinks the slope's variance as it should in those coordinates, and
+  the move of the coordinates that follows is past what one re-map carries
+  (a factor of 1024 in a scale, or 1024 scales in a mean). That re-map was
+  refused whole, and the filter kept its numbers as numbers of the new
+  coordinates: the slope's variance read about a million times too small,
+  near 1e-6 of the noise, and with no process noise the slope stayed near
+  its prior for ever. On `y = 0.5 + x0 + 2 x1 + noise` it read -0.01 after
+  3,000 rows at `coef_half_life=inf` and 1.70 at 200, against 2.01 and
+  1.96 on the same data without the tie, at any `p0`, in either
+  `covariance_form` and with the gate on or off; a Poisson `filter="ekf"`
+  read -0.003 for a slope of 0.5. About one feature-stream in a thousand
+  meets it. Now a slot whose re-map is past that limit, or whose own mapped
+  numbers would not be finite, is re-opened: its coefficient and its row
+  and column of the covariance go to 0, the other coefficients keep what
+  they learned and are re-mapped, and the next row that observes the target
+  gives the slot its prior again, in the moments as they stand, as a
+  feature whose scale becomes usable late gets it. Under a `coef_prior` the
+  slope returns to its prior function, and the intercept keeps the
+  coefficients in the caller's units where they were. On the tied streams
+  above the fit now reads 2.01, 1.96 and 0.502, the untied streams' own
+  numbers. Streams that never reach such a re-map do not move by a bit
+  (5 `kalman` cases of 4 specs each, 8,000 to 20,000 rows, grouped, with
+  nulls and a save and load: no output and no state byte moved). No other
+  model carries a fit across a change of the standardizer's coordinates,
+  and none moves. A saved state loads and goes on under the new rule; a
+  slope a state already holds pinned stays as it was saved, since a
+  collapsed variance cannot be told from a converged one, and any later
+  re-map past the limit re-opens. Moves: `kalman.*`.
+
+- **`spectral(method="lomb_scargle")` no longer reads a level's spread as rows
+  of one value** (PLAN 796; in 2.2.0). Under `detrend` each target's sums are
+  kept about an anchor, which moved, on the first row departing from sums
+  whose spread the guard against a series with no spread could not see, to
+  their mean with the sums of that history set to it: right for rows that held
+  one value, which is how this build's own sums reach it, and wrong for sums
+  that reach it at a level with a spread they still hold. That happens under
+  `window_size` when a series jumps to a level about `1e5` or more spreads
+  away and the window's last row from before the jump leaves (at `1e6`, a
+  window of 15 rows: the read at that cut withheld and the next 14 off the
+  definition by 13% to 700%); without a window when a series jumps to a level
+  across a gap of many half-lives (40 at `1e6`: up to 3.7 times the
+  definition, still 6% off 24 rows on); and on a 2.1.0 Lomb-Scargle `detrend`
+  state saved at a level, which 2.1.0 read as null (2.2.0 read 56 of the 64
+  powers of one such state up to 0.2 of `1 + |p|` off, and 3.8 times the
+  definition's under a window). What the sums hold is now read against the
+  worst case of their rounding, `R = 8 ε n S` with `n` Kish's rows: at or
+  under it, rows of one value as before (every state this build writes from a
+  series' first row, so every frozen fixture continues to the bit); with `R`
+  under a tenth of the spread's own standard error, `0.1 YY √(2/n)`, the sums
+  are moved to their mean, under a window in the total and every block and
+  also where blocks leave it; between, the target restarts as at a break,
+  withheld until its new rows identify the fit and the power of those rows
+  after. On the three streams above every read is now the definition over the
+  rows (faer's LU, and scipy's `lombscargle` of the rows less their mean)
+  within `1e-4` of the power (`6e-6` across the gap). The two 2.1.0 states
+  held out of the fixtures go on within `1.2e-7` (live) and `3.9e-4` (window)
+  of `1 + |p|` of this build's continuation of the same series from its start,
+  with the null pattern of that continuation after the first learned row and
+  `weight_sum` to the bit. A state 2.2.0 already flattened and saved cannot be
+  repaired: it reads right again once the flattened rows have left its window,
+  or as the decay forgets them. A jump past the shift's bound restarts, and
+  one past about `1/√(8 ε n)` spreads (`6e6` at 14 Kish rows), where the sums
+  keep less than their rounding of it, is told from one value by the sums
+  linear in the rows (the next entry). No state layout changes; speed unchanged within the
+  noise (a window of 100, four frequencies, two targets, 200,000 rows:
+  1,582-1,614 ns a row against 1,587-1,592; no window 68.7-71.7 against
+  70.1-70.6). Moves: `spectral.power_*` and `spectral.withheld_reason` under
+  `method="lomb_scargle"` with `detrend` for a series whose sums reach a level
+  with a spread under the guard.
+- **`spectral(method="lomb_scargle")` tells a level's spread from one value
+  past where its sum of squares keeps it** (PLAN 798; in 2.2.0). Under
+  `detrend`, sums under the guard against a series with no spread whose
+  `S − B²/A` had lost the spread to its rounding, past about `1/√(8 ε n)`
+  spreads, were set to rows of one value. The sums linear in the rows hold
+  the spread much further: rows of one value give `X_k = m U_k` but for
+  their rounding, so `X_k − m U_k` past `16 ε n |m| A` (at most 1.1 of those
+  units measured on rows of one value without a window, 2.5 under one)
+  certifies a spread, and the target restarts as at a break instead. Without
+  a window (a state saved before the anchor was kept, its raw sums at `3e7`
+  to `1e13`: set to rows of one value, 120 times the definition at first and
+  1.4 times four half-lives on) the target is now withheld three reads, then
+  reads the power of the rows since the restart within `2e-13`. Under a
+  window of a block a row, the default, each block holds its row to an ulp,
+  so where the blocks' values are more than `4ε` apart the window is rebuilt
+  about its mean exactly, at any level, where blocks leave and at a row that
+  departs: a window of 15 rows that jumps `5e6` spreads away (before: three
+  reads withheld and a restart), `1e8` to `1e14` (25 and 13 times the
+  definition) or `1e15` and past (every read withheld to the end of the
+  stream: no row passed the departure test, so the anchor never moved) now
+  reads the window's definition from its first full window, every read a
+  number within `2.4e-13` (`1.7e-6` with weights from 0.5 to 1.5 at `1e9`,
+  the rounding of `w x`), with one anchor move. Under blocks of several rows
+  (a cadence above a row, a thinning budget's merges), a block's mean off the
+  window's past `8 ε N |m|` or the window's `X_k − m U_k` summed afresh past
+  `16 ε N |m| A`, `N` the rows the blocks hold, restarts the target instead
+  of setting it to one value (a jump to `1e8` at 2 and 4 rows a block: 58
+  and 84 times the definition before; now two or three reads withheld, then
+  the power of the rows since the restart within `2.1e-13`). A window of a
+  block a row whose rows hold one value now takes a row as departing only
+  if it is off the value its blocks hold by more than `4ε` too: Kish's rows
+  undercount the roundings `B/A` takes after one row of weight far above the
+  rest, and the value again read as a departure, set the window to a mean
+  off the value, and read a power where the definition has none (48 and 26
+  of 60 constant series with one row of weight `1e4` among weights of 1, no
+  decay and a half-life of 10; none now). Without a window that case stays:
+  a constant series with one row of weight about `1e6` times the rest still
+  reads a power (60 of 60 at `1e6`, 24 at `1e8`, half-life 20), the count of
+  roundings it needs not being in the state. After a restart the target
+  reads the rows since it, as after a break: its own weight, which its
+  `min_weight` reads, is theirs, and `weight_sum` keeps the window's. Rows of
+  one value and then a departure are set to that value as before, to the
+  bit: every frozen fixture and golden continues to the bit, and the two
+  2.1.0 states held out of the fixtures go on as under the previous entry,
+  and are now kept as frozen fixtures held to it.
+  No state layout changes. Moves: `spectral.power_*` and
+  `spectral.withheld_reason` under `method="lomb_scargle"` with `detrend`
+  for a series whose sums reach a level with a spread under the guard, and
+  for a constant series under a window with one row of weight far above the
+  rest.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform
@@ -351,7 +523,10 @@ functions or window operators, outside the `Moves:` grammar.
   weight: the same under unit weights without decay, and under decay Kish's
   size of the unit-weight rows a stream that kept them from its first row
   reads, about twice the weight. Moves: `glm.pred_*`, `glm.resid_*`,
-  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`.
+  `glm.coef`, `glm.se_eta_*`, `glm.withheld_reason`, `glm.error_inflation*`,
+  `glm.zscore_*`, `glm.lo_*`, `glm.hi_*`, `glm.coverage_*`, `glm.ic_*`,
+  `glm.r2_*`, `glm.sigma_*`, `glm.studentized_*`, `glm.autocorr_*`,
+  `glm.cusum_*`, `glm.calibration_*`, `glm.abs_resid_q*`.
 
 - **`pa`, `ftrl` and `sgd` read a row's weight in the stream's own unit, so
   a factor on every weight moves no fit (PLAN 788).** In each the weight
@@ -426,6 +601,20 @@ functions or window operators, outside the `Moves:` grammar.
   keeps 8 bytes and the field's name a target (about 10 + 9 bytes) where the
   weights are not all 0 and 1, and nothing where they are.
 
+- **`spectral(method="lomb_scargle")`'s level zones** (PLAN 798; the
+  dev-wheel build on arm64, `detrend`, four frequencies, two targets, a
+  half-life of 50, 200,000 rows, counted by `/usr/bin/time -l` less a run
+  that only builds the frame, two runs each, agreeing within 0.3%): a
+  series with a spread costs what it did, under a window of 100 (34,420
+  instructions a row against 34,470), at levels of `1e8` and `3e9` (34,410
+  against 34,420), under blocks of 4 rows (26,770 against 26,750) and
+  without a window (3,980 against 4,040). A series of one value at a level
+  under a window of a block a row costs 42,490 against 34,170, 24% more:
+  each cut where a block leaves reads every block's value to see whether
+  the window holds rows apart that its sum of squares has lost, about 40
+  instructions a block and target, and every read of such a series is
+  withheld. No state layout changes: a saved bank is the same size (72,649
+  bytes at a window of 100 after 2,000 rows, 3,270 without one).
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only
@@ -438,7 +627,9 @@ functions or window operators, outside the `Moves:` grammar.
   at its stored sums with no `min_weight` floor beside it. Peak memory did
   not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
   for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
-  to 2.66 MB, 3.588 to 3.596 MB).
+  to 2.66 MB, 3.588 to 3.596 MB). CI's Linux count of the 20-feature
+  `kalman` step rose 5.63% (9,240,569 to 9,760,569), and the bank's
+  smoothed-span case 2.46% (83,865,723 to 85,930,792), the same cost.
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R u`, which now moves with the
@@ -4306,7 +4497,10 @@ functions or window operators, outside the `Moves:` grammar.
   total's moments were `k² + 2k` and a few counts, so a tied state is
   `8 (K 2k + k (k + 1) / 2)` bytes. A 2.1.0 state loads with the shared
   covariance it read, to the bit, and goes on in the new form; of one
-  component it continues to the bit. Speed, arm64, release, best of 7 runs
+  component it continues to the bit, and of two or more within `1e-13` of
+  `1 + |output|` of 2.1.0's own continuation, its first read and every
+  row's `weight_sum` to the bit (`4.6e-15` measured on a 2.1.0 state of two
+  components). Speed, arm64, release, best of 7 runs
   of 200,000 rows, 2.1.0's form and this one interleaved with an
   identical-binary control (load 4.5-6): `k = 2, K = 2` 853 ns a row
   before, 835 after (control 826); `k = 5, K = 4` 1,581 and 1,581 (control

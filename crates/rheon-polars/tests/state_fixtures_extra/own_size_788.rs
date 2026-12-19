@@ -1,5 +1,5 @@
 //! Kept bank fixtures with a `pa`, `ftrl` or `sgd` spec (PLAN 788; rule 5's
-//! eighty-sixth exception, the user's, 2026-12-18: "Switch"). Their steps
+//! eighty-seventh exception, the user's, 2026-12-18: "Switch"). Their steps
 //! read a row's weight over the weights' own size `u = Σλ^a w² / Σλ^a w`,
 //! where they read the weight itself. A kept state holds no `u`; it loads
 //! with `u` at 1 for its history and goes on under the new reading (tier

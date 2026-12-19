@@ -26,7 +26,10 @@ would ship a release that test then believes builds it. And the schema the
 build writes must be the last entry of ``RELEASED_SCHEMA_VERSIONS`` in
 rheon-core: a state of a schema no release carried is refused, so a release
 that left its own schema out would refuse the files it writes once the next
-layout change lands, and that change would keep no frozen set for it.
+layout change lands, and that change would keep no frozen set for it. The
+same holds for the window run's own state version: ``WINDOWS_VERSION`` in
+rheon-polars must be the last entry of ``RELEASED_WINDOWS_VERSIONS`` beside
+it, since a window state of a version no release wrote is refused too.
 
 Prints ``version=<X.Y.Z>``, ``tag=v<X.Y.Z>`` and ``schema=<N>``, the state
 schema the build writes (``SCHEMA_VERSION`` in ``crates/rheon-core``),
@@ -105,6 +108,28 @@ def released_schemas(root: Path = REPO) -> list[int]:
     text = (root / "crates/rheon-core/src/lib.rs").read_text(encoding="utf-8")
     (body,) = re.findall(
         r"^pub const RELEASED_SCHEMA_VERSIONS: &\[u32\] = &\[([^\]]*)\];$", text, re.M
+    )
+    return [int(v) for v in body.split(",") if v.strip()]
+
+
+#: Where the window run's state version and its released list are written.
+WINDOWS = "crates/rheon-polars/src/windows_frame.rs"
+
+
+def windows_version(root: Path = REPO) -> int:
+    """The window run's state version this build writes, ``WINDOWS_VERSION``
+    in rheon-polars."""
+    text = (root / WINDOWS).read_text(encoding="utf-8")
+    (found,) = re.findall(r"^const WINDOWS_VERSION: u32 = (\d+);$", text, re.M)
+    return int(found)
+
+
+def released_windows_versions(root: Path = REPO) -> list[int]:
+    """The window run's state versions a release wrote,
+    ``RELEASED_WINDOWS_VERSIONS`` in rheon-polars, oldest first."""
+    text = (root / WINDOWS).read_text(encoding="utf-8")
+    (body,) = re.findall(
+        r"^const RELEASED_WINDOWS_VERSIONS: &\[u32\] = &\[([^\]]*)\];$", text, re.M
     )
     return [int(v) for v in body.split(",") if v.strip()]
 
@@ -226,6 +251,14 @@ def problems(root: Path = REPO, *, publish: bool = False, tag_exists=None) -> li
                 f"RELEASED_SCHEMA_VERSIONS (crates/rheon-core/src/lib.rs) is "
                 f"{released[-1] if released else 'none'}: append {writes}, or this "
                 "release's state files are refused once the schema moves on"
+            )
+        writes, released = windows_version(root), released_windows_versions(root)
+        if released[-1:] != [writes]:
+            out.append(
+                f"the build writes window state version {writes}, but the last version in "
+                f"RELEASED_WINDOWS_VERSIONS ({WINDOWS}) is "
+                f"{released[-1] if released else 'none'}: append {writes}, or this "
+                "release's window states are refused once the version moves on"
             )
         exists = tag_exists if tag_exists is not None else _remote_tag_exists
         if exists(f"v{version}"):

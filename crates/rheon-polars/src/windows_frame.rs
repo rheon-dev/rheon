@@ -215,6 +215,57 @@ const SEALED_FROM_VERSION: u32 = 11;
 /// target, so a bank saved by a build that wrote 9 resumes on this one.
 const MIN_WINDOWS_VERSION: u32 = 9;
 
+/// The windows state versions a release of rheon wrote, oldest first: 9
+/// (1.0.0 to 1.2.0), 10 (1.3.0 to 2.0.0), 15 (2.1.0) and 16 (2.2.0), read
+/// from each tag's [`WINDOWS_VERSION`]. A release whose version is not here
+/// yet adds it, as it adds its schema to `rheon_core`'s
+/// `RELEASED_SCHEMA_VERSIONS` (`scripts/release_version.py --publish`
+/// checks both).
+///
+/// **A state is loaded only at a version a release wrote, or at
+/// [`WINDOWS_VERSION`]** (task 793, the rule the user set for the model
+/// and bank schemas on 2026-12-18, task 791). 11 to 14 were written only
+/// by development builds between 2.0.0 and 2.1.0, and no frozen state
+/// holds them: a loader reached only by such a state is held by no test,
+/// so loading one would promise what nothing checks. [`WindowsRun::load_bytes_in`]
+/// refuses one by its number, after the checks for a version it never
+/// reads and for damage, saying that no release wrote it. The loaders
+/// stay: each serves every released version older than the change it
+/// converts.
+const RELEASED_WINDOWS_VERSIONS: &[u32] = &[9, 10, 15, 16];
+
+/// Whether this build loads a windows state of `version`: the one it
+/// writes, [`WINDOWS_VERSION`], or one a release wrote
+/// ([`RELEASED_WINDOWS_VERSIONS`]) from [`MIN_WINDOWS_VERSION`] on.
+const fn reads_windows_version(version: u32) -> bool {
+    if version == WINDOWS_VERSION {
+        return true;
+    }
+    if version < MIN_WINDOWS_VERSION || version > WINDOWS_VERSION {
+        return false;
+    }
+    let mut i = 0;
+    while i < RELEASED_WINDOWS_VERSIONS.len() {
+        if RELEASED_WINDOWS_VERSIONS[i] == version {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// The released list starts at the minimum, rises, and names no version
+// this build has not reached.
+const _: () = {
+    assert!(RELEASED_WINDOWS_VERSIONS[0] == MIN_WINDOWS_VERSION);
+    let mut i = 1;
+    while i < RELEASED_WINDOWS_VERSIONS.len() {
+        assert!(RELEASED_WINDOWS_VERSIONS[i - 1] < RELEASED_WINDOWS_VERSIONS[i]);
+        i += 1;
+    }
+    assert!(RELEASED_WINDOWS_VERSIONS[RELEASED_WINDOWS_VERSIONS.len() - 1] <= WINDOWS_VERSION);
+};
+
 /// What [`WindowsRun::save_bytes_in`] writes: the call, the core, the rows the
 /// core holds as Arrow IPC with their increment columns, and each group's
 /// increment state.
@@ -3843,6 +3894,16 @@ impl WindowsRun {
             return Err(format!(
                 "{WHO}: the state is damaged (the checksum it ends with is missing or cut). Load \
                  an undamaged copy of the state file, or leave out load_state to start over."
+            )
+            .into());
+        }
+        // A version between two releases was written by a development
+        // build alone, and no frozen state holds its loader (task 793).
+        if !reads_windows_version(version) {
+            return Err(format!(
+                "{WHO}: the state was written at version {version} by a development build of \
+                 rheon: no release carried that version, and this version does not read it. \
+                 Leave out load_state to start over."
             )
             .into());
         }

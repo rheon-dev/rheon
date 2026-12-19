@@ -203,8 +203,7 @@ for guided examples.
         rls       sqrt(1 + k_total / (n_kish - k_total - 1))
                                                          default sqrt(2)
         lasso     sqrt(1 + df / n_kish)                  off unless set, per path point
-        kalman    sqrt(1 + k_total / (n_kish - k_total - 1))
-                                                         default sqrt(2), linear-Gaussian
+        kalman    sqrt(1 + e / (n_kish - e - 1))         default sqrt(2), linear-Gaussian
         glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)        off unless set, per row
 
     Here ``edf`` is effective degrees of freedom at the last solve (at most
@@ -219,7 +218,11 @@ for guided examples.
     its filter remembers: each row's weight fades by the filter's own
     retention, ``tr(P)`` before a step over ``tr(P)`` after it, which is
     ``2 ** (-d / coef_half_life)`` under a scalar ``coef_half_life``, not the
-    spec's ``half_life``. A memory whose ``n_kish`` can never pass
+    spec's ``half_life``, and its ``e`` is ``k_total`` with the prior's
+    share taken off, each slope counting ``min(1, s₁ P_ii)`` of the
+    posterior in standardized noise units, so a confident ``p0`` is served
+    earlier.
+    A memory whose ``n_kish`` can never pass
     ``2 k_total + 1`` keeps every row withheld, and the bank says so before
     the first row where that is certain (not on ``kalman``, whose prior's
     cap can slow its forgetting). ``glm``, and ``kalman`` under ``error_inflation_form =

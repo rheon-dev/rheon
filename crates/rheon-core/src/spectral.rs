@@ -91,6 +91,62 @@
 //!   mean `m` and `X`, `B` and `S` are set to 0: the sums of rows that each
 //!   held `m`, exactly, whatever digits the raw sums had lost. A series at
 //!   a level from its first rows is read from then on as if it had none.
+//!   The guard reading no spread is not by itself one value: sums can reach
+//!   it at a level with a spread of their own (a window whose rows before a
+//!   jump to the level have left it, a series that jumps to a level across
+//!   a gap the decay all but forgets, a state saved before the anchor was
+//!   kept). What they hold of it is read against the worst case of the
+//!   subtraction's rounding, `R = 8 ε n S`, `n = A²/Q` Kish's rows: at or
+//!   under `R` the rows held one value to the sums' resolution, as above;
+//!   with `R` under a tenth of the spread's own standard error at `n` rows,
+//!   `0.1 YY √(2/n)`, the sums resolve it and are moved to their mean (next
+//!   item), carrying that rounding; between, the sums see a spread they
+//!   cannot give, and the target restarts as at a break, its sums zeroed
+//!   and `r` at `m`: withheld until the rows from there identify the fit,
+//!   and the power of those rows after, as after a break: the target's own
+//!   weight, which its `min_weight` reads, is theirs, and the shared weight
+//!   keeps the rows before. Under a window the move is made where blocks
+//!   leave it as well, so the read at that cut is of the spread.
+//! - **The linear sums tell one value from a spread `S` lost.** `S` holds
+//!   a spread `σ` at a level `L` only to `L/σ` near `1/√(8 ε n)` (`6e6` at
+//!   14 rows); `X_k` and `B`, linear in `x`, hold it to about `1/(16 ε
+//!   n^1.5)`. Rows of one value `c` give `X_k = c U_k` and `B = c A`
+//!   exactly, whatever their weights, clocks and decay, every sum being the
+//!   same recursion applied to `w c` and to `w`; so `max_k |X_k − m U_k|`
+//!   past its rounding, [`LINEAR`]` ε n |m| A` (its worst case on rows of
+//!   one value measured at 1.1 of those units without a window, 2.5 under
+//!   one), certifies a spread, and by Cauchy-Schwarz one of at least
+//!   `|X_k − m U_k|²/A`. Where `R` reads one value and the linear sums
+//!   certify a spread, the target restarts instead of being set to rows of
+//!   one value. The test is one-sided: a spread whose transform vanishes at
+//!   every listed frequency is not seen. Its comparison decides a discrete
+//!   outcome at the rounding, so its `hypot` is `libm`'s, as the rotation's
+//!   `sin` and `cos` are.
+//! - **Under a window of a block a row** (the default cadence), each block
+//!   holds its one row to an ulp: `b/a` is the row's value within the
+//!   rounding of `w x`, and its `Σ a x²` about any anchor is `b²/a`, with no
+//!   subtraction of squares. What `S` lost at a level is lost in the total,
+//!   never in the blocks. So under the guard the blocks are read directly:
+//!   where their values are more than `4ε` of the largest apart, the window
+//!   holds a spread and is rebuilt about its mean `m` (as the total written
+//!   afresh holds it), each block `X −= m U`, `B −= m A`, `S = B²/A`, the
+//!   anchor moved by `m` and the target's total written afresh, at any
+//!   level, where blocks leave the window and at a row that departs; where
+//!   they are within it the rows are of one value, and a row departs from
+//!   them only if it is off the value they hold by more than `4ε` as well.
+//!   Kish's rows count the roundings `B/A` has taken only at weights of one
+//!   size: after one row of weight far above the rest they stay near 1
+//!   while each later row rounds at the large row's size, and the value
+//!   again read as a departure, set the window to a mean off the value, and
+//!   read a power where the definition has none. A block counts as a row
+//!   of a target where its `Σ a²` is its `Σ a` squared exactly; under a
+//!   cadence of several rows a block's mean off the window's past the
+//!   rounding of the `N` rows the blocks hold, `8 ε N |m|`, or the window's
+//!   `X_k − m U_k` summed afresh from the blocks past [`LINEAR`]` ε N |m|
+//!   A`, restarts the target instead of setting it to one value.
+//!   Without a window the count of the roundings is not in the state, so a
+//!   series of one value with one row of weight about `1e6` times the rest
+//!   can still read a power there.
 //! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
 //!   moves to a level after its first rows, which a decay forgets), they
 //!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
@@ -193,17 +249,63 @@ enum Anchor {
     /// The history has a spread, at a level this far from the anchor:
     /// move its sums to it.
     Shift(f64),
+    /// The history has a spread its sums see but cannot give, at a level
+    /// this far from the anchor: zero its sums, as a break does, and move
+    /// the anchor to it.
+    Restart(f64),
 }
 
-/// Where sums `a`, `b`, `s` have a spread and are at a level ([`LEVEL`]),
-/// their mean about the anchor.
-fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {
+/// What sums whose spread `yy` is under the guard (`YY <= SPREAD · S`)
+/// hold of it, by the worst case of the rounding `S − B²/A` leaves,
+/// `R = 8 ε n S`, `n = A²/Q` Kish's rows (the module docs, "A level").
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Held {
+    /// `YY <= R`: no spread past the rounding, rows of one value to the
+    /// sums' resolution. A comparison that is not a number reads here.
+    OneValue,
+    /// `R <= 0.1 YY √(2/n)`: the rounding under a tenth of the spread's
+    /// own standard error at `n` rows, `YY √(2/n)`.
+    Spread,
+    /// Between: a spread the sums see but cannot give to that bound.
+    Lost,
+}
+
+fn held(yy: f64, s: f64, n: f64) -> Held {
+    let r = 8.0 * f64::EPSILON * n * s;
+    let past = yy > r;
+    if !past {
+        Held::OneValue
+    } else if r <= 0.1 * yy * (2.0 / n).sqrt() {
+        Held::Spread
+    } else {
+        Held::Lost
+    }
+}
+
+/// Where sums `a`, `b`, `s`, `q` hold a spread and are at a level
+/// ([`LEVEL`]), their mean about the anchor: a spread the guard sees, or
+/// one under it that the sums resolve ([`Held::Spread`]).
+fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {
     if a.is_nan() || a <= 0.0 {
         return None;
     }
     let m = b / a;
     let yy = s - m * b;
-    (yy > Spectral::SPREAD * s && s > LEVEL * yy && m != 0.0).then_some(m)
+    let spread = yy > Spectral::SPREAD * s || held(yy, s, a * a / q) == Held::Spread;
+    (spread && s > LEVEL * yy && m != 0.0).then_some(m)
+}
+
+/// Where sums `a`, `b`, `s`, `q` are under the guard and resolve their
+/// spread ([`Held::Spread`]), their mean about the anchor: the move a
+/// window takes where blocks leave it at a level.
+fn resolved_under_guard([a, b, s, q]: [f64; 4]) -> Option<f64> {
+    if a.is_nan() || a <= 0.0 {
+        return None;
+    }
+    let m = b / a;
+    let yy = s - m * b;
+    let seen = yy > Spectral::SPREAD * s;
+    (!seen && held(yy, s, a * a / q) == Held::Spread && m != 0.0).then_some(m)
 }
 
 fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {
@@ -214,25 +316,100 @@ fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) 
     let yy = s - m * b;
     let has_spread = yy > Spectral::SPREAD * s;
     if !has_spread {
-        // The guard reads no spread: the rows so far held one value, `m`.
-        // A departure `d` within the rounding of `m` is that value again:
-        // `B` and `A` round at a few `ε` a row they hold, Kish's `A²/Q` of
-        // them. A real one brings a spread `λA w d² / (λA + w)`, held
-        // against the raw sum after it.
+        // The guard reads no spread about `m`. A departure `d` within the
+        // rounding of `m` is that value again: `B` and `A` round at a few
+        // `ε` a row they hold, Kish's `A²/Q` of them. A real one brings a
+        // spread `λA w d² / (λA + w)`, held against the raw sum after it.
+        let n = a * a / q;
         let d = dev - m;
-        let rounding = 8.0 * f64::EPSILON * (a * a / q) * m.abs();
+        let rounding = 8.0 * f64::EPSILON * n * m.abs();
         let la = lam * a;
         let brought = la * w / (la + w) * (d * d);
         let raw = lam * s + w * (dev * dev);
-        if d.abs() > rounding && raw > LEVEL * brought && m != 0.0 {
-            Anchor::Flat(m)
-        } else {
-            Anchor::Keep
+        if !(d.abs() > rounding && raw > LEVEL * brought && m != 0.0) {
+            return Anchor::Keep;
+        }
+        // Below the guard is not one value: sums that reach it at a level
+        // (a window whose rows before a jump have left, a decay across a
+        // gap, a state saved before the anchor was kept) hold a spread the
+        // guard cannot see. What they resolve of it decides.
+        match held(yy, s, n) {
+            Held::OneValue => Anchor::Flat(m),
+            Held::Spread => Anchor::Shift(m),
+            Held::Lost => Anchor::Restart(m),
         }
     } else if shift {
-        shift_due(a, b, s).map_or(Anchor::Keep, Anchor::Shift)
+        shift_due([a, b, s, q]).map_or(Anchor::Keep, Anchor::Shift)
     } else {
         Anchor::Keep
+    }
+}
+
+/// The bound on `max_k |X_k − m U_k|` past which a target's linear sums
+/// certify a spread, in units of `ε n |m| A` (`n` the rows whose roundings
+/// the sums hold; the module docs, "A level"): 16. Rows that each held `m`
+/// give `X_k = m U_k` exactly but for the sums' rounding, a row's step
+/// rounding `X` and `U` at about `2.2 ε` each, `n/2` of those standing
+/// after the decay, and `m` carrying `ε n |m|`: about `3.2` units in the
+/// worst case without a window, about 8 under one. Measured on rows of one
+/// value over 3,000 rows, four values, four half-lives, even and uneven
+/// clocks: at most 1.1 without a window, 2.5 under one.
+pub(crate) const LINEAR: f64 = 16.0;
+
+/// Where values held to an ulp each (a block's one row, `b/a`) count as
+/// apart, in `ε` of the largest: two values of one row each are within
+/// `2ε` of each other at any weights, so 4 is twice the worst case.
+pub(crate) const APART: f64 = 4.0;
+
+impl Anchor {
+    /// The mean a move other than [`Anchor::Keep`] is to.
+    fn mean(self) -> Option<f64> {
+        match self {
+            Anchor::Keep => None,
+            Anchor::Flat(m) | Anchor::Shift(m) | Anchor::Restart(m) => Some(m),
+        }
+    }
+}
+
+/// Whether the linear sums `s` certify a spread about `m` that `n` rows'
+/// roundings cannot leave: `max_k |X_k − m U_k|` past [`LINEAR`]` ε n |m| A`.
+/// Rows of one value `c` give `X_k = c U_k` and `B = c A` whatever their
+/// weights, clocks and decay, every sum being the same recursion applied
+/// to `w c` and to `w`, so past the rounding there is a spread: by
+/// Cauchy-Schwarz `YY >= |X_k − m U_k|² / A`. One-sided: a spread whose
+/// transform vanishes at every listed frequency is not seen.
+fn certifies_spread(s: &Sums, m: f64, n: f64, a: f64) -> bool {
+    let bound = LINEAR * f64::EPSILON * n * m.abs() * a;
+    s.x.iter()
+        .zip(&s.u)
+        .any(|(x, u)| libm::hypot(x[0] - m * u[0], x[1] - m * u[1]) > bound)
+}
+
+/// Whether values each held to an ulp are apart: the largest less the
+/// smallest past [`APART`]` ε` of the largest in size. None, or one, are not.
+fn values_apart(values: impl Iterator<Item = f64>) -> bool {
+    let (mut lo, mut hi, mut size) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+    for v in values {
+        lo = lo.min(v);
+        hi = hi.max(v);
+        size = size.max(v.abs());
+    }
+    hi - lo > APART * f64::EPSILON * size
+}
+
+/// Whether a row of `dev` is the value `v` again, to their ulps: within
+/// [`APART`]` ε` of the larger in size.
+fn same_value(dev: f64, v: f64) -> bool {
+    (dev - v).abs() <= APART * f64::EPSILON * v.abs().max(dev.abs())
+}
+
+/// [`anchor_move`] without a window: a flat whose linear sums certify a
+/// spread ([`certifies_spread`], Kish's rows for `n`) restarts the target
+/// instead, since `S` cannot give that spread (the module docs, "A level").
+fn live_move(s: &Sums, dev: f64, lam: f64, w: f64) -> Anchor {
+    match anchor_move([s.a, s.b, s.s, s.q], dev, lam, w, true) {
+        Anchor::Flat(m) if certifies_spread(s, m, s.a * s.a / s.q, s.a) => Anchor::Restart(m),
+        other => other,
     }
 }
 
@@ -500,6 +677,23 @@ impl Sums {
         }
         self.s -= d * (2.0 * self.b - d * self.a);
         self.b -= d * self.a;
+    }
+
+    /// The sums of a block's one row from about its anchor to about `d`
+    /// further: `X −= d U`, `B −= d A`, and `S = B²/A`, the row's own
+    /// square with no subtraction of squares, so nothing `S` lost at a level
+    /// is carried (the module docs, "A level").
+    fn shift_one_row(&mut self, d: f64) {
+        for (x, u) in self.x.iter_mut().zip(&self.u) {
+            x[0] -= d * u[0];
+            x[1] -= d * u[1];
+        }
+        self.b -= d * self.a;
+        self.s = if self.a > 0.0 {
+            self.b * self.b / self.a
+        } else {
+            0.0
+        };
     }
 
     /// The sums of rows that each held the value they are about: `X`,
@@ -975,13 +1169,18 @@ impl Spectral {
     fn retotal(win: &mut SpectralWindow, cfg: &SpectralCfg, anchors: &mut Vec<f64>) {
         if cfg.lomb_scargle() && cfg.detrend {
             for j in 0..cfg.n_targets {
-                let (mut a, mut b, mut s) = (0.0, 0.0, 0.0);
+                let mut h = [0.0; 4];
                 for blk in &win.blocks {
                     let g = cfg.decay.factor(win.clock - blk.last);
                     let t = &blk.sums[j];
-                    (a, b, s) = (a + g * t.a, b + g * t.b, s + g * t.s);
+                    h = [
+                        h[0] + g * t.a,
+                        h[1] + g * t.b,
+                        h[2] + g * t.s,
+                        h[3] + g * g * t.q,
+                    ];
                 }
-                if let Some(m) = shift_due(a, b, s) {
+                if let Some(m) = shift_due(h) {
                     for blk in &mut win.blocks {
                         blk.sums[j].shift(m);
                     }
@@ -1016,8 +1215,10 @@ impl Spectral {
         if ls && cfg.detrend && weight > 0.0 {
             // The window's rows of one value meeting a row at a level: the
             // anchor moves to that value in the total and every block
-            // (the module docs, "A level"). A spread at a level is moved
-            // where the total is written afresh.
+            // (the module docs, "A level"); a spread under the guard that
+            // the sums resolve is moved to its mean there, and one they
+            // cannot give restarts the target. A spread the guard sees is
+            // moved where the total is written afresh.
             for (j, v) in y.iter().enumerate() {
                 let Some(v) = *v else { continue };
                 let mut h = [0.0; 4];
@@ -1030,15 +1231,49 @@ impl Spectral {
                     h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
                 }
                 let r = anchor_of(anchors, j);
-                if let Anchor::Flat(m) = anchor_move(h, v - r, lam, weight, false) {
-                    for t in win.total.iter_mut().skip(j).take(1) {
-                        t.flatten();
+                let decided = match anchor_move(h, v - r, lam, weight, false) {
+                    Anchor::Keep => continue,
+                    other => other,
+                };
+                let decided = if one_row_blocks(win, j) {
+                    // Blocks of one row each hold it to an ulp: a spread
+                    // among them is rebuilt about the window's mean, and
+                    // rows of one value meet a row that departs only if it
+                    // is off the value they hold (the module docs).
+                    if let Some(m) = Self::blocks_apart(win, cfg, j) {
+                        Self::rebuild(win, cfg, anchors, j, m);
+                        continue;
                     }
-                    for blk in &mut win.blocks {
-                        blk.sums[j].flatten();
+                    let held = win
+                        .blocks
+                        .iter()
+                        .rev()
+                        .map(|b| &b.sums[j])
+                        .find(|t| t.a > 0.0)
+                        .map(|t| t.b / t.a);
+                    if held.is_some_and(|hv| same_value(v - r, hv)) {
+                        continue;
                     }
-                    set_anchor(anchors, cfg.n_targets, j, r + m);
+                    Anchor::Flat(decided.mean().expect("a move"))
+                } else {
+                    match decided {
+                        Anchor::Flat(m) if Self::several_apart(win, cfg, j) => Anchor::Restart(m),
+                        other => other,
+                    }
+                };
+                let (m, act): (f64, fn(&mut Sums, f64)) = match decided {
+                    Anchor::Keep => continue,
+                    Anchor::Flat(m) => (m, |s, _| s.flatten()),
+                    Anchor::Shift(m) => (m, Sums::shift),
+                    Anchor::Restart(m) => (m, |s, _| s.zero()),
+                };
+                for t in win.total.iter_mut().skip(j).take(1) {
+                    act(t, m);
                 }
+                for blk in &mut win.blocks {
+                    act(&mut blk.sums[j], m);
+                }
+                set_anchor(anchors, cfg.n_targets, j, r + m);
             }
         }
         let bytes = block_bytes(cfg);
@@ -1124,7 +1359,7 @@ impl Spectral {
         } else {
             crate::WindowClosed::Right
         };
-        let mut residue = false;
+        let (mut residue, mut gone) = (false, false);
         while win.blocks.len() > 1
             && win.blocks.front().is_some_and(|b| match b.stamp {
                 Some(st) => closed.has_left(now, st, width),
@@ -1136,6 +1371,7 @@ impl Spectral {
             add_turned(&mut win.total, &b, cfg, b.origin - win.reference, g, -1.0);
             win.total_w -= g * b.w;
             residue = residue || Self::left_a_residue(win, &b, g, cfg);
+            gone = true;
         }
         if win.blocks.len() == 1 {
             // No closed block: the total is nothing, exactly.
@@ -1143,6 +1379,9 @@ impl Spectral {
                 t.zero();
             }
             win.total_w = 0.0;
+        }
+        if gone {
+            Self::level_at_cut(win, cfg, anchors);
         }
         // The reference moves to the open block once it is two windows
         // old, and the total is written afresh at it: what the subtractions
@@ -1159,6 +1398,51 @@ impl Spectral {
         }
         if Self::enforce(win, cfg) {
             Self::retotal(win, cfg, anchors);
+        }
+    }
+
+    /// After blocks have left the window: a Lomb-Scargle `detrend` target
+    /// that the rows kept hold at a level, with a spread under the guard
+    /// that their sums resolve ([`Held::Spread`]), is moved to its mean in
+    /// the total and every block, and its anchor with it, so the read at
+    /// the cut is of that spread (the module docs, "A level"). A window
+    /// whose rows before a jump have just left is the case.
+    fn level_at_cut(win: &mut SpectralWindow, cfg: &SpectralCfg, anchors: &mut Vec<f64>) {
+        if !(cfg.lomb_scargle() && cfg.detrend) {
+            return;
+        }
+        for j in 0..cfg.n_targets {
+            let mut h = [0.0; 4];
+            for t in win
+                .total
+                .get(j)
+                .into_iter()
+                .chain(win.blocks.back().map(|o| &o.sums[j]))
+            {
+                h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
+            }
+            if !under_the_guard(h) {
+                continue;
+            }
+            if one_row_blocks(win, j) {
+                // Blocks of one row each that hold rows apart: the window
+                // rebuilt about its mean, exactly.
+                if let Some(m) = Self::blocks_apart(win, cfg, j) {
+                    Self::rebuild(win, cfg, anchors, j, m);
+                }
+                continue;
+            }
+            let Some(m) = resolved_under_guard(h) else {
+                continue;
+            };
+            for t in win.total.iter_mut().skip(j).take(1) {
+                t.shift(m);
+            }
+            for blk in &mut win.blocks {
+                blk.sums[j].shift(m);
+            }
+            let r = anchor_of(anchors, j) + m;
+            set_anchor(anchors, cfg.n_targets, j, r);
         }
     }
 
@@ -1247,7 +1531,7 @@ impl Spectral {
                 // The row's value about the target's anchor, moved first
                 // where the sums are at a level (the module docs).
                 let r = anchor_of(&self.anchors, j);
-                match anchor_move([s.a, s.b, s.s, s.q], v - r, lam, weight, true) {
+                match live_move(s, v - r, lam, weight) {
                     Anchor::Keep => {}
                     Anchor::Flat(m) => {
                         s.flatten();
@@ -1255,6 +1539,10 @@ impl Spectral {
                     }
                     Anchor::Shift(m) => {
                         s.shift(m);
+                        set_anchor(&mut self.anchors, n, j, r + m);
+                    }
+                    Anchor::Restart(m) => {
+                        s.zero();
                         set_anchor(&mut self.anchors, n, j, r + m);
                     }
                 }
@@ -1649,4 +1937,10 @@ mod level_tests;
 #[cfg(test)]
 mod anchor_tests;
 
+#[cfg(test)]
+mod zone_tests;
+
 mod settle;
+
+mod zones;
+use zones::{one_row_blocks, under_the_guard};
