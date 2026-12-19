@@ -7228,6 +7228,7 @@ pub fn all() -> Vec<Case> {
     .chain(corrchange_clock::cases())
     .chain(smooth_span::cases())
     .chain(shrink_diag::cases())
+    .chain(naive_bayes::cases())
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
     .chain(kish_floor::cases())
@@ -7933,6 +7934,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 mod corrchange_clock;
 mod gate_bound;
 mod kish_floor;
+mod naive_bayes;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod shrink_diag;

@@ -1313,6 +1313,36 @@ mod generated {
             }, &rows, split)?;
         }
 
+        /// The discrete naive Bayes likelihoods (PLAN 808): a mixed-sign
+        /// stream gives multinomial and complement their refused rows, and
+        /// categorical reads each feature's integer part, kept or refused
+        /// by its sign and its count of categories.
+        #[test]
+        fn ew_class_naive_bayes(
+            rows in stream(1, true),
+            split in 0usize..60,
+            which in 0usize..4,
+            window in 0usize..2,
+        ) {
+            let lk = [
+                Likelihood::Multinomial,
+                Likelihood::Bernoulli,
+                Likelihood::Complement,
+                Likelihood::Categorical,
+            ][which];
+            let rows: Vec<GenRow> = if lk == Likelihood::Categorical {
+                rows.into_iter()
+                    .map(|r| GenRow {
+                        x: r.x.iter().map(|v| (v.abs() % 4.0).floor() * v.signum()).collect(),
+                        ..r
+                    })
+                    .collect()
+            } else {
+                rows
+            };
+            contract(|| ew_class_nb(lk, [None, Some(7.0)][window]), &rows, split)?;
+        }
+
         #[test]
         fn seqtest(rows in stream(2, false), split in 0usize..60) {
             contract(|| SeqTest::new(seqtest_cfg()).unwrap(), &rows, split)?;
