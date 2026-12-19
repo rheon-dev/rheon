@@ -1011,9 +1011,8 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: (`_own_size`). The `glm` specs' files move by the same entry inside
 #: `OWN_SIZE`'s: a 2.1.0 `full_glm` withholds one row by its identification
 #: gate where the release served it, so the floor and break checks of an
-#: `OWN_SIZE` spec leave a row of `OWN_SIZE_GATES` to `_own_size`. Pending
-#: the user's word as a rule 5 exception: the alternative is a released file
-#: that commits at its next try as before.
+#: `OWN_SIZE` spec leave a row of `OWN_SIZE_GATES` to `_own_size`. Rule 5's
+#: eighty-ninth exception (the user's, 2026-12-19: "Switch").
 REPLAYED: dict[str, str] = {"full_expectile": "2.2.0"}
 DECLARED.update(
     {

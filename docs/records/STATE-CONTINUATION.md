@@ -2913,3 +2913,34 @@ and `spectral_keeps_each_targets_count` holds the form: the current
 `spectral_ls` and `spectral_ls_level` write a count a target, at least its
 `A`, and no other case and no kept state writes one. A development
 build's 76 state without counts loads as a 75 does.
+
+An eighty-ninth, **granted by the user** (2026-12-19, in chat, relayed by
+the coordinator: "Switch", to the choice between keeping a released file's
+first-try commit and switching it to the replay; PLAN 815). An adaptive
+`glm` or `expectile` refit (no `refit_rows`, no `refit_span`) now commits at
+a try only where its replay, the one-pass fit run from the last try, lands
+within a quarter of a standard error of the try's batch fit
+(`L² = Δ'(I + P)Δ/φ ≤ 1/4`), and never at its first try. Which files: a
+released `glm` or `expectile` file (2.1.0 or 2.2.0) of a target whose
+adaptive refit was still trying when it was saved; it loads with no frozen
+rows and the replay's flags clear (`#[serde(default)]`), with no layout to
+convert. What moves: such a target goes on under the replay from its next
+try, so where the release would have committed it may wait a doubling or
+more, and every field read from the fit after that try is its own.
+Measured 2026-12-19 on macOS arm64 on the release probe's second half:
+`full_expectile`'s coefficients by 1.2e-2 of `1 + |v|` (eight rows of the
+coefficient table), its `pred_y` by 4.8e-3 and `zscore_y` by 3.6e-2 on one
+row, the `z` target's by 6.2e-4 at most; a 2.1.0 `full_glm` withholds one
+row more (row 196) by its identification gate (`not_identified`) where the
+release served it, inside its eighty-first's own-size move. What continues
+unchanged: a target whose refit had committed (or that runs under
+`refit_rows` or `refit_span`) goes on to the bit, as do `weight_sum`, every
+clock and every withheld reason but the identification gate's, and every
+float stays a number, null or NaN where the release's is. Every released
+file loads and re-saves bytes that load back the same (tier (a)). No
+frozen fixture is relaxed: the layout gains (the frozen rows' sums, the
+room flag) are inside schema 76, which no release carried, and the current
+sets were regenerated with a `glm_slide` case. `tests/test_released_state.py`
+holds it (`REPLAYED`, checked by `_own_size`; `full_glm` by its `OWN_SIZE`
+entry, whose floor and break checks leave a row of `OWN_SIZE_GATES` to
+`_own_size`).
