@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import typing
 
 import numpy as np
 import polars as pl
@@ -76,6 +77,43 @@ def test_each_builder_default_is_what_a_table_without_the_key_gets(kind):
         if _resolved(given) != without:
             differ.append((name, p.default))
     assert not differ, f"{kind}: a builder default a table without the key does not get: {differ}"
+
+
+def _choices(fn) -> dict[str, tuple]:
+    """Each keyword-only parameter of ``fn`` that takes one of a set of words,
+    with the words."""
+    hints = typing.get_type_hints(fn)
+    out = {}
+    for name, p in inspect.signature(fn).parameters.items():
+        if p.kind is not p.KEYWORD_ONLY:
+            continue
+        for t in (hints.get(name), *typing.get_args(hints.get(name))):
+            if typing.get_origin(t) is typing.Literal:
+                out[name] = typing.get_args(t)
+    return out
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_each_word_a_builder_takes_is_what_the_table_reads(kind):
+    """A word given to a builder resolves as the same word written into its
+    table: a builder that leaves a word out as the default must leave out
+    only the word a table without the key reads. ``leaf_prediction="mean"``
+    broke it once the default moved, read as the new default."""
+    fn = getattr(rp.spec, kind)
+    differ = []
+    for name, words in _choices(fn).items():
+        if name in KINDS[kind]:
+            continue
+        for word in words:
+            try:
+                spec = fn("m", **KINDS[kind], **{name: word})
+                got = _resolved(spec)
+            except ValueError:
+                continue
+            written = dict(spec, model={**spec["model"], name: word})
+            if got != _resolved(written):
+                differ.append((name, word))
+    assert not differ, f"{kind}: a word the builder takes that its table reads otherwise: {differ}"
 
 
 def test_the_dependent_defaults_are_refused_alone():

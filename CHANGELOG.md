@@ -48,7 +48,8 @@ functions or window operators, outside the `Moves:` grammar.
   tree's absolute error fell from 0.176 to 0.099 on a stationary piecewise
   stream, and from 1.570 to 0.371 on one whose slope flips mid-stream; an
   ADWIN bag over that raw base fell from 0.139 to 0.100 and from 0.792 to
-  0.199. Give `leaf_prediction = "mean"` for the old leaves. What
+  0.199. Give `leaf_prediction = "mean"` for the old leaves; the builder
+  now writes the word it is given, `"mean"` included. What
   continues for saved states: everything, to the bit. A saved tree
   writes no `leaf_prediction` for mean leaves and reads a missing one as
   `"mean"`, so a state keeps the leaves it was saved with; a bank saved by

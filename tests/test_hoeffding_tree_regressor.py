@@ -830,13 +830,14 @@ class TestLeafModelsAndIntervals:
     ]
 
     def test_defaults_write_only_the_adaptive_leaf(self) -> None:
-        # The builder's default is written: a spec without the key means
-        # "mean", the first release's leaves.
-        model = self._spec()["model"]
-        leaf = {k: model[k] for k in model if k.startswith("leaf_")}
-        assert leaf == {"leaf_prediction": "adaptive"}
-        model = self._spec(leaf_prediction="mean")["model"]
-        assert not {k for k in model if k.startswith("leaf_")}
+        # The builder writes the leaves it was given, whichever: a table
+        # without the key reads adaptive leaves, and one saved by 2.2.0 or
+        # earlier without it reads mean ones (the bank pins them at its
+        # load), so a word left out would mean two things.
+        for word in ("adaptive", "mean", "model"):
+            model = self._spec(leaf_prediction=word)["model"]
+            leaf = {k: model[k] for k in model if k.startswith("leaf_")}
+            assert leaf == {"leaf_prediction": word}
 
     def test_fields(self) -> None:
         names = rp.spec.output_fields(self._spec(leaf_interval=[0.5, 0.9]))

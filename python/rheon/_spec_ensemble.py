@@ -336,7 +336,10 @@ def online_bagging_regressor(
         ``ftrl`` or ``sgd`` under a loss other than ``"logistic"``, ``pa``,
         ``krls``, ``hoeffding_tree_regressor`` or ``hat_regressor`` (with
         ``"bootstrap_sampling": False``). It sets no ``max_state_bytes`` or
-        ``window_size``.
+        ``window_size``. A key it leaves out takes the base's own default:
+        a tree without ``leaf_prediction`` grows adaptive leaves, whose
+        perceptron step scales with the row's weight, so a weight's scale
+        reaches its predictions.
     ``method``
         ``"oza"`` (default, Oza and Russell's bagging, no detectors),
         ``"adwin"`` (a drift detector on each member) or ``"leveraging"``
