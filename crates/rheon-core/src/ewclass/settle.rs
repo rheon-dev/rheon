@@ -88,9 +88,20 @@ impl EwClass {
         let mut failed = false;
         let mut pred = Vec::new();
         let mut work = ScoreWork::default();
-        self.score(x, valid, &mut failed, None, &mut work, &mut pred);
+        // The counts of a discrete likelihood are read at the row's clock.
+        let lam = self.cfg.decay.factor(d_clock);
+        let refused = self.naive_bayes().and_then(|nb| nb.refuses(x));
+        self.score(
+            x,
+            lam,
+            valid && refused.is_none(),
+            &mut failed,
+            None,
+            &mut work,
+            &mut pred,
+        );
         Step {
-            withheld: crate::Reason::None,
+            withheld: refused.unwrap_or(crate::Reason::None),
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
             pred,

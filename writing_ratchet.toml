@@ -679,6 +679,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/ensemble/boosting.rs"]
 
+[messages."crates/rheon-core/src/ewclass/naive_bayes.rs"]
+
 [messages."crates/rheon-core/src/ewm_moments.rs"]
 
 [messages."crates/rheon-core/src/ewridge/evidence.rs"]
@@ -1065,6 +1067,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/ensemble/boosting.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/ewclass/naive_bayes.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/ewm_moments.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ewridge/evidence.rs#messages"]
@@ -1315,6 +1319,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-py/src/gw_metrics.rs#messages"]
 
+[vocabulary."docs/how-to/fit-a-hazard-model.md"]
+
 [vocabulary."python/rheon/_cpu_check.py#messages"]
 
 [vocabulary."python/rheon/_env.py#messages"]
@@ -1367,3 +1373,7 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/polars/_eval_intervals.py#messages"]
 
 [vocabulary."python/rheon/polars/_fourier.py#messages"]
+
+[sentences."docs/how-to/fit-a-hazard-model.md"]
+
+[kinds."docs/how-to/fit-a-hazard-model.md"]

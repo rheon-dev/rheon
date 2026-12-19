@@ -1,0 +1,141 @@
+//! Core state fixture cases for `glm`'s offset and exposure (docs/PLAN.md
+//! task 803) and its probit and complementary log-log links and negative
+//! binomial family (task 805). Kept apart from `cases/mod.rs` to hold that
+//! file under the repository's source-size cap.
+
+use super::*;
+
+/// A Gamma `glm` of two targets whose refit fills on its `refit_rows`-th
+/// learned row.
+pub(super) fn glm_cfg(refit_rows: u32) -> GlmCfg {
+    GlmCfg {
+        n_features: K,
+        n_targets: 2,
+        fit_intercept: true,
+        decay: decay(),
+        family: GlmFamily::Gamma,
+        link: GlmLink::Log,
+        var_power: 1.5,
+        ridge: 1.0,
+        min_weight: 3.0,
+        refit_rows,
+        refit_clock: None,
+        max_step: f64::INFINITY,
+        max_state_bytes: None,
+        adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
+        dispersion_confidence: 0.95,
+        max_se: 1.0,
+        emit_se_eta: false,
+        offset: false,
+        exposure: false,
+    }
+}
+
+/// The binomial's probit, saved with its refit buffer part full.
+pub(super) fn probit() -> Case {
+    case!(
+        "glm_probit",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Binomial,
+            link: GlmLink::Probit,
+            n_targets: 1,
+            ..glm_cfg(60)
+        })
+        .unwrap(),
+        K,
+        Targets::Binary,
+        40
+    )
+}
+
+/// The binomial's complementary log-log with no refit, held to the step cap.
+pub(super) fn cloglog() -> Case {
+    case!(
+        "glm_cloglog",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Binomial,
+            link: GlmLink::CLogLog,
+            n_targets: 1,
+            refit_rows: 0,
+            max_step: 1.0,
+            ..glm_cfg(0)
+        })
+        .unwrap(),
+        K,
+        Targets::Binary,
+        40
+    )
+}
+
+/// The negative binomial at a given alpha, its alpha in the family's one
+/// parameter's slot, with no refit: its levels wait on the overdispersed
+/// count's standard error.
+pub(super) fn negative_binomial() -> Case {
+    case!(
+        "glm_negative_binomial",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::NegativeBinomial,
+            var_power: 0.4,
+            refit_rows: 0,
+            max_step: 1.0,
+            ..glm_cfg(0)
+        })
+        .unwrap(),
+        K,
+        Targets::Positive(2),
+        40
+    )
+}
+
+/// An offset and an exposure, the row's second and third values after its
+/// one feature, saved with each target's refit buffer half full: the
+/// buffer's rows keep both as given. A row whose exposure is not above 0 is
+/// a row the model cannot read.
+pub(super) fn offset() -> Case {
+    case!(
+        "glm_offset",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            n_features: K - 1,
+            offset: true,
+            exposure: true,
+            ..glm_cfg(60)
+        })
+        .unwrap(),
+        K + 1,
+        Targets::Positive(2),
+        40
+    )
+}
+
+/// An offset with no refit: the levels' sums take each row at its rate, and
+/// keep the rows' own weight beside them.
+pub(super) fn offset_level() -> Case {
+    case!(
+        "glm_offset_level",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            n_features: K - 1,
+            offset: true,
+            refit_rows: 0,
+            refit_clock: None,
+            max_step: 1.0,
+            ..glm_cfg(0)
+        })
+        .unwrap(),
+        K,
+        Targets::GammaDraw(2),
+        20
+    )
+}

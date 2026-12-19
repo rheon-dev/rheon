@@ -567,6 +567,8 @@ fn glm_golden() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     })
     .unwrap();
     check("glm", &glm_signature(&mut m), GOLDEN_GLM);
@@ -600,6 +602,8 @@ fn glm_cap_golden() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     })
     .unwrap();
     glm_signature(&mut m);
@@ -631,6 +635,8 @@ fn glm_adaptive_golden() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     })
     .unwrap();
     check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);

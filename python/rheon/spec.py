@@ -535,7 +535,10 @@ A standard regression spec writes (for each target ``<t>``):
     ``hawkes``, ``gmm``, ``sarima``, or ``ewridge``), ``scale_ratio_moved``
     (``corrchange`` scale shift), ``not_separated`` (``gmm`` or ``pca``),
     ``level_beyond_sample`` (``tdigest`` or ``ddsketch`` extreme quantile),
-    ``feature_negative`` (negative feature in ``garch``/``gjr``),
+    ``feature_negative`` (negative feature in ``garch``/``gjr``, or a negative
+    count under ``ew_class``'s multinomial or complement likelihood),
+    ``feature_not_a_category`` (an ``ew_class`` categorical feature outside
+    its declared codes),
     ``target_not_positive`` (non-positive multiplicative ``holt`` row, which
     still emits its prediction while skipping learning), ``not_converged``
     (unconverged start in ``gmm``, ``garch``, ``dcc``, ``ar``, ``vector_ar``,

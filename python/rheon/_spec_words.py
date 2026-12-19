@@ -515,6 +515,9 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "max_se",
             "dispersion_confidence",
             "emit_se_eta",
+            "offset",
+            "exposure",
+            "alpha",
         }
     ),
     "kmeans": frozenset(
@@ -530,7 +533,18 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         }
     ),
     "ew_class": frozenset(
-        {"priors", "reg_param", "var_smoothing", "shrinkage", "shrinkage_target"}
+        {
+            "priors",
+            "reg_param",
+            "var_smoothing",
+            "shrinkage",
+            "shrinkage_target",
+            "likelihood",
+            "alpha",
+            "binarize",
+            "norm",
+            "n_categories",
+        }
     ),
     "hmm": frozenset(
         {

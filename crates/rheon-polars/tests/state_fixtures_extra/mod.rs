@@ -49,6 +49,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             first: close_ops::merge_close_first,
             run: close_ops::merge_close_run,
         },
+        Kind {
+            name: "bank_naive_bayes",
+            first: super::naive_bayes::first,
+            run: super::naive_bayes::run,
+        },
     ]
 }
 
@@ -500,6 +505,20 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "an expectile buffer's first stamp",
             |p, v| p.contains(".Expectile.refit.") && p.contains(".first.") && !v.is_nil(),
         ),
+        // PLAN 803: a glm's offset and exposure, in its spec and in its
+        // model's flags.
+        ("bank_glm_offset", "a spec's offset", |p, v| {
+            p.ends_with(".model.offset") && v.as_str() == Some("x1")
+        }),
+        ("bank_glm_offset", "a spec's exposure", |p, v| {
+            p.ends_with(".model.exposure") && v.as_str() == Some("u")
+        }),
+        ("bank_glm_offset", "a model's offset flag", |p, v| {
+            p.ends_with(".cfg.offset") && v.as_bool() == Some(true)
+        }),
+        ("bank_glm_offset", "a model's exposure flag", |p, v| {
+            p.ends_with(".cfg.exposure") && v.as_bool() == Some(true)
+        }),
         // PLAN 508: each drift detector other than Page-Hinkley, under its
         // name, each holding what its kind keeps.
         ("bank_drift_kinds", "a CUSUM's sums", |p, v| {
@@ -1326,6 +1345,33 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "ew_class fixed priors and reg_param",
             |p, v| p.ends_with(".EwClass.opts.reg_param") && v.as_f64() == Some(0.15),
         ),
+        // PLAN 808: `ew_class`'s naive Bayes likelihoods, each with the
+        // settings only it reads, and their classes' counts.
+        ("bank_naive_bayes", "a multinomial's alpha", |p, v| {
+            p.ends_with(".EwClass.opts.naive_bayes.alpha") && v.as_f64() == Some(0.5)
+        }),
+        ("bank_naive_bayes", "a Bernoulli's threshold", |p, v| {
+            p.ends_with(".EwClass.opts.naive_bayes.binarize") && v.as_f64() == Some(0.1)
+        }),
+        ("bank_naive_bayes", "a complement's norm", |p, v| {
+            p.ends_with(".EwClass.opts.naive_bayes.norm") && v.as_bool() == Some(true)
+        }),
+        ("bank_naive_bayes", "a categorical's categories", |p, v| {
+            p.contains(".EwClass.opts.naive_bayes.n_categories.") && v.as_u64() == Some(3)
+        }),
+        ("bank_naive_bayes", "a likelihood's written cap", |p, v| {
+            p.ends_with(".EwClass.opts.naive_bayes.max_state_bytes") && v.as_u64().is_some()
+        }),
+        (
+            "bank_naive_bayes",
+            "a categorical class's counts",
+            |p, v| {
+                p.contains(".EwClass.diag_classes.") && p.contains(".m.5") && v.as_f64().is_some()
+            },
+        ),
+        ("bank_naive_bayes", "the spec's likelihood", |p, v| {
+            p.ends_with(".model.likelihood") && v.as_str() == Some("categorical")
+        }),
         ("bank_plan525", "ew_class var_smoothing", |p, v| {
             p.ends_with(".EwClass.opts.var_smoothing") && v.as_f64() == Some(0.01)
         }),

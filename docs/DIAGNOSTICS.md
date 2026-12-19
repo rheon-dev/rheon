@@ -707,7 +707,7 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 
 ## Is it ready?
 
-**A model withholds predictions until it has learned enough data to produce reliable numbers, governed by three shared gates plus model-specific seeding and stability checks.** Gates withhold predictions only — models still learn from every valid row during warm-up. See [Warm-up gates](MODELS.md#warm-up-gates) for defaults and [Warm-up and readiness](explanation/warm-up-and-readiness.md) for what each gate measures. Whenever a prediction is withheld, `withheld_reason` (a Polars `Categorical` column sharing one eighteen-code list across every spec) records the highest-precedence cause:
+**A model withholds predictions until it has learned enough data to produce reliable numbers, governed by three shared gates plus model-specific seeding and stability checks.** Gates withhold predictions only — models still learn from every valid row during warm-up. See [Warm-up gates](MODELS.md#warm-up-gates) for defaults and [Warm-up and readiness](explanation/warm-up-and-readiness.md) for what each gate measures. Whenever a prediction is withheld, `withheld_reason` (a Polars `Categorical` column sharing one nineteen-code list across every spec) records the highest-precedence cause:
 
 | gate or cause | `withheld_reason` |
 |---|---|
@@ -721,7 +721,8 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 | scale-ratio shift (`corrchange`, `kind="monitor"` span where both the correlation statistic and `x̃² − ỹ²` CUSUM crossed critical value, leaving `flag` null) | `scale_ratio_moved` |
 | insufficient component separation (`pca` eigenvalue gap below separation test; `gmm` BIC below separation threshold) | `not_separated` |
 | extreme tail query (`tdigest` or `ddsketch` quantile outside expected sample range `1/(n + 1)` to `n/(n + 1)`, see [`tdigest`](models/volatility-and-distributions.md#tdigest--where-do-this-columns-quantiles-stand)) | `level_beyond_sample` |
-| negative input under variance positivity (`garch` with GARCH/GJR and input below `0`, where `π'x` could turn variance negative; row is treated as weight `0`) | `feature_negative` |
+| negative input under variance positivity (`garch` with GARCH/GJR and input below `0`, where `π'x` could turn variance negative; row is treated as weight `0`), or a negative count under `ew_class`'s `likelihood="multinomial"` or `"complement"` (treated the same way) | `feature_negative` |
+| a feature that is not a category under `ew_class`'s `likelihood="categorical"` (not a whole number from `0` to its `n_categories` less `1`; row is treated as weight `0`) | `feature_not_a_category` |
 | non-positive multiplicative target (`holt` with multiplicative seasonality when target, level, or seasonal factor falls to `0` or below — prediction stands, row is not learned) | `target_not_positive` |
 | unconverged initialization (`gmm` buffer refit shifting log-likelihood by more than `3 p / n` for `p` parameters and effective size `n`; `garch`, `dcc`, or `dist_fit` start above Newton-decrement tolerance) | `not_converged` |
 | initialization buffer cap (`gmm` buffer hitting `max_state_bytes` before starting, never forced) | `above_max_state_bytes` |

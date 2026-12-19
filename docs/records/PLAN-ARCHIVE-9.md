@@ -1,5 +1,5 @@
 <!-- kind: record -->
-# The plan archive, part 9 of 10
+# The plan archive, part 9 of 11
 
 Moved out of `docs/records/PLAN.md` on 2026-12-12 (task 704), text unchanged: the plan
 had reached 918 KB of its 920 KB cap. Task 462's entry followed on 2026-12-19 (task 788's
@@ -7,8 +7,7 @@ merge of main put the plan 2.5 KB over its cap). This part holds the full entry 
 task moved, in the order they stood in the plan. `docs/records/PLAN.md` keeps one line
 per finished task, linking the entry here (`#task-N`).
 
-Earlier text is in [part 8](PLAN-ARCHIVE-8.md).
-Later text is in [part 10](PLAN-ARCHIVE-10.md).
+Earlier text is in [part 8](PLAN-ARCHIVE-8.md), later text in [part 10](PLAN-ARCHIVE-10.md).
 
 <a id="task-390"></a>
 - [x] 390. **P36: `audit`'s digest fold sorts only the new values** (task 386; worker Sonnet, high). Bit-identical, ties included. *Built* (2026-11-15, W176; the VM's three commits `a9928d80`, `39edb051`, `6b7f3cce` merged, then reshaped): `Digest::fold` sorts only the buffered values and merges them into the sorted centroids (a tie keeps the centroid first, as the stable sort did; unsorted centroids from a merge or a damaged file are stable-sorted first). On top of the VM's: the buffered values are sorted unstably as `f64` in place (two values that tie under `total_cmp` are the same bits and both weigh 1, so no sort can show its stability) and the merge picks its side with a select, not a branch. *Bit-identical*: a digest of the `audit` frames (columns, pairs, clock; pooled and not) and the saved bank by `to_bits` over k = 1, 4, 9 columns (continuous, ~300 distinct with `-0.0`, few values with ties, ~1,200 distinct), 1 and 100 groups, chunks of 20,000, 777 and 1,000 rows and a save and load at row 10,000, equal on main's build and this; the VM's tie test (`the_fold_keeps_the_stable_sort_order_on_ties`) holds the fold to the old stable-sort fold. *Time, arm64* (release, ABBA, 6 rounds, load 3-4; `fit_predict`, 20 continuous columns, 256 counters, ns a row, min): main 1,069 -> the VM's merge 1,035 (-3.2%) -> this 1,010 (-5.5%); counters (CPU Counters, whole process, per row): cycles 5,409 -> 5,038 (-6.9%), instructions 18,558 -> 17,568, mispredicts 61 -> 54 (the VM's merge alone: 70, its merge branch is as unpredictable as the sort's). The survey's 28% for the sort was not there on arm64: the loop is branch-bound (IPC 3.5, 16% of cycles in mispredicts) and what remains is the Misra-Gries decrement pass and the moments, not the fold. *The map sized once*: declined, measured: `reserve(cap)` on a column's first value is no faster (1,013 vs 1,013 ns a row, 5 ABBA rounds): the map grows only while it fills, and past the cap it is the decrement-and-retain pass, not growth, that costs; pre-sizing would also cost every low-cardinality column a table for `cap` values.

@@ -19,8 +19,9 @@
 //! |---|---|---|---|
 //! | Poisson | `μ` | `y ≥ 0` | log (canonical) |
 //! | Gamma | `μ²` | `y > 0` | log; inverse `1/μ` (canonical) |
-//! | binomial | `μ(1 − μ)` | `0 ≤ y ≤ 1` | logit (canonical) |
+//! | binomial | `μ(1 − μ)` | `0 ≤ y ≤ 1` | logit (canonical); probit `Φ⁻¹(μ)`; complementary log-log `ln(−ln(1 − μ))` |
 //! | Tweedie, power `p` | `μᵖ` | `y ≥ 0` for `1 < p < 2`, `y > 0` for `p > 2` | log; power `μ^(1−p)` (canonical) |
+//! | negative binomial (NB2), `α` given | `μ + α μ²` | `y ≥ 0` | log |
 //!
 //! The unit deviances, `0·ln 0 = 0`:
 //!
@@ -29,17 +30,26 @@
 //! Gamma      d = 2 (−ln(y/μ) + (y − μ)/μ)
 //! binomial   d = 2 (y ln(y/μ) + (1 − y) ln((1 − y)/(1 − μ)))
 //! Tweedie    d = 2 (y^(2−p)/((1−p)(2−p)) − y μ^(1−p)/(1−p) + μ^(2−p)/(2−p))
+//! NB2        d = 2 (y ln(y/μ) − (y + 1/α) ln((1 + α y)/(1 + α μ)))
 //! ```
 //!
-//! These are statsmodels' `Poisson`, `Gamma`, `Binomial` and
-//! `Tweedie(var_power=p)` with their `Log`, `InversePower`, `Logit` and
-//! `Power(1 − p)` links; `tests/test_second_opinion_glm.py` holds `W`, `z`
+//! The inverse Gaussian is the Tweedie family at `p = 3`: `V(μ) = μ³` and
+//! `d = (y − μ)²/(y μ²)`, and its canonical link `μ⁻²` is the power link.
+//!
+//! These are statsmodels' `Poisson`, `Gamma`, `Binomial`,
+//! `Tweedie(var_power=p)` and `NegativeBinomial(alpha=α)` with their `Log`,
+//! `InversePower`, `Logit`, `probit`, `CLogLog` and `Power(1 − p)` links; `tests/test_second_opinion_glm.py` holds `W`, `z`
 //! and `d` to statsmodels' family objects.
 //!
 //! **The log and logit links clip `η` to `±30`** ([`ETA_CLIP`]) before
 //! `μ` is formed, so `μ` stays finite and, for the logit, inside `(0, 1)`,
 //! where the weight is positive; the working response is formed at the
-//! clipped `η`. **The inverse and power links need `η > 0`**: `μ` is
+//! clipped `η`. The probit and the complementary log-log clip where their
+//! mean is as near its bound as the logit's at 30, about `1e-13`
+//! ([`GlmLink::clip`]); their weight and score are formed from `η` (`φ(η)`
+//! and `Φ(−η)`; `e^η e^(−e^η)` and `e^(−e^η)`), not from `1 − μ`, which
+//! near 1 keeps few digits. The probit's `Φ` is the `libm` crate's `erfc`,
+//! a special function with no platform counterpart. **The inverse and power links need `η > 0`**: `μ` is
 //! positive only there. At any other `η` the link gives no mean
 //! ([`Family::working`] returns `None`), and a model withholds the
 //! prediction and learns nothing from the row rather than clamp it.
@@ -49,16 +59,26 @@
 //! own start `η = 0` is `μ = 1`, where the weight `μ/(1 − μ)` is infinite,
 //! and statsmodels and glum both fail on a well-specified problem of it.
 //!
-//! **Math library.** [`StdMath`] calls the platform's `exp`, `ln`, and `powf`
-//! (used by `glm`). [`LibmMath`] calls `libm::exp`, `libm::log`, and
-//! `libm::pow` for recursive nonlinear Kalman filters where last-bit
-//! differences accumulate across rows.
+//! **Math library.** [`StdMath`] calls the platform's `exp`, `ln`, `powf`,
+//! `exp_m1` and `ln_1p` (used by `glm`). [`LibmMath`] calls `libm::exp`,
+//! `libm::log`, `libm::pow`, `libm::expm1` and `libm::log1p` for recursive
+//! nonlinear Kalman filters where last-bit differences accumulate across
+//! rows. The probit's `Φ` is `crate::special`'s, through the `libm` crate's
+//! `erfc`, which the platform does not offer.
 
 use serde::{Deserialize, Serialize};
 
 /// The most `|η|` the log and logit links take before forming `μ`: `e^30`
 /// is about `1.1e13`, and a logit's `μ` at `±30` is `1e-13` from its bound.
 pub const ETA_CLIP: f64 = 30.0;
+
+/// The most `|η|` the probit takes: `Φ(−7.35)` is `1e-13` (the module
+/// docs).
+pub const PROBIT_CLIP: f64 = 7.35;
+
+/// The most `η` the complementary log-log takes: `1 − μ = e^(−e^3.4)` is
+/// `1e-13` (the module docs).
+pub const CLOGLOG_CLIP: f64 = 3.4;
 
 /// Provider for the transcendental functions [`Family`] calls (`exp`, `ln`,
 /// `powf`).
@@ -72,6 +92,10 @@ pub trait FamilyMath {
     fn exp(x: f64) -> f64;
     fn ln(x: f64) -> f64;
     fn powf(x: f64, y: f64) -> f64;
+    /// `e^x − 1`, its digits kept near `x = 0`.
+    fn exp_m1(x: f64) -> f64;
+    /// `ln(1 + x)`, its digits kept near `x = 0`.
+    fn ln_1p(x: f64) -> f64;
 }
 
 /// The platform's math library (`f64::exp`, `f64::ln`, `f64::powf`).
@@ -91,6 +115,16 @@ impl FamilyMath for StdMath {
     #[inline(always)]
     fn powf(x: f64, y: f64) -> f64 {
         x.powf(y)
+    }
+
+    #[inline(always)]
+    fn exp_m1(x: f64) -> f64 {
+        x.exp_m1()
+    }
+
+    #[inline(always)]
+    fn ln_1p(x: f64) -> f64 {
+        x.ln_1p()
     }
 }
 
@@ -113,6 +147,16 @@ impl FamilyMath for LibmMath {
     fn powf(x: f64, y: f64) -> f64 {
         libm::pow(x, y)
     }
+
+    #[inline(always)]
+    fn exp_m1(x: f64) -> f64 {
+        libm::expm1(x)
+    }
+
+    #[inline(always)]
+    fn ln_1p(x: f64) -> f64 {
+        libm::log1p(x)
+    }
 }
 
 /// A family: the variance function and the unit deviance.
@@ -128,6 +172,9 @@ pub enum GlmFamily {
     /// `V(μ) = μᵖ`, `p` the family's power: for `1 < p < 2` a Poisson sum
     /// of Gamma amounts, with an exact zero.
     Tweedie,
+    /// Overdispersed counts (NB2), `V(μ) = μ + α μ²`, `α` given (the
+    /// family's `power` slot holds it).
+    NegativeBinomial,
 }
 
 /// A link, `η = g(μ)`.
@@ -142,6 +189,12 @@ pub enum GlmLink {
     Inverse,
     /// `η = μ^(1−p)`, the Tweedie family's canonical link.
     Power,
+    /// `η = ln(−ln(1 − μ))`, the complementary log-log: a binomial event
+    /// of a Poisson count's first arrival, `μ = 1 − e^(−e^η)`.
+    #[serde(rename = "cloglog")]
+    CLogLog,
+    /// `η = Φ⁻¹(μ)`, the standard normal's quantile.
+    Probit,
 }
 
 impl GlmFamily {
@@ -152,6 +205,7 @@ impl GlmFamily {
             GlmFamily::Gamma => "gamma",
             GlmFamily::Binomial => "binomial",
             GlmFamily::Tweedie => "tweedie",
+            GlmFamily::NegativeBinomial => "negative_binomial",
         }
     }
 
@@ -169,8 +223,9 @@ impl GlmFamily {
         match self {
             GlmFamily::Poisson => &[GlmLink::Log],
             GlmFamily::Gamma => &[GlmLink::Log, GlmLink::Inverse],
-            GlmFamily::Binomial => &[GlmLink::Logit],
+            GlmFamily::Binomial => &[GlmLink::Logit, GlmLink::Probit, GlmLink::CLogLog],
             GlmFamily::Tweedie => &[GlmLink::Log, GlmLink::Power],
+            GlmFamily::NegativeBinomial => &[GlmLink::Log],
         }
     }
 }
@@ -183,13 +238,33 @@ impl GlmLink {
             GlmLink::Logit => "logit",
             GlmLink::Inverse => "inverse",
             GlmLink::Power => "power",
+            GlmLink::CLogLog => "cloglog",
+            GlmLink::Probit => "probit",
         }
     }
 
-    /// Whether the link's mean is defined at `η = 0`: the log's and the
-    /// logit's are, the inverse's and the power's are not.
+    /// Whether the link's mean is defined at `η = 0`, and at every `η`: the
+    /// log's, the logit's, the probit's and the complementary log-log's
+    /// are; the inverse's and the power's are not.
     pub fn defined_at_zero(self) -> bool {
-        matches!(self, GlmLink::Log | GlmLink::Logit)
+        matches!(
+            self,
+            GlmLink::Log | GlmLink::Logit | GlmLink::Probit | GlmLink::CLogLog
+        )
+    }
+
+    /// The most `|η|` the link takes before forming `μ` (the module docs):
+    /// [`ETA_CLIP`] for the log and the logit; for the probit and the
+    /// complementary log-log, where the tail is thinner, the `η` at which
+    /// the mean is as near its bound as the logit's at `ETA_CLIP`, about
+    /// `1e-13`: `Φ(−7.35)` and `e^(−e^3.4)`, below the clip of `−30` on
+    /// the complementary log-log's long side.
+    pub fn clip(self) -> (f64, f64) {
+        match self {
+            GlmLink::Probit => (-PROBIT_CLIP, PROBIT_CLIP),
+            GlmLink::CLogLog => (-ETA_CLIP, CLOGLOG_CLIP),
+            _ => (-ETA_CLIP, ETA_CLIP),
+        }
     }
 }
 
@@ -216,7 +291,8 @@ pub struct Working {
 pub struct Family {
     pub family: GlmFamily,
     pub link: GlmLink,
-    /// The Tweedie power `p`; read by no other family.
+    /// The Tweedie power `p`, or the negative binomial's `α`; read by no
+    /// other family.
     pub power: f64,
 }
 
@@ -257,6 +333,16 @@ impl Family {
                 _ => format!("{lead} {rest}"),
             });
         }
+        if self.family == GlmFamily::NegativeBinomial {
+            let a = self.power;
+            if !(a > 0.0 && a.is_finite()) {
+                no.refuse(format!(
+                    "{who}: the negative binomial family's alpha must be above 0 and finite, \
+                     but it is {a}. Set alpha to the overdispersion, the share of the mean's \
+                     square in the variance, or use the poisson family where there is none."
+                ));
+            }
+        }
         if self.family == GlmFamily::Tweedie {
             let p = self.power;
             if !(p > 1.0 && p.is_finite()) || p == 2.0 {
@@ -285,6 +371,7 @@ impl Family {
             GlmFamily::Gamma => mu * mu,
             GlmFamily::Binomial => mu * (1.0 - mu),
             GlmFamily::Tweedie => M::powf(mu, self.power),
+            GlmFamily::NegativeBinomial => mu + self.power * mu * mu,
         }
     }
 
@@ -294,7 +381,7 @@ impl Family {
     pub fn takes(&self, y: f64) -> bool {
         y.is_finite()
             && match self.family {
-                GlmFamily::Poisson => y >= 0.0,
+                GlmFamily::Poisson | GlmFamily::NegativeBinomial => y >= 0.0,
                 GlmFamily::Gamma => y > 0.0,
                 GlmFamily::Binomial => (0.0..=1.0).contains(&y),
                 GlmFamily::Tweedie if self.power > 2.0 => y > 0.0,
@@ -305,7 +392,7 @@ impl Family {
     /// What [`Self::takes`] refuses, in words for a message.
     pub fn support(&self) -> &'static str {
         match self.family {
-            GlmFamily::Poisson => "a count, which is never negative",
+            GlmFamily::Poisson | GlmFamily::NegativeBinomial => "a count, which is never negative",
             GlmFamily::Gamma => "a positive amount, above 0",
             GlmFamily::Binomial => "a proportion, from 0 to 1",
             GlmFamily::Tweedie if self.power > 2.0 => {
@@ -329,6 +416,8 @@ impl Family {
             GlmLink::Logit => M::ln(mu / (1.0 - mu)),
             GlmLink::Inverse => 1.0 / mu,
             GlmLink::Power => M::powf(mu, 1.0 - self.power),
+            GlmLink::CLogLog => M::ln(-M::ln_1p(-mu)),
+            GlmLink::Probit => crate::special::ndtri(mu),
         }
     }
 
@@ -349,6 +438,7 @@ impl Family {
                 let q = 1.0 - self.power;
                 q * M::powf(mu, q - 1.0)
             }
+            GlmLink::CLogLog | GlmLink::Probit => 1.0 / self.inv_link_deriv_with::<M>(mu),
         }
     }
 
@@ -362,6 +452,9 @@ impl Family {
             GlmLink::Logit => mu * (1.0 - mu),
             GlmLink::Inverse => -(mu * mu),
             GlmLink::Power => 1.0 / self.link_deriv_with::<M>(mu),
+            // `e^η (1 − μ)`, `e^η = −ln(1 − μ)`.
+            GlmLink::CLogLog => -M::ln_1p(-mu) * (1.0 - mu),
+            GlmLink::Probit => normal_pdf::<M>(crate::special::ndtri(mu)),
         }
     }
 
@@ -388,6 +481,14 @@ impl Family {
             GlmLink::Logit => {
                 let e = eta.clamp(-ETA_CLIP, ETA_CLIP);
                 (e, 1.0 / (1.0 + M::exp(-e)))
+            }
+            GlmLink::CLogLog => {
+                let e = eta.clamp(-ETA_CLIP, CLOGLOG_CLIP);
+                (e, -M::exp_m1(-M::exp(e)))
+            }
+            GlmLink::Probit => {
+                let e = eta.clamp(-PROBIT_CLIP, PROBIT_CLIP);
+                (e, crate::special::norm_cdf(e))
             }
             GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),
             GlmLink::Power if eta > 0.0 => (eta, M::powf(eta, 1.0 / (1.0 - self.power))),
@@ -422,6 +523,11 @@ impl Family {
             (GlmFamily::Tweedie, GlmLink::Power) => {
                 let q = 1.0 - self.power;
                 M::powf(mu, self.power) / (q * q)
+            }
+            (GlmFamily::NegativeBinomial, GlmLink::Log) => mu / (1.0 + self.power * mu),
+            (GlmFamily::Binomial, GlmLink::CLogLog | GlmLink::Probit) => {
+                let (d, nu) = self.tail_with::<M>(eta);
+                d * d / (mu * nu)
             }
             _ => {
                 let d = self.link_deriv_with::<M>(mu);
@@ -485,6 +591,18 @@ impl Family {
                     (y - mu) / q,
                 )
             }
+            (GlmFamily::NegativeBinomial, GlmLink::Log) => {
+                let one = 1.0 + self.power * mu;
+                (mu / one, eta + (y - mu) / mu, (y - mu) / one)
+            }
+            (GlmFamily::Binomial, GlmLink::CLogLog | GlmLink::Probit) => {
+                // `dμ/dη = d`, `1 − μ = ν`, each from `η` (not from `1 −
+                // μ`, which near 1 keeps few digits).
+                let (d, nu) = self.tail_with::<M>(eta);
+                let v = mu * nu;
+                let score = (y - mu) * d / v;
+                (d * d / v, eta + (y - mu) / d, score)
+            }
             // A pair `check` refuses: the general form.
             _ => {
                 let d = self.link_deriv_with::<M>(mu);
@@ -532,6 +650,11 @@ impl Family {
                 2.0 * (-l + (y - mu) / mu)
             }
             GlmFamily::Binomial => 2.0 * (xlogy(y, mu) + xlogy(1.0 - y, 1.0 - mu)),
+            // `2 (y ln(y/μ) − (y + 1/α) ln((1 + α y)/(1 + α μ)))`.
+            GlmFamily::NegativeBinomial => {
+                let a = self.power;
+                2.0 * (xlogy(y, mu) - (y + 1.0 / a) * M::ln((1.0 + a * y) / (1.0 + a * mu)))
+            }
             GlmFamily::Tweedie => {
                 let p = self.power;
                 let a = if y > 0.0 {
@@ -546,6 +669,21 @@ impl Family {
                 } else {
                     d
                 }
+            }
+        }
+    }
+
+    /// Under the probit and the complementary log-log, `dμ/dη` and `1 − μ`
+    /// at `η` (already clipped), each formed from `η`: `φ(η)` and `Φ(−η)`;
+    /// `e^η e^(−e^η)` and `e^(−e^η)`.
+    #[inline(always)]
+    fn tail_with<M: FamilyMath>(&self, eta: f64) -> (f64, f64) {
+        match self.link {
+            GlmLink::Probit => (normal_pdf::<M>(eta), crate::special::norm_cdf(-eta)),
+            _ => {
+                let e = M::exp(eta);
+                let nu = M::exp(-e);
+                (e * nu, nu)
             }
         }
     }
@@ -569,6 +707,13 @@ impl Family {
     }
 }
 
+/// The standard normal density `φ(z) = e^(−z²/2)/√(2π)`.
+#[inline(always)]
+fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
+    M::exp(-0.5 * z * z)
+        * (0.5 * std::f64::consts::FRAC_2_SQRT_PI * std::f64::consts::FRAC_1_SQRT_2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -587,7 +732,53 @@ mod tests {
             fam(GlmFamily::Tweedie, GlmLink::Power, 1.5),
             fam(GlmFamily::Tweedie, GlmLink::Log, 2.5),
             fam(GlmFamily::Tweedie, GlmLink::Power, 3.0),
+            fam(GlmFamily::Binomial, GlmLink::Probit, 0.0),
+            fam(GlmFamily::Binomial, GlmLink::CLogLog, 0.0),
+            fam(GlmFamily::NegativeBinomial, GlmLink::Log, 0.7),
         ]
+    }
+
+    /// **The probit's and the complementary log-log's tails keep their
+    /// digits**: at each clip the weight and the score are positive and
+    /// finite and the mean is within `1e-12` of its bound, the weight formed
+    /// from `η` matching `φ(η)²/(Φ(η) Φ(−η))` (the probit's, from `erfc`) to
+    /// `1e-12`; and a negative binomial's `α` must be above 0 and finite.
+    #[test]
+    fn the_new_links_tails_keep_their_digits() {
+        let probit = fam(GlmFamily::Binomial, GlmLink::Probit, 0.0);
+        let cloglog = fam(GlmFamily::Binomial, GlmLink::CLogLog, 0.0);
+        for (f, (lo, hi)) in [
+            (probit, (-PROBIT_CLIP, PROBIT_CLIP)),
+            (cloglog, (-ETA_CLIP, CLOGLOG_CLIP)),
+        ] {
+            assert_eq!(f.link.clip(), (lo, hi));
+            for eta in [lo, hi, lo - 5.0, hi + 5.0] {
+                for y in [0.0, 1.0] {
+                    let wk = f.working(eta, y).unwrap();
+                    assert!(wk.w > 0.0 && wk.w.is_finite(), "{f:?} at {eta}");
+                    assert!(wk.score.is_finite(), "{f:?} at {eta}");
+                    assert!(wk.eta == eta.clamp(lo, hi), "{f:?} at {eta}");
+                }
+            }
+            let at_hi = f.mean(hi).unwrap().1;
+            assert!(1.0 - at_hi < 1e-12 && at_hi < 1.0, "{f:?}: {at_hi}");
+        }
+        for eta in [-7.0_f64, -2.0, 0.0, 1.5, 7.0] {
+            let phi = (-0.5 * eta * eta).exp() / (2.0 * std::f64::consts::PI).sqrt();
+            let lower = 0.5 * libm::erfc(-eta / 2f64.sqrt());
+            let upper = 0.5 * libm::erfc(eta / 2f64.sqrt());
+            let want = phi * phi / (lower * upper);
+            let got = probit.fisher_weight(eta).unwrap();
+            assert!(
+                (got - want).abs() <= 1e-12 * want,
+                "probit at {eta}: {got} vs {want}"
+            );
+        }
+        for a in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let e = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Log, a).unwrap_err();
+            assert!(e.contains("alpha must be above 0"), "{e}");
+        }
+        assert!(Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Logit, 1.0).is_err());
     }
 
     /// Each closed form of `working` is the general `W = 1/(g'² V)`, with

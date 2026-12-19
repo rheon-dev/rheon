@@ -1546,7 +1546,7 @@ impl Stream {
         // (task 176): every row a stream holds has one.
         // Under a column `coef_prior` a row carries its own prior after its
         // features (task 626).
-        let (nf, nt) = (spec.features.len(), spec.targets.len());
+        let (nf, nt) = (spec.row_width(), spec.targets.len());
         let width = nf + spec.held_prior_width();
         if p.pending
             .iter()
@@ -2433,7 +2433,7 @@ impl Stream {
         // and counted a null, before its window closed (review round 4,
         // PA9).
         if let (Some(summary), Some(f)) = (self.persisted.summary.as_mut(), formulas) {
-            let n_features = spec.features.len();
+            let n_features = spec.row_width();
             for plan in plans.iter().filter(|p| !p.direct()) {
                 let ys = &released[plan.pending].ys;
                 for &k in f.slots {
@@ -5186,6 +5186,7 @@ fn run_instance(
             // row, the row folded only when learned, with the prediction it was
             // scored with under an embargo (C21).
             if let Some(c) = inst.checks.as_deref_mut() {
+                let xs = inst.spec.features_of(xs);
                 let row = RowView {
                     preds: &step.pred,
                     resid: &sc.r,

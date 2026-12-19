@@ -207,7 +207,8 @@ fn raw_sums_at_a_level_restart_where_the_linear_sums_see_a_spread() {
             .map(|i| level + 2.0 * (std::f64::consts::TAU * 0.2 * i as f64).sin() + normal(&mut s))
             .collect();
         let mut m = ls(&freqs, h, None);
-        let lam = Decay::Halflife(h).factor(1.0);
+        // The platform's run-time `exp2`, as the model's (`black_box`).
+        let lam = std::hint::black_box(Decay::Halflife(h)).factor(1.0);
         let raw = &mut m.sums[0];
         let rot: Vec<[f64; 2]> = freqs
             .iter()

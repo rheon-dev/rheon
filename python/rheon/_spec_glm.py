@@ -19,9 +19,12 @@ def glm(
     *,
     targets: TargetList,
     features: list[str],
-    family: Literal["poisson", "gamma", "binomial", "tweedie"] = "poisson",
-    link: Literal["log", "logit", "inverse", "power"] | None = None,
+    family: Literal[
+        "poisson", "gamma", "binomial", "tweedie", "negative_binomial", "inverse_gaussian"
+    ] = "poisson",
+    link: Literal["log", "logit", "probit", "cloglog", "inverse", "power"] | None = None,
     var_power: float | None = None,
+    alpha: float | None = None,
     ridge: float | None = None,
     refit_rows: int | None = None,
     refit_span: float | Duration | None = None,
@@ -33,6 +36,8 @@ def glm(
     max_se: float = 1.0,
     dispersion_confidence: float = 0.95,
     emit_se_eta: bool = False,
+    offset: str | None = None,
+    exposure: str | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Generalized linear model fitted online by iteratively reweighted least squares.
@@ -59,10 +64,11 @@ def glm(
     is ``R`` pseudo-rows of that same size. Multiplying every weight by a
     constant therefore moves no fit, no standard error and no gate.
     Two limits follow. A row that stands for ``w`` observations (a proportion
-    of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
-    standard errors read about ``sqrt(u)`` too wide and the gate opens later.
-    And weights that vary with the features are read through the one number
-    ``u``: the error of a direction the heavy rows favor reads somewhat low.
+    of ``w`` trials) is still read as one, so its standard errors read about
+    ``sqrt(u)`` too wide and the gate opens later; a count over an exposure
+    goes in ``exposure``, not the weight, for that reason. And weights that
+    vary with the features are read through the one number ``u``: the error
+    of a direction the heavy rows favor reads somewhat low.
     ``min_weight`` counts each target's own valid rows.
 
     ``targets``
@@ -73,19 +79,33 @@ def glm(
     ``family``
         Target distribution family: ``"poisson"`` (the default, counts ``>= 0``),
         ``"gamma"`` (amounts ``> 0``), ``"binomial"`` (values in ``[0, 1]``),
-        or ``"tweedie"`` (``>= 0`` when ``1 < var_power < 2``, ``> 0`` when
-        ``var_power > 2``).
+        ``"tweedie"`` (``>= 0`` when ``1 < var_power < 2``, ``> 0`` when
+        ``var_power > 2``), ``"negative_binomial"`` (counts ``>= 0`` whose
+        variance ``mu + alpha * mu^2`` grows faster than the Poisson's, at the
+        ``alpha`` given), or ``"inverse_gaussian"`` (amounts ``> 0`` of
+        variance ``phi * mu^3``: the Tweedie family at ``var_power = 3``).
     ``link``
         Link function relating ``eta = x' * beta`` to mean ``mu``: ``"log"``
-        (default for Poisson, Gamma, Tweedie), ``"logit"`` (default and only
-        link for binomial), ``"inverse"`` (Gamma canonical link, ``mu = 1 / eta``),
-        or ``"power"`` (Tweedie canonical link, ``mu = eta^(1 / (1 - p))``).
-        ``"inverse"`` and ``"power"`` require ``fit_intercept=True`` and an
-        active refit, and withhold predictions whenever ``eta <= 0``.
+        (default for every family but the binomial, and the negative
+        binomial's only link), ``"logit"`` (the binomial's default),
+        ``"probit"`` (binomial, ``mu = Phi(eta)``, the standard normal's
+        distribution function), ``"cloglog"`` (binomial, ``mu = 1 - exp(-exp(eta))``:
+        the chance that a Poisson count of mean ``exp(eta)`` is not 0, the
+        discrete-time hazard of a proportional-hazards model), ``"inverse"``
+        (Gamma canonical link, ``mu = 1 / eta``), or ``"power"`` (Tweedie and
+        inverse Gaussian canonical link, ``mu = eta^(1 / (1 - p))``, the inverse
+        Gaussian's ``mu = eta^(-1/2)``). ``"inverse"`` and ``"power"`` require
+        ``fit_intercept=True`` and an active refit, and withhold predictions
+        whenever ``eta <= 0``.
     ``var_power``
         Tweedie variance exponent ``p`` (``V(mu) = mu^p``), strictly greater
         than ``1`` and not equal to ``2``. Defaults to ``1.5`` (compound-Poisson
         exact-zero regime). Refused for non-Tweedie families.
+    ``alpha``
+        The negative binomial's overdispersion ``alpha > 0`` in ``Var(y) = mu +
+        alpha * mu^2`` (NB2), given, not fitted: required with
+        ``family="negative_binomial"`` and refused for every other family. A
+        fit to past data (statsmodels' ``NegativeBinomial``) estimates it.
     ``ridge``
         Positive finite slope penalty ``R`` adding ``sum(R * s_i * beta_i^2 / 2)``
         to the half-deviance (intercept unpenalized), with ``s_i`` chosen by
@@ -154,6 +174,22 @@ def glm(
         Emit ``se_eta_<t>`` containing the link-scale standard error
         ``sqrt(phi * s^2)`` evaluated by the ``max_se`` gate before learning.
         Defaults to ``False``. Refused when the ``max_se`` gate is inactive.
+    ``offset``
+        Column added to each row's linear index, ``eta = x_tilde' * beta +
+        offset``, with its coefficient held at 1: a known part of the row's
+        mean on the link's scale. Read as a feature is: a null skips the row
+        (all-null outputs, nothing learned, no clock moved). It is known before
+        the row's target, so the row's own prediction includes it. Taken under
+        the ``"log"``, ``"inverse"`` and ``"power"`` links. Defaults to ``None``.
+    ``exposure``
+        Column of exposures above ``0`` (time at risk, population, trials of a
+        rate) whose log is added to each row's linear index, so under the
+        ``"log"`` link the row's mean is ``exposure * exp(x_tilde' * beta)``.
+        Read as ``offset`` is, beside it if both are given; a value not above
+        ``0`` refuses the chunk. A rate passed as a target over an exposure
+        passed as ``weight`` is read as one observation of that weight, and its
+        standard errors read about ``sqrt(exposure)`` too wide; as an exposure
+        the count is read as a count. Defaults to ``None``.
     ``max_state_bytes``
         Maximum refit-buffer memory per group in bytes (default ``262_144``,
         256 KB; bounded by the bank's ``max_total_bytes``). Fixed ``refit_rows``
@@ -191,7 +227,8 @@ def glm(
 
     Raises standard spec validation errors (:mod:`rheon.spec`), plus
     ``ValueError`` for invalid ``family``/``link`` pairs, invalid ``var_power``
-    (or ``var_power`` outside Tweedie), non-positive or non-finite ``ridge``,
+    (or ``var_power`` outside Tweedie), ``alpha`` missing, not above 0 or
+    outside the negative binomial, non-positive or non-finite ``ridge``,
     non-positive ``max_step`` or ``max_se``, ``dispersion_confidence`` outside
     ``(0, 1)``, ``emit_se_eta=True`` without the SE gate, invalid or conflicting
     ``refit_rows``/``refit_span`` (including disabled refit or
@@ -205,11 +242,12 @@ def glm(
     For each row and target, let ``x_tilde = [1, x]`` (or ``x`` without an
     intercept), ``w`` be row weight, ``lam = 0.5 ** (delta / half_life)``,
     ``V`` the family variance, ``g`` the link, and ``D`` the diagonal slope
-    penalty ``R * s_i`` (``0`` on the intercept):
+    penalty ``R * s_i`` (``0`` on the intercept), and ``o`` the row's
+    ``offset`` plus ``ln(exposure)`` (``0`` without either):
 
     .. code-block:: text
 
-        eta = x_tilde' * beta                      (clipped to +/-30 on log/logit)
+        eta = x_tilde' * beta + o                  (clipped to +/-30 on log/logit)
         mu  = g^(-1)(eta)                          out-of-sample prediction
         W   = 1 / (g'(mu)^2 * V(mu))               Fisher weight
         z   = eta + (y - mu) * g'(mu)              working value
@@ -312,6 +350,8 @@ def glm(
         "refit_budget": refit_budget,
     }
     # Written only when given, as the Rust spec leaves them out when absent.
+    if alpha is not None:
+        model["alpha"] = alpha
     if refit_span is not None:
         model["refit_span"] = refit_span
     # `None`, the first release's penalty, is the key left out, as a spec
@@ -330,4 +370,8 @@ def glm(
         model["dispersion_confidence"] = dispersion_confidence
     if emit_se_eta:
         model["emit_se_eta"] = True
+    if offset is not None:
+        model["offset"] = offset
+    if exposure is not None:
+        model["exposure"] = exposure
     return _common(name, model, targets=targets, features=features, **common)

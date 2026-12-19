@@ -33,15 +33,23 @@ def ew_class(
     var_smoothing: float | None = None,
     shrinkage: Literal["ledoit_wolf", "oas"] | float | None = None,
     shrinkage_target: Literal["diagonal", "identity"] | list[list[float]] | None = None,
+    likelihood: Literal[
+        "gaussian", "multinomial", "bernoulli", "complement", "categorical"
+    ] = "gaussian",
+    alpha: float | None = None,
+    binarize: float | None = None,
+    norm: bool | None = None,
+    n_categories: list[int] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Gaussian classifier built on per-class exponentially weighted moments.
+    """Classifier built on per-class exponentially weighted moments or counts.
 
     Use it to predict a row's class from a ``label`` column using quadratic discriminant
-    analysis (``"full"``), linear discriminant analysis (``"tied"``), or Gaussian naive
-    Bayes (``"diag"``). Use :func:`hoeffding_tree_classifier` for nonlinear decision
-    boundaries, :func:`hmm` for unlabeled hidden regimes, or :func:`kmeans` for
-    unsupervised clustering.
+    analysis (``"full"``), linear discriminant analysis (``"tied"``), Gaussian naive
+    Bayes (``"diag"``), or a discrete naive Bayes ``likelihood`` on counts, indicators or
+    category codes (multinomial, Bernoulli, complement, categorical). Use
+    :func:`hoeffding_tree_classifier` for nonlinear decision boundaries, :func:`hmm` for
+    unlabeled hidden regimes, or :func:`kmeans` for unsupervised clustering.
 
     .. rubric:: Parameters
 
@@ -64,7 +72,8 @@ def ew_class(
         at least two unique non-empty strings; unseen values during learning raise an
         error naming the row.
     ``covariance_type``
-        Covariance structure across ``k`` features: ``"full"`` (default, per-class
+        Covariance structure across ``k`` features under the Gaussian likelihood:
+        ``"full"`` (default, per-class
         covariance for QDA; refactors only the row's own class, or all classes under
         ``window_size``), ``"tied"`` (prior-weighted pooled covariance for LDA; one
         factorization per row), or ``"diag"`` (variances only for Gaussian naive Bayes;
@@ -73,7 +82,8 @@ def ew_class(
         Fading ridge added to every class covariance (in squared feature units) so a
         newly seen class is invertible immediately and the ridge washes out as weight
         grows. Required (finite and positive) unless ``reg_param`` or ``var_smoothing``
-        is set, in which case it defaults to ``0.0`` and accepts ``>= 0``.
+        is set, in which case it defaults to ``0.0`` and accepts ``>= 0``. Refused under
+        a discrete ``likelihood``, which ``alpha`` smooths.
     ``window_size``
         Hard window dropping rows at or beyond this age from every class's moments, in
         clock units (or a duration on a temporal clock). ``weight_sum`` and
@@ -122,6 +132,40 @@ def ew_class(
         (``(tr(C_c) / p) * I`` for uniform-unit eigenvalue shrinkage), or a fixed
         symmetric positive-semidefinite ``k x k`` matrix (allowed only with a float
         ``shrinkage``). Refused without ``shrinkage``.
+    ``likelihood``
+        ``"gaussian"`` (default) scores each class by a Gaussian of the shape
+        ``covariance_type`` names. A discrete naive Bayes likelihood scores it by its
+        decayed weighted counts instead, matching scikit-learn's estimator of the same
+        name fitted with ``sample_weight`` equal to each row's weight times its decay to
+        the predicted row: ``"multinomial"`` (``MultinomialNB``: non-negative counts),
+        ``"bernoulli"`` (``BernoulliNB``: each feature read as ``x > binarize``),
+        ``"complement"`` (``ComplementNB``: non-negative counts, scored by the other
+        classes' counts, with no class prior), or ``"categorical"`` (``CategoricalNB``:
+        each feature an integer code below its ``n_categories`` entry). Gaussian naive
+        Bayes is ``covariance_type="diag"``. A discrete likelihood reads no
+        ``covariance_type`` (leave it at its default, or give ``"diag"``; ``"tied"`` is
+        refused) and takes no ``precision_prior``, ``reg_param``, ``var_smoothing`` or
+        ``shrinkage``. A row with a negative count (multinomial,
+        complement) or a code outside its feature's categories (categorical) is predicted
+        as null with ``withheld_reason`` ``"feature_negative"`` or
+        ``"feature_not_a_category"`` and learned as a row of weight 0.
+    ``alpha``
+        Additive smoothing count of a discrete ``likelihood`` (finite and positive),
+        scikit-learn's ``alpha``; it does not decay. Default ``1.0``.
+    ``binarize``
+        Threshold of ``likelihood="bernoulli"``: a feature above it reads as 1, else 0.
+        Default ``0.0``.
+    ``norm``
+        ``likelihood="complement"``'s second normalization of the weights (scikit-learn's
+        ``norm``). Default ``False``.
+    ``n_categories``
+        One count of categories per feature, required under
+        ``likelihood="categorical"``: a feature's value is its code, an integer from 0 to
+        its count less one. Each class keeps one count per category, so its state is
+        ``24 * sum(n_categories)`` bytes (plus about 100) where the other discrete
+        likelihoods keep ``24 * k``; the classes together are held to
+        ``max_state_bytes``, by default the larger of 256 KiB and the multinomial
+        state at the same width.
 
     .. rubric:: Output
 
@@ -147,7 +191,11 @@ def ew_class(
         the default) and null thereafter.
     ``coef``
         Post-row class means in ``classes`` order, one entry per feature (null for
-        unseen classes). Named by :func:`coef_index` as ``(class, feature)``.
+        unseen classes). Named by :func:`coef_index` as ``(class, feature)``. Under a
+        discrete ``likelihood``, each class's mean of what it counts: the mean count
+        (multinomial, complement), the share of rows above ``binarize`` (Bernoulli), or
+        the share of rows in each category, one entry per category named
+        ``"<feature>=<code>"`` (categorical).
 
     .. rubric:: Raises
 
@@ -177,8 +225,24 @@ def ew_class(
         p_c     = exp(l_c - max l) / sum_c' exp(l_c' - max l)
 
     Under ``shrinkage``, ``C_c`` is replaced by ``(1 - s) * C_c + s * T`` before adding
-    ``omega_c * I``. Then the row's class ``c`` learns ``x`` while every other class
-    ``c'`` decays:
+    ``omega_c * I``. Under a discrete ``likelihood``, with ``N_c = λ * n_c`` and
+    ``S_cj = λ * n_c * mu_cj`` the class's weight and count of slot ``j`` decayed to the
+    row (``mu_cj`` the class's mean of what slot ``j`` counts), ``p`` features and
+    ``m_j`` categories of feature ``j``:
+
+    .. code-block:: text
+
+        multinomial  l_c = ln pi_c + sum_j x_j * (ln(S_cj + alpha) - ln(sum_i S_ci + alpha * p))
+        bernoulli    l_c = ln pi_c + sum_j [b_j * ln(S_cj + alpha)
+                           + (1 - b_j) * ln(N_c - S_cj + alpha)] - p * ln(N_c + 2 * alpha),
+                     b_j = 1 if x_j > binarize else 0
+        complement   r_cj = sum_c' S_c'j - S_cj + alpha,   L_cj = ln(r_cj / sum_i r_ci)
+                     l_c = -sum_j x_j * L_cj      (norm: sum_j x_j * L_cj / sum_i L_ci)
+        categorical  l_c = ln pi_c + sum_j [ln(S_c,j,x_j + alpha) - ln(N_c + alpha * m_j)]
+
+    The slots are the features (multinomial, complement), their indicators
+    ``b_j`` (Bernoulli), or one indicator per category (categorical). Then the row's
+    class ``c`` learns ``x`` while every other class ``c'`` decays:
 
     .. code-block:: text
 
@@ -256,8 +320,13 @@ def ew_class(
     window. Rows with null features are skipped; weight-0 rows are predicted without
     learning or advancing the clock.
     """
+    discrete = likelihood != "gaussian"
+    if discrete and covariance_type == "full":
+        # A discrete likelihood keeps each class's counts as the "diag" shape
+        # keeps its means; the default shape is not read.
+        covariance_type = "diag"
     if precision_prior is None:
-        if reg_param is not None or var_smoothing is not None:
+        if discrete or reg_param is not None or var_smoothing is not None:
             precision_prior = 0.0
         else:
             msg = (
@@ -297,10 +366,16 @@ def ew_class(
         "max_rows_between_snapshots": max_rows_between_snapshots,
         "window_budget": window_budget,
     }
+    if discrete:
+        model["likelihood"] = likelihood
     for key, value in (
         ("priors", priors_list),
         ("reg_param", reg_param),
         ("var_smoothing", var_smoothing),
+        ("alpha", alpha),
+        ("binarize", binarize),
+        ("norm", norm),
+        ("n_categories", n_categories),
     ):
         if value is not None:
             model[key] = value

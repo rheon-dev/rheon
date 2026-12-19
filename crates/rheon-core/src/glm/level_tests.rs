@@ -195,7 +195,7 @@ fn zero_weights_and_decay_leave_the_wait_sound() {
             let s = m.step(&[0.5], &[Some(4.0)], 1.0, 0.0);
             assert!(s.pred[0].is_nan());
         }
-        assert!(m.level[0].as_ref().unwrap().sound(2));
+        assert!(m.level[0].as_ref().unwrap().sound(2, false));
         assert_eq!(m.gram[0], vec![0.0; 3]);
         let mut at = None;
         for i in 0..40 {
@@ -248,7 +248,7 @@ fn a_waiting_level_restores_and_is_checked() {
     })
     .unwrap();
     bad.refit[0].done = true;
-    bad.level = vec![Some(Level::new(2))];
+    bad.level = vec![Some(Level::new(2, false))];
     assert!(
         Glm::restore(&bad.state()).is_err(),
         "a level beside a completed refit"
@@ -259,7 +259,7 @@ fn a_waiting_level_restores_and_is_checked() {
         ..no_refit(GlmFamily::Gamma, 1)
     })
     .unwrap();
-    bad_inv.level = vec![Some(Level::new(2))];
+    bad_inv.level = vec![Some(Level::new(2, false))];
     assert!(
         Glm::restore(&bad_inv.state()).is_err(),
         "a level under the inverse link"

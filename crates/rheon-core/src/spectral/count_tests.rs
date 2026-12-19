@@ -99,7 +99,9 @@ fn the_count_is_the_sums_of_a_at_each_row() {
     let mut m = live(10.0);
     m.step(&[], &[Some(1.0)], 0.0, 1.0);
     m.step(&[], &[Some(2.0)], 1.0, 2.0);
-    let lam = Decay::Halflife(10.0).factor(1.0);
+    // Opaque to the optimizer, so the factor is the platform's run-time
+    // `exp2`, as the model's is, not the compiler's folded one.
+    let lam = std::hint::black_box(Decay::Halflife(10.0)).factor(1.0);
     assert_eq!(m.counts[0], lam * 1.0 + (lam + 2.0));
     let (g, a) = (m.counts[0], m.sums[0].a);
     m.step(&[], &[None], 1.0, 1.0);

@@ -612,6 +612,20 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             }
         }
         t
+    } else if let crate::ModelKind::EwClass {
+        n_categories: Some(m),
+        likelihood: Some(l),
+        ..
+    } = &spec.model
+        && l == "categorical"
+    {
+        // A categorical naive Bayes class's share of each category:
+        // `<feature>=<code>` for each feature's codes in turn.
+        spec.features
+            .iter()
+            .zip(m)
+            .flat_map(|(f, &n)| (0..n).map(move |c| format!("{f}={c}")))
+            .collect()
     } else if matches!(
         spec.model,
         crate::ModelKind::KMeans { .. }

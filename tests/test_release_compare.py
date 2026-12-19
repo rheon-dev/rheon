@@ -429,6 +429,18 @@ def test_a_declaration_without_a_reason_or_a_model_field_is_an_error():
     )
     _, errors = compare.declarations(shapeless, "0.0.2")
     assert len(errors) == 1 and "is not `model.field`" in errors[0], errors
+    # Words between `Moves` and its colon: the grammar reads no clause, so
+    # the entry declared nothing and every field it named failed on every
+    # OS (main 821372974). It is an error, not a silent miss.
+    misread = (
+        "## [Unreleased]\n\n- The step reads the weight over its own size.\n"
+        "  Moves, on weighted rows only:\n  `pa.*`, `ftrl.*`.\n\n## [0.0.2]\n"
+    )
+    found, errors = compare.declarations(misread, "0.0.2")
+    assert found == [] and len(errors) == 1 and "is not read as a declaration" in errors[0]
+    stated = misread.replace("Moves, on weighted rows only:", "On weighted rows only. Moves:")
+    found, errors = compare.declarations(stated, "0.0.2")
+    assert errors == [] and [d.patterns for d in found] == [("pa.*", "ftrl.*")]
     # The release's own CHANGELOG reads, whatever it declares, without an
     # error, against the newest release it names.
     text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -299,6 +299,97 @@ functions or window operators, outside the `Moves:` grammar.
   (bootstrap on and off, the three leaf predictions, capped observers,
   live alternates).
 
+- **A how-to fits hazard models through `glm` (PLAN 804).**
+  `docs/how-to/fit-a-hazard-model.md` fits the piecewise-exponential model
+  as a Poisson `glm` with the time at risk as its `exposure`, and the
+  discrete-time proportional-hazards model as a binomial `glm` under
+  `link="cloglog"`, on a simulated stream of censored subjects; each
+  coefficient is a log hazard ratio, held to the planted values and to
+  statsmodels. It names the case where the one-pass fit lags: the pieces
+  known first are the short ones, so on a short stream the mix of rows
+  moves, and `refit_span` over two follow-up horizons brings the fit to
+  within a quarter of a standard error.
+- **`glm`'s binomial takes the `probit` and `cloglog` links, and `glm`
+  fits the `negative_binomial` and `inverse_gaussian` families (PLAN
+  805).** `link="probit"` reads `mu = Phi(eta)`; `link="cloglog"` reads
+  `mu = 1 - exp(-exp(eta))`, the discrete-time hazard of a
+  proportional-hazards model. `family="negative_binomial"` (NB2) has
+  `Var(y) = mu + alpha * mu^2` at the `alpha` given (required there, refused
+  elsewhere) under the log link; `family="inverse_gaussian"` is the Tweedie
+  family at power 3, to the bit, under the log or the canonical `"power"`
+  (`mu^-2`) link. Both new links are clipped where the mean is about 1e-13
+  from its bound, and their weights are formed from `eta`, not `1 - mu`.
+  Every pair statsmodels does not offer, or warns is not valid for its
+  family, is refused by name, as before, but for the Gamma's canonical
+  inverse link, taken under its domain guard. A refit of every row is
+  statsmodels' `GLM` with the same family and link at
+  `var_weights=w * 0.5 ** (age / half_life)` to within 4e-9 of its
+  standard errors at no decay and under decay, and the one-pass fit after
+  the default refit within 0.1. The identity and square-root links are not
+  offered yet. A state saved before loads and continues to the bit: the
+  existing families' and links' paths are unchanged.
+- **`glm` takes an `offset` and an `exposure` (PLAN 803).** `offset="o"`
+  adds a column to each row's linear predictor, `eta = x'b + o`, its
+  coefficient held at 1; `exposure="u"` adds the log of a column of values
+  above 0, so under the log link a count over a time at risk or a
+  population is modelled as `u * exp(x'b)`. A count passed as a rate with
+  its exposure as the weight was read as one observation of that weight,
+  its standard errors about `sqrt(u)` too wide. Each is read as a feature
+  is: a null skips the row (all-null outputs, nothing learned, no clock
+  moved, counted in `rows_skipped`), and an exposure not above 0 refuses
+  the chunk naming its row. Either may be a column of any number type, in
+  a frame of any number of Polars chunks. A row's prediction includes its own offset,
+  which is known before its target. Every link takes them: under the log
+  link the level a target waits for folds each row's offset into its
+  target and weight exactly (`y e^(-o)` at `w e^((2-p) o)`); under the
+  logit, inverse and power links a target with an offset starts at once,
+  as one without an intercept does, held by the standard-error gate. A
+  refit of every row is statsmodels' `GLM(offset=, exposure=,
+  var_weights=w * 0.5 ** (age / half_life))` to within 1e-11 of its
+  standard errors at no decay and under decay, for the Poisson, Gamma,
+  Tweedie and binomial families at their links, and the one-pass fit after
+  the default refit within 0.15. The state grows only in a refit buffer's
+  rows, one number a row for each of the two, and, with no refit, one
+  number a waiting target under the log link; a state saved without
+  either loads and goes on to the bit.
+- **Naive Bayes over counts, indicators and categories: `ew_class(likelihood=)`
+  (PLAN 808).** Beside `"gaussian"` (the covariance shapes, Gaussian naive
+  Bayes being `covariance_type="diag"`, still its one path),
+  `likelihood="multinomial"`, `"bernoulli"` (with `binarize`, default 0),
+  `"complement"` (with `norm`) and `"categorical"` (with `n_categories`, one
+  count of codes `0..m_j` a feature), each smoothed by `alpha` (default 1).
+  Each class keeps decayed weighted counts in mean form on the `"diag"`
+  class's accumulator, its means alone stepped, so the class prior, the
+  decay, `window_size`, late labels and the Kish floor are the Gaussian
+  forms' own, and a row is scored on the counts decayed to its own clock.
+  The fit is exact: every row's posteriors equal scikit-learn's
+  `MultinomialNB`, `BernoulliNB`, `ComplementNB` (both `norm`s) and
+  `CategoricalNB` (`min_categories` set) refitted on the learned rows
+  before it with `sample_weight = w * 0.5 ** (age / half_life)`, within
+  1e-12 at no decay and under decay, and within 1e-11 under a window
+  (`tests/test_second_opinion_naive_bayes.py`); river's `MultinomialNB`
+  agrees row for row within 1e-12 at no decay, and its `BernoulliNB` within
+  1e-8, the 1e-9 river adds to each probability before its log. A count
+  below 0 (multinomial, complement) withholds the row as `feature_negative`,
+  and a feature that is not one of its codes (categorical) as the new
+  `feature_not_a_category`; either row teaches nothing, as `garch`'s refused
+  input. `coef` holds each class's means of what it counts (`<feature>=<code>`
+  under categorical). State: `C (24 k' + 96)` bytes for `C` classes, `k' = p`
+  or `Σ m_j`, and `16 k'` a class more under a window beside its stored
+  copies; held to `max_state_bytes`, by default the larger of 256 KiB and
+  the multinomial's size at the same width. New forms within schema 76:
+  `EwClassOpts::naive_bayes` and the spec's five words, frozen in four core
+  fixtures (`ew_class_nb_*`) and `bank_naive_bayes`.
+  Measured through the bank on this Mac (arm64, dev-wheel build, 1-minute
+  load about 10, 195,000 rows of 3 classes, half-life 2,000): at 20
+  features 394 to 487 ns a row (multinomial 464, Bernoulli 394, complement
+  487) against 366 for Gaussian naive Bayes, and categorical at 4 codes a
+  feature (80 slots) 546; at 100 features 1,113 to 1,575 ns against 1,002,
+  categorical (400 slots) 1,920. A saved bank of 20 features holds 6,655
+  bytes (multinomial) against 6,536 (Gaussian), and categorical at 80 slots
+  13,207; under `window_size` the stored copies are the `"diag"` shape's at
+  the same width.
+
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
   rows or on the clock, so the parameters follow a process that changes. The
@@ -860,14 +951,16 @@ functions or window operators, outside the `Moves:` grammar.
   `sgd` and `krls` specs move, `rls` specs go on to the bit, as on the
   frozen states. A state whose rows all weighed 0 or 1,
   and an `sgd` state saved before its step's cap (which keeps the weight in
-  its own units), continue to the bit. Moves, on weighted rows only:
-  `pa.*`, `ftrl.*`, `sgd.*`, `rls.*`, `krls.*`, `ewridge.*` and `huber.*`
-  and `quantile.*` under `ridge_scale="sum"`, `glm.*` with a ridge
-  (`pred_*`, `resid_*`, `coef` and every field read from them, `zscore_*`,
-  `lo_*`, `hi_*`, `sigma_*`, `se_coef_*`, `se_eta_*`, `error_inflation*`,
+  its own units), continue to the bit. What moves, on weighted rows only:
+  `ewridge`, `huber` and `quantile` under `ridge_scale="sum"`, `glm` with a
+  ridge, and `pa`, `ftrl`, `sgd`, `rls` and `krls` in every form (`pred_*`,
+  `resid_*`, `coef` and every field read from them, `zscore_*`, `lo_*`,
+  `hi_*`, `sigma_*`, `se_coef_*`, `se_eta_*`, `error_inflation*`,
   `coverage_*`, `ic_*`, `r2_*`, `hit_rate_*`, `abs_resid_q*`,
   `autocorr_*`, `cusum_*`, `calibration_*` and the diagnostics such as
   `breusch_pagan_*`); `weight_sum` and `withheld_reason` do not move.
+  Moves: `pa.*`, `ftrl.*`, `sgd.*`, `rls.*`, `krls.*`, `ewridge.*`,
+  `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
 

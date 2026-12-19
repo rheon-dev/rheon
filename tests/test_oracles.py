@@ -1191,14 +1191,15 @@ class TestFtrlOracle:
     def test_squared_loss_under_a_halflife(self):
         """The squared loss (E18) had no oracle here (review 2026-09-12,
         D10), and under a half-life the proximal term is a decayed sum of its
-        own (C24), which the reference carries. Over 400 rows of decaying
-        squared-loss FTRL with an unpenalized intercept, 1-ULP FMA/libm
-        rounding differences between Rust and Python amplify: one ulp in the
-        weights' own size ``u`` moves a prediction by 1.5e-10 of itself, and
-        the two sides agree to 3.1e-10 (arm64, 2026-12-19; ~5e-12..2e-11
-        before ``u`` was the rows' mean weight, task 788)."""
+        own (C24), which the reference carries. A decayed squared-loss fit at
+        ``alpha = 0.5`` amplifies one ulp to 1e-10 and past within 400 rows
+        (1.3e-9 on Linux, 3.1e-10 on arm64 when the reference's dot was
+        Python's compensated ``sum``), so the reference takes the kernel's
+        order of operations: the two agree to the bit (arm64, 120 streams of
+        seeds, noise and ``alpha``), and on every platform, where both call
+        the platform's ``exp2`` and the correctly rounded ``sqrt``."""
         df = self._binary(seed=11).with_columns(y0=1.5 * pl.col("x0") - 0.5 * pl.col("x1"))
-        self._compare(df, tol=1e-9, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
+        self._compare(df, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
 
     def test_null_targets(self):
         df = self._binary(seed=10)

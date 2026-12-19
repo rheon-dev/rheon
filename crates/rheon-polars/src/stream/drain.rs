@@ -224,7 +224,7 @@ impl Stream {
         // Keep `DataSummary` in step for any already-resolved formula targets
         // that matured during this drain.
         if let (Some(summary), Some(slots)) = (self.persisted.summary.as_mut(), formula_slots) {
-            let n_features = spec.features.len();
+            let n_features = spec.row_width();
             for plan in &plans {
                 let ys = &released[plan.pending].ys;
                 for &k in slots {

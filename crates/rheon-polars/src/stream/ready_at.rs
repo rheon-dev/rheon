@@ -18,10 +18,12 @@ fn reads_the_row(code: u8, bound: bool) -> bool {
         // the others' in-sample form, and `kalman`'s per-row one, read the
         // row's own leverage.
         REASON_INFLATION => !bound,
-        // `feature_negative` and `outside_link_range` are the models' reasons
-        // that name the row's features.
+        // `feature_negative`, `outside_link_range` and
+        // `feature_not_a_category` are the models' reasons that name the
+        // row's features.
         c if c == code_of(rheon_core::Reason::FeatureNegative)
-            || c == code_of(rheon_core::Reason::OutsideLinkRange) =>
+            || c == code_of(rheon_core::Reason::OutsideLinkRange)
+            || c == code_of(rheon_core::Reason::FeatureNotACategory) =>
         {
             true
         }

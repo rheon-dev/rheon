@@ -804,14 +804,14 @@ impl ArrowChunk {
             if let Some(a) = own {
                 return polars_err!(InvalidOperation:
                     "spec {:?}: {} column {:?} is given as {} numbers, which only a feature \
-                     reads in their own type. Give a {} column as {}.",
-                    spec.name, role, name, a.dtype_name(), role, wanted
+                     reads in their own type. Give {} {} column as {}.",
+                    spec.name, role, name, a.dtype_name(), article(role), role, wanted
                 );
             }
             return polars_err!(InvalidOperation:
-                "spec {:?}: {} column {:?} is given as {}, but a {} is read as {}. Give the \
+                "spec {:?}: {} column {:?} is given as {}, but {} {} is read as {}. Give the \
                  column as {}.",
-                spec.name, role, name, c.form(), role, wanted, wanted
+                spec.name, role, name, c.form(), article(role), role, wanted, wanted
             );
         }
         let have: Vec<&str> = self.names.iter().map(|n| n.as_str()).collect();
@@ -820,6 +820,14 @@ impl ArrowChunk {
              column the input has, or add it to the input.",
             spec.name, role, name, have
         )
+    }
+}
+
+/// The indefinite article a role's name takes: "an offset", "a weight".
+fn article(role: &str) -> &'static str {
+    match role.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
+        _ => "a",
     }
 }
 
@@ -978,7 +986,7 @@ fn wanted(specs: &[Spec]) -> Vec<(PlSmallStr, Want)> {
         }
     };
     for s in specs {
-        for f in &s.features {
+        for f in s.row_columns() {
             push(f, Want::Feature);
         }
         // `ew_class` reads its target as a label; `bandit` reads target 0
@@ -1038,6 +1046,11 @@ fn spec_reads(s: &Spec) -> Vec<(&str, Want, &'static str)> {
         .features
         .iter()
         .map(|f| (f.as_str(), Want::Feature, "feature"))
+        .chain(
+            s.row_extra_columns()
+                .into_iter()
+                .map(|f| (f, Want::Feature, "offset")),
+        )
         .collect();
     if s.model.compares().is_none() {
         for (ti, t) in s.targets.defs().iter().enumerate() {
@@ -1620,6 +1633,7 @@ fn first_reader<'a>(specs: &'a [Spec], column: &str) -> Option<(&'a str, &'stati
             .features
             .iter()
             .map(|c| (c.as_str(), "feature"))
+            .chain(s.row_extra_columns().into_iter().map(|c| (c, "offset")))
             .chain(s.targets.defs().iter().enumerate().flat_map(|(ti, t)| {
                 let target_role = match &s.model {
                     m if m.is_classifier() => "label",

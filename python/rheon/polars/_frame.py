@@ -352,6 +352,11 @@ def _spec_columns(specs: Iterable[dict[str, Any]]) -> set[str]:
         model = spec.get("model")
         if isinstance(model, dict) and isinstance(model.get("coef_prior"), str):
             cols.add(model["coef_prior"])
+        # A `glm`'s offset and exposure columns.
+        if isinstance(model, dict):
+            for key in ("offset", "exposure"):
+                if isinstance(model.get(key), str):
+                    cols.add(model[key])
     return cols
 
 

@@ -91,7 +91,10 @@ fn zero_target_weight_is_never_identified() {
             let m = Glm::new(gated_cfg(fam, 2, 40)).unwrap();
             let mut m = if unlevel { m.unlevelled() } else { m };
             let x = [0.2, -0.3];
-            assert!(!m.identified_at_ref(0, &x), "{fam:?} unlevel={unlevel}");
+            assert!(
+                !m.identified_at_ref(0, &x, 0.0),
+                "{fam:?} unlevel={unlevel}"
+            );
             let p = m.predict(&x, 1.0);
             assert!(
                 p.pred[0].is_nan() && p.withheld == crate::Reason::NotIdentified,
@@ -125,7 +128,7 @@ fn zero_target_weight_is_never_identified() {
             1.0,
         );
     }
-    assert!(m.identified_at_ref(0, &[0.0]));
+    assert!(m.identified_at_ref(0, &[0.0], 0.0));
     // 2000 half-lives underflows `w_target[0]` to 0.0.
     m.step(&[0.0], &[None], 2000.0, 1.0);
     assert_eq!(m.w_target[0], 0.0);

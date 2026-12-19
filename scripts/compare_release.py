@@ -202,6 +202,11 @@ def first_difference(a: pl.Series, b: pl.Series) -> str:
 #: A declaration: ``Moves:`` and one or more backticked ``model.field``
 #: patterns, inside a CHANGELOG entry whose own text is the reason.
 MOVES = re.compile(r"Moves: (`[^`]+`(?:(?:,? and |, )`[^`]+`)*)")
+#: A clause meant as a declaration that the grammar does not read: `Moves`
+#: and words before the colon, then a backticked ``model.field`` (``Moves,
+#: on weighted rows only: `pa.*` ``). It declared nothing, so every field
+#: it names failed the comparison on every OS (main 821372974).
+MISREAD = re.compile(r"\bMoves\b(?!: `)[^.:`]{0,80}: `[^`\s]+\.[^`\s]*`")
 #: A CHANGELOG section's heading, with its version or `Unreleased`.
 HEADING = re.compile(r"^## \[([^\]]+)\]")
 
@@ -304,7 +309,22 @@ def declarations(changelog: str, since: str) -> tuple[list[Declaration], list[st
                 f"CHANGELOG.md:{number}: the section {heading.group(1)!r} is neither "
                 "`Unreleased` nor a version of dotted whole numbers"
             )
+    # The misread clause is checked in `[Unreleased]` alone: a released
+    # section is history, and its wording stays as it shipped.
+    open_end, reading = 0, False
+    for number, line in enumerate(changelog.splitlines(), 1):
+        heading = HEADING.match(line)
+        if heading and reading:
+            break
+        reading = reading or bool(heading and heading.group(1) == "Unreleased")
+        open_end = number + 1 if reading else 0
     for number, text in _entries(unreleased(changelog, since)):
+        for wrong in MISREAD.finditer(text) if number < open_end else ():
+            errors.append(
+                f"CHANGELOG.md:{number}: `{wrong.group(0)[:40]}...` is not read as a "
+                "declaration: write `Moves:` directly before the backticked fields, and "
+                "say where they move in the entry's text"
+            )
         for clause in MOVES.finditer(text):
             patterns = tuple(re.findall(r"`([^`]+)`", clause.group(1)))
             for pattern in patterns:

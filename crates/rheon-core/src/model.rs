@@ -148,6 +148,10 @@ pub enum Reason {
     /// `max_state_bytes` merged its smallest magnitudes into, which states
     /// no accuracy.
     LevelCollapsed,
+    /// The row's feature is no category its likelihood declares: a code
+    /// under `ew_class`'s categorical naive Bayes that is not an integer
+    /// from 0 to its feature's count of categories less one.
+    FeatureNotACategory,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).
@@ -903,7 +907,7 @@ fn usable_targets(y: &[Option<f64>]) -> Vec<Option<f64>> {
 
 /// The [`Step`] of a row with a feature that is not usable: `s` with NaN in
 /// every slot and in every number of its `extra`, and its `n_eff`.
-fn reports_nothing(mut s: Step) -> Step {
+pub(crate) fn reports_nothing(mut s: Step) -> Step {
     s.pred.fill(f64::NAN);
     // Every variant by name, so a new one is filled here or fails to build
     // (review 584 M22-7: `Huber`'s scale passed through a wildcard).

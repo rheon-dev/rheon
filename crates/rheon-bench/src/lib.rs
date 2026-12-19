@@ -112,6 +112,9 @@ pub const MODEL_CASES: &[&str] = &[
     // Its bins under Huber's location (docs/PLAN.md task 272 (c)).
     "marginal_bins_huber",
     "ew_class",
+    // Bernoulli naive Bayes on the same rows (PLAN 808): each class's means
+    // of the row's indicators, and a score of logs of counts.
+    "ew_class_bernoulli",
     "deco",
     "hmm",
     "rcov",
@@ -1123,6 +1126,17 @@ fn case_spec(id: &str) -> (Value, Shape) {
                 "type": "ew_class",
                 "classes": ["0", "1", "2"],
                 "precision_prior": 1.0,
+            });
+            let mut s = fit(model, 20);
+            s.as_object_mut().expect("an object").remove("min_weight");
+            (s, Shape::Labelled)
+        }
+        "ew_class_bernoulli" => {
+            let model = json!({
+                "type": "ew_class",
+                "classes": ["0", "1", "2"],
+                "likelihood": "bernoulli",
+                "binarize": 0.5,
             });
             let mut s = fit(model, 20);
             s.as_object_mut().expect("an object").remove("min_weight");

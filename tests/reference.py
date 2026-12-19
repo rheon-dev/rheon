@@ -2131,7 +2131,12 @@ def ftrl_ref(
             # The fit as the last row that taught the target left it.
             b = weights(st, j)
             coef[i, j] = b
-            raw = sum(float(zi * bi) for zi, bi in zip(z, b, strict=True))
+            # A plain left fold, the kernel's sum: Python's `sum` of floats
+            # is compensated from 3.12 on (Neumaier), so it rounds the dot
+            # once where the fold rounds each add.
+            raw = 0.0
+            for zi, bi in zip(z, b, strict=True):
+                raw += float(zi * bi)
             if loss == "squared":
                 p = raw
             else:
@@ -2168,9 +2173,18 @@ def ftrl_ref(
             eff_cap = (1.0 if use_fisher else math.inf) if max_step is None else max_step
             fisher_var = p * (1.0 - p)
             for ii in range(kt):
-                zw = z[ii] * w_rel
-                g_raw = err * zw
-                info = fisher_var * zw * zw if use_fisher else g_raw * g_raw
+                # In the kernel's order: under the Fisher information the
+                # row's weight joins the feature first, `err·(z·w)` and
+                # `v·(zw·zw)`; otherwise the error does, `(err·z)·w`. The
+                # orders agree to an ulp; a decayed squared-loss fit
+                # amplifies an ulp to 1e-10 and past within 400 rows.
+                if use_fisher:
+                    zw = z[ii] * w_rel
+                    g_raw = err * zw
+                    info = fisher_var * (zw * zw)
+                else:
+                    g_raw = err * z[ii] * w_rel
+                    info = g_raw * g_raw
                 n_new = st["n"][j, ii] + info
                 s = (np.sqrt(n_new) - np.sqrt(st["n"][j, ii])) / alpha
                 d_new = st["d"][j, ii] + s

@@ -36,6 +36,7 @@ pub(crate) use kalman::kalman_obs;
 pub use metrics::*;
 mod names;
 mod readiness;
+mod row_columns;
 pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
 mod shrink;
 mod smooth;
@@ -76,6 +77,7 @@ mod kind;
 mod krls;
 mod moments;
 mod sgt;
+mod spectral_spec;
 mod tree;
 mod vector_ar;
 pub(crate) mod warmup_rules;
@@ -94,6 +96,7 @@ pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
+pub use spectral_spec::{PvSpecTerm, SpectralSpec};
 pub use tree::{
     HoeffdingTreeClassifierSpec, HoeffdingTreeRegressorSpec, hoeffding_tree_classifier_cfg,
     hoeffding_tree_regressor_cfg,
@@ -1175,6 +1178,28 @@ pub enum ModelKind {
         /// a `k × k` PSD matrix for fixed intensity). Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shrinkage_target: Option<ShrinkTargetSpec>,
+        /// `"gaussian"` (the default: the covariance shapes), or a discrete
+        /// naive Bayes likelihood, `"multinomial"`, `"bernoulli"`,
+        /// `"complement"` or `"categorical"` ([`rheon_core::NaiveBayes`],
+        /// PLAN 808). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        likelihood: Option<String>,
+        /// A discrete likelihood's additive smoothing, finite and `> 0`;
+        /// default 1. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alpha: Option<f64>,
+        /// `"bernoulli"`'s threshold: a feature above it is a 1; default 0.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        binarize: Option<f64>,
+        /// `"complement"`'s weight normalization (scikit-learn's `norm`);
+        /// default false. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        norm: Option<bool>,
+        /// `"categorical"`'s count of categories per feature, required
+        /// there: a feature's value is its code, `0..m`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        n_categories: Option<Vec<usize>>,
     },
     /// Sequential test of a sign by betting (docs/ENHANCEMENTS.md E42;
     /// PLAN §11a, task 30): per target, two e-processes, one for "positive"
@@ -1743,18 +1768,23 @@ pub enum ModelKind {
     /// A generalized linear model by recursive IRLS: Poisson, Gamma,
     /// binomial or Tweedie (`rheon_core::Glm`; docs/PLAN.md task 500).
     Glm {
-        /// `"poisson"` (the default), `"gamma"`, `"binomial"` or
-        /// `"tweedie"`.
+        /// `"poisson"` (the default), `"gamma"`, `"binomial"`,
+        /// `"tweedie"`, `"negative_binomial"` or `"inverse_gaussian"` (the
+        /// Tweedie family at power 3).
         #[serde(default)]
         family: Option<String>,
-        /// `"log"`, `"logit"`, `"inverse"` or `"power"`; absent is the
-        /// family's default, the logit for the binomial and the log for
-        /// the rest.
+        /// `"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"` or
+        /// `"power"`; absent is the family's default, the logit for the
+        /// binomial and the log for the rest.
         #[serde(default)]
         link: Option<String>,
         /// The Tweedie family's power; default 1.5, refused for the others.
         #[serde(default)]
         var_power: Option<f64>,
+        /// The negative binomial family's `α`, `Var(y) = μ + α μ²`; required
+        /// there, refused for the others. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alpha: Option<f64>,
         /// The penalty `R/2 |β|²` on the sum scale; default 1.
         #[serde(default)]
         ridge: Option<f64>,
@@ -1819,6 +1849,15 @@ pub enum ModelKind {
         /// gate reads. Skipped when false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_se_eta: bool,
+        /// A column added to each row's linear predictor, `η = x̃'β + o`,
+        /// read as a feature is (a null skips the row). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<String>,
+        /// A column of exposures above 0 whose log is added to each row's
+        /// linear predictor, read as a feature is (a null skips the row; a
+        /// value not above 0 refuses the chunk). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exposure: Option<String>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row
@@ -2457,79 +2496,6 @@ pub enum ModelKind {
     /// `rheon_core::ArfRegressor`.
     #[serde(rename = "arf_regressor")]
     ArfRegressor(ArfRegressorSpec),
-}
-
-/// One term of a `power_variation` spec: its name, which names its fields
-/// (`<name>_<target>`), and either `powers` (a multipower term) or `kernel`
-/// and `bandwidth` (a kernel-weighted autocovariance sum).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PvSpecTerm {
-    pub name: String,
-    /// One power a return of the product, oldest first.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub powers: Option<Vec<f64>>,
-    /// Multiply a multipower term by `n^(Σp/2 − 1) Π μ_p^-1`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub normalize: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kernel: Option<rheon_core::PvKernel>,
-    /// `H`, the last lag with weight.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bandwidth: Option<usize>,
-    /// The flat-top weights `k((h − 1)/H)`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub flat_top: bool,
-    /// About the mean of the returns.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub center: bool,
-    /// `K`: the term of the `K`-step returns, averaged over the `K`
-    /// offsets; absent is 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scale: Option<usize>,
-}
-
-/// `spectral`'s settings beside its periods.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpectralSpec {
-    /// The periods to transform at, each a span of the clock (a duration on
-    /// a temporal clock); their inverses are the frequencies. One period
-    /// may be given alone.
-    pub periods: SpanList,
-    /// The clock units between rows, `1/fs`; absent is 1.
-    #[serde(default)]
-    pub spacing: Option<Span>,
-    /// `"dft"` (the default) or `"lomb_scargle"`, the generalised Lomb-Scargle
-    /// periodogram.
-    #[serde(default)]
-    pub method: Option<String>,
-    /// `"density"` (the default, scipy's) or `"spectrum"`. Applies only under
-    /// `method="dft"`.
-    #[serde(default)]
-    pub scaling: Option<String>,
-    /// Remove the weighted mean before the transform; absent is true.
-    #[serde(default)]
-    pub detrend: Option<bool>,
-    /// The bytes a group's state may hold.
-    #[serde(default)]
-    pub max_state_bytes: Option<u64>,
-    /// Clock units of history the transform holds, a hard cutoff: the
-    /// sliding-window transform of the rows inside it.
-    #[serde(default)]
-    pub window_size: Option<Span>,
-    /// Which edge holds a row exactly `window_size` old.
-    #[serde(default)]
-    pub closed: ModelClosed,
-    /// Clock units between the window's snapshots.
-    #[serde(default)]
-    pub snapshot_every: Option<Span>,
-    /// At most this many rows between the window's snapshots.
-    #[serde(default)]
-    pub max_rows_between_snapshots: Option<u32>,
-    /// Past this many MiB the group's snapshots thin or refuse.
-    #[serde(default)]
-    pub window_budget: Option<WindowBudgetSpec>,
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -4120,11 +4086,11 @@ impl Spec {
         // A formula target's columns may be features (docs/PLAN.md task 104,
         // reviewed): a window over `mid` looking ahead is not the row's
         // `mid`, and `closed` decides whether the row's own value is in it.
-        let is_target = |f: &String| {
+        let is_target = |f: &str| {
             self.targets
                 .defs()
                 .iter()
-                .any(|t| t.value_column() == Some(f.as_str()))
+                .any(|t| t.value_column() == Some(f))
         };
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
@@ -4148,6 +4114,18 @@ impl Spec {
                      predict it from itself on the same row. Remove {leak:?} from features, or \
                      make its previous value a column with Polars' {shift} in the query before \
                      the bank, and use that as the feature."
+                ));
+            }
+            for leak in self
+                .row_extra_columns()
+                .into_iter()
+                .filter(|f| is_target(f))
+            {
+                no.refuse(format!(
+                    "spec {name:?}: {leak:?} is both {role} and an offset or exposure, so the \
+                     model would predict it from itself on the same row. Name another column, \
+                     or make its previous value a column with Polars' {shift} in the query \
+                     before the bank."
                 ));
             }
         }

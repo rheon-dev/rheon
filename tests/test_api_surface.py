@@ -1174,6 +1174,20 @@ ENUM_PROBES: list[
     ("ar.window_budget", "ar", {"lags": 2, "window_size": 100.0}, "model.window_budget", "key"),
     ("marginal.closed", "marginal", {"window_size": 100.0}, "model.closed", "word"),
     ("ew_class.covariance_type", "ew_class", {}, "model.covariance_type", "word"),
+    # A discrete likelihood reads no covariance shape and no ridge, and the
+    # categorical one its features' counts of codes.
+    (
+        "ew_class.likelihood",
+        "ew_class",
+        {},
+        "model.likelihood",
+        "word",
+        {
+            w: {"covariance_type": "diag", "precision_prior": 0.0}
+            | ({"n_categories": [3]} if w == "categorical" else {})
+            for w in ("multinomial", "bernoulli", "complement", "categorical")
+        },
+    ),
     ("ew_class.window_budget", "ew_class", {"window_size": 100.0}, "model.window_budget", "key"),
     (
         "hoeffding_tree_classifier.split_criterion",
@@ -1329,7 +1343,8 @@ ENUM_PROBES: list[
     ("marginal.serial_rule", "marginal", {"lags": [1]}, "model.serial_rule", "word"),
     ("marginal.shards", "marginal", {}, "model.shards", "word"),
     ("marginal.window_budget", "marginal", {"window_size": 100.0}, "model.window_budget", "key"),
-    ("glm.family", "glm", {}, "model.family", "word"),
+    # The negative binomial needs its alpha.
+    ("glm.family", "glm", {}, "model.family", "word", {"negative_binomial": {"alpha": 0.5}}),
     (
         "glm.link",
         "glm",
@@ -1338,6 +1353,8 @@ ENUM_PROBES: list[
         "word",
         {
             "logit": {"family": "binomial"},
+            "probit": {"family": "binomial"},
+            "cloglog": {"family": "binomial"},
             "inverse": {"family": "gamma"},
             "power": {"family": "tweedie"},
         },
@@ -1792,6 +1809,8 @@ FREE_TEXT = {
     "params",
     "coef_prior",
     "prior_from",
+    "offset",
+    "exposure",
 }
 
 

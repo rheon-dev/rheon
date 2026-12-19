@@ -1238,33 +1238,6 @@ fn sgd_cfg(loss: SgdLoss, n_targets: usize) -> SgdCfg {
     }
 }
 
-/// A Gamma `glm` of two targets whose refit fills on its `refit_rows`-th
-/// learned row.
-fn glm_cfg(refit_rows: u32) -> GlmCfg {
-    GlmCfg {
-        n_features: K,
-        n_targets: 2,
-        fit_intercept: true,
-        decay: decay(),
-        family: GlmFamily::Gamma,
-        link: GlmLink::Log,
-        var_power: 1.5,
-        ridge: 1.0,
-        min_weight: 3.0,
-        refit_rows,
-        refit_clock: None,
-        max_step: f64::INFINITY,
-        max_state_bytes: None,
-        adaptive_refit: false,
-        standardize: None,
-        solve_every: None,
-        max_rows_between_solves: None,
-        dispersion_confidence: 0.95,
-        max_se: 1.0,
-        emit_se_eta: false,
-    }
-}
-
 fn pa_cfg() -> PaCfg {
     PaCfg {
         n_features: K,
@@ -1384,6 +1357,9 @@ macro_rules! case {
         }
     };
 }
+
+mod glm_forms;
+use glm_forms::glm_cfg;
 
 /// Every case, in file order.
 pub fn all() -> Vec<Case> {
@@ -3245,6 +3221,9 @@ pub fn all() -> Vec<Case> {
             Targets::Binary,
             40
         ),
+        glm_forms::probit(),
+        glm_forms::cloglog(),
+        glm_forms::negative_binomial(),
         // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
         // levels still waiting for rows that identify them.
         case!(
@@ -3263,6 +3242,8 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             40
         ),
+        glm_forms::offset(),
+        glm_forms::offset_level(),
         case!(
             "holt",
             "Holt",
@@ -3594,7 +3575,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading covariance regularizer (`reg_param`).
+        // Fixed priors and a covariance regularizer (`reg_param`).
         case!(
             "ew_class_priors_reg",
             "EwClass",
@@ -3604,10 +3585,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.2, 0.3, 0.5]),
                     reg_param: Some(0.15),
-                    var_smoothing: None,
+                    ..Default::default()
                 },
             )
             .unwrap(),
@@ -3633,7 +3614,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading variance floor (`var_smoothing`) on diagonal.
+        // Fixed priors and a variance floor (`var_smoothing`) on diagonal.
         case!(
             "ew_class_var_smoothing",
             "EwClass",
@@ -3644,10 +3625,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.25, 0.25, 0.5]),
-                    reg_param: None,
                     var_smoothing: Some(1e-2),
+                    ..Default::default()
                 },
             )
             .unwrap(),
@@ -7228,6 +7209,7 @@ pub fn all() -> Vec<Case> {
     .chain(corrchange_clock::cases())
     .chain(smooth_span::cases())
     .chain(shrink_diag::cases())
+    .chain(naive_bayes::cases())
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
     .chain(kish_floor::cases())
@@ -7865,6 +7847,7 @@ mod ewm_moments_cfgs;
 mod gate_bound;
 mod hat;
 mod kish_floor;
+mod naive_bayes;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;
