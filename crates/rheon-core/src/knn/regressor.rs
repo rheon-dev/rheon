@@ -105,6 +105,11 @@ impl KnnRegressor {
         self.win.len()
     }
 
+    /// The stamp of the last row a clock window was handed.
+    pub fn last_stamp(&self) -> Option<crate::Stamp> {
+        self.win.last_stamp()
+    }
+
     /// The bytes the state holds now.
     pub fn bytes(&self) -> u64 {
         self.win.bytes(&self.cfg.knn)
@@ -204,8 +209,7 @@ impl KnnRegressor {
         // mean: a weighted ridge, unmoved by the weights' scale.
         let mean = a.iter().sum::<f64>() / k as f64;
         w.lambda.clear();
-        w.lambda
-            .extend(a.iter().map(|a| rbf.smoothing * mean / a));
+        w.lambda.extend(a.iter().map(|a| rbf.smoothing * mean / a));
         rbf.powers(p, &mut w.powers);
         w.interpolate(rbf, p)
     }
@@ -269,9 +273,10 @@ impl OnlineModel for KnnRegressor {
         }
         let cfg = &self.cfg;
         let floor = cfg.knn.min_weight;
-        self.win.step(&cfg.knn, x, ys, d_clock, weight, out, |win, v, s, out| {
-            Self::read(cfg, win, v, x, floor, s, out)
-        });
+        self.win
+            .step(&cfg.knn, x, ys, d_clock, weight, out, |win, v, s, out| {
+                Self::read(cfg, win, v, x, floor, s, out)
+            });
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {

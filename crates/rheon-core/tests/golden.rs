@@ -1622,6 +1622,147 @@ fn isotonic_golden() {
     check_bits("isotonic", &got, GOLDEN_ISOTONIC);
 }
 
+/// `knn_regressor` over the 60 rows five times: uniform Euclidean
+/// neighbours on the window's own scale in a row window, distance weights
+/// on the Manhattan metric at given scales, and a clock window whose rows
+/// repeat (a neighbour at distance 0). No decay and no kernel: square
+/// roots and quotients alone, so the same bits everywhere.
+#[test]
+fn knn_regressor_golden() {
+    let mut got = Vec::new();
+    for (k, weights, metric, scale, rows, clock) in [
+        (
+            5,
+            KnnWeights::Uniform,
+            KnnMetric::Euclidean,
+            None,
+            Some(40),
+            None,
+        ),
+        (
+            3,
+            KnnWeights::Distance,
+            KnnMetric::Manhattan,
+            Some(vec![0.5, 2.0]),
+            Some(25),
+            None,
+        ),
+        (
+            4,
+            KnnWeights::Distance,
+            KnnMetric::Euclidean,
+            None,
+            None,
+            Some(80.0),
+        ),
+    ] {
+        let mut m = KnnRegressor::new(KnnRegressorCfg {
+            knn: KnnCfg {
+                n_features: 2,
+                n_neighbors: k,
+                weights,
+                metric,
+                scale,
+                window_rows: rows,
+                window_clock: clock,
+                ..KnnCfg::default()
+            },
+            n_targets: 1,
+            aggregation: KnnAggregation::Mean,
+        })
+        .unwrap();
+        let stream = stream();
+        for i in 0..300 {
+            let (x, y, d, w) = &stream[i % 60];
+            let step = m.step(x, y, *d, *w);
+            if [20, 150, 170, 299].contains(&i) {
+                got.extend(&step.pred);
+                got.push(step.n_eff);
+            }
+        }
+    }
+    check_bits("knn_regressor", &got, GOLDEN_KNN_REGRESSOR);
+}
+
+/// The neighbour-only RBF of `knn_regressor`: a thin-plate spline at its
+/// least degree in a row window, and a Gaussian of degree 0 with smoothing
+/// under a decay in a clock window. The kernels and the decay are the
+/// platform's `ln`, `exp` and `exp2`, so held to the golden files'
+/// tolerance.
+#[test]
+fn knn_regressor_rbf_golden() {
+    let mut got = Vec::new();
+    for (k, rbf, rows, clock, decay) in [
+        (8, RbfCfg::default(), Some(40), None, f64::INFINITY),
+        (
+            10,
+            RbfCfg {
+                kernel: RbfKernel::Gaussian,
+                epsilon: Some(1.5),
+                degree: Some(0),
+                smoothing: 0.1,
+            },
+            None,
+            Some(30.0),
+            20.0,
+        ),
+    ] {
+        let mut m = KnnRegressor::new(KnnRegressorCfg {
+            knn: KnnCfg {
+                n_features: 2,
+                n_neighbors: k,
+                window_rows: rows,
+                window_clock: clock,
+                decay: Decay::Halflife(decay),
+                ..KnnCfg::default()
+            },
+            n_targets: 1,
+            aggregation: KnnAggregation::Rbf(rbf),
+        })
+        .unwrap();
+        let stream = stream();
+        for i in 0..120 {
+            let (x, y, d, w) = &stream[i % 60];
+            let step = m.step(x, y, *d, *w);
+            if [20, 45, 59, 119].contains(&i) {
+                got.extend(&step.pred);
+                got.push(step.n_eff);
+            }
+        }
+    }
+    check("knn_regressor_rbf", &got, GOLDEN_KNN_REGRESSOR_RBF);
+}
+
+/// `knn_classifier` of the sign of the stream's target, and of a third
+/// class past 1, by uniform and by distance votes in a row window.
+#[test]
+fn knn_classifier_golden() {
+    let mut got = Vec::new();
+    for weights in [KnnWeights::Uniform, KnnWeights::Distance] {
+        let mut m = KnnClassifier::new(KnnClassifierCfg {
+            knn: KnnCfg {
+                n_features: 2,
+                n_neighbors: 5,
+                weights,
+                window_rows: Some(30),
+                ..KnnCfg::default()
+            },
+            n_classes: 3,
+        })
+        .unwrap();
+        let stream = stream();
+        for i in 0..120 {
+            let (x, y, d, w) = &stream[i % 60];
+            let c = y[0].map(|v| f64::from(u8::from(v > 0.0)) + f64::from(u8::from(v > 1.0)));
+            let step = m.step(x, &[c], *d, *w);
+            if [20, 45, 59, 119].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+    }
+    check_bits("knn_classifier", &got, GOLDEN_KNN_CLASSIFIER);
+}
+
 /// `hoeffding_tree_classifier` over a 3-class stream under info gain + NBA
 /// and gini + majority: pure `libm`, so held to the bit everywhere.
 #[test]
@@ -6959,4 +7100,83 @@ const GOLDEN_ARF_REGRESSOR: &[f64] = &[
     -0.860458885829955,
     1.3533953902921343,
     0.8860243575341578,
+];
+
+const GOLDEN_KNN_REGRESSOR: &[f64] = &[
+    0.34366647828343366,
+    19.5,
+    -0.6735778885872924,
+    40.5,
+    -0.007509508886933751,
+    40.0,
+    0.0764824704069962,
+    40.0,
+    0.23351411051358723,
+    19.5,
+    -0.7461757875131093,
+    25.5,
+    0.31826362991443713,
+    25.0,
+    -0.10703551236011934,
+    25.0,
+    0.05070240122181814,
+    19.5,
+    -0.7350705170781072,
+    56.5,
+    0.17305831673540645,
+    55.5,
+    0.20723131530398675,
+    55.0,
+];
+const GOLDEN_KNN_REGRESSOR_RBF: &[f64] = &[
+    0.1650850367159271,
+    19.5,
+    2.226623101299727,
+    40.5,
+    -0.05414339463760491,
+    40.0,
+    -0.05414339463760491,
+    40.0,
+    0.1009117152030137,
+    14.342256954981341,
+    f64::NAN,
+    5.154879081905626,
+    0.023524035819386224,
+    14.083440724021,
+    0.02352403581938628,
+    14.083440724021001,
+];
+const GOLDEN_KNN_CLASSIFIER: &[f64] = &[
+    1.0,
+    0.3,
+    0.39999999999999997,
+    0.3,
+    2.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.5,
+    0.5,
+    0.0,
+    0.0,
+    0.5,
+    0.5,
+    0.0,
+    1.0,
+    0.301378047093541,
+    0.5341648216183418,
+    0.16445713128811731,
+    2.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.5276046622064685,
+    0.4723953377935314,
+    0.0,
+    0.0,
+    0.5276046622064685,
+    0.4723953377935314,
+    0.0,
 ];

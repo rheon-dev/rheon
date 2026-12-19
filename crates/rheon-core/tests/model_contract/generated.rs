@@ -2134,6 +2134,21 @@ mod generated {
             contract(|| ArfRegressor::new(ArfRegressorCfg { aggregation, ..arf_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `knn_regressor` across the mean in a wide row window, distance
+        /// weights in a short one, and the RBF in a clock window.
+        #[test]
+        fn knn_regressor(rows in stream(2, false), split in 0usize..60, mode in 0usize..3) {
+            let c = [knn_regressor_cfg(), knn_regressor_rows(), knn_regressor_rbf_clock()][mode].clone();
+            contract(|| KnnRegressor::new(c.clone()).unwrap(), &rows, split)?;
+        }
+
+        /// `knn_classifier` in a row window and in a clock window.
+        #[test]
+        fn knn_classifier(rows in stream(2, true), split in 0usize..60, clock in proptest::bool::ANY) {
+            let c = if clock { knn_classifier_clock() } else { knn_classifier_cfg() };
+            contract(|| KnnClassifier::new(c.clone()).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

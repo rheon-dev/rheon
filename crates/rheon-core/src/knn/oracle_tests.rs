@@ -41,18 +41,34 @@ fn by_definition(cfg: &RbfCfg, p: usize, z: &[f64], y: &[f64], lam: &[f64], zq: 
     let m = pw.len() / p;
     let n = k + m;
     let e = cfg.epsilon();
-    let lo: Vec<f64> = (0..p).map(|d| (0..k).map(|i| z[i * p + d]).fold(f64::INFINITY, f64::min)).collect();
-    let hi: Vec<f64> = (0..p).map(|d| (0..k).map(|i| z[i * p + d]).fold(f64::NEG_INFINITY, f64::max)).collect();
+    let lo: Vec<f64> = (0..p)
+        .map(|d| (0..k).map(|i| z[i * p + d]).fold(f64::INFINITY, f64::min))
+        .collect();
+    let hi: Vec<f64> = (0..p)
+        .map(|d| {
+            (0..k)
+                .map(|i| z[i * p + d])
+                .fold(f64::NEG_INFINITY, f64::max)
+        })
+        .collect();
     let mono = |l: usize, v: &[f64]| -> f64 {
         (0..p)
             .map(|d| {
-                let h = if hi[d] == lo[d] { 1.0 } else { (hi[d] - lo[d]) / 2.0 };
+                let h = if hi[d] == lo[d] {
+                    1.0
+                } else {
+                    (hi[d] - lo[d]) / 2.0
+                };
                 ((v[d] - (hi[d] + lo[d]) / 2.0) / h).powi(pw[l * p + d] as i32)
             })
             .product()
     };
     let r = |a: &[f64], b: &[f64]| -> f64 {
-        a.iter().zip(b).map(|(u, v)| (e * u - e * v).powi(2)).sum::<f64>().sqrt()
+        a.iter()
+            .zip(b)
+            .map(|(u, v)| (e * u - e * v).powi(2))
+            .sum::<f64>()
+            .sqrt()
     };
     let mut a = vec![0.0; n * n];
     for i in 0..k {
@@ -69,7 +85,9 @@ fn by_definition(cfg: &RbfCfg, p: usize, z: &[f64], y: &[f64], lam: &[f64], zq: 
     let mut b = y.to_vec();
     b.resize(n, 0.0);
     let c = crate::oracle::solve(&a, &b);
-    (0..k).map(|i| c[i] * cfg.kernel.phi(r(zq, &z[i * p..][..p]))).sum::<f64>()
+    (0..k)
+        .map(|i| c[i] * cfg.kernel.phi(r(zq, &z[i * p..][..p])))
+        .sum::<f64>()
         + (0..m).map(|l| c[k + l] * mono(l, zq)).sum::<f64>()
 }
 
@@ -119,7 +137,10 @@ fn the_rbf_is_its_system_for_every_kernel() {
                         .collect();
                     c.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
                     c.truncate(8);
-                    let om: Vec<f64> = c.iter().map(|&(i, _)| win[i].2 * knn.decay.factor(now - win[i].3)).collect();
+                    let om: Vec<f64> = c
+                        .iter()
+                        .map(|&(i, _)| win[i].2 * knn.decay.factor(now - win[i].3))
+                        .collect();
                     let mean = om.iter().sum::<f64>() / 8.0;
                     let lam: Vec<f64> = om.iter().map(|o| smoothing * mean / o).collect();
                     let z: Vec<f64> = c.iter().flat_map(|&(i, _)| win[i].0.clone()).collect();

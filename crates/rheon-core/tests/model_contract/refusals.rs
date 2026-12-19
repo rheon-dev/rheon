@@ -434,6 +434,18 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.into(),
             "n_models must be at least 1",
         ),
+        refused(
+            KnnRegressor::new(knn_regressor_cfg()).unwrap(),
+            "n_targets",
+            0.into(),
+            "at least one target",
+        ),
+        refused(
+            KnnClassifier::new(knn_classifier_cfg()).unwrap(),
+            "n_classes",
+            1.into(),
+            "at least 2 classes",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -930,6 +942,14 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "arf_regressor",
             share(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
         ),
+        (
+            "knn_regressor",
+            share(KnnRegressor::new(knn_regressor_cfg()).unwrap()),
+        ),
+        (
+            "knn_classifier",
+            share(KnnClassifier::new(knn_classifier_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1022,6 +1042,8 @@ const PROBED: &[(&str, &str)] = &[
     ("AmRules", "amrules"),
     ("ArfClassifier", "arf_classifier"),
     ("ArfRegressor", "arf_regressor"),
+    ("KnnRegressor", "knn_regressor"),
+    ("KnnClassifier", "knn_classifier"),
 ];
 
 #[test]

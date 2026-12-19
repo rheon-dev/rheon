@@ -132,7 +132,9 @@ fn stream(n: usize, p: usize, t: usize, seed: u64) -> Vec<(Vec<f64>, Vec<Option<
     let mut s = seed;
     (0..n)
         .map(|i| {
-            let x: Vec<f64> = (0..p).map(|f| (f as f64 + 1.0) * (lcg(&mut s) - 0.5)).collect();
+            let x: Vec<f64> = (0..p)
+                .map(|f| (f as f64 + 1.0) * (lcg(&mut s) - 0.5))
+                .collect();
             let y = (0..t)
                 .map(|j| {
                     let v = x.iter().map(|v| v.sin()).sum::<f64>() + 0.1 * lcg(&mut s);
@@ -157,18 +159,26 @@ fn run_regressor(cfg: KnnRegressorCfg, n: usize, seed: u64) -> usize {
         // Before the row's own decay (hard rule 8): the window's rows at
         // the last row's clock.
         let n_eff: f64 = omega(&cfg.knn, &win, now - dt).iter().sum();
-        assert!(close(got.n_eff, n_eff, 1e-12), "n_eff {} {n_eff}", got.n_eff);
+        assert!(
+            close(got.n_eff, n_eff, 1e-12),
+            "n_eff {} {n_eff}",
+            got.n_eff
+        );
         for j in 0..t {
             let want = match neighbours(&cfg.knn, &win, &om, &x, j) {
                 None => f64::NAN,
                 Some(nb) => {
-                    let (num, den) = nb
-                        .iter()
-                        .fold((0.0, 0.0), |(a, b), &(i, _, w)| (a + w * win[i].y[j], b + w));
+                    let (num, den) = nb.iter().fold((0.0, 0.0), |(a, b), &(i, _, w)| {
+                        (a + w * win[i].y[j], b + w)
+                    });
                     num / den
                 }
             };
-            assert!(close(got.pred[j], want, 1e-11), "row {now} target {j}: {} {want}", got.pred[j]);
+            assert!(
+                close(got.pred[j], want, 1e-11),
+                "row {now} target {j}: {} {want}",
+                got.pred[j]
+            );
             if want.is_nan() {
                 assert_eq!(got.withheld, Reason::WarmRows);
             } else {
@@ -300,7 +310,12 @@ fn a_zero_weight_row_is_read_and_learns_nothing() {
         let sa = a.step(&x, &y, dt, w);
         let sb = b.step(&x, &y, carry + dt, w);
         carry = 0.0;
-        assert!(close(sa.pred[0], sb.pred[0], 1e-12), "{} {}", sa.pred[0], sb.pred[0]);
+        assert!(
+            close(sa.pred[0], sb.pred[0], 1e-12),
+            "{} {}",
+            sa.pred[0],
+            sb.pred[0]
+        );
         assert_eq!(a.window_len(), b.window_len());
     }
     // Directly handed, a zero-weight first row leaves no NaN.
@@ -319,10 +334,7 @@ fn a_zero_weight_row_is_read_and_learns_nothing() {
 
 #[test]
 fn predict_is_the_step_and_a_saved_state_continues_to_the_bit() {
-    for agg in [
-        KnnAggregation::Mean,
-        KnnAggregation::Rbf(RbfCfg::default()),
-    ] {
+    for agg in [KnnAggregation::Mean, KnnAggregation::Rbf(RbfCfg::default())] {
         let cfg = KnnRegressorCfg {
             knn: KnnCfg {
                 n_neighbors: 6,
@@ -364,7 +376,12 @@ fn the_classifier_writes_each_class_share_and_the_first_class_on_a_tie() {
         n_classes: 3,
     };
     let mut m = KnnClassifier::new(cfg).unwrap();
-    for (x, c, w) in [(0.0, 2.0, 1.0), (0.1, 1.0, 1.0), (0.2, 2.0, 2.0), (0.3, 0.0, 1.0)] {
+    for (x, c, w) in [
+        (0.0, 2.0, 1.0),
+        (0.1, 1.0, 1.0),
+        (0.2, 2.0, 2.0),
+        (0.3, 0.0, 1.0),
+    ] {
         m.step(&[x], &[Some(c)], 1.0, w);
     }
     let s = m.predict(&[0.0], 1.0);

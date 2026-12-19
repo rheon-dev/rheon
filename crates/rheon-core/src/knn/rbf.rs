@@ -56,13 +56,16 @@ impl RbfKernel {
         let Some(s) = s else {
             return Ok(Self::default());
         };
-        Self::ALL.into_iter().find(|k| k.name() == s).ok_or_else(|| {
-            format!(
-                "knn_regressor: kernel must be one of {}, but it is {s:?}. Use one of those \
+        Self::ALL
+            .into_iter()
+            .find(|k| k.name() == s)
+            .ok_or_else(|| {
+                format!(
+                    "knn_regressor: kernel must be one of {}, but it is {s:?}. Use one of those \
                  words.",
-                Self::ALL.map(|k| format!("\"{}\"", k.name())).join(", ")
-            )
-        })
+                    Self::ALL.map(|k| format!("\"{}\"", k.name())).join(", ")
+                )
+            })
     }
 
     /// Whether the kernel's form does not change with `ε`, so `ε` may be

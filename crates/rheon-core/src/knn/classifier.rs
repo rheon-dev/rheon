@@ -76,6 +76,11 @@ impl KnnClassifier {
         self.win.len()
     }
 
+    /// The stamp of the last row a clock window was handed.
+    pub fn last_stamp(&self) -> Option<crate::Stamp> {
+        self.win.last_stamp()
+    }
+
     /// The bytes the state holds now.
     pub fn bytes(&self) -> u64 {
         self.win.bytes(&self.cfg.knn)
@@ -186,10 +191,15 @@ impl OnlineModel for KnnClassifier {
         let label = [self.label(y).map_or(f64::NAN, |c| c as f64)];
         let cfg = &self.cfg;
         let floor = cfg.knn.min_weight;
-        self.win
-            .step(&cfg.knn, x, &label, d_clock, weight, out, |win, v, s, out| {
-                Self::read(cfg, win, v, x, floor, s, out)
-            });
+        self.win.step(
+            &cfg.knn,
+            x,
+            &label,
+            d_clock,
+            weight,
+            out,
+            |win, v, s, out| Self::read(cfg, win, v, x, floor, s, out),
+        );
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {

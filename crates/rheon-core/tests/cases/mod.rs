@@ -7221,6 +7221,7 @@ pub fn all() -> Vec<Case> {
     .chain(sgt::cases())
     .chain(amrules::cases())
     .chain(arf::cases())
+    .chain(knn::cases())
     .chain(hmm_switching::cases())
     .collect()
 }
@@ -7850,6 +7851,7 @@ mod gate_bound;
 mod hat;
 mod hmm_switching;
 mod kish_floor;
+mod knn;
 mod naive_bayes;
 mod rcov_auto;
 mod rv_bocpd_gmm;

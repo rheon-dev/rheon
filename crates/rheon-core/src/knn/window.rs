@@ -212,6 +212,12 @@ impl KnnWindow {
         }
     }
 
+    /// The stamp of the last row a clock window was handed; `None` for a
+    /// row window, or before the first stamp.
+    pub fn last_stamp(&self) -> Option<Stamp> {
+        self.clock.place.last()
+    }
+
     /// The row's own step of `d_clock`: the weights decay by its factor
     /// and the clock moves on. Nothing but the clock without a decay.
     fn advance(&mut self, cfg: &KnnCfg, d_clock: f64) {
@@ -348,7 +354,15 @@ impl KnnWindow {
             s.present.extend_from_slice(&self.present);
             for i in 0..gone {
                 let w = self.weight_now(cfg, self.ring.w[i]);
-                Self::subtract(&self.ring.y, i, w, self.len() - 1 - i, &mut s.present, tw, &mut w_sum);
+                Self::subtract(
+                    &self.ring.y,
+                    i,
+                    w,
+                    self.len() - 1 - i,
+                    &mut s.present,
+                    tw,
+                    &mut w_sum,
+                );
             }
         }
         View { from: gone, w_sum }

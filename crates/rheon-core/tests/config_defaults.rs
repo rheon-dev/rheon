@@ -22,11 +22,13 @@ use rheon_core::{
     EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
-    Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind, LeafPrediction,
-    LeafQuantileCfg, NbPrior, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
-    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
-    OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate, SgtClassifier,
-    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
+    KnnAggregation, KnnCfg, KnnClassifier, KnnClassifierCfg, KnnMetric, KnnRegressor,
+    KnnRegressorCfg, KnnWeights, Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind,
+    LeafPrediction, LeafQuantileCfg, NbPrior, OnClockReset, OnlineBaggingClassifier,
+    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
+    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RbfCfg, RbfKernel, RegLeafPrediction,
+    SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion,
+    WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -74,6 +76,9 @@ const ALL_CORE_CFGS: &[&str] = &[
     "IsotonicCfg",
     "KMeansCfg",
     "KalmanCfg",
+    "KnnCfg",
+    "KnnClassifierCfg",
+    "KnnRegressorCfg",
     "KrlsCfg",
     "KswinCfg",
     "LassoCfg",
@@ -87,6 +92,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "PaCfg",
     "PowerVariationCfg",
     "RandomCutForestCfg",
+    "RbfCfg",
     "RcovCfg",
     "RealizedCfg",
     "RlsCfg",
@@ -122,12 +128,16 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "HoeffdingTreeClassifierCfg",
     "HoeffdingTreeRegressorCfg",
     "HoltCfg",
+    "KnnCfg",
+    "KnnClassifierCfg",
+    "KnnRegressorCfg",
     "KswinCfg",
     "LeafLinearCfg",
     "LeafQuantileCfg",
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
+    "RbfCfg",
     "SgtClassifierCfg",
     "SgtRegressorCfg",
 ];
@@ -413,6 +423,39 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amfr.slot, 0);
     AmfRegressor::new(amfr.clone()).unwrap();
     roundtrip_named(&amfr, "AmfRegressorCfg::default()");
+
+    // KnnCfg, KnnRegressorCfg, KnnClassifierCfg, RbfCfg: scikit-learn's
+    // five uniform Euclidean neighbours, river's 50-row window, scipy's
+    // thin-plate spline at its least degree and no smoothing.
+    let knn = KnnCfg::default();
+    assert_eq!(knn.n_features, 1);
+    assert_eq!(knn.n_neighbors, 5);
+    assert_eq!(knn.weights, KnnWeights::Uniform);
+    assert_eq!(knn.metric, KnnMetric::Euclidean);
+    assert_eq!(knn.scale, None);
+    assert_eq!(knn.min_weight, 0.0);
+    assert_eq!(knn.window_rows, Some(50));
+    assert_eq!(knn.window_clock, None);
+    assert_eq!(knn.closed, WindowClosed::Right);
+    assert_eq!(knn.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!(knn.max_state_bytes, None);
+    roundtrip_named(&knn, "KnnCfg::default()");
+    let knnr = KnnRegressorCfg::default();
+    assert_eq!(knnr.knn, knn);
+    assert_eq!(knnr.n_targets, 1);
+    assert_eq!(knnr.aggregation, KnnAggregation::Mean);
+    KnnRegressor::new(knnr.clone()).unwrap();
+    roundtrip_named(&knnr, "KnnRegressorCfg::default()");
+    let knnc = KnnClassifierCfg::default();
+    assert_eq!(knnc.knn, knn);
+    assert_eq!(knnc.n_classes, 2);
+    KnnClassifier::new(knnc.clone()).unwrap();
+    roundtrip_named(&knnc, "KnnClassifierCfg::default()");
+    let rbf = RbfCfg::default();
+    assert_eq!(rbf.kernel, RbfKernel::ThinPlateSpline);
+    assert_eq!((rbf.epsilon, rbf.degree, rbf.smoothing), (None, None, 0.0));
+    assert_eq!((rbf.epsilon(), rbf.degree()), (1.0, 1));
+    roundtrip_named(&rbf, "RbfCfg::default()");
 
     // AmRulesCfg
     let amr = AmRulesCfg::default();
