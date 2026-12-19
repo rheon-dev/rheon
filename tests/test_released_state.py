@@ -1012,6 +1012,26 @@ DECLARED.update(
 )
 OWN_SIZE.update(STEPS_OWN_SIZE)
 OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "krls"})
+#: The workload's `expectile` specs under the adaptive refit whose released
+#: files hold a refit still trying, which commits since PLAN 815 (the next
+#: release's Changed) only where its replay passes. Such a file goes on under
+#: the replay from its next try, so its commit, and every field read from the
+#: fit after it, are its own (measured 2026-12-19 on macOS arm64:
+#: `full_expectile`'s coefficients by 1.2e-2 of `1 + |v|`, its `pred_y` by
+#: 4.8e-3 on one row); what the replay leaves alone is held as `glm`'s is
+#: (`_own_size`). The `glm` specs' files move by the same entry inside
+#: `OWN_SIZE`'s: a 2.1.0 `full_glm` withholds one row by its identification
+#: gate where the release served it, so the floor and break checks of an
+#: `OWN_SIZE` spec leave a row of `OWN_SIZE_GATES` to `_own_size`. Rule 5's
+#: eighty-ninth exception (the user's, 2026-12-19: "Switch").
+REPLAYED: dict[str, str] = {"full_expectile": "2.2.0"}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: an adaptive refit commits only where "
+        "the one-pass fit would follow it"
+        for name, since in REPLAYED.items()
+    }
+)
 
 KISH_FLOOR: dict[str, str] = {
     name: "2.1.0"
@@ -1098,12 +1118,17 @@ def _pinned(version: str) -> frozenset[str]:
 
 
 def _pit_seeded(
-    mine: pl.DataFrame, want: pl.DataFrame
+    mine: pl.DataFrame, want: pl.DataFrame, gates: frozenset[str] = frozenset()
 ) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
     """``mine`` and ``want`` without the fields `PIT_SEEDED` moves, and what
     of those fields does not hold: each a number wherever the release's is,
-    and at least one of them parting from the release's somewhere."""
+    but on a row this build withholds by one of `gates` (`OWN_SIZE_GATES`,
+    whose verdict `_own_size` holds), and at least one of them parting from
+    the release's somewhere."""
     mine, want = _plain(mine), _plain(want)
+    gated = np.zeros(mine.height, dtype=bool)
+    for c in (c for c in mine.columns if c.endswith(".withheld_reason")):
+        gated |= np.array([r in gates for r in mine[c].cast(pl.String).to_list()], dtype=bool)
     moved = [
         c for c in want.columns if c.split(".", 1)[-1].startswith(PIT_MOVED) and c in mine.columns
     ]
@@ -1115,7 +1140,7 @@ def _pit_seeded(
         u, v = mine[c].to_numpy(), want[c].to_numpy()
         u = np.asarray(u, dtype=float)
         v = np.asarray(v, dtype=float)
-        lost = np.isfinite(v) & ~np.isfinite(u)
+        lost = np.isfinite(v) & ~np.isfinite(u) & ~gated
         if lost.any():
             out.append(f"{c}: row {int(np.flatnonzero(lost)[0])} lost the release's number")
         parted |= bool(np.any(~((u == v) | (np.isnan(u) & np.isnan(v)))))
@@ -2016,6 +2041,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "kalman_discount": 0,
         "kish_floor": 0,
         "own_size": 0,
+        "replayed": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -2062,6 +2088,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
         own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0"))
+        replayed = _version(version) <= _version(REPLAYED.get(name, "0.0.0"))
         own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
@@ -2070,7 +2097,9 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 continue
             mine = got[table]
             if table == "rows" and _version(version) <= _version(KISH_FLOOR.get(name, "0.0.0")):
-                mine, want, wrong[f"{name}.rows' floor"], n = _kish_floor_masked(mine, want, name)
+                mine, want, wrong[f"{name}.rows' floor"], n = _kish_floor_masked(
+                    mine, want, name, OWN_SIZE_GATES if own_size else frozenset()
+                )
                 used["kish_floor"] += n
             if prior:
                 used["prior"] += 1
@@ -2085,7 +2114,13 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                     and not _read_at_the_row(name, version)
                 ):
                     used["pit"] += 1
-                    mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
+                    mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(
+                        mine, want, OWN_SIZE_GATES
+                    )
+                wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
+                continue
+            if replayed:
+                used["replayed"] += 1
                 wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
                 continue
             if ftrl_aged:
@@ -2279,6 +2314,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["kish"]) == bool(kished), used
     sized = [n for n in names if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))]
     assert bool(used["own_size"]) == bool(sized), used
+    replays = [n for n in names if _version(version) <= _version(REPLAYED.get(n, "0.0.0"))]
+    assert bool(used["replayed"]) == bool(replays), used
     # `learned_clock`'s exception excused a row: the temporal spec's held
     # rows include ones with no target, released under its `embargo`.
     if "ridge_datetime" in names:
@@ -2329,19 +2366,26 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
 
 
 def _kish_floor_masked(
-    got: pl.DataFrame, want: pl.DataFrame, name: str
+    got: pl.DataFrame, want: pl.DataFrame, name: str, gates: frozenset[str]
 ) -> tuple[pl.DataFrame, pl.DataFrame, list[str], int]:
     """`got` with the release's row in place of its own on each row where
     the default floor parts from the release's (`KISH_FLOOR`): one withholds
     below `min_weight` and the other serves the fit, the weight the same to
     the bit. Any other parting on such a row is named; how many rows were
-    put in place is returned."""
+    put in place is returned. A row where the two part only between serving
+    and one of `gates` is left to the caller's own check (`OWN_SIZE_GATES`,
+    which `_own_size` holds)."""
     got, want = _plain(got), _plain(want)
     reason, weight = f"{name}.withheld_reason", f"{name}.weight_sum"
     if got.height != want.height or reason not in got.columns or reason not in want.columns:
         return got, want, [], 0
     a, b = got[reason].to_list(), want[reason].to_list()
-    rows = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
+    gated = gates | {None}
+    rows = [
+        i
+        for i, (x, y) in enumerate(zip(a, b, strict=True))
+        if x != y and not (x in gated and y in gated)
+    ]
     if not rows:
         return got, want, [], 0
     # A floor's reasons: `deco` holds each value's level to the same floor
@@ -2468,7 +2512,7 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             row = int(np.flatnonzero(bad)[0])
             out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
     if rows and not moved:
-        out.append("goes on as the release did: take it off OWN_SIZE")
+        out.append("goes on as the release did: take it off OWN_SIZE or REPLAYED")
     return out
 
 

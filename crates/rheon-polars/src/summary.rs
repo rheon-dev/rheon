@@ -728,6 +728,11 @@ pub struct SummaryRow<'a> {
     /// the cap on a buffer's ageing runs (`Stream::refits_given_up`,
     /// docs/PLAN.md task 277).
     pub refit_given_up: u64,
+    /// The targets, over the stream's model instances, whose adaptive refit
+    /// reached the room `max_state_bytes` gives it before its one-pass fit
+    /// came within a quarter of a standard error of the batch fit of the
+    /// same rows (`Stream::refits_at_room`, docs/PLAN.md task 815).
+    pub refit_at_room: u64,
     /// Under `label_clock`, the rows accepted with a null label time, and
     /// the held rows dropped unlearned (task 341); 0 elsewhere.
     pub labels: (u64, u64, u64),
@@ -794,7 +799,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// The `summary` frame for these rows: `group`, `rows_fed`,
 /// `rows_processed`, `rows_skipped`, `rows_learned`, `rows_zero_weight`,
 /// `weight_sum`, `clock_min`, `clock_max`, `clock_last`, `session_changes`,
-/// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`,
+/// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`, `refit_at_room`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
 /// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
 /// `close_flags_ignored`, `n_replaced`, `n_dropped`, and the readiness
@@ -854,6 +859,7 @@ pub fn summary_frame(
             "refit_given_up",
             rows.iter().map(|r| Some(r.refit_given_up)),
         ),
+        counts("refit_at_room", rows.iter().map(|r| Some(r.refit_at_room))),
         counts("labels_missing", rows.iter().map(|r| Some(r.labels.0))),
         counts("labels_dropped", rows.iter().map(|r| Some(r.labels.1))),
         counts(

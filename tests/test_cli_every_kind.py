@@ -2791,6 +2791,43 @@ CASES: list[Case] = [
             "tvtp_coef": [[2.0, -2.0, -2.0, 2.0], [0.5, -0.5, -0.5, 0.5]],
         },
     ),
+    # PLAN 806: a Markov-switching regression with a lag, shared slopes and
+    # switching variances, fitted from its first rows; and one at given
+    # parameters.
+    Case(
+        "hmm_switching",
+        "hmm",
+        {
+            **STREAM,
+            "features": ["x1", "x2"],
+            "target": "y",
+            "n_components": 2,
+            "precision_prior": 0.1,
+            "warm_rows": 40,
+            "order": 1,
+            "switching_trend": True,
+            "switching_exog": False,
+            "switching_ar": True,
+            "switching_variance": True,
+        },
+    ),
+    Case(
+        "hmm_switching_given",
+        "hmm",
+        {
+            **STREAM2,
+            "features": ["x1"],
+            "target": "y",
+            "n_components": 2,
+            "precision_prior": 0.1,
+            "learn": False,
+            "transition": [0.95, 0.05, 0.05, 0.95],
+            # No intercept under this stream: x1's coefficient per regime.
+            "coefs": [1.0, -0.5],
+            "variances": [0.5, 2.0],
+            "switching_variance": True,
+        },
+    ),
     Case(
         "hmm_ext",
         "hmm",

@@ -703,6 +703,10 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("hmm", "pred_<t>"): (
+        "with a `target`, the prediction for `<t>` before this row: each regime's regression "
+        "mean, weighted by `predicted_state<j>`"
+    ),
     ("tdigest", "q<level>_<t>"): (
         "the quantile of `<t>` at `<level>` over the rows before this one, read from its digest "
         "before the row is added"
@@ -770,6 +774,10 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
 ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
+    ("hmm", "pred_<t>"): (
+        "while withheld, which includes the `warm_rows` learned rows that fit the regimes and "
+        "the rows before the target's `order` lags are in hand"
+    ),
     ("dcc", "var_<t>"): "while withheld, and before the target's margin's start is fitted",
     ("dcc", "corr_<a>_<b>"): (
         "while withheld, before the correlation's start is fitted, and while a learned start's "
@@ -886,7 +894,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
     "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
     "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
-    "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
+    "hmm": ('target="y", smooth_lag=5', {"target": "y", "smooth_lag": 5}),
 }
 
 #: What a model writes when it writes nothing per row.
@@ -1707,13 +1715,16 @@ def main() -> None:
                     "m", **{k: v for k, v in kw.items() if v is not None}
                 )
                 more, known = dtypes(switched), known_at(switched)
+                # A switch may add targets (`hmm`'s regression), whose
+                # fields stem by the switched spec's own.
+                targets = tuple(switched.get("targets") or ())
                 rows = []
                 for f, dtype in more.items():
                     if f in declared:
                         continue
                     s = stem(f, targets, features, terms)
-                    null = ALSO_NULL.get(s, "**undocumented**")
-                    meaning = MEANING.get(s, "**undocumented**")
+                    null = ALSO_NULL_BY_MODEL.get((name, s), ALSO_NULL.get(s, "**undocumented**"))
+                    meaning = MEANING_BY_MODEL.get((name, s), MEANING.get(s, "**undocumented**"))
                     rows.append((f"`{f}`", f"`{dtype}`", meaning, null, known[f]))
                 print(f"\nUnder `{switch}`, it also writes:\n")
                 print(table(FIELD_HEAD, rows))

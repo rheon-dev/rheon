@@ -7,7 +7,7 @@
 //! **Where it is tried.** A target's buffer is first tried at `max(2k, 16)`
 //! learned rows ([`first_check`]), `k` the fit's coefficients, then at each
 //! doubling ([`next_check`]), and last at the rows the state's
-//! `max_state_bytes` holds, where it is handed over whatever it reads. The
+//! `max_state_bytes` holds (*The room*, below). The
 //! first try's place only bounds the cost of the tries: no try commits on
 //! fewer rows than the rule below allows, and the doubling moves the try
 //! that does by at most a factor of 2. Sixteen is `1 / H_CUT`, the fewest
@@ -57,6 +57,58 @@
 //! stops growing: a try commits too where the rows held at the last try
 //! keep at most [`DECAY_PLATEAU_KEPT`] of their weight, the fade spread
 //! over the rows since that try ([`plateaued`]).
+//!
+//! **The replay** (docs/PLAN.md task 815), `glm` and `expectile`. The
+//! rules above read the rows, not what the one-pass recursion makes of
+//! them. The one pass holds each row at a weight read at the fit before it
+//! (`glm`'s Fisher weight, the expectile's side), and where the order of
+//! the rows tells of their targets -- a piece of survival time that ends
+//! in an event is known before the same piece of a survivor, a label comes
+//! later for one outcome than another -- the fits those were read at are
+//! off by the stream's edge, and the gap lasts (the hazard-model how-to's
+//! survival stream ended 3.5 standard errors from statsmodels' fit of the
+//! same rows on one coefficient, 0.02 shuffled). So a try commits only
+//! where its replay passes: the one pass run from the last try's installed
+//! fit, `b_rec` -- what a commit there would have left -- against the try's
+//! own batch fit `b`,
+//!
+//! ```text
+//! L² = (b_rec − b)'(I + P)(b_rec − b) / φ
+//! glm         I = Σ c x̃x̃'       φ = u (1 under Poisson, binomial, negative binomial; Pearson's otherwise)
+//! expectile   I = Σ v a x̃x̃'     φ = Σ v² a² r² / Σ v a           a the side's weight
+//! ```
+//!
+//! at most [`REPLAY_CUT`]: `φ (I + P)⁻¹` is the batch fit's variance, so
+//! `L` is the largest gap in any direction in its own standard errors
+//! ([`replay`]), and a factor on every weight moves no `L` (`u = Σ v²/Σ v`,
+//! the weights' own size). The expectile's equations `Σ v a r x̃ = P b`
+//! are an M-estimate's with `ψ = a r` and `ψ' = a`; its sandwich is
+//! `A⁻¹ (Σ v² ψ² x̃x̃') A⁻¹`, and with `v ψ²` read apart from `x̃` it is
+//! `φ A⁻¹`. The first try has no last try and does not commit. The replay
+//! reads the damage a commit would do rather than whether the rows are
+//! exchangeable and costs a quadratic form a try; it reads `k`
+//! coefficients' gap jointly, so a wide fit waits longer (106
+//! coefficients: 2.8, 1.8, 0.90 and 0.29 at 424 to 3,392 rows). It reads
+//! the last doubling, not the future: a stream whose order turns only
+//! after a commit is not caught.
+//!
+//! **The room.** Where the buffer fills the room `max_state_bytes` gives it
+//! with no replay passed, `glm` (under a link defined at 0) and `expectile`
+//! slide: the oldest quarter of the room ([`slide_block`]) is frozen at the
+//! room's batch fit as the quadratic that stands for those rows' loss
+//! there, and freed, the frozen sums kept within the room ([`frozen_rows`]),
+//! and the next try at a doubling whose replay passes commits. The target
+//! is said once by the bank and counted in `summary()`'s `refit_at_room`.
+//!
+//! **Not the M-estimates.** `huber` and `quantile` read no replay. The same
+//! derivation gives theirs (`I = Σ v z z'`, `φ = u ρ S²` from the sandwich
+//! with `ψ²` read apart from `z`), but measured without a slide it bought
+//! nothing and cost: on `t(4)` streams whose positive residuals came 10 to
+//! 1,000 rows late it left every fit where it was, while on the oracle
+//! grids' heavy-tailed streams in no order it reached the room unpassed and
+//! moved their worst gaps to the batch fit 5% to 8% the wrong way. A slide
+//! for them waits on a form for their scale, a median of the rows held
+//! that no sum keeps (docs/PLAN.md task 823).
 
 /// The leverage cut (`h ≤ 1/16`; equivalently a standard error of the
 /// fitted value of a quarter of the row's noise, a leave-one-out variance
@@ -149,6 +201,56 @@ impl Leverage {
     pub(crate) fn settled(&self, n_rows: usize) -> bool {
         self.primary() || self.bulk(n_rows)
     }
+}
+
+/// The replay's cut: a one-pass fit within `√H_CUT` = 1/4 of a standard
+/// error of the batch fit of the same rows, in every direction, the
+/// library's line for a determined linear predictor ([`replay`]).
+pub(crate) const REPLAY_CUT: f64 = 0.25;
+
+/// The replay statistic of an adaptive try (the module docs, *The
+/// replay*): `L = √(Δ'(G + P)Δ / φ)`, `Δ = b_rec − b` the gap between the
+/// one-pass fit `b_rec` run since the last try (from that try's fit) and
+/// the try's own batch fit `b`, `G` the try's information at `b` (packed
+/// lower, `k(k+1)/2` numbers) and `P` its penalty's diagonal, `φ` the
+/// fit's variance per unit of information: the largest gap over every
+/// direction in the batch fit's own standard errors. Infinite where any
+/// part is not a finite number, or `φ` is not above 0: a try that cannot
+/// read it does not pass.
+pub(crate) fn replay(gram: &[f64], pen: &[f64], b_rec: &[f64], b: &[f64], phi: f64) -> f64 {
+    let k = b.len();
+    if b_rec.len() != k || gram.len() != k * (k + 1) / 2 || !(phi > 0.0 && phi.is_finite()) {
+        return f64::INFINITY;
+    }
+    let d: Vec<f64> = b_rec.iter().zip(b).map(|(r, f)| r - f).collect();
+    let mut q = 0.0;
+    for i in 0..k {
+        let mut off = 0.0;
+        for m in 0..i {
+            off += gram[at(i, m)] * d[m];
+        }
+        q += d[i] * (gram[at(i, i)] * d[i] + 2.0 * off);
+        q += pen.get(i).copied().unwrap_or(0.0) * d[i] * d[i];
+    }
+    let l = (q.max(0.0) / phi).sqrt();
+    if l.is_finite() { l } else { f64::INFINITY }
+}
+
+/// The rows a sliding buffer freezes at a time (the module docs, *The
+/// slide*): a quarter of the room's `cap_rows`, at least one.
+pub(crate) fn slide_block(cap_rows: u32) -> u32 {
+    (cap_rows / 4).max(1)
+}
+
+/// The room's rows a sliding buffer's frozen sums take, `numbers` of them
+/// against rows of `width` numbers, rounded up: 0 while nothing is frozen.
+/// The buffer then slides where its rows held and these fill the room, so
+/// rows and sums together stay within `max_state_bytes`.
+pub(crate) fn frozen_rows(frozen: u32, numbers: usize, width: usize) -> u32 {
+    if frozen == 0 {
+        return 0;
+    }
+    u32::try_from(numbers.div_ceil(width.max(1))).unwrap_or(u32::MAX)
 }
 
 /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.

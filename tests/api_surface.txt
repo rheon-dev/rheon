@@ -627,6 +627,14 @@
     means_weight = None
     covariance_prior = None
     covariance_weight = None
+    target = None
+    order = None
+    switching_trend = None
+    switching_exog = None
+    switching_ar = None
+    switching_variance = None
+    coefs = None
+    variances = None
     common
   hoeffding_tree_classifier:
     name
@@ -3078,6 +3086,7 @@
     resets: Int64
     solve_failures: Int64
     refit_given_up: Int64
+    refit_at_room: Int64
     labels_missing: Int64
     labels_dropped: Int64
     labels_outside_window: Int64
@@ -5365,7 +5374,7 @@
     hat_classifier: adwin_delta, bootstrap_sampling, classes, delta, drift_window_threshold, emit_n_replaced, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, seed, split_criterion, switch_significance, tau
     hat_regressor: adwin_delta, bootstrap_sampling, delta, drift_window_threshold, emit_n_replaced, grace_period, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, radius, seed, switch_significance, tau
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size
-    hmm: covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, params, precision_prior, prior_rows, seed, smooth_lag, smooth_span, transition, transition_prior, tvtp_coef, warm_rows, warm_span
+    hmm: coefs, covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, order, params, precision_prior, prior_rows, seed, smooth_lag, smooth_span, switching_ar, switching_exog, switching_trend, switching_variance, target, transition, transition_prior, tvtp_coef, variances, warm_rows, warm_span
     hoeffding_tree_classifier: alternate_delta, alternate_share, classes, delta, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_prior, nb_prior_odds, nb_threshold, split_criterion, split_test, switch_significance, tau
     hoeffding_tree_regressor: delta, grace_period, leaf_conformal_window_rows, leaf_interval, leaf_interval_kind, leaf_l2, leaf_learning_rate, leaf_max_bins, leaf_model, leaf_prediction, leaf_relative_accuracy, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, radius, tau
     holt: damping_half_life, forecast_spans, initial_level, initial_seasonal, initial_trend, max_state_bytes, period, seasonal, seasonal_half_life, seasonal_periods, start, trend, trend_half_life

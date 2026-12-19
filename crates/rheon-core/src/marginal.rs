@@ -1371,6 +1371,7 @@ impl Marginal {
                 abandoned: false,
                 failed: false,
                 over_budget: b.refit.over_budget,
+                at_room: false,
             })
             .collect()
     }

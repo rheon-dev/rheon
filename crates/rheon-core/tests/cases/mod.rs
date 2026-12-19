@@ -1682,9 +1682,9 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
-        // Hierarchical dynamic parent prior on EwRidge (schema 72): `prior_weight`,
-        // `prior_include_intercept`, `dynamic_prior`, and `intercept_weight` serialized
-        // non-empty and restored across save/load.
+        // EwRidge's dynamic parent prior (schema 72): `prior_weight`,
+        // `prior_include_intercept`, `dynamic_prior` and `intercept_weight`
+        // non-empty across a save and load.
         case!(
             "ewridge_parent_prior",
             "EwRidge",
@@ -3244,6 +3244,7 @@ pub fn all() -> Vec<Case> {
         ),
         glm_forms::offset(),
         glm_forms::offset_level(),
+        glm_forms::slide(),
         case!(
             "holt",
             "Holt",
@@ -7221,6 +7222,7 @@ pub fn all() -> Vec<Case> {
     .chain(amrules::cases())
     .chain(arf::cases())
     .chain(ensemble::cases())
+    .chain(hmm_switching::cases())
     .collect()
 }
 
@@ -7848,6 +7850,7 @@ mod ensemble;
 mod ewm_moments_cfgs;
 mod gate_bound;
 mod hat;
+mod hmm_switching;
 mod kish_floor;
 mod naive_bayes;
 mod rcov_auto;

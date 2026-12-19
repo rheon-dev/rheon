@@ -139,3 +139,25 @@ pub(super) fn offset_level() -> Case {
         20
     )
 }
+
+/// The adaptive refit sliding at its room (docs/PLAN.md task 815): room for
+/// 12 rows a target, below the first check's 16, so the buffer fills it
+/// before any check has read a replay and freezes its oldest 3 rows; saved
+/// after 24 rows (about 20 learned), the frozen rows' sums beside the rows
+/// held, and the check at 32 learned rows met after the save.
+pub(super) fn slide() -> Case {
+    case!(
+        "glm_slide",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            adaptive_refit: true,
+            max_state_bytes: Some(8 * 2 * (K as u64 + 2) * 12),
+            ..glm_cfg(0)
+        })
+        .unwrap(),
+        K,
+        Targets::Positive(2),
+        24
+    )
+}

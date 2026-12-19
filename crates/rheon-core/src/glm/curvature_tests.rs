@@ -388,6 +388,9 @@ fn curvature_rescaling_handles_max_step_zero_move_and_zero_weight() {
     };
     let rows = canonical_stream(GlmFamily::Gamma, 2.0, 2, 600, 0.5, 5);
     let mut base = Glm::new(c.clone()).unwrap();
+    // The commit by the leverage rules alone: a step cap of 1e-3 holds the
+    // recursion back from every fit, which the replay would read.
+    base.work.replay_off = true;
     for (x, y) in &rows {
         base.step(x, &[Some(*y)], 1.0, 1.0);
     }

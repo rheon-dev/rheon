@@ -1565,6 +1565,33 @@ pub enum ModelKind {
         /// Conjugate covariance prior weight.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         covariance_weight: Option<f64>,
+        /// A column regressed within each regime: the model is then a
+        /// Markov-switching regression (PLAN 806), `targets` is `[target]`
+        /// (and `exog_tvtp` after it), and the regressors are the intercept
+        /// (`fit_intercept`), the features and `order` lags of the target.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        /// Lags of the target among the regressors (default 0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order: Option<usize>,
+        /// Whether the intercept switches (default true).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        switching_trend: Option<bool>,
+        /// Whether the features' coefficients switch (default true).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        switching_exog: Option<bool>,
+        /// Whether the lags' coefficients switch (default true).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        switching_ar: Option<bool>,
+        /// Whether each regime has its own variance (default false).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        switching_variance: Option<bool>,
+        /// Given coefficients, `K` rows of the regressors, row-major.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coefs: Option<Vec<f64>>,
+        /// Given variances, one per regime.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variances: Option<Vec<f64>>,
     },
     /// Has the correlation structure changed? (docs/ENHANCEMENTS.md E59)
     ///
@@ -3243,6 +3270,17 @@ impl Spec {
         if self.features.is_empty() && matches!(self.model, ModelKind::EwmMoments { .. }) {
             self.features = self.moment_columns();
         }
+        if self.targets.is_empty()
+            && let ModelKind::Hmm {
+                target: Some(t),
+                exog_tvtp,
+                ..
+            } = &self.model
+        {
+            let mut cols = vec![t.clone()];
+            cols.extend(exog_tvtp.iter().cloned());
+            self.targets = cols.into();
+        }
         if self.targets.is_empty() && self.model.is_unsupervised() {
             // A column the model reads from the slot fills it, as the
             // builders write it. `features[0]` went there, and was then read
@@ -3989,10 +4027,18 @@ impl Spec {
             }
         } else if matches!(
             self.model,
-            ModelKind::Ar { .. } | ModelKind::VectorAr(_) | ModelKind::Sarima { .. }
+            ModelKind::Ar { .. }
+                | ModelKind::VectorAr(_)
+                | ModelKind::Sarima { .. }
+                | ModelKind::Hmm {
+                    target: Some(_),
+                    ..
+                }
         ) {
             // Features are optional: a pure autoregression has none, and
-            // `sarima`'s are its exogenous regressors.
+            // `sarima`'s are its exogenous regressors, as a switching
+            // regression's are (its regressors may be the intercept and the
+            // target's lags alone; the model refuses a regression with none).
         } else if matches!(self.model, ModelKind::Isotonic { .. }) {
             if self.features.len() != 1 {
                 columns_missing = self.features.is_empty();

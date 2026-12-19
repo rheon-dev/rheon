@@ -719,6 +719,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/hmm/spherical.rs"]
 
+[messages."crates/rheon-core/src/hmm/switching.rs"]
+
 [messages."crates/rheon-core/src/hmm/tests_smooth_span.rs"]
 "remedy" = 1
 
@@ -1114,6 +1116,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/hmm/options.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hmm/spherical.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/hmm/switching.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hmm/tests_smooth_span.rs#messages"]
 

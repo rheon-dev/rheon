@@ -806,24 +806,41 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     }
     assert!(m_far.refit_status()[0].done && m_far.refit_status()[0].learned <= 128);
 
-    // 4. Tight max_state_bytes: commits cleanly at cap_rows without breach.
+    // 4. Tight max_state_bytes, room for 10 rows: the buffer reaches the
+    // room before any try has read a replay, so it slides (PLAN 815) --
+    // never past the room, said once -- and commits where a doubling's
+    // replay passes.
     let fixed = c.sums_bytes();
     let cap_bytes = fixed + 8 * (2 + 2) * 10; // room for 10 rows
     let mut c_cap = c.clone();
     c_cap.max_state_bytes = Some(cap_bytes);
     let mut m_cap = Expectile::new(c_cap).unwrap();
-    for (x, y) in &rows[..30] {
+    let mut notices = 0;
+    for (i, (x, y)) in rows.iter().enumerate() {
         m_cap.step(x, &[Some(*y)], 1.0, 1.0);
+        notices += usize::from(m_cap.take_room_notice().is_some());
+        assert!(m_cap.state_over_cap().is_none(), "row {i}");
+        let r = &m_cap.refit[0];
+        assert!(r.done || r.held() < 10, "row {i}: {}", r.held());
+        if i == 11 {
+            assert!(!r.done && r.frozen > 0 && r.at_room, "{r:?}");
+        }
     }
-    assert!(m_cap.refit_status()[0].done && m_cap.refit_status()[0].learned == 10);
-    assert!(m_cap.state_over_cap().is_none());
+    let st = m_cap.refit_status()[0];
+    assert!(st.done && st.at_room && !st.failed, "{st:?}");
+    assert_eq!(notices, 1);
 
-    // 5. No k > 100 cliff: n_features = 105 refits cleanly when cap allows it.
+    // 5. No k > 100 cliff: n_features = 105 refits cleanly when cap allows
+    // it. The replay reads a gap of 106 coefficients in their joint
+    // standard errors, which the one pass closes slowly at 4 to 30 rows a
+    // coefficient (2.8, 1.8, 0.90 and 0.29 at 424 to 3,392 rows, PLAN
+    // 815): the buffer reaches its room at about 1,200 rows and slides,
+    // never past it, the fit served throughout.
     let big_cap = 1 << 20;
     assert!(default_expectile_adaptive_refit(
         105, 1, true, false, big_cap, 0.8, 0.0
     ));
-    let wide = stream(105, 1200, 82);
+    let wide = stream(105, 4000, 82);
     let mut c_wide = cfg(105, 0.8);
     c_wide.ridge = 1e-6;
     c_wide.max_state_bytes = Some(big_cap);
@@ -831,10 +848,11 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     let mut m_wide = Expectile::new(c_wide).unwrap();
     for (x, y) in &wide {
         m_wide.step(x, &[Some(*y)], 1.0, 1.0);
+        assert!(m_wide.state_over_cap().is_none());
     }
     let st_w = m_wide.refit_status()[0];
-    assert!(st_w.done && !st_w.failed, "{st_w:?}");
-    assert!(m_wide.state_over_cap().is_none());
+    assert!(!st_w.done && !st_w.failed && st_w.at_room, "{st_w:?}");
+    assert!(m_wide.refit[0].frozen > 0 && m_wide.fitted[0]);
 }
 
 /// Review 2026-12-05 THY-25 (1b), PLAN 636 and 683: under a ridge that

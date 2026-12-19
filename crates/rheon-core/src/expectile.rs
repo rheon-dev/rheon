@@ -105,10 +105,52 @@
 //! ([`crate::refit_rule::DECAY_PLATEAU_KEPT`]), the fade spread over the
 //! rows since that check (the row midway through them keeps at least its
 //! square root, which a single clock gap fails;
-//! [`crate::refit_rule::plateaued`]), and at `max_state_bytes`. A check that does not commit installs its fit and
+//! [`crate::refit_rule::plateaued`]). A check that does not commit installs its fit and
 //! sums, so the rows until the next check are the one pass's from it. The study measured
 //! a fivefold cut in the gap at 500 rows without decay (0.102 to 0.020 of
-//! the yardstick at `τ = 0.9`). `refit_clock = D` is the same refit over a
+//! the yardstick at `τ = 0.9`).
+//!
+//! *The replay* (docs/PLAN.md task 815). Those criteria read the rows, not
+//! what the one pass makes of them: it holds each row at the side of the
+//! fit before it, and where the order of the rows tells of their targets
+//! (a positive residual known later than a negative one), the sides it
+//! froze are the wrong ones and the gap lasts (a `t(4)` stream whose
+//! positive residuals came 10 rows late left `expectile(0.9)` 16.5
+//! standard errors from the batch fit). So a check also commits only where
+//! its replay passes ([`crate::refit_rule::replay`]): the one pass run
+//! from the last check's fit, `β_rec`, against the check's batch fit `b`,
+//!
+//! ```text
+//! L² = (β_rec − b)'A(β_rec − b)/φ,   A = Σ v a x̃x̃' + P,   φ = Σ v² a² r² / Σ v a
+//! ```
+//!
+//! at most 1/4. It is the gap in the batch fit's own standard errors: the
+//! estimating equations `Σ v a r x̃ = P b` have the sandwich `A⁻¹BA⁻¹`, `B
+//! = Σ v² a² r² x̃x̃'`, and with `v a r²` read apart from `x̃`, `B ≈ φA`, so
+//! the fit's variance is `φA⁻¹` (at `τ = 1/2` and unit weights,
+//! `σ²(X'X)⁻¹`); a factor on every weight moves `A` and `φ` alike, and so
+//! not `L`. The first check
+//! has none to read and does not commit, nor does a later one whose
+//! replay is past the cut. Its cost is the first checks on an ordinary
+//! stream (at `τ = 0.99` on a stationary one, 1.25 at 1,024 rows, so a
+//! commit there moved to 2,048) and on a wide one, whose replay reads 106
+//! coefficients' gap jointly (2.8, 1.8, 0.90 and 0.29 at 424 to 3,392
+//! rows).
+//!
+//! *The slide*. Where the buffer fills the room `max_state_bytes` gives it
+//! with no replay passed, it is no longer committed whatever its rows say:
+//! its oldest quarter of the room ([`crate::refit_rule::slide_block`]) is
+//! frozen at the sides of the room's batch fit, their `Σ c x̃x̃'`, `Σ c x̃y`,
+//! `Σ c y²` and `Σ c` (`c = v a`) summed and the rows freed, and every
+//! later fit of the buffer minimises the rows held beside the frozen ones'
+//! loss `Σ c (y − x̃'b)²`, exact for them while their sides hold. The
+//! checks at the doublings read their replay as before and the one that
+//! passes commits, its sums the frozen ones beside the rows'. A target
+//! that reaches the room so is said once by the bank and counted in
+//! `summary()`'s `refit_at_room`. The frozen sums cost `8 (p(p+1)/2 + p +
+//! 2)` bytes a target beside the room; the room is held until the replay
+//! passes, on a stream whose fit never settles for its life, where a
+//! `half_life` is the remedy. `refit_clock = D` is the same refit over a
 //! span of the clock (docs/PLAN.md task 538): a target's rows from its first
 //! learned row through the first at least `D` clock units after it, once
 //! they hold a row per coefficient, `D` read off the rows' exact stamps
@@ -682,6 +724,14 @@ impl ExpectileCfg {
     }
 }
 
+/// Why an adaptive try runs: the learned rows reached a doubling, the
+/// buffer the room `max_state_bytes` gives it, or both.
+#[derive(Debug, Clone, Copy)]
+struct RefitDue {
+    doubling: bool,
+    room: bool,
+}
+
 /// One target's refit buffer: its learned rows, `n_features + 2` numbers
 /// each -- the features, the target and the row's weight decayed to now --
 /// until the refit runs or is given up, and how it went.
@@ -714,6 +764,31 @@ struct Refit {
     /// has none, and reads 1: the decay since its load.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     kept_mid: f64,
+    /// Under adaptive refit, while the buffer slides at the room's limit
+    /// (the module docs, *The replay and the slide*): the oldest learned
+    /// rows frozen out of `rows` at the sides of the fit of their time,
+    /// `learned` counting them too. 0 before the room is reached, and once
+    /// the refit has run.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    frozen: u32,
+    /// The frozen rows' `Σ c x̃x̃'` (`c = v a`, each row's decayed weight
+    /// times its frozen side's), packed lower, `p(p+1)/2` numbers, decayed
+    /// as the buffer's weights are. Empty while `frozen` is 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    frozen_gram: Vec<f64>,
+    /// The frozen rows' `Σ c x̃ y`, `p` numbers, then `Σ c y²` and `Σ c`:
+    /// with `frozen_gram`, their loss `Σ c (y − x̃'b)²` at any fit and their
+    /// share of the sums' weight. Empty while `frozen` is 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    frozen_cross: Vec<f64>,
+    /// Whether the refit reached the room before its replay passed:
+    /// latched, counted in `summary()`'s `refit_at_room`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    at_room: bool,
+    /// Whether the last doubling's replay passed while the leverage rules
+    /// held its commit back: the room's try between doublings then commits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    replayed: bool,
 }
 
 fn one() -> f64 {
@@ -752,7 +827,32 @@ impl Refit {
             tried: 0,
             kept: 1.0,
             kept_mid: 1.0,
+            frozen: 0,
+            frozen_gram: Vec::new(),
+            frozen_cross: Vec::new(),
+            at_room: false,
+            replayed: false,
         }
+    }
+
+    /// The rows the buffer holds: those learned less those frozen.
+    fn held(&self) -> u32 {
+        self.learned - self.frozen
+    }
+
+    /// The frozen sums age with the buffer's weights.
+    fn age_frozen(&mut self, lam: f64) {
+        self.frozen_gram.iter_mut().for_each(|g| *g *= lam);
+        self.frozen_cross.iter_mut().for_each(|h| *h *= lam);
+    }
+
+    /// Free the buffer and the frozen sums: the refit has run.
+    fn free(&mut self) {
+        self.rows = Vec::new();
+        self.replayed = false;
+        self.frozen = 0;
+        self.frozen_gram = Vec::new();
+        self.frozen_cross = Vec::new();
     }
 
     fn status(&self) -> RefitStatus {
@@ -763,6 +863,7 @@ impl Refit {
             abandoned: false,
             failed: self.failed,
             over_budget: self.over_budget,
+            at_room: self.at_room,
         }
     }
 
@@ -771,11 +872,14 @@ impl Refit {
     fn fits(&self, width: usize, cfg: &ExpectileCfg) -> bool {
         let clocked = cfg.refit_clock.is_some();
         let adaptive = cfg.adaptive_refit;
-        let n = if self.done { 0 } else { self.learned as usize };
+        if self.frozen > self.learned {
+            return false;
+        }
+        let n = if self.done { 0 } else { self.held() as usize };
         let limit_ok = if self.done || clocked {
             true
         } else if adaptive {
-            self.learned < cfg.adaptive_cap_rows().max(1)
+            self.held() < cfg.adaptive_cap_rows().max(1)
         } else {
             self.learned < cfg.refit_rows.max(1)
         };
@@ -789,9 +893,25 @@ impl Refit {
         } else {
             self.tried == 0 && self.kept == 1.0 && self.kept_mid == 1.0
         };
+        let p = cfg.k_total();
+        let frozen_ok = if self.frozen == 0 {
+            self.frozen_gram.is_empty() && self.frozen_cross.is_empty()
+        } else {
+            adaptive
+                && !self.done
+                && self.frozen_gram.len() == p * (p + 1) / 2
+                && self.frozen_cross.len() == p + 2
+                && self
+                    .frozen_gram
+                    .iter()
+                    .chain(&self.frozen_cross)
+                    .all(|v| v.is_finite())
+        };
         n.checked_mul(width) == Some(self.rows.len())
             && limit_ok
             && adaptive_fields_ok
+            && frozen_ok
+            && (!self.done || !self.replayed)
             && (clocked || self.first.is_none())
             // A span runs from the first row it holds.
             && (!clocked || self.done || self.learned == 0 || self.first.is_some())
@@ -977,6 +1097,10 @@ pub struct Expectile {
     next_on_rows: bool,
     #[serde(skip)]
     warning: Option<u64>,
+    /// The first target whose adaptive refit reached the room with its
+    /// replay not passed, not yet taken by the bank. Never state.
+    #[serde(skip)]
+    room_notice: Option<usize>,
     #[serde(skip)]
     work: Work,
     /// Without a window: per target, `Σw²` of the rows that carried it,
@@ -1006,6 +1130,10 @@ struct Work {
     fit: Fit,
     /// The targets' weights a windowed row is gated on.
     weights: Vec<f64>,
+    /// Tests only: a replay that always passes, for a test of the
+    /// leverage rules alone.
+    #[cfg(test)]
+    replay_off: bool,
 }
 
 impl PartialEq for Work {
@@ -1038,6 +1166,11 @@ struct Fit {
     step: Vec<f64>,
     /// [`Fit::set_penalty`]'s moments, scratch kept between refits.
     mom: Vec<f64>,
+    /// A sliding buffer's frozen rows ([`Refit`]'s `frozen_gram` and
+    /// `frozen_cross`), entering every pass's sums and the loss as the
+    /// rows they stand for; empty where none are frozen.
+    frozen_g: Vec<f64>,
+    frozen_c: Vec<f64>,
 }
 
 /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
@@ -1157,6 +1290,32 @@ impl Fit {
         self.z.clear();
         self.y.clear();
         self.v.clear();
+        self.frozen_g.clear();
+        self.frozen_c.clear();
+    }
+
+    /// The frozen rows' loss `Σ c (y − x̃'b)² = b'G_f b − 2 h_f'b + Σ c y²`,
+    /// 0 where none are frozen.
+    fn frozen_loss(&self, b: &[f64]) -> f64 {
+        if self.frozen_g.is_empty() {
+            return 0.0;
+        }
+        let p = b.len();
+        let mut q = 0.0;
+        for i in 0..p {
+            let mut off = 0.0;
+            for (m, bm) in b.iter().enumerate().take(i) {
+                off += self.frozen_g[at(i, m)] * bm;
+            }
+            q += b[i] * (self.frozen_g[at(i, i)] * b[i] + 2.0 * off);
+        }
+        q - 2.0
+            * self.frozen_c[..p]
+                .iter()
+                .zip(b)
+                .map(|(h, v)| h * v)
+                .sum::<f64>()
+            + self.frozen_c[p]
     }
 
     /// The asymmetric loss and its penalty, `Σ v a(r) r² + Σ_i P_i β_i²`,
@@ -1167,7 +1326,7 @@ impl Fit {
             let r = self.y[i] - dot(&self.z[i * p..(i + 1) * p], b);
             f += self.v[i] * side_weight(r, tau) * r * r;
         }
-        f + self.pen.iter().zip(b).map(|(q, x)| q * x * x).sum::<f64>()
+        f + self.frozen_loss(b) + self.pen.iter().zip(b).map(|(q, x)| q * x * x).sum::<f64>()
     }
 
     /// The penalty of the rows held, into `pen`, in sums form: `r V s_i` on
@@ -1282,6 +1441,15 @@ impl Fit {
         for i in 0..p {
             self.g[at(i, i)] += self.pen[i];
         }
+        if !self.frozen_g.is_empty() {
+            for (g, f) in self.g.iter_mut().zip(&self.frozen_g) {
+                *g += f;
+            }
+            for (c, f) in self.c.iter_mut().zip(&self.frozen_c) {
+                *c += f;
+            }
+            counted += p;
+        }
         let enough = if self.ridge > 0.0 { 1 } else { p };
         counted >= enough
             && (chol_solve(&self.g, &self.c, p, &mut self.l, out)
@@ -1307,6 +1475,11 @@ impl Fit {
         tau: f64,
         out: &mut Vec<f64>,
     ) -> bool {
+        // The frozen rows are raw sums, which no centring of the rows held
+        // reaches: a sliding buffer has the raw system or none.
+        if !self.frozen_g.is_empty() {
+            return false;
+        }
         let q = p - 1;
         let n = self.n();
         let mut cw = Vec::with_capacity(n);
@@ -1402,9 +1575,10 @@ impl Fit {
         let mut f_old = self.loss(&beta, p, tau);
         let f_floor = 8.0
             * eps
-            * (0..n)
+            * ((0..n)
                 .map(|i| self.v[i] * self.y[i] * self.y[i])
-                .sum::<f64>();
+                .sum::<f64>()
+                + self.frozen_c.get(p).copied().unwrap_or(0.0));
         let wsum: f64 = self.v.iter().sum();
         let mut seen: Vec<(Vec<bool>, f64, Vec<f64>)> = vec![(sides.clone(), f_old, beta.clone())];
         let mut best = (f_old, beta.clone());
@@ -1541,6 +1715,9 @@ fn leverage_check(
 /// centred co-moments and cross-moments over `S` in the rest; without one
 /// `G = Σ c x x' / S` and `c = Σ c x y / S`.
 fn sums_at(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> (f64, Vec<f64>, Vec<f64>) {
+    if !fit.frozen_g.is_empty() {
+        return sums_at_frozen(fit, beta, p, tau);
+    }
     let n = fit.n();
     let cw: Vec<f64> = (0..n)
         .map(|i| fit.v[i] * side_weight(fit.y[i] - dot(&fit.z[i * p..(i + 1) * p], beta), tau))
@@ -1597,6 +1774,84 @@ fn sums_at(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> (f64, Vec<f64>, Vec<f
     (s, g, c)
 }
 
+/// The replay of a one-pass fit `b_rec` against a try's fit `b` of the
+/// rows in `fit` ([`crate::refit_rule::replay`]): the expectile's estimating
+/// equations `Σ v a (y − x̃'b) x̃ = P b`, `a` the side's weight, have the
+/// sandwich `A⁻¹BA⁻¹`, `A = Σ v a x̃x̃' + P` and `B = Σ v² a² r² x̃x̃'`, the
+/// weights read as the library reads them, at their own size (`glm`'s `u`);
+/// with `v a r²` read apart from `x̃`, `B ≈ φ A` at `φ = Σ v² a² r² / Σ v
+/// a`, the
+/// rows' Pearson dispersion under the sides, so the fit's variance is `φ
+/// A⁻¹` and `L² = Δ'AΔ/φ` (the frozen rows in `A` at their frozen sides,
+/// and not in `φ`, which the rows held estimate). A factor on every weight
+/// moves `A` and `φ` alike, and so not `L`.
+fn replay_of(fit: &Fit, b_rec: &[f64], b: &[f64], p: usize, tau: f64) -> f64 {
+    let mut g = if fit.frozen_g.is_empty() {
+        vec![0.0; p * (p + 1) / 2]
+    } else {
+        fit.frozen_g.clone()
+    };
+    let (mut num, mut den) = (0.0_f64, 0.0_f64);
+    for i in 0..fit.n() {
+        let z = &fit.z[i * p..(i + 1) * p];
+        let r = fit.y[i] - dot(z, b);
+        let a = side_weight(r, tau);
+        let c = fit.v[i] * a;
+        num += c * c * r * r;
+        den += c;
+        for t in 0..p {
+            for u in 0..=t {
+                g[at(t, u)] += c * z[t] * z[u];
+            }
+        }
+    }
+    let phi = if den > 0.0 { num / den } else { f64::NAN };
+    crate::refit_rule::replay(&g, &fit.pen, b_rec, b, phi)
+}
+
+/// [`sums_at`] for a sliding buffer: the frozen rows' raw sums beside the
+/// rows held's at `beta`'s sides, `G = G_f + Σ c x̃x̃'` and `h = h_f + Σ c
+/// x̃ y`, put in the mean form from the raw totals (`S = G[0, 0]`, the
+/// means `G[t, 0]/S` and `h[0]/S`, the co-moments `G[t, u]/S − m_t m_u`
+/// and `h[t]/S − m_t ȳ`) beside an intercept, `G/S` and `h/S` without one.
+/// The rows are no longer at hand to centre on, so the co-moments carry
+/// the cancellation of the raw sums.
+fn sums_at_frozen(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> (f64, Vec<f64>, Vec<f64>) {
+    let mut g = fit.frozen_g.clone();
+    let mut c = fit.frozen_c[..p].to_vec();
+    for i in 0..fit.n() {
+        let z = &fit.z[i * p..(i + 1) * p];
+        let w = fit.v[i] * side_weight(fit.y[i] - dot(z, beta), tau);
+        for t in 0..p {
+            for u in 0..=t {
+                g[at(t, u)] += w * z[t] * z[u];
+            }
+            c[t] += w * z[t] * fit.y[i];
+        }
+    }
+    let s = fit.frozen_c[p + 1]
+        + (0..fit.n())
+            .map(|i| fit.v[i] * side_weight(fit.y[i] - dot(&fit.z[i * p..(i + 1) * p], beta), tau))
+            .sum::<f64>();
+    if s.is_nan() || s <= 0.0 {
+        return (s, vec![0.0; p * (p + 1) / 2], vec![0.0; p]);
+    }
+    g.iter_mut().for_each(|v| *v /= s);
+    c.iter_mut().for_each(|v| *v /= s);
+    if fit.icpt {
+        let m: Vec<f64> = (0..p).map(|t| g[at(t, 0)]).collect();
+        let ybar = c[0];
+        for t in 1..p {
+            for u in 1..=t {
+                g[at(t, u)] -= m[t] * m[u];
+            }
+            c[t] -= m[t] * ybar;
+        }
+        g[0] = 1.0;
+    }
+    (s, g, c)
+}
+
 impl Expectile {
     pub fn new(cfg: ExpectileCfg) -> Result<Self, String> {
         cfg.validate()?;
@@ -1631,6 +1886,7 @@ impl Expectile {
             solve_failures: 0,
             next_on_rows: false,
             warning: None,
+            room_notice: None,
             work: Work::default(),
             kish: Default::default(),
             kish_window: false,
@@ -2119,69 +2375,48 @@ impl Expectile {
     }
 
     /// Target `j`'s first rows fitted exactly, and its sums rebuilt at the
-    /// converged sides (the module docs). Under `adaptive_check`, checks
-    /// leverage and Kish criteria before committing (always committing at
-    /// `adaptive_cap_rows` so `max_state_bytes` is never exceeded); a check
-    /// that does not commit installs its fit and sums all the same, so the
-    /// rows until the next check are the one pass's from it.
-    fn run_refit(&mut self, j: usize, adaptive_check: bool) {
-        let (nf, p) = (self.cfg.n_features, self.cfg.k_total());
+    /// converged sides (the module docs). Under adaptive refit (`due`), a
+    /// try at a doubling commits where the leverage and Kish criteria hold
+    /// and its replay passes, never at the first try; a try that does not
+    /// commit installs its fit and sums all the same, so the rows until the
+    /// next try are the one pass's from it, which its replay reads. At the
+    /// room a buffer whose replay has not passed slides (*The replay and the
+    /// slide*); where it passed, or no fit converged, the room commits.
+    fn run_refit(&mut self, j: usize, due: Option<RefitDue>) {
         let tau = self.cfg.expectile;
-        let icpt = self.cfg.fit_intercept;
-        let cap_rows = self.cfg.adaptive_cap_rows();
-        let at_cap = !adaptive_check || self.refit[j].learned >= cap_rows;
         // Read before the check starts the count again.
         let plateau_kept = crate::refit_rule::plateaued(self.refit[j].kept, self.refit[j].kept_mid);
-        let fit = &mut self.work.fit;
-        fit.ridge = self.cfg.ridge;
-        fit.icpt = icpt;
-        fit.raw = !self.cfg.standardize;
-        fit.clear();
-        for row in self.refit[j].rows.chunks_exact(nf + 2) {
-            if icpt {
-                fit.z.push(1.0);
+        self.load_fit(j);
+        let sliding = self.refit[j].frozen > 0;
+        let p = self.cfg.k_total();
+        let warm = (self.fitted[j] || sliding).then(|| self.beta[j].clone());
+        let got = self.work.fit.refit(p, tau, warm.as_deref());
+        if let Some(due) = due {
+            let mut replay = f64::INFINITY;
+            if due.doubling {
+                let (committed, read) = self.adaptive_check(j, got.as_ref(), plateau_kept);
+                if committed {
+                    return;
+                }
+                replay = read;
             }
-            fit.z.extend_from_slice(&row[..nf]);
-            fit.y.push(row[nf]);
-            fit.v.push(row[nf + 1]);
-        }
-        let warm = self.fitted[j].then_some(self.beta[j].as_slice());
-        let got = fit.refit(p, tau, warm);
-        if adaptive_check && !at_cap {
-            let r = &mut self.refit[j];
-            let had_check = r.tried > 0;
-            r.tried = r.learned;
-            r.kept = 1.0;
-            r.kept_mid = 1.0;
-            let Some(got) = got.filter(|g| g.converged) else {
+            if !due.room {
                 return;
-            };
-            let fit = &self.work.fit;
-            let Some(check) = leverage_check(fit, &got.beta, p, tau) else {
-                return;
-            };
-            let settled = check.settled(fit.n());
-            let decay_plateau = had_check && plateau_kept;
-            let (s_sum, g, c) = sums_at(fit, &got.beta, p, tau);
-            // The check's fit and sums, whether or not it commits.
-            self.s[j] = s_sum;
-            self.gram[j] = g;
-            self.cross[j] = c;
-            if let Some(mom) = self.raw_moments.get_mut(j) {
-                fit.moments_into(p, mom);
             }
-            self.beta[j] = got.beta;
-            self.fitted[j] = true;
-            if settled || decay_plateau {
-                let r = &mut self.refit[j];
-                r.rows = Vec::new();
-                r.done = true;
-                r.passes = got.passes;
+            if !due.doubling && self.refit[j].replayed {
+                replay = 0.0;
             }
-            return;
+            if replay > crate::refit_rule::REPLAY_CUT {
+                self.reached_room(j);
+                if let Some(g) = got.as_ref().filter(|g| g.converged) {
+                    let b = g.beta.clone();
+                    self.slide(j, &b);
+                    return;
+                }
+            }
         }
-        self.refit[j].rows = Vec::new();
         let r = &mut self.refit[j];
+        r.free();
         r.done = true;
         let Some(got) = got else {
             r.failed = true;
@@ -2209,6 +2444,142 @@ impl Expectile {
         if let Some(sc) = self.schedule.as_mut() {
             sc.stale[j] = false;
         }
+    }
+
+    /// The refit's scratch takes target `j`'s rows held and its frozen sums.
+    fn load_fit(&mut self, j: usize) {
+        let nf = self.cfg.n_features;
+        let icpt = self.cfg.fit_intercept;
+        let fit = &mut self.work.fit;
+        fit.ridge = self.cfg.ridge;
+        fit.icpt = icpt;
+        fit.raw = !self.cfg.standardize;
+        fit.clear();
+        for row in self.refit[j].rows.chunks_exact(nf + 2) {
+            if icpt {
+                fit.z.push(1.0);
+            }
+            fit.z.extend_from_slice(&row[..nf]);
+            fit.y.push(row[nf]);
+            fit.v.push(row[nf + 1]);
+        }
+        fit.frozen_g.extend_from_slice(&self.refit[j].frozen_gram);
+        fit.frozen_c.extend_from_slice(&self.refit[j].frozen_cross);
+    }
+
+    /// An adaptive try at a doubling (the module docs): whether it
+    /// committed, and its replay. Its fit and sums are installed wherever it
+    /// converged.
+    fn adaptive_check(
+        &mut self,
+        j: usize,
+        got: Option<&Refitted>,
+        plateau_kept: bool,
+    ) -> (bool, f64) {
+        let (p, tau) = (self.cfg.k_total(), self.cfg.expectile);
+        let r = &mut self.refit[j];
+        let had_check = r.tried > 0;
+        let sliding = r.frozen > 0;
+        r.tried = r.learned;
+        r.kept = 1.0;
+        r.kept_mid = 1.0;
+        r.replayed = false;
+        let Some(got) = got.filter(|g| g.converged) else {
+            return (false, f64::INFINITY);
+        };
+        let fit = &self.work.fit;
+        // The leverages were read before the room filled: at the room only
+        // the replay decides.
+        let settled = if sliding {
+            true
+        } else {
+            let Some(check) = leverage_check(fit, &got.beta, p, tau) else {
+                return (false, f64::INFINITY);
+            };
+            check.settled(fit.n()) || (had_check && plateau_kept)
+        };
+        let replay = if had_check {
+            replay_of(fit, &self.beta[j], &got.beta, p, tau)
+        } else {
+            f64::INFINITY
+        };
+        #[cfg(test)]
+        let replayed = replay <= crate::refit_rule::REPLAY_CUT || self.work.replay_off;
+        #[cfg(not(test))]
+        let replayed = replay <= crate::refit_rule::REPLAY_CUT;
+        let (s_sum, g, c) = sums_at(fit, &got.beta, p, tau);
+        // The check's fit and sums, whether or not it commits.
+        self.s[j] = s_sum;
+        self.gram[j] = g;
+        self.cross[j] = c;
+        if let Some(mom) = self.raw_moments.get_mut(j) {
+            fit.moments_into(p, mom);
+        }
+        self.beta[j] = got.beta.clone();
+        self.fitted[j] = true;
+        let commit = settled && replayed;
+        let r = &mut self.refit[j];
+        if commit {
+            r.free();
+            r.done = true;
+            r.passes = got.passes;
+        } else {
+            r.replayed = replayed;
+        }
+        (commit, replay)
+    }
+
+    /// The buffer at the room with the replay not passed: latched once, and
+    /// said once by the bank ([`Expectile::take_room_notice`]).
+    fn reached_room(&mut self, j: usize) {
+        let r = &mut self.refit[j];
+        if !r.at_room {
+            r.at_room = true;
+            if self.room_notice.is_none() {
+                self.room_notice = Some(j);
+            }
+        }
+    }
+
+    /// The slide: the buffer's oldest [`crate::refit_rule::slide_block`]
+    /// rows frozen at the sides of the try's fit `b`, their sums added to
+    /// the frozen ones, and freed. The fit and sums are not moved: they run
+    /// on from the last doubling's, which the next doubling's replay reads.
+    fn slide(&mut self, j: usize, b: &[f64]) {
+        let (nf, p, tau) = (self.cfg.n_features, self.cfg.k_total(), self.cfg.expectile);
+        let icpt = self.cfg.fit_intercept;
+        let block = crate::refit_rule::slide_block(self.cfg.adaptive_cap_rows());
+        let r = &mut self.refit[j];
+        let width = nf + 2;
+        let n = (block as usize).min(r.rows.len() / width);
+        if r.frozen == 0 {
+            r.frozen_gram = vec![0.0; p * (p + 1) / 2];
+            r.frozen_cross = vec![0.0; p + 2];
+        }
+        let mut z = vec![1.0; p];
+        let off = usize::from(icpt);
+        for row in r.rows[..n * width].chunks_exact(width) {
+            z[off..].copy_from_slice(&row[..nf]);
+            let (y, v) = (row[nf], row[nf + 1]);
+            let c = v * side_weight(y - dot(&z, b), tau);
+            for t in 0..p {
+                for u in 0..=t {
+                    r.frozen_gram[at(t, u)] += c * z[t] * z[u];
+                }
+                r.frozen_cross[t] += c * z[t] * y;
+            }
+            r.frozen_cross[p] += c * y * y;
+            r.frozen_cross[p + 1] += c;
+        }
+        r.rows.drain(..n * width);
+        r.frozen += n as u32;
+    }
+
+    /// The first target whose adaptive refit reached the room its
+    /// `max_state_bytes` gives it while its replay had not passed (the
+    /// module docs), once: said by the bank as a notice.
+    pub fn take_room_notice(&mut self) -> Option<usize> {
+        self.room_notice.take()
     }
 
     /// Whether the default floor reads Kish's size ([`Self::kish`]).
@@ -2534,6 +2905,7 @@ impl Expectile {
                     }
                     if adaptive {
                         r.age_kept(lam);
+                        r.age_frozen(lam);
                     }
                 }
                 continue;
@@ -2552,19 +2924,25 @@ impl Expectile {
                 }
                 if adaptive {
                     r.age_kept(lam);
+                    r.age_frozen(lam);
                 }
                 r.rows.extend_from_slice(x);
                 r.rows.push(t);
                 r.rows.push(weight);
-                r.learned += 1;
+                r.learned = r.learned.saturating_add(1);
                 let (due, adaptive_check) = if self.cfg.adaptive_refit {
-                    let cap_rows = self.cfg.adaptive_cap_rows();
+                    // A try at each doubling of the learned rows, and one
+                    // where the buffer fills the room (the module docs).
                     let next_due = if r.tried == 0 {
-                        crate::refit_rule::first_check(p, cap_rows)
+                        crate::refit_rule::first_check(p, u32::MAX)
                     } else {
-                        crate::refit_rule::next_check(r.tried, cap_rows)
+                        crate::refit_rule::next_check(r.tried, u32::MAX)
                     };
-                    (r.learned >= next_due, true)
+                    let doubling = r.learned >= next_due;
+                    let frozen =
+                        crate::refit_rule::frozen_rows(r.frozen, p * (p + 3) / 2 + 2, nf + 2);
+                    let room = r.held().saturating_add(frozen) >= self.cfg.adaptive_cap_rows();
+                    (doubling || room, Some(RefitDue { doubling, room }))
                 } else {
                     let d = match self.cfg.refit_clock {
                         Some(span) => {
@@ -2574,7 +2952,7 @@ impl Expectile {
                         }
                         None => r.learned >= self.cfg.refit_rows,
                     };
-                    (d, false)
+                    (d, None)
                 };
                 if due {
                     self.run_refit(j, adaptive_check);

@@ -1375,6 +1375,16 @@ mod generated {
         }
 
         #[test]
+        fn hmm_switching(rows in stream(1, false), split in 0usize..60) {
+            contract(|| Hmm::new(hmm_switching_cfg(1, false)).unwrap(), &rows, split)?;
+        }
+
+        #[test]
+        fn hmm_switching_given(rows in stream(1, false), split in 0usize..60) {
+            contract(|| Hmm::new(hmm_switching_cfg(2, true)).unwrap(), &rows, split)?;
+        }
+
+        #[test]
         fn rcov(rows in stream(0, false), split in 0usize..60) {
             contract(|| Rcov::new(rcov_cfg()).unwrap(), &rows, split)?;
         }

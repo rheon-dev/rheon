@@ -362,6 +362,7 @@ pub use health_ks::{
 };
 pub use hmm::{
     EwCovSpherical, EwFactor, Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, HmmParams, Stabilized,
+    SwitchingCfg,
 };
 pub use hoeffding_tree_classifier::{
     DEFAULT_NB_PRIOR_ODDS, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, LeafPrediction,

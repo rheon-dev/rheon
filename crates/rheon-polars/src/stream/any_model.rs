@@ -1217,7 +1217,12 @@ impl AnyModel {
             AnyModel::Rcov(_) => None,
             // The state means, one row per state, as `ew_class` reports its
             // class means.
-            AnyModel::Hmm(m) => Some((0..m.cfg().k).map(|s| m.state_means(s).to_vec()).collect()),
+            // With a target, each regime's coefficients then its variance.
+            AnyModel::Hmm(m) => Some(
+                (0..m.cfg().k)
+                    .map(|s| m.regime_fit(s).unwrap_or_else(|| m.state_means(s).to_vec()))
+                    .collect(),
+            ),
             // corrchange has no coefficients: its outputs are the test.
             AnyModel::CorrChange(_) => None,
             // bocpd has none either: its value is the run-length posterior.
