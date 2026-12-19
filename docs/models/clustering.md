@@ -8,7 +8,7 @@ Six models assign each row to a cluster discovered from features alone or to a s
 | [`kmeans`](#kmeans--exponentially-weighted-k-means) | step | $O(K p)$ centers and per-row distances | decays center weights and scaler | refused | known count of roughly spherical clusters |
 | [`gmm`](#gmm--a-gaussian-mixture-by-online-em) | step | $O(K p^2)$ covariances, $O(K p^3)$ | decays component weights & moments | refused | soft responsibilities or unequal elliptical clusters |
 | [`micro`](#micro--density-based-clustering-any-shape) | step | $O(M p)$ micro-clusters, $O(M p)$ | decays micro-cluster weights | refused | arbitrary non-convex shapes, unknown count, or noise flags |
-| [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) | accumulate | $O(C p^2)$ full or $O(C p)$ diag | decays per-class moments & shares | snapshot subtraction | supervised QDA, LDA, or Gaussian naive Bayes |
+| [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) | accumulate | $O(C p^2)$ full or $O(C p)$ diag | decays per-class moments & shares | snapshot subtraction | supervised QDA, LDA, or naive Bayes (Gaussian, multinomial, Bernoulli, complement, categorical) |
 | [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | nonlinear piecewise classification boundaries |
 | [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) | step | $O(T \cdot N (k + C))$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot (k + C))$ | refused (accumulates every row alike) | refused | nonlinear classification with calibrated probabilities from the first rows |
 
@@ -279,7 +279,7 @@ Covariance matrices estimated from few rows are singular, yet density and Mahala
 
 *API:* [`rheon.spec.ew_class`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_class) — *Rust:* [`ewclass.rs`](../../crates/rheon-core/src/ewclass.rs) — *Outputs:* [fields](../OUTPUTS.md#ew_class)
 
-Supervised Gaussian classifier (QDA, LDA, or Gaussian naive Bayes) built on per-class exponentially weighted moments.
+Supervised classifier built on per-class exponentially weighted moments: Gaussian (QDA, LDA, or Gaussian naive Bayes), or naive Bayes over counts, indicators or categories (`likelihood`).
 
 | property | specification |
 |---|---|
@@ -309,6 +309,19 @@ s_c &\leftarrow s_c \frac{\lambda n_c}{\lambda n_c + w} \quad \text{(on the row'
 ```
 
 **Priors and regularization.** Pass `priors` (a list aligned with `classes` or a dict keyed by class name) to override empirical class shares `π_c`. For persistent regularization, pass `reg_param` in `[0, 1]` for `(1 - reg_param) · C_c + reg_param · I`. Under `covariance_type="diag"`, pass `var_smoothing` to add `var_smoothing · max_i total_var_i` via the law of total variance. Setting either regularizer defaults `precision_prior` to `0.0`.
+
+**Discrete naive Bayes (`likelihood`).** Gaussian naive Bayes is `covariance_type="diag"`, the default `likelihood="gaussian"`. For features that are counts, indicators or categories, `likelihood` selects scikit-learn's other four naive Bayes estimators. Each class keeps decayed weighted counts, `N_c = λ n_c` and `S_cj = λ n_c μ_cj`, held in mean form like a `"diag"` class's means, so the fit at a row is exact: the estimator of the same name fitted on every learned row before it with `sample_weight` equal to the row's weight times `0.5 ** (age / half_life)`, with the same `alpha` (the count each slot starts with, default `1`), `binarize` and `norm`. With `π_c` the class share (or `priors`) and `p` features:
+
+```math
+\begin{aligned}
+\texttt{"multinomial"}:\quad \ell_c &= \ln \pi_c + \textstyle\sum_j x_j \left[\ln(S_{cj} + \alpha) - \ln(\sum_i S_{ci} + \alpha p)\right] \\
+\texttt{"bernoulli"}:\quad \ell_c &= \ln \pi_c + \textstyle\sum_j \left[b_j \ln(S_{cj} + \alpha) + (1 - b_j) \ln(N_c - S_{cj} + \alpha)\right] - p \ln(N_c + 2\alpha), \quad b_j = \mathbf{1}[x_j > \texttt{binarize}] \\
+\texttt{"complement"}:\quad \ell_c &= -\textstyle\sum_j x_j L_{cj}, \quad L_{cj} = \ln \frac{r_{cj}}{\sum_i r_{ci}}, \quad r_{cj} = \sum_{c'} S_{c'j} - S_{cj} + \alpha \quad (\texttt{norm}: L_{cj} / \textstyle\sum_i L_{ci}) \\
+\texttt{"categorical"}:\quad \ell_c &= \ln \pi_c + \textstyle\sum_j \left[\ln(S_{c,j,x_j} + \alpha) - \ln(N_c + \alpha m_j)\right]
+\end{aligned}
+```
+
+`"multinomial"` and `"complement"` read counts or frequencies at `0` or above (a tf-idf weight is one); `"complement"` reads no class prior, as scikit-learn's does with two or more classes. `"categorical"` reads codes `0` to `m_j − 1`, with `n_categories=[m_1, …, m_p]` declared up front, so its state is bounded before the first row. A row a likelihood cannot read (a count below `0`, or a value that is not one of its feature's codes) is withheld as `feature_negative` or `feature_not_a_category` and teaches nothing. `coef` holds each class's mean of what it counts, one entry per category under `"categorical"` (named `<feature>=<code>`). Each class keeps `24 k'` bytes, `k' = p` (or `Σ m_j` under `"categorical"`), and about `100` bytes besides; a window adds `16 k'` a class and its stored copies. The classes are held to `max_state_bytes`, by default the larger of `256 KiB` and what `"multinomial"` holds at the same width.
 
 **Covariance shrinkage (`shrinkage`, `shrinkage_target`).** On `"full"` or `"tied"` covariances, setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight in `[0, 1]` shrinks each class covariance (or the pooled covariance under `"tied"`) before `precision_prior` is added. Under the default `shrinkage_target="diagonal"`, the target is $\mathop{\mathrm{diag}}\nolimits(C_c)$ and shrinkage intensity is estimated on the off-diagonal entries of the correlation matrix, excluding diagonal self-variance and trace terms. That keeps the discriminant equivariant under per-feature rescaling. At two or three strongly correlated features, shrinkage can still move correlations slightly farther from the truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu_c I$ when features share units, or pass a custom PSD matrix with a fixed float `shrinkage`.
 

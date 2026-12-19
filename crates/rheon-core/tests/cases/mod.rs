@@ -3592,7 +3592,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading covariance regularizer (`reg_param`).
+        // Fixed priors and a covariance regularizer (`reg_param`).
         case!(
             "ew_class_priors_reg",
             "EwClass",
@@ -3602,11 +3602,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.2, 0.3, 0.5]),
                     reg_param: Some(0.15),
-                    var_smoothing: None,
-                    naive_bayes: None,
+                    ..Default::default()
                 },
             )
             .unwrap(),
@@ -3632,7 +3631,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading variance floor (`var_smoothing`) on diagonal.
+        // Fixed priors and a variance floor (`var_smoothing`) on diagonal.
         case!(
             "ew_class_var_smoothing",
             "EwClass",
@@ -3643,11 +3642,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.25, 0.25, 0.5]),
-                    reg_param: None,
                     var_smoothing: Some(1e-2),
-                    naive_bayes: None,
+                    ..Default::default()
                 },
             )
             .unwrap(),
