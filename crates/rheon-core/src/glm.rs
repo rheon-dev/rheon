@@ -244,7 +244,12 @@
 //! of the rows of a room around it, rather than at the fit before it, and
 //! at a fit that does not inherit the recursion's own lag. A target that
 //! reaches the room with its replay not passed is said once by the bank
-//! and counted in `summary()`'s `refit_at_room`. The frozen sums cost
+//! and counted in `summary()`'s `refit_at_room`. Under the inverse and
+//! power links the room commits instead: their deviance is far from a
+//! quadratic away from the fit it was read at (one Gamma row a million
+//! times the rest, under the inverse link, left a slid fit 0.7 from the
+//! batch fit's), so the frozen rows would not stand for themselves; the
+//! notice and the count are the same. The frozen sums cost
 //! `8 (k(k+1)/2 + k)` bytes a target beside the room, and the room is held
 //! until the replay passes: on a stream whose batch fit never settles (a
 //! coefficient drifting with no decay asked), for the stream's life, and
@@ -2463,6 +2468,14 @@ impl Glm {
     /// a notice. Each target's latch is its [`RefitStatus::at_room`].
     pub fn take_room_notice(&mut self) -> Option<usize> {
         self.room_notice.take()
+    }
+
+    /// Whether a refit at its room slides (the module docs): every link
+    /// defined at 0 does; under the inverse and power links the frozen
+    /// rows' quadratic is no stand-in for their deviance away from the fit
+    /// it was read at, and the room commits.
+    pub fn refit_slides(&self) -> bool {
+        self.cfg.family().link.defined_at_zero()
     }
 
     /// Per target, `[intercept, slopes…]` on the link's scale.
@@ -5776,7 +5789,12 @@ impl OnlineModel for Glm {
                             crate::refit_rule::next_check(r.tried, u32::MAX)
                         };
                         let doubling = r.learned >= next_due;
-                        let room = r.held() >= self.cfg.adaptive_cap_rows();
+                        let frozen = crate::refit_rule::frozen_rows(
+                            r.frozen,
+                            p * (p + 3) / 2,
+                            self.cfg.buffer_width(),
+                        );
+                        let room = r.held().saturating_add(frozen) >= self.cfg.adaptive_cap_rows();
                         (doubling || room, Some(RefitDue { doubling, room }))
                     } else {
                         let d = match (self.cfg.refit_clock, now) {

@@ -1060,6 +1060,10 @@ pub struct Robust {
     ridge_relative: bool,
     #[serde(skip)]
     warning: Option<u64>,
+    /// The first target whose adaptive refit reached the room with its
+    /// replay not passed, not yet taken by the bank. Never state.
+    #[serde(skip)]
+    room_notice: Option<usize>,
     #[serde(skip)]
     cap_for_test: Option<u64>,
     /// Per-target dirty flag for lazily deferring [`Self::refresh_spread_scale`]
@@ -1162,6 +1166,7 @@ impl Serialize for Robust {
             warned,
             ridge_relative,
             warning: _,
+            room_notice: _,
             cap_for_test: _,
             spread_scale_dirty: _,
             decay_cache: _,
@@ -1283,6 +1288,7 @@ impl std::fmt::Debug for Robust {
             warned,
             ridge_relative,
             warning: _,
+            room_notice: _,
             cap_for_test: _,
             spread_scale_dirty: _,
             decay_cache: _,
@@ -1618,6 +1624,7 @@ impl Robust {
             warned: false,
             ridge_relative: false,
             warning: None,
+            room_notice: None,
             cap_for_test: None,
             spread_scale_dirty: Vec::new(),
             decay_cache: crate::shrink::ExpCache::default(),
@@ -1826,7 +1833,10 @@ impl Robust {
     /// residuals' spread about their own median. Where the leverages settle
     /// it, the rows split at the last try must agree too, each half fit by
     /// the model's own estimate from unit weights ([`Self::half_fit`]).
-    fn try_settled(&self, rows: &Rows<'_>, b: &[f64]) -> bool {
+    ///
+    ///
+    /// And the try's `replay` ([`Self::replay_of`]) must pass.
+    fn try_settled(&self, rows: &Rows<'_>, b: &[f64], replay: f64) -> bool {
         let n = rows.len();
         let intercept = self.cfg.fit_intercept;
         let r: Vec<f64> = (0..n)
@@ -1835,6 +1845,7 @@ impl Robust {
         let v = rows.decayed_weights();
         let rho = self.rho_at(rows, &r, &v, &rows.scale_weights(), self.cfg.k_total());
         let cols = self.cfg.set_of(self.cfg.weighing_set());
+        let passed = replay <= crate::refit_rule::REPLAY_CUT;
         let q = cols.map_or(self.cfg.n_features, <[usize]>::len);
         let pen = vec![
             if self.cfg.ridge > 0.0 {
@@ -1845,22 +1856,81 @@ impl Robust {
             q
         ];
         let first = crate::refit_rule::first_check(self.cfg.k_total(), self.cfg.refit_rows);
-        crate::huber_refit::try_settled(rows, rho, intercept, cols, &pen, first, |h, v, vs| {
-            self.half_fit(h, v, vs)
-        })
+        let settled =
+            crate::huber_refit::try_settled(rows, rho, intercept, cols, &pen, first, |h, v, vs| {
+                self.half_fit(h, v, vs)
+            });
+        settled && passed
+    }
+
+    /// The replay of a try's fit `b` of `rows` against the one-pass fit
+    /// `b_rec` the stream ran from the last try's
+    /// ([`crate::huber_refit::m_replay`]): `∞` where no try came before.
+    fn replay_of(&self, rows: &Rows<'_>, b: &[f64], b_rec: Option<&[f64]>) -> f64 {
+        let Some(b_rec) = b_rec else {
+            return f64::INFINITY;
+        };
+        let intercept = self.cfg.fit_intercept;
+        let r: Vec<f64> = (0..rows.len())
+            .map(|i| rows.y(i) - fitted(b, rows.x(i), intercept))
+            .collect();
+        let v = rows.decayed_weights();
+        let (_, unit) = self.rho_unit_at(rows, &r, &v, &rows.scale_weights(), self.cfg.k_total());
+        let cols = self.cfg.set_of(self.cfg.weighing_set());
+        crate::huber_refit::m_replay(rows, cols, intercept, b_rec, b, unit)
+    }
+
+    /// The end of an adaptive try or of the refit at the room, once its fit
+    /// `b` is installed: a try its rows do not settle, or whose replay does
+    /// not pass, hands its rows back (`true`); the refit at the room, whose
+    /// replay has not passed, is marked and said once (docs/PLAN.md task
+    /// 815) and ends there, as no slide is built for these losses.
+    fn try_outcome(
+        &mut self,
+        j: usize,
+        rows: &Rows<'_>,
+        b: &[f64],
+        b_rec: Option<&[f64]>,
+        trying: bool,
+        ran_to_cap: bool,
+    ) -> bool {
+        let replay = self.replay_of(rows, b, b_rec);
+        if trying {
+            return ran_to_cap || !self.try_settled(rows, b, replay);
+        }
+        let passed = replay <= crate::refit_rule::REPLAY_CUT;
+        if b_rec.is_some() && !passed && self.refit[j].reach_room() && self.room_notice.is_none() {
+            self.room_notice = Some(j);
+        }
+        false
     }
 
     /// The fit's variance per row of information in units of its scale at
     /// the residuals `r` of the rows of weight above 0 in `v` (the fit's;
     /// `vs` the scale's), `k` coefficients ([`Self::try_settled`]).
     fn rho_at(&self, rows: &Rows<'_>, r: &[f64], v: &[f64], vs: &[f64], k: usize) -> f64 {
+        self.rho_unit_at(rows, r, v, vs, k).0
+    }
+
+    /// [`Self::rho_at`], and the fit's variance per row of information in
+    /// the target's own units, `ρ S²`: `S` Huber's scale `s`, or under the
+    /// quantile loss the noise's `σ`, so `τ(1 − τ)/f²`. NaN where no scale.
+    fn rho_unit_at(
+        &self,
+        rows: &Rows<'_>,
+        r: &[f64],
+        v: &[f64],
+        vs: &[f64],
+        k: usize,
+    ) -> (f64, f64) {
         let n = rows.len();
         let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
         let scale = scale_of(self.cfg.huber_scale, &absr, vs);
         match self.cfg.loss {
             RobustLoss::Huber { delta } => {
                 let norm = self.cfg.norm;
-                crate::huber_refit::m_rho(r, v, scale, |ri| {
+                let unit = scale.map_or(f64::NAN, |s| s * s);
+                let rho = crate::huber_refit::m_rho(r, v, scale, |ri| {
                     let s = scale.unwrap_or(1.0);
                     if norm.is_huber() {
                         let cut = delta * s;
@@ -1871,7 +1941,8 @@ impl Robust {
                         let e = 1e-6 * s;
                         (psi(ri), (psi(ri + e) - psi(ri - e)) / (2.0 * e))
                     }
-                })
+                });
+                (rho, rho * unit)
             }
             RobustLoss::Quantile { tau } => {
                 // The noise's own scale, about the residuals' median: a
@@ -1890,9 +1961,10 @@ impl Robust {
                         let sv: f64 = v.iter().sum();
                         let inside: f64 = (0..n).filter(|&i| absr[i] < h).map(|i| v[i]).sum();
                         let f = inside / (2.0 * h * sv);
-                        tau * (1.0 - tau) / (f * sn).powi(2)
+                        let rho = tau * (1.0 - tau) / (f * sn).powi(2);
+                        (rho, rho * sn * sn)
                     }
-                    _ => 1.0,
+                    _ => (1.0, f64::NAN),
                 }
             }
         }
@@ -2354,6 +2426,9 @@ impl Robust {
         } else {
             None
         };
+        // The one-pass fit run from the last try's, which this try's replay
+        // reads; none before a try has installed one.
+        let b_rec = beta.clone().filter(|_| self.refit[j].tried());
         let intercept = self.cfg.fit_intercept;
         let mut z = vec![0.0; k];
         let mut absr = vec![0.0; n];
@@ -2553,7 +2628,7 @@ impl Robust {
                 let cap = self.refit_cap();
                 self.refit[j].reopen(held, &absr, nf, cap);
             }
-        } else if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {
+        } else if self.try_outcome(j, &rows, &b, b_rec.as_deref(), trying, ran_to_cap) {
             // An adaptive try whose fit its rows do not settle: the fit and
             // the scale it rebuilt stand for the rows until the next try,
             // which refits every row from the first.
@@ -2681,6 +2756,14 @@ impl Robust {
         self.cap_for_test
             .or(self.cfg.max_state_bytes)
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
+    }
+
+    /// The first target whose adaptive refit reached the room its
+    /// `max_state_bytes` gives it while its replay had not passed (the
+    /// module docs of [`crate::huber_refit`]), once: said by the bank as a
+    /// notice. Each target's latch is its [`crate::RefitStatus::at_room`].
+    pub fn take_room_notice(&mut self) -> Option<usize> {
+        self.room_notice.take()
     }
 
     /// Hold a span's buffers to `bytes` in place of their cap, for a test.

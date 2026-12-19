@@ -84,14 +84,16 @@ fn m8_5_a_tail_levels_count_is_the_heavy_sides() {
 }
 
 /// M8-5: **at the 0.99 expectile the default fit is the exact one's.**
-/// 2,000 rows of three coefficients and exponential noise, no decay: the
+/// 2,100 rows of three coefficients and exponential noise, no decay (the
+/// replay commits at 2,048, the one pass 1.25 standard errors from the
+/// batch fit at 1,024, PLAN 815): the
 /// default model's fitted values at its rows are within the exact batch
 /// expectile's own yardstick, `RMS · √(p/n)`, of the exact fit of every row
 /// (the review measured 1.9 yardsticks with the raw weights' count deciding
 /// the commit, 0.6 with the fit's).
 #[test]
 fn m8_5_the_default_tail_fit_is_the_exact_ones() {
-    let rows = stream_of(2, 2000, 12);
+    let rows = stream_of(2, 2100, 12);
     let mut m = Expectile::new(adaptive(2, 0.99)).unwrap();
     for (x, y) in &rows {
         m.step(x, &[Some(*y)], 1.0, 1.0);

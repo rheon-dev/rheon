@@ -68,7 +68,12 @@
 //! outliers in the first rows alone leave a fit the leverages call settled)
 //! -- or where the rows of the last try keep
 //! under 7.5% of their weight (a decay has made the oldest rows' share
-//! small), or at the room's last try. `ρ` is what a share of outliers
+//! small) -- and, after the first try, its replay passes: the one-pass fit
+//! run from the last try's is within a quarter of a standard error of the
+//! try's fit ([`m_replay`]; [`crate::refit_rule`], *The replay*). The
+//! room's last try commits whatever it reads; where its replay has not
+//! passed it is said once and counted (`summary()`'s `refit_at_room`).
+//! `sgd(loss = "huber")` reads no replay. `ρ` is what a share of outliers
 //! raises: with a fifth of the rows shifted by 50 noise scales it reads
 //! about 1.4 at the converged fit (1.34 to 1.46 over 20 seeds of 2,000
 //! rows, statsmodels' `RLM` as the fit), so the fit waits for about 1.4
@@ -251,6 +256,64 @@ where
     }
 }
 
+/// The replay of an M-estimate's try (docs/PLAN.md task 815): the one-pass
+/// fit `b_rec` the stream ran since the last try installed its fit,
+/// against this try's fit `b` of the rows `rows`, over the coefficients of
+/// the columns `cols` (all where `None`) and the intercept, in the batch
+/// fit's own standard errors ([`crate::refit_rule::replay`]):
+///
+/// ```text
+/// L² = (b_rec − b)'H(b_rec − b) / (u ρ S²),    H = Σ v z z',   u = Σ v²/Σ v
+/// ```
+///
+/// An M-estimate's variance is the sandwich `H⁻¹ (Σ v² ψ² z z') H⁻¹ /
+/// E[ψ']²`; with `ψ²` read apart from `z` it is `u ρ S² H⁻¹`, `u` the
+/// weights' own size (a factor on every weight moves `H` and `u` alike, and
+/// so not `L`) and `ρ S²` the variance per row of information, `unit` here:
+/// Huber's `κ s²` ([`m_rho`]), the quantile's `τ(1 − τ)/f²` (Koenker 2005,
+/// §3.2). The
+/// ridge is left out of `H`: it holds the fit as much at every later row
+/// as at the try, and leaving it out reads the gap no smaller than it is.
+/// `∞` where `unit` is not a number above 0.
+pub(crate) fn m_replay(
+    rows: &Rows<'_>,
+    cols: Option<&[usize]>,
+    intercept: bool,
+    b_rec: &[f64],
+    b: &[f64],
+    unit: f64,
+) -> f64 {
+    let n = rows.len();
+    let q = cols.map_or_else(|| rows.x(0).len(), <[usize]>::len);
+    let k = q + usize::from(intercept);
+    if n == 0 || b.len() != k || b_rec.len() != k || !(unit > 0.0 && unit.is_finite()) {
+        return f64::INFINITY;
+    }
+    let v = rows.decayed_weights();
+    let mut h = vec![0.0; k * (k + 1) / 2];
+    let mut z = vec![1.0; k];
+    let off = usize::from(intercept);
+    let (mut sv, mut sv2) = (0.0, 0.0);
+    for (i, &vi) in v.iter().enumerate() {
+        if !(vi > 0.0) {
+            continue;
+        }
+        sv += vi;
+        sv2 += vi * vi;
+        let x = rows.x(i);
+        match cols {
+            Some(idx) => idx.iter().enumerate().for_each(|(t, &c)| z[off + t] = x[c]),
+            None => z[off..].copy_from_slice(x),
+        }
+        for t in 0..k {
+            for u in 0..=t {
+                h[t * (t + 1) / 2 + u] += vi * z[t] * z[u];
+            }
+        }
+    }
+    crate::refit_rule::replay(&h, &[], b_rec, b, unit * sv2 / sv)
+}
+
 /// An M-estimate's variance per row of information in units of its scale
 /// `s`, Huber's (1981, §7.6) `κ = E[ψ²] / (s E[ψ'])²`, the expectations over
 /// the rows at their weights `v`: each row's `(ψ_i, ψ'_i)` from `psi`. For
@@ -417,6 +480,17 @@ pub(crate) struct RefitBuf {
     /// for none.
     #[serde(default)]
     next_try: u32,
+    /// Under the adaptive refit, whether a try has installed its fit and
+    /// handed the rows back: the one-pass fit since is the one a later
+    /// try's replay reads ([`crate::refit_rule::replay`]).
+    #[serde(default)]
+    tried: bool,
+    /// Whether the adaptive refit reached the room with its replay not
+    /// passed (latched): counted in `summary()`'s `refit_at_room`. Both
+    /// written always, before `first`, so a compact (positional) file,
+    /// which `first` left out ends, reads back too.
+    #[serde(default)]
+    at_room: bool,
     /// Under a refit over a span of the clock, the stamp of the target's
     /// first learned row (task 538). Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,6 +546,10 @@ struct RefitBufFile {
     #[serde(default)]
     next_try: u32,
     #[serde(default)]
+    tried: bool,
+    #[serde(default)]
+    at_room: bool,
+    #[serde(default)]
     first: Option<crate::Stamp>,
 }
 
@@ -493,6 +571,8 @@ impl From<RefitBufFile> for RefitBuf {
             resid: f.resid,
             next_try: f.next_try,
             first: f.first,
+            tried: f.tried,
+            at_room: f.at_room,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
         };
@@ -566,6 +646,8 @@ impl RefitBuf {
             resid: None,
             next_try: 0,
             first: None,
+            tried: false,
+            at_room: false,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
         }
@@ -654,7 +736,7 @@ impl RefitBuf {
             abandoned: self.abandoned,
             failed: self.failed,
             over_budget: self.over_budget,
-            at_room: false,
+            at_room: self.at_room,
         }
     }
 
@@ -784,6 +866,7 @@ impl RefitBuf {
     /// (so the scale read while it waits is the try's), and the next try at
     /// twice the rows.
     pub(crate) fn reopen(&mut self, t: Taken, absr: &[f64], nf: usize, cap: u32) {
+        self.tried = true;
         self.rows = t.rows;
         self.ages = t.ages;
         self.resid = t.resid.map(|_| absr.to_vec());
@@ -937,6 +1020,17 @@ impl RefitBuf {
             .saturating_mul(8)
             .saturating_add((e as u64).saturating_mul(48))
             .saturating_add(std::mem::size_of::<Option<crate::Stamp>>() as u64)
+    }
+
+    /// Whether a try has installed its fit and handed the rows back
+    /// ([`Self::reopen`]).
+    pub(crate) fn tried(&self) -> bool {
+        self.tried
+    }
+
+    /// Latch the room's mark; `true` the first time.
+    pub(crate) fn reach_room(&mut self) -> bool {
+        !std::mem::replace(&mut self.at_room, true)
     }
 
     /// The rows, runs and `|e|`, taken: the buffer is done and holds none

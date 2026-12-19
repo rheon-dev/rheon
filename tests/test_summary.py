@@ -43,6 +43,9 @@ SUMMARY_SCHEMA = {
     # The targets that gave the refit of their first rows up to the
     # spec's `refit_budget` (task 277).
     "refit_given_up": pl.Int64,
+    # The targets whose adaptive refit filled its room before the one-pass
+    # fit agreed with the batch fit (PLAN 815).
+    "refit_at_room": pl.Int64,
     # Under `label_clock`, the rows with no label time and the held rows
     # dropped unlearned (task 341); 0 elsewhere.
     "labels_missing": pl.Int64,

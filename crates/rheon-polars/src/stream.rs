@@ -3663,11 +3663,6 @@ fn drain_model_notice(spec: &Spec, model: &mut AnyModel, notified: &mut Notified
                 notified.raise(krls_drift::krls_drift_notice(spec, &drift));
             }
         }
-        AnyModel::Glm(m) => {
-            if let Some(j) = m.take_room_notice() {
-                notified.raise(refit_room::refit_room_notice(spec, j));
-            }
-        }
         _ => {}
     }
 }
@@ -3778,7 +3773,7 @@ fn run_instance(
     // PLAN 548 to 505).
     let has_model_notice = matches!(
         inst.model.get(),
-        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_) | AnyModel::Krls(_) | AnyModel::Glm(_)
+        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_) | AnyModel::Krls(_)
     );
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
@@ -5621,6 +5616,9 @@ fn run_instance(
     if inst.model.is_learn() {
         inst.model.get_mut().flush(inst.shards);
     }
+    // An adaptive refit that reached its room is said once, at the end of
+    // the run that reached it: nothing a row reads waits on the words.
+    refit_room::drain_room_notice(inst.spec, inst.model.get_mut(), inst.notified);
     if trace_parts && !plans.is_empty() {
         inst.record_parts();
     }
