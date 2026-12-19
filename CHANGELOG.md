@@ -181,7 +181,8 @@ functions or window operators, outside the `Moves:` grammar.
   its standard errors about `sqrt(u)` too wide. Each is read as a feature
   is: a null skips the row (all-null outputs, nothing learned, no clock
   moved, counted in `rows_skipped`), and an exposure not above 0 refuses
-  the chunk naming its row. A row's prediction includes its own offset,
+  the chunk naming its row. Either may be a column of any number type, in
+  a frame of any number of Polars chunks. A row's prediction includes its own offset,
   which is known before its target. Every link takes them: under the log
   link the level a target waits for folds each row's offset into its
   target and weight exactly (`y e^(-o)` at `w e^((2-p) o)`); under the

@@ -280,3 +280,62 @@ def test_an_offset_that_is_the_target_is_refused():
     with pytest.raises(ValueError) as e:
         rp.ModelBank([spec("poisson", "log", offset="y")])
     assert "is both a target and an offset or exposure" in str(e.value), str(e.value)
+
+
+def _pieces(df: pl.DataFrame, rows: int) -> pl.DataFrame:
+    """``df`` as one frame of Polars chunks of ``rows`` rows each, not
+    rechunked: what a concatenation, a sort or a sample hands the bank."""
+    parts = [df.slice(i, rows) for i in range(0, df.height, rows)]
+    return pl.concat(parts, rechunk=False)
+
+
+@pytest.mark.parametrize("rows", [1, 7, 300])
+@pytest.mark.parametrize(
+    "kw",
+    [dict(offset="o"), dict(exposure="u"), dict(offset="o", exposure="u")],
+    ids=["offset", "exposure", "both"],
+)
+def test_a_frame_of_many_chunks_moves_nothing(kw, rows, tmp_path):
+    """An offset and an exposure in a frame of several Polars chunks: the
+    eager call, the IO plugin over a query and the bank fed the chunks one
+    at a time each give the one-chunk frame's numbers. An exposure in more
+    than one chunk was refused as a column of the wrong type: the bank reads
+    it as a feature, in parts, and its check read one whole array."""
+    X, y, o = stream("poisson", "log", 600)
+    df = frame(X, y, o)
+    s = spec("poisson", "log", half_life=100.0, refit_rows=60, **kw)
+    whole = rp.ModelBank([s]).fit_predict(df).select(pl.col("m").struct.unnest()).drop("coef")
+    many = _pieces(df, rows)
+    assert many.n_chunks() == -(-df.height // rows)
+    eager = rp.ModelBank([s]).fit_predict(many).select(pl.col("m").struct.unnest()).drop("coef")
+    assert whole.equals(eager, null_equal=True)
+    framed = many.rheon.fit_predict([s]).select(pl.col("m").struct.unnest()).drop("coef")
+    assert whole.equals(framed, null_equal=True)
+    path = tmp_path / "many.parquet"
+    many.write_parquet(path, row_group_size=rows)
+    plugin = (
+        pl.scan_parquet(path)
+        .rheon.fit_predict([s], chunk_size=rows)
+        .collect()
+        .select(pl.col("m").struct.unnest())
+        .drop("coef")
+    )
+    assert whole.equals(plugin, null_equal=True)
+    bank = rp.ModelBank([s])
+    fed = pl.concat(list(bank.fit_predict_batches(many.lazy(), chunk_size=rows)))
+    assert whole.equals(fed.select(pl.col("m").struct.unnest()).drop("coef"), null_equal=True)
+
+
+def test_an_exposure_of_integers_is_read_as_a_number():
+    """An exposure column of integers, as a count of days at risk is, reads
+    as its values in `Float64`: the same fit as the column cast."""
+    X, y, o = stream("poisson", "log", 300)
+    days = np.random.default_rng(5).integers(1, 30, 300)
+    df = frame(X, y, o).with_columns(d=pl.Series(days, dtype=pl.Int64))
+    s = spec("poisson", "log", half_life=100.0, exposure="d")
+    a = rp.ModelBank([s]).fit_predict(df)
+    b = rp.ModelBank([s]).fit_predict(df.with_columns(pl.col("d").cast(pl.Float64)))
+    assert a.select("m").equals(b.select("m"), null_equal=True)
+    many = _pieces(df, 7)
+    c = rp.ModelBank([s]).fit_predict(many)
+    assert a.select("m").equals(c.select("m"), null_equal=True)

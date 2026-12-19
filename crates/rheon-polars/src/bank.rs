@@ -411,14 +411,20 @@ fn refuse_exposure(chunk: &ArrowChunk, spec: &Spec) -> PolarsResult<()> {
     else {
         return Ok(());
     };
-    let v = f64_values(chunk.f64(spec, "exposure", c)?);
-    if let Some(j) = v.iter().position(|&u| usable(u) && u <= 0.0) {
+    // Read as the bank reads it, as a feature: in the type and the parts
+    // the chunk holds it in (a frame of several Polars chunks hands it over
+    // in parts, and an integer column as integers).
+    let u = chunk.feature(spec, c)?;
+    if let Some((j, v)) = (0..u.len())
+        .map(|j| (j, u.at(j)))
+        .find(|&(_, v)| usable(v) && v <= 0.0)
+    {
         polars_bail!(ComputeError:
             "spec {:?}: exposure column {:?} has the value {} at row {} (counting from 0), \
              but an exposure must be above 0: its log is added to the row's linear \
              index. Set it to null on rows the model should skip, or drop the rows of \
              no exposure, which carry no information on a rate.",
-            spec.name, c, v[j], chunk.rows().at(j)
+            spec.name, c, v, chunk.rows().at(j)
         );
     }
     Ok(())
