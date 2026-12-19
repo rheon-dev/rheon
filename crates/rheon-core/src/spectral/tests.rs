@@ -409,7 +409,9 @@ fn lomb_scargle_withholds_an_undetermined_fit() {
 
 /// Under Lomb-Scargle a period below twice `spacing` is taken, an even
 /// clock's limit that does not apply, and an infinite one is refused; the
-/// state holds `8 (6F + 5)` a target with `detrend`, and goes on to the bit.
+/// state holds `8 (6F + 7)` a target with `detrend` and no window (its
+/// anchor, its count of roundings and its clock owed), and goes on to the
+/// bit.
 #[test]
 fn lomb_scargle_settings_and_state() {
     let c = SpectralCfg {
@@ -417,7 +419,7 @@ fn lomb_scargle_settings_and_state() {
         ..cfg(vec![0.1, 3.0], Decay::Halflife(40.0))
     };
     let mut m = Spectral::new(c.clone()).unwrap();
-    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 5) + 8);
+    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 7) + 8);
     let e = Spectral::new(SpectralCfg {
         frequencies: vec![0.0],
         ..c.clone()
@@ -428,7 +430,9 @@ fn lomb_scargle_settings_and_state() {
     for v in &x[..100] {
         m.step(&[], &[Some(*v)], 0.7, 1.0);
     }
-    let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+    // Named, as every file the library writes is: a field left out (no
+    // window, no anchor) would shift the next one in a positional array.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     let mut back = Spectral::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
     for v in &x[100..] {
         let a = m.step(&[], &[Some(*v)], 1.3, 1.0);

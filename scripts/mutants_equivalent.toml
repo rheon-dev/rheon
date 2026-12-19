@@ -4435,7 +4435,7 @@ runs"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "shift_due"
 mutation = "replace || with &&"
-line_has = "fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+line_has = "fn shift_due([a, b, s, q]: [f64; 4], c: Option<f64>) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
 columns = [19]
 why = """`a` is a sum of non-negative weights, so below 0 never, and a NaN or a \
 0 makes every other conjunct fail: `m = b / a` is infinite or not a \
@@ -4457,12 +4457,13 @@ either way; `a` is a sum of non-negative weights, never below 0"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "anchor_move"
 mutation = "replace || with &&"
-line_has = "fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {\n    if a.is_nan() || a <= 0.0 {"
+line_has = "    shift: bool,\n) -> Anchor {\n    if a.is_nan() || a <= 0.0 {"
 columns = [19]
 why = """`a <= 0` or NaN with the guard gone: `m = b / a` is infinite or NaN \
-and `d = dev − m` too, so `rounding = 8 ε (a²/q) |m|` is NaN (`0 · ∞`) \
-or `d.abs() > rounding` is false: `Keep` either way; a negative `a` is \
-no sum of weights"""
+and `d = dev − m` too, so `rounding = 8 ε c |m|` (`c` Kish's `a²/q` or \
+`2G/a`, each 0, infinite or NaN at such an `a`) is NaN or infinite, and \
+`d.abs() > rounding` is false: `Keep` either way; a negative `a` is no \
+sum of weights"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/streampca.rs"

@@ -8,7 +8,8 @@
 //! reference, the weight learned. No field of the state changes: `w_sum`
 //! is still kept (the first window's weight, the buffer's replay scale),
 //! so each kept state loads, re-saves the current fixture's bytes of its
-//! case, and continues every score to the bit. Its `n_eff` goes on under
+//! case, and continues every score to the bit on the writer's platform
+//! (within the fixtures' tolerance on another). Its `n_eff` goes on under
 //! the new definition (tier (c)): the current fixture's, not the frozen
 //! continuation's, once the first window has closed.
 
@@ -39,7 +40,13 @@ pub(super) fn check(
             "{what}: no field changed, so the state converts to the current bytes"
         );
     }
-    let tol = if same_writer { 0.0 } else { TOL };
+    // To the bit only on the platform that wrote both fixtures: the
+    // continuation's last bits are its math library's.
+    let tol = if same_writer && f.writer == writer() {
+        0.0
+    } else {
+        TOL
+    };
     let mut moved = 0;
     for (i, ((row, frozen), now)) in f
         .rows()

@@ -2870,3 +2870,46 @@ called from `every_previous_fixture_loads_goes_on_and_converts_to_the_current_by
 write every new form; the rule by `model_contract/weight_scale.rs` and the
 second opinions that hand scikit-learn, river and Vowpal Wabbit `w/m` row
 by row.
+
+An eighty-eighth, **granted by the user** (2026-12-18, in chat, relayed by
+the coordinator: "Yes both", to Fable's Q2 in
+`.claude/coord/spectral-anchor-796/fable/ZONES.md`, section 4: keep a count
+of the roundings a target's sums have taken, a layout change; PLAN 800; the
+eighty-seventh is on another branch at the time of writing). `spectral`
+under Lomb-Scargle with `detrend` and no window keeps, within schema 76 (which no release carried; no bump, as 488 did at 72), each
+target's `G = λ G + A` a learned row (8 bytes a target, `counts`), and the
+tests of its level (the departure from rows of one value, the rounding
+`R = 8 ε c S` and the linear sums' bound `16 ε c |m| A`) read `c = 2G/A`
+where they read Kish's rows `A²/Q`, which count the roundings only at
+weights of one size (the departure at 2.5 units of `ε |m| c`, twice its
+worst case, where Kish's rows took 8). A change of layout and of definition. Which states:
+the kept `v72/spectral_ls`, `v75/spectral_ls` and `v75/spectral_ls_level`
+(every kept Lomb-Scargle `detrend` state without a window; `v72/spectral_ls_level`
+is 2.1.0's file at a level, held by the eighty-sixth, which compares it with
+the current fixture's continuation and still passes). What a state of 75
+or earlier holds says nothing more of the roundings its sums took than its
+`A` and `Q`, so the honest start is the count at weights of one size: it
+loads with `G = A (n + 1)/2` a target, `n = A²/Q` Kish's rows (1 where that
+is not a number or under 1; 0 where it has no weight), so that `2G/A` is
+`n + 1`, exact at weights of one size with or without a decay, never under 2,
+and formed so that neither end of the legal weights overflows (Fable's
+review of 2026-12-19: the first form, `A³/(2Q)`, refused 700 rows of weight
+`1e100` and loaded a count one short). Each row from the load is counted.
+No start is exact at weights of very unequal size, where the true count is
+bounded by neither `A` nor `Q`: in Fable's port, about 18 of 22,000 series
+of one value saved by the previous build read a power after the load that
+the previous build going on would not have read. What continues: the state
+loads and re-saves bytes that load back the same (tier (a)); every field
+but `counts` is the current fixture's of the same case; and it goes on to
+the bit of its frozen continuation, every read and `weight_sum` (the count
+moves no decision on those rows). What restarts: nothing; the count is
+Kish's rows plus one at the load where the current fixture's is counted
+from the stream's first row. The relaxation: these states do not save the
+current fixture's bytes of the same case, but for `counts`, which is held
+to be `A (n + 1)/2` of the kept sums to the bit. `crates/rheon-core/tests/state_fixtures_parts/spectral_counts.rs`
+holds it (`kept`, `check`, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`),
+and `spectral_keeps_each_targets_count` holds the form: the current
+`spectral_ls` and `spectral_ls_level` write a count a target, at least its
+`A`, and no other case and no kept state writes one. A development
+build's 76 state without counts loads as a 75 does.

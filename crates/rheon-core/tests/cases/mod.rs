@@ -7231,6 +7231,7 @@ pub fn all() -> Vec<Case> {
     .chain(kish_floor::cases())
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
+    .chain(spectral_owed::cases())
     .collect()
 }
 
@@ -7934,4 +7935,5 @@ mod rcov_auto;
 mod rv_bocpd_gmm;
 mod shrink_diag;
 mod smooth_span;
+mod spectral_owed;
 mod window_flat;
