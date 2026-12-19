@@ -72,6 +72,14 @@ impl PartialEq for RatioBound {
     }
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
 /// Scratch buffers reused across rows in sliding-window mode.
 #[derive(Debug, Clone, Default)]
 pub(super) struct WinScratch {
@@ -97,8 +105,15 @@ pub(super) struct WindowState {
     /// `window_rows`).
     pub stamp: VecDeque<Stamp>,
     /// Packed row-major lower-triangular Cholesky factor `L_W` of
-    /// `K_W + ridge * diag(1 / w)`, length `len * (len + 1) / 2`.
+    /// `K_W + ridge * sized * diag(1 / w)`, length `len * (len + 1) / 2`.
     pub l_w: Vec<f64>,
+    /// The mean weight the ridge in `L_W` was sized at: the ridge is `r`
+    /// pseudo-rows of the window's mean weight `m = Σ w / len`, so that a
+    /// factor on every weight moves no fit, held lazily ([`Self::solve`]).
+    /// 1, and not written, while every weight has been 0 or 1, and in a
+    /// state saved before it.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub sized: f64,
     /// Cached dual coefficients `alpha`, flat `T x len` (target-major). Never state.
     #[serde(skip)]
     pub alpha: Vec<f64>,
@@ -123,6 +138,7 @@ impl WindowState {
             w: VecDeque::new(),
             stamp: VecDeque::new(),
             l_w: Vec::new(),
+            sized: 1.0,
             alpha: Vec::new(),
             intercept: vec![0.0; n_targets],
             past: false,
@@ -301,40 +317,18 @@ impl WindowState {
         stamp: Option<Stamp>,
         sc: &mut WinScratch,
     ) -> bool {
-        let k = cfg.n_features;
         let t_cnt = cfg.n_targets;
         let m = self.len();
-        let knn = kern.eval_self(x);
-        let reg = cfg.ridge / w;
-        if !(knn.is_finite() && reg.is_finite()) {
+        // An empty window holds no ridge: the first row's is sized at its
+        // own weight, the window's mean with it in.
+        let sized = if m == 0 { w } else { self.sized };
+        let Some(ratio) = self.factor_row(cfg, kern, x, m, w, sized, sc) else {
             return false;
-        }
-        kern.eval_deque(&self.x, m, k, x, &mut sc.kv);
-        if !sc.kv.iter().all(|v| v.is_finite()) {
-            return false;
-        }
-        forward_solve_lower(&self.l_w, m, &sc.kv, &mut sc.z);
-        if !sc.z.iter().all(|v| v.is_finite()) {
-            return false;
-        }
-        let z_norm2: f64 = sc.z.iter().map(|v| v * v).sum();
-        let s = (knn - z_norm2) + reg;
-        // Not a number, or an overflow: the row is not learned.
-        if !s.is_finite() {
-            return false;
-        }
-        // A pivot at the rounding of its diagonal is floored, not dropped,
-        // and its row held to its own diagonal.
-        let a = knn + reg;
-        let s = floored_pivot(s, reg, a, z_norm2, &mut sc.z);
-        let diag = s.sqrt();
-        if !(diag > 0.0 && diag.is_finite()) {
-            return false;
-        }
+        };
+        self.sized = sized;
 
         // Commit row to `L_W` and ring buffers.
         self.l_w.extend_from_slice(&sc.z);
-        self.l_w.push(diag);
         self.x.extend(x.iter().copied());
         for yj in y.iter().take(t_cnt) {
             self.y.push_back(yj.expect("all targets present"));
@@ -345,9 +339,97 @@ impl WindowState {
         }
         // An unknown bound stays unknown (`f64::min` would drop the NaN).
         if !self.ratio.0.is_nan() {
-            self.ratio.0 = self.ratio.0.min(row_ratio(reg, a));
+            self.ratio.0 = self.ratio.0.min(ratio);
         }
         true
+    }
+
+    /// The row of `L_W` a row `x` of weight `w` adds after the first `m`
+    /// rows of `l_w`, at the ridge `r sized / w`, into `sc.z` (its
+    /// diagonal last), and the row's certificate ratio: `None` where the
+    /// kernel evaluation or the Schur complement overflows.
+    #[allow(clippy::too_many_arguments)]
+    fn factor_row(
+        &self,
+        cfg: &KrlsCfg,
+        kern: KernelEval<'_>,
+        x: &[f64],
+        m: usize,
+        w: f64,
+        sized: f64,
+        sc: &mut WinScratch,
+    ) -> Option<f64> {
+        let k = cfg.n_features;
+        let knn = kern.eval_self(x);
+        let reg = cfg.ridge * sized / w;
+        if !(knn.is_finite() && reg.is_finite()) {
+            return None;
+        }
+        kern.eval_deque(&self.x, m, k, x, &mut sc.kv);
+        if !sc.kv.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        forward_solve_lower(&self.l_w, m, &sc.kv, &mut sc.z);
+        if !sc.z.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let z_norm2: f64 = sc.z.iter().map(|v| v * v).sum();
+        let s = (knn - z_norm2) + reg;
+        // Not a number, or an overflow: the row is not learned.
+        if !s.is_finite() {
+            return None;
+        }
+        // A pivot at the rounding of its diagonal is floored, not dropped,
+        // and its row held to its own diagonal.
+        let a = knn + reg;
+        let s = floored_pivot(s, reg, a, z_norm2, &mut sc.z);
+        let diag = s.sqrt();
+        if !(diag > 0.0 && diag.is_finite()) {
+            return None;
+        }
+        sc.z.push(diag);
+        Some(row_ratio(reg, a))
+    }
+
+    /// The ridge in `L_W` re-sized to the window's mean weight `m = Σ w /
+    /// len` where the one it holds, `r sized`, is off it by more than
+    /// [`crate::own_size::resize_due`] allows (the window does not decay):
+    /// `L_W` factored again, row by row, at `r m / w`. Each diagonal moves,
+    /// so the `len` rank-1 changes cost what the factor's own build does.
+    /// A row the build cannot factor leaves the old one in place.
+    fn resize_ridge(&mut self, cfg: &KrlsCfg, kern: KernelEval<'_>, sc: &mut WinScratch) {
+        let len = self.len();
+        if len == 0 {
+            return;
+        }
+        let total = self.weight_sum();
+        let m = total / len as f64;
+        if !(m.is_finite() && m > 0.0)
+            || m == self.sized
+            || !crate::own_size::resize_due(cfg.ridge, 1.0, m, self.sized, len as f64)
+        {
+            return;
+        }
+        let k = cfg.n_features;
+        let old = std::mem::take(&mut self.l_w);
+        let mut least = f64::INFINITY;
+        let mut row = Vec::with_capacity(k);
+        for i in 0..len {
+            row.clear();
+            row.extend(self.x.range(i * k..(i + 1) * k).copied());
+            match self.factor_row(cfg, kern, &row, i, self.w[i], m, sc) {
+                Some(ratio) => {
+                    least = least.min(ratio);
+                    self.l_w.extend_from_slice(&sc.z);
+                }
+                None => {
+                    self.l_w = old;
+                    return;
+                }
+            }
+        }
+        self.sized = m;
+        self.ratio = RatioBound(least);
     }
 
     /// Recompute cached dual weights `alpha` and `intercept` from `(L_W, y)`.
@@ -362,6 +444,7 @@ impl WindowState {
         if m == 0 {
             return;
         }
+        self.resize_ridge(cfg, kern, sc);
         self.past = self.judge(cfg, kern, sc);
         if self.past {
             return;
@@ -418,7 +501,7 @@ impl WindowState {
         let mut least = f64::INFINITY;
         for (j, aj) in a.iter_mut().enumerate() {
             let knn = kern.eval_self_iter(self.x.range(j * k..(j + 1) * k).copied());
-            let reg = cfg.ridge / self.w[j];
+            let reg = cfg.ridge * self.sized / self.w[j];
             *aj = knn + reg;
             least = least.min(row_ratio(reg, *aj));
         }
@@ -450,6 +533,7 @@ impl WindowState {
             || !self.y.iter().all(|v| v.is_finite())
             || !self.w.iter().all(|v| v.is_finite() && *v > 0.0)
             || !self.l_w.iter().all(|v| v.is_finite())
+            || !(self.sized.is_finite() && self.sized > 0.0)
         {
             return false;
         }

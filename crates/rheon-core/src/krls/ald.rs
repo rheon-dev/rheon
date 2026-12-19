@@ -174,6 +174,49 @@ pub(super) fn givens_rank1_update(
     }
 }
 
+/// [`givens_rank1_update`]'s inverse, `L Lᵀ − v vᵀ` and `L u_t − v yv_t`,
+/// by hyperbolic rotations in the mixed form (Golub & Van Loan, 6.5.4), `v`
+/// zero before `from`: `false`, with `l` and `u` part-way, where a pivot is
+/// not positive.
+pub(super) fn hyperbolic_rank1_downdate(
+    l: &mut [f64],
+    m: usize,
+    v: &mut [f64],
+    u: &mut [f64],
+    yv: &mut [f64],
+    n_targets: usize,
+    from: usize,
+) -> bool {
+    for i in from..m {
+        let vi = v[i];
+        if vi == 0.0 {
+            continue;
+        }
+        let diag_idx = tri_row(i) + i;
+        let lii = l[diag_idx];
+        let sq = (lii - vi) * (lii + vi);
+        if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {
+            return false;
+        }
+        let rho = sq.sqrt();
+        let (c, s) = (rho / lii, vi / lii);
+        l[diag_idx] = rho;
+        v[i] = 0.0;
+        for (j, vj) in v.iter_mut().enumerate().take(m).skip(i + 1) {
+            let idx = tri_row(j) + i;
+            let a = (l[idx] - s * *vj) / c;
+            l[idx] = a;
+            *vj = c * *vj - s * a;
+        }
+        for (t, yvt) in yv.iter_mut().enumerate().take(n_targets) {
+            let ui = (u[t * m + i] - s * *yvt) / c;
+            u[t * m + i] = ui;
+            *yvt = c * *yvt - s * ui;
+        }
+    }
+    true
+}
+
 /// Scratch buffers reused across rows in ALD mode so `step_into` allocates
 /// nothing once the dictionary is full.
 #[derive(Debug, Clone, Default)]
@@ -226,6 +269,18 @@ pub(super) struct AldState {
     /// `Krls::w_target[0]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub w_learned: Option<f64>,
+    /// The learned rows' mean weight `m = Σ λ^a w / Σ λ^a`
+    /// ([`crate::own_size`]): the ridge is `r` pseudo-rows of that size, `r
+    /// m`, so that a factor on every weight moves no fit. 1, and not
+    /// written, while every weight has been 0 or 1, and in a state saved
+    /// before it, which reads its history at 1.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub unit: f64,
+    /// Without decay, the mean weight the ridge the factor `L_s` holds was
+    /// sized at, `r sized` ([`AldState::resize_ridge`]); 1 and not written
+    /// otherwise.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub sized: f64,
     /// Cached whitened solution `theta`, flat `T x m` (target-major). Never state.
     #[serde(skip)]
     pub theta: Vec<f64>,
@@ -263,6 +318,8 @@ impl AldState {
             y_bar_lo,
             pending_decay: 1.0,
             w_learned: None,
+            unit: 1.0,
+            sized: 1.0,
             theta: Vec::new(),
             intercept: vec![0.0; t],
             unsolved: false,
@@ -324,14 +381,14 @@ impl AldState {
             for t in 0..t_cnt {
                 back_solve_lower_t_in_place(&self.mat, m, &mut self.theta[t * m..(t + 1) * m]);
             }
-        } else if cholesky_lower_ridge(&self.mat, cfg.ridge, m, chol_buf) {
+        } else if cholesky_lower_ridge(&self.mat, cfg.ridge * self.unit, m, chol_buf) {
             // Judged first: the system's diagonal as the factorization
             // formed it, `S_ii + ridge`, beside the long way's work.
             tmp_buf.clear();
             tmp_buf.resize(4 * m, 0.0);
             let (a, work) = tmp_buf.split_at_mut(m);
             for (i, ai) in a.iter_mut().enumerate() {
-                *ai = self.mat[tri_row(i) + i] + cfg.ridge;
+                *ai = self.mat[tri_row(i) + i] + cfg.ridge * self.unit;
             }
             if carries_no_digit(chol_buf, a, work) {
                 // Past the limit: no fit, as for a system that does not
@@ -465,7 +522,12 @@ impl AldState {
             // decayed `S` gets `[0, ..., 0, 0]`.
             self.mat.resize(tri_len(m_new), 0.0);
             if !cfg.decays() {
-                self.mat[tri_row(m) + m] = cfg.ridge.sqrt();
+                if m == 0 {
+                    // The first atom: the ridge sized at the row's own
+                    // weight outright, nothing yet held at another.
+                    self.sized = crate::own_size::after(self.unit, w_decayed, w);
+                }
+                self.mat[tri_row(m) + m] = (cfg.ridge * self.sized).sqrt();
             }
 
             // Pad `rhs` (stored target-major `T x m`) from `T x m` to `T x (m + 1)`.
@@ -586,7 +648,65 @@ impl AldState {
             }
         }
 
+        // The rows' mean weight with the row in it, and without decay the
+        // factor's ridge re-sized to it where it is due.
+        if w != self.unit {
+            self.unit = crate::own_size::after(self.unit, w_decayed, w);
+            if !cfg.decays() && self.unit != self.sized {
+                let rows = w_new / self.unit;
+                if crate::own_size::resize_due(cfg.ridge, 1.0, self.unit, self.sized, rows)
+                    && self.resize_ridge(cfg, m, &mut sc.v, &mut sc.yv)
+                {
+                    self.sized = self.unit;
+                }
+            }
+        }
         self.solve(cfg, &mut sc.chol, &mut sc.tmp);
+        true
+    }
+
+    /// Without decay, the ridge in `L_s` moved from `r sized` to `r unit`:
+    /// `r (unit − sized)` on each of the `m` atoms' diagonal, by `m` rows
+    /// `√|·| e_i` rotated in (Givens) or out (hyperbolic, the mixed form of
+    /// `rls`'s downdate), their right-hand sides 0. A downdate the rounding
+    /// leaves without a positive pivot changes nothing and returns `false`.
+    fn resize_ridge(
+        &mut self,
+        cfg: &KrlsCfg,
+        m: usize,
+        v: &mut Vec<f64>,
+        yv: &mut Vec<f64>,
+    ) -> bool {
+        let t_cnt = cfg.n_targets;
+        let d = cfg.ridge * (self.unit - self.sized);
+        let root = d.abs().sqrt();
+        if !(root > 0.0 && root.is_finite()) {
+            return false;
+        }
+        if d > 0.0 {
+            for i in 0..m {
+                v.clear();
+                v.resize(m, 0.0);
+                v[i] = root;
+                yv.clear();
+                yv.resize(t_cnt, 0.0);
+                givens_rank1_update(&mut self.mat, m, v, &mut self.rhs, yv, t_cnt);
+            }
+            return true;
+        }
+        let (mut l, mut u) = (self.mat.clone(), self.rhs.clone());
+        for i in 0..m {
+            v.clear();
+            v.resize(m, 0.0);
+            v[i] = root;
+            yv.clear();
+            yv.resize(t_cnt, 0.0);
+            if !hyperbolic_rank1_downdate(&mut l, m, v, &mut u, yv, t_cnt, i) {
+                return false;
+            }
+        }
+        self.mat = l;
+        self.rhs = u;
         true
     }
 
@@ -643,6 +763,10 @@ impl AldState {
             || !self.y_bar.is_empty()
             || !self.y_bar_lo.is_empty()
         {
+            return false;
+        }
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        if !positive(self.unit) || !positive(self.sized) {
             return false;
         }
         let all_finite = self.atoms.iter().all(|v| v.is_finite())
