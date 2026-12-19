@@ -464,7 +464,8 @@ mod generated {
                 Some(Extra::LeafInterval { values: v }),
             ) => same_slice(u, v),
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
-            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => {
+            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v }))
+            | (Some(Extra::Counts { counts: u }), Some(Extra::Counts { counts: v })) => {
                 same_slice(u, v)
             }
             _ => false,

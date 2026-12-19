@@ -16,6 +16,7 @@ _ANOMALY_THRESHOLD = -1.1368710061148999
 
 _SKIPPED_WHEN_ABSENT["amrules"] = frozenset(
     {
+        "emit_n_dropped",
         "n_min",
         "delta",
         "tau",
@@ -63,6 +64,7 @@ def amrules(
     m_min: float = 30.0,
     ordered_rule_set: bool = True,
     max_rules: int | None = None,
+    emit_n_dropped: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Adaptive model rules: a set of conjunctive rules, each with its own model.
@@ -136,6 +138,10 @@ def amrules(
         Per-group packed state cap in bytes, shared equally across targets,
         at least one active default rule per target and at most
         ``max_total_bytes``. Default ``262144`` (256 KiB).
+    ``emit_n_dropped``
+        Whether to add ``n_dropped_<t>``: target ``<t>``'s rules dropped on a
+        drift before the row, the default rule among them. Default
+        ``False``.
 
     .. rubric:: Output
 
@@ -148,6 +154,10 @@ def amrules(
         Per target: the pre-row prediction and ``y - pred_<t>`` when the
         target is present. Null before ``min_weight`` or before the target's
         first non-null observation.
+    ``n_dropped_<t>``
+        Present when ``emit_n_dropped=True`` (``Int64``): target ``<t>``'s
+        rules dropped on a drift before the row, the default rule among them,
+        as the state stood when the row was predicted. Never null.
     ``weight_sum``
         Total weight accepted by the model before this row.
     ``settled_frac``
@@ -237,6 +247,7 @@ def amrules(
     radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {
         "type": "amrules",
+        "emit_n_dropped": True if emit_n_dropped else None,
         "n_min": None if n_min == 200.0 else n_min,
         "delta": None if delta == 1e-7 else delta,
         "tau": None if tau == 0.05 else tau,

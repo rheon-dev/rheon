@@ -2502,6 +2502,15 @@ class ModelBank:
             Under ``group_close=["flag"]``: the flags on rows of weight ``0``,
             which learn nothing and so close nothing, counted as
             ``groups_closed_idle`` is. Null on other specs.
+        ``n_replaced``
+            The trees an ``arf_classifier`` or ``arf_regressor`` replaced on a
+            drift, and the subtrees a ``hat_classifier`` or ``hat_regressor``
+            replaced by their alternates, since the group began, over its
+            targets. Null on other specs.
+        ``n_dropped``
+            The rules an ``amrules`` dropped on a drift since the group
+            began, the default rule among them, over its targets.
+            Null on other specs.
         ``label_max_age``
             Maximum clock age (seconds on temporal clocks) at which a delayed
             row was learned since bank creation or load (not persisted in

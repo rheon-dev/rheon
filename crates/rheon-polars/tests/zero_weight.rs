@@ -317,13 +317,13 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "hat_classifier",
-        r#"{"type": "hat_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01, "seed": 7}"#,
+        r#"{"type": "hat_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01, "seed": 7, "emit_n_replaced": true}"#,
         r#""targets": ["lab"], "features": ["x0", "x1"]"#,
         ALL,
     ),
     (
         "hat_regressor",
-        r#"{"type": "hat_regressor", "grace_period": 15.0, "delta": 0.01, "seed": 7}"#,
+        r#"{"type": "hat_regressor", "grace_period": 15.0, "delta": 0.01, "seed": 7, "emit_n_replaced": true}"#,
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
         ALL,
     ),
@@ -341,19 +341,19 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "amrules",
-        r#"{"type": "amrules", "n_min": 15.0, "delta": 0.01}"#,
+        r#"{"type": "amrules", "n_min": 15.0, "delta": 0.01, "emit_n_dropped": true}"#,
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
         ALL,
     ),
     (
         "arf_classifier",
-        r#"{"type": "arf_classifier", "classes": ["a", "b"], "n_models": 3, "grace_period": 15.0}"#,
+        r#"{"type": "arf_classifier", "classes": ["a", "b"], "n_models": 3, "grace_period": 15.0, "emit_n_replaced": true}"#,
         r#""targets": ["lab"], "features": ["x0", "x1"]"#,
         ALL,
     ),
     (
         "arf_regressor",
-        r#"{"type": "arf_regressor", "n_models": 3, "grace_period": 15.0}"#,
+        r#"{"type": "arf_regressor", "n_models": 3, "grace_period": 15.0, "emit_n_replaced": true}"#,
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
         ALL,
     ),

@@ -686,7 +686,7 @@ A Hoeffding regression tree for each target (Bifet and Gavaldà, 2009) whose eve
 | property | specification |
 |---|---|
 | **Use when** | The target is a nonlinear function of the features whose relationship changes abruptly; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a stationary stream or leaf intervals, [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) for a forest. |
-| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_replaced_<t>` (`emit_n_replaced=True`; one tree per target; no `coef`). |
 | **Cost & state** | A row walks the main and alternate paths, stepping each node's detector, and updates an active leaf's `k` observers; the state is what [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s nodes hold plus `1,976` bytes a node reserved for its detector (a window of at most `2048` errors), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates every row alike, and forgets a past concept through its detectors. |
 | **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
@@ -817,7 +817,7 @@ A set of rules for each target (Almeida, Ferreira and Gama, 2013; Duarte, Gama a
 | property | specification |
 |---|---|
 | **Use when** | The target is a nonlinear function of the features and you want the fit read as rules; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a tree, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) for a tree that regrows its branches on drift. |
-| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one rule set per target; no `coef`). |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_dropped_<t>` (`emit_n_dropped=True`; one rule set per target; no `coef`). |
 | **Cost & state** | A row tests the rules' literals, then scores and teaches the rule that covers it (every covering rule under `ordered_rule_set=False`): its $k$ feature moments, its model, its detector, and while it may grow, one bin a feature. Each rule holds `64` bytes, `16` a literal, `32` a feature, its model and `1,976` for its detector; a rule that may grow adds up to `11 + 48 * max_slots` bytes a feature, within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the rules accumulate every row alike and forget a past concept by their detectors. |
 | **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
@@ -889,7 +889,7 @@ An adaptive random forest for regression (Gomes et al., 2018): for each target, 
 | property | specification |
 |---|---|
 | **Use when** | The target is a nonlinear function of the features whose form changes abruptly, and you want a forest rather than one tree; use [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) for one tree that regrows its branches, or [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) for a smooth fit on a stationary stream. |
-| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one forest per target; no `coef`). |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_replaced_<t>` (`emit_n_replaced=True`; one forest per target; no `coef`). |
 | **Cost & state** | A row walks one path in each tree and its background tree, steps two detectors a tree, and updates an active leaf's observers for its `m` drawn features and its leaf model over all $k$. Each tree reserves `1,976` bytes for each detector, each branch `20` and each leaf `51 + 4m` and its model, an active leaf's observers what [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s do, each tree within `max_state_bytes / (T * n_models)` for $T$ targets (default 256 KiB in all). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate every row alike, and forget a past concept by replacing a tree its drift detector flags. |
 | **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |

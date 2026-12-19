@@ -186,6 +186,13 @@ pub enum Extra {
     /// learned; NaN where the prediction is withheld or not served under the
     /// gate.
     Glm { se_eta: Vec<f64> },
+    /// The trees' and the rules' own changes on a drift, counted in the
+    /// state before the row, a count per target (one for a classifier):
+    /// `arf_*`'s trees replaced and `hat_*`'s subtrees replaced by their
+    /// alternates (`emit_n_replaced`), `amrules`' rules dropped
+    /// (`emit_n_dropped`). Never NaN: the count is the state's, known at
+    /// every row.
+    Counts { counts: Vec<f64> },
 }
 
 /// The coefficients' sampling variances ([`OnlineModel::coef_variance`]),
@@ -909,6 +916,8 @@ fn reports_nothing(mut s: Step) -> Step {
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),
         Some(Extra::Glm { se_eta }) => se_eta.fill(f64::NAN),
+        // A count of the state's own changes reads no input.
+        Some(Extra::Counts { .. }) => {}
         None => {}
     }
     s

@@ -1664,6 +1664,14 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     .decay(suffix, d)
                     .src(Source::NEff(mi)),
             );
+            // The trees' changes on a drift before the row, where asked.
+            if let Some((name, _)) = counts_field(spec) {
+                fields.push(
+                    FieldMeta::new(format!("{name}{suffix}"), name)
+                        .decay(suffix, d)
+                        .src(Source::ExtraId(mi * extra_width(spec))),
+                );
+            }
             if spec.model.has_coef() {
                 fields.push(
                     FieldMeta::new(format!("coef{suffix}"), "coef")
@@ -2564,6 +2572,27 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 );
             }
         }
+        // The trees' and the rules' own changes on a drift before the row:
+        // one count for a classifier, one a target otherwise.
+        if let Some((name, per_target)) = counts_field(spec) {
+            let w = extra_width(spec);
+            if per_target {
+                for (t_i, t) in spec.targets.iter().enumerate() {
+                    fields.push(
+                        FieldMeta::new(format!("{name}_{t}{suffix}"), name)
+                            .decay(suffix, d)
+                            .target(t)
+                            .src(Source::ExtraId(mi * w + t_i)),
+                    );
+                }
+            } else {
+                fields.push(
+                    FieldMeta::new(format!("{name}{suffix}"), name)
+                        .decay(suffix, d)
+                        .src(Source::ExtraId(mi * w)),
+                );
+            }
+        }
         if matches!(&spec.model, crate::ModelKind::Krls(k) if k.emit_n_atoms) {
             fields.push(
                 FieldMeta::new(format!("n_atoms{suffix}"), "n_atoms")
@@ -2729,6 +2758,20 @@ pub(super) fn slot_labels(spec: &Spec) -> Vec<String> {
     out
 }
 
+/// The field of the trees' and the rules' own changes on a drift, where
+/// the spec asks for it: its name, and whether it is one a target (else
+/// one, a classifier's).
+fn counts_field(spec: &Spec) -> Option<(&'static str, bool)> {
+    match &spec.model {
+        crate::ModelKind::ArfClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
+        crate::ModelKind::HatClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
+        crate::ModelKind::ArfRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
+        crate::ModelKind::HatRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
+        crate::ModelKind::AmRules(t) if t.emit_n_dropped => Some(("n_dropped", true)),
+        _ => None,
+    }
+}
+
 /// Values a row writes per instance into the extras buffer: one per target
 /// for `lasso`'s selected penalty and `huber`'s scale, and `vector_ar`'s
 /// statistic and p-value per test with its order under `select`.
@@ -2746,6 +2789,7 @@ pub fn extra_width(spec: &Spec) -> usize {
             2 * v.causality.as_ref().map_or(0, Vec::len) + usize::from(v.select.is_some())
         }
         crate::ModelKind::Krls(k) if k.emit_n_atoms => 1,
+        _ if counts_field(spec).is_some() => spec.m(),
         crate::ModelKind::Glm {
             emit_se_eta: true, ..
         } => spec.m(),

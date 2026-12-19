@@ -83,14 +83,19 @@ impl RuleCols {
                 self.last_expansion_w2.len(),
             ],
         ) {
-            return Err("rules: the columns differ in length".into());
+            return Err(
+                "rules: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
         }
         let n_lit = self.literal_feature.len();
         if !all_of_len(
             n_lit,
             &[self.literal_threshold.len(), self.literal_upper_bound.len()],
         ) {
-            return Err("rules: the literal columns differ in length".into());
+            return Err(
+                "rules: the literal columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            );
         }
         let idx: Vec<u32> = (0..u32::try_from(n_lit).unwrap_or(u32::MAX)).collect();
         let mut literals = Lists::new(&self.literals_len, &idx, "rule literals")?;

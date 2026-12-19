@@ -169,6 +169,7 @@
     m_min = 30.0
     ordered_rule_set = True
     max_rules = None
+    emit_n_dropped = False
     common
   ar:
     name
@@ -207,6 +208,7 @@
     merit_preprune = True
     max_depth = None
     seed = 0
+    emit_n_replaced = False
     common
   arf_regressor:
     name
@@ -235,6 +237,7 @@
     leaf_standardize = True
     leaf_selector_decay = 0.95
     seed = 0
+    emit_n_replaced = False
     common
   audit:
     name
@@ -555,6 +558,7 @@
     adwin_delta = 0.002
     switch_significance = 0.05
     seed = 0
+    emit_n_replaced = False
     common
   hat_regressor:
     name
@@ -580,6 +584,7 @@
     adwin_delta = 0.002
     switch_significance = 0.05
     seed = 0
+    emit_n_replaced = False
     common
   hawkes:
     name
@@ -1122,6 +1127,7 @@
     model.adwin_max_width = 2048
     model.anomaly_threshold = -1.13687100611
     model.delta = 1e-07
+    model.emit_n_dropped = false
     model.m_min = 30.0
     model.max_rules = null
     model.max_slots = 32
@@ -1182,6 +1188,7 @@
     model.adwin_delta = 0.001
     model.adwin_max_width = 2048
     model.delta = 0.01
+    model.emit_n_replaced = false
     model.grace_period = 50.0
     model.group_hash = 0
     model.lambda_value = 6.0
@@ -1221,6 +1228,7 @@
     model.adwin_max_width = 2048
     model.aggregation = "median"
     model.delta = 0.01
+    model.emit_n_replaced = false
     model.grace_period = 50.0
     model.group_hash = 0
     model.lambda_value = 6.0
@@ -1755,6 +1763,7 @@
     model.bootstrap_sampling = true
     model.delta = 1e-07
     model.drift_window_threshold = 300
+    model.emit_n_replaced = false
     model.grace_period = 200.0
     model.group_hash = 0
     model.leaf_prediction = "adaptive"
@@ -1791,6 +1800,7 @@
     model.bootstrap_sampling = true
     model.delta = 1e-07
     model.drift_window_threshold = 300
+    model.emit_n_replaced = false
     model.grace_period = 200.0
     model.group_hash = 0
     model.leaf_model.kind = "perceptron"
@@ -2919,6 +2929,8 @@
     groups_closed_idle: Int64
     groups_closed_flag: Int64
     close_flags_ignored: Int64
+    n_replaced: Int64
+    n_dropped: Int64
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64
@@ -5138,10 +5150,10 @@
   [specs.model], by type:
     amf_classifier: classes, dirichlet, max_nodes, max_state_bytes, n_estimators, seed, split_pure, step, use_aggregation
     amf_regressor: max_nodes, max_state_bytes, n_estimators, seed, step, step_scale, use_aggregation
-    amrules: adwin_delta, anomaly_threshold, delta, fading_factor, m_min, max_rules, max_slots, max_state_bytes, min_samples_split, n_min, ordered_rule_set, pred_l2, pred_learning_rate, pred_model, pred_ridge, pred_standardize, pred_type, radius, tau
+    amrules: adwin_delta, anomaly_threshold, delta, emit_n_dropped, fading_factor, m_min, max_rules, max_slots, max_state_bytes, min_samples_split, n_min, ordered_rule_set, pred_l2, pred_learning_rate, pred_model, pred_ridge, pred_standardize, pred_type, radius, tau
     ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, spacing, window_budget, window_size
-    arf_classifier: adwin_delta, classes, delta, grace_period, lambda_value, leaf_prediction, max_depth, max_features, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_models, n_splits, nb_threshold, seed, split_criterion, tau, warning_delta, weighted_vote
-    arf_regressor: adwin_delta, aggregation, delta, grace_period, lambda_value, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_features, max_slots, max_state_bytes, merit_preprune, min_child_weight, n_models, radius, seed, tau, warning_delta, weighted_vote
+    arf_classifier: adwin_delta, classes, delta, emit_n_replaced, grace_period, lambda_value, leaf_prediction, max_depth, max_features, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_models, n_splits, nb_threshold, seed, split_criterion, tau, warning_delta, weighted_vote
+    arf_regressor: adwin_delta, aggregation, delta, emit_n_replaced, grace_period, lambda_value, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_features, max_slots, max_state_bytes, merit_preprune, min_child_weight, n_models, radius, seed, tau, warning_delta, weighted_vote
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
     bandit: alpha, arms, confidence, epsilon, max_state_bytes, policy, ridge, seed
     bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prior_level, prune_below, robust_beta, warm_rows, warm_span
@@ -5161,8 +5173,8 @@
     glm: dispersion_confidence, emit_se_eta, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
     half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows, window_size
-    hat_classifier: adwin_delta, bootstrap_sampling, classes, delta, drift_window_threshold, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, seed, split_criterion, switch_significance, tau
-    hat_regressor: adwin_delta, bootstrap_sampling, delta, drift_window_threshold, grace_period, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, radius, seed, switch_significance, tau
+    hat_classifier: adwin_delta, bootstrap_sampling, classes, delta, drift_window_threshold, emit_n_replaced, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, seed, split_criterion, switch_significance, tau
+    hat_regressor: adwin_delta, bootstrap_sampling, delta, drift_window_threshold, emit_n_replaced, grace_period, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, radius, seed, switch_significance, tau
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size
     hmm: covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, params, precision_prior, prior_rows, seed, smooth_lag, smooth_span, transition, transition_prior, tvtp_coef, warm_rows, warm_span
     hoeffding_tree_classifier: alternate_delta, alternate_share, classes, delta, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_prior, nb_prior_odds, nb_threshold, split_criterion, split_test, switch_significance, tau

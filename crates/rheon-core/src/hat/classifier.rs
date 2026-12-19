@@ -30,7 +30,7 @@ use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_
 use crate::hoeffding_tree_regressor::ceil_rows;
 use crate::hoeffding_tree_regressor::qo::{KISH_SCHEDULE_SLACK, incremental_kish_n, kish_n};
 use crate::model::{
-    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
     check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_HAT_BOOTSTRAP};
@@ -100,11 +100,16 @@ pub struct HatClassifierCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the subtrees replaced by their
+    /// alternates before the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for HatClassifierCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_classes: 2,
             grace_period: 200.0,
@@ -581,6 +586,14 @@ impl HatClassifier {
         self.n_alternate_trees
     }
 
+    /// `emit_n_replaced`'s extra: the subtrees replaced by their alternates before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: vec![self.n_switch_alternate_trees as f64],
+        })
+    }
+
     #[inline]
     pub fn n_switch_alternate_trees(&self) -> u64 {
         self.n_switch_alternate_trees
@@ -1020,7 +1033,7 @@ impl HatClassifier {
     fn score_into(&self, x: &[f64], out: &mut Step) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.target_n_eff.push(self.labeled_weight);
@@ -1079,7 +1092,7 @@ impl HatClassifier {
         out.pred.clear();
         out.pred.resize(1 + self.cfg.n_classes, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.target_n_eff.push(self.labeled_weight);

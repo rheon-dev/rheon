@@ -29,7 +29,7 @@ use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_
 use crate::hoeffding_tree_regressor::ceil_rows;
 use crate::hoeffding_tree_regressor::qo::{KISH_SCHEDULE_SLACK, incremental_kish_n, kish_n};
 use crate::model::{
-    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
     check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
@@ -107,11 +107,16 @@ pub struct ArfClassifierCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the trees replaced on a drift before
+    /// the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for ArfClassifierCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_classes: 2,
             n_models: 10,
@@ -612,7 +617,9 @@ impl TryFrom<ClfTreeCols> for ArfClfTree {
                 l.last_split_attempt_w2.len(),
             ],
         ) {
-            return Err("leaves: the columns differ in length".into());
+            return Err(
+                "leaves: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
         }
         let mut counts = Lists::new(&l.counts_len, &l.counts, "leaf counts")?;
         let mut subspace = Lists::new(&l.subspace_len, &l.subspace, "leaf subspaces")?;
@@ -1600,6 +1607,14 @@ impl ArfClassifier {
         self.members.iter().map(|m| m.n_warnings).sum()
     }
 
+    /// `emit_n_replaced`'s extra: the trees replaced on a drift before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: vec![self.n_drifts_detected() as f64],
+        })
+    }
+
     pub fn n_drifts_detected(&self) -> u64 {
         self.members.iter().map(|m| m.n_drifts).sum()
     }
@@ -1751,7 +1766,7 @@ impl ArfClassifier {
     ) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.target_n_eff.push(self.labeled_weight);
@@ -1823,7 +1838,7 @@ impl ArfClassifier {
         out.pred.clear();
         out.pred.resize(1 + self.cfg.n_classes, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.target_n_eff.push(self.labeled_weight);

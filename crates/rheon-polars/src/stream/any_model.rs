@@ -1020,6 +1020,23 @@ impl AnyModel {
         }
     }
 
+    /// The trees' and the rules' own changes on a drift since the model
+    /// began, for `summary()`: `(n_replaced, n_dropped)`. `arf_*`'s trees
+    /// replaced and `hat_*`'s subtrees replaced by their alternates are
+    /// `n_replaced`; `amrules`' rules dropped, the default rule among them,
+    /// are `n_dropped`. `None` where the model keeps no such
+    /// count.
+    pub fn drift_changes(&self) -> (Option<u64>, Option<u64>) {
+        match self {
+            AnyModel::ArfClassifier(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::ArfRegressor(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::HatClassifier(m) => (Some(m.n_switch_alternate_trees()), None),
+            AnyModel::HatRegressor(m) => (Some(m.n_switch_alternate_trees()), None),
+            AnyModel::AmRules(m) => (None, Some(m.n_drifts_detected())),
+            _ => (None, None),
+        }
+    }
+
     pub fn solve_failures(&self) -> u64 {
         match self {
             AnyModel::EwRidge(m) => m.solve_failures,

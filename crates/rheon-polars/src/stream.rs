@@ -727,6 +727,19 @@ impl Stream {
         self.models.iter().map(|(_, m)| m.solve_failures()).sum()
     }
 
+    /// [`AnyModel::drift_changes`], summed over the stream's instances;
+    /// each `None` where no model keeps that count.
+    pub fn drift_changes(&self) -> (Option<u64>, Option<u64>) {
+        let add = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.saturating_add(b)),
+            (a, b) => a.or(b),
+        };
+        self.models
+            .iter()
+            .map(|(_, m)| m.drift_changes())
+            .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
+    }
+
     /// The solves `solve_failures` is drawn from, summed over the
     /// instances, where the model counts them ([`AnyModel::solve_attempts`]).
     pub fn solve_attempts(&self) -> Option<u64> {
@@ -5272,7 +5285,8 @@ fn run_instance(
                 Some(rheon_core::Extra::Lasso { lam_selected: v })
                 | Some(rheon_core::Extra::Huber { scale: v })
                 | Some(rheon_core::Extra::VectorAr { values: v })
-                | Some(rheon_core::Extra::Kalman { values: v }) => {
+                | Some(rheon_core::Extra::Kalman { values: v })
+                | Some(rheon_core::Extra::Counts { counts: v }) => {
                     for (t_i, l) in v.iter().enumerate() {
                         inst.o_lam[t_i * n_rows + ri] = *l;
                     }

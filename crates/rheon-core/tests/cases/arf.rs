@@ -141,6 +141,7 @@ pub(super) fn cases() -> Vec<Case> {
                     weighted_vote: false,
                     max_features: ArfMaxFeatures::Fraction(0.5),
                     warning_delta: None,
+                    emit_n_replaced: true,
                     ..clf_cfg()
                 };
                 let cap = cfg.min_state_bytes() + 6_000;
@@ -203,6 +204,7 @@ pub(super) fn cases() -> Vec<Case> {
                         radius: Some(0.25),
                         max_features: ArfMaxFeatures::All,
                         warning_delta: None,
+                        emit_n_replaced: true,
                         ..reg_cfg()
                     })
                     .unwrap(),

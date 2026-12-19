@@ -545,7 +545,7 @@ A Hoeffding classification tree (Bifet and Gavaldà, 2009) whose every branch wa
 | property | specification |
 |---|---|
 | **Use when** | Class boundaries are nonlinear and move over the stream, and you want river's adaptive tree: a detector at every node and a Poisson(1) weight for every row. [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) with `alternate_share` adapts too, within a share of its cap and by a sequential sign test; use [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
-| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
 | **Cost & state** | A row walks the main and alternate paths, stepping each node's detector, and updates an active leaf's `k * C` Gaussian observers. Each node reserves `1,040` bytes for its detector (a window of at most `2048` errors), each branch `48` more and each leaf `51 + 8C`, and an active leaf's observers `40kC + 8C`, all within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates every row alike, and forgets a past concept through its detectors. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
@@ -681,7 +681,7 @@ An adaptive random forest (Gomes et al., 2017): `n_models` Hoeffding classificat
 | property | specification |
 |---|---|
 | **Use when** | Class boundaries are nonlinear and move over the stream, and you want a forest's vote rather than one tree's; use [`hat_classifier`](#hat_classifier--hoeffding-adaptive-tree-classification) for one tree that regrows its branches, or [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities on a stationary stream. |
-| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
 | **Cost & state** | A row walks one path in each tree and its background tree, steps two detectors a tree, and updates an active leaf's `m * C` Gaussian observers for its `m` drawn features. Each tree reserves `1,040` bytes for each detector, each branch `20` and each leaf `35 + 4m + 8C`, and an active leaf's observers `40mC + 8C`, each tree within `max_state_bytes / n_models` (default 256 KiB in all). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate every row alike, and forget a past concept by replacing a tree its drift detector flags. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |

@@ -411,6 +411,10 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 // Under group_close = ["flag"] (PLAN 709); null elsewhere.
                 "groups_closed_flag",
                 "close_flags_ignored",
+                // The trees' and the rules' changes on a drift (PLAN 804);
+                // null where the model keeps none.
+                "n_replaced",
+                "n_dropped",
                 // The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
                 "settled_frac",
                 "weight_sum_settled",
@@ -733,7 +737,7 @@ fn predict_moves_nothing_and_an_unseen_group_or_empty_bank_is_empty() {
     let empty = Bank::new(specs).unwrap();
     let s = empty.summary(0, None).unwrap();
     assert_eq!(s.height(), 0);
-    assert_eq!(s.width(), 29);
+    assert_eq!(s.width(), 31);
     let d = empty.describe(0, None).unwrap();
     assert_eq!(d.height(), 0);
     assert_eq!(d.width(), 9);

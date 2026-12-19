@@ -143,6 +143,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **The trees' and the rules' changes on a drift, counted** (PLAN 804).
+  `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`
+  take `emit_n_replaced`, and `amrules` takes `emit_n_dropped`, each off by
+  default. On, each row carries the trees replaced on a drift
+  (`n_replaced`; `n_replaced_<t>` per target on a regressor), the subtrees a
+  Hoeffding adaptive tree replaced by their alternates, or the rules
+  `amrules` dropped (`n_dropped_<t>`, the default rule among them), as the state stood when the row was predicted: a change the row's
+  own label makes shows from the next row. `summary()` gains `n_replaced`
+  and `n_dropped`, the totals since the group began over its instances and
+  targets, null on every other kind. The names stay apart from
+  `emit_drift`'s `drift_*` fields, a detector's verdict on the residuals.
+  The switch is saved in the model's configuration, which schema 76, not
+  yet released, already carries.
+
 - **`amrules`, adaptive model rules** (PLAN 620; Almeida, Ferreira and
   Gama 2013; Duarte, Gama and Bifet 2016). Each target keeps an ordered
   set of rules, each a conjunction of thresholds with a model of its own

@@ -36,9 +36,9 @@ pub(crate) fn unlink(code: i64) -> Result<(bool, u32), String> {
     } else {
         (false, -1 - code)
     };
-    u32::try_from(idx)
-        .map(|i| (leaf, i))
-        .map_err(|_| format!("a node link {code} is out of range"))
+    u32::try_from(idx).map(|i| (leaf, i)).map_err(|_| {
+        format!("a node link {code} is out of range. Load an undamaged copy of the file.")
+    })
 }
 
 /// The lengths of `rows` and their values end to end.
@@ -66,7 +66,7 @@ impl<'a, T: Copy> Lists<'a, T> {
         let total: u64 = lens.iter().map(|&n| u64::from(n)).sum();
         if total != flat.len() as u64 {
             return Err(format!(
-                "{what}: the lengths sum to {total} but {} values are written",
+                "{what}: the lengths sum to {total} but {} values are written. Load an undamaged copy of the file.",
                 flat.len()
             ));
         }
@@ -76,10 +76,12 @@ impl<'a, T: Copy> Lists<'a, T> {
     /// The next list, of `n` values.
     pub(crate) fn take(&mut self, n: u32) -> Result<&'a [T], String> {
         let end = self.at + n as usize;
-        let s = self
-            .flat
-            .get(self.at..end)
-            .ok_or_else(|| format!("{}: a list runs past its values", self.what))?;
+        let s = self.flat.get(self.at..end).ok_or_else(|| {
+            format!(
+                "{}: a list runs past its values. Load an undamaged copy of the file.",
+                self.what
+            )
+        })?;
         self.at = end;
         Ok(s)
     }
@@ -116,7 +118,10 @@ impl BranchCols {
         ) {
             Ok(n)
         } else {
-            Err("branches: the columns differ in length".into())
+            Err(
+                "branches: the columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            )
         }
     }
 }
@@ -141,7 +146,9 @@ impl VarCols {
         if all_of_len(n, &[self.mean.len(), self.s.len()]) {
             Ok(n)
         } else {
-            Err(format!("{what}: the columns differ in length"))
+            Err(format!(
+                "{what}: the columns differ in length. Load an undamaged copy of the file."
+            ))
         }
     }
 
@@ -192,12 +199,15 @@ impl GaussCols {
                 self.max.len(),
             ],
         ) {
-            return Err("observers: the columns differ in length".into());
+            return Err(
+                "observers: the columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            );
         }
         let total: u64 = self.per.iter().flatten().map(|&n| u64::from(n)).sum();
         if total != k as u64 {
             return Err(format!(
-                "observers: the counts sum to {total} but {k} observers are written"
+                "observers: the counts sum to {total} but {k} observers are written. Load an undamaged copy of the file."
             ));
         }
         let mut at = 0usize;
@@ -264,22 +274,25 @@ impl QoCols {
     pub(crate) fn read(&self) -> Result<Vec<Option<Vec<QoObserver>>>, String> {
         let n_obs: u64 = self.per.iter().flatten().map(|&n| u64::from(n)).sum();
         if n_obs != self.slots.len() as u64 || self.slots.len() != self.radius.len() {
-            return Err("observers: the counts and the observer columns disagree".into());
+            return Err("observers: the counts and the observer columns disagree. Load an undamaged copy of the file.".into());
         }
         if self.radius.iter().filter(|r| r.is_some()).count() != self.provisional.len() {
-            return Err("observers: the adaptive radii and their phases disagree".into());
+            return Err("observers: the adaptive radii and their phases disagree. Load an undamaged copy of the file.".into());
         }
         let k = self.idx.len();
         if !all_of_len(
             k,
             &[self.x_mean.len(), self.w2.len(), self.y.len("observers")?],
         ) {
-            return Err("observers: the slot columns differ in length".into());
+            return Err(
+                "observers: the slot columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            );
         }
         let total: u64 = self.slots.iter().map(|&n| u64::from(n)).sum();
         if total != k as u64 {
             return Err(format!(
-                "observers: the slot counts sum to {total} but {k} slots are written"
+                "observers: the slot counts sum to {total} but {k} slots are written. Load an undamaged copy of the file."
             ));
         }
         let (mut o, mut prov, mut at) = (0usize, 0usize, 0usize);

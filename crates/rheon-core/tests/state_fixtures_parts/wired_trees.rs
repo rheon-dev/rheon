@@ -461,3 +461,51 @@ fn the_arf_forms_are_written() {
         );
     }
 }
+
+/// The switch of the trees' and the rules' drift counts (`emit_n_replaced`,
+/// `amrules`' `emit_n_dropped`), on in one fixture of each variant and off
+/// in another.
+#[test]
+fn the_drift_count_switches_are_written() {
+    if regenerating() {
+        return;
+    }
+    for (variant, key, on, off) in [
+        (
+            "ArfClassifier",
+            "emit_n_replaced",
+            "arf_classifier_capped",
+            "arf_classifier",
+        ),
+        (
+            "ArfRegressor",
+            "emit_n_replaced",
+            "arf_regressor_mean",
+            "arf_regressor",
+        ),
+        (
+            "HatClassifier",
+            "emit_n_replaced",
+            "hat_classifier_capped",
+            "hat_classifier",
+        ),
+        (
+            "HatRegressor",
+            "emit_n_replaced",
+            "hat_regressor_mean",
+            "hat_regressor",
+        ),
+        (
+            "AmRules",
+            "emit_n_dropped",
+            "amrules_mean_unordered",
+            "amrules",
+        ),
+    ] {
+        let switch = |name: &str| {
+            at(&decoded(name), &["model", variant, "cfg", key]).and_then(rmpv::Value::as_bool)
+        };
+        assert_eq!(switch(on), Some(true), "{on}: {key} on");
+        assert_eq!(switch(off), Some(false), "{off}: {key} off");
+    }
+}

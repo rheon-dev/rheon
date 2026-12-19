@@ -434,6 +434,17 @@ MEANING: dict[str, str] = {
     "n_atoms": (
         "number of dictionary atoms (or window rows, under a window) in the fit before this row"
     ),
+    "n_replaced": (
+        "the trees (`arf_classifier`) or subtrees replaced by their alternates "
+        "(`hat_classifier`) on a drift before this row"
+    ),
+    "n_replaced_<t>": (
+        "`<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates "
+        "(`hat_regressor`) on a drift before this row"
+    ),
+    "n_dropped_<t>": (
+        "`<t>`'s rules dropped on a drift before this row, the default rule among them"
+    ),
     "pc<j>_var": (
         "the variance along component `<j>`, from 0: its eigenvalue, times Bessel's correction at "
         "Kish's effective size"
@@ -646,6 +657,9 @@ ALSO_NULL: dict[str, str] = {
     "state": UNTIL_SEEDED,
     "huber_scale_<t>": "until the target has a scale above 0",
     "n_atoms": "never",
+    "n_replaced": "never",
+    "n_replaced_<t>": "never",
+    "n_dropped_<t>": "never",
     **{
         f"pc<j>_{s}": (
             "while withheld, and while the component is not told apart from the one above it "
@@ -848,6 +862,11 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         {"smooth_lag": 5, "emit_smoothed_se": True, "emit_loglik": True, "emit_mahal": True},
     ),
     "krls": ("emit_n_atoms=True", {"emit_n_atoms": True}),
+    "hat_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "hat_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "arf_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "arf_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "amrules": ("emit_n_dropped=True", {"emit_n_dropped": True}),
     "glm": ("emit_se_eta=True", {"emit_se_eta": True}),
     "dependence": (
         'measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50',
@@ -1118,6 +1137,14 @@ OPTIONAL: list[tuple[str, str]] = [
         '(`leaf_interval_kind="conformal"`), null beside a null prediction, while a leaf sketch '
         "is empty, or while the leaf scale is undefined or the conformal window is too short",
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
+    ),
+    (
+        "`emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target on "
+        "`arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift before the row; "
+        "`emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
+        "the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), "
+        "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor) and "
+        "[`amrules`](#amrules) tables",
     ),
     (
         "`emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row",
@@ -1517,6 +1544,8 @@ def stem(
             "pred",
             "resid",
             "huber_scale",
+            "n_replaced",
+            "n_dropped",
             "penalty_selected",
             "log_e_pos",
             "log_e_neg",

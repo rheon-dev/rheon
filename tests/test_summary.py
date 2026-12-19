@@ -64,6 +64,10 @@ SUMMARY_SCHEMA = {
     "groups_closed_idle": pl.Int64,
     "groups_closed_flag": pl.Int64,
     "close_flags_ignored": pl.Int64,
+    # The trees' and the rules' own changes on a drift: `arf_*`'s trees and
+    # `hat_*`'s subtrees replaced, `amrules`' rules dropped; null elsewhere.
+    "n_replaced": pl.Int64,
+    "n_dropped": pl.Int64,
     # The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
     "settled_frac": pl.Float64,
     "weight_sum_settled": pl.Float64,

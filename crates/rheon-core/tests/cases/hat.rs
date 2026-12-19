@@ -130,6 +130,7 @@ pub(super) fn cases() -> Vec<Case> {
                     HatClassifier::new(HatClassifierCfg {
                         leaf_prediction: LeafPrediction::MajorityClass,
                         max_state_bytes: Some(clf_cfg().min_state_bytes() + 8_000),
+                        emit_n_replaced: true,
                         ..clf_cfg()
                     })
                     .unwrap(),
@@ -192,6 +193,7 @@ pub(super) fn cases() -> Vec<Case> {
                 Box::new(DriftingReg(
                     HatRegressor::new(HatRegressorCfg {
                         leaf_prediction: RegLeafPrediction::Mean,
+                        emit_n_replaced: true,
                         ..reg_cfg()
                     })
                     .unwrap(),

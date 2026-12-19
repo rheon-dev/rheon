@@ -62,7 +62,7 @@ use crate::hoeffding_tree_regressor::qo::{
 };
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{
-    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
     check_schema, usable,
 };
 
@@ -174,11 +174,16 @@ pub struct AmRulesCfg {
     pub min_weight: f64,
     /// Per-group packed state cap in bytes (`None` = 256 KiB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_dropped` (`Int64`): the rules dropped on a drift before the
+    /// row, the default rule among them (default `false`).
+    #[serde(default)]
+    pub emit_n_dropped: bool,
 }
 
 impl Default for AmRulesCfg {
     fn default() -> Self {
         Self {
+            emit_n_dropped: false,
             n_features: 1,
             n_targets: 1,
             n_min: 200.0,
@@ -1326,6 +1331,14 @@ impl AmRules {
     }
 
     /// Total concept drifts (pruned rules) detected across all targets.
+    /// `emit_n_dropped`'s extra: each target's rules dropped on a drift, the default rule among them before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_dropped.then(|| Extra::Counts {
+            counts: self.targets.iter().map(|t| t.n_drifts as f64).collect(),
+        })
+    }
+
     pub fn n_drifts_detected(&self) -> u64 {
         self.targets.iter().map(|t| t.n_drifts).sum()
     }
@@ -1437,7 +1450,7 @@ impl AmRules {
 
     fn score_into(&self, x: &[f64], out: &mut Step) {
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.pred.clear();
@@ -1477,7 +1490,7 @@ impl AmRules {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         for t in &self.targets {

@@ -32,7 +32,7 @@ use crate::hoeffding_tree_regressor::qo::{
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{
-    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
     check_min_weight, check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_HAT_BOOTSTRAP};
@@ -104,11 +104,16 @@ pub struct HatRegressorCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the subtrees replaced by their
+    /// alternates before the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for HatRegressorCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_targets: 1,
             grace_period: 200.0,
@@ -1387,6 +1392,18 @@ impl HatRegressor {
         self.trees.iter().map(|t| t.n_alternate_trees).sum()
     }
 
+    /// `emit_n_replaced`'s extra: each target's subtrees replaced by their alternates before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: self
+                .trees
+                .iter()
+                .map(|t| t.n_switch_alternate_trees as f64)
+                .collect(),
+        })
+    }
+
     pub fn n_switch_alternate_trees(&self) -> u64 {
         self.trees.iter().map(|t| t.n_switch_alternate_trees).sum()
     }
@@ -1489,7 +1506,7 @@ impl HatRegressor {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.share_weights();
@@ -1501,7 +1518,7 @@ impl HatRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();

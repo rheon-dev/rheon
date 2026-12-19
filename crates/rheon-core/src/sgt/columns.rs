@@ -41,7 +41,9 @@ impl GhCols {
         if all_of_len(n, &others) {
             Ok(n)
         } else {
-            Err(format!("{what}: the columns differ in length"))
+            Err(format!(
+                "{what}: the columns differ in length. Load an undamaged copy of the file."
+            ))
         }
     }
 
@@ -156,7 +158,10 @@ impl TryFrom<SgtTreeCols> for SgtTree {
                 c.branch_right.len(),
             ],
         ) {
-            return Err("branches: the columns differ in length".into());
+            return Err(
+                "branches: the columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            );
         }
         let branches = (0..nb)
             .map(|i| SgtBranch {
@@ -178,7 +183,9 @@ impl TryFrom<SgtTreeCols> for SgtTree {
                 c.observers.len(),
             ],
         ) {
-            return Err("leaves: the columns differ in length".into());
+            return Err(
+                "leaves: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
         }
         let n_obs = c.obs_radius.len();
         if !all_of_len(
@@ -189,11 +196,16 @@ impl TryFrom<SgtTreeCols> for SgtTree {
                 c.obs_slots.len(),
             ],
         ) {
-            return Err("observers: the columns differ in length".into());
+            return Err(
+                "observers: the columns differ in length. Load an undamaged copy of the file."
+                    .into(),
+            );
         }
         let n_slots = c.slot_idx.len();
         if !all_of_len(n_slots, &[c.slot_x_mean.len(), c.slot_gh.len("slots")?]) {
-            return Err("slots: the columns differ in length".into());
+            return Err(
+                "slots: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
         }
         let o_idx: Vec<u32> = (0..u32::try_from(n_obs).unwrap_or(u32::MAX)).collect();
         let s_idx: Vec<u32> = (0..u32::try_from(n_slots).unwrap_or(u32::MAX)).collect();

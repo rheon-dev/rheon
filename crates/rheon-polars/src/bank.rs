@@ -3095,6 +3095,7 @@ impl Bank {
                     label_max_age: stream.label_max_age,
                     label_inherited: stream.persisted.label_inherited.is_some(),
                     closes: self.summary_closes(spec),
+                    drift_changes: stream.drift_changes(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }

@@ -30,6 +30,7 @@ _DRIFT_KEYS = frozenset(
 
 _SKIPPED_WHEN_ABSENT["hat_classifier"] = _DRIFT_KEYS | frozenset(
     {
+        "emit_n_replaced",
         "split_criterion",
         "leaf_prediction",
         "nb_threshold",
@@ -41,6 +42,7 @@ _SKIPPED_WHEN_ABSENT["hat_classifier"] = _DRIFT_KEYS | frozenset(
 
 _SKIPPED_WHEN_ABSENT["hat_regressor"] = _DRIFT_KEYS | frozenset(
     {
+        "emit_n_replaced",
         "radius",
         "max_slots",
         "min_child_weight",
@@ -108,6 +110,7 @@ def hat_classifier(
     adwin_delta: float = 0.002,
     switch_significance: float = 0.05,
     seed: int = 0,
+    emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Hoeffding adaptive tree classifier: a Hoeffding tree that regrows a branch on drift.
@@ -184,6 +187,9 @@ def hat_classifier(
     ``max_state_bytes``
         Maximum packed state bytes per group, at least one active leaf and at
         most the bank's ``max_total_bytes``. Default ``262144`` (256 KiB).
+    ``emit_n_replaced``
+        Whether to add ``n_replaced``: the subtrees replaced by their
+        alternates before the row. Default ``False``.
 
     .. rubric:: Output
 
@@ -198,6 +204,10 @@ def hat_classifier(
         before any labeled row is learned.
     ``p_<class>``
         Predicted probability for each class in ``classes`` order.
+    ``n_replaced``
+        Present when ``emit_n_replaced=True`` (``Int64``): the subtrees
+        replaced by their alternates before the row, as the state stood when
+        the row was predicted. Never null.
     ``weight_sum``
         Total weight accepted by the model before this row.
     ``settled_frac``
@@ -291,6 +301,7 @@ def hat_classifier(
         raise TypeError(msg)
     model: dict[str, Any] = {
         "type": "hat_classifier",
+        "emit_n_replaced": True if emit_n_replaced else None,
         "classes": classes,
         "split_criterion": None if split_criterion == "info_gain" else split_criterion,
         "leaf_prediction": None if leaf_prediction == "adaptive" else leaf_prediction,
@@ -341,6 +352,7 @@ def hat_regressor(
     adwin_delta: float = 0.002,
     switch_significance: float = 0.05,
     seed: int = 0,
+    emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Hoeffding adaptive regression tree: a Hoeffding tree that regrows a branch on drift.
@@ -399,6 +411,9 @@ def hat_regressor(
         Per-group packed state cap in bytes, shared equally across targets, at
         least one active root leaf per target and at most
         ``max_total_bytes``. Default ``262144`` (256 KiB).
+    ``emit_n_replaced``
+        Whether to add ``n_replaced_<t>``: target ``<t>``'s subtrees replaced
+        by their alternates before the row. Default ``False``.
 
     .. rubric:: Output
 
@@ -411,6 +426,10 @@ def hat_regressor(
         Per target: the pre-row prediction and ``y - pred_<t>`` when the
         target is present. Null before ``min_weight`` or before the target's
         first non-null observation.
+    ``n_replaced_<t>``
+        Present when ``emit_n_replaced=True`` (``Int64``): target ``<t>``'s
+        subtrees replaced by their alternates before the row, as the state
+        stood when the row was predicted. Never null.
     ``weight_sum``
         Total weight accepted by the model before this row.
     ``settled_frac``
@@ -499,6 +518,7 @@ def hat_regressor(
     radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {
         "type": "hat_regressor",
+        "emit_n_replaced": True if emit_n_replaced else None,
         "radius": radius_val,
         "max_slots": None if max_slots == 32 else max_slots,
         "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,

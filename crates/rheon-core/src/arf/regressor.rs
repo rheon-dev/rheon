@@ -34,7 +34,7 @@ use crate::hoeffding_tree_regressor::qo::{
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, LinearCols, RegLeafPrediction};
 use crate::model::{
-    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
     check_min_weight, check_schema, usable,
 };
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
@@ -115,11 +115,16 @@ pub struct ArfRegressorCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the trees replaced on a drift before
+    /// the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for ArfRegressorCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_targets: 1,
             n_models: 10,
@@ -603,7 +608,9 @@ impl TryFrom<RegTreeCols> for ArfRegTree {
                 l.last_split_attempt_w2.len(),
             ],
         ) {
-            return Err("leaves: the columns differ in length".into());
+            return Err(
+                "leaves: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
         }
         let mut subspace = Lists::new(&l.subspace_len, &l.subspace, "leaf subspaces")?;
         let mut radii = Lists::new(&l.pending_radii_len, &l.pending_radii, "leaf radii")?;
@@ -1530,6 +1537,18 @@ impl ArfRegressor {
             .sum()
     }
 
+    /// `emit_n_replaced`'s extra: each target's trees replaced on a drift before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: self
+                .targets
+                .iter()
+                .map(|t| t.members.iter().map(|m| m.n_drifts).sum::<u64>() as f64)
+                .collect(),
+        })
+    }
+
     pub fn n_drifts_detected(&self) -> u64 {
         self.targets
             .iter()
@@ -1676,7 +1695,7 @@ impl ArfRegressor {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.share_weights();
@@ -1688,7 +1707,7 @@ impl ArfRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();
@@ -1724,7 +1743,7 @@ impl ArfRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();

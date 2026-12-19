@@ -76,6 +76,9 @@ pub struct AmRulesSpec {
     /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_dropped_<target>` (`Int64`): each target's rules dropped on a drift before the row. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_dropped: bool,
 }
 
 /// Build and validate an [`AmRulesCfg`] from a spec.
@@ -103,6 +106,7 @@ pub fn amrules_cfg(spec: &Spec) -> Result<AmRulesCfg, String> {
     .map_err(words)?;
     pred_model.leaf_selector_decay = t.fading_factor.unwrap_or(d.pred_model.leaf_selector_decay);
     let cfg = AmRulesCfg {
+        emit_n_dropped: t.emit_n_dropped,
         n_features: spec.k(),
         n_targets: spec.m(),
         n_min: t.n_min.unwrap_or(d.n_min),

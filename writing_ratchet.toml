@@ -632,6 +632,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/amrules.rs"]
 
+[messages."crates/rheon-core/src/amrules/columns.rs"]
+
 [messages."crates/rheon-core/src/ar.rs"]
 
 [messages."crates/rheon-core/src/arf.rs"]
@@ -744,6 +746,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/leaf_linear.rs"]
 
+[messages."crates/rheon-core/src/leaf_linear/columns.rs"]
+
 [messages."crates/rheon-core/src/lincon.rs"]
 
 [messages."crates/rheon-core/src/normalized_conformal.rs"]
@@ -768,6 +772,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/sgt/classifier.rs"]
 
+[messages."crates/rheon-core/src/sgt/columns.rs"]
+
 [messages."crates/rheon-core/src/sgt/regressor.rs"]
 
 [messages."crates/rheon-core/src/shrink.rs"]
@@ -783,6 +789,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/tdigest.rs"]
 
 [messages."crates/rheon-core/src/tdigest_model.rs"]
+
+[messages."crates/rheon-core/src/tree_columns.rs"]
 
 [messages."crates/rheon-core/src/tree_drift.rs"]
 
@@ -1011,6 +1019,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/amrules.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/amrules/columns.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/ar.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/arf.rs#messages"]
@@ -1121,6 +1131,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/leaf_linear.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/leaf_linear/columns.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/lincon.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/normalized_conformal.rs#messages"]
@@ -1143,6 +1155,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/sgt/classifier.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/sgt/columns.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/sgt/regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/shrink.rs#messages"]
@@ -1158,6 +1172,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/tdigest.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/tdigest_model.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/tree_columns.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/tree_drift.rs#messages"]
 

@@ -46,6 +46,7 @@ pub(super) fn cases() -> Vec<Case> {
                 anomaly_threshold: None,
                 radius: Some(0.25),
                 max_rules: Some(3),
+                emit_n_dropped: true,
                 ..cfg()
             })
             .unwrap(),

@@ -117,6 +117,9 @@ pub struct ArfClassifierSpec {
     /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_replaced` (`Int64`): the trees replaced on a drift before the row. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 /// Settings for an online Adaptive Random Forest regressor
@@ -203,6 +206,9 @@ pub struct ArfRegressorSpec {
     /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_replaced_<target>` (`Int64`): each target's trees replaced on a drift before the row. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 /// Build and validate an [`ArfClassifierCfg`] from a spec, for the group
@@ -223,6 +229,7 @@ pub fn arf_classifier_cfg(
     let words = |e: String| e.replace("hoeffding_tree_classifier", "arf_classifier");
     let d = ArfClassifierCfg::default();
     let cfg = ArfClassifierCfg {
+        emit_n_replaced: t.emit_n_replaced,
         n_features: spec.k(),
         n_classes: t.classes.len(),
         n_models: t.n_models.unwrap_or(d.n_models),
@@ -273,6 +280,7 @@ pub fn arf_regressor_cfg(
     };
     let d = ArfRegressorCfg::default();
     let cfg = ArfRegressorCfg {
+        emit_n_replaced: t.emit_n_replaced,
         n_features: spec.k(),
         n_targets: spec.m(),
         n_models: t.n_models.unwrap_or(d.n_models),

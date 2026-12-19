@@ -62,6 +62,7 @@ fn out_of(s: Step) -> Out {
         Some(Extra::LeafInterval { values }) => values,
         Some(Extra::Krls { n_atoms }) => vec![n_atoms],
         Some(Extra::EwRidge { pred_std }) => pred_std,
+        Some(Extra::Counts { counts }) => counts,
         Some(other) => panic!("an extra the harness does not know: {other:?}"),
         None => Vec::new(),
     };

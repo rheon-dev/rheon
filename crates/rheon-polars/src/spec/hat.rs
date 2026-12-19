@@ -67,6 +67,9 @@ pub struct HatClassifierSpec {
     /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_replaced` (`Int64`): the subtrees replaced by their alternates before the row. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 /// Settings for an online Hoeffding adaptive tree regressor
@@ -142,6 +145,9 @@ pub struct HatRegressorSpec {
     /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_replaced_<target>` (`Int64`): each target's subtrees replaced by their alternates before the row. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 /// The leaves' linear model a regressor's spec names (shared by the
@@ -193,6 +199,7 @@ pub fn hat_classifier_cfg(
     };
     let d = HatClassifierCfg::default();
     let cfg = HatClassifierCfg {
+        emit_n_replaced: t.emit_n_replaced,
         n_features: spec.k(),
         n_classes: t.classes.len(),
         grace_period: t.grace_period.unwrap_or(d.grace_period),
@@ -240,6 +247,7 @@ pub fn hat_regressor_cfg(
     };
     let d = HatRegressorCfg::default();
     let cfg = HatRegressorCfg {
+        emit_n_replaced: t.emit_n_replaced,
         n_features: spec.k(),
         n_targets: spec.m(),
         grace_period: t.grace_period.unwrap_or(d.grace_period),
