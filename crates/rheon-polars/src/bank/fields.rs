@@ -612,7 +612,6 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             }
         }
         t
-<<<<<<< HEAD
     } else if let crate::ModelKind::EwClass {
         n_categories: Some(m),
         likelihood: Some(l),
@@ -627,7 +626,6 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             .zip(m)
             .flat_map(|(f, &n)| (0..n).map(move |c| format!("{f}={c}")))
             .collect()
-=======
     } else if let crate::ModelKind::Hmm {
         target: Some(_),
         order,
@@ -644,7 +642,6 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
         t.extend((1..=order.unwrap_or(0)).map(|i| format!("lag{i}")));
         t.push("variance".to_string());
         t
->>>>>>> 226267843
     } else if matches!(
         spec.model,
         crate::ModelKind::KMeans { .. }
