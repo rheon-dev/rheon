@@ -428,13 +428,15 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 \begin{aligned}
 \text{pred} &= b + z^\top \theta && \text{(before learning the row)} \\
 S' &= \lambda S + w\, \psi \psi^\top, & c' &= \lambda c + w\, \psi y^\top && \text{(centered when } \texttt{fit\_intercept=True}\text{)} \\
-(S' + \text{ridge} \cdot I)\,\theta' &= c', & b' &= \bar{y}' - \theta'^\top \bar{\psi}'
+(S' + \text{ridge} \cdot m \cdot I)\,\theta' &= c', & b' &= \bar{y}' - \theta'^\top \bar{\psi}'
 \end{aligned}
 ```
 
-With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I` (and its centered form under `fit_intercept=True`) advances in `O(m²)` per row via orthogonal Givens rotations. With finite decay (`half_life` or `lam < 1`), `S` and `c` decay multiplicatively and refactor in `O(m³/3)`.
+`ridge` counts rows of the stream's own size: `m` is the learned rows' mean weight, `Σ λ^a w / Σ λ^a` with each row counted by its decay since (`λ^a`), or the plain mean over a window's rows. Weights times any constant therefore give the same fit, and at weights of 0 and 1 `m` is exactly 1. Under decay the ridge is added at each solve. Without decay the factor keeps the ridge at the mean it was last sized at. It re-sizes it (`m` rank-1 changes, or a window's fresh factor) only when the ridge it holds is off the one due by more than `0.001` of the prediction's standard error.
 
-**Sliding-window mode** (`window_rows` or `window_size`, decay off) retains active positive-weight rows and maintains `L_W L_Wᵀ = K_WW + ridge · diag(1 / w)` in `O(W²)` per row. Evicting the oldest row applies a drift-free positive rank-1 Givens step, and appending extends `L_W` by one row. When `fit_intercept=True`, an unpenalized intercept is eliminated exactly via Schur complement on the ones vector (`b = (1ᵀ v_y) / (1ᵀ v_1)`, `α = v_y − v_1 bᵀ`). Under `window_size`, rows expire by clock age according to `closed` (`"right"` or `"both"`), and `predict` checks each query's clock against window expiration without mutating state.
+With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·m·I` (and its centered form under `fit_intercept=True`) advances in `O(m²)` per row via orthogonal Givens rotations. With finite decay (`half_life` or `lam < 1`), `S` and `c` decay multiplicatively and refactor in `O(m³/3)`.
+
+**Sliding-window mode** (`window_rows` or `window_size`, decay off) retains active positive-weight rows and maintains `L_W L_Wᵀ = K_WW + ridge · m · diag(1 / w)` in `O(W²)` per row. Evicting the oldest row applies a drift-free positive rank-1 Givens step, and appending extends `L_W` by one row. When `fit_intercept=True`, an unpenalized intercept is eliminated exactly via Schur complement on the ones vector (`b = (1ᵀ v_y) / (1ᵀ v_1)`, `α = v_y − v_1 bᵀ`). Under `window_size`, rows expire by clock age according to `closed` (`"right"` or `"both"`), and `predict` checks each query's clock against window expiration without mutating state.
 
 **Per-feature kernel scaling.** When `gamma` is omitted on `"rbf"`, `"laplacian"`, or `"poly"`, `krls` evaluates the kernel with $\gamma = 1 / k$ on standardized coordinates: $(x_j - y_j) / s_j$ for `"rbf"` and `"laplacian"`, and median-centered $(x_j - c_j) / s_j$ for `"poly"`. Rescaling or shifting any subset of features therefore leaves dictionary admission and predictions unchanged. Passing an explicit positive `gamma` skips scale warm-up and acts directly on raw feature units (matching `sklearn.kernel_ridge.KernelRidge(gamma=gamma)`).
 
@@ -456,7 +458,7 @@ With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I`
 | `window_rows=50` | `k=5` | 3.94 | 13.9 KB |
 | `window_rows=100` | `k=5` | 12.6 | 46.6 KB |
 
-**Reference parity.** Across a 50-seed grid spanning all four kernels, varying weights, and both intercept settings, uncapped ALD matches `KernelRidge(alpha=ridge)` to `1.3e-15` and decayed ALD matches arrival-whitened `Ridge` to `8.7e-16`. Well-conditioned sliding windows match `KernelRidge` to `6.4e-16` (`fit_intercept=False`) and Nyström + `Ridge` to `2.3e-14` (`fit_intercept=True`). Capped ALD (`max_atoms=50`) stays within `1.7%` of offline `KernelRidge` held-out MSE at worst.
+**Reference parity.** Across a 50-seed grid spanning all four kernels, varying weights, and both intercept settings, uncapped ALD matches `KernelRidge(alpha=ridge·m)` to `1.3e-15` and decayed ALD matches arrival-whitened `Ridge` to `8.7e-16`. Well-conditioned sliding windows match `KernelRidge` to `6.4e-16` (`fit_intercept=False`) and Nyström + `Ridge` to `2.3e-14` (`fit_intercept=True`). Capped ALD (`max_atoms=50`) stays within `1.7%` of offline `KernelRidge` held-out MSE at worst.
 
 ### `hoeffding_tree_regressor` — incremental regression tree
 

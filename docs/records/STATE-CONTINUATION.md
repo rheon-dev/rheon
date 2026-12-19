@@ -2540,7 +2540,11 @@ second target served on row 15 where the frozen frame withheld it,
 `v72/glm_gamma_draws` and `v75/glm_gamma_draws` 0.017,
 `v75/glm_standardized` 0.016, `v72/glm_level` and `v75/glm_level` 0.015,
 `v75/glm_cadence` 8.1e-6, `v72/glm_cap` and `v75/glm_cap` none (26 cases,
-`RHEON_PRINT_MOVES=1`); from the first row
+`RHEON_PRINT_MOVES=1`); re-measured 2026-12-19 when PLAN 788 moved the ridge from `R u`
+to `R` rows of the rows' decayed mean weight `m = Σλ^a w / Σλ^a` (a kept
+state reads `m` at 1 for its history, as it reads `u`): every case within
+0.0257 (`v72/glm_refit`), no prediction withheld or served anew, `glm_cap`
+none, and the bound held is 0.03 (`state_fixtures_parts/glm_own_size.rs`); from the first row
 of weight 0.5 or 2.5 after the load (rows 1 to 5), 13 to 28 of each case's
 32 predictions (one target in `glm_binomial`). The current set's frozen
 continuations, before they were regenerated, moved the same way and from
@@ -2789,68 +2793,80 @@ holds it, called from
 
 An eighty-seventh, **granted by the user** (2026-12-18, in chat, relayed by
 the coordinator: "Switch", to the choice between keeping the old reading
-for saved states and switching them to the new one; PLAN 788).
-`pa`, `ftrl` and `sgd` read a row's weight in their steps over the
-weights' own size `u = Σλ^a w² / Σλ^a w`, over the rows that carried the
-target (`pa`, `sgd`) or taught it (`ftrl`), the row in: `pa`'s `tau` takes
-`min(w/u, 1)` where it took `min(w, 1)`; `ftrl`'s gradient is
-`(p − y)·z·w/u`, and its Fisher term `(z·w/u)²`; `sgd` reads `w/u` in its
-gradient, its rate's cap, the level's running-mean switch `lr·W/u < 1` and
-`inv_scaling`'s rate `lr/(1 + λW/u)^p`. Read at the weight itself, a factor
-on every weight was a factor on the learning rate (weights times `1e-3`
-made `ftrl`'s proximal prior and penalties a thousand rows' worth); read
-over `u`, weights times `2^±10` move nothing to the bit, and times `1e-3`
-or `1e3` within 1e-9. A change of definition (tier (c)) for every such
-state whose rows weighed other than 0 and 1. One field: `own_size` (one per
-target, `#[serde(default)]`, written only while some `u` is not 1), the
-weighted mean `u` itself, kept as `u ← u + (w/(λW + w))(w − u)`, so it is
-exactly 1 at weights of 0 and 1. No schema moves: a state without the field
-loads with every `u` at 1. What continues: every state whose rows all
-weighed 0 or 1, to the bit; every state's `n_eff` and Kish sums, to the
-bit; an `sgd` state saved before its step's cap (`legacy`) keeps the weight
-in its own units, to the bit. What restarts: a state saved before, with
-other weights, reads `u` at 1 for its history and goes on under the new
-reading from its fit as saved, `u` moving from its first weighted row after
-the load. Every fixture case's stream weighs rows 0.5, 1, 2.5 and 0, so
-every case of these models moves but `sgd_unstable` and `sgd_tiny_weights`.
-The relaxation, on the kept core states (108 cases over the kept sets 61 to
-64, 67, 72 and 75: 17 `pa`, 12 `ftrl`, 79 `sgd`): each loads, re-saves
-bytes that load back the same (tier (a)), holds `cfg`, `w_sum`, `w_target`
-and `kish` as the current fixture's to the bit, goes on to the bit in
+for saved states and switching them to the new one; PLAN 788; widened the
+same day by the coordinator's relay to `rls` and the models whose prior or
+ridge moves the same way, and re-measured 2026-12-19 when the unit became
+the plain mean on Fable's answer, `.claude/coord/prior-units-788/fable/ANSWERS.md`).
+Every prior, ridge and step stated in rows reads a row at the stream's own
+size, the rows' decayed mean weight `m = Σλ^a w / Σλ^a` over the rows that
+carried (`pa`, `sgd`), taught (`ftrl`, sum-scale `ewridge`, `huber` and
+`quantile`) or were learned by (`rls`, `krls`) the target, the row in:
+`pa`'s `tau` takes `min(w/m, 1)` where it took `min(w, 1)`; `ftrl`'s
+gradient is `(p − y)·z·w/m`, and its Fisher term `(z·w/m)²`; `sgd` reads
+`w/m` in its gradient, its rate's cap, the level's running-mean switch
+`lr·W/m < 1` and `inv_scaling`'s rate `lr/(1 + λW/m)^p`; `rls`'s prior is
+`δ T m` (held in the factor at the mean it was last sized at, `sized`, and
+re-sized when `√δ T |m − sized|/m > 0.001 √(W/m)`); `krls`'s ridge is `r m`
+(added at the solve under a decay, held and re-sized by the same rule
+without one and in a window); the sum scale's ridge is `ridge T m_j`. Read
+at the weight itself, a factor on every weight was a factor on the
+learning rate and on every prior's worth; read over `m`, weights times
+`2^±10` move nothing to the bit, and times `1e-3` or `1e3` within 1e-9
+(1e-4 where a lazy re-size can fall a row apart). A change of definition
+(tier (c)) for every such state whose rows weighed other than 0 and 1.
+Fields, each `#[serde(default)]` and written only while some mean is not
+1: `own_size` (`pa`, `ftrl`, `sgd`, sum-scale `ewridge`, `huber`'s sum
+unit; one per target), `prior_unit` (`rls`: `mean` and `sized`), `unit` and
+`sized` in `krls`'s dictionary, `sized` in its window. `m` is kept as the
+mean itself, `m ← m + (w − m)/(λW/m + 1)`, so it is exactly 1 at weights of
+0 and 1. No schema moves: a state without the fields loads with every mean
+at 1, the prior and ridge sized at 1. What continues: every state whose
+rows all weighed 0 or 1, to the bit; every state's `n_eff` and Kish sums,
+to the bit; an `sgd` state saved before its step's cap (`legacy`) keeps the
+weight in its own units, to the bit. What restarts: a state saved before,
+with other weights, reads the mean at 1 for its history and goes on under
+the new reading from its fit as saved, the mean moving from its first
+weighted row after the load. Every fixture case's stream weighs rows 0.5,
+1, 2.5 and 0, so every case of these models moves but `sgd_unstable` and
+`sgd_tiny_weights`. The relaxation, on the kept core states (the kept sets
+61 to 64, 67, 72 and 75): each loads, re-saves bytes that load back the
+same (tier (a)), holds `cfg`, `w_sum`, `w_target` and (`pa`, `ftrl`,
+`sgd`) `kish` as the current fixture's to the bit, goes on to the bit in
 `n_eff`, withholds and serves every prediction as its frozen continuation
 does, and is held to that continuation in every prediction (and `sgd`'s
-Huber scale) within 0.26 of `1 + |frozen|` for `pa`, 0.15 for `ftrl` and
-3.2e-2 for `sgd`. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
-2026-12-18, `RHEON_PRINT_MOVES=1`): `pa_warming` 0.258 (v72, v75) and 0.255
-(v61 to v67), `pa_kish` 0.037, `pa` 0.017 to 0.018, `pa_average` 1.5e-3;
-`v72/ftrl_standardized` 0.148, `ftrl` 0.065 (v61 to v72) and 4.8e-3 (v75),
-`ftrl_standardized` 0.049 (v75), `ftrl_standardized_warming` 0.038 (v72)
-and 3.9e-3 (v75), `ftrl_kish` 2.5e-3; `sgd_warming` 0.0312 (v61 to v67) and
-0.013 (v75), `sgd_l1_adagrad` and `sgd_spread_adagrad` 0.026, `sgd_kish`
-0.019, every other `sgd` case under 0.02, `sgd_unstable` and
-`sgd_tiny_weights` none. The kept bank `bank_regression_variants` (v72,
-v75; specs `pa_avg`, `sgd_var`): it loads, re-saves bytes that load back
-the same, differs from the current fixture's state only in the two specs'
-fits (`beta`, the averaged and elastic-net sums, `own_size`), the last row
-and residual variance they persist, the checksum, and at v72 Kish's sums
-the seventy-sixth exception starts, every weight, clock and setting to the
-bit; its continued `pred_*`, `resid_*` and `coef` within 3e-3 of `1 +
-|frozen|` (measured at most 2.4e-3), every other field, `weight_sum` and
-`withheld_reason` among them, to the bit. Released files:
-`tests/test_released_state.py` declares every `pa`, `ftrl` and `sgd` spec
-of the probe at 2.2.0 (`STEPS_OWN_SIZE`, held as `glm`'s `OWN_SIZE` is:
-`weight_sum` and the clocks to the bit, `withheld_reason` the release's,
-every float a number where the release's is, and the fit moved). Measured
-against this build's own continuation, 2.2.0's files part by up to 7.9e-2
-of `1 + |v|` in the predictions (`sgd_epsilon_insensitive`) and 0.25 in a
-diagnosed spec (`full_sgd`, `full_pa`); against their release's own
-continuation, the files of 1.0.0 to 2.1.0 by up to 0.12 (`pa`) and 0.28
-(`full_pa`'s `breusch_pagan_z`). Current fixtures regenerated: every `pa`,
-`ftrl` and `sgd` case of the core set and `bank_regression_variants`.
+Huber scale) within 0.1 of `1 + |frozen|` for `pa`, 0.15 for `ftrl`, 3.2e-2
+for `sgd`, 3e-2 for `krls`, 1e-3 for sum-scale `huber`, and to the bit for
+`rls`. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
+2026-12-19, `RHEON_PRINT_MOVES=1`, `.claude/coord/prior-units-788/fixtures_moves.log`):
+`pa` at most 0.092 (`v61/pa_warming`), `ftrl` 0.149
+(`v72/ftrl_standardized`), `sgd` 0.031 (`v61/sgd_warming`), `krls` 0.028,
+`huber_sum` 6.8e-4, `rls` none (no row of the continuations is due a
+re-size). The kept banks (`bank_regression_variants`, specs `pa_avg` and
+`sgd_var`; `bank_krls`; `bank_label_clock`, `bank_constrained`,
+`bank_robust_se_warming`, whose `rls` specs moved): each loads, re-saves
+bytes that load back the same, differs from the current fixture's state
+only in the moved specs' fits (`beta`, the averaged and elastic-net sums,
+`own_size`; `rls`'s factor, solve and `prior_unit`; `krls`'s factor,
+solve, `unit` and `sized`), the last row and residual variance they
+persist, the checksum, and at v72 Kish's sums the seventy-sixth exception
+starts, every weight, clock and setting to the bit; the stepping specs'
+continued `pred_*`, `resid_*` and `coef` within 3e-3 of `1 + |frozen|`
+(measured at most 5.4e-4), `krls`'s `pred_*`, `resid_*` and `sigma_*`
+within 5e-2 (measured at most 4.5e-2, `win_clock`), the `rls` specs'
+outputs and every other field, `weight_sum` and `withheld_reason` among
+them, to the bit. Released files: `tests/test_released_state.py` declares
+the moved specs of the probe at 2.2.0 (seventeen `pa`, `ftrl` and `sgd`
+specs, `krls`, and `rls` and `full_rls`), all but the `rls` two held as `glm`'s
+`OWN_SIZE` is: `weight_sum` and the clocks to the bit, `withheld_reason`
+the release's, every float a number where the release's is, and the fit
+moved; `rls` and `full_rls` go on as the release did, to the bit, from
+every release's file: the probe's second half brings no re-size due after a
+first half's weight, so the prior each holds is the release's. Current fixtures regenerated: every case of the moved
+models in the core set (and a new `ewridge_sum`) and the five banks above.
 `crates/rheon-core/tests/state_fixtures_parts/own_size_788.rs` and
 `crates/rheon-polars/tests/state_fixtures_extra/own_size_788.rs` hold it,
 called from `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
-the rule by `model_contract/weight_scale.rs` (weights times `2^±10` to the
-bit, times `1e-3` and `1e3` within 1e-9, with the same nulls and withheld
-rows) and the second opinions that hand scikit-learn, river and Vowpal
-Wabbit `w/u` row by row.
+`state_fixtures_parts/own_size_forms.rs` holds that the current fixtures
+write every new form; the rule by `model_contract/weight_scale.rs` and the
+second opinions that hand scikit-learn, river and Vowpal Wabbit `w/m` row
+by row.

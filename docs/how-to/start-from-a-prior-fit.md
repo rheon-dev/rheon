@@ -27,7 +27,7 @@ Use a fading prior to start at yesterday's fit and let today's rows take over.
 
 1. **Pass the static prior to `coef_prior`**, such as `coef_prior=[[0.5, 2.0]]` for one target with an intercept and one feature.
 2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../models/regression.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
-3. **Set `ridge` to the prior's starting strength.** On unit-scale features, `ridge` weighs roughly as heavily at row 1 as `ridge` rows agreeing with `coef_prior`. Because each decay step scales the prior down while new observations arrive, its influence halves every half-life.
+3. **Set `ridge` to the prior's starting strength.** On unit-scale features, `ridge` weighs roughly as heavily at row 1 as `ridge` rows agreeing with `coef_prior`, rows of the stream's mean weight, so the same `ridge` serves weights in any unit. Because each decay step scales the prior down while new observations arrive, its influence halves every half-life.
 
 ## Hold the fit near a belief for good
 
