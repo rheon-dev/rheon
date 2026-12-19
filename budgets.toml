@@ -100,11 +100,11 @@ budget = 49949618
 
 [instructions.sgd]
 what = "sgd, 20 features, squared loss, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
-budget = 2633026
+budget = 2721026
 
 [instructions.sgd_huber]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
-budget = 2970772
+budget = 3039273
 
 [instructions.sgd_huber_refit]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
@@ -112,7 +112,7 @@ budget = 32560979
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
-budget = 2098180
+budget = 2171070
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
@@ -242,11 +242,11 @@ budget = 91264443
 # in the same state, so their difference is what the plain columns add.
 [instructions.poll_plain_12]
 what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
-budget = 63772454
+budget = 66140257
 
 [instructions.poll_arrow_12]
 what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
-budget = 60665442
+budget = 63094230
 
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
@@ -265,7 +265,7 @@ budget = 44750317
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 2251272
+budget = 2319272
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -353,7 +353,7 @@ budget = 27593378
 
 [instructions.krls]
 what = "krls, ALD mode on 5 features with 50 dictionary atoms and no decay: AnyModel::step_into, into one kept Step, kernel evaluations, dictionary triangular solve and Givens update of the whitened Gram Cholesky factor a row; its budget is CI's first count"
-budget = 59143571
+budget = 55688383
 [instructions.dependence]
 what = "dependence, ten features against one target over a window of 200 rows with 16x16 MI, Miller-Madow, incremental Kendall and periodic Spearman and xi every 10 rows: AnyModel::step_into, into one kept Step; its budget is CI's first count"
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
@@ -369,7 +369,7 @@ budget = 1918490
 
 [instructions.spectral]
 what = "spectral, sixteen periods on an even clock: AnyModel::step_into, into one kept Step, a rotation and an add a period a row; its budget is CI's first count"
-budget = 3363419
+budget = 3451651
 
 [instructions.sarima]
 what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
@@ -2916,6 +2916,62 @@ to = 85930792
 date = 2026-12-18
 reason = "PLAN 763's bound gate on kalman's step (about 430 instructions a row, +5.9% of the bare step at 8 features), diluted by the smoother's own work in this case; CI Linux x86-64 at 0cb7b2329 measures 85,930,792 (+2.46%)"
 changelog = "`rls` and a linear-Gaussian `kalman` under their new default noise gate"
+
+[[raised]]
+key = "instructions.sgd"
+from = 2633026
+to = 2721026
+date = 2026-12-19
+reason = "PLAN 788: `sgd` read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 2,721,026 where 2.2.0's wave measured 2,659,026 at 399da1c56 (run 50420248028), +2.33%, the only rheon-core change between the two runs that reaches it; +3.34% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.sgd_huber"
+from = 2970772
+to = 3039273
+date = 2026-12-19
+reason = "PLAN 788: `sgd`'s Huber loss read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 3,039,273 where 2.2.0's wave measured 2,977,273 at 399da1c56 (run 50420248028), +2.08%, the only rheon-core change between the two runs that reaches it; +2.31% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.pa"
+from = 2098180
+to = 2171070
+date = 2026-12-19
+reason = "PLAN 788: `pa` read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 2,171,070 where 2.2.0's wave measured 2,114,158 at 399da1c56 (run 50420248028), +2.69%, the only rheon-core change between the two runs that reaches it; +3.47% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.ftrl"
+from = 2251272
+to = 2319272
+date = 2026-12-19
+reason = "PLAN 788: `ftrl` read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 2,319,272 where 2.2.0's wave measured 2,251,272 at 399da1c56 (run 50420248028), +3.02%, the only rheon-core change between the two runs that reaches it; +3.02% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.poll_plain_12"
+from = 63772454
+to = 66140257
+date = 2026-12-19
+reason = "PLAN 788: the polls' `rls` banks read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row, and the prior's re-size check); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 66,140,257 where 2.2.0's wave measured 64,636,182 at 399da1c56 (run 50420248028), +2.33%, the only rheon-core change between the two runs that reaches it; +3.71% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.poll_arrow_12"
+from = 60665442
+to = 63094230
+date = 2026-12-19
+reason = "PLAN 788: the polls' `rls` banks read a row's weight over the rows' decayed mean weight `m` (the step's `w/m`, `m` kept by the running mean's step each learned row, and the prior's re-size check); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 63,094,230 where 2.2.0's wave measured 61,531,332 at 399da1c56 (run 50420248028), +2.54%, the only rheon-core change between the two runs that reaches it; +4.00% over the budget"
+changelog = "read the rows' decayed mean weight (PLAN 788)"
+
+[[raised]]
+key = "instructions.spectral"
+from = 3363419
+to = 3451651
+date = 2026-12-19
+reason = "PLAN 800 and 801: `spectral` keeps a count of its sums' roundings without a window (800) and owes a turn per learned row in place of one each row (801); CI Linux x86-64 Callgrind at 821372974 (run 50473327637) measures 3,451,651 where 399da1c56 (run 50420248028), before both, measured 3,379,907, +2.12%, about 72 instructions a row, and no other rheon-core change between the runs reaches it; +2.62% over the budget"
+changelog = "count of roundings without a window"
 
 [[signoff]]
 key = "instructions.clock_temporal"
