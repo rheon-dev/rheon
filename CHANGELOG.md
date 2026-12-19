@@ -143,7 +143,7 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
-- **The trees' and the rules' changes on a drift, counted** (PLAN 804).
+- **The trees' and the rules' changes on a drift, counted** (PLAN 819).
   `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`
   take `emit_n_replaced`, and `amrules` takes `emit_n_dropped`, each off by
   default. On, each row carries the trees replaced on a drift

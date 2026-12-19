@@ -1,5 +1,5 @@
 //! The trees' and the rules' own changes on a drift through the bank (PLAN
-//! 804): `arf_*`'s trees replaced and `hat_*`'s subtrees replaced by their
+//! 819): `arf_*`'s trees replaced and `hat_*`'s subtrees replaced by their
 //! alternates (`emit_n_replaced`), `amrules`' rules dropped
 //! (`emit_n_dropped`). For each kind, on a stream whose concept turns over
 //! halfway: the field is absent by default and an `Int64` under the switch,

@@ -411,7 +411,7 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 // Under group_close = ["flag"] (PLAN 709); null elsewhere.
                 "groups_closed_flag",
                 "close_flags_ignored",
-                // The trees' and the rules' changes on a drift (PLAN 804);
+                // The trees' and the rules' changes on a drift (PLAN 819);
                 // null where the model keeps none.
                 "n_replaced",
                 "n_dropped",
