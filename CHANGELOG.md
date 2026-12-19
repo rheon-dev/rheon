@@ -141,6 +141,43 @@ functions or window operators, outside the `Moves:` grammar.
   `RELEASED_WINDOWS_VERSIONS` in `rheon-polars`; a release appends its
   version there, which `scripts/release_version.py --publish` checks.
 
+- **An adaptive refit commits only where the one-pass fit would follow it,
+  and `glm` and `expectile` slide at the room's limit rather than commit
+  there** (PLAN 815). The one pass holds each row at a weight read at the
+  fit before it (`glm`'s Fisher weight, the expectile's side, the
+  M-estimates' IRLS weight); where the order of the rows tells of their
+  targets, the gap lasts: the hazard-model how-to's survival stream ended
+  3.5, 2.7 and 11.1 standard errors from statsmodels' Poisson fit of the
+  same rows on three seeds. Each try at a doubling of the buffer now reads
+  its replay, the one-pass fit run from the last try against the try's
+  batch fit, `L² = Δ'(I + P)Δ/φ` in the batch fit's own standard errors
+  (`glm` its Fisher information and dispersion, `expectile` `Σ v a x̃x̃'`
+  and `Σ v² a² r²/Σ v a`, `huber` and `quantile` `Σ v z z'` and their
+  sandwich's variance per row of information), and commits only where `L
+  ≤ 1/4`; the first try never commits. Where the buffer fills the room
+  `max_state_bytes` gives it first, `glm` (under a link defined at 0) and
+  `expectile` freeze the oldest quarter of the room at the room's batch fit
+  as the quadratic that stands for those rows, keep the newest, and commit
+  at the first doubling whose replay passes; `huber`, `quantile` and `glm`
+  under the inverse and power links commit as before. A target that
+  reaches the room so is said once (`ReadinessWarning`) and counted in
+  `summary()`'s new `refit_at_room`. The survival stream now ends 0.38,
+  0.12 and 0.28 standard errors from statsmodels' fit at the default room
+  (0.07 at 1 MB, 3.46 before); the same rows shuffled, and the streams
+  whose entries spread over 200 and 500 time units, end where they did
+  (0.02 and 0.11; 0.10 and 0.02). Commits on ordinary streams move one or
+  two doublings later (`expectile(0.99)` on a stationary stream from 1,024
+  rows to 2,048), and a wide fit waits longer, as the replay reads every
+  coefficient's gap jointly (106 coefficients: 2.8, 1.8, 0.90 and 0.29 at
+  424 to 3,392 rows, so such a buffer reaches its room and slides). The
+  replay reads the last doubling, not the future: a stream whose order
+  turns only after a commit (a positive residual known 1,000 rows late) is
+  not caught, and ends where it did (`huber` 2.2 to 2.5, `expectile(0.9)`
+  3.7 to 4.2 standard errors from the batch fit). The state's layout gains
+  each target's frozen rows' sums inside the room, schema 76 unchanged (no
+  release carried it). Moves: `glm.*`, `expectile.*`, `huber.*`,
+  `quantile.*`.
+
 ### Added
 
 - **A how-to fits hazard models through `glm` (PLAN 804).**
@@ -807,6 +844,21 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **The adaptive refit's replay and slide** (PLAN 815) cost a quadratic
+  form a try, and while a buffer slides, a refit of the rows held each
+  quarter of its room: on the survival stream of the hazard-model how-to
+  (45,799 pieces, five coefficients, the dev wheel, best of seven on an
+  arm64 Mac at a load of 8), 1,238 ns a row sorted, where the buffer slides
+  to the end, against 623 shuffled, where it commits; before the slide the
+  sorted stream committed at the room and ran at the shuffled rate. The
+  frozen sums, `8 (k(k+1)/2 + k)` bytes a target under `glm` and `8
+  (k(k+1)/2 + k + 2)` under `expectile`, are held inside `max_state_bytes`:
+  the buffer slides where its rows and these fill the room, so the state
+  grows by no byte past the room (saved banks mid-slide: 231,542 bytes at
+  `k = 5` and 264,784 at `k = 65` under a 262,144-byte room, the rest the
+  model's own sums). Half the `16 (k(k+1)/2 + k)` estimated, as the slide
+  keeps one recursion, not two.
 
 - **`pa`, `ftrl`, `sgd`, `rls`, `krls` and `ewridge` under
   `ridge_scale="sum"`** read the rows' decayed mean weight (PLAN 788):
