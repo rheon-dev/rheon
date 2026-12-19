@@ -1704,6 +1704,7 @@ mod tests {
             n_features: 2,
             n_targets: 1,
             grace_period: 20.0,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();
@@ -1797,6 +1798,7 @@ mod tests {
             n_targets: 1,
             grace_period: 15.0,
             delta: 0.05,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();

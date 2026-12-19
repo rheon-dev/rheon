@@ -498,6 +498,7 @@ fn spl02_early_gross_outlier_preserves_splitting_and_tail_rmse() {
         let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             n_features: 1,
             n_targets: 1,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();
@@ -597,6 +598,7 @@ fn spl05_ordinal_levels_within_max_slots_stay_distinct_at_freeze() {
             n_features: 1,
             n_targets: 1,
             radius,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();

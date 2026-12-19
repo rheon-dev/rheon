@@ -11,6 +11,7 @@ fn default_cfg(k: usize, m: usize) -> HoeffdingTreeRegressorCfg {
     HoeffdingTreeRegressorCfg {
         n_features: k,
         n_targets: m,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     }
 }
@@ -51,6 +52,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             grace_period: 0.0,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -58,6 +60,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             delta: 0.0,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -65,6 +68,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             delta: 1.0,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -72,6 +76,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             tau: -0.1,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -79,6 +84,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             min_child_weight: 0.5,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -86,6 +92,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             radius: Some(0.0),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -93,6 +100,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             max_slots: 1,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -100,6 +108,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             max_state_bytes: Some(0),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -107,6 +116,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             max_state_bytes: Some((64 << 20) + 1),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .is_ok()
@@ -115,6 +125,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             max_state_bytes: Some(min_b - 1),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(4, 2)
         })
         .is_err()
@@ -122,6 +133,7 @@ fn validation_refuses_bad_settings() {
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             max_state_bytes: Some(min_b),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(4, 2)
         })
         .is_ok()
@@ -139,6 +151,7 @@ fn qo_fixes_partition_and_left_child_stats() {
         grace_period: 100.0,
         radius: Some(0.25),
         max_slots: 32,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -183,6 +196,7 @@ fn learns_multi_target_with_sparse_nulls() {
         n_features: 3,
         n_targets: 2,
         grace_period: 50.0,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -218,6 +232,7 @@ fn zero_weight_rows_leave_state_identical_to_the_byte() {
         n_features: 4,
         n_targets: 2,
         grace_period: 40.0,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     };
     let mut plain = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
@@ -283,6 +298,7 @@ fn memory_cap_never_exceeded_and_resumes_to_the_byte() {
         tau: 0.1,
         max_slots: 16,
         max_state_bytes: Some(cap),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     };
     let mut whole = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
@@ -328,6 +344,7 @@ fn max_depth_drops_observers_at_cap_depth() {
         grace_period: 25.0,
         tau: 0.1,
         max_depth: Some(2),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -353,6 +370,7 @@ fn a_state_of_the_wrong_shape_is_refused() {
         n_targets: 1,
         grace_period: 25.0,
         max_slots: 8,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -444,6 +462,7 @@ fn adaptive_recheck_skips_when_uncapped_and_scales_when_capped() {
         delta: 0.05,
         max_slots: 8,
         max_state_bytes: Some(reg_struct_bytes(16, 15) + 2 * reg_obs_reserve(2, 8)),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     };
     let mut whole = HoeffdingTreeRegressor::new(tight.clone()).unwrap();
@@ -578,6 +597,7 @@ fn noise_does_not_split_and_a_signal_does() {
         let off = grow_reg(
             HoeffdingTreeRegressorCfg {
                 merit_preprune: false,
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..default_cfg(k, 1)
             },
             20_000,
@@ -603,6 +623,7 @@ fn an_xor_target_starts_only_without_the_preprune() {
     let grow = |preprune: bool, seed: u64| {
         let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             merit_preprune: preprune,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(2, 1)
         })
         .unwrap();
@@ -639,6 +660,7 @@ fn a_leaf_made_at_max_depth_is_inactive() {
     let m = grow_reg(
         HoeffdingTreeRegressorCfg {
             max_depth: Some(1),
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..default_cfg(1, 1)
         },
         5_000,
@@ -963,16 +985,19 @@ fn leaf_interval_extra_is_the_read_before_the_row() {
     let refused = |c: HoeffdingTreeRegressorCfg| c.validate().unwrap_err();
     let e = refused(HoeffdingTreeRegressorCfg {
         leaf_quantiles: None,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..cfg.clone()
     });
     assert!(e.contains("leaf_interval reads each leaf's sketch"), "{e}");
     let e = refused(HoeffdingTreeRegressorCfg {
         leaf_interval: vec![0.9, 0.5],
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..cfg.clone()
     });
     assert!(e.contains("in ascending order"), "{e}");
     let e = refused(HoeffdingTreeRegressorCfg {
         leaf_interval: vec![1.0],
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..cfg.clone()
     });
     assert!(e.contains("above 0 and below 1, but one is 1"), "{e}");
@@ -981,6 +1006,7 @@ fn leaf_interval_extra_is_the_read_before_the_row() {
             max_bins: 2,
             ..Default::default()
         }),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..cfg
     });
     assert!(e.contains("leaf_max_bins must be at least 4"), "{e}");
@@ -1152,6 +1178,7 @@ fn a_weights_scale_moves_no_split_under_kish() {
             grace_period: if preprune { 50.0 } else { 50.0 * scale },
             delta: 1e-4,
             merit_preprune: preprune,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         };
         let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
@@ -1210,6 +1237,7 @@ fn heavy_weights_split_no_noise_under_kish() {
             n_features: 4,
             grace_period: 50.0,
             delta: 1e-4,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         };
         let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
@@ -1273,6 +1301,7 @@ fn the_cap_charges_each_slots_w2() {
     let at_40 = reg_struct_bytes(1, 0) + (k * (2 + 40 * slots)) as u64;
     let cfg = HoeffdingTreeRegressorCfg {
         max_state_bytes: Some(at_40),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..default_cfg(k, 1)
     };
     assert!(
@@ -1287,6 +1316,7 @@ fn the_cap_charges_each_slots_w2() {
 fn a_resampling_count_is_k_rows_to_kish() {
     let cfg = HoeffdingTreeRegressorCfg {
         grace_period: 1e12,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..default_cfg(2, 1)
     };
     let (mut once, mut each) = (

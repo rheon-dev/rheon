@@ -541,6 +541,7 @@ fn kish01_exponentially_growing_weights_keep_splitting_across_all_tree_models() 
         n_features: 3,
         n_targets: 1,
         grace_period: 200.0,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -677,6 +678,7 @@ fn kish01_exponentially_growing_weights_keep_splitting_across_all_tree_models() 
         n_features: 3,
         n_targets: 1,
         grace_period: 50.0,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -720,6 +722,7 @@ fn kish03_non_dyadic_constant_weights_match_unit_weights() {
             n_features: 2,
             n_targets: 1,
             grace_period: 200.0,
+            leaf_prediction: rheon_core::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();

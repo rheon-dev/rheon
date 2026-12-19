@@ -34,6 +34,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A `hoeffding_tree_regressor` that leaves out `leaf_prediction` gets
+  adaptive leaves on every surface.** The Python builder already wrote
+  `"adaptive"`, but a command-line config, a raw spec table and a raw base
+  table inside a wrapper (`online_bagging_regressor`) left it to the Rust
+  default, `"mean"`: the same model read two ways by the surface it came
+  from. All four now agree, and a test holds every tree builder's defaults
+  to what a table without the key resolves. A mean leaf predicts the
+  average of the rows that reached it, so a leaf that spans a slope or a
+  sign change carries its whole spread; an adaptive leaf serves whichever
+  of its mean and its linear model has the smaller running error. Over 20
+  seeds of 4,000 rows (two features, the tail's last 1,000 rows), a raw
+  tree's absolute error fell from 0.176 to 0.099 on a stationary piecewise
+  stream, and from 1.570 to 0.371 on one whose slope flips mid-stream; an
+  ADWIN bag over that raw base fell from 0.139 to 0.100 and from 0.792 to
+  0.199. Give `leaf_prediction = "mean"` for the old leaves. What
+  continues for saved states: everything, to the bit. A saved tree
+  writes no `leaf_prediction` for mean leaves and reads a missing one as
+  `"mean"`, so a state keeps the leaves it was saved with; a bank saved by
+  2.2.0 or earlier pins `"mean"` for each tree spec that left the key out,
+  so a group met after the load grows the leaves its existing groups
+  have. A table the Python builder wrote resolves as before, and so moves
+  nothing; a raw table or a config that left the key out moves its tree's
+  outputs, on a new bank only.
+
 - **`rls` and a linear-Gaussian `kalman` withhold a fit read from too few
   rows by default, as `ewridge` does.** Both served from a row a
   coefficient (the default `min_weight`) with their noise gate off, so the

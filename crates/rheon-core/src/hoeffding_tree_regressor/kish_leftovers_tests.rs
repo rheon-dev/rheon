@@ -43,6 +43,7 @@ fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
     let mut m_frac = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
         n_features: 2,
         grace_period: 1e9,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -69,6 +70,7 @@ fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
     let mut m_skew = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
         n_features: 2,
         grace_period: 1e9,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -92,6 +94,7 @@ fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
         let mut m_sc = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             n_features: 2,
             grace_period: 1e9,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();
@@ -109,6 +112,7 @@ fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
     let mut m_unit = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
         n_features: 2,
         grace_period: 1e9,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -124,6 +128,7 @@ fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
     let mut m_const = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
         n_features: 2,
         grace_period: 1e9,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -202,6 +207,7 @@ fn grace_period_both_sides_on_unequal_weights() {
             delta: 0.05,
             min_child_weight: 2.0,
             merit_preprune,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();
@@ -233,6 +239,7 @@ fn grace_period_both_sides_on_unequal_weights() {
             delta: 0.05,
             min_child_weight: 5.0,
             merit_preprune,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         })
         .unwrap();
@@ -269,6 +276,7 @@ fn child_inherits_stats_w2_and_outlier_drop_does_not_stall_splits() {
         grace_period: 20.0,
         delta: 0.05,
         min_child_weight: 5.0,
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -334,6 +342,7 @@ fn obs_kish_guard_matches_exact_scan_on_every_row_and_weight_regime() {
             delta: 0.05,
             min_child_weight: 5.0,
             max_slots: 16,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..Default::default()
         };
         let mut fast = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();

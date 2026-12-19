@@ -7345,6 +7345,7 @@ fn hoeffding_tree_regressor_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeRe
         max_depth: None,
         min_weight: 2.0,
         max_state_bytes,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     }
 }

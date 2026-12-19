@@ -276,6 +276,7 @@ fn online_bagging_regressor_model() -> BaggingRegressorModel {
             HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
                 n_targets: 2,
                 min_weight: 0.0,
+                leaf_prediction: rheon_core::RegLeafPrediction::Mean,
                 ..hoeffding_tree_regressor_cfg()
             })
             .unwrap(),

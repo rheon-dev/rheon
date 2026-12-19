@@ -1698,6 +1698,7 @@ fn hoeffding_tree_regressor_golden() {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -2354,6 +2355,7 @@ fn online_bagging_regressor_golden() {
                 n_targets: 2,
                 grace_period: 20.0,
                 min_weight: 0.0,
+                leaf_prediction: rheon_core::RegLeafPrediction::Mean,
                 ..Default::default()
             })
             .unwrap(),

@@ -289,7 +289,7 @@ Five checks cover each cell across both sizes — four native checks in every `c
 | the state's heap | the same | bytes freed when dropping the workload after dropping its input rows (for the command line, peak live heap above baseline) | 25%, same margin as allocations |
 | a row's instructions | `.github/workflows/budgets.yml`, Callgrind, on every push (the `scale_*` cases) | exact executed instruction count per block in one run | 10% (`[scaling]` in `budgets.toml`): exact counts absorb only slight structural depth growth at the larger size |
 
-Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 154 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
+Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 166 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
 
 Each workload receives owned row copies mirroring real stream chunks. Slicing one parent frame shares its underlying buffer. Any state retaining a row reference (such as the window core's last row) would keep the entire parent alive and make heap memory look linear in stream length.
 
@@ -299,7 +299,7 @@ Any cell exceeding its declaration is a *finding* that fails the extended tier u
 
 ### The table
 
-**154 cells span 33 model kinds (113 cells), the bank (20), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
+**166 cells span 36 model kinds (125 cells), the bank (20), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
 
 Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` to print fresh native ratios. Baseline ratios were measured on `2026-11-05` with a debug build. Subsequent additions and re-measurements ran on these dates:
 
@@ -321,6 +321,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | three `isotonic` cells | `2026-11-24` | debug | 12 |
 | four `krls` cells | `2026-11-27` | debug | 7 |
 | `bank.chunk_rows_long` | `2026-12-15` | `--release` | 8 |
+| twelve online bagging and boosting cells | `2026-12-19` | `--release` | 9 |
 
 | cell | the size | n → step·n | a row's work | state | why | time · allocations · saved · heap, ratio |
 |---|---|---|---|---|---|---|
@@ -396,6 +397,18 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `ew_class.k` | features k, full covariance | 4 → 16 | O(n^3) | O(n^2) | the learned class is refactorized, k³; a class keeps k² | 8.43 · 1.00 · 9.00 · 3.60 |
 | `ew_class.k_diag` | features k, diagonal | 4 → 32 | O(n) | O(n) | a diagonal class keeps k variances | 3.14 · 1.00 · 5.05 · 1.72 |
 | `ew_class.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | class moments only | 1.00 · 1.00 · 1.00 · 1.00 |
+| `online_bagging_classifier.k` | features k, 3 members over Hoeffding trees | 4 → 32 | O(n) | O(n) | each member's leaves observe k features | 2.35 · 1.00 · 2.82 · 1.90 |
+| `online_bagging_classifier.classes` | classes C, 3 members | 2 → 16 | O(n) | O(n) | a leaf counts each class | 2.72 · 1.00 · 2.48 · 1.71 |
+| `online_bagging_classifier.members` | members M | 2 → 16 | O(n) | O(n) | a row reads and steps each member and, under ADWIN, its detector | 4.81 · 2.47 · 5.83 · 5.69 |
+| `online_bagging_classifier.history` | rows already seen, under `max_state_bytes` | 10,000 → 80,000 | O(1) | O(1) | the byte cap bounds every member's tree | 1.00 · 1.00 · 1.01 · 1.00 |
+| `online_bagging_regressor.k` | features k, 3 members over Hoeffding trees | 4 → 32 | O(n) | O(n) | each member's leaves observe k features and fit a k-coefficient model | 2.85 · 1.00 · 6.53 · 5.03 |
+| `online_bagging_regressor.targets` | targets T, 3 members | 1 → 8 | O(n) | O(n) | a leaf keeps each target's statistics | 4.41 · 2.23 · 6.84 · 5.45 |
+| `online_bagging_regressor.members` | members M | 2 → 16 | O(n) | O(n) | a row reads and steps each member and, under ADWIN, its detector | 5.57 · 2.86 · 7.68 · 7.34 |
+| `online_bagging_regressor.history` | rows already seen, under `max_state_bytes` | 10,000 → 80,000 | O(1) | O(1) | the byte cap bounds every member's tree | 1.00 · 1.00 · 1.03 · 1.00 |
+| `online_boosting_classifier.k` | features k, 3 members over Hoeffding trees | 4 → 32 | O(n) | O(n) | each member's leaves observe k features | 2.40 · 1.00 · 2.83 · 1.89 |
+| `online_boosting_classifier.classes` | classes C, 3 members | 2 → 16 | O(n) | O(n) | a leaf counts each class; the calibration reads its fixed grid once a class | 3.10 · 1.03 · 2.46 · 1.70 |
+| `online_boosting_classifier.members` | members M | 2 → 16 | O(n) | O(n) | a row passes each member in turn, reweighted by the members before it | 4.13 · 2.95 · 5.77 · 5.65 |
+| `online_boosting_classifier.history` | rows already seen, under `max_state_bytes` | 10,000 → 80,000 | O(1) | O(1) | the byte cap bounds every member's tree | 1.00 · 1.00 · 1.00 · 1.00 |
 | `seqtest.targets` | targets T | 1 → 8 | O(n) | O(n) | a test a target | 4.85 · 1.00 · 4.60 · 1.37 |
 | `seqtest.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | running evidence only | 0.98 · 1.00 · 1.00 · 1.00 |
 | `corrchange.k` | columns k, monitor | 2 → 16 | O(n^2) | O(n^2) | every pair's correlation, k² | 38.98 · 1.24 · 3.21 · 1.02 |
@@ -495,7 +508,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `gbdt.history` | rows offered | 10,000 → 80,000 | O(1) | O(1) | a priority sample: a row is kept or not by its hash, the heap holds the sample | 0.53 · 0.83 · 1.00 · 1.00 |
 | `gbdt.sample` | sample size N | 1,000 → 8,000 | O(log n) | O(n) | a heap of N, log N; N rows kept | 1.90 · 1.01 · 8.00 · 7.30 |
 
-Surfaces and dimensions covered outside the 154 cells, along with where each is enforced or why no dedicated cell is needed:
+Surfaces and dimensions covered outside the 166 cells, along with where each is enforced or why no dedicated cell is needed:
 
 | surface | the size | a row's work | state | held by, or why |
 |---|---|---|---|---|

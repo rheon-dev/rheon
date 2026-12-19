@@ -4958,6 +4958,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if gate_form_kept::kept(schema, f) {
                 // The eighty-second, as the seventy-seventh.
                 gate_form_kept::tier_a(&kind, &again, current, f, &what);
+            } else if leaf_prediction_kept::kept(schema, f) {
+                // The ninetieth, as the eighty-second.
+                leaf_prediction_kept::tier_a(&kind, &again, current, f, &what);
             } else if cross_left_rank::kept(schema, f.name) {
                 cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
@@ -5086,7 +5089,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     got.clone()
                 } else {
                     let now = refit_fixed_kept::since(schema, f.name, from_ipc(now), got);
-                    gate_form_kept::since(schema, f, now, got)
+                    let now = gate_form_kept::since(schema, f, now, got);
+                    leaf_prediction_kept::since(schema, f, now, got)
                 };
                 let want = moved_since(&kept_frame, &since);
                 let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
@@ -5772,6 +5776,8 @@ mod kept_as_stored;
 mod kish_floor;
 #[path = "state_fixtures_extra/label_window_bits.rs"]
 mod label_window_bits;
+#[path = "state_fixtures_extra/leaf_prediction_kept.rs"]
+mod leaf_prediction_kept;
 #[path = "state_fixtures_extra/like_weight.rs"]
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
