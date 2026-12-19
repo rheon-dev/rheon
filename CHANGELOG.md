@@ -168,10 +168,10 @@ functions or window operators, outside the `Moves:` grammar.
   regimes overlap most). Hamilton's mean-form autoregression
   (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
   statistics outgrow the state cap at four lags. Cost: about 500 ns a row at
-  two regimes and three regressors (the Gaussian `hmm` on two features,
+  two regimes and three terms (the Gaussian `hmm` on two features,
   350 ns), 180 ns at given parameters; state `8·(2Km + 2K + p + 1 + K²D +
   K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
-  regimes and four regressors. Saved states without a target are
+  regimes and four terms. Saved states without a target are
   unchanged.
 
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's

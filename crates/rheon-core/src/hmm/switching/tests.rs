@@ -472,7 +472,7 @@ fn the_settings_are_refused_where_they_do_not_fit() {
     );
     refused(
         cfg(2, 0, sc(false, 0, vec![], true), true),
-        "at least one regressor",
+        "at least one term to regress on",
     );
     let mut c = sc(true, 0, vec![true, true], true);
     c.coefs = Some(vec![0.0; 3]);

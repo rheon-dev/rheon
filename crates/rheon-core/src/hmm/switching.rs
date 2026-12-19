@@ -163,15 +163,16 @@ impl SwitchingCfg {
         let m = self.n_regressors(d);
         if m == 0 {
             no.refuse(
-                "hmm: a target needs at least one regressor, but there is none: no feature, no \
+                "hmm: a target needs at least one term to regress on, but there is none: no feature, no \
                  intercept and no lag. Name a feature, turn fit_intercept on, or set order.",
             );
             return;
         }
         if self.switching.len() != m {
             no.refuse(format!(
-                "hmm: the switching flags must hold one value for each of the {m} regressors, \
-                 but they hold {}.",
+                "hmm: the switching flags must hold one value for each of the {m} terms \
+                 (the intercept, the features, then the lags), but they hold {}. Give one flag \
+                 for each.",
                 self.switching.len()
             ));
             return;
@@ -213,7 +214,7 @@ impl SwitchingCfg {
                     for (j, sw) in self.switching.iter().enumerate() {
                         if !sw && (1..k).any(|l| c[l * m + j] != c[j]) {
                             no.refuse(format!(
-                                "hmm: regressor {j} (counting from 0) does not switch, so every \
+                                "hmm: term {j} (counting from 0) does not switch, so every \
                                  regime's coefficient on it is the same number, but coefs gives \
                                  the regimes different ones. Give the same value in each row, or \
                                  let it switch."

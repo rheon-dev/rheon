@@ -75,14 +75,14 @@ def hmm(
 
     ``targets``
         Optional list of one column regressed within each regime (a
-        Markov-switching regression). The regressors are an intercept
+        Markov-switching regression). Its terms are an intercept
         (``fit_intercept``, default on), the ``features`` (may be empty), and
         ``order`` lags of the target. A ``covariance_type`` other than
         ``"full"``, ``means``, ``covs``, ``init``, ``seed``, ``params``,
         ``means_weight``, ``covariance_prior``, and ``covariance_weight`` are
         refused beside it.
     ``order``
-        Lags of the target among the regressors (default ``0``): the
+        Lags of the target among the terms (default ``0``): the
         Markov-switching intercept autoregression ``y_t = nu_s + sum_i phi_i,s *
         y_(t-i) + e_t``. A row waits (``withheld_reason`` ``below_warm_rows``)
         until it has ``order`` lags since the stream's start or a break (a
@@ -96,7 +96,7 @@ def hmm(
         as statsmodels).
     ``coefs``, ``variances``
         Optional parameters given together: ``coefs`` holds ``n_components``
-        rows of the regressors' coefficients (intercept, features, lags),
+        rows of the terms' coefficients (intercept, features, lags),
         flattened row-major, and ``variances`` one positive variance per regime.
         The model then filters from the first row; with ``learn=False`` it
         filters at them, unchanged. Without them it holds ``warm_rows`` (or
@@ -275,7 +275,7 @@ def hmm(
     - with ``targets``: more than one target, a Gaussian state's setting,
       ``coefs`` without ``variances`` (or vice versa), wrong shapes, a
       non-positive variance, different values for a coefficient or variance
-      that does not switch, ``learn=False`` without them, or no regressor;
+      that does not switch, ``learn=False`` without them, or no term to regress on;
       without ``targets``: any of ``order``, ``switching_*``, ``coefs`` or
       ``variances``.
 
@@ -316,7 +316,7 @@ def hmm(
     ``beta_{s-1} ~ Pi_s * (f_s * beta_s)`` and ``gamma_n ~ alpha_n * beta_n``.
 
     With ``targets`` the density is the regime's regression,
-    ``f_l = N(y | z'beta_l, sigma2_l)`` with ``z`` the regressors, and the
+    ``f_l = N(y | z'beta_l, sigma2_l)`` with ``z`` the terms, and the
     parameters are an online EM's (Cappe 2011). The row's complete-data
     statistic ``s = w * (z z', z y, y**2, 1)`` for its regime, and ``w`` for the
     transition into it, is kept as its decayed sum's expectation given the

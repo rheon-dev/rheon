@@ -26,6 +26,8 @@ from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 from rheon import polars as rp
 
+TIER = "essential"
+
 #: The filtered and predicted probabilities, absolute, and the
 #: log-likelihood relative to ``1 + |loglik|``, at given parameters.
 #: Measured 2026-12-19 (aarch64, macOS) at seeds 0-9: at most 8.8e-15 over
