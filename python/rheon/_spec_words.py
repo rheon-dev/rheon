@@ -528,7 +528,18 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         }
     ),
     "ew_class": frozenset(
-        {"priors", "reg_param", "var_smoothing", "shrinkage", "shrinkage_target"}
+        {
+            "priors",
+            "reg_param",
+            "var_smoothing",
+            "shrinkage",
+            "shrinkage_target",
+            "likelihood",
+            "alpha",
+            "binarize",
+            "norm",
+            "n_categories",
+        }
     ),
     "hmm": frozenset(
         {

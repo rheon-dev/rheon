@@ -1449,6 +1449,7 @@ fn plan_525_models_round_trip_by_name() {
                     priors: Some(vec![0.3, 0.7]),
                     reg_param: Some(0.15),
                     var_smoothing: None,
+                    naive_bayes: None,
                 },
             ),
             (
@@ -1458,6 +1459,7 @@ fn plan_525_models_round_trip_by_name() {
                     priors: Some(vec![0.4, 0.6]),
                     reg_param: None,
                     var_smoothing: Some(1e-2),
+                    naive_bayes: None,
                 },
             ),
         ] {
@@ -1586,6 +1588,7 @@ fn ew_class_round_trips_with_every_optional_part_present_or_absent() {
                         // covariance twice, which the model refuses.
                         reg_param: shrinkage.is_none().then_some(0.1),
                         var_smoothing: None,
+                        naive_bayes: None,
                     }),
                 ),
             ] {

@@ -1165,6 +1165,28 @@ pub enum ModelKind {
         /// a `k × k` PSD matrix for fixed intensity). Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shrinkage_target: Option<ShrinkTargetSpec>,
+        /// `"gaussian"` (the default: the covariance shapes), or a discrete
+        /// naive Bayes likelihood, `"multinomial"`, `"bernoulli"`,
+        /// `"complement"` or `"categorical"` ([`rheon_core::NaiveBayes`],
+        /// PLAN 808). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        likelihood: Option<String>,
+        /// A discrete likelihood's additive smoothing, finite and `> 0`;
+        /// default 1. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alpha: Option<f64>,
+        /// `"bernoulli"`'s threshold: a feature above it is a 1; default 0.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        binarize: Option<f64>,
+        /// `"complement"`'s weight normalization (scikit-learn's `norm`);
+        /// default false. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        norm: Option<bool>,
+        /// `"categorical"`'s count of categories per feature, required
+        /// there: a feature's value is its code, `0..m`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        n_categories: Option<Vec<usize>>,
     },
     /// Sequential test of a sign by betting (docs/ENHANCEMENTS.md E42;
     /// PLAN §11a, task 30): per target, two e-processes, one for "positive"

@@ -3606,6 +3606,7 @@ pub fn all() -> Vec<Case> {
                     priors: Some(vec![0.2, 0.3, 0.5]),
                     reg_param: Some(0.15),
                     var_smoothing: None,
+                    naive_bayes: None,
                 },
             )
             .unwrap(),
@@ -3646,6 +3647,7 @@ pub fn all() -> Vec<Case> {
                     priors: Some(vec![0.25, 0.25, 0.5]),
                     reg_param: None,
                     var_smoothing: Some(1e-2),
+                    naive_bayes: None,
                 },
             )
             .unwrap(),
