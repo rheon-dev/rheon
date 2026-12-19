@@ -2716,6 +2716,8 @@ mod forms_written;
 mod ftrl_aged;
 #[path = "state_fixtures_parts/gate_bound.rs"]
 mod gate_bound;
+#[path = "state_fixtures_parts/hmm_switching.rs"]
+mod hmm_switching;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/own_size_forms.rs"]

@@ -767,6 +767,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "hmm_switching",
+        r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1, "target": "y", "order": 2, "switching_variance": true, "warm_rows": 30}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "realized",
         r#"{"type": "realized", "lm_window_rows": 30}"#,
         r#""targets": ["y", "x0"], "features": [], "half_life": @50"#,

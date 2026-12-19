@@ -1802,6 +1802,7 @@ FREE_TEXT = {
     "label_clock",
     "hazard_col",
     "exog_tvtp",
+    "target",
     "a",
     "b",
     "a_suffix",

@@ -21,6 +21,7 @@ include!("model_contract/common.rs");
 include!("model_contract/models.rs");
 include!("model_contract/states.rs");
 include!("model_contract/more_models.rs");
+include!("model_contract/hmm_switching.rs");
 include!("model_contract/refusals.rs");
 include!("model_contract/bounded.rs");
 include!("model_contract/predict_is_the_step.rs");

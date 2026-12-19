@@ -258,11 +258,13 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
             k,
             smooth_lag,
             smooth_span,
+            target,
             ..
         } => {
-            return Ok(Hmm::n_outputs_with(
+            return Ok(Hmm::n_outputs_full(
                 *k,
                 smooth_lag.is_some() || smooth_span.is_some(),
+                target.is_some(),
             ));
         }
         ModelKind::Ar { .. } | ModelKind::VectorAr(_) => return Ok(spec.m()),
@@ -299,9 +301,11 @@ pub(crate) fn model_holds_data_part(spec: &Spec) -> Result<bool, String> {
             warm_span,
             smooth_span,
             means,
+            coefs,
             ..
         } => {
-            return Ok((warm_span.is_some() && means.is_none()) || smooth_span.is_some());
+            return Ok((warm_span.is_some() && means.is_none() && coefs.is_none())
+                || smooth_span.is_some());
         }
         _ => {}
     }

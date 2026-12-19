@@ -1418,6 +1418,14 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         means_weight,
         covariance_prior,
         covariance_weight,
+        target,
+        order,
+        switching_trend,
+        switching_exog,
+        switching_ar,
+        switching_variance,
+        coefs,
+        variances,
     } = &spec.model
     else {
         return Err(not_a(spec, "hmm_cfg", "hmm"));
@@ -1487,6 +1495,68 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
             ));
         }
     }
+    // A target makes the regimes a regression's: the Gaussian state's
+    // settings are refused beside it, and the regression's without it.
+    if target.is_some() {
+        for (param, given) in [
+            ("covariance_type", covariance_type.is_some()),
+            ("means", means.is_some()),
+            ("covs", covs.is_some()),
+            ("init", init.is_some()),
+            ("seed", seed.is_some()),
+        ] {
+            if given {
+                no.refuse(format!(
+                    "hmm: {param} is a Gaussian state's setting, and a model with a target has \
+                     regimes of a regression instead. Leave {param} out, or leave the target out."
+                ));
+            }
+        }
+        if (warm_rows.is_some() || warm_span.is_some()) && coefs.is_some() {
+            no.refuse(
+                "hmm: warm_rows and warm_span do not apply when coefs and variances are given, \
+                 since the regimes are then not fitted from the first rows. Leave them out, or \
+                 leave out coefs and variances.",
+            );
+        }
+    } else {
+        for (param, given) in [
+            ("order", order.is_some()),
+            ("switching_trend", switching_trend.is_some()),
+            ("switching_exog", switching_exog.is_some()),
+            ("switching_ar", switching_ar.is_some()),
+            ("switching_variance", switching_variance.is_some()),
+            ("coefs", coefs.is_some()),
+            ("variances", variances.is_some()),
+        ] {
+            if given {
+                no.refuse(format!(
+                    "hmm: {param} is a regression's setting, and applies only with a target. \
+                     Give targets, or leave {param} out."
+                ));
+            }
+        }
+    }
+    let switching = target.as_ref().map(|_| {
+        let order = order.unwrap_or(0);
+        let mut flags = Vec::new();
+        if spec.fit_intercept {
+            flags.push(switching_trend.unwrap_or(true));
+        }
+        flags.extend(std::iter::repeat_n(
+            switching_exog.unwrap_or(true),
+            spec.k(),
+        ));
+        flags.extend(std::iter::repeat_n(switching_ar.unwrap_or(true), order));
+        Box::new(rheon_core::SwitchingCfg {
+            intercept: spec.fit_intercept,
+            order,
+            switching: flags,
+            switching_variance: switching_variance.unwrap_or(false),
+            coefs: coefs.clone(),
+            variances: variances.clone(),
+        })
+    });
     let covariance = covariance_type
         .as_deref()
         .map_or(Ok(rheon_core::HmmCovariance::Full), |w| {
@@ -1516,6 +1586,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         means_weight: *means_weight,
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),
         covariance_weight: *covariance_weight,
+        switching,
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     let learn_flag = match (*learn, params.as_deref()) {

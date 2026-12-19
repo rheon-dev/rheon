@@ -99,6 +99,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "SpectralCfg",
     "StlCfg",
     "StreamPcaCfg",
+    "SwitchingCfg",
     "TDigestModelCfg",
     "VectorArCfg",
 ];

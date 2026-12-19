@@ -181,7 +181,11 @@ impl ModelKind {
     pub fn targets_slot_column(&self) -> Option<&str> {
         match self {
             ModelKind::Bocpd { hazard_col, .. } => hazard_col.as_deref(),
-            ModelKind::Hmm { exog_tvtp, .. } => exog_tvtp.as_deref(),
+            ModelKind::Hmm {
+                exog_tvtp,
+                target: None,
+                ..
+            } => exog_tvtp.as_deref(),
             _ => None,
         }
     }
@@ -734,6 +738,10 @@ impl ModelKind {
             || matches!(
                 self,
                 ModelKind::SeqTest { .. }
+                    // With a target, `hmm`'s outputs are the regimes' and the
+                    // regime-weighted mean, not a regression's per-target
+                    // prediction with residuals.
+                    | ModelKind::Hmm { .. }
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
                     | ModelKind::Garch { .. }
