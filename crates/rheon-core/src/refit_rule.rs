@@ -162,11 +162,11 @@ pub(crate) fn plateaued(kept: f64, kept_mid: f64) -> bool {
 
 /// The learned row, counted from 0, midway through the rows from a try at
 /// `tried` learned rows to the next, at `2 tried`: `tried + tried / 2`,
-/// [`plateaued`]'s `kept_mid` row. Only where the next try is held to the
-/// room is it at fewer rows, and that try commits whatever the plateau
-/// says. A model that keeps the share as a running number (`glm`,
-/// `expectile`) ages its `kept_mid` once its buffer holds more rows than
-/// this.
+/// [`plateaued`]'s `kept_mid` row. A try at the room between doublings
+/// reads no plateau, and the doublings past the room are not held to it, so
+/// every try that reads the plateau is at `2 tried`. A model that keeps the
+/// share as a running number (`glm`, `expectile`) ages its `kept_mid` once
+/// its buffer holds more rows than this.
 pub(crate) fn midway(tried: u32) -> u32 {
     tried.saturating_add(tried / 2)
 }

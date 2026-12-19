@@ -1139,6 +1139,10 @@ struct Work {
     /// leverage rules alone.
     #[cfg(test)]
     replay_off: bool,
+    /// Tests only: a replay that never passes, its reading infinite, for a
+    /// test of what commits without it.
+    #[cfg(test)]
+    replay_refused: bool,
 }
 
 impl PartialEq for Work {
@@ -2512,6 +2516,12 @@ impl Expectile {
             replay_of(fit, &self.beta[j], &got.beta, p, tau)
         } else {
             f64::INFINITY
+        };
+        #[cfg(test)]
+        let replay = if self.work.replay_refused {
+            f64::INFINITY
+        } else {
+            replay
         };
         #[cfg(test)]
         let replayed = replay <= crate::refit_rule::REPLAY_CUT || plateau || self.work.replay_off;

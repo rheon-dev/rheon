@@ -333,7 +333,11 @@ impl Glm {
         } else {
             replay
         };
-        let replayed = replay <= crate::refit_rule::REPLAY_CUT || decay_plateau;
+        // The replay's own reading, which the room's later try takes as
+        // its own; a try held back at the plateau leaves the room to read
+        // its replay (latched below, `replayed`).
+        let passed = replay <= crate::refit_rule::REPLAY_CUT;
+        let replayed = passed || decay_plateau;
         // The check's fit, where its own rows' bulk determines it
         // (`2 edf_alone ≥ edf`) whether or not it commits: the rows
         // that wait for the next check are the recursion's from it, not
@@ -365,9 +369,11 @@ impl Glm {
         let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
         #[cfg(test)]
         let replayed = replayed || self.work.replay_off;
+        #[cfg(test)]
+        let passed = passed || self.work.replay_off;
         let settled = commit && !owned;
         let commit = settled && replayed;
-        self.refit[j].replayed = replayed;
+        self.refit[j].replayed = passed;
         // Install the check's batch fit once its bulk determines it
         // (`edf > 0` and `2 edf_alone >= edf`, plus a positive target for
         // Tweedie), clearing any still-waiting level so the recursion

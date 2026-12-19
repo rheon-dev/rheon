@@ -2485,9 +2485,10 @@ class ModelBank:
             still more than a quarter of a standard error from the batch fit
             of the same rows, as where the rows' order tells of their
             targets or the room holds few rows a coefficient. It then keeps
-            the room and freezes its oldest rows until the two agree (under
-            ``glm``'s inverse and power links it ends the refit there). Said
-            once by a ``ReadinessWarning``.
+            the room and freezes its oldest rows until the two agree, or,
+            under a ``half_life``, until the rows of its last try have faded
+            to 7.5% of their weight (under ``glm``'s inverse and power links
+            it ends the refit there). Said once by a ``ReadinessWarning``.
         ``labels_missing``, ``labels_dropped``, ``labels_outside_window``
             Under ``label_clock``: non-skipped rows with null ``label_clock``,
             held rows evicted by ``held_overflow="drop_oldest"`` or resets,

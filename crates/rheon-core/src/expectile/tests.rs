@@ -864,11 +864,11 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
 /// 0.69 at every doubling to 43,008 rows on a stream like the budget case's
 /// (uniform features, the bench's generator) and slid for the stream's life
 /// at twice the one pass's cost a row; this file's stream slid the same
-/// way. The first try at
-/// the plateau commits, judged here by the plateau's own definition from
-/// the clock (the rows since the last try span at least `log2(1/0.075)`
-/// half-lives, at one clock unit a row), both before the room and while
-/// the buffer slides.
+/// way. With the replay held refusing, so that nothing but the plateau can
+/// commit, the first try at the plateau commits, judged here by the
+/// plateau's own definition from the clock (the rows since the last try
+/// span at least `log2(1/0.075)` half-lives, at one clock unit a row), both
+/// before the room and while the buffer slides.
 #[test]
 fn a_try_at_the_decay_plateau_commits_whatever_its_replay_reads() {
     let half_life = 160.0;
@@ -882,6 +882,7 @@ fn a_try_at_the_decay_plateau_commits_whatever_its_replay_reads() {
             c.max_state_bytes = Some(c.sums_bytes() + 8 * 22 * rows);
         }
         let mut m = Expectile::new(c).unwrap();
+        m.work.replay_refused = true;
         let (mut last_try, mut plateau_tries) = (0u32, 0);
         for (i, (x, y)) in stream(20, 20_000, seed).iter().enumerate() {
             m.step(x, &[Some(*y)], 1.0, 1.0);
