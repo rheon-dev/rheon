@@ -327,3 +327,73 @@ def test_settings_a_likelihood_does_not_read_are_refused():
             )
         ]
     )
+
+
+LIKELIHOODS = ["multinomial", "bernoulli", "complement", "categorical"]
+
+
+def _spec(likelihood: str, **kw):
+    extra = {"n_categories": CATS} if likelihood == "categorical" else {}
+    return rp.spec.ew_class(
+        "nb",
+        features=[f"x{j}" for j in range(P)],
+        label="lab",
+        classes=CLASSES,
+        likelihood=likelihood,
+        clock="t",
+        gap_cap=100.0,
+        weight="w",
+        min_weight=0.0,
+        **extra,
+        **kw,
+    )
+
+
+@pytest.mark.parametrize("window", [None, 12.0])
+@pytest.mark.parametrize("likelihood", LIKELIHOODS)
+def test_one_chunk_or_many_give_the_same_rows(likelihood, window):
+    """Hard rule 3, and a save mid-stream: the stream fed whole, in chunks of
+    one and seven rows, or saved and loaded at row 61, gives every field to
+    the bit (``coef``, emitted on each chunk's last row, where both have it)."""
+    x, y, t, w, lab = _stream(likelihood, seed=21)
+    frame = _frame(x, y, t, w, lab)
+    kw = {"half_life": 8.0} if window is None else {"half_life": math.inf, "window_size": window}
+    spec = _spec(likelihood, **kw)
+    whole = rp.ModelBank([spec]).fit_predict(frame).unnest("nb")
+    has = whole["coef"].is_not_null()
+    for size in (1, 7):
+        bank = rp.ModelBank([spec])
+        parts = pl.concat(
+            [bank.fit_predict(frame.slice(i, size)) for i in range(0, frame.height, size)]
+        ).unnest("nb")
+        assert parts.drop("coef").equals(whole.drop("coef"), null_equal=True), size
+        assert parts.filter(has)["coef"].equals(whole.filter(has)["coef"]), size
+    a = rp.ModelBank([spec])
+    head = a.fit_predict(frame.head(61))
+    b = rp.ModelBank.load_bytes(a.save_bytes(), [spec])
+    resumed = pl.concat([head, b.fit_predict(frame.slice(61))]).unnest("nb")
+    assert resumed.drop("coef").equals(whole.drop("coef"), null_equal=True)
+
+
+@pytest.mark.parametrize("likelihood", LIKELIHOODS)
+def test_a_row_of_weight_zero_is_not_there_for_the_rows_after_it(likelihood):
+    """Hard rule 9: rows of weight 0 put between the stream's rows, with their
+    own features and labels, leave every other row's output as it was."""
+    x, y, t, w, lab = _stream(likelihood, seed=33, n=80)
+    xz, yz, _, _, _ = _stream(likelihood, seed=34, n=80)
+    base = _frame(x, y, t, w, lab).with_columns(pl.lit(False).alias("extra"))
+    # Each extra row stands halfway to the next row, at weight 0.
+    mid = np.append((t[:-1] + t[1:]) / 2, t[-1] + 0.5)
+    extra = _frame(xz, yz, mid, np.zeros_like(w), np.ones_like(lab)).with_columns(
+        pl.lit(True).alias("extra")
+    )
+    both = pl.concat([base, extra]).sort("t", maintain_order=True)
+    spec = _spec(likelihood, half_life=8.0)
+    ref = rp.ModelBank([spec]).fit_predict(base.drop("extra")).unnest("nb")
+    got = rp.ModelBank([spec]).fit_predict(both.drop("extra")).unnest("nb").filter(~both["extra"])
+    cols = [f"p_{c}" for c in CLASSES] + ["weight_sum"]
+    a = got.select(cols).to_numpy()
+    b = ref.select(cols).to_numpy()
+    assert np.array_equal(np.isnan(a), np.isnan(b))
+    ok = ~np.isnan(b)
+    assert np.max(np.abs(a[ok] - b[ok]) / np.maximum(1.0, np.abs(b[ok]))) < 1e-13

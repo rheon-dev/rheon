@@ -291,6 +291,20 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#""targets": ["lab"], "features": ["x0"], "half_life": @50"#,
         ALL,
     ),
+    // A discrete naive Bayes likelihood (PLAN 808): Bernoulli reads any
+    // real feature, as its indicator above `binarize`.
+    (
+        "ew_class_bernoulli",
+        r#"{"type": "ew_class", "classes": ["a", "b"], "covariance_type": "diag", "precision_prior": 0.0, "likelihood": "bernoulli", "alpha": 0.5}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "ew_class_bernoulli_window",
+        r#"{"type": "ew_class", "classes": ["a", "b"], "covariance_type": "diag", "precision_prior": 0.0, "likelihood": "bernoulli", "window_size": @30}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
     (
         "hoeffding_tree_classifier",
         r#"{"type": "hoeffding_tree_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01}"#,
