@@ -285,6 +285,9 @@ budget = 3814873
 what = "ew_class, 20 features, 3 classes, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
 budget = 36955252
 
+[instructions.ew_class_bernoulli]
+what = "ew_class, 20 features, 3 classes, Bernoulli naive Bayes at binarize 0.5: AnyModel::step_into, into one kept Step"
+
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
 budget = 3539278
