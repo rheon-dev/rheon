@@ -383,3 +383,17 @@ class TestTheWorkflow:
             < self._at("oracles", "$env:SDE_SHA256")
             < self._at("oracles", "cpu_paths.py check")
         )
+
+    def test_the_sde_leg_runs_fewer_workers_than_the_native_legs(self):
+        """Under SDE every pytest process carries Pin's translated code for
+        NumPy, SciPy, Polars, LLVM and the extension, and four of them (with
+        the controller) ran the 16 GB runner out of memory each week from
+        2026-11-21 to 12-19: NumPy refused arrays of 392 MiB and up, and Pin
+        its own indirect-branch table. The native legs keep the runner's four
+        cores; the leg under SDE runs two, and the step takes the leg's count."""
+        legs = WF["jobs"]["oracles"]["strategy"]["matrix"]["include"]
+        for leg in legs:
+            assert leg["workers"] == (2 if leg["sde"] else 4), leg
+        (step,) = [s for s in self._steps("oracles") if "pytest" in s.get("run", "")]
+        assert step["env"]["WORKERS"] == "${{ matrix.workers }}"
+        assert '-n "$WORKERS" --dist worksteal' in step["run"], step["run"]

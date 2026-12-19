@@ -193,9 +193,10 @@ jobs:
     # As ci.yml's Windows legs: uv sync about 18 minutes, the extension's
     # build about as long. Natively the tests took 4.7 minutes on a runner,
     # one process; 110 s on an Apple M4 Pro in one and 36 s in four. Under
-    # SDE they run in four (pytest-xdist), SDE following each worker, at
-    # SDE's slowdown of the host's own instructions (it emulates none a
-    # Haswell has on any host in the pool).
+    # SDE they took 25 minutes in four (pytest-xdist; 2026-12-05), SDE
+    # following each worker, at SDE's slowdown of the host's own
+    # instructions (it emulates none a Haswell has on any host in the pool),
+    # so about 50 in the two that leg now runs, after about 35 of set-up.
     timeout-minutes: 120
     permissions:
       contents: read
@@ -223,22 +224,40 @@ jobs:
         # (scripts/cpu_paths.py, `ZEN4_BLOCK`). `sees`: what NumPy must
         # report there, AVX-512 absent even on a host that has it, which
         # shows the interpreter itself ran under SDE.
+        #
+        # `workers`: pytest's processes. Four natively, the runner's cores;
+        # two under SDE, where every process carries Pin's translated code
+        # for NumPy, SciPy, Polars, LLVM (numba) and the extension. With
+        # four (and the controller) the leg failed each week from 2026-11-21
+        # to 12-19, each time in a new place, and the signs point at the
+        # 16 GB runner's memory: NumPy refused arrays of 392 MiB to 2 GiB
+        # (12-05); Pin could not allocate its own indirect-branch table
+        # ("vm_ibranch.cpp: IBLT: 198: Failed to allocate IBLT hash table",
+        # pin-4.3-99850), the run slowed threefold and hung (12-13); and
+        # access violations came in LLVM's optimiser under numba (11-21),
+        # in pytest's .pyc write (12-13) and in a native thread of the idle
+        # controller (12-19). None was in the extension, whose Haswell
+        # paths pass natively in ci.yml and under SDE in the `sde` job, and
+        # natively the same tests in four processes pass on the other legs.
         include:
           - openblas: Prescott
             numpy: baseline
             keep: ""
             sde: ""
             sees: ""
+            workers: 4
           - openblas: SandyBridge
             numpy: baseline
             keep: ""
             sde: ""
             sees: ""
+            workers: 4
           - openblas: Haswell
             numpy: X86_V3
             keep: X86_V3
             sde: -hsw
             sees: AVX2=true AVX512F=false
+            workers: 2
     env:
       SDE_VERSION: 10.13.1
       SDE_SHA256: 74E626EDE09B0BAA5011FC9E51B58627EA92C3FC0BAE5FD7DB34B490F335F651
@@ -301,12 +320,13 @@ jobs:
             .venv/Scripts/python.exe scripts/cpu_paths.py check --numpy-sees $SEES
       # `not soak and not oracle_grid`: a command line's -m replaces
       # pyproject's. The oracle grids (oracles.yml) hold bounds measured with
-      # headroom far above a CPU path's last bits, and take an hour. Four workers,
-      # the runner's cores; none of these tests is `serial`.
+      # headroom far above a CPU path's last bits, and take an hour. The leg's
+      # `workers` (above); none of these tests is `serial`.
       - name: pytest
         shell: bash
         env:
           SDE_KNOB: ${{ matrix.sde }}
+          WORKERS: ${{ matrix.workers }}
         run: |
           uv run python scripts/cpu_paths.py under --sde-args="$SDE_KNOB" -- \
-            .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" -n 4 --dist worksteal
+            .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" -n "$WORKERS" --dist worksteal

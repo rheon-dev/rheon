@@ -1278,6 +1278,14 @@ AVX-512 host. Without a forced core OpenBLAS picks Cooperlake or SkylakeX
 on those hosts, matching the block, so normal users and other suite runs
 are unaffected.
 
+The leg under SDE runs two pytest workers where the native legs run four.
+Each process under SDE carries Pin's translated code for every library it
+loads (NumPy, SciPy, Polars, numba's LLVM, the extension), and four of them
+with the controller ran the 16 GB runner out of memory: NumPy refused
+arrays of 392 MiB and up, Pin failed to allocate its own indirect-branch
+table, and access violations came in a new place each week, never in the
+extension.
+
 No leg forces AVX-512 kernels. OpenBLAS runs a forced core type without
 checking the CPU (`force_coretype` in its `driver/others/dynamic.c`), so
 SkylakeX on one of the pool's AMD machines would stop at an illegal
