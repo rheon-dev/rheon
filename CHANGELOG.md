@@ -187,10 +187,10 @@ functions or window operators, outside the `Moves:` grammar.
   grids), where it ends nearer statsmodels' fit than before. The state's layout gains
   each target's frozen rows' sums inside the room, schema 76 unchanged (no
   release carried it). A released file whose refit was still trying goes
-  on under the replay from its next try (the probe's fullest `expectile` by
-  1.2e-2 of `1 + |v|` in a coefficient, its fullest `glm` withholding one
-  row more by its identification gate); one that had committed goes on as
-  before. Moves: `glm.*`, `expectile.*`.
+  on under the replay from its next try (the probe's fullest `glm`
+  withholding one row more by its identification gate; its fullest
+  `expectile`, under a decay, reaches the plateau at that try and goes on
+  as the release did); one that had committed goes on as before. Moves: `glm.*`, `expectile.*`.
 
 ### Added
 
