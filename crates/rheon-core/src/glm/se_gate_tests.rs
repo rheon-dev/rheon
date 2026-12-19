@@ -371,7 +371,7 @@ fn sample_stream(family: GlmFamily, link: GlmLink, n: usize, seed: u64) -> Vec<(
         .map(|_| {
             let x = [rng.normal(), rng.normal()];
             let y = match family {
-                GlmFamily::Poisson => {
+                GlmFamily::Poisson | GlmFamily::NegativeBinomial => {
                     let mu = (0.5 + 0.3 * x[0] - 0.25 * x[1]).exp();
                     rng.poisson(mu)
                 }

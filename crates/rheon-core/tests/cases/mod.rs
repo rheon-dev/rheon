@@ -1236,35 +1236,6 @@ fn sgd_cfg(loss: SgdLoss, n_targets: usize) -> SgdCfg {
     }
 }
 
-/// A Gamma `glm` of two targets whose refit fills on its `refit_rows`-th
-/// learned row.
-fn glm_cfg(refit_rows: u32) -> GlmCfg {
-    GlmCfg {
-        n_features: K,
-        n_targets: 2,
-        fit_intercept: true,
-        decay: decay(),
-        family: GlmFamily::Gamma,
-        link: GlmLink::Log,
-        var_power: 1.5,
-        ridge: 1.0,
-        min_weight: 3.0,
-        refit_rows,
-        refit_clock: None,
-        max_step: f64::INFINITY,
-        max_state_bytes: None,
-        adaptive_refit: false,
-        standardize: None,
-        solve_every: None,
-        max_rows_between_solves: None,
-        dispersion_confidence: 0.95,
-        max_se: 1.0,
-        emit_se_eta: false,
-        offset: false,
-        exposure: false,
-    }
-}
-
 fn pa_cfg() -> PaCfg {
     PaCfg {
         n_features: K,
@@ -1384,6 +1355,9 @@ macro_rules! case {
         }
     };
 }
+
+mod glm_forms;
+use glm_forms::glm_cfg;
 
 /// Every case, in file order.
 pub fn all() -> Vec<Case> {
@@ -3245,6 +3219,9 @@ pub fn all() -> Vec<Case> {
             Targets::Binary,
             40
         ),
+        glm_forms::probit(),
+        glm_forms::cloglog(),
+        glm_forms::negative_binomial(),
         // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
         // levels still waiting for rows that identify them.
         case!(
@@ -3263,45 +3240,8 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             40
         ),
-        // An offset and an exposure (docs/PLAN.md task 803), the row's
-        // second and third values after its one feature, saved with each
-        // target's refit buffer half full: the buffer's rows keep both as
-        // given. A row whose exposure is not above 0 is a row the model
-        // cannot read.
-        case!(
-            "glm_offset",
-            "Glm",
-            Glm,
-            Glm::new(GlmCfg {
-                n_features: K - 1,
-                offset: true,
-                exposure: true,
-                ..glm_cfg(60)
-            })
-            .unwrap(),
-            K + 1,
-            Targets::Positive(2),
-            40
-        ),
-        // An offset with no refit: the levels' sums take each row at its
-        // rate, and keep the rows' own weight beside them.
-        case!(
-            "glm_offset_level",
-            "Glm",
-            Glm,
-            Glm::new(GlmCfg {
-                n_features: K - 1,
-                offset: true,
-                refit_rows: 0,
-                refit_clock: None,
-                max_step: 1.0,
-                ..glm_cfg(0)
-            })
-            .unwrap(),
-            K,
-            Targets::GammaDraw(2),
-            20
-        ),
+        glm_forms::offset(),
+        glm_forms::offset_level(),
         case!(
             "holt",
             "Holt",

@@ -5314,9 +5314,7 @@ fn run_instance(
             // row, the row folded only when learned, with the prediction it was
             // scored with under an embargo (C21).
             if let Some(c) = inst.checks.as_deref_mut() {
-                // The features alone: a `glm`'s offset and exposure, which
-                // follow them in the row, are no regressor of the checks.
-                let xs = &xs[..inst.spec.k().min(xs.len())];
+                let xs = inst.spec.features_of(xs);
                 let row = RowView {
                     preds: &step.pred,
                     resid: &sc.r,

@@ -19,9 +19,12 @@ def glm(
     *,
     targets: TargetList,
     features: list[str],
-    family: Literal["poisson", "gamma", "binomial", "tweedie"] = "poisson",
-    link: Literal["log", "logit", "inverse", "power"] | None = None,
+    family: Literal[
+        "poisson", "gamma", "binomial", "tweedie", "negative_binomial", "inverse_gaussian"
+    ] = "poisson",
+    link: Literal["log", "logit", "probit", "cloglog", "inverse", "power"] | None = None,
     var_power: float | None = None,
+    alpha: float | None = None,
     ridge: float | None = None,
     refit_rows: int | None = None,
     refit_span: float | Duration | None = None,
@@ -76,19 +79,33 @@ def glm(
     ``family``
         Target distribution family: ``"poisson"`` (the default, counts ``>= 0``),
         ``"gamma"`` (amounts ``> 0``), ``"binomial"`` (values in ``[0, 1]``),
-        or ``"tweedie"`` (``>= 0`` when ``1 < var_power < 2``, ``> 0`` when
-        ``var_power > 2``).
+        ``"tweedie"`` (``>= 0`` when ``1 < var_power < 2``, ``> 0`` when
+        ``var_power > 2``), ``"negative_binomial"`` (counts ``>= 0`` whose
+        variance ``mu + alpha * mu^2`` grows faster than the Poisson's, at the
+        ``alpha`` given), or ``"inverse_gaussian"`` (amounts ``> 0`` of
+        variance ``phi * mu^3``: the Tweedie family at ``var_power = 3``).
     ``link``
         Link function relating ``eta = x' * beta`` to mean ``mu``: ``"log"``
-        (default for Poisson, Gamma, Tweedie), ``"logit"`` (default and only
-        link for binomial), ``"inverse"`` (Gamma canonical link, ``mu = 1 / eta``),
-        or ``"power"`` (Tweedie canonical link, ``mu = eta^(1 / (1 - p))``).
-        ``"inverse"`` and ``"power"`` require ``fit_intercept=True`` and an
-        active refit, and withhold predictions whenever ``eta <= 0``.
+        (default for every family but the binomial, and the negative
+        binomial's only link), ``"logit"`` (the binomial's default),
+        ``"probit"`` (binomial, ``mu = Phi(eta)``, the standard normal's
+        distribution function), ``"cloglog"`` (binomial, ``mu = 1 - exp(-exp(eta))``:
+        the chance that a Poisson count of mean ``exp(eta)`` is not 0, the
+        discrete-time hazard of a proportional-hazards model), ``"inverse"``
+        (Gamma canonical link, ``mu = 1 / eta``), or ``"power"`` (Tweedie and
+        inverse Gaussian canonical link, ``mu = eta^(1 / (1 - p))``, the inverse
+        Gaussian's ``mu = eta^(-1/2)``). ``"inverse"`` and ``"power"`` require
+        ``fit_intercept=True`` and an active refit, and withhold predictions
+        whenever ``eta <= 0``.
     ``var_power``
         Tweedie variance exponent ``p`` (``V(mu) = mu^p``), strictly greater
         than ``1`` and not equal to ``2``. Defaults to ``1.5`` (compound-Poisson
         exact-zero regime). Refused for non-Tweedie families.
+    ``alpha``
+        The negative binomial's overdispersion ``alpha > 0`` in ``Var(y) = mu +
+        alpha * mu^2`` (NB2), given, not fitted: required with
+        ``family="negative_binomial"`` and refused for every other family. A
+        fit to past data (statsmodels' ``NegativeBinomial``) estimates it.
     ``ridge``
         Positive finite slope penalty ``R`` adding ``sum(R * s_i * beta_i^2 / 2)``
         to the half-deviance (intercept unpenalized), with ``s_i`` chosen by
@@ -158,7 +175,7 @@ def glm(
         ``sqrt(phi * s^2)`` evaluated by the ``max_se`` gate before learning.
         Defaults to ``False``. Refused when the ``max_se`` gate is inactive.
     ``offset``
-        Column added to each row's linear predictor, ``eta = x_tilde' * beta +
+        Column added to each row's linear index, ``eta = x_tilde' * beta +
         offset``, with its coefficient held at 1: a known part of the row's
         mean on the link's scale. Read as a feature is: a null skips the row
         (all-null outputs, nothing learned, no clock moved). It is known before
@@ -166,7 +183,7 @@ def glm(
         the ``"log"``, ``"inverse"`` and ``"power"`` links. Defaults to ``None``.
     ``exposure``
         Column of exposures above ``0`` (time at risk, population, trials of a
-        rate) whose log is added to each row's linear predictor, so under the
+        rate) whose log is added to each row's linear index, so under the
         ``"log"`` link the row's mean is ``exposure * exp(x_tilde' * beta)``.
         Read as ``offset`` is, beside it if both are given; a value not above
         ``0`` refuses the chunk. A rate passed as a target over an exposure
@@ -210,7 +227,8 @@ def glm(
 
     Raises standard spec validation errors (:mod:`rheon.spec`), plus
     ``ValueError`` for invalid ``family``/``link`` pairs, invalid ``var_power``
-    (or ``var_power`` outside Tweedie), non-positive or non-finite ``ridge``,
+    (or ``var_power`` outside Tweedie), ``alpha`` missing, not above 0 or
+    outside the negative binomial, non-positive or non-finite ``ridge``,
     non-positive ``max_step`` or ``max_se``, ``dispersion_confidence`` outside
     ``(0, 1)``, ``emit_se_eta=True`` without the SE gate, invalid or conflicting
     ``refit_rows``/``refit_span`` (including disabled refit or
@@ -332,6 +350,8 @@ def glm(
         "refit_budget": refit_budget,
     }
     # Written only when given, as the Rust spec leaves them out when absent.
+    if alpha is not None:
+        model["alpha"] = alpha
     if refit_span is not None:
         model["refit_span"] = refit_span
     # `None`, the first release's penalty, is the key left out, as a spec

@@ -5418,6 +5418,36 @@ fn glm_keeps_each_targets_scales() {
     }
 }
 
+/// `glm`'s probit and complementary log-log links and its negative
+/// binomial family (docs/PLAN.md task 805), each written by its name.
+#[test]
+fn glm_keeps_its_new_links_and_families() {
+    if regenerating() {
+        return;
+    }
+    for (name, family, link) in [
+        ("glm_probit", "binomial", "probit"),
+        ("glm_cloglog", "binomial", "cloglog"),
+        ("glm_negative_binomial", "negative_binomial", "log"),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let word = |key: &str| {
+            at(&v, &["model", "Glm", "cfg", key])
+                .and_then(rmpv::Value::as_str)
+                .map(str::to_owned)
+        };
+        assert_eq!(
+            (word("family").as_deref(), word("link").as_deref()),
+            (Some(family), Some(link)),
+            "{name}"
+        );
+    }
+}
+
 /// `glm` under an offset (docs/PLAN.md task 803): `glm_offset` writes its
 /// offset and exposure flags and a refit buffer of `n_features + 4` numbers
 /// a row, its last two the offset and the exposure as given, the exposure

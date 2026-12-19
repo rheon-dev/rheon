@@ -69,7 +69,7 @@ fn stream(family: GlmFamily, n: usize, seed: u64) -> Vec<Row> {
                     let eta = 0.3 + 0.1 * j as f64 + 0.5 * z[0] - (0.2 + 0.1 * j as f64) * z[1];
                     let mu = eta.exp();
                     let v = match family {
-                        GlmFamily::Poisson => poisson(&mut s, mu),
+                        GlmFamily::Poisson | GlmFamily::NegativeBinomial => poisson(&mut s, mu),
                         GlmFamily::Gamma | GlmFamily::Tweedie => {
                             -0.5 * mu * (lcg(&mut s).ln() + lcg(&mut s).ln())
                         }

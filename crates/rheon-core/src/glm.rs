@@ -908,7 +908,8 @@ pub struct GlmCfg {
     pub decay: Decay,
     pub family: GlmFamily,
     pub link: GlmLink,
-    /// The Tweedie family's power `p`; read by no other family.
+    /// The Tweedie family's power `p`, or the negative binomial's `α` in
+    /// `V(μ) = μ + α μ²`; read by no other family.
     #[serde(with = "crate::humanfloat::f64_or_tag")]
     pub var_power: f64,
     /// `R`, the penalty `Σ R s_i β_i²/2` on the slopes on the sum scale,
@@ -2052,6 +2053,12 @@ fn quad_from_factor(l: &[f64], x_aug: &[f64], u: &mut [f64]) -> Option<f64> {
     (q.is_finite() && q >= 0.0).then_some(q)
 }
 
+/// Whether `η` is at or past its link's clip ([`GlmLink::clip`]).
+fn at_clip(fam: &Family, eta: f64) -> bool {
+    let (lo, hi) = fam.link.clip();
+    !(eta > lo && eta < hi)
+}
+
 /// The mean a fit at `η` predicts, `None` where the link gives none: the
 /// inverse and power links at `η ≤ 0`, and the log link at `|η|` at or past
 /// [`crate::family::ETA_CLIP`] (review 584, M10-15). The log link's mean is
@@ -2243,7 +2250,7 @@ impl Glm {
             // as one without an intercept does, held by the gate.
             level: if !cfg.fit_intercept
                 || !cfg.link.defined_at_zero()
-                || (cfg.has_offset() && cfg.link != GlmLink::Log)
+                || (cfg.has_offset() && !power_log_link(&cfg.family()))
             {
                 Vec::new()
             } else {
@@ -2517,7 +2524,7 @@ impl Glm {
                 clipped = true;
                 break;
             };
-            if wk.eta != eta || wk.eta.abs() >= crate::family::ETA_CLIP {
+            if wk.eta != eta || at_clip(&fam, wk.eta) {
                 clipped = true;
                 break;
             }
@@ -3024,7 +3031,13 @@ impl Glm {
     /// gate (GLF-04).
     #[inline]
     fn tracks_obs_events(&self) -> bool {
-        self.uses_se_gate() && matches!(self.cfg.family, GlmFamily::Poisson | GlmFamily::Binomial)
+        // The events bound the intercept's information where it is the
+        // canonical link's, `Σ w μ` and `Σ w μ(1 − μ)`.
+        self.uses_se_gate()
+            && matches!(
+                (self.cfg.family, self.cfg.link),
+                (GlmFamily::Poisson, GlmLink::Log) | (GlmFamily::Binomial, GlmLink::Logit)
+            )
     }
 
     /// Whether positive-row counts are tracked for the compound-Poisson Tweedie
@@ -3966,7 +3979,7 @@ impl Glm {
                 let Some(wk) = fam.working(eta, row[nf]) else {
                     continue;
                 };
-                if wk.eta != eta || wk.eta.abs() >= crate::family::ETA_CLIP {
+                if wk.eta != eta || at_clip(&fam, wk.eta) {
                     clipped |= v > 0.0;
                     continue;
                 }
@@ -4076,7 +4089,7 @@ impl Glm {
             // square, so the error is `u φ q` and Pearson's degrees of
             // freedom `Σv − u edf`, neither moved by a factor on every weight.
             let phi = match fam.family {
-                GlmFamily::Poisson | GlmFamily::Binomial => 1.0,
+                GlmFamily::Poisson | GlmFamily::Binomial | GlmFamily::NegativeBinomial => 1.0,
                 _ if w_sum > unit * edf => pearson / (w_sum - unit * edf),
                 _ => f64::INFINITY,
             };
@@ -4291,6 +4304,13 @@ fn deletion_move(
 /// guard's root ([`guard_root`]) is held to the same count.
 const PROX_PASSES: u32 = 64;
 
+/// Whether the family's variance is a power of its mean under the log link
+/// (the Poisson, the Gamma, the Tweedie): where the target guard's root and
+/// the offset's fold into the level hold (the module docs).
+pub(super) fn power_log_link(fam: &Family) -> bool {
+    fam.link == GlmLink::Log && fam.family != GlmFamily::NegativeBinomial
+}
+
 /// The family's variance power `p`, `V(μ) = μᵖ`: 1 for the Poisson, 2 for
 /// the Gamma, the Tweedie's own (the binomial's is not a power, and is
 /// never read).
@@ -4298,6 +4318,8 @@ fn variance_power(fam: &Family) -> f64 {
     match fam.family {
         GlmFamily::Poisson => 1.0,
         GlmFamily::Gamma => 2.0,
+        // `μ + α μ²` is no power: never read, as the binomial's.
+        GlmFamily::NegativeBinomial => f64::NAN,
         _ => fam.power,
     }
 }
@@ -4736,7 +4758,7 @@ fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bo
             GlmLink::Log if cfg.has_offset() && sve > 0.0 && sve.is_finite() => fam
                 .start_eta(svy / sve)
                 .clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP),
-            GlmLink::Log | GlmLink::Logit => fam
+            GlmLink::Log | GlmLink::Logit | GlmLink::Probit | GlmLink::CLogLog => fam
                 .start_eta(svy / sv)
                 .clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP),
             GlmLink::Inverse | GlmLink::Power => fam.start_eta(svy / sv) - svo / sv,
@@ -5292,7 +5314,7 @@ impl OnlineModel for Glm {
                     let score = weight * wk.score;
                     // Under the log link the step is held to the row's own
                     // target as well (the module docs, *The target guard*).
-                    let target = (fam.link == GlmLink::Log).then_some(Target {
+                    let target = power_log_link(&fam).then_some(Target {
                         eta: wk.eta,
                         mu: wk.mu,
                         y: t,
@@ -5581,7 +5603,7 @@ impl OnlineModel for Glm {
                         || (m.level.len() == n
                             && m.cfg.fit_intercept
                             && m.cfg.link.defined_at_zero()
-                            && (!m.cfg.has_offset() || m.cfg.link == GlmLink::Log)
+                            && (!m.cfg.has_offset() || power_log_link(&m.cfg.family()))
                             && m.level.iter().any(Option::is_some)
                             && m.level.iter().enumerate().all(|(j, l)| match l {
                                 None => true,

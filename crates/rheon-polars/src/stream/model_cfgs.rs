@@ -2333,22 +2333,38 @@ pub(crate) fn read_floor(spec: &Spec, min_weight: &[f64], bound_warmup: bool) ->
 }
 
 /// The words a `glm`'s `family` takes, the default first.
-pub const GLM_FAMILIES: [&str; 4] = ["poisson", "gamma", "binomial", "tweedie"];
+pub const GLM_FAMILIES: [&str; 6] = [
+    "poisson",
+    "gamma",
+    "binomial",
+    "tweedie",
+    "negative_binomial",
+    "inverse_gaussian",
+];
 
 /// The words a `glm`'s `link` takes.
-pub const GLM_LINKS: [&str; 4] = ["log", "logit", "inverse", "power"];
+pub const GLM_LINKS: [&str; 6] = ["log", "logit", "probit", "cloglog", "inverse", "power"];
 
 /// A `glm` spec's configuration, its decay `Lam(1)` for the caller to set:
 /// the family and link read from their words, with no refit given the
 /// adaptive refit where the cap holds room for it
 /// ([`rheon_core::default_glm_adaptive_refit`]), and the step cap's default
 /// from the refit ([`rheon_core::default_glm_max_step`]).
+/// A `glm` spec's family as written, the Poisson where none is.
+fn family_word(spec: &Spec) -> &str {
+    match &spec.model {
+        ModelKind::Glm { family, .. } => family.as_deref().unwrap_or("poisson"),
+        _ => "",
+    }
+}
+
 pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
     use rheon_core::{GlmFamily, GlmLink};
     let ModelKind::Glm {
         family,
         link,
         var_power,
+        alpha,
         ridge,
         refit_rows,
         refit_span,
@@ -2375,13 +2391,19 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         "poisson" => GlmFamily::Poisson,
         "gamma" => GlmFamily::Gamma,
         "binomial" => GlmFamily::Binomial,
-        "tweedie" => GlmFamily::Tweedie,
+        // The inverse Gaussian is the Tweedie family at power 3: `V(μ) =
+        // μ³`, and the same unit deviance, `(y − μ)²/(y μ²)`.
+        "tweedie" | "inverse_gaussian" => GlmFamily::Tweedie,
+        "negative_binomial" => GlmFamily::NegativeBinomial,
         other => return Err(words("family", &GLM_FAMILIES, other)),
     };
+    let inverse_gaussian = family_word(spec) == "inverse_gaussian";
     let link = match link.as_deref() {
         None => family.default_link(),
         Some("log") => GlmLink::Log,
         Some("logit") => GlmLink::Logit,
+        Some("probit") => GlmLink::Probit,
+        Some("cloglog") => GlmLink::CLogLog,
         Some("inverse") => GlmLink::Inverse,
         Some("power") => GlmLink::Power,
         Some(other) => return Err(words("link", &GLM_LINKS, other)),
@@ -2420,7 +2442,12 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         decay: Decay::Lam(1.0),
         family,
         link,
-        var_power: var_power.unwrap_or(1.5),
+        // The negative binomial's `α` in the family's one parameter's slot.
+        var_power: match family {
+            GlmFamily::NegativeBinomial => alpha.unwrap_or(f64::NAN),
+            _ if inverse_gaussian => 3.0,
+            _ => var_power.unwrap_or(1.5),
+        },
         ridge: ridge.unwrap_or(1.0),
         min_weight: spec.min_periods_or_default(),
         refit_rows,

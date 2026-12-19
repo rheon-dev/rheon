@@ -416,7 +416,7 @@ fn refuse_exposure(chunk: &ArrowChunk, spec: &Spec) -> PolarsResult<()> {
         polars_bail!(ComputeError:
             "spec {:?}: exposure column {:?} has the value {} at row {} (counting from 0), \
              but an exposure must be above 0: its log is added to the row's linear \
-             predictor. Set it to null on rows the model should skip, or drop the rows of \
+             index. Set it to null on rows the model should skip, or drop the rows of \
              no exposure, which carry no information on a rate.",
             spec.name, c, v[j], chunk.rows().at(j)
         );

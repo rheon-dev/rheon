@@ -45,8 +45,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    GlmLink, RESCALE_MIN_G00, Target, WAITING_CAP, at, factor_ridged, intercept_hold,
-    penalties_into, row_variance, solve_held, solve_ridged,
+    RESCALE_MIN_G00, Target, WAITING_CAP, at, factor_ridged, intercept_hold, penalties_into,
+    row_variance, solve_held, solve_ridged,
 };
 use crate::since::Since;
 
@@ -229,7 +229,7 @@ impl super::Glm {
         let second = self.second_order(j, &wk, weight, lam);
         #[cfg(test)]
         let second = second.filter(|_| !self.work.first_order);
-        let target = (self.cfg.link == GlmLink::Log).then(|| Target {
+        let target = super::power_log_link(&fam).then(|| Target {
             eta: wk.eta,
             mu: wk.mu,
             y: t,

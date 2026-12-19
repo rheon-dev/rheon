@@ -425,6 +425,7 @@
     family = 'poisson'
     link = None
     var_power = None
+    alpha = None
     ridge = None
     refit_rows = None
     refit_span = None
@@ -4510,8 +4511,8 @@
   marginal.serial_rule: bartlett, geometric, truncated
   marginal.shards: auto
   marginal.window_budget: refuse, thin
-  glm.family: binomial, gamma, poisson, tweedie
-  glm.link: inverse, log, logit, power
+  glm.family: binomial, gamma, inverse_gaussian, negative_binomial, poisson, tweedie
+  glm.link: cloglog, inverse, log, logit, power, probit
   pa.mode: pa, pa1, pa2
   rcov.kernel: parzen
   rcov.kind: kernel, plain, preavg
@@ -4685,7 +4686,7 @@
     expectile: closed, expectile, max_rows_between_solves, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, window_rows, window_size
     ftrl: alpha, beta, l1, l2, loss, max_step, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
-    glm: dispersion_confidence, emit_se_eta, exposure, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, offset, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
+    glm: alpha, dispersion_confidence, emit_se_eta, exposure, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, offset, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
     half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows, window_size
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size

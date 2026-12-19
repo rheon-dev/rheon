@@ -1508,7 +1508,9 @@ mod generated {
                                         1.0 / (1.0 + (-v).exp())
                                     }
                                 }
-                                GlmFamily::Poisson => v.abs().min(INPUT_BOUND),
+                                GlmFamily::Poisson | GlmFamily::NegativeBinomial => {
+                                    v.abs().min(INPUT_BOUND)
+                                }
                             });
                         }
                         r

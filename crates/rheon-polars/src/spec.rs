@@ -36,6 +36,7 @@ pub(crate) use kalman::kalman_obs;
 pub use metrics::*;
 mod names;
 mod readiness;
+mod row_columns;
 pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
 mod shrink;
 mod smooth;
@@ -1733,18 +1734,23 @@ pub enum ModelKind {
     /// A generalized linear model by recursive IRLS: Poisson, Gamma,
     /// binomial or Tweedie (`rheon_core::Glm`; docs/PLAN.md task 500).
     Glm {
-        /// `"poisson"` (the default), `"gamma"`, `"binomial"` or
-        /// `"tweedie"`.
+        /// `"poisson"` (the default), `"gamma"`, `"binomial"`,
+        /// `"tweedie"`, `"negative_binomial"` or `"inverse_gaussian"` (the
+        /// Tweedie family at power 3).
         #[serde(default)]
         family: Option<String>,
-        /// `"log"`, `"logit"`, `"inverse"` or `"power"`; absent is the
-        /// family's default, the logit for the binomial and the log for
-        /// the rest.
+        /// `"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"` or
+        /// `"power"`; absent is the family's default, the logit for the
+        /// binomial and the log for the rest.
         #[serde(default)]
         link: Option<String>,
         /// The Tweedie family's power; default 1.5, refused for the others.
         #[serde(default)]
         var_power: Option<f64>,
+        /// The negative binomial family's `α`, `Var(y) = μ + α μ²`; required
+        /// there, refused for the others. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alpha: Option<f64>,
         /// The penalty `R/2 |β|²` on the sum scale; default 1.
         #[serde(default)]
         ridge: Option<f64>,
@@ -3308,34 +3314,6 @@ impl Spec {
 
     pub fn k(&self) -> usize {
         self.features.len()
-    }
-
-    /// The columns a row carries after its features, read as features are
-    /// and handed to the model after them: `glm`'s `offset`, then its
-    /// `exposure`, each where the spec names one. Empty for every other
-    /// model.
-    pub fn row_extra_columns(&self) -> Vec<&str> {
-        match &self.model {
-            ModelKind::Glm {
-                offset, exposure, ..
-            } => offset.iter().chain(exposure).map(String::as_str).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The values a model is handed a row: its features, then
-    /// [`Self::row_extra_columns`].
-    pub fn row_width(&self) -> usize {
-        self.features.len() + self.row_extra_columns().len()
-    }
-
-    /// The columns read into each row, in the order the model is handed
-    /// them: the features, then [`Self::row_extra_columns`].
-    pub fn row_columns(&self) -> impl Iterator<Item = &str> {
-        self.features
-            .iter()
-            .map(String::as_str)
-            .chain(self.row_extra_columns())
     }
 
     pub fn m(&self) -> usize {

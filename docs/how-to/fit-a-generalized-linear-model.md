@@ -25,6 +25,8 @@ Before you start, make sure you have:
    | strictly positive amounts (prices, sizes, durations) | `"gamma"` | log |
    | `0/1` values or proportions in `[0, 1]` | `"binomial"` | logit |
    | non-negative amounts with exact zeros | `"tweedie"` | log |
+   | counts more spread than a Poisson's, `Var(y) = μ + αμ²` | `"negative_binomial"` (with `alpha`) | log |
+   | strictly positive amounts with a long right tail, `Var(y) ∝ μ³` | `"inverse_gaussian"` | log |
 
 2. **For `"tweedie"`, set `var_power` strictly between `1` and `2`** (default `1.5`), where variance scales as `μ^var_power`. A compound Poisson-Gamma claim total with Gamma shape `a` has exact power `(a + 2) / (a + 1)`.
 3. **Keep the default link** (log for Poisson, Gamma, and Tweedie, or logit for binomial). Under a log link, each coefficient is the log multiplier per unit change in its feature.
@@ -87,13 +89,14 @@ Every fitted coefficient lands within `0.01` of its planted value, and `"tweedie
 
 ## Key parameters
 
-Control the target family, link function, Tweedie variance power, offset, regularization, and startup refit budget on `rp.spec.glm` with these seven parameter groups:
+Control the target family, link function, Tweedie variance power, negative binomial `alpha`, offset, regularization, and startup refit budget on `rp.spec.glm` with these eight parameter groups:
 
 | parameter | default | effect |
 |---|---|---|
-| `family` | `"poisson"` | Target distribution: `"poisson"` (counts), `"gamma"` (strictly positive), `"binomial"` (`[0, 1]`), or `"tweedie"` (non-negative with zeros). |
-| `link` | `"log"` (`"logit"` for `"binomial"`) | Mean-to-linear link (`"log"`, `"logit"`, `"inverse"`, or `"power"`); keep the default unless a model requires canonical links. |
+| `family` | `"poisson"` | Target distribution: `"poisson"` (counts), `"gamma"` (strictly positive), `"binomial"` (`[0, 1]`), `"tweedie"` (non-negative with zeros), `"negative_binomial"` (overdispersed counts), or `"inverse_gaussian"` (positive, long-tailed). |
+| `link` | `"log"` (`"logit"` for `"binomial"`) | Mean-to-linear link (`"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"`, or `"power"`); `"probit"` and `"cloglog"` are the binomial's, the second the discrete-time hazard of a proportional-hazards model. |
 | `var_power` | `1.5` (`"tweedie"` only) | Tweedie variance power strictly between `1` and `2` (`Var(y) ∝ μ^var_power`); refused on other families. |
+| `alpha` | required for `"negative_binomial"` | The overdispersion `α > 0` in `Var(y) = μ + αμ²`, given rather than fitted; refused on other families. |
 | `ridge` | `1.0` | L2 penalty scaled by each feature's mean square so predictions stay invariant to feature rescaling. |
 | `refit_rows`, `refit_span` | adaptive (`max_state_bytes`) | Opening rows or clock span buffered for full Fisher-scoring startup refits; set `refit_rows=0` to disable startup refits. |
 | `offset`, `exposure` | `None` | A column added to the linear index, or a column of exposures above `0` whose log is added: a count over a time at risk or a population goes in as a count with its `exposure`, not as a rate weighted by it. |
@@ -133,6 +136,7 @@ For wide count or binary feature sets where `O(k)` gradient steps outperform `O(
 
 Extend this workflow with related guides and references:
 
+- [Fit a hazard model to time-to-event data](fit-a-hazard-model.md) — hazard ratios from a Poisson `glm` with an `exposure`, or a binomial `glm` under `link="cloglog"`.
 - [Fit a count target](fit-a-count-target.md) — use `sgd(loss="poisson")` for fast `O(k)` gradient updates on wide count streams.
 - [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md) — track drifting latent states on Poisson or binomial observations.
 - [`glm` reference](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) — Fisher-scoring updates, startup refits, and link equations.

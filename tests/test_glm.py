@@ -131,7 +131,7 @@ def test_a_target_outside_the_family_is_refused_naming_the_row(family, bad, what
     ("kw", "what"),
     [
         (dict(family="normal"), "family must be"),
-        (dict(link="probit"), "link must be"),
+        (dict(link="sqrt"), "link must be"),
         (dict(link="logit"), "the poisson family takes the link log"),
         (dict(family="binomial", link="log"), "must stay below 1"),
         (dict(var_power=1.5), "var_power is the Tweedie family's power"),

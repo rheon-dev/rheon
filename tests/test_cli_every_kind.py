@@ -751,6 +751,23 @@ CASES: list[Case] = [
             "targets": ["h"],
         },
     ),
+    # The new links and families (task 805): the binomial's complementary
+    # log-log, the negative binomial at a given alpha, the inverse Gaussian.
+    Case(
+        "glm_cloglog",
+        "glm",
+        {**without(full(family="binomial", link="cloglog"), NOT_GLM), "targets": ["hit"]},
+    ),
+    Case(
+        "glm_negative_binomial",
+        "glm",
+        {**without(full(family="negative_binomial", alpha=0.4), NOT_GLM), "targets": ["hit"]},
+    ),
+    Case(
+        "glm_inverse_gaussian",
+        "glm",
+        {**without(full(family="inverse_gaussian"), NOT_GLM), "targets": ["h"]},
+    ),
     Case(
         "expectile_span",
         "expectile",

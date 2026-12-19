@@ -151,6 +151,12 @@ impl Level {
                 let m = swy * sw / self.w2;
                 m > 0.5 && 1.0 / (m - 0.5) <= se_cut * se_cut
             }
+            // The Poisson's count of events, and the overdispersion's own
+            // share: `Var(ln ȳ) = (1/μ + α) Σw²/(Σw)²` at `μ = ȳ`.
+            GlmFamily::NegativeBinomial => {
+                let m = swy * sw / self.w2;
+                m > 0.5 && 1.0 / (m - 0.5) + fam.power * self.w2 / (sw * sw) <= se_cut * se_cut
+            }
             GlmFamily::Binomial => {
                 let m1 = swy * sw / self.w2;
                 let m0 = (sw - swy) * sw / self.w2;

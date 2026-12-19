@@ -337,7 +337,7 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/family.rs",
         case: Case::AccumulatesWithRows,
-        fns: &["exp", "log", "pow"],
+        fns: &["exp", "expm1", "log", "log1p", "pow"],
         note: "LibmMath only (for recursive nonlinear Kalman filter); StdMath uses platform f64",
     },
     Entry {

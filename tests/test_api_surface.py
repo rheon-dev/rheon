@@ -1301,7 +1301,8 @@ ENUM_PROBES: list[
     ("marginal.serial_rule", "marginal", {"lags": [1]}, "model.serial_rule", "word"),
     ("marginal.shards", "marginal", {}, "model.shards", "word"),
     ("marginal.window_budget", "marginal", {"window_size": 100.0}, "model.window_budget", "key"),
-    ("glm.family", "glm", {}, "model.family", "word"),
+    # The negative binomial needs its alpha.
+    ("glm.family", "glm", {}, "model.family", "word", {"negative_binomial": {"alpha": 0.5}}),
     (
         "glm.link",
         "glm",
@@ -1310,6 +1311,8 @@ ENUM_PROBES: list[
         "word",
         {
             "logit": {"family": "binomial"},
+            "probit": {"family": "binomial"},
+            "cloglog": {"family": "binomial"},
             "inverse": {"family": "gamma"},
             "power": {"family": "tweedie"},
         },

@@ -515,6 +515,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "emit_se_eta",
             "offset",
             "exposure",
+            "alpha",
         }
     ),
     "kmeans": frozenset(

@@ -15,6 +15,7 @@ use super::*;
 fn rows(family: GlmFamily, n: usize, seed: u64) -> Vec<(Vec<f64>, f64)> {
     match family {
         GlmFamily::Poisson | GlmFamily::Gamma => stream_of(family, 4, n, seed),
+        GlmFamily::NegativeBinomial => stream_of(GlmFamily::Poisson, 4, n, seed),
         GlmFamily::Binomial => stream_of(GlmFamily::Poisson, 4, n, seed)
             .into_iter()
             .map(|(x, y)| (x, y.min(1.0)))
