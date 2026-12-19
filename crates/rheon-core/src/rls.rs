@@ -68,8 +68,9 @@
 //! weights of 0 and 1, or all `c`, `m` never moves and nothing is re-sized;
 //! measured on simulated streams of uneven weight, three in four of the
 //! first hundred rows re-size at `delta` 1 and almost none after the first
-//! thousand, and a stream of 100,000 rows costs at most 1.02 times the rows
-//! without it at five features. The comparison decides a discrete outcome
+//! thousand, and over 100,000 rows of five features `rls` costs 1.02 times
+//! an absolute prior's instructions at a half-life of 200 and 1.03 without
+//! decay. The comparison decides a discrete outcome
 //! from a decay the platform's math library forms (`λ = 0.5^(Δt/h)`): on a
 //! tie at the rounding two platforms can re-size a row apart, which moves
 //! the rows after it by up to `0.001` of their standard error rather than
@@ -77,7 +78,11 @@
 //! It agrees with [`crate::EwRidge`]'s `ridge_scale = "sum"`, which adds
 //! `δ T m` at its solve, exactly at weights of 0 and 1, at constant weights
 //! and at every factor of a power of two on the weights, and within that
-//! share of the standard error otherwise.
+//! share of the standard error otherwise. The sums read a row of weight `k`
+//! as `k` copies at its stamp; the prior's count does not, since `m` counts
+//! rows and the row of weight `k` is one row of it: every row at weight
+//! `k` is `k` copies of every row under `δ k`, and at uneven weights the two
+//! part by the prior's share, which fades with it.
 //!
 //! **A feature that holds one value winds the fit up** (docs/PLAN.md task
 //! 217). The prior fades with the sums, so nothing holds a coefficient in a

@@ -613,6 +613,17 @@ functions or window operators, outside the `Moves:` grammar.
   of `±1e8` the pooled matrix's condition is about 1e20, past what a
   double Cholesky resolves, and the merge refuses it as not positive
   definite in every order (it succeeded before by the rounding's luck).
+  `rls` and `ewridge` under `ridge_scale="sum"` no longer read a weight
+  `k` as `k` copies in the prior: their sums still do, but `m` counts rows,
+  and a row of weight `k` is one row of it. What holds is that every row
+  at weight `k` is `k` copies of every row under `delta·k` (or `ridge·k`),
+  to 3.9e-14 over 50 seeds; at uneven weights (a third of the rows
+  doubled) the two differ by the prior's share, up to 0.18 of `1 + |pred|`
+  in the first rows at `delta = 1` and 0.21 at 10, and past row 300 at a
+  half-life of 50 at most 2.2e-6 and 2.2e-5 (2.1e-3 and 2.0e-2 without
+  decay). No unit keeps both this and the scale-free reading without
+  moving streams that have no weight column. `ewridge`'s default
+  `ridge_scale="mean"` keeps both.
   *Saved states* (rule 5's eighty-seventh exception): a state saved
   before keeps no `m`; it loads with `m` at 1 for its history and goes on
   under the new reading from its fit as saved, `m` moving from its first

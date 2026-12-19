@@ -75,11 +75,12 @@ To downweight volatile rows automatically from the target's robust scale instead
 
 ## Check how the model reads a weight
 
-**Most models treat row weight as a frequency count in their running sums, so scaling all weights by a constant leaves the fit unchanged.** The models listed here interpret weights differently:
+**Most models read a row's weight as how much it counts against the others in their running sums.** Scaling all weights by a constant leaves the fit unchanged, and a row of weight 2 is two rows of weight 1 at its clock value. The models listed here interpret weights differently:
 
 | model | how it reads a row's weight |
 |---|---|
-| `rls` | sum-scale count; `delta` counts rows of the learned rows' decayed mean weight, so weights times a constant give the same fit, but a row of weight 2 is one row of twice the mean, not two rows |
+| `rls` | the sums read weight `k` as `k` copies, and `delta` counts rows of the learned rows' decayed mean weight, to which a row of weight `k` is one row: weights times a constant give the same fit, and every row at weight `k` is `k` copies of every row under `delta·k`; at uneven weights the two differ by the prior's share, which fades with it. `ewridge`'s default `ridge_scale="mean"` keeps both properties |
+| `ewridge` under `ridge_scale="sum"` | as `rls`, with `ridge` in rows of each target's decayed mean weight: `k` copies of every row under `ridge·k` |
 | `glm` | one observation per row, its weight how much it counts: information read at the weights over their own size and `ridge` in rows of their mean weight, so weights times a constant give the same fit; a row standing for many observations (trials, exposure) reads as one |
 | `krls` | sample weight scaling the data term, `ridge` in rows of the rows' mean weight `m`, matching scikit-learn's `KernelRidge(alpha=ridge·m, sample_weight=...)` |
 | `bandit` | per-arm sample weight against fixed `ridge`; `min_weight` checks only rows with a logged arm and reward |
