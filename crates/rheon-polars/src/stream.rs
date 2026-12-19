@@ -5615,10 +5615,11 @@ fn run_instance(
     // nothing outside a run reads a model with rows held.
     if inst.model.is_learn() {
         inst.model.get_mut().flush(inst.shards);
+        // An adaptive refit that reached its room is said once, at the end
+        // of the run that reached it: nothing a row reads waits on the
+        // words. A scoring run updates no model, so reaches no room.
+        refit_room::drain_room_notice(inst.spec, inst.model.get_mut(), inst.notified);
     }
-    // An adaptive refit that reached its room is said once, at the end of
-    // the run that reached it: nothing a row reads waits on the words.
-    refit_room::drain_room_notice(inst.spec, inst.model.get_mut(), inst.notified);
     if trace_parts && !plans.is_empty() {
         inst.record_parts();
     }
