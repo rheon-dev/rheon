@@ -300,6 +300,8 @@ pub enum ModelState {
     AmRules(Box<crate::AmRules>),
     ArfClassifier(Box<crate::ArfClassifier>),
     ArfRegressor(Box<crate::ArfRegressor>),
+    KnnRegressor(Box<crate::KnnRegressor>),
+    KnnClassifier(Box<crate::KnnClassifier>),
 }
 
 #[derive(Debug, Error)]
@@ -459,6 +461,8 @@ impl ModelState {
             ModelState::AmRules(_) => "amrules",
             ModelState::ArfClassifier(_) => "arf_classifier",
             ModelState::ArfRegressor(_) => "arf_regressor",
+            ModelState::KnnRegressor(_) => "knn_regressor",
+            ModelState::KnnClassifier(_) => "knn_classifier",
         }
     }
 }
