@@ -123,6 +123,33 @@ fn sgt_regressor_cfg() -> SgtRegressorCfg {
     }
 }
 
+fn arf_classifier_cfg() -> ArfClassifierCfg {
+    ArfClassifierCfg {
+        n_features: K,
+        n_classes: 2,
+        n_models: 3,
+        grace_period: 30.0,
+        delta: 1e-3,
+        adwin_max_width: 64,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
+fn arf_regressor_cfg() -> ArfRegressorCfg {
+    ArfRegressorCfg {
+        n_features: K,
+        n_targets: 2,
+        n_models: 3,
+        grace_period: 30.0,
+        delta: 1e-3,
+        max_slots: 8,
+        adwin_max_width: 64,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
 fn amrules_cfg() -> AmRulesCfg {
     AmRulesCfg {
         n_features: K,
@@ -229,4 +256,72 @@ fn amrules_predict_is_the_step() {
 #[test]
 fn amrules_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(2), || AmRules::new(amrules_cfg()).unwrap());
+}
+
+#[test]
+fn arf_classifier() {
+    let m = ArfClassifier::new(arf_classifier_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 1);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 3);
+    let r = probe_with(m, 1, Some(&ArfClassifier::n_eff));
+    assert_eq!(r.kind, "arf_classifier");
+    assert_eq!(r.pred_len, 3);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn arf_classifier_predict_is_the_step() {
+    for (n_classes, weighted_vote) in [(2, true), (3, false)] {
+        let cfg = ArfClassifierCfg {
+            n_classes,
+            weighted_vote,
+            ..arf_classifier_cfg()
+        };
+        predict_is_the_step_without_the_step(move || ArfClassifier::new(cfg.clone()).unwrap(), 1, true);
+    }
+}
+
+#[test]
+fn arf_regressor() {
+    let m = ArfRegressor::new(arf_regressor_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 2);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 2);
+    let r = probe_with(m, 2, Some(&ArfRegressor::n_eff));
+    assert_eq!(r.kind, "arf_regressor");
+    assert_eq!(r.pred_len, 2);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn arf_regressor_predict_is_the_step() {
+    for (aggregation, radius) in [(ArfAggregation::Median, None), (ArfAggregation::Mean, Some(0.5))] {
+        let cfg = ArfRegressorCfg {
+            aggregation,
+            radius,
+            ..arf_regressor_cfg()
+        };
+        predict_is_the_step_without_the_step(move || ArfRegressor::new(cfg.clone()).unwrap(), 2, false);
+    }
+}
+
+#[test]
+fn arf_classifier_recovers_from_bounded_extremes() {
+    let mut rows = bounded_script(1);
+    for r in &mut rows {
+        r.y = vec![Some(f64::from(r.y[0].unwrap() > 0.0))];
+    }
+    stays_finite_over(&rows, || ArfClassifier::new(arf_classifier_cfg()).unwrap());
+}
+
+#[test]
+fn arf_regressor_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(2), || {
+        ArfRegressor::new(arf_regressor_cfg()).unwrap()
+    });
 }

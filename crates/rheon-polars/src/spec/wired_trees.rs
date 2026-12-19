@@ -32,6 +32,11 @@ pub(super) fn refuse_decay(spec: &Spec, kind: &str, why: &str, decay_key: &str, 
 pub(super) const FORGETS_BY_DETECTORS: &str = "whose tree accumulates every row alike, without \
      exponential decay, and forgets a past concept by its drift detectors";
 
+/// [`refuse_decay`]'s reason for the Adaptive Random Forests.
+pub(super) const FOREST_FORGETS_BY_DETECTORS: &str = "whose trees accumulate every row alike, \
+     without exponential decay, and forget a past concept by replacing a tree its drift \
+     detector flags";
+
 /// [`refuse_decay`]'s reason for the stochastic gradient trees.
 pub(super) const SGT_ACCUMULATES: &str =
     "whose trees accumulate their gradients over every row alike, without exponential decay";

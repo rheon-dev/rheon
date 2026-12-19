@@ -82,6 +82,8 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
                 | ModelKind::AmfRegressor(_)
                 | ModelKind::HatClassifier(_)
                 | ModelKind::HatRegressor(_)
+                | ModelKind::ArfClassifier(_)
+                | ModelKind::ArfRegressor(_)
         )
     {
         return 0;
@@ -1368,6 +1370,20 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ))),
         ModelKind::HatRegressor(_) => Ok(AnyModel::HatRegressor(Box::new(
             rheon_core::HatRegressor::new(crate::spec::hat_regressor_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::ArfClassifier(_) => Ok(AnyModel::ArfClassifier(Box::new(
+            rheon_core::ArfClassifier::new(crate::spec::arf_classifier_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::ArfRegressor(_) => Ok(AnyModel::ArfRegressor(Box::new(
+            rheon_core::ArfRegressor::new(crate::spec::arf_regressor_cfg(
                 spec,
                 group_hash,
                 draw_slot(spec),

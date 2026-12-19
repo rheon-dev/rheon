@@ -101,6 +101,8 @@ impl ModelKind {
         "sgt_classifier",
         "sgt_regressor",
         "amrules",
+        "arf_classifier",
+        "arf_regressor",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -156,6 +158,8 @@ impl ModelKind {
             ModelKind::AmfRegressor(_) => "amf_regressor",
             ModelKind::HatClassifier(_) => "hat_classifier",
             ModelKind::HatRegressor(_) => "hat_regressor",
+            ModelKind::ArfClassifier(_) => "arf_classifier",
+            ModelKind::ArfRegressor(_) => "arf_regressor",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -240,6 +244,8 @@ impl ModelKind {
                 | ModelKind::AmfRegressor(_)
                 | ModelKind::HatClassifier(_)
                 | ModelKind::HatRegressor(_)
+                | ModelKind::ArfClassifier(_)
+                | ModelKind::ArfRegressor(_)
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
                 | ModelKind::AmRules(_)
@@ -699,6 +705,7 @@ impl ModelKind {
             ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
             ModelKind::AmfClassifier(t) => Some(&t.classes),
             ModelKind::HatClassifier(t) => Some(&t.classes),
+            ModelKind::ArfClassifier(t) => Some(&t.classes),
             ModelKind::SgtClassifier(t) => Some(&t.classes),
             _ => None,
         }

@@ -346,6 +346,18 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "arf_classifier",
+        r#"{"type": "arf_classifier", "classes": ["a", "b"], "n_models": 3, "grace_period": 15.0}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "arf_regressor",
+        r#"{"type": "arf_regressor", "n_models": 3, "grace_period": 15.0}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,

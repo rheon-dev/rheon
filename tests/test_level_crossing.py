@@ -71,6 +71,9 @@ LEFT_OUT = {
     "amrules": "does not decay past history: it drops a rule only once its error rises "
     "past a drift test, so a steadily drifting level is followed in steps rather than "
     "tracked",
+    "arf_regressor": "does not decay past history: it replaces a tree only once its error "
+    "rises past a drift test, so a steadily drifting level is followed in steps rather than "
+    "tracked",
 }
 
 

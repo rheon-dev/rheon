@@ -217,6 +217,10 @@ impl Spec {
                 "a decision tree partitions the feature space into leaves rather than fitting a \
                  linear model with a Gram matrix"
             }
+            ModelKind::ArfClassifier(_) | ModelKind::ArfRegressor(_) => {
+                "a forest of decision trees pools its trees' leaves rather than fitting a linear \
+                 model with a Gram matrix"
+            }
             ModelKind::AmRules(_) => {
                 "a rule set partitions the feature space by conjunctions of thresholds rather \
                  than fitting a linear model with a Gram matrix"

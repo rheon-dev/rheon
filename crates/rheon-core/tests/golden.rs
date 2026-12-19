@@ -2047,6 +2047,110 @@ fn amrules_golden() {
     check_bits("amrules", &got, GOLDEN_AMRULES);
 }
 
+/// `arf_classifier` over a 3-class stream whose classes turn halfway, with
+/// missing labels and rows of weight 0: the adaptive naive Bayes leaf and a
+/// weighted vote, then the majority leaf, Gini and an unweighted vote. Its
+/// subspace size and Hoeffding bound read `libm`, so it is held to the bit
+/// everywhere.
+#[test]
+fn arf_classifier_golden() {
+    let mut got = Vec::new();
+    for (adaptive, weighted) in [(true, true), (false, false)] {
+        let mut m = ArfClassifier::new(ArfClassifierCfg {
+            n_features: 3,
+            n_classes: 3,
+            n_models: 5,
+            grace_period: 20.0,
+            weighted_vote: weighted,
+            split_criterion: if adaptive {
+                SplitCriterion::InfoGain
+            } else {
+                SplitCriterion::Gini
+            },
+            leaf_prediction: if adaptive {
+                LeafPrediction::NaiveBayesAdaptive
+            } else {
+                LeafPrediction::MajorityClass
+            },
+            seed: 7,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..600 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0, lcg(&mut s)];
+            let c = f64::from(u8::from(x[0] > x[1])) + f64::from(u8::from(x[0] + x[1] > 0.0));
+            let c = if i < 300 { c } else { (c + 1.0) % 3.0 };
+            let y = [(i % 29 != 5).then_some(c)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [40, 250, 420, 599].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_branches() > 0, "the golden should split");
+        assert!(m.n_drifts_detected() > 0, "the turn should be detected");
+    }
+    check_bits("arf_classifier", &got, GOLDEN_ARF_CLASSIFIER);
+}
+
+/// `arf_regressor` over a 2-target stream whose sign turns halfway, with
+/// missing targets and rows of weight 0: the median over adaptive leaves,
+/// then the error-weighted mean over the leaves' means at a fixed radius.
+/// Held to the bit everywhere, as the classifier is.
+#[test]
+fn arf_regressor_golden() {
+    let mut got = Vec::new();
+    for (median, radius) in [(true, None), (false, Some(0.25))] {
+        let mut m = ArfRegressor::new(ArfRegressorCfg {
+            n_features: 3,
+            n_targets: 2,
+            n_models: 5,
+            grace_period: 30.0,
+            max_slots: 16,
+            aggregation: if median {
+                ArfAggregation::Median
+            } else {
+                ArfAggregation::Mean
+            },
+            weighted_vote: !median,
+            leaf_prediction: if median {
+                RegLeafPrediction::Adaptive
+            } else {
+                RegLeafPrediction::Mean
+            },
+            radius,
+            seed: 7,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..600 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0, lcg(&mut s)];
+            let sign = if i < 300 { 1.0 } else { -1.0 };
+            let y0 = sign * (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = sign * (0.5 * x[0] - x[1]) + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [40, 250, 420, 599].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_branches() > 0, "the golden should split");
+        assert!(m.n_drifts_detected() > 0, "the turn should be detected");
+    }
+    check_bits("arf_regressor", &got, GOLDEN_ARF_REGRESSOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -6754,4 +6858,58 @@ const GOLDEN_AMRULES: &[f64] = &[
     -0.8555215592922444,
     -1.542197847245568,
     0.7681504910883746,
+];
+
+const GOLDEN_ARF_CLASSIFIER: &[f64] = &[
+    1.0,
+    0.043720190779014304,
+    0.5061133817708519,
+    0.45016642745013374,
+    1.0,
+    0.20891924277593252,
+    0.4551044763472837,
+    0.33597628087678383,
+    1.0,
+    0.22642074237262513,
+    0.3894066527552805,
+    0.38417260487209426,
+    2.0,
+    0.28895116285262795,
+    0.08296676757167251,
+    0.6280820695756995,
+    1.0,
+    0.13656500227092408,
+    0.5661498385247166,
+    0.2972851592043594,
+    1.0,
+    0.1542541755531479,
+    0.5440076399713634,
+    0.3017381844754888,
+    1.0,
+    0.21675566795688056,
+    0.4372325820943339,
+    0.34601174994878553,
+    2.0,
+    0.3244075741143573,
+    0.08857145065994328,
+    0.5870209752256994,
+];
+
+const GOLDEN_ARF_REGRESSOR: &[f64] = &[
+    1.109144888011478,
+    2.5674611302749835,
+    2.1806357152575235,
+    0.3984699545156144,
+    -0.5792669953282298,
+    -1.1601970523643943,
+    1.650255457864656,
+    1.1453980857825332,
+    1.2837827386114977,
+    1.117824218993141,
+    1.6229808141288602,
+    0.24761210808459,
+    -0.6189749194848004,
+    -0.860458885829955,
+    1.3533953902921343,
+    0.8860243575341578,
 ];

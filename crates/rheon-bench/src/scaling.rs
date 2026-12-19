@@ -326,6 +326,17 @@ pub const CELLS: &[Cell] = &[
     cell("amrules.k", 4, 8, Pow(1), Pow(1)),
     cell("amrules.targets", 1, 8, Pow(1), Pow(1)),
     cell("amrules.history", 10_000, 8, Const, Const),
+    // Adaptive random forests: a row walks one path in each tree and its
+    // background tree, steps two bounded ADWIN detectors a tree and, at an
+    // active leaf, its observers of the drawn features (all k here, so the
+    // cells read the worst case); under the byte cap the state and a row's
+    // work stay bounded at any stream age.
+    cell("arf_classifier.k", 4, 8, Pow(1), Pow(1)),
+    cell("arf_classifier.classes", 2, 8, Pow(1), Pow(1)),
+    cell("arf_classifier.history", 10_000, 8, Const, Const),
+    cell("arf_regressor.k", 4, 8, Pow(1), Pow(1)),
+    cell("arf_regressor.targets", 1, 8, Pow(1), Pow(1)),
+    cell("arf_regressor.history", 10_000, 8, Const, Const),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1520,6 +1531,57 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             obj.remove("half_life");
             obj.remove("min_weight");
             let shape = if classify { Shape::Classes(wide) } else { lin };
+            let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
+        }
+        ("arf_classifier", "k" | "classes" | "history")
+        | ("arf_regressor", "k" | "targets" | "history") => {
+            let classify = kind == "arf_classifier";
+            // As the adaptive trees' cells, for a forest of three trees that
+            // each observe every feature: a grace no leaf reaches in the
+            // block for the sizes, the history's small cap the trees reach in
+            // their warm-up.
+            let (k, wide, grace, cap) = match dim {
+                "k" => (n, 1, 100_000.0, 4_194_304u64),
+                "classes" | "targets" => (4, n, 100_000.0, 4_194_304u64),
+                _ => (4, if classify { 3 } else { 1 }, 20.0, 65_536u64),
+            };
+            let mut model = json!({
+                "type": kind,
+                "n_models": 3,
+                "max_features": "all",
+                "grace_period": grace,
+                "seed": 7,
+                "max_state_bytes": cap,
+            });
+            if classify {
+                let wide = if dim == "k" { 3 } else { wide };
+                let labels: Vec<String> = (0..wide).map(|c| c.to_string()).collect();
+                model["classes"] = json!(labels);
+                model["leaf_prediction"] = json!("naive_bayes");
+            } else {
+                model["max_slots"] = json!(16);
+            }
+            if dim == "history" {
+                model["delta"] = json!(1e-2);
+                model["tau"] = json!(0.25);
+                model["max_depth"] = json!(1);
+            }
+            let t = if classify { 1 } else { wide };
+            let mut s = fit(model, k, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let shape = if classify {
+                let wide = if dim == "k" { 3 } else { wide };
+                Shape::Classes(wide)
+            } else {
+                lin
+            };
             let c = ModelCase::new(s, shape).block(200);
             if dim == "history" {
                 c.warm(n).block(2_000)

@@ -2077,6 +2077,20 @@ mod generated {
             contract(|| AmRules::new(AmRulesCfg { ordered_rule_set: ordered, ..amrules_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `arf_classifier` on bounded stream across splits, of two classes and of three.
+        #[test]
+        fn arf_classifier(rows in stream(2, true), split in 0usize..60, three in proptest::bool::ANY) {
+            let n_classes = if three { 3 } else { 2 };
+            contract(|| ArfClassifier::new(ArfClassifierCfg { n_classes, ..arf_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `arf_regressor` on bounded stream across splits, the median or the mean.
+        #[test]
+        fn arf_regressor(rows in stream(2, false), split in 0usize..60, median in proptest::bool::ANY) {
+            let aggregation = if median { ArfAggregation::Median } else { ArfAggregation::Mean };
+            contract(|| ArfRegressor::new(ArfRegressorCfg { aggregation, ..arf_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

@@ -1462,6 +1462,12 @@ impl Spec {
             ModelKind::HatRegressor(_) => {
                 crate::spec::hat::validate_hat_regressor(self, decay_key, no);
             }
+            ModelKind::ArfClassifier(t) => {
+                crate::spec::arf::validate_arf_classifier(self, t, decay_key, no);
+            }
+            ModelKind::ArfRegressor(_) => {
+                crate::spec::arf::validate_arf_regressor(self, decay_key, no);
+            }
             ModelKind::SgtClassifier(t) => {
                 crate::spec::sgt::validate_sgt_classifier(self, t, decay_key, no);
             }

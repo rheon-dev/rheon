@@ -209,6 +209,8 @@ impl Spec {
             | ModelKind::AmfRegressor(_)
             | ModelKind::HatClassifier(_)
             | ModelKind::HatRegressor(_)
+            | ModelKind::ArfClassifier(_)
+            | ModelKind::ArfRegressor(_)
             | ModelKind::SgtClassifier(_)
             | ModelKind::SgtRegressor(_)
             | ModelKind::AmRules(_) => 0.0,

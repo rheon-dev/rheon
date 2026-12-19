@@ -422,6 +422,18 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.0.into(),
             "n_min must be finite and above 0",
         ),
+        refused(
+            ArfClassifier::new(arf_classifier_cfg()).unwrap(),
+            "lambda_value",
+            0.0.into(),
+            "lambda_value must be finite and above 0",
+        ),
+        refused(
+            ArfRegressor::new(arf_regressor_cfg()).unwrap(),
+            "n_models",
+            0.into(),
+            "n_models must be at least 1",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -910,6 +922,14 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             share(SgtRegressor::new(sgt_regressor_cfg()).unwrap()),
         ),
         ("amrules", share(AmRules::new(amrules_cfg()).unwrap())),
+        (
+            "arf_classifier",
+            share(ArfClassifier::new(arf_classifier_cfg()).unwrap()),
+        ),
+        (
+            "arf_regressor",
+            share(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1000,6 +1020,8 @@ const PROBED: &[(&str, &str)] = &[
     ("SgtClassifier", "sgt_classifier"),
     ("SgtRegressor", "sgt_regressor"),
     ("AmRules", "amrules"),
+    ("ArfClassifier", "arf_classifier"),
+    ("ArfRegressor", "arf_regressor"),
 ];
 
 #[test]

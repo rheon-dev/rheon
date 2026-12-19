@@ -52,6 +52,8 @@ pub enum AnyModel {
     AmfRegressor(Box<rheon_core::AmfRegressor>),
     HatClassifier(Box<rheon_core::HatClassifier>),
     HatRegressor(Box<rheon_core::HatRegressor>),
+    ArfClassifier(Box<rheon_core::ArfClassifier>),
+    ArfRegressor(Box<rheon_core::ArfRegressor>),
     SgtClassifier(Box<rheon_core::SgtClassifier>),
     SgtRegressor(Box<rheon_core::SgtRegressor>),
     AmRules(Box<rheon_core::AmRules>),
@@ -165,6 +167,8 @@ macro_rules! dispatch {
             AnyModel::AmfRegressor($m) => $body,
             AnyModel::HatClassifier($m) => $body,
             AnyModel::HatRegressor($m) => $body,
+            AnyModel::ArfClassifier($m) => $body,
+            AnyModel::ArfRegressor($m) => $body,
             AnyModel::SgtClassifier($m) => $body,
             AnyModel::SgtRegressor($m) => $body,
             AnyModel::AmRules($m) => $body,
@@ -773,6 +777,8 @@ impl AnyModel {
                 | AnyModel::AmfRegressor(_)
                 | AnyModel::HatClassifier(_)
                 | AnyModel::HatRegressor(_)
+                | AnyModel::ArfClassifier(_)
+                | AnyModel::ArfRegressor(_)
                 | AnyModel::SgtClassifier(_)
                 | AnyModel::SgtRegressor(_)
                 | AnyModel::AmRules(_)
@@ -1066,6 +1072,8 @@ impl AnyModel {
             | AnyModel::AmfRegressor(_)
             | AnyModel::HatClassifier(_)
             | AnyModel::HatRegressor(_)
+            | AnyModel::ArfClassifier(_)
+            | AnyModel::ArfRegressor(_)
             | AnyModel::SgtClassifier(_)
             | AnyModel::SgtRegressor(_)
             | AnyModel::AmRules(_)
@@ -1218,7 +1226,10 @@ impl AnyModel {
             // Trees have no linear coefficients.
             AnyModel::HoeffdingTreeClassifier(_) | AnyModel::HoeffdingTreeRegressor(_) => None,
             AnyModel::AmfClassifier(_) | AnyModel::AmfRegressor(_) => None,
-            AnyModel::HatClassifier(_) | AnyModel::HatRegressor(_) => None,
+            AnyModel::HatClassifier(_)
+            | AnyModel::HatRegressor(_)
+            | AnyModel::ArfClassifier(_)
+            | AnyModel::ArfRegressor(_) => None,
             AnyModel::SgtClassifier(_) | AnyModel::SgtRegressor(_) => None,
             AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),

@@ -72,6 +72,7 @@ MODELS = [
     ("hat_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amrules", {"n_min": 20.0, "delta": 1e-2}),
+    ("arf_regressor", {"n_models": 3, "grace_period": 20.0}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -447,6 +448,7 @@ def build(model, extra, **kw):
         "hat_regressor",
         "sgt_regressor",
         "amrules",
+        "arf_regressor",
     ):
         opts.pop("half_life", None)
     return getattr(rp.spec, model)("m", **opts)
@@ -1086,6 +1088,8 @@ INERT = frozenset(
         ("sgt_regressor", "session"),
         ("amrules", "no intercept"),
         ("amrules", "session"),
+        ("arf_regressor", "no intercept"),
+        ("arf_regressor", "session"),
     }
 )
 
@@ -1526,6 +1530,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
     temporal-clock property streams draw them."""
     assert UNCLOCKED_KINDS == [
         "amf_classifier",
+        "arf_classifier",
         "bandit",
         "deco",
         "dist_fit",

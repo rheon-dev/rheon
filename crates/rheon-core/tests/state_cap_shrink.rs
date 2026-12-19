@@ -77,8 +77,8 @@ macro_rules! grown {
 
 grown!(OnlineBaggingClassifier<HoeffdingTreeClassifier>);
 grown!(OnlineBoostingClassifier<HoeffdingTreeClassifier>);
-grown!(ArfClassifier);
-grown!(ArfRegressor);
+grown!(ArfClassifier, try_set_state_cap);
+grown!(ArfRegressor, try_set_state_cap);
 // The wired models, whose trait's `set_state_cap` takes no refusal: the
 // one that does.
 grown!(AmfClassifier, try_set_state_cap);

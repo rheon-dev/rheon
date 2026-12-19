@@ -51,6 +51,7 @@ MODELS = [
     ("hat_regressor", {"half_life": None, "grace_period": 20.0, "delta": 1e-2}),
     ("sgt_regressor", {"half_life": None, "grace_period": 20.0, "delta": 1e-2}),
     ("amrules", {"half_life": None, "n_min": 20.0, "delta": 1e-2}),
+    ("arf_regressor", {"half_life": None, "n_models": 3, "grace_period": 20.0}),
     # The features as exogenous regressors of an AR(1); no decay.
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
@@ -68,6 +69,7 @@ NO_COEF = frozenset(
         "hat_regressor",
         "sgt_regressor",
         "amrules",
+        "arf_regressor",
     }
 )
 

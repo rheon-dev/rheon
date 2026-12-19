@@ -940,6 +940,7 @@ def test_check_places_every_regression():
             "hat_regressor",
             "sgt_regressor",
             "amrules",
+            "arf_regressor",
             "sarima",
         }
         == _check._REGRESSIONS

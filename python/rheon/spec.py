@@ -25,12 +25,12 @@ for guided examples.
     ``pca``, ``deco``, ``bocpd``, ``corrchange``, ``hmm``, ``rcov``,
     ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone.
     ``bandit`` takes ``features``, ``reward``, and ``arm``; ``ew_class``,
-    ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``, and
-    ``sgt_classifier`` take ``features`` and ``label``; and ``audit`` takes
-    ``columns`` alone. ``holt``, ``seqtest``,
-    ``hawkes``, ``dcc``, ``realized``, ``power_variation``, ``tdigest``,
-    ``ddsketch``, ``spectral``, and ``dist_fit`` take no features and read their
-    targets alone.
+    ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
+    ``sgt_classifier``, and ``arf_classifier`` take ``features`` and ``label``;
+    and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
+    ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
+    ``spectral``, and ``dist_fit`` take no features and read their targets
+    alone.
 
     Compute same-row target transforms (such as a difference or log ratio
     ``(pl.col("price_5m") / pl.col("mid")).log()``) with Polars'
@@ -116,9 +116,9 @@ for guided examples.
     ``pa``, ``ftrl``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
-    ``sgt_regressor``, ``amrules``, plus ``ew_class``, ``hoeffding_tree_classifier``,
-    ``amf_classifier``, ``hat_classifier``, and ``sgt_classifier`` on their
-    labeled rows,
+    ``sgt_regressor``, ``amrules``, ``arf_regressor``, plus ``ew_class``,
+    ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
+    ``sgt_classifier``, and ``arf_classifier`` on their labeled rows,
     and ``marginal`` per target) check each target against its own decayed
     weight (or window weight under a hard window). ``rls`` learns only from rows
     where all targets are non-null, so its targets share equal weights. All
@@ -174,8 +174,8 @@ for guided examples.
            ``vector_ar``, ``dependence``, ``hoeffding_tree_classifier``,
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
-           ``sgt_regressor``, ``amrules``, ``bandit``, ``dist_fit``,
-           ``half_space_trees``, ``random_cut_forest``
+           ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
+           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
@@ -975,6 +975,8 @@ from rheon._spec import (
     amf_regressor,
     amrules,
     ar,
+    arf_classifier,
+    arf_regressor,
     audit,
     bandit,
     bocpd,
@@ -1087,6 +1089,8 @@ __all__ = [
     "hat_regressor",
     "sgt_regressor",
     "amrules",
+    "arf_classifier",
+    "arf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

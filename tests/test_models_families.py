@@ -35,6 +35,7 @@ MODELS = [
     "amf_classifier",
     "hat_classifier",
     "sgt_classifier",
+    "arf_classifier",
     "seqtest",
     "corrchange",
     "bocpd",

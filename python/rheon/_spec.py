@@ -1050,6 +1050,8 @@ __all__ = [
     "hat_regressor",
     "sgt_regressor",
     "amrules",
+    "arf_classifier",
+    "arf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3496,6 +3498,7 @@ from rheon._spec_amf import amf_classifier, amf_regressor  # noqa: E402
 from rheon._spec_amrules import amrules  # noqa: E402
 from rheon._spec_anomaly import half_space_trees, random_cut_forest  # noqa: E402
 from rheon._spec_ar import ar, spectral  # noqa: E402
+from rheon._spec_arf import arf_classifier, arf_regressor  # noqa: E402
 from rheon._spec_audit import audit  # noqa: E402
 from rheon._spec_bandit import bandit  # noqa: E402
 from rheon._spec_changepoint import bocpd, corrchange  # noqa: E402

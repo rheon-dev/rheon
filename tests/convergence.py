@@ -844,6 +844,9 @@ NOT_REGISTERED: dict[str, str] = {
     "amrules": "it fits conjunctive rules with their own models, without decay, whereas the "
     "convergence harness tests linear designs under exponential decay; its accuracy "
     "against river's AMRules is held in tests/test_amrules.py",
+    "arf_regressor": "it fits a forest of trees without decay, whereas the convergence harness "
+    "tests linear designs under exponential decay; its accuracy against river's "
+    "ARFRegressor is held in tests/test_arf_regressor.py",
     "sarima": "its design is the target's own differenced past and its past "
     "innovations, which the harness's streams and oracles (`Stream.X`, the "
     "features' design) do not carry, and it takes no decay; its estimate is held "

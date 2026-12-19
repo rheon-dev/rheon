@@ -28,7 +28,10 @@ use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs
 use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_weights};
 use crate::hoeffding_tree_regressor::ceil_rows;
 use crate::hoeffding_tree_regressor::qo::{KISH_SCHEDULE_SLACK, incremental_kish_n, kish_n};
-use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
+use crate::model::{
+    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
+    check_schema, usable,
+};
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
 
 /// Packed forest-level header bytes (`w_sum`, `labeled_weight`, `rows_learned`,
@@ -342,9 +345,12 @@ impl ArfClassifierCfg {
             if need > cap {
                 no.refuse(format!(
                     "{k_name}: {} trees with {} features and {} classes need {need} bytes, past \
-                     max_state_bytes ({cap}). Raise max_state_bytes to at least {need} or use \
-                     fewer trees.",
-                    self.n_models, self.n_features, self.n_classes
+                     {cap_w}. {raise_w} or use fewer trees.",
+                    self.n_models,
+                    self.n_features,
+                    self.n_classes,
+                    cap_w = crate::cap_words::cap_paren(cap),
+                    raise_w = crate::cap_words::raise_at_least(need)
                 ));
             }
         }
@@ -1437,12 +1443,6 @@ impl ArfClassifier {
         self.w_sum
     }
 
-    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.push(self.labeled_weight);
-        true
-    }
-
     pub fn n_warnings_detected(&self) -> u64 {
         self.members.iter().map(|m| m.n_warnings).sum()
     }
@@ -1500,7 +1500,14 @@ impl ArfClassifier {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        // The cap the state was grown under holds it as it stands: a load
+        // under the same cap gives back the state it read, byte for byte.
+        // The cap pass would rank the leaves again and could wake a capped
+        // one the run left asleep.
+        if cap == self.cfg.max_state_bytes && self.sound() {
+            return Ok(());
+        }
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -1514,7 +1521,7 @@ impl ArfClassifier {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -1679,22 +1686,9 @@ impl ArfClassifier {
         self.score_into(x, out, None);
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
     /// Out-of-sample prediction followed by prequential drift/warning checks
     /// and Philox Poisson(`lambda_value`) bagged tree updates.
-    pub fn step_into(
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1740,7 +1734,7 @@ impl ArfClassifier {
                 let warned = member
                     .warning_detector
                     .as_mut()
-                    .is_some_and(|wd| wd.update(err));
+                    .is_some_and(|wd| crate::arf::error_rose(wd, err));
                 if warned {
                     member.n_warnings += 1;
                     member.try_spawn_background(&self.cfg, member_budget, stream, mi);
@@ -1748,7 +1742,7 @@ impl ArfClassifier {
                 let drifted = member
                     .drift_detector
                     .as_mut()
-                    .is_some_and(|dd| dd.update(err));
+                    .is_some_and(|dd| crate::arf::error_rose(dd, err));
                 if drifted {
                     member.n_drifts += 1;
                     member.promote_or_reset(&self.cfg, member_budget, stream, mi);
@@ -1795,11 +1789,113 @@ impl ArfClassifier {
             }
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for ArfClassifier {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a forest no labeled row has
+    /// reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        self.predict_into(x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.push(self.labeled_weight);
+        true
+    }
+
+    /// The run's cap: the forest gives up what it can (observers, then live
+    /// alternates) to fit under a smaller one ([`ArfClassifier::try_set_state_cap`]).
+    /// A cap its structure cannot fit under is set as it stands, and
+    /// [`Self::held_state`] then has the load refused in the cap's words.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if self.try_set_state_cap(cap).is_err() {
+            self.cfg.max_state_bytes = cap;
+        }
+    }
+
+    /// The bytes the forest holds to its cap (every tree's structure,
+    /// its detectors, any background tree and a reserve for each active
+    /// leaf's observers), and the cap: past it only after a load under a
+    /// smaller cap, which is refused.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.reserved_bytes(), self.cfg.cap()))
+    }
+
+    /// The forest's packed bytes as its cap holds them.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::ArfClassifier(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::ArfClassifier(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "arf_classifier",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        1
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        1 + self.cfg.n_classes
     }
 }
 

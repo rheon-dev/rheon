@@ -7217,6 +7217,7 @@ pub fn all() -> Vec<Case> {
     .chain(hat::cases())
     .chain(sgt::cases())
     .chain(amrules::cases())
+    .chain(arf::cases())
     .collect()
 }
 
@@ -7914,6 +7915,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 
 // After `case!`, which the part uses.
 mod amrules;
+mod arf;
 mod corrchange_clock;
 mod gate_bound;
 mod hat;

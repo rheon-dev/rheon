@@ -54,6 +54,8 @@ fn every_state_kind_is_distinct_and_named() {
         "sgt_classifier",
         "sgt_regressor",
         "amrules",
+        "arf_classifier",
+        "arf_regressor",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -120,6 +122,8 @@ fn every_state_kind_is_distinct_and_named() {
         SgtClassifier::new(sgt_classifier_cfg()).unwrap().state(),
         SgtRegressor::new(sgt_regressor_cfg()).unwrap().state(),
         AmRules::new(amrules_cfg()).unwrap().state(),
+        ArfClassifier::new(arf_classifier_cfg()).unwrap().state(),
+        ArfRegressor::new(arf_regressor_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -218,6 +222,8 @@ fn one_state_of_each_kind() -> Vec<State> {
         SgtClassifier::new(sgt_classifier_cfg()).unwrap().state(),
         SgtRegressor::new(sgt_regressor_cfg()).unwrap().state(),
         AmRules::new(amrules_cfg()).unwrap().state(),
+        ArfClassifier::new(arf_classifier_cfg()).unwrap().state(),
+        ArfRegressor::new(arf_regressor_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -293,6 +299,8 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<SgtClassifier>("sgt_classifier", &states);
     refuses_every_other_kind::<SgtRegressor>("sgt_regressor", &states);
     refuses_every_other_kind::<AmRules>("amrules", &states);
+    refuses_every_other_kind::<ArfClassifier>("arf_classifier", &states);
+    refuses_every_other_kind::<ArfRegressor>("arf_regressor", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -432,4 +440,8 @@ fn every_model_hands_back_its_configuration() {
     same(SgtRegressor::new(c.clone()).unwrap(), &c, SgtRegressor::cfg);
     let c = amrules_cfg();
     same(AmRules::new(c.clone()).unwrap(), &c, AmRules::cfg);
+    let c = arf_classifier_cfg();
+    same(ArfClassifier::new(c.clone()).unwrap(), &c, ArfClassifier::cfg);
+    let c = arf_regressor_cfg();
+    same(ArfRegressor::new(c.clone()).unwrap(), &c, ArfRegressor::cfg);
 }

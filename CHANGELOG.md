@@ -180,6 +180,43 @@ functions or window operators, outside the `Moves:` grammar.
   (adaptive with detectors and the filter, the mean consequent unordered
   with neither and a fixed bin width, a ridge model under a cap the rules
   reach).
+- **`arf_classifier` and `arf_regressor`, adaptive random forests**
+  (PLAN 615; Gomes et al. 2017 and 2018). `n_models` Hoeffding trees, each
+  learning a row at weight `k w` with `k ~ Poisson(lambda_value)`, a new
+  leaf drawing `max_features` of the features (a count, a share, `"sqrt"`,
+  `"log2"` or `"all"`) to observe and split on. Each tree watches its error
+  (0 or 1 for the classifier, the absolute error for the regressor) with
+  two ADWIN detectors: a rise at `warning_delta` starts a background tree,
+  and a rise at `adwin_delta` replaces the tree with it (`0` turns either
+  off). A detector acts on a rise alone, as the authors' implementation
+  does, where river acts on a cut either way and so replaces trees while
+  they converge: on a stationary 3-class stream river's rule replaced 41
+  trees and erred 0.084 against 0.075 without detectors, and on a
+  16-feature linear stream it replaced 268 regression trees in 100,000
+  rows; here, none. The classifier votes by each tree's accuracy since it
+  last started (`weighted_vote`); the regressor takes the median or the
+  mean of its trees (`aggregation`), weighted by `sum MSE - MSE_i` under
+  `weighted_vote`. The trees take every split and leaf keyword of
+  `hoeffding_tree_classifier` and `hoeffding_tree_regressor`; parameter
+  names are river's. After a change halfway through 2,000 rows, tail error
+  0.050 against river 0.26.1's 0.051 (classifier) and tail MAE 0.19
+  against its 0.61 (regressor), over 10 seeds; without detectors, 0.53 and
+  0.39. The state is bounded by `max_state_bytes` (default 256 KiB, split
+  over the targets and the trees): `1,040` (classifier) or `1,976`
+  (regressor) bytes a detector, `20` a branch, `35 + 4m + 8C` or `51 + 4m`
+  a leaf, and an active leaf's observers; at the cap the leaves of least
+  promise give up their observers and no background tree starts, and a
+  bank loaded under a smaller cap sheds observers. A loaded forest under
+  the cap it was grown under is left as it is, so it re-saves the bytes it
+  was loaded from. It does not decay. A row costs about 2.3 us
+  (regressor) and 1.4 us (classifier) on four features at the default 10
+  trees through the bank (dev build), beside `hat_regressor`'s 0.47 and
+  `hat_classifier`'s 0.53 in the same run; the saved state after 100,000
+  rows is 414 KB and 370 KB. `SCHEMA_VERSION` stays `76` (unreleased): the
+  new `ModelState` variants `ArfClassifier` and `ArfRegressor` are frozen
+  in fixtures of every form (with and without each detector and a
+  background tree, each `max_features` form, the mean aggregation, leaves
+  observing and capped, a ridge leaf model under a cap the trees reach).
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
   (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
   the running mean and variance of the loss's gradient and Hessian at it

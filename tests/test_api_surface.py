@@ -375,6 +375,14 @@ def describe_api(cli: Path | None = None) -> str:
             "amrules",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "arf_classifier",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b"]),
+        ),
+        (
+            "arf_regressor",
+            dict(targets=["y", "z"], features=["x0", "x1"]),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1364,6 +1372,12 @@ ENUM_PROBES: list[
     ("amrules.pred_type", "amrules", {}, "model.pred_type", "word"),
     ("amrules.pred_model", "amrules", {}, "model.pred_model", "word"),
     ("amrules.radius", "amrules", {}, "model.radius", "word"),
+    ("arf_classifier.split_criterion", "arf_classifier", {}, "model.split_criterion", "word"),
+    ("arf_classifier.leaf_prediction", "arf_classifier", {}, "model.leaf_prediction", "word"),
+    ("arf_regressor.aggregation", "arf_regressor", {}, "model.aggregation", "word"),
+    ("arf_regressor.leaf_prediction", "arf_regressor", {}, "model.leaf_prediction", "word"),
+    ("arf_regressor.leaf_model", "arf_regressor", {}, "model.leaf_model", "word"),
+    ("arf_regressor.radius", "arf_regressor", {}, "model.radius", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

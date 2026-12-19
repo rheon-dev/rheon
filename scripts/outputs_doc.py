@@ -61,6 +61,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "hat_regressor",
         "sgt_regressor",
         "amrules",
+        "arf_regressor",
     ),
     "Covariance, moments, and dependence": (
         "ew_cov",
@@ -91,6 +92,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "amf_classifier",
         "hat_classifier",
         "sgt_classifier",
+        "arf_classifier",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -820,6 +822,10 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     },
     **{
         ("sgt_classifier", s): "while withheld, before any row has carried a class"
+        for s in ("class", "p_<label>")
+    },
+    **{
+        ("arf_classifier", s): "while withheld, before any row has carried a class"
         for s in ("class", "p_<label>")
     },
 }

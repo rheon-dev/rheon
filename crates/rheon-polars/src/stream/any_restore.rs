@@ -107,6 +107,12 @@ impl AnyModel {
             ModelState::HatRegressor(_) => Ok(AnyModel::HatRegressor(Box::new(
                 rheon_core::HatRegressor::restore(s)?,
             ))),
+            ModelState::ArfClassifier(_) => Ok(AnyModel::ArfClassifier(Box::new(
+                rheon_core::ArfClassifier::restore(s)?,
+            ))),
+            ModelState::ArfRegressor(_) => Ok(AnyModel::ArfRegressor(Box::new(
+                rheon_core::ArfRegressor::restore(s)?,
+            ))),
             ModelState::SgtClassifier(_) => Ok(AnyModel::SgtClassifier(Box::new(
                 rheon_core::SgtClassifier::restore(s)?,
             ))),

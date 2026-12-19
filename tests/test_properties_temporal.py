@@ -992,6 +992,14 @@ N_EFF_EXEMPT = {
         "whose rules accumulate every row alike, without exponential decay, and forget a "
         "past concept by their drift detectors"
     ),
+    "arf_classifier": (
+        "whose trees accumulate every row alike, without exponential decay, and forget a past "
+        "concept by replacing a tree its drift detector flags"
+    ),
+    "arf_regressor": (
+        "whose trees accumulate every row alike, without exponential decay, and forget a past "
+        "concept by replacing a tree its drift detector flags"
+    ),
     "half_space_trees": (
         "which forgets by tumbling its reference and latest windows every window_rows learned rows"
     ),

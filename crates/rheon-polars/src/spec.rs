@@ -66,6 +66,7 @@ pub use renamed::{RENAMED, RENAMED_VALUES, name_renamed};
 mod amf;
 mod amrules;
 mod anomaly;
+mod arf;
 mod bandit;
 mod decay_defaults;
 mod dependence;
@@ -84,6 +85,7 @@ pub use amrules::{AmRulesSpec, amrules_cfg};
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
 };
+pub use arf::{ArfClassifierSpec, ArfRegressorSpec, arf_classifier_cfg, arf_regressor_cfg};
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
 pub use gmm::{GmmSpec, RegCovar};
@@ -2449,6 +2451,12 @@ pub enum ModelKind {
     /// `rheon_core::AmRules`.
     #[serde(rename = "amrules")]
     AmRules(AmRulesSpec),
+    /// `rheon_core::ArfClassifier`.
+    #[serde(rename = "arf_classifier")]
+    ArfClassifier(ArfClassifierSpec),
+    /// `rheon_core::ArfRegressor`.
+    #[serde(rename = "arf_regressor")]
+    ArfRegressor(ArfRegressorSpec),
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -3402,6 +3410,8 @@ impl Spec {
             | ModelKind::AmfRegressor(_)
             | ModelKind::HatClassifier(_)
             | ModelKind::HatRegressor(_)
+            | ModelKind::ArfClassifier(_)
+            | ModelKind::ArfRegressor(_)
             | ModelKind::SgtClassifier(_)
             | ModelKind::SgtRegressor(_)
             | ModelKind::AmRules(_)

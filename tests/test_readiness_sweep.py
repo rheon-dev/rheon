@@ -145,6 +145,8 @@ NO_DECAY = frozenset(
         "hat_regressor",
         "sgt_regressor",
         "amrules",
+        "arf_classifier",
+        "arf_regressor",
         "half_space_trees",
         "random_cut_forest",
         "sarima",
@@ -274,6 +276,8 @@ NO_COEF = frozenset(
         "hat_regressor",
         "sgt_regressor",
         "amrules",
+        "arf_classifier",
+        "arf_regressor",
         "half_space_trees",
         "random_cut_forest",
     }

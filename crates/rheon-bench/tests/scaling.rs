@@ -548,6 +548,8 @@ const SURFACES: &[&[&str]] = &[
         "sgt_classifier.",
         "sgt_regressor.",
         "amrules.",
+        "arf_classifier.",
+        "arf_regressor.",
         "bandit.",
         "half_space_trees.",
         "random_cut_forest.",

@@ -1703,6 +1703,8 @@ DOUBLED: dict[str, dict] = {
     "sgt_classifier": {},
     "sgt_regressor": {},
     "amrules": {},
+    "arf_classifier": {},
+    "arf_regressor": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},

@@ -125,6 +125,8 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::AmfRegressor(_)
         | ModelKind::HatClassifier(_)
         | ModelKind::HatRegressor(_)
+        | ModelKind::ArfClassifier(_)
+        | ModelKind::ArfRegressor(_)
         | ModelKind::SgtClassifier(_)
         | ModelKind::SgtRegressor(_)
         | ModelKind::AmRules(_)

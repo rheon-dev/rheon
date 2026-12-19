@@ -285,3 +285,132 @@ fn the_amrules_forms_are_written() {
             .is_some_and(|x| x.as_u64().is_some())
     );
 }
+
+/// Every member of an ARF fixture: the classifier's, or each target's.
+fn arf_members(v: &rmpv::Value) -> Vec<&rmpv::Value> {
+    let clf = items(v, &["model", "ArfClassifier", "members"]);
+    if !clf.is_empty() {
+        return clf;
+    }
+    items(v, &["model", "ArfRegressor", "targets"])
+        .into_iter()
+        .flat_map(|t| items(t, &["members"]))
+        .collect()
+}
+
+/// Whether some member holds `key` and some member lacks it, across `names`.
+fn arf_member_forms(names: &[&str], key: &str) -> (bool, bool) {
+    let (mut has, mut lacks) = (false, false);
+    for name in names {
+        for m in arf_members(&decoded(name)) {
+            match at(m, &[key]) {
+                Some(x) if held(x) > 0 => has = true,
+                Some(_) => {}
+                None => lacks = true,
+            }
+        }
+    }
+    (has, lacks)
+}
+
+/// Whether some leaf of some member's tree holds `key` (non-empty, or
+/// `true`) and some leaf lacks it, across `names`.
+fn arf_leaf_forms(names: &[&str], key: &str) -> (bool, bool) {
+    let (mut has, mut lacks) = (false, false);
+    for name in names {
+        for m in arf_members(&decoded(name)) {
+            let (h, l) = some_hold(m, &["tree", "leaves"], key);
+            has |= h;
+            lacks |= l;
+        }
+    }
+    (has, lacks)
+}
+
+/// `arf_classifier`, `arf_regressor`: a member's background tree and its
+/// warning and drift detectors, each written only when set, and a leaf's
+/// observers, squared weights, linear model and pending radii, each held
+/// and left out, with capped leaves; the settings' forms.
+#[test]
+fn the_arf_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let clf = [
+        "arf_classifier",
+        "arf_classifier_capped",
+        "arf_classifier_no_detectors",
+    ];
+    let reg = [
+        "arf_regressor",
+        "arf_regressor_mean",
+        "arf_regressor_ridge_capped",
+    ];
+    for names in [&clf[..], &reg[..]] {
+        for key in ["background", "warning_detector", "drift_detector"] {
+            let (has, lacks) = arf_member_forms(names, key);
+            assert!(
+                has && lacks,
+                "{names:?}: a member with {key} and one without"
+            );
+        }
+        let (obs, no_obs) = arf_leaf_forms(names, "obs");
+        assert!(
+            obs && no_obs,
+            "{names:?}: a leaf with observers and one without"
+        );
+        let (capped, _) = arf_leaf_forms(names, "capped");
+        assert!(capped, "{names:?}: a capped leaf");
+        let (w2, no_w2) = arf_leaf_forms(names, "last_split_attempt_w2");
+        assert!(
+            w2 && no_w2,
+            "{names:?}: last_split_attempt_w2 written and left out"
+        );
+    }
+    let (w2, _) = arf_leaf_forms(&clf, "w2");
+    assert!(w2, "a classifier leaf's squared weights");
+    let (lin, no_lin) = arf_leaf_forms(&reg, "linear");
+    assert!(
+        lin && no_lin,
+        "a regressor leaf with a linear model and one without"
+    );
+    let (pend, _) = arf_leaf_forms(&reg, "pending_radii");
+    assert!(pend, "a regressor leaf's pending radii");
+    let cfg = |name: &str, variant: &str, key: &str| {
+        at(&decoded(name), &["model", variant, "cfg", key]).cloned()
+    };
+    let words =
+        |name: &str, variant: &str, key: &str| cfg(name, variant, key).map(|v| v.to_string());
+    // Each form of the subspace size: the word forms, a count, a share.
+    let forms: Vec<String> = clf
+        .iter()
+        .filter_map(|n| words(n, "ArfClassifier", "max_features"))
+        .chain(
+            reg.iter()
+                .filter_map(|n| words(n, "ArfRegressor", "max_features")),
+        )
+        .collect();
+    for want in ["count", "fraction", "\"log2\"", "\"sqrt\"", "\"all\""] {
+        assert!(
+            forms.iter().any(|f| f.contains(want)),
+            "max_features {want}: {forms:?}"
+        );
+    }
+    assert_eq!(
+        words("arf_regressor_mean", "ArfRegressor", "aggregation").as_deref(),
+        Some("\"mean\"")
+    );
+    assert_eq!(
+        cfg("arf_regressor_mean", "ArfRegressor", "radius").and_then(|v| v.as_f64()),
+        Some(0.25)
+    );
+    for (name, variant) in [
+        ("arf_classifier_capped", "ArfClassifier"),
+        ("arf_regressor_ridge_capped", "ArfRegressor"),
+    ] {
+        assert!(
+            cfg(name, variant, "max_state_bytes").is_some_and(|v| v.as_u64().is_some()),
+            "{name}: a capped max_state_bytes"
+        );
+    }
+}

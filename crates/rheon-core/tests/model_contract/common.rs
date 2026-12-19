@@ -341,6 +341,8 @@ const NO_DECAY: &[&str] = &[
     "sgt_classifier",
     "sgt_regressor",
     "amrules",
+    "arf_classifier",
+    "arf_regressor",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
     "half_space_trees",
