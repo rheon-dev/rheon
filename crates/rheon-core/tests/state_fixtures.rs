@@ -1695,6 +1695,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 ridge_binding::check(&case, &mut m, f, current, &what);
                 continue;
             }
+            if spectral_counts::kept(schema, f.name) {
+                spectral_counts::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
             if spectral_level_kept::kept(schema, f.name) {
                 spectral_level_kept::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
@@ -2705,6 +2709,8 @@ mod realized_bv;
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
+#[path = "state_fixtures_parts/spectral_counts.rs"]
+mod spectral_counts;
 #[path = "state_fixtures_parts/spectral_level_kept.rs"]
 mod spectral_level_kept;
 #[path = "state_fixtures_parts/tied_pooled.rs"]

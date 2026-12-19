@@ -6144,17 +6144,18 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // closes; PLAN 753, the Kish floor's sums; PLAN 712, window state 16),
     // the version each state carries, no byte of a model's own. And again
     // with schema 76 (PLAN 763, the noise gate's bound on rls and kalman),
-    // as with 75.
+    // as with 75. And again with schema 77 (PLAN 800, `spectral`'s count of
+    // roundings), as with 75.
     let want: [u64; 9] = [
-        0xf2ff_0ffd_0017_21bb,
-        0xaf65_86d6_cc32_2bc6,
-        0xa68c_7403_fd3e_a5cf,
-        0xb5df_624f_3f90_2448,
-        0x7b6d_1120_5fd5_e08d,
-        0xc6e8_b7aa_a653_2459,
-        0xdf8b_f85d_25cf_cdba,
-        0xcc33_60dd_c4ca_c675,
-        0xffdd_d7aa_d5a8_d2bd,
+        0xc5b5_addd_8d7d_2d5d,
+        0x5189_ac65_8f22_5b6e,
+        0x65e3_f960_a8aa_1713,
+        0x025b_feef_3033_d356,
+        0x3054_420d_73ed_91f7,
+        0x115c_0a5b_c0c9_dc23,
+        0xe027_ac57_7573_3c18,
+        0x89a9_eff8_8714_f2b7,
+        0x4fff_b80b_a5ab_7945,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

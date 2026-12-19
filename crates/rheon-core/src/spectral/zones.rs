@@ -4,6 +4,8 @@
 //! one row holds that row to an ulp (`b = fl(w x)`), so a window of such
 //! blocks is rebuilt about its mean exactly; blocks of several rows are
 //! read by their means and by the window's `X_k − m U_k`, summed afresh.
+//! Without a window, a loaded state's counts of its sums' roundings
+//! (PLAN 800).
 
 use super::*;
 
@@ -162,4 +164,48 @@ fn add_turned_one(dst: &mut Sums, src: &Sums, cfg: &SpectralCfg, d: f64, g: f64,
     dst.b += m * src.b;
     dst.q += m * g * src.q;
     dst.s += m * src.s;
+}
+
+impl Spectral {
+    /// A loaded state's counts of its sums' roundings ([`SpectralCfg::counts_roundings`]):
+    /// one finite count of at least 0 a target where the model keeps them,
+    /// none elsewhere. A state saved before they were kept has none, and
+    /// takes `G = A³/(2Q)` a target, so that `2G/A` is Kish's rows `A²/Q`,
+    /// the count its sums were read by: what they hold says nothing more of
+    /// the roundings they took, and from the next row on each is counted.
+    pub(super) fn load_counts(&mut self) -> Result<(), StateError> {
+        if !self.cfg.counts_roundings() {
+            return if self.counts.is_empty() {
+                Ok(())
+            } else {
+                Err(crate::model::damaged(
+                    "spectral",
+                    "it keeps counts of roundings outside lomb_scargle with detrend and no window",
+                ))
+            };
+        }
+        if self.counts.is_empty() {
+            self.counts = self
+                .sums
+                .iter()
+                .map(|s| {
+                    if s.a > 0.0 && s.q > 0.0 {
+                        s.a * s.a * s.a / (2.0 * s.q)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+        }
+        let counted = self.counts.len() == self.cfg.n_targets
+            && self.counts.iter().all(|g| g.is_finite() && *g >= 0.0);
+        if counted {
+            Ok(())
+        } else {
+            Err(crate::model::damaged(
+                "spectral",
+                "its counts of roundings are not one finite number of at least 0 a target",
+            ))
+        }
+    }
 }

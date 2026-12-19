@@ -277,6 +277,26 @@ def test_blocks_of_several_rows_restart_past_the_sums():
         assert got == pytest.approx(list(want), rel=1e-9, abs=1e-12), end
 
 
+@pytest.mark.parametrize("heavy", [1e4, 1e6, 1e8])
+def test_a_constant_with_one_heavy_row_reads_no_power_without_a_window(heavy):
+    """A series of one value (five values) with one row of weight ``heavy``
+    times the rest, without a window at a half-life of 20 rows: no power,
+    every read withheld, as a series with no spread has none to read. The
+    sums count their roundings at that row's size from then on. Before, 60
+    of 60 such series at ``1e6`` read a power, and 22 of 60 at ``1e8``."""
+    for at, c in zip((30, 60, 100, 140, 200), (0.1, 1 / 3, 7.3, 1e3 / 7, 1e6 * np.pi), strict=True):
+        w = np.ones(260)
+        w[at] = heavy
+        df = pl.DataFrame({"t": np.arange(260, dtype=float), "y": np.full(260, c), "w": w})
+        spec = rp.spec.spectral(
+            "s", targets=["y"], periods=[5.0, 1 / 0.45], method="lomb_scargle", clock="t",
+            gap_cap=10.0, weight="w", half_life=20.0,
+        )  # fmt: skip
+        out = _out(spec, df)
+        for col in ("power_p0_y", "power_p1_y"):
+            assert out[col].drop_nulls().drop_nans().len() == 0, (heavy, at, c, col)
+
+
 def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
     """A period below twice ``spacing`` is refused for a periodogram and
     taken for Lomb-Scargle; an infinite one is refused, by the spec for
