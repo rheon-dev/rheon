@@ -62,6 +62,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "sgt_regressor",
         "amrules",
         "arf_regressor",
+        "online_bagging_regressor",
     ),
     "Covariance, moments, and dependence": (
         "ew_cov",
@@ -93,6 +94,8 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "hat_classifier",
         "sgt_classifier",
         "arf_classifier",
+        "online_bagging_classifier",
+        "online_boosting_classifier",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -435,8 +438,9 @@ MEANING: dict[str, str] = {
         "number of dictionary atoms (or window rows, under a window) in the fit before this row"
     ),
     "n_replaced": (
-        "the trees (`arf_classifier`) or subtrees replaced by their alternates "
-        "(`hat_classifier`) on a drift before this row"
+        "the trees (`arf_classifier`), subtrees replaced by their alternates "
+        "(`hat_classifier`) or members (the online bagging and boosting wrappers) replaced "
+        "on a drift before this row"
     ),
     "n_replaced_<t>": (
         "`<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates "
@@ -866,6 +870,9 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "hat_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
     "arf_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
     "arf_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "online_bagging_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "online_bagging_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "online_boosting_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
     "amrules": ("emit_n_dropped=True", {"emit_n_dropped": True}),
     "glm": ("emit_se_eta=True", {"emit_se_eta": True}),
     "dependence": (
@@ -1143,11 +1150,15 @@ OPTIONAL: list[tuple[str, str]] = [
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
     ),
     (
-        "`emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target "
-        "on `arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift "
-        "before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
+        "`emit_n_replaced`, `arf_*`'s, `hat_*`'s and the online bagging and boosting "
+        "wrappers': `n_replaced` (`n_replaced_<t>` per target on `arf_regressor` and "
+        "`hat_regressor`), the trees, subtrees or members replaced on a drift before the row; "
+        "`emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
         "the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), "
-        "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor) and "
+        "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor), "
+        "[`online_bagging_classifier`](#online_bagging_classifier), "
+        "[`online_bagging_regressor`](#online_bagging_regressor), "
+        "[`online_boosting_classifier`](#online_boosting_classifier) and "
         "[`amrules`](#amrules) tables",
     ),
     (

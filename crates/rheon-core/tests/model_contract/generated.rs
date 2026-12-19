@@ -2124,6 +2124,24 @@ mod generated {
             contract(|| ArfRegressor::new(ArfRegressorCfg { aggregation, ..arf_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `online_bagging_classifier` on bounded stream across splits.
+        #[test]
+        fn online_bagging_classifier(rows in stream(2, true), split in 0usize..60) {
+            contract(online_bagging_classifier_model, &rows, split)?;
+        }
+
+        /// `online_bagging_regressor` on bounded stream across splits.
+        #[test]
+        fn online_bagging_regressor(rows in stream(2, false), split in 0usize..60) {
+            contract(online_bagging_regressor_model, &rows, split)?;
+        }
+
+        /// `online_boosting_classifier` on bounded stream across splits.
+        #[test]
+        fn online_boosting_classifier(rows in stream(2, true), split in 0usize..60) {
+            contract(online_boosting_classifier_model, &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

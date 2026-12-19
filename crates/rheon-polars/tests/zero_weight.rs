@@ -372,6 +372,24 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "online_bagging_classifier",
+        r#"{"type": "online_bagging_classifier", "classes": ["a", "b"], "base": {"type": "hoeffding_tree_classifier", "grace_period": 15.0}, "method": "adwin", "n_models": 3, "emit_n_replaced": true}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "online_bagging_regressor",
+        r#"{"type": "online_bagging_regressor", "base": {"type": "ewridge"}, "method": "leveraging", "n_models": 3, "emit_n_replaced": true}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "online_boosting_classifier",
+        r#"{"type": "online_boosting_classifier", "classes": ["a", "b"], "base": {"type": "ew_class", "precision_prior": 0.001}, "method": "bole", "n_models": 3, "emit_n_replaced": true}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,

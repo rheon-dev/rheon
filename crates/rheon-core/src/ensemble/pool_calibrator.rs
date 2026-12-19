@@ -102,7 +102,10 @@ fn powers(a: f64) -> [f64; NB] {
 /// q_k  = sum_j A_j s_jk + G / K   A_j  = sum_i pi_ji (1 - g_i)    G = sum_ji pi_ji g_i
 /// ```
 ///
-/// A labelled row of class `y` and weight `w > 0`, after its read:
+/// Every row, a row of weight 0 included, first ages the sums by the base's
+/// decay factor `f` for its clock step (`f = 1` where the base decays
+/// nothing): `W1, W2, N <- f W1, f W2, f N`. A labelled row of class `y`
+/// and weight `w > 0`, after its read:
 ///
 /// ```text
 /// W1 += w     W2 += w^2     eta = min(1, w W1 / W2)
@@ -115,15 +118,24 @@ fn powers(a: f64) -> [f64; NB] {
 /// The first step is Bayes' rule on the row's likelihood; the second returns
 /// a share `alpha` of the weight to the uniform prior, so the fit follows a
 /// pool whose right temperature moves as the members learn (fixed share,
-/// Herbster and Warmuth 1998, with a share that falls as `1 / (t + 1)` at
-/// unit weights: the prior that puts the last change of map at a uniformly
-/// random past row, so the rule has no time scale of its own). `Z > 0`
-/// always: a map with `g_i > 0` gives every class at least `g_i / K`, and
-/// every `pi_ji` is positive.
+/// Herbster and Warmuth 1998). Where the base decays nothing the share
+/// falls as `1 / (t + 1)` at unit weights: the prior that puts the last
+/// change of map at a uniformly random past row, with no time scale of its
+/// own. Under a decay `lam` a unit step, `N` settles at `1 / (1 - lam)` and
+/// the share at about `1 - lam`: the prior that the right map changes at the
+/// rate the spec's decay declares for the members. On a 3-class stream over
+/// a decaying `ew_class` (8 seeds of 12,000 rows, the last half's log
+/// loss), the decayed share gained 0.004 to 0.007 a row, on every seed,
+/// where the label noise changed every 0.4 to 2 half-lives, and cost 0.003
+/// at a half-life of 200 rows and 0.0006 at 1,000 on a stationary stream:
+/// the members' own trade at that horizon. Tempering the posterior as well
+/// (`pi <- pi^f`) was no better anywhere and costs a `powf` a map a row.
+/// `Z > 0` always: a map with `g_i > 0` gives every class at least
+/// `g_i / K`, and every `pi_ji` is positive.
 ///
 /// **What it guarantees.** For log loss a Bayes mixture's loss telescopes:
-/// at unit weights, over `T` labelled rows, for every sequence of rows and
-/// against every fixed map of the grid,
+/// where the base decays nothing, at unit weights, over `T` labelled rows,
+/// for every sequence of rows and against every fixed map of the grid,
 ///
 /// ```text
 /// loss(emitted) <= loss(map) + ln 105 + ln T
@@ -133,7 +145,11 @@ fn powers(a: f64) -> [f64; NB] {
 /// map that never changes: `prod_{t < T} t / (t + 1) = 1 / T`). The identity
 /// is on the grid, so this is also the most the calibration can cost a pool
 /// that needed none: `(ln 105 + ln T) / T` a row, 0.006 at 2,000 rows. With
-/// `eta < 1` the bound holds for the `eta`-weighted losses.
+/// `eta < 1` the bound holds for the `eta`-weighted losses. Under a decay
+/// the share stays near `alpha = 1 - lam`, and fixed share's bound holds
+/// instead: against a fixed map, `ln 105` and at most `-ln(1 - alpha)` a
+/// row; against a sequence of maps that changes `s` times, the same plus
+/// `s (ln 105 + ln(1 / alpha))`.
 ///
 /// **Row weights.** A weight is an importance, not a count of repeats. The
 /// exponent `eta` counts a row at the stream's typical weight (`W2 / W1`,
@@ -151,7 +167,9 @@ fn powers(a: f64) -> [f64; NB] {
 /// bound holds from the first row.
 ///
 /// **State and platforms.** 105 posterior weights and `W1`, `W2`, `N`: 108
-/// `f64` (864 bytes) whatever `K`, the members or the stream's length.
+/// `f64` (864 bytes) whatever `K`, the members or the stream's length. The
+/// decay factor is the base's, read once a row for every sum the wrapper
+/// keeps.
 /// Every temperature is `2^m` or `3 * 2^m`, so each `r^b` is formed from
 /// square roots and products alone, which are correctly rounded on every
 /// platform: at unit weights the state and the forecast are the same bits on
@@ -280,6 +298,23 @@ impl PoolCalibrator {
     /// Learn a row of class `y` and weight `w > 0` whose tempered pools `s`
     /// (`15 K` numbers, `K` the class count) were read before it. A row
     /// whose weight would carry a sum past `f64`'s range adds nothing.
+    /// Age the sums by the base's decay factor `f` for a step of the
+    /// stream's clock, before the row is learned: `W1`, `W2` and `N` take
+    /// `f`, as every sum the wrapper keeps does, so the typical weight is
+    /// the recent rows' and the share returned to the prior settles at the
+    /// rate the decay declares (the type's docs). The posterior itself is
+    /// not tempered: a tempering measured no better and reads `powf` for
+    /// every map on every row (PLAN 618, step 4). `f = 1` (a base that
+    /// decays nothing) leaves every bit as it was.
+    #[inline]
+    pub(crate) fn age(&mut self, f: f64) {
+        if f != 1.0 {
+            self.w1 *= f;
+            self.w2 *= f;
+            self.n *= f;
+        }
+    }
+
     pub fn learn(&mut self, s: &[f64], n_classes: usize, y: usize, w: f64) {
         self.learn_with(s, n_classes, y, w, true);
     }

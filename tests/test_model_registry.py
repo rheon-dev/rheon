@@ -153,6 +153,28 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
     },
     "arf_regressor": {"half_life": None},
+    # A tree base: it decays nothing and takes no setting of its own.
+    "online_bagging_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+        "base": {"type": "hoeffding_tree_classifier"},
+        "n_models": 3,
+    },
+    "online_bagging_regressor": {
+        "half_life": None,
+        "base": {"type": "hoeffding_tree_regressor"},
+        "n_models": 3,
+    },
+    "online_boosting_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+        "base": {"type": "hoeffding_tree_classifier"},
+        "n_models": 3,
+    },
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -199,6 +221,8 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "hat_classifier",
     "sgt_classifier",
     "arf_classifier",
+    "online_bagging_classifier",
+    "online_boosting_classifier",
     "seqtest",
     "marginal",
     "deco",
@@ -304,7 +328,18 @@ def fullest(name: str) -> dict:
 
 
 #: What ``rheon.spec`` exports besides builders.
-HELPERS = {"output_fields", "coef_fields", "coef_index", "output_index", "to_json"}
+#: The functions of `rheon.spec` that build no kind of their own: the field
+#: helpers, and `online_bagging` and `online_boosting`, which wrap a finished
+#: spec in a wrapper kind's spec.
+HELPERS = {
+    "output_fields",
+    "coef_fields",
+    "coef_index",
+    "output_index",
+    "to_json",
+    "online_bagging",
+    "online_boosting",
+}
 
 
 def _builders() -> set[str]:
@@ -463,6 +498,9 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "amrules",
             "arf_classifier",
             "arf_regressor",
+            "online_bagging_classifier",
+            "online_bagging_regressor",
+            "online_boosting_classifier",
             "bandit",
             "half_space_trees",
             "random_cut_forest",

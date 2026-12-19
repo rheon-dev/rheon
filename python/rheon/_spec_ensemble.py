@@ -27,9 +27,6 @@ _SKIPPED_WHEN_ABSENT["online_boosting_classifier"] = _WRAPPER_KEYS | frozenset(
     {"error_bound", "calibration"}
 )
 
-BaggingMethod = Literal["oza", "adwin", "leveraging"]
-LeveragingRule = Literal["bag", "me", "half", "wt", "subag"]
-BoostingMethod = Literal["oza", "adwin", "bole"]
 
 #: The base kinds that classify: a wrapper over one is a classifier.
 _CLASSIFIER_BASES = frozenset({"ew_class", "hoeffding_tree_classifier", "hat_classifier"})
@@ -49,7 +46,7 @@ def _base_table(who: str, base: dict[str, Any]) -> dict[str, Any]:
     if "model" in base:
         msg = (
             f"{who}: base is a whole spec, whose columns and stream settings the wrapper "
-            "writes itself. Pass its model table, base=spec[\"model\"], or wrap the spec with "
+            'writes itself. Pass its model table, base=spec["model"], or wrap the spec with '
             "rheon.spec.online_bagging(spec) or rheon.spec.online_boosting(spec)."
         )
         raise ValueError(msg)
@@ -82,8 +79,8 @@ def online_bagging_classifier(
     label: str,
     classes: list[str],
     base: dict[str, Any],
-    method: BaggingMethod = "oza",
-    leveraging_rule: LeveragingRule | None = None,
+    method: Literal["oza", "adwin", "leveraging"] = "oza",
+    leveraging_rule: Literal["bag", "me", "half", "wt", "subag"] | None = None,
     n_models: int = 10,
     lambda_value: float | None = None,
     adwin_delta: float = 0.002,
@@ -217,7 +214,34 @@ def online_bagging_classifier(
 
     .. rubric:: Examples
 
-    __EXAMPLE_BAGGING_CLASSIFIER__
+    Bag a tree under ADWIN on a boundary that turns over halfway, and print
+    the tail accuracy beside one tree's:
+
+    .. code-block:: python
+
+        import numpy as np
+
+        rng = np.random.default_rng(7)
+        n = 6_000
+        x = rng.uniform(-1.0, 1.0, (n, 4))
+        flip = np.arange(n) >= n // 2
+        lab = np.where((x[:, 0] + x[:, 1] > 0) ^ flip, "pos", "neg")
+        frame = pl.DataFrame({f"x{j}": x[:, j] for j in range(4)} | {"lab": lab})
+
+        kw = dict(features=["x0", "x1", "x2", "x3"], label="lab", classes=["neg", "pos"])
+        tree = rp.spec.hoeffding_tree_classifier("tree", **kw)
+        bag = rp.spec.online_bagging_classifier(
+            "bag", base={"type": "hoeffding_tree_classifier"}, method="adwin", **kw
+        )
+        out = rp.fit_predict(frame, [tree, bag])
+        for name in ("tree", "bag"):
+            got = out[name].struct.field("class").tail(1_000).cast(pl.String)
+            print(f"{name}: tail accuracy {(got == frame['lab'].tail(1_000)).mean():.2f}")
+
+    .. code-block:: text
+
+        tree: tail accuracy 0.97
+        bag: tail accuracy 0.98
 
     .. rubric:: See also
 
@@ -271,7 +295,7 @@ def online_bagging_regressor(
     features: list[str],
     targets: TargetList,
     base: dict[str, Any],
-    method: BaggingMethod = "oza",
+    method: Literal["oza", "adwin", "leveraging"] = "oza",
     leveraging_rule: Literal["bag", "half", "wt", "subag"] | None = None,
     n_models: int = 10,
     lambda_value: float | None = None,
@@ -350,9 +374,10 @@ def online_bagging_regressor(
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#online_bagging_regressor>`_
     for types and full null rules:
 
-    ``pred_<t>``
-        The members' pooled prediction of each target. Null before
-        ``min_weight`` or before any member reads.
+    ``pred_<t>``, ``resid_<t>``
+        Per target: the members' pooled prediction and ``y - pred_<t>`` when
+        the target is present. Null before ``min_weight`` or before any
+        member reads.
     ``n_replaced``
         Present when ``emit_n_replaced=True`` (``Int64``): the members
         replaced on a drift before the row. Never null.
@@ -394,7 +419,32 @@ def online_bagging_regressor(
 
     .. rubric:: Examples
 
-    __EXAMPLE_BAGGING_REGRESSOR__
+    Bag the same tree under ADWIN on a relationship whose sign flips
+    halfway, and print the tail MAE beside the one tree's:
+
+    .. code-block:: python
+
+        import numpy as np
+
+        rng = np.random.default_rng(5)
+        n = 6_000
+        x0, x1 = rng.uniform(-2.0, 2.0, (2, n))
+        sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
+        y = sign * np.where(x0 > 0.0, 2.0 + x1, -1.0 - x1) + 0.1 * rng.standard_normal(n)
+        frame = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+        kw = dict(targets=["y"], features=["x0", "x1"])
+        tree = rp.spec.hoeffding_tree_regressor("tree", **kw)
+        bag = rp.spec.online_bagging_regressor("bag", base=tree["model"], method="adwin", **kw)
+        out = rp.fit_predict(frame, [tree, bag])
+        for name in ("tree", "bag"):
+            mae = out[name].struct.field("resid_y").tail(1_000).abs().mean()
+            print(f"{name}: tail MAE {mae:.3f}")
+
+    .. code-block:: text
+
+        tree: tail MAE 0.282
+        bag: tail MAE 0.151
 
     .. rubric:: See also
 
@@ -439,7 +489,7 @@ def online_boosting_classifier(
     label: str,
     classes: list[str],
     base: dict[str, Any],
-    method: BoostingMethod = "oza",
+    method: Literal["oza", "adwin", "bole"] = "oza",
     n_models: int = 10,
     error_bound: float = 0.5,
     adwin_delta: float = 0.002,
@@ -448,7 +498,7 @@ def online_boosting_classifier(
     emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online boosting of a base classifier: each member learns the rows the members before it missed.
+    """Online boosting of a base classifier: each member learns the rows those before it missed.
 
     Use it to lift a weak classifier: member ``i`` learns each row a
     ``Poisson(lambda)`` number of times, where ``lambda`` grows on the rows
@@ -566,7 +616,33 @@ def online_boosting_classifier(
 
     .. rubric:: Examples
 
-    __EXAMPLE_BOOSTING_CLASSIFIER__
+    Boost a tree on a curved boundary, and print the tail accuracy beside
+    one tree's:
+
+    .. code-block:: python
+
+        import numpy as np
+
+        rng = np.random.default_rng(11)
+        n = 6_000
+        x = rng.uniform(-1.0, 1.0, (n, 2))
+        lab = np.where(np.sin(3.0 * x[:, 0]) > x[:, 1], "up", "down")
+        frame = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "lab": lab})
+
+        kw = dict(features=["x0", "x1"], label="lab", classes=["down", "up"])
+        tree = rp.spec.hoeffding_tree_classifier("tree", **kw)
+        boost = rp.spec.online_boosting_classifier(
+            "boost", base={"type": "hoeffding_tree_classifier"}, **kw
+        )
+        out = rp.fit_predict(frame, [tree, boost])
+        for name in ("tree", "boost"):
+            got = out[name].struct.field("class").tail(1_000).cast(pl.String)
+            print(f"{name}: tail accuracy {(got == frame['lab'].tail(1_000)).mean():.2f}")
+
+    .. code-block:: text
+
+        tree: tail accuracy 0.94
+        boost: tail accuracy 0.97
 
     .. rubric:: See also
 
@@ -633,8 +709,8 @@ def _unwrapped(
 def online_bagging(
     spec: dict[str, Any],
     *,
-    method: BaggingMethod = "oza",
-    leveraging_rule: LeveragingRule | None = None,
+    method: Literal["oza", "adwin", "leveraging"] = "oza",
+    leveraging_rule: Literal["bag", "me", "half", "wt", "subag"] | None = None,
     n_models: int = 10,
     lambda_value: float | None = None,
     aggregation: Literal["mean", "median"] = "mean",
@@ -665,7 +741,22 @@ def online_bagging(
 
     .. rubric:: Examples
 
-    __EXAMPLE_ONLINE_BAGGING__
+    Bag a tree's finished spec under ADWIN, and print the wrapper's kind, its
+    base's, its method and its members:
+
+    .. code-block:: python
+
+        tree = rp.spec.hoeffding_tree_classifier(
+            "tree", features=["x0", "x1"], label="lab", classes=["down", "up"],
+            grace_period=50.0,
+        )
+        bag = rp.spec.online_bagging(tree, method="adwin", n_models=5)
+        m = bag["model"]
+        print(bag["name"], m["type"], m["base"]["type"], m["method"], m["n_models"])
+
+    .. code-block:: text
+
+        tree online_bagging_classifier hoeffding_tree_classifier adwin 5
 
     .. rubric:: See also
 
@@ -676,10 +767,16 @@ def online_bagging(
     name, base, classes, cap = _unwrapped("online_bagging", spec)
     who = f"spec {quoted(name)}"
     if classes is None and not calibration:
-        msg = f"{who}: calibration is a classifier's setting, and the spec's model is a regressor. Leave calibration out."
+        msg = (
+            f"{who}: calibration is a classifier's setting, and the spec's model is a "
+            "regressor. Leave calibration out."
+        )
         raise ValueError(msg)
     if classes is not None and aggregation != "mean":
-        msg = f"{who}: aggregation is a regressor's setting, and the spec's model classifies. Leave aggregation out."
+        msg = (
+            f"{who}: aggregation is a regressor's setting, and the spec's model classifies. "
+            "Leave aggregation out."
+        )
         raise ValueError(msg)
     model: dict[str, Any] = {
         "type": "online_bagging_classifier" if classes is not None else "online_bagging_regressor",
@@ -704,7 +801,7 @@ def online_bagging(
 def online_boosting(
     spec: dict[str, Any],
     *,
-    method: BoostingMethod = "oza",
+    method: Literal["oza", "adwin", "bole"] = "oza",
     n_models: int = 10,
     error_bound: float = 0.5,
     adwin_delta: float = 0.002,
@@ -732,7 +829,22 @@ def online_boosting(
 
     .. rubric:: Examples
 
-    __EXAMPLE_ONLINE_BOOSTING__
+    Boost a decaying Gaussian classifier's finished spec, and print the
+    wrapper's kind, its base's and the ``half_life`` the base kept:
+
+    .. code-block:: python
+
+        gauss = rp.spec.ew_class(
+            "gauss", features=["x0", "x1"], label="lab", classes=["down", "up"],
+            precision_prior=1e-3, half_life=500.0,
+        )
+        boost = rp.spec.online_boosting(gauss, n_models=5)
+        model = boost["model"]
+        print(boost["name"], model["type"], model["base"]["type"], boost["half_life"])
+
+    .. code-block:: text
+
+        gauss online_boosting_classifier ew_class 500.0
 
     .. rubric:: See also
 

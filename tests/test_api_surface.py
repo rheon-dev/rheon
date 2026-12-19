@@ -383,6 +383,30 @@ def describe_api(cli: Path | None = None) -> str:
             "arf_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "online_bagging_classifier",
+            dict(
+                features=["x0", "x1"],
+                label="y",
+                classes=["a", "b"],
+                base={"type": "hoeffding_tree_classifier"},
+            ),
+        ),
+        (
+            "online_bagging_regressor",
+            dict(
+                targets=["y", "z"], features=["x0", "x1"], base={"type": "hoeffding_tree_regressor"}
+            ),
+        ),
+        (
+            "online_boosting_classifier",
+            dict(
+                features=["x0", "x1"],
+                label="y",
+                classes=["a", "b"],
+                base={"type": "hoeffding_tree_classifier"},
+            ),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1395,6 +1419,36 @@ ENUM_PROBES: list[
     ("arf_regressor.leaf_prediction", "arf_regressor", {}, "model.leaf_prediction", "word"),
     ("arf_regressor.leaf_model", "arf_regressor", {}, "model.leaf_model", "word"),
     ("arf_regressor.radius", "arf_regressor", {}, "model.radius", "word"),
+    ("online_bagging_classifier.method", "online_bagging_classifier", {}, "model.method", "word"),
+    (
+        "online_bagging_classifier.leveraging_rule",
+        "online_bagging_classifier",
+        {"method": "leveraging"},
+        "model.leveraging_rule",
+        "word",
+    ),
+    ("online_bagging_regressor.method", "online_bagging_regressor", {}, "model.method", "word"),
+    (
+        "online_bagging_regressor.leveraging_rule",
+        "online_bagging_regressor",
+        {"method": "leveraging"},
+        "model.leveraging_rule",
+        "word",
+    ),
+    (
+        "online_bagging_regressor.aggregation",
+        "online_bagging_regressor",
+        {},
+        "model.aggregation",
+        "word",
+    ),
+    (
+        "online_boosting_classifier.method",
+        "online_boosting_classifier",
+        {},
+        "model.method",
+        "word",
+    ),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

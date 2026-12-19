@@ -41,6 +41,10 @@ BUILDERS = {n for n in dir(rp.spec) if not n.startswith("_")} - {
     "coef_index",
     "output_index",
     "to_json",
+    # Wrap a finished spec: each builds an online_bagging_* or
+    # online_boosting_* spec, named for its model.
+    "online_bagging",
+    "online_boosting",
 }
 KINDS = set(_native.model_kinds())
 

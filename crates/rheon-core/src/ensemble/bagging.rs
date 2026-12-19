@@ -11,10 +11,10 @@ use crate::ensemble::{
     BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleAggregation, EnsembleMember,
-    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d,
-    ensemble_adwin_bytes, finish_pool, new_clf_adwin, new_reg_adwin, own_factor, parse_class_label,
-    read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
-    worst_adwin_idx,
+    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock,
+    ensemble_adwin_bytes, finish_pool, new_clf_adwin, new_reg_adwin, parse_class_label,
+    read_member, step_member_k, validate_clf_template, validate_ensemble_decay,
+    validate_shared_ensemble_cfg, worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW, LaneReader};
@@ -157,9 +157,9 @@ impl OnlineBaggingClassifierCfg {
             self.adwin_max_buckets,
             self.min_weight,
             self.max_state_bytes,
-            self.decay,
             &mut no,
         );
+        validate_ensemble_decay(OWNER, self.decay, &mut no);
         no.finish()
     }
 }
@@ -192,10 +192,6 @@ pub struct OnlineBaggingClassifier<M> {
     /// The calibration of the emitted pool ([`PoolCalibrator`]), learned
     /// only where `cfg.calibration` is on.
     pool_calibrator: PoolCalibrator,
-    /// The clock steps of the rows that touched none of the wrapper's own
-    /// sums (a weight of 0, a value refused), carried to the next row that
-    /// does: a row of weight 0 is in no clock (hard rule 9).
-    pending_d: f64,
 }
 
 impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
@@ -220,10 +216,10 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         let cap = cfg.cap();
         if cap < min_needed {
             return Err(format!(
-                "{OWNER}: max_state_bytes must be at least {min_needed} to hold {} members, \
-                 but it is {cap}. Raise max_state_bytes to at least {min_needed} or reduce \
-                 n_models.",
-                cfg.n_models
+                "{OWNER}: {} members need {min_needed} bytes, past {}. {} or reduce n_models.",
+                cfg.n_models,
+                crate::cap_words::cap_paren(cap),
+                crate::cap_words::raise_at_least(min_needed),
             ));
         }
 
@@ -250,7 +246,6 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             n_drifts: 0,
             pool_lean: PoolLean::default(),
             pool_calibrator: PoolCalibrator::default(),
-            pending_d: 0.0,
         })
     }
 
@@ -475,9 +470,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
-            && self.labeled_weight >= 0.0
-            && self.pending_d.is_finite()
-            && self.pending_d >= 0.0)
+            && self.labeled_weight >= 0.0)
         {
             return false;
         }
@@ -718,6 +711,13 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         if !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
         }
+        // The wrapper's own sums age on the stream's clock on every row, as
+        // its base's do, a row of weight 0 and a row with no label included:
+        // `W <- f W + w`, the base's own recursion to the bit.
+        let f = self.cfg.decay.factor(d_clock);
+        self.labeled_weight *= f;
+        self.pool_lean.age(f);
+        self.pool_calibrator.age(f);
         // A row no member learns from -- a weight of 0, or a value refused --
         // ages the members by its clock step all the same, at their next
         // update, and touches no counter.
@@ -725,16 +725,11 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             || !all_usable(x)
             || !(usable(weight) && weight >= f64::MIN_POSITIVE)
         {
+            self.w_sum *= f;
             carry_d_clock(&mut self.pending_d_clock, d_clock);
-            carry_own_d(&mut self.pending_d, d_clock);
             return;
         }
-
-        // The wrapper's own sums age on the stream's clock as the members'
-        // decay does, a row with no label included: `W <- f W + w`.
-        let f = own_factor(self.cfg.decay, &mut self.pending_d, d_clock);
         self.w_sum = f * self.w_sum + weight;
-        self.labeled_weight *= f;
         let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
             carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
@@ -973,9 +968,9 @@ impl OnlineBaggingRegressorCfg {
             self.adwin_max_buckets,
             self.min_weight,
             self.max_state_bytes,
-            self.decay,
             &mut no,
         );
+        validate_ensemble_decay(OWNER, self.decay, &mut no);
         no.finish()
     }
 }
@@ -993,10 +988,6 @@ pub struct OnlineBaggingRegressor<M> {
     target_weights: Vec<f64>,
     draw_row: u64,
     n_drifts: u64,
-    /// The clock steps of the rows that touched none of the wrapper's own
-    /// sums (a weight of 0, a value refused), carried to the next row that
-    /// does: a row of weight 0 is in no clock (hard rule 9).
-    pending_d: f64,
 }
 
 impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
@@ -1035,10 +1026,10 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         let cap = cfg.cap();
         if cap < min_needed {
             return Err(format!(
-                "{OWNER}: max_state_bytes must be at least {min_needed} to hold {} members, \
-                 but it is {cap}. Raise max_state_bytes to at least {min_needed} or reduce \
-                 n_models.",
-                cfg.n_models
+                "{OWNER}: {} members need {min_needed} bytes, past {}. {} or reduce n_models.",
+                cfg.n_models,
+                crate::cap_words::cap_paren(cap),
+                crate::cap_words::raise_at_least(min_needed),
             ));
         }
 
@@ -1063,7 +1054,6 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             w_sum: 0.0,
             draw_row: 0,
             n_drifts: 0,
-            pending_d: 0.0,
         })
     }
 
@@ -1218,11 +1208,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         {
             return false;
         }
-        if !(self.w_sum.is_finite()
-            && self.w_sum >= 0.0
-            && self.pending_d.is_finite()
-            && self.pending_d >= 0.0)
-        {
+        if !(self.w_sum.is_finite() && self.w_sum >= 0.0) {
             return false;
         }
         if self.target_weights.len() != self.cfg.n_targets
@@ -1405,6 +1391,13 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         if y.len() != self.cfg.n_targets || !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
         }
+        // The wrapper's own sums age on the stream's clock on every row, as
+        // its base's do, a row of weight 0 and a row with no target
+        // included: `W <- f W + w`, the base's own recursion to the bit.
+        let f = self.cfg.decay.factor(d_clock);
+        for tw in &mut self.target_weights {
+            *tw *= f;
+        }
         // A row no member learns from -- a weight of 0, or a value refused --
         // ages the members by its clock step all the same, at their next
         // update, and touches no counter.
@@ -1412,18 +1405,11 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             || !all_usable(x)
             || !(usable(weight) && weight >= f64::MIN_POSITIVE)
         {
+            self.w_sum *= f;
             carry_d_clock(&mut self.pending_d_clock, d_clock);
-            carry_own_d(&mut self.pending_d, d_clock);
             return;
         }
-
-        // The wrapper's own sums age on the stream's clock as the members'
-        // decay does, a row with no target included: `W <- f W + w`.
-        let f = own_factor(self.cfg.decay, &mut self.pending_d, d_clock);
         self.w_sum = f * self.w_sum + weight;
-        for tw in &mut self.target_weights {
-            *tw *= f;
-        }
         let nt = self.cfg.n_targets;
         let mut any_obs = false;
         let mut y_clean = Vec::with_capacity(nt);

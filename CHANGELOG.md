@@ -143,6 +143,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **Online bagging and boosting of a base model** (PLAN 618; Oza and Russell
+  2001, Bifet et al. 2009 and 2010, de Barros et al. 2016).
+  `rheon.spec.online_bagging_classifier`, `online_bagging_regressor` and
+  `online_boosting_classifier` hold `n_models` copies of a base given as a
+  model table, `base={"type": "hoeffding_tree_classifier", ...}`, and
+  `rheon.spec.online_bagging(spec)` and `online_boosting(spec)` build the same
+  spec from a base's finished spec. Bagging resamples each row for each copy
+  by a Poisson draw (`method="oza"`), adds an ADWIN detector a copy that
+  replaces the worst on a rise in its error (`"adwin"`), or both with a
+  heavier resample and five draw rules (`"leveraging"`); boosting chains the
+  copies on the rows the earlier ones missed (`"oza"`, `"adwin"`, `"bole"`).
+  A classifier's pool is calibrated by a Bayes mixture over 105
+  power-and-floor maps (`calibration`, on by default), and a pool of trees
+  that read two forecasts leans between them by a least-squares weight. The
+  bases are `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `ew_class`, the
+  Hoeffding trees, and the adaptive trees with `bootstrap_sampling` off: a
+  base that draws numbers of its own would draw the same in every copy, and
+  is refused. The spec's decay is the base's, and the wrapper's own sums (its
+  weights, boosting's right and wrong weights, the lean's and the
+  calibration's sums) take the same factor every row, so `weight_sum` is the
+  base's own to the bit, whatever the copies draw. On a decaying base the
+  calibration's share returned to its prior settles at about `1 - lam` a
+  step: on a 3-class stream over `ew_class` (8 seeds), 0.004 and 0.007
+  lower log loss a row where the label noise changed every 400 rows (at
+  half-lives of 1,000 and 200 rows), within 0.001 where it changed every
+  2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
+  default `min_weight` is the base's, held by the wrapper; its copies hold
+  none. `window_size` on a wrapper is refused (PLAN 823). Each copy is its
+  kind's own saved form, under schema 76, not yet released. State: 64 bytes,
+  the base once, per copy 8 bytes and its detector's 1,040, a classifier's
+  lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
+  default) split among the copies.
+
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
   `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`
   take `emit_n_replaced`, and `amrules` takes `emit_n_dropped`, each off by

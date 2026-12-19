@@ -17,13 +17,77 @@ use rheon_core::{
     BaggingMethod, BoostingMethod, Decay, EnsembleAggregation, LeveragingRule,
     OnlineBaggingClassifierCfg, OnlineBaggingRegressorCfg, OnlineBoostingClassifierCfg, Refusals,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use super::{FloatOrList, ModelKind, Num, Spec};
 
-/// A base model's table, as a spec's `model` table writes it.
-pub type BaseTable = Map<String, Value>;
+/// A base model's table, as a spec's `model` table writes it, and the model
+/// it reads as.
+///
+/// The table is what a spec writes and saves, and what the wrapper's checks
+/// read; the model is read from it once, as the spec is read, by the
+/// deserializer the spec is read with. That keeps the decoding of a model
+/// table out of this crate (`src/codec.rs`): `deserialize` is generic over
+/// its deserializer, so it is compiled where a spec is read, never here.
+/// The classifier kinds that take classes are read with none, and are
+/// handed the wrapper's in [`Spec::base_spec`].
+#[derive(Debug, Clone)]
+pub struct BaseTable {
+    table: Map<String, Value>,
+    model: Result<Box<ModelKind>, String>,
+}
+
+/// The base kinds that take the wrapper's classes.
+const TAKES_CLASSES: [&str; 3] = ["ew_class", "hoeffding_tree_classifier", "hat_classifier"];
+
+impl BaseTable {
+    /// The table as written.
+    pub fn table(&self) -> &Map<String, Value> {
+        &self.table
+    }
+}
+
+impl std::ops::Deref for BaseTable {
+    type Target = Map<String, Value>;
+    fn deref(&self) -> &Self::Target {
+        &self.table
+    }
+}
+
+impl PartialEq for BaseTable {
+    /// The model is read from the table: two equal tables read alike.
+    fn eq(&self, other: &Self) -> bool {
+        self.table == other.table
+    }
+}
+
+impl Serialize for BaseTable {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.table.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for BaseTable {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let table = Map::<String, Value>::deserialize(d)?;
+        let mut read = table.clone();
+        if read
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|k| TAKES_CLASSES.contains(&k))
+            && read.get("classes").is_none_or(Value::is_null)
+        {
+            read.insert("classes".into(), Value::Array(Vec::new()));
+        }
+        // Compiled where `D` is, with the spec's own decoding (the type's
+        // docs).
+        let model = ModelKind::deserialize(Value::Object(read))
+            .map(Box::new)
+            .map_err(|e| e.to_string());
+        Ok(Self { table, model })
+    }
+}
 
 /// Settings for online bagging over a base classifier
 /// (`rheon_core::OnlineBaggingClassifier`).
@@ -155,6 +219,26 @@ const CLASSIFIER_BASES: &str = "ew_class, hoeffding_tree_classifier, hat_classif
 const REGRESSOR_BASES: &str = "ewridge, rls, ftrl or sgd under a loss other than \"logistic\", \
                                pa, krls, hoeffding_tree_regressor, hat_regressor";
 
+/// The kinds of [`CLASSIFIER_BASES`] and [`REGRESSOR_BASES`] (`sgd` and
+/// `ftrl` by loss and classes besides).
+const CLASSIFIER_KINDS: &[&str] = &[
+    "ew_class",
+    "hoeffding_tree_classifier",
+    "hat_classifier",
+    "sgd",
+    "ftrl",
+];
+const REGRESSOR_KINDS: &[&str] = &[
+    "ewridge",
+    "rls",
+    "ftrl",
+    "sgd",
+    "pa",
+    "krls",
+    "hoeffding_tree_regressor",
+    "hat_regressor",
+];
+
 /// The keys a base table leaves to the wrapper, and why.
 const WRAPPER_KEYS: [(&str, &str); 3] = [
     ("classes", "the wrapper's classes are handed to its base"),
@@ -232,27 +316,37 @@ impl Spec {
     ) -> Result<Spec, String> {
         let name = &self.name;
         for (key, why) in WRAPPER_KEYS {
-            if table.contains_key(key) && !(key == "classes" && classes.is_none()) {
+            // A key written as null is a setting left at its default.
+            let set = table.get(key).is_some_and(|v| !v.is_null());
+            if set && !(key == "classes" && classes.is_none()) {
                 return Err(format!(
                     "spec {name:?}: {owner}: base sets {key}, which is the wrapper's: {why}. \
                      Leave {key} out of base."
                 ));
             }
         }
-        let mut table = table.clone();
-        // The kinds with classes of their own take the wrapper's; `sgd` and
-        // `ftrl` fit one probability to a 0/1 target and take none.
-        let takes_classes = matches!(
-            table.get("type").and_then(Value::as_str),
-            Some("ew_class" | "hoeffding_tree_classifier" | "hat_classifier")
-        );
-        if let (Some(c), true) = (classes, takes_classes) {
-            table.insert(
-                "classes".into(),
-                Value::Array(c.iter().cloned().map(Value::String).collect()),
-            );
+        // A kind outside the set is named as such before its table is read,
+        // whose own refusal (a key the wrapper writes) would say less.
+        let held = if classes.is_some() {
+            CLASSIFIER_KINDS
+        } else {
+            REGRESSOR_KINDS
+        };
+        if let Some(kind) = table.get("type").and_then(Value::as_str)
+            && ModelKind::KINDS.contains(&kind)
+            && !held.contains(&kind)
+        {
+            return Err(format!(
+                "spec {name:?}: {owner}: base is a {kind} model, which this wrapper does not \
+                 hold. Use one of {}.",
+                if classes.is_some() {
+                    CLASSIFIER_BASES
+                } else {
+                    REGRESSOR_BASES
+                }
+            ));
         }
-        let base: ModelKind = serde_json::from_value(Value::Object(table)).map_err(|e| {
+        let mut base = *table.model.clone().map_err(|e| {
             format!(
                 "spec {name:?}: {owner}: base is not a model table ({e}). Write base as a model \
                  table, its type one of {}.",
@@ -263,6 +357,16 @@ impl Spec {
                 }
             )
         })?;
+        // The kinds with classes of their own take the wrapper's; `sgd` and
+        // `ftrl` fit one probability to a 0/1 target and take none.
+        if let Some(c) = classes {
+            match &mut base {
+                ModelKind::EwClass { classes, .. } => *classes = c.to_vec(),
+                ModelKind::HoeffdingTreeClassifier(s) => s.classes = c.to_vec(),
+                ModelKind::HatClassifier(s) => s.classes = c.to_vec(),
+                _ => {}
+            }
+        }
         if !holds(&base, classes) {
             return Err(format!(
                 "spec {name:?}: {owner}: base is a {} model, which this wrapper does not hold. \
@@ -305,10 +409,13 @@ fn word<'a>(
     }
 }
 
+/// The bagging method a wrapper's words name; `rules` are the leveraging
+/// rules it takes (`"me"` weighs a misclassified row, a classifier's alone).
 fn bagging_method(
     owner: &str,
     method: Option<&str>,
     rule: Option<&str>,
+    rules: &[&str],
 ) -> Result<BaggingMethod, String> {
     let m = word(
         owner,
@@ -325,21 +432,15 @@ fn bagging_method(
     }
     Ok(match m {
         "adwin" => BaggingMethod::Adwin,
-        "leveraging" => BaggingMethod::Leveraging(
-            match word(
-                owner,
-                "leveraging_rule",
-                rule,
-                "bag",
-                &["bag", "me", "half", "wt", "subag"],
-            )? {
+        "leveraging" => {
+            BaggingMethod::Leveraging(match word(owner, "leveraging_rule", rule, "bag", rules)? {
                 "me" => LeveragingRule::Me,
                 "half" => LeveragingRule::Half,
                 "wt" => LeveragingRule::Wt,
                 "subag" => LeveragingRule::Subag,
                 _ => LeveragingRule::Bag,
-            },
-        ),
+            })
+        }
         _ => BaggingMethod::Oza,
     })
 }
@@ -364,7 +465,12 @@ pub fn online_bagging_classifier_cfg(
         return Err(not_this(spec, OWNER));
     };
     let d = OnlineBaggingClassifierCfg::default();
-    let method = bagging_method(OWNER, w.method.as_deref(), w.leveraging_rule.as_deref())?;
+    let method = bagging_method(
+        OWNER,
+        w.method.as_deref(),
+        w.leveraging_rule.as_deref(),
+        &["bag", "me", "half", "wt", "subag"],
+    )?;
     let cfg = OnlineBaggingClassifierCfg {
         n_classes: w.classes.len(),
         n_models: w.n_models.unwrap_or(d.n_models),
@@ -398,7 +504,12 @@ pub fn online_bagging_regressor_cfg(
         return Err(not_this(spec, OWNER));
     };
     let d = OnlineBaggingRegressorCfg::default();
-    let method = bagging_method(OWNER, w.method.as_deref(), w.leveraging_rule.as_deref())?;
+    let method = bagging_method(
+        OWNER,
+        w.method.as_deref(),
+        w.leveraging_rule.as_deref(),
+        &["bag", "half", "wt", "subag"],
+    )?;
     let aggregation = match word(
         OWNER,
         "aggregation",

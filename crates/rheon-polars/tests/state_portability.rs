@@ -142,6 +142,21 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
     ),
     (
+        "online_bagging_classifier",
+        r#"{"type": "online_bagging_classifier", "classes": ["a", "b"], "base": {"type": "ew_class", "precision_prior": 0.001}, "method": "leveraging", "n_models": 3}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": 50.0"#,
+    ),
+    (
+        "online_bagging_regressor",
+        r#"{"type": "online_bagging_regressor", "base": {"type": "hoeffding_tree_regressor", "grace_period": 20.0}, "method": "adwin", "n_models": 3}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+    ),
+    (
+        "online_boosting_classifier",
+        r#"{"type": "online_boosting_classifier", "classes": ["a", "b"], "base": {"type": "hoeffding_tree_classifier", "grace_period": 20.0}, "method": "bole", "n_models": 3}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+    ),
+    (
         "bandit",
         r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": 50.0"#,

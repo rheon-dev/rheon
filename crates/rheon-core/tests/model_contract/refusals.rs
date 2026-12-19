@@ -434,6 +434,24 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.into(),
             "n_models must be at least 1",
         ),
+        refused(
+            online_bagging_classifier_model(),
+            "n_models",
+            0.into(),
+            "n_models must be at least 1",
+        ),
+        refused(
+            online_bagging_regressor_model(),
+            "n_models",
+            0.into(),
+            "n_models must be at least 1",
+        ),
+        refused(
+            online_boosting_classifier_model(),
+            "n_models",
+            0.into(),
+            "n_models must be at least 1",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -930,6 +948,18 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "arf_regressor",
             share(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
         ),
+        (
+            "online_bagging_classifier",
+            share(online_bagging_classifier_model()),
+        ),
+        (
+            "online_bagging_regressor",
+            share(online_bagging_regressor_model()),
+        ),
+        (
+            "online_boosting_classifier",
+            share(online_boosting_classifier_model()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1022,6 +1052,9 @@ const PROBED: &[(&str, &str)] = &[
     ("AmRules", "amrules"),
     ("ArfClassifier", "arf_classifier"),
     ("ArfRegressor", "arf_regressor"),
+    ("OnlineBaggingClassifier", "online_bagging_classifier"),
+    ("OnlineBaggingRegressor", "online_bagging_regressor"),
+    ("OnlineBoostingClassifier", "online_boosting_classifier"),
 ];
 
 #[test]

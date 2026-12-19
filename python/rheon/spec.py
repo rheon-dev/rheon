@@ -179,7 +179,7 @@ for guided examples.
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
-       * - the base's, on the wrapper (its members hold none)
+       * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
 
@@ -1022,10 +1022,8 @@ from rheon._spec import (
     lasso,
     marginal,
     micro,
-    online_bagging,
     online_bagging_classifier,
     online_bagging_regressor,
-    online_boosting,
     online_boosting_classifier,
     output_fields,
     output_index,
@@ -1047,6 +1045,7 @@ from rheon._spec import (
     to_json,
     vector_ar,
 )
+from rheon._spec_ensemble import online_bagging, online_boosting
 
 __all__ = [
     "ar",

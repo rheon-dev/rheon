@@ -337,6 +337,28 @@ pub const CELLS: &[Cell] = &[
     cell("arf_regressor.k", 4, 8, Pow(1), Pow(1)),
     cell("arf_regressor.targets", 1, 8, Pow(1), Pow(1)),
     cell("arf_regressor.history", 10_000, 8, Const, Const),
+    // Online bagging and boosting over Hoeffding trees: a row reads and
+    // steps each member and, under ADWIN, its detector, and the calibration
+    // reads its fixed grid once a class; under the byte cap the members'
+    // state and a row's work stay bounded at any stream age.
+    cell("online_bagging_classifier.k", 4, 8, Pow(1), Pow(1)),
+    cell("online_bagging_classifier.classes", 2, 8, Pow(1), Pow(1)),
+    cell("online_bagging_classifier.members", 2, 8, Pow(1), Pow(1)),
+    cell("online_bagging_classifier.history", 10_000, 8, Const, Const),
+    cell("online_bagging_regressor.k", 4, 8, Pow(1), Pow(1)),
+    cell("online_bagging_regressor.targets", 1, 8, Pow(1), Pow(1)),
+    cell("online_bagging_regressor.members", 2, 8, Pow(1), Pow(1)),
+    cell("online_bagging_regressor.history", 10_000, 8, Const, Const),
+    cell("online_boosting_classifier.k", 4, 8, Pow(1), Pow(1)),
+    cell("online_boosting_classifier.classes", 2, 8, Pow(1), Pow(1)),
+    cell("online_boosting_classifier.members", 2, 8, Pow(1), Pow(1)),
+    cell(
+        "online_boosting_classifier.history",
+        10_000,
+        8,
+        Const,
+        Const,
+    ),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1582,6 +1604,59 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             } else {
                 lin
             };
+            let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
+        }
+        (
+            "online_bagging_classifier" | "online_boosting_classifier",
+            "k" | "classes" | "members" | "history",
+        )
+        | ("online_bagging_regressor", "k" | "targets" | "members" | "history") => {
+            let classify = kind != "online_bagging_regressor";
+            // As the forests' cells, for three trees under ADWIN that each
+            // observe every feature: a grace no leaf reaches in the block for
+            // the sizes, the history's small cap the trees reach in their
+            // warm-up.
+            let (k, wide, members, grace, cap) = match dim {
+                "k" => (n, if classify { 3 } else { 1 }, 3, 100_000.0, 4_194_304u64),
+                "classes" | "targets" => (4, n, 3, 100_000.0, 4_194_304u64),
+                "members" => (4, if classify { 3 } else { 1 }, n, 100_000.0, 4_194_304u64),
+                _ => (4, if classify { 3 } else { 1 }, 3, 20.0, 65_536u64),
+            };
+            let mut base = json!({
+                "type": if classify { "hoeffding_tree_classifier" } else { "hoeffding_tree_regressor" },
+                "grace_period": grace,
+            });
+            if classify {
+                base["leaf_prediction"] = json!("naive_bayes");
+            }
+            if dim == "history" {
+                base["delta"] = json!(1e-2);
+                base["tau"] = json!(0.25);
+                base["max_depth"] = json!(1);
+            }
+            let mut model = json!({
+                "type": kind,
+                "base": base,
+                "n_models": members,
+                "method": "adwin",
+                "seed": 7,
+                "max_state_bytes": cap,
+            });
+            if classify {
+                let labels: Vec<String> = (0..wide).map(|c| c.to_string()).collect();
+                model["classes"] = json!(labels);
+            }
+            let t = if classify { 1 } else { wide };
+            let mut s = fit(model, k, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let shape = if classify { Shape::Classes(wide) } else { lin };
             let c = ModelCase::new(s, shape).block(200);
             if dim == "history" {
                 c.warm(n).block(2_000)

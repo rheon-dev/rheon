@@ -16,6 +16,7 @@ fn contract_source() -> String {
         include_str!("recovery_since_2_0.rs"),
         include_str!("kish_floor.rs"),
         include_str!("wired_trees.rs"),
+        include_str!("wired_ensembles.rs"),
     ]
     .join("\n")
 }
@@ -326,7 +327,10 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// probed, its plain form (its windowed and decayed forms are held in
 /// `recovery_since_2_0.rs`); `sarima` as probed, whose filter at fixed
 /// parameters weighs no row and decays nothing (its decayed estimate's
-/// weights are held to their sums in `sarima/decay_tests.rs`). `probe_with` holds them to the sum where
+/// weights are held to their sums in `sarima/decay_tests.rs`); the online
+/// bagging and boosting wrappers as probed, over trees (over a decaying
+/// base their weight is held to the base's own in `wired_ensembles.rs`).
+/// `probe_with` holds them to the sum where
 /// it holds every other model to rule 8's decayed recursion, so a model
 /// added here is a choice made in this file, not a default.
 const NO_DECAY: &[&str] = &[
@@ -343,6 +347,9 @@ const NO_DECAY: &[&str] = &[
     "amrules",
     "arf_classifier",
     "arf_regressor",
+    "online_bagging_classifier",
+    "online_bagging_regressor",
+    "online_boosting_classifier",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
     "half_space_trees",

@@ -629,6 +629,37 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             ),
         ),
         (
+            "online_bagging_classifier",
+            // Over trees, which do not decay.
+            each_target_weight_is_its_own_with(
+                online_bagging_classifier_model(),
+                false,
+                1.0,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
+            "online_bagging_regressor",
+            each_target_weight_is_its_own_with(
+                online_bagging_regressor_model(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
+            "online_boosting_classifier",
+            each_target_weight_is_its_own_with(
+                online_boosting_classifier_model(),
+                false,
+                1.0,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
             "dist_fit",
             each_target_weight_is_its_own(
                 DistFit::new(DistFitCfg {
@@ -771,6 +802,9 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(AmRules::new(amrules_cfg()).unwrap()),
         keeping_kind(ArfClassifier::new(arf_classifier_cfg()).unwrap()),
         keeping_kind(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
+        keeping_kind(online_bagging_classifier_model()),
+        keeping_kind(online_bagging_regressor_model()),
+        keeping_kind(online_boosting_classifier_model()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

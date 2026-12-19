@@ -1343,6 +1343,27 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             false,
         ),
         (
+            "online_bagging_classifier",
+            r#"{"type": "online_bagging_classifier", "classes": ["up", "down"], "base": {"type": "hoeffding_tree_classifier"}, "n_models": 3}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "online_bagging_regressor",
+            r#"{"type": "online_bagging_regressor", "base": {"type": "hoeffding_tree_regressor"}, "n_models": 3}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "online_boosting_classifier",
+            r#"{"type": "online_boosting_classifier", "classes": ["up", "down"], "base": {"type": "hoeffding_tree_classifier"}, "n_models": 3}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
             "random_cut_forest",
             r#"{"type": "random_cut_forest", "n_trees": 2, "tree_size": 8, "shingle_size": 2, "seed": 7}"#,
             "[]",

@@ -102,7 +102,7 @@ macro_rules! wired_wrapper {
             /// # Errors
             ///
             /// The base's refusal, or the configuration's.
-            pub fn wired(cfg: $cfg, base: EnsembleBase) -> Result<Self, String> {
+            pub fn over(cfg: $cfg, base: EnsembleBase) -> Result<Self, String> {
                 admitted($kind, &base)?;
                 $ty::new(cfg, base).map(Wired)
             }
@@ -126,7 +126,11 @@ macro_rules! wired_wrapper {
                 self.0.n_drifts_detected()
             }
 
+            /// The saved state, held first to what `new` holds its settings
+            /// to, then its bases to the kinds the wrapper holds, then its
+            /// structure.
             fn restored_at(self, schema: u32) -> Result<Self, StateError> {
+                crate::model::check_cfg($kind, self.0.cfg().validate())?;
                 self.0
                     .try_replace_bases(|template, members| {
                         restore_bases($kind, schema, template, members)

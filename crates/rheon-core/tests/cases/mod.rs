@@ -7220,6 +7220,7 @@ pub fn all() -> Vec<Case> {
     .chain(sgt::cases())
     .chain(amrules::cases())
     .chain(arf::cases())
+    .chain(ensemble::cases())
     .collect()
 }
 
@@ -7843,6 +7844,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 mod amrules;
 mod arf;
 mod corrchange_clock;
+mod ensemble;
 mod ewm_moments_cfgs;
 mod gate_bound;
 mod hat;

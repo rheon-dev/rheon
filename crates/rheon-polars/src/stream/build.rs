@@ -1404,7 +1404,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             )?)?,
         ))),
         ModelKind::OnlineBaggingClassifier(_) => Ok(AnyModel::OnlineBaggingClassifier(Box::new(
-            rheon_core::BaggingClassifierModel::wired(
+            rheon_core::BaggingClassifierModel::over(
                 crate::spec::online_bagging_classifier_cfg(
                     spec,
                     decay,
@@ -1415,7 +1415,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             )?,
         ))),
         ModelKind::OnlineBaggingRegressor(_) => Ok(AnyModel::OnlineBaggingRegressor(Box::new(
-            rheon_core::BaggingRegressorModel::wired(
+            rheon_core::BaggingRegressorModel::over(
                 crate::spec::online_bagging_regressor_cfg(
                     spec,
                     decay,
@@ -1426,7 +1426,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             )?,
         ))),
         ModelKind::OnlineBoostingClassifier(_) => Ok(AnyModel::OnlineBoostingClassifier(Box::new(
-            rheon_core::BoostingClassifierModel::wired(
+            rheon_core::BoostingClassifierModel::over(
                 crate::spec::online_boosting_classifier_cfg(
                     spec,
                     decay,

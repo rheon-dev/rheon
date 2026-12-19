@@ -305,11 +305,12 @@ fn a_zero_weight_row_leaves_the_calibration_untouched() {
 }
 
 /// Feeding a stream at once and in 350 pieces, saved and loaded between
-/// each, gives the same outputs to the bit; a state saved without the
-/// calibration loads with the uniform prior; a configuration saved without
-/// `calibration` calibrates.
+/// each, gives the same outputs to the bit; a state without the calibration,
+/// or a configuration without `calibration`, is refused: every state a
+/// wrapper writes holds both (PLAN 618: no release wrote one without them,
+/// so they carry no default).
 #[test]
-fn save_load_continues_to_the_bit_and_an_old_state_starts_at_the_prior() {
+fn save_load_continues_to_the_bit_and_a_state_without_the_calibration_is_refused() {
     for name in ["lev_bag", "adwin_boost"] {
         let mut rng = SplitMix64(618_003);
         let mut wrng = SplitMix64(77);
@@ -329,54 +330,43 @@ fn save_load_continues_to_the_bit_and_an_old_state_starts_at_the_prior() {
         assert_eq!(whole, pieces, "{name}");
 
         // The same state without its calibration, and its configuration
-        // without the switch.
+        // without the switch: each refused.
         let bytes = whole.bytes();
-        let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
-        let rmpv::Value::Map(entries) = &mut v else {
-            panic!("{name}: a named state is a map");
-        };
-        let n = entries.len();
-        entries.retain(|(k, _)| k.as_str() != Some("pool_calibrator"));
-        assert_eq!(entries.len(), n - 1, "{name}");
-        let cfg = entries
-            .iter_mut()
-            .find(|(k, _)| k.as_str() == Some("cfg"))
-            .map(|(_, v)| v)
-            .unwrap();
-        let rmpv::Value::Map(cfg) = cfg else {
-            panic!("{name}: a named configuration is a map");
-        };
-        let n = cfg.len();
-        cfg.retain(|(k, _)| k.as_str() != Some("calibration"));
-        assert_eq!(cfg.len(), n - 1, "{name}");
-        let mut old = Vec::new();
-        rmpv::encode::write_value(&mut old, &v).unwrap();
-        let mut r = whole.load(&old);
-        assert_eq!(r.calibrator(), &PoolCalibrator::default(), "{name}");
-        let (x, y) = e1_row(&mut rng);
-        let got = r.step(&x, Some(y), 1.0);
-        let mut raw = Wrapper::new(name, 3, false).load(&{
-            let mut v = rmpv::decode::read_value(&mut &old[..]).unwrap();
+        for (part, key) in [(None, "pool_calibrator"), (Some("cfg"), "calibration")] {
+            let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
             let rmpv::Value::Map(entries) = &mut v else {
-                unreachable!()
+                panic!("{name}: a named state is a map");
             };
-            for (k, c) in entries.iter_mut() {
-                if k.as_str() == Some("cfg")
-                    && let rmpv::Value::Map(c) = c
-                {
-                    c.push(("calibration".into(), false.into()));
+            let map = match part {
+                None => entries,
+                Some(p) => {
+                    let Some(rmpv::Value::Map(m)) = entries
+                        .iter_mut()
+                        .find(|(k, _)| k.as_str() == Some(p))
+                        .map(|(_, v)| v)
+                    else {
+                        panic!("{name}: a named {p} is a map");
+                    };
+                    m
                 }
-            }
-            let mut out = Vec::new();
-            rmpv::encode::write_value(&mut out, &v).unwrap();
-            out
-        });
-        let p = raw.step(&x, Some(y), 1.0);
-        let (mut s, mut q) = (Vec::new(), [0.0; 2]);
-        assert!(PoolCalibrator::tempered_into(&p.pred[1..], &mut s));
-        PoolCalibrator::default().read_into(&s, &mut q);
-        assert_eq!(bits(&got.pred[1..]), bits(&q), "{name}");
-        assert_ne!(r.calibrator(), &PoolCalibrator::default(), "{name}");
+            };
+            let n = map.len();
+            map.retain(|(k, _)| k.as_str() != Some(key));
+            assert_eq!(map.len(), n - 1, "{name}: {key}");
+            let mut old = Vec::new();
+            rmpv::encode::write_value(&mut old, &v).unwrap();
+            let refused = match &whole {
+                Wrapper::Bag(_) => {
+                    rmp_serde::from_slice::<OnlineBaggingClassifier<HoeffdingTreeClassifier>>(&old)
+                        .is_err()
+                }
+                Wrapper::Boost(_) => {
+                    rmp_serde::from_slice::<OnlineBoostingClassifier<HoeffdingTreeClassifier>>(&old)
+                        .is_err()
+                }
+            };
+            assert!(refused, "{name}: a state without {key} loaded");
+        }
     }
 }
 
