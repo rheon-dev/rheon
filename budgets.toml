@@ -131,7 +131,7 @@ budget = 849639140
 
 [instructions.seqtest]
 what = "seqtest on one column's sign: AnyModel::step_into, into one kept Step"
-budget = 420356
+budget = 408356
 
 [instructions.bocpd]
 what = "bocpd, 4 features, diagonal, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
@@ -219,7 +219,7 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2262050
+budget = 2216621
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
@@ -287,6 +287,7 @@ budget = 36955252
 
 [instructions.ew_class_bernoulli]
 what = "ew_class, 20 features, 3 classes, Bernoulli naive Bayes at binarize 0.5: AnyModel::step_into, into one kept Step"
+budget = 7843646
 
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
@@ -407,7 +408,7 @@ budget = 1827796
 
 [instructions.window_ewm_sum_w10k]
 what = "WindowsRun::feed of one frame, ewm_sum over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window"
-budget = 1174464
+budget = 1147493
 
 [instructions.window_ewm_quantile_w10k]
 what = "WindowsRun::feed of one frame, ewm_quantile at 0.5 over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: the sketches walked an octave at a time on every row"
