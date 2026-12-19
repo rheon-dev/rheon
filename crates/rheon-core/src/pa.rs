@@ -11,7 +11,7 @@
 //! PA    tau = loss / s                    (unbounded step)
 //! PA-I  tau = min(C, loss / s)            (step capped at C)
 //! PA-II tau = loss / (s + 1 / (2C))       (step damped by C)
-//! u     = Σλ^a w² / Σλ^a w            (the weights' own size, row in)
+//! u     = Σλ^a w / Σλ^a                (the rows' mean weight, row in)
 //! b    += min(w / u, 1) * tau * sign(y − p) * z
 //! ```
 //!
@@ -109,10 +109,10 @@
 //! teaches nothing.
 //!
 //! **Weight note.** A weight says how much a row counts against the
-//! others, so it is read in the stream's own unit: `u = Σλ^a w² / Σλ^a w`
-//! over the rows that carried the target, with the row in, the rows' mean
-//! weight each counted by its weight as the fit holds it ([`crate::own_size`];
-//! 1 to the bit at weights of 0 and 1, `c` at weights all `c`). A row lighter
+//! others, so it is read in the stream's own unit: `u = Σλ^a w / Σλ^a`
+//! over the rows of weight above 0 that carried the target, with the row
+//! in, the rows' decayed mean weight ([`crate::own_size`]; 1 to the bit at
+//! weights of 0 and 1, `c` at weights all `c`). A row lighter
 //! than `u` takes `w/u` of its step; one heavier counts as one of `u`'s. The
 //! update is a projection onto the row's constraint, and repeating a
 //! projection changes nothing, so there is no "two observations" to emulate
@@ -332,7 +332,7 @@ pub struct Pa {
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
     /// Per target, the weights' own size `u` ([`crate::own_size`]): the
-    /// rows' mean weight, each counted by its weight, over the rows that
+    /// rows' decayed mean weight over the rows of weight above 0 that
     /// carried it, aged as `w_target` is. A row's step reads its weight over
     /// it, `min(w/u, 1)`. Empty, and not written, while every one is 1, as
     /// at weights of 0 and 1.
@@ -1477,8 +1477,8 @@ mod tests {
     }
 
     /// A row's step is its weight's share of the stream's own size `u`
-    /// (PLAN 788): after a row of weight 1, a row of weight 0.5 makes `u =
-    /// 1 − 0.5·0.5/1.5 = 5/6` and takes `0.5/u = 0.6` of the projection, and
+    /// (PLAN 788): after a row of weight 1, a row of weight 0.5 makes `u`
+    /// the rows' mean weight 0.75 and takes `0.5/u = 2/3` of the projection, and
     /// the first row of any weight is the stream's own size and takes all
     /// of it.
     #[test]
@@ -1495,8 +1495,11 @@ mod tests {
         let (full, u) = step_for(1.0, 1.0);
         assert_eq!(u, 1.0);
         let (part, u) = step_for(1.0, 0.5);
-        assert!((u - 5.0 / 6.0).abs() < 1e-15, "{u}");
-        assert!((part - 0.6 * full).abs() < 1e-12, "{part} against {full}");
+        assert!((u - 0.75).abs() < 1e-15, "{u}");
+        assert!(
+            (part - 2.0 / 3.0 * full).abs() < 1e-12,
+            "{part} against {full}"
+        );
         assert_eq!(step_for(0.5, 0.5).0.to_bits(), full.to_bits());
         assert_eq!(step_for(1e-3, 1e-3).0.to_bits(), full.to_bits());
     }

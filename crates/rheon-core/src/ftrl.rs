@@ -101,12 +101,11 @@
 //! stream's own unit,
 //!
 //! ```text
-//! u = Σ λ^a w² / Σ λ^a w        over the rows that taught the target, the row in
+//! u = Σ λ^a w / Σ λ^a          over the rows that taught the target, the row in
 //! ```
 //!
-//! the rows' mean weight, each counted by its weight as the fit holds it
-//! ([`crate::own_size`]): 1 to the bit at weights of 0 and 1, `c` at weights
-//! all `c`. `beta/alpha`, `l1` and `l2` are a prior of fixed mass against
+//! the rows' decayed mean weight ([`crate::own_size`]): 1 to the bit at
+//! weights of 0 and 1, `c` at weights all `c`. `beta/alpha`, `l1` and `l2` are a prior of fixed mass against
 //! evidence that grows with the rows, so they are worth the same number of
 //! rows at weights times any constant, and the fit is the same (times a
 //! power of two, to the bit). Read in the weight's own units, as it was,
@@ -1996,8 +1995,8 @@ mod tests {
     ///
     /// The weight is read over the stream's own size `u` (PLAN 788): the
     /// first row is the stream's own size whatever its weight, and after a
-    /// row of weight 1 a row of weight 4 makes `u = 17/5` and its gradient
-    /// reads `4/u` of a unit row's.
+    /// row of weight 1 a row of weight 4 makes `u = 5/2`, the rows' mean
+    /// weight, and its gradient reads `4/u` of a unit row's.
     #[test]
     fn the_row_weight_scales_the_gradient() {
         let run = |w0: f64, w: f64, reps: usize| {
@@ -2022,10 +2021,10 @@ mod tests {
         let (light, u1) = run(1.0, 1.0, 1);
         let (heavy, u4) = run(1.0, 4.0, 1);
         assert_eq!(u1, 1.0);
-        assert!((u4 - 3.4).abs() < 1e-15, "{u4}");
+        assert!((u4 - 2.5).abs() < 1e-15, "{u4}");
         assert_eq!(heavy.signum(), light.signum());
         assert!(
-            (heavy - 4.0 / 3.4 * light).abs() < 1e-12,
+            (heavy - 4.0 / 2.5 * light).abs() < 1e-12,
             "{heavy} vs {light}"
         );
         // Every weight times a constant moves no gradient.
@@ -2384,7 +2383,7 @@ mod tests {
     /// `fit_intercept = false`, `l1·|b| + l2/2·b²` applies). `d` starts at
     /// `β/α` and ages together with `zz` and `n` from the first row that
     /// teaches the target. The gradient reads the row's weight over the
-    /// weights' own size `u = Σλ^a w² / Σλ^a w` of the rows that taught
+    /// rows' mean weight `u = Σλ^a w / Σλ^a` of the rows that taught
     /// it, the row in (PLAN 788), kept here as its two sums. Every row here
     /// is `(clock, target, weight)`.
     fn decayed_longhand(
@@ -2430,8 +2429,8 @@ mod tests {
                 u_den *= lam;
             }
             taught_any = true;
-            u_num += weight * weight;
-            u_den += weight;
+            u_num += weight;
+            u_den += 1.0;
             let g = (b - y) * weight / (u_num / u_den);
             let s = ((n + g * g).sqrt() - n.sqrt()) / c.alpha;
             zz += g - s * b;
@@ -2754,8 +2753,10 @@ mod tests {
     /// the weight read from such sums was `±inf`: every prediction after it
     /// infinite, and every row skipped by the overflow guard, for the rest
     /// of the stream (review 2026-10-05, CC2). The fit is held to the stream
-    /// without the light row, which it can differ from only by what a
-    /// gradient of `2e-170` moved.
+    /// with a row of weight `1e-100` in its place, whose gradient squares:
+    /// the two rows count alike in the rows' mean weight (PLAN 788), and
+    /// the fits differ only by what gradients of `2e-170` and `2e-100`
+    /// moved.
     #[test]
     fn a_row_too_light_to_square_leaves_the_rows_after_it_learning() {
         let mut c = cfg(1, 1);
@@ -2771,6 +2772,7 @@ mod tests {
         light.step(&[0.5], &[Some(2.0)], 0.0, 1.0);
         without.step(&[0.5], &[Some(2.0)], 0.0, 1.0);
         light.step(&[0.5], &[Some(2.0)], 0.0, 1e-170);
+        without.step(&[0.5], &[Some(2.0)], 0.0, 1e-100);
         for i in 1..12 {
             let y = 2.0 + 0.1 * f64::from(i);
             let (a, b) = (

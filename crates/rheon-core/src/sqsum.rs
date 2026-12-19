@@ -606,17 +606,6 @@ impl Squares {
         share_of(self.q[j], self.s[j], w)
     }
 
-    /// [`Self::share`] as it will read after a row of `weight` that reaches
-    /// tracker `j`, aged by `lam`, with `w` the weight after it: the same
-    /// arithmetic [`Self::add_to`] and then [`Self::share`] run, to the bit,
-    /// with the sums left as they are.
-    #[inline]
-    pub(crate) fn share_after(&self, j: usize, lam: f64, weight: f64, w: f64) -> Option<f64> {
-        let (mut q, mut s) = (self.q[j], self.s[j]);
-        add(&mut q, &mut s, lam, weight);
-        share_of(q, s, w)
-    }
-
     /// Whether every tracker's sum is `weights`' own, to the bit, at no
     /// power of two: the sums a row of weight 0 or 1 at a time leaves, where
     /// the squares say nothing the weights do not.

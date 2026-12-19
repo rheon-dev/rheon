@@ -160,10 +160,10 @@
 //! in the stream's own unit,
 //!
 //! ```text
-//! u = Σ λ^a w² / Σ λ^a w        over the rows that carried the target, the row in
+//! u = Σ λ^a w / Σ λ^a          over the rows that carried the target, the row in
 //! ```
 //!
-//! the rows' mean weight, each counted by its weight as the fit holds it
+//! the rows' decayed mean weight over the rows of weight above 0
 //! ([`crate::own_size`]; aged as the target's weight is): `w/u` wherever the
 //! step reads the weight -- the gradient, the step's cap `lr·(w/u·c·|z̃|² +
 //! l2)`, the level's rate gain `lr·w/u` against the mean's `w/W`, so the

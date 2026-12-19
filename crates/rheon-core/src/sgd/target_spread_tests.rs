@@ -269,7 +269,7 @@ fn the_level_and_the_spread_survive_a_save() {
 /// The level's rule, by hand, on rows whose features are 0, so no slope
 /// moves and the intercept's recursion is the whole fit: `a = w / Σw` with
 /// the row in, the step `−a·d` under the squared and Huber losses while
-/// the rate's gain on the intercept, `lr·w/u` with `u = Σλ^a w²/Σλ^a w`
+/// the rate's gain on the intercept, `lr·w/u` with `u = Σλ^a w/Σλ^a`
 /// the weights' own size (PLAN 788, decayed as the target's weight is), is
 /// below the mean's, `lr·Σw/u < 1`, or
 /// the target's spread is not yet known, `(n − 1)·0.3² < 2` with `n`

@@ -3,59 +3,100 @@
 //! A weight says how much a row counts against the others, so weights times
 //! a constant are the same rows in other units. What a model states in rows
 //! -- a learning rate's step on one row, a projection taken whole on one
-//! row -- is read at a row of the stream's own size, so that no factor on
-//! every weight moves the fit:
+//! row, a prior or a ridge worth `delta` rows -- is read at a row of the
+//! stream's own size, so that no factor on every weight moves the fit. That
+//! size is the rows' decayed mean weight,
 //!
 //! ```text
-//! u = Σ λ^a w² / Σ λ^a w        (a row's age a, its weight w)
+//! m = Σ λ^a w / Σ λ^a        (a learned row's age a, its weight w > 0)
 //! ```
 //!
-//! the rows' mean weight, each counted by its weight as the fit holds it.
-//! Kish's count gives each of its `n_kish = (Σλ^a w)²/Σλ^{2a} w²` rows the
-//! weight `Σλ^a w / n_kish`; without decay that is `u`, and with it `u`
-//! leaves the decay out, so a stream of weights all `c` reads `u = c`
-//! whatever the half-life, and weights of 0 and 1 read 1 to the bit.
+//! the unit `kalman` reads a weight in. It is the size at which a weight
+//! read as an inverse variance (weighted least squares' reading, a GLM's
+//! prior weights) makes a prior of `delta` rows the Bayes prior; Kish's
+//! weight-weighted mean `Σw²/Σw` is larger by the weights' design effect
+//! `1 + cv²`, which would make such a prior that much too strong, and a form
+//! of it that mixes the decay and the weight to different powers diverges
+//! under weights that fall faster than `1/√2` a half-life. Measured both
+//! ways, the mean weight costs at most 4% of a ridge fit's error where the
+//! weights are importances on rows of equal noise (log-normal weights of
+//! spread 1), where Kish's costs 66% where they are inverse variances.
+//! The gate's floor stays on Kish's count of rows: it asks how many rows a
+//! fit is read from, this how big one row is.
 //!
-//! It is kept as the mean itself, by the weighted mean's step,
+//! The denominator is the count the numerator's sum would be at weights of 1,
+//! aged on the same rows by the same factors, so a model that keeps the
+//! numerator (its decayed weight `W`) reads the count as `W/m` and keeps
+//! only `m`, by the running mean's step,
 //!
 //! ```text
-//! u ← u + (w / (λ W + w)) (w − u)        W the rows' weight before the row
+//! m ← m + (w − m) / (λW/m + 1)        λW the weight held before the row
 //! ```
 //!
-//! never as a sum of squares: no `w²` is formed, so weights of `1e-200`
-//! read their own size where their squares are 0, and at weights of 0 and
-//! 1 every step is `1 + s · 0`, so `u` stays 1 exactly and a state keeps
-//! none ([`unit`]). Every weight times a power of two scales each term by
-//! that power exactly, and `u` with them, to the bit.
+//! with the row's own weight outright on the first row (a step from 1 would
+//! round: `1 + (w − 1)` is not `w`). At weights of 0 and 1 every step is
+//! `m + 0`, so `m` stays 1 exactly and a state keeps none ([`unit`]); at
+//! weights all `c` it is `c` to the bit; every weight times a power of two
+//! scales `λW/m` by nothing and `m` by that power, to the bit.
 
-/// `u` after a row of `weight` over a history of decayed weight `held`
-/// (`λ W`, the history's weight with the row's decay): `u` itself for a row
+/// `m` after a row of `weight` over a history of decayed weight `held`
+/// (`λ W`, the history's weight with the row's decay): `m` itself for a row
 /// of weight 0 or one that is not finite (it learns nothing, rule 9), the
 /// row's own weight where nothing is held (the first row, or a history
-/// decayed to nothing), else the weighted mean's step.
+/// decayed to nothing), else the running mean's step over the history's
+/// decayed count `held / m`.
 #[inline]
-pub(crate) fn after(u: f64, held: f64, weight: f64) -> f64 {
-    // A row of the stream's own size leaves it where it is, whatever the
+pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
+    // A row of the stream's mean weight leaves it where it is, whatever the
     // history (the mean's step is 0): every row of a stream of weights 0
     // and 1, for a compare.
-    if weight == u {
-        return u;
+    if weight == m {
+        return m;
     }
     if !(weight > 0.0 && weight.is_finite()) {
-        return u;
+        return m;
     }
     if held.is_nan() || held <= 0.0 {
         return weight;
     }
-    let next = u + weight / (held + weight) * (weight - u);
+    let next = m + (weight - m) / (held / m + 1.0);
     if next.is_finite() && next > 0.0 {
         next
     } else {
-        u
+        m
     }
 }
 
-/// Each target's `u`, empty while every one is 1: a stream of weights 0 and
+/// The share of the prediction's own standard error a prior held in a
+/// factor may be off the one due before it is re-sized ([`resize_due`]).
+pub(crate) const RESIZE_SHARE: f64 = 1e-3;
+
+/// Whether a prior of `delta` pseudo-rows held in a factor at the mean
+/// weight `sized`, faded to `t` of its strength, is to be re-sized to the
+/// mean weight `m` of `rows` rows (counted at weight 1, decayed alike):
+///
+/// ```text
+/// √δ · t · |m − sized| / m  >  RESIZE_SHARE · √rows
+/// ```
+///
+/// The left side is the prior's error acting on coefficients of the size
+/// the prior itself states (`σ/√δ`), the right that share of the noise in
+/// the weighted sums (`σ √(m W)`, the rows' weights read as inverse
+/// variances; under equal noise the sums are noisier, so the rule is the
+/// stricter): `σ` cancels, so neither the weights' unit nor the target's
+/// moves it, and no count of rows enters it. To first order the prediction
+/// stays within `RESIZE_SHARE` of its own standard error of the one a prior
+/// re-sized on every row gives. A comparison whose outcome is discrete, read
+/// from a decay the platform's `exp2` forms: on a tie at the rounding two
+/// platforms can re-size a row apart, which moves that row by up to the
+/// share, not by ulps (the math library's first case; the models that call
+/// it name it).
+#[inline]
+pub(crate) fn resize_due(delta: f64, t: f64, m: f64, sized: f64, rows: f64) -> bool {
+    delta.sqrt() * t * (m - sized).abs() / m > RESIZE_SHARE * rows.sqrt()
+}
+
+/// Each target's `m`, empty while every one is 1: a stream of weights 0 and
 /// 1 keeps none, and a state writes none (serde's `skip_serializing_if`).
 pub(crate) fn unit(v: &[f64]) -> bool {
     v.iter().all(|&u| u == 1.0)
@@ -112,20 +153,54 @@ mod tests {
     }
 
     #[test]
-    fn it_is_the_mean_weight_counted_by_weight() {
-        let ws = [0.5, 2.0, 0.0, 3.0, 0.25];
+    fn it_is_the_decayed_mean_weight() {
+        let ws = [0.5, 2.0, 0.0, 3.0, 0.25, 7.0, 0.0, 0.125];
         let lam: f64 = 0.9;
         let (mut u, mut w_sum) = (1.0, 0.0);
         for &w in &ws {
             u = after(u, lam * w_sum, w);
             w_sum = lam * w_sum + w;
         }
+        // The decayed sum of the weights over the decayed count of the rows
+        // that carried one, every row aged alike.
         let (mut num, mut den) = (0.0, 0.0);
         for &w in &ws {
-            num = lam * num + w * w;
-            den = lam * den + w;
+            num = lam * num + w;
+            den = lam * den + f64::from(w > 0.0);
         }
-        assert!((u - num / den).abs() < 1e-15 * u);
+        assert!((u - num / den).abs() < 4e-16 * u, "{u} {}", num / den);
+        // Weights all `c` read `c` to the bit, decayed or not.
+        for c in [0.3, 3.0, 1e-7] {
+            let (mut u, mut w_sum) = (1.0, 0.0);
+            for i in 0..300 {
+                let w = if i % 5 == 2 { 0.0 } else { c };
+                u = after(u, lam * w_sum, w);
+                w_sum = lam * w_sum + w;
+                assert_eq!(u.to_bits(), c.to_bits(), "{c}, row {i}");
+            }
+        }
+    }
+
+    /// Under weights that fall geometrically, the mean follows them at the
+    /// ratio a falling mean of that rate holds, where Kish's weighted mean
+    /// `Σλ^a w²/Σλ^a w` ran away from them once they fell faster than
+    /// `1/√2` a half-life.
+    #[test]
+    fn falling_weights_are_followed() {
+        let lam = 0.5f64.powf(1.0 / 50.0);
+        let g = 0.65f64.powf(1.0 / 50.0);
+        let (mut u, mut w_sum, mut w) = (1.0, 0.0, 1.0);
+        for _ in 0..3000 {
+            u = after(u, lam * w_sum, w);
+            w_sum = lam * w_sum + w;
+            w *= g;
+        }
+        // The limit: `(1 − λ) / (1 − λ/g)` of the newest weight, over the
+        // newest weight `w/g`.
+        let limit = (1.0 - lam) / (1.0 - lam / g) * (w / g);
+        assert!((u / limit - 1.0).abs() < 1e-3, "{u} {limit}");
+        // The newest row's step `w/m` holds at 0.38 of a row's.
+        assert!((w / g / u - 0.380).abs() < 1e-3, "{}", w / g / u);
     }
 
     #[test]
@@ -144,8 +219,9 @@ mod tests {
             let c = 2f64.powi(e);
             assert_eq!(run(c).to_bits(), (one * c).to_bits(), "2^{e}");
         }
-        // A weight of `1e-200` reads its own size, where its square is 0.
+        // A weight of `1e-200` reads its own size, where its square is 0:
+        // one row held at it, and one of `3e-200`, average `2e-200`.
         assert_eq!(after(1.0, 0.0, 1e-200), 1e-200);
-        assert!((after(1e-200, 1e-200, 3e-200) - 2.5e-200).abs() < 1e-214);
+        assert!((after(1e-200, 1e-200, 3e-200) - 2e-200).abs() < 1e-214);
     }
 }

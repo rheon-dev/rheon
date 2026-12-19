@@ -1092,16 +1092,15 @@ fn the_folded_check_decides_at_the_overflow_edge_of_each_term() {
 /// with every input inside the bound. After a first row that moves
 /// nothing, the slope is set by hand to 1.7e308 (no row within the
 /// bound takes it there at a rate of 0.05); a second row, its feature at
-/// 0.9, predicts 1.53e308, and its weight `1 + √2` reads `w/u` at 1.207
-/// (the most a second row's weight can read over the weights' own size,
-/// PLAN 788), so the intercept's gradient `d·w/u` is infinite where the
-/// slope's, `d·z·w/u`, is 1.66e308. The row is refused, as the
+/// 0.9, predicts 1.53e308, and its weight `5/3` reads `w/u` at 1.25 over
+/// the two rows' mean weight `4/3` (PLAN 788), so the intercept's gradient
+/// `d·w/u` is infinite where the slope's, `d·z·w/u`, is 1.72e308. The row is refused, as the
 /// short-circuit form refused it, and the fit does not move. Without an
 /// intercept no slot's gradient is `d·w/u`, and the same row moves the
 /// slope, to the bit.
 #[test]
 fn a_step_refuses_a_row_by_the_intercept_alone() {
-    let (y, w) = (0.0, 1.0 + 2f64.sqrt());
+    let (y, w) = (0.0, 5.0 / 3.0);
     for fit_intercept in [true, false] {
         let mut c = cfg(1, SgdLoss::Squared);
         c.clip_gradient = f64::INFINITY;
@@ -1667,8 +1666,8 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
         );
         // The step reads the row's weight over the weights' own size, the
         // row in, aged as the target's weight is (PLAN 788).
-        u_num = lam * u_num + w * w;
-        u_den = lam * u_den + w;
+        u_num = lam * u_num + w;
+        u_den = lam * u_den + f64::from(w > 0.0);
         let w_rel = w / (u_num / u_den);
         for f in 0..3 {
             if held {
@@ -1770,8 +1769,8 @@ fn adagrad_is_its_recursion() {
                 (got - want).abs() <= 1e-12 * want.abs().max(1.0),
                 "intercept {fit_intercept}, row {i}: {got} against {want}"
             );
-            u_num = lam * u_num + w * w;
-            u_den = lam * u_den + w;
+            u_num = lam * u_num + w;
+            u_den = lam * u_den + f64::from(w > 0.0);
             let w_rel = w / (u_num / u_den);
             for f in 0..k {
                 let pen = if f < off { 0.0 } else { 0.05 * b[f] };
@@ -2058,8 +2057,8 @@ fn a_target_held_constant_is_learned_under_epsilon_insensitive() {
 /// 4.245156316660929]` and `[3.811314295083695, 0.6033274744442707,
 /// 4.811773607294475]`, the digests `0x64d4_76ea_964d_a496` and
 /// `0xf556_bcfe_7a79_a474`.
-/// Re-pinned for PLAN 788: the step reads a row's weight over the weights'
-/// own size, `w/u` with `u = Σλ^a w²/Σλ^a w` (about 1.08 for these weights
+/// Re-pinned for PLAN 788: the step reads a row's weight over the rows'
+/// mean weight, `w/m` with `m = Σλ^a w/Σλ^a` (about 1 for these weights
 /// from 0.5 to 1.5), where it read `w`. The picks were
 /// `[2.5011446126832855, 0.14621091844939738, 4.245028849837373]` and
 /// `[3.8288410154459034, 0.6037773589112128, 4.811283838288721]`, the
@@ -2103,12 +2102,12 @@ fn the_huber_and_squared_losses_did_not_move() {
     assert_ne!(huber.0, squared.0, "the cut binds on the outliers");
     for ((h, got), (digest, picks)) in [huber, squared].into_iter().zip([
         (
-            0x52b3_0c7e_f6da_5aec_u64,
-            [2.419784244054187, 0.1576364435009623, 4.2452462045469606],
+            0x9251_e0ae_26ee_1f69_u64,
+            [2.4782468125836847, 0.1461948833054718, 4.244322751251415],
         ),
         (
-            0xfbc9_1074_f75e_8b4c_u64,
-            [3.6247863900890627, 0.6647255335754672, 4.809720656519039],
+            0x6d44_58d7_6e85_3e5b_u64,
+            [3.748758284829309, 0.6005166360156604, 4.810053895184973],
         ),
     ]) {
         assert_eq!(h, digest, "picks {got:?}");
