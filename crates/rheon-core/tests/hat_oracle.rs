@@ -325,7 +325,7 @@ fn alternate_subtree_splits_do_not_overwrite_main_branch_and_inferior_alternates
         grace_period: 30.0,
         delta: 0.01,
         drift_window_threshold: 400,
-        drift_delta: 0.02,
+        adwin_delta: 0.02,
         seed: 19,
         ..Default::default()
     })
@@ -374,7 +374,7 @@ fn alternate_subtree_splits_do_not_overwrite_main_branch_and_inferior_alternates
         grace_period: 30.0,
         delta: 0.01,
         drift_window_threshold: 80,
-        drift_delta: 0.05,
+        adwin_delta: 0.05,
         leaf_prediction: RegLeafPrediction::Mean,
         seed: 3,
         ..Default::default()
@@ -481,7 +481,7 @@ proptest! {
             delta: 0.01,
             bootstrap_sampling: bootstrap,
             drift_window_threshold: 40,
-            drift_delta: 0.02,
+            adwin_delta: 0.02,
             seed,
             ..Default::default()
         };
@@ -533,7 +533,7 @@ proptest! {
             delta: 0.01,
             bootstrap_sampling: bootstrap,
             drift_window_threshold: 40,
-            drift_delta: 0.02,
+            adwin_delta: 0.02,
             leaf_prediction: if use_linear { RegLeafPrediction::Adaptive } else { RegLeafPrediction::Mean },
             seed,
             ..Default::default()

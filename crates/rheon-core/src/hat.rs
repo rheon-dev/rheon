@@ -47,16 +47,16 @@ pub(crate) fn hat_adwin_bytes(max_width: u64, extents: bool) -> u64 {
 /// [`HatRegressorCfg`].
 pub(crate) fn validate_hat_drift(
     k_name: &str,
-    drift_delta: f64,
+    adwin_delta: f64,
     switch_significance: f64,
     drift_window_threshold: u64,
     adwin_max_width: u64,
     no: &mut crate::Refusals,
 ) {
-    if !(drift_delta.is_finite() && drift_delta > 0.0 && drift_delta < 1.0) {
+    if !(adwin_delta.is_finite() && adwin_delta > 0.0 && adwin_delta < 1.0) {
         no.refuse(format!(
-            "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {drift_delta}. \
-             Set drift_delta to a confidence such as 0.002."
+            "{k_name}: adwin_delta must be finite, above 0 and below 1, but it is {adwin_delta}. \
+             Set adwin_delta to a confidence such as 0.002."
         ));
     }
     if !(switch_significance.is_finite() && switch_significance > 0.0 && switch_significance < 1.0)

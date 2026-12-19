@@ -51,6 +51,22 @@ EXCEPTIONS = {
     "the Dirichlet prior's fixed alpha: a heavier stream trusts deep nodes and its counts sooner",
     "amf_regressor": "a node's log-weight sums step * w * loss / s^2: a heavier stream trusts "
     "deep nodes sooner",
+    "hat_regressor": (
+        "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
+        "scales with weight, as hoeffding_tree_regressor's does"
+    ),
+    "sgt_classifier": "a leaf's Newton step -g/(h + lambda_value) adds lambda_value to the "
+    "Hessian's weighted mean, a fixed prior a heavier stream does not outweigh sooner",
+    "sgt_regressor": "a leaf's Newton step -g/(h + lambda_value) adds lambda_value to the "
+    "Hessian's weighted mean, a fixed prior a heavier stream does not outweigh sooner",
+    "amrules": (
+        "default pred_type='adaptive' uses the perceptron consequent whose step scales "
+        "with weight, as hoeffding_tree_regressor's leaves do"
+    ),
+    "arf_regressor": (
+        "default leaf_prediction='adaptive' uses the perceptron leaf whose step scales "
+        "with weight, as hoeffding_tree_regressor's does"
+    ),
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }

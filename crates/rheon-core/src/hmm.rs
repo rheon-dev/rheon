@@ -136,8 +136,10 @@ use smooth::HmmSmoother;
 mod spherical;
 pub use spherical::EwCovSpherical;
 mod stabilized;
+mod switching;
 use stabilized::Shape;
 pub use stabilized::Stabilized;
+pub use switching::SwitchingCfg;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct HmmCfg {
@@ -252,7 +254,8 @@ impl HmmCfg {
         // The decay first: every model checks it in its own `new`, where only
         // the bank's spec did (review 2026-10-05, CF5).
         no.take(self.decay.check().map_err(|e| format!("hmm: {e}")));
-        if self.n_features == 0 {
+        let regression = self.switching().is_some();
+        if self.n_features == 0 && !regression {
             no.refuse(
                 "hmm: the model needs at least one feature, but it has none. Name at least one \
                  column in features.",
@@ -275,7 +278,17 @@ impl HmmCfg {
         let cap = self
             .max_state_bytes()
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
-        match Hmm::checked_chain_bytes(self.k, self.n_features) {
+        let chain = match self.switching() {
+            Some(sc) => Hmm::checked_regression_bytes(
+                self.k,
+                sc.n_regressors(self.n_features),
+                sc.order,
+                self.learn,
+                self.learn && self.tvtp.is_none(),
+            ),
+            None => Hmm::checked_chain_bytes(self.k, self.n_features),
+        };
+        match chain {
             None => {
                 no.refuse(format!(
                     "hmm: n_components = {} over {} features overflows a 64-bit byte count in its \
@@ -313,7 +326,7 @@ impl HmmCfg {
                      finite positive value, or leave it out for the number of features."
                 ));
             }
-            if !eff.c || matches!(self.covariance, HmmCovariance::Shared) {
+            if !regression && (!eff.c || matches!(self.covariance, HmmCovariance::Shared)) {
                 no.refuse(format!(
                     "hmm: prior_rows does not apply {}, which takes no prior: a state's \
                      covariance forgets toward the prior only under covariance_type \"full\", \
@@ -383,8 +396,23 @@ impl HmmCfg {
                 }
             }
         }
+        if let Some(sc) = self.switching() {
+            sc.validate(k, d, self.learn, &mut no);
+            if self.means.is_some() || self.covs.is_some() {
+                no.refuse(
+                    "hmm: means and covs are a Gaussian state's, and a model with a target has                      regimes of a regression instead. Give coefs and variances, or leave the                      target out.",
+                );
+            }
+        }
         match (&self.means, &self.covs) {
-            (Some(m), Some(c)) => {
+            (_, _) if regression && self.switching().is_some_and(|c| c.coefs.is_some()) => {
+                if self.warm_clock.is_some() {
+                    no.refuse(
+                        "hmm: warm_span does not apply when coefs and variances are given,                          since the regimes are then not fitted from the first rows. Leave                          warm_span out, or leave out coefs and variances.",
+                    );
+                }
+            }
+            (Some(m), Some(c)) if !regression => {
                 let mut shaped = true;
                 if m.len() != k * d {
                     shaped = false;
@@ -477,8 +505,8 @@ impl HmmCfg {
                     }
                 }
             }
-            (None, None) => {
-                if !self.learn || self.params() == Some("") {
+            (None, None) | (Some(_), Some(_)) => {
+                if !regression && (!self.learn || self.params() == Some("")) {
                     no.refuse(
                         "hmm: with learn off, the model needs means and covs to filter with, but \
                          neither is given. Give means and covs, or turn learn on so the model \
@@ -507,14 +535,19 @@ impl HmmCfg {
                 // 584, M2-5). A warm-up over a span is held as rows come.
                 // The budget is the default's bound: a written
                 // max_state_bytes past it is the budget (PLAN 700).
-                let mib = crate::KMeans::warm_mib(self.warm_rows, d);
+                // A target's held row is its regressors, the target and the
+                // exogenous value.
+                let width = self
+                    .switching()
+                    .map_or(d, |c| c.n_regressors(d) + usize::from(self.tvtp.is_some()));
+                let mib = crate::KMeans::warm_mib(self.warm_rows, width);
                 let limit = crate::budget::mib_within(
                     crate::KMeans::WARM_BUDGET_MIB,
                     self.max_state_bytes(),
                 );
                 let lift = crate::budget::lift(self.max_state_bytes());
                 if self.warm_clock.is_none() && mib > limit {
-                    let most = (limit / crate::KMeans::warm_mib(1, d)).floor();
+                    let most = (limit / crate::KMeans::warm_mib(1, width)).floor();
                     let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
                     no.refuse(if most >= k as f64 {
                         format!(
@@ -775,7 +808,10 @@ impl Hmm {
     /// The bytes of the warm-up buffer at `rows` rows, as `kmeans` counts
     /// its own ([`crate::KMeans::warm_mib`]).
     fn warm_bytes(&self, rows: usize) -> u64 {
-        (crate::KMeans::warm_mib(rows, self.cfg.n_features) * f64::from(1 << 20)) as u64
+        let width = self.cfg.switching().map_or(self.cfg.n_features, |c| {
+            c.n_regressors(self.cfg.n_features) + usize::from(self.cfg.tvtp.is_some())
+        });
+        (crate::KMeans::warm_mib(rows, width) * f64::from(1 << 20)) as u64
     }
 
     /// A `warm_span`'s cap in bytes: `max_state_bytes`, the group's cap,
@@ -806,6 +842,28 @@ impl Hmm {
     /// state's mean, variances and covariance (review 584, X3-3).
     pub fn chain_bytes(k: usize, d: usize) -> u64 {
         Self::checked_chain_bytes(k, d).unwrap_or(u64::MAX)
+    }
+
+    /// Checked bytes a model with a target holds whatever the rows: the
+    /// chain's three `K²` matrices and filter, and the regression's
+    /// ([`SwitchingCfg::bytes`]) at `m` regressors; `None` past 64 bits.
+    pub fn checked_regression_bytes(
+        k: usize,
+        m: usize,
+        order: usize,
+        learn: bool,
+        learn_t: bool,
+    ) -> Option<u64> {
+        let k64 = k as u64;
+        k64.checked_mul(k64)?
+            .checked_mul(24)?
+            .checked_add(k64.checked_mul(8)?)?
+            .checked_add(SwitchingCfg::bytes(k, m, order, learn, learn_t)?)
+    }
+
+    /// [`Self::checked_regression_bytes`], saturating.
+    pub fn regression_bytes(k: usize, m: usize, order: usize, learn: bool, learn_t: bool) -> u64 {
+        Self::checked_regression_bytes(k, m, order, learn, learn_t).unwrap_or(u64::MAX)
     }
 
     /// Bytes held by one group's fixed-lag smoother for `k` states and lag
@@ -951,8 +1009,9 @@ impl Hmm {
         let means_weight = cfg.means_weight();
         // No window reads a run here, so none is kept (docs/PLAN.md task
         // 128; review 2026-09-26, C3).
-        let diagonal = matches!(cfg.covariance, HmmCovariance::Diagonal);
-        let spherical = matches!(cfg.covariance, HmmCovariance::Spherical);
+        let regression = cfg.switching().is_some();
+        let diagonal = matches!(cfg.covariance, HmmCovariance::Diagonal) && !regression;
+        let spherical = matches!(cfg.covariance, HmmCovariance::Spherical) && !regression;
         // Reserve the transition matrix (`k * k`), state probabilities (`k`)
         // and per-state container fallibly BEFORE looping over `k` states, so
         // an unallocatable `k` fails immediately with Err instead of burning
@@ -984,6 +1043,9 @@ impl Hmm {
             Vec::new()
         };
         for i in 0..k {
+            if regression {
+                break;
+            }
             let given = cfg.means.as_ref().zip(cfg.covs.as_ref());
             let mean = given.map(|(m, _)| &m[i * d..(i + 1) * d]);
             if spherical {
@@ -1032,7 +1094,10 @@ impl Hmm {
                 states.push(state.without_runs());
             }
         }
-        let seeded = cfg.means.is_some();
+        let seeded = match cfg.switching() {
+            Some(sc) => sc.coefs.is_some(),
+            None => cfg.means.is_some(),
+        };
         let smoother = match (cfg.smooth_lag(), cfg.smooth_span()) {
             (_, Some(span)) => Some(HmmSmoother::new_span(span, cfg.tvtp.is_some())),
             (Some(lag), None) => Some(HmmSmoother::new(lag, cfg.tvtp.is_some())),
@@ -1042,6 +1107,7 @@ impl Hmm {
             spherical_states,
             smoother,
             data_w,
+            switching: Self::switching_state(&cfg),
         };
         let extras = (!ex.is_empty()).then(|| Box::new(ex));
         let mut m = Self {
@@ -1070,7 +1136,7 @@ impl Hmm {
             m.cfg.covariance,
             HmmCovariance::Full | HmmCovariance::Diagonal | HmmCovariance::Spherical
         );
-        if let Some(p0) = prior_rows.filter(|_| shape && eff.c && !conjugate) {
+        if let Some(p0) = prior_rows.filter(|_| shape && eff.c && !conjugate && !regression) {
             let stab_d = if spherical { 1 } else { d };
             let st = Stabilized::new(
                 p0,
@@ -1359,9 +1425,17 @@ impl Hmm {
     /// The exogenous value rides in `y[0]` when `tvtp` is configured: the
     /// plumbing declares it like `weight`, and the model reads one number.
     fn exog_of(&self, y: &[Option<f64>]) -> Option<f64> {
+        let at = usize::from(self.cfg.switching().is_some());
         self.cfg
             .tvtp
             .as_ref()
+            .and_then(|_| y.get(at).copied().flatten())
+    }
+
+    /// The target, `y[0]`, where the model has one.
+    fn target_of(&self, y: &[Option<f64>]) -> Option<f64> {
+        self.cfg
+            .switching()
             .and_then(|_| y.first().copied().flatten())
     }
 
@@ -1662,6 +1736,24 @@ impl Hmm {
 
     pub fn n_outputs_with(k: usize, smooth: bool) -> usize {
         if smooth { 3 * k + 2 } else { 2 * k + 2 }
+    }
+
+    /// Output slot labels with `pred`, the target's prediction, after
+    /// `loglik` where the model has a target.
+    pub fn labels_full(k: usize, smooth: bool, target: bool) -> Vec<String> {
+        let mut out = Self::labels_with(k, false);
+        if target {
+            out.push("pred".into());
+        }
+        if smooth {
+            out.extend((0..k).map(|s| format!("smoothed_state{s}")));
+        }
+        out
+    }
+
+    /// [`Self::labels_full`]'s length.
+    pub fn n_outputs_full(k: usize, smooth: bool, target: bool) -> usize {
+        Self::n_outputs_with(k, smooth) + usize::from(target)
     }
 
     /// The row's outputs. `lam` ages the transition counts as they are read:
@@ -2828,7 +2920,9 @@ impl crate::OnlineModel for Hmm {
             if let Some(sm) = self.smoother_mut() {
                 sm.discard_row();
             }
-            if self.stabilized().is_some() {
+            if self.cfg.switching().is_some() {
+                *out = self.sw_predict(x, self.target_of(y), self.exog_of(y), d_clock);
+            } else if self.stabilized().is_some() {
                 *out = self.predict_stabilized(x, self.exog_of(y), d_clock);
             } else {
                 self.ensure_factors();
@@ -2857,7 +2951,10 @@ impl crate::OnlineModel for Hmm {
         let mut work = self.factors.row.take().unwrap_or_default();
         // Stabilized forgetting's own step, out of line, so today's is
         // compiled as it was without it.
-        if self.stabilized().is_some() {
+        if self.cfg.switching().is_some() {
+            let (target, exog) = (self.target_of(y), self.exog_of(y));
+            self.sw_step_in(x, target, exog, d_clock, weight, out, &mut work);
+        } else if self.stabilized().is_some() {
             self.step_in_stabilized(x, y, d_clock, weight, out, &mut work);
         } else {
             self.step_in(x, y, d_clock, weight, out, &mut work);
@@ -2898,6 +2995,7 @@ impl crate::OnlineModel for Hmm {
         if let Some(sm) = self.smoother_mut() {
             sm.clear();
         }
+        self.sw_clear_lags();
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -2974,6 +3072,9 @@ impl crate::OnlineModel for Hmm {
             return refused;
         }
         let exog = self.cfg.tvtp.as_ref().map(|_| 0.0);
+        if self.cfg.switching().is_some() {
+            return self.sw_predict(x, None, exog, d_clock);
+        }
         if self.stabilized().is_some() {
             return self.predict_stabilized(x, exog, d_clock);
         }
@@ -2994,6 +3095,9 @@ impl crate::OnlineModel for Hmm {
     fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict_with(self, x, y, d_clock) {
             return refused;
+        }
+        if self.cfg.switching().is_some() {
+            return self.sw_predict(x, self.target_of(y), self.exog_of(y), d_clock);
         }
         if self.stabilized().is_some() {
             return self.predict_stabilized(x, self.exog_of(y), d_clock);
@@ -3023,6 +3127,9 @@ impl crate::OnlineModel for Hmm {
             crate::ModelState::Hmm(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("hmm", m.cfg.validate())?;
+                if m.cfg.switching().is_some() {
+                    return m.sw_restored();
+                }
                 let (k, d) = (m.cfg.k, m.cfg.n_features);
                 let eff = m.cfg.effective_params();
                 let conjugate = m.uses_conjugate_covars();
@@ -3184,7 +3291,7 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn n_targets(&self) -> usize {
-        0
+        usize::from(self.cfg.switching().is_some())
     }
 
     fn n_features(&self) -> usize {
@@ -3192,9 +3299,10 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn n_outputs(&self) -> usize {
-        Self::n_outputs_with(
+        Self::n_outputs_full(
             self.cfg.k,
             self.cfg.smooth_lag().is_some() || self.cfg.smooth_span().is_some(),
+            self.cfg.switching().is_some(),
         )
     }
 }

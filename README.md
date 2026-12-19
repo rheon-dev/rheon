@@ -324,15 +324,15 @@ Additional resources: [CHEATSHEET.md](docs/CHEATSHEET.md), [TROUBLESHOOTING.md](
 
 ## Models
 
-rheon includes forty-nine models organized into seven families, each answering a different kind of question about a stream. Shared parameters (clock, grouping, and warm-up gates) behave identically across every model ([What every spec takes](docs/MODELS.md#what-every-spec-takes)). For a detailed decision guide, see [Choose a model](docs/how-to/choose-a-model.md):
+rheon includes fifty-six models organized into seven families, each answering a different kind of question about a stream. Shared parameters (clock, grouping, and warm-up gates) behave identically across every model ([What every spec takes](docs/MODELS.md#what-every-spec-takes)). For a detailed decision guide, see [Choose a model](docs/how-to/choose-a-model.md):
 
 | family | question & starting point | models |
 |---|---|---|
 | [Regression models](docs/models/regression.md) | What will the target be? **Start here:** `ewridge` (or `huber` for outliers) | `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm`, `isotonic` |
-| [Forecasting, kernels, and trees](docs/models/forecasting-and-trees.md) | How does a series evolve from its past, curves, or splits? **Start here:** `ar` or `holt` | `holt`, `ar`, `sarima`, `vector_ar`, `krls`, `hoeffding_tree_regressor`, `amf_regressor` |
+| [Forecasting, kernels, and trees](docs/models/forecasting-and-trees.md) | How does a series evolve from its past, curves, or splits? **Start here:** `ar` or `holt` | `holt`, `ar`, `sarima`, `vector_ar`, `krls`, `hoeffding_tree_regressor`, `amf_regressor`, `hat_regressor`, `sgt_regressor`, `amrules`, `arf_regressor` |
 | [Covariance, moments, and dependence](docs/models/covariance-and-moments.md) | How do these columns vary, co-move, or depend on each other? **Start here:** `ew_cov` | `ew_cov`, `pca`, `ewm_moments`, `marginal`, `deco`, `rcov`, `audit`, `spectral`, `dependence` |
 | [Volatility, distributions, and sketches](docs/models/volatility-and-distributions.md) | How volatile is the stream, and where do its tails sit? **Start here:** `garch` or `tdigest` | `garch`, `dcc`, `realized`, `power_variation`, `dist_fit`, `tdigest`, `ddsketch` |
-| [Clustering and classification](docs/models/clustering.md) | Which cluster or class does this row belong to? **Start here:** `ew_class` or `kmeans` | `kmeans`, `gmm`, `micro`, `ew_class`, `hoeffding_tree_classifier`, `amf_classifier` |
+| [Clustering and classification](docs/models/clustering.md) | Which cluster or class does this row belong to? **Start here:** `ew_class` or `kmeans` | `kmeans`, `gmm`, `micro`, `ew_class`, `hoeffding_tree_classifier`, `amf_classifier`, `hat_classifier`, `sgt_classifier`, `arf_classifier` |
 | [Sequential tests and regimes](docs/models/regimes.md) | Has something held or changed, and which regime is active? **Start here:** `bocpd` or `seqtest` | `seqtest`, `corrchange`, `bocpd`, `hmm`, `hawkes` |
 | [Bandits and anomaly detection](docs/models/bandits-anomalies.md) | Which action should this row take, or is it anomalous? **Start here:** `random_cut_forest` | `bandit`, `half_space_trees`, `random_cut_forest` |
 

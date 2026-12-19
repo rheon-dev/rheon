@@ -32,9 +32,13 @@ use crate::hoeffding_tree_regressor::qo::{
     QoObserver, TargetVar, incremental_kish_n, kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
-use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
-use crate::model::{Reason, StateError, Step, all_usable, check_dims, check_min_weight, usable};
+use crate::leaf_linear::{LeafLinear, LeafLinearCfg, LinearCols, RegLeafPrediction};
+use crate::model::{
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
+    check_min_weight, check_schema, usable,
+};
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
+use crate::tree_columns::{BranchCols, Lists, QoCols, VarCols, all_of_len, flatten, link, unlink};
 
 /// Packed forest-level header bytes.
 const ARF_REG_FOREST_HEADER_BYTES: u64 = 64;
@@ -63,8 +67,8 @@ pub struct ArfRegressorCfg {
     pub n_models: usize,
     /// Features randomly sampled per leaf (default [`ArfMaxFeatures::Sqrt`]).
     pub max_features: ArfMaxFeatures,
-    /// Poisson bagging rate `lambda > 0` (default `6.0`, Leveraging Bagging).
-    pub lambda: f64,
+    /// Poisson bagging rate `lambda_value > 0` (default `6.0`, Leveraging Bagging).
+    pub lambda_value: f64,
     /// Tree aggregation rule (default [`ArfAggregation::Median`]).
     pub aggregation: ArfAggregation,
     /// Weight member predictions by online accuracy (inverse MSE; default `false`,
@@ -72,7 +76,7 @@ pub struct ArfRegressorCfg {
     pub weighted_vote: bool,
     /// ADWIN drift detector confidence in `(0, 1)`, or `None` to disable
     /// (default `Some(0.001)`).
-    pub drift_delta: Option<f64>,
+    pub adwin_delta: Option<f64>,
     /// ADWIN warning detector confidence in `(0, 1)`, or `None` to disable
     /// background trees (default `Some(0.01)`).
     pub warning_delta: Option<f64>,
@@ -111,19 +115,24 @@ pub struct ArfRegressorCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the trees replaced on a drift before
+    /// the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for ArfRegressorCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_targets: 1,
             n_models: 10,
             max_features: ArfMaxFeatures::Sqrt,
-            lambda: 6.0,
+            lambda_value: 6.0,
             aggregation: ArfAggregation::Median,
             weighted_vote: false,
-            drift_delta: Some(0.001),
+            adwin_delta: Some(0.001),
             warning_delta: Some(0.01),
             adwin_max_width: DEFAULT_ARF_ADWIN_MAX_WIDTH,
             grace_period: 50.0,
@@ -221,7 +230,7 @@ impl ArfRegressorCfg {
     /// metadata, and worst-case windowed ADWIN detector reserves.
     pub fn fixed_overhead_bytes(&self) -> u64 {
         let det_each = arf_adwin_bytes(self.adwin_max_width, true);
-        let det_per_member = (u64::from(self.drift_delta.is_some())
+        let det_per_member = (u64::from(self.adwin_delta.is_some())
             + u64::from(self.warning_delta.is_some()))
         .saturating_mul(det_each);
         let per_member = ARF_REG_MEMBER_FIXED_BYTES.saturating_add(det_per_member);
@@ -285,16 +294,16 @@ impl ArfRegressorCfg {
             ));
         }
         self.max_features.validate(k_name, self.n_features, &mut no);
-        if !(self.lambda.is_finite() && self.lambda > 0.0) {
+        if !(self.lambda_value.is_finite() && self.lambda_value > 0.0) {
             no.refuse(format!(
-                "{k_name}: lambda must be finite and above 0, but it is {}. Set lambda to the \
+                "{k_name}: lambda_value must be finite and above 0, but it is {}. Set lambda_value to the \
                  Poisson bagging rate, such as 6.0.",
-                self.lambda
+                self.lambda_value
             ));
         }
         validate_detectors(
             k_name,
-            self.drift_delta,
+            self.adwin_delta,
             self.warning_delta,
             self.adwin_max_width,
             &mut no,
@@ -366,10 +375,12 @@ impl ArfRegressorCfg {
             let cap = self.cap();
             if need > cap {
                 no.refuse(format!(
-                    "{k_name}: {} trees across {} target(s) need {need} bytes, past \
-                     max_state_bytes ({cap}). Raise max_state_bytes to at least {need} or lower \
-                     n_models or max_slots.",
-                    self.n_models, self.n_targets
+                    "{k_name}: {} trees across {} target(s) need {need} bytes, past {cap_w}. \
+                     {raise_w} or lower n_models or max_slots.",
+                    self.n_models,
+                    self.n_targets,
+                    cap_w = crate::cap_words::cap_paren(cap),
+                    raise_w = crate::cap_words::raise_at_least(need)
                 ));
             }
         }
@@ -377,13 +388,13 @@ impl ArfRegressorCfg {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NodeRef {
     Branch(u32),
     Leaf(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ArfRegBranch {
     feature: u32,
     threshold: f64,
@@ -391,28 +402,20 @@ struct ArfRegBranch {
     right: NodeRef,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct ArfRegLeaf {
     stats: TargetVar,
-    #[serde(default)]
     stats_w2: f64,
     last_split_attempt: f64,
     depth: u16,
     active: bool,
     capped: bool,
     subspace: Vec<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     obs: Option<Vec<QoObserver>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_radii: Vec<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
-    )]
     last_split_attempt_w2: f64,
-    #[serde(skip)]
+    /// Not saved: a load starts it empty, which forces one exact scan.
     kish_guard: ObsKishGuard,
 }
 
@@ -475,14 +478,170 @@ struct RegSplitCand {
     split_pos: usize,
 }
 
-/// One subspace FIMT-DD regression tree inside [`ArfRegressor`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One subspace FIMT-DD regression tree inside [`ArfRegressor`], saved as
+/// columns (`crate::tree_columns`): a field's values for every node at once.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "RegTreeCols")]
 struct ArfRegTree {
     root: NodeRef,
     branches: Vec<ArfRegBranch>,
     leaves: Vec<ArfRegLeaf>,
     target_weight: f64,
     rows_learned: u64,
+}
+
+fn link_of(n: NodeRef) -> i64 {
+    match n {
+        NodeRef::Leaf(i) => link(true, i),
+        NodeRef::Branch(i) => link(false, i),
+    }
+}
+
+fn node_of(code: i64) -> Result<NodeRef, String> {
+    unlink(code).map(|(leaf, i)| {
+        if leaf {
+            NodeRef::Leaf(i)
+        } else {
+            NodeRef::Branch(i)
+        }
+    })
+}
+
+/// [`ArfRegTree`]'s saved form.
+#[derive(Serialize, Deserialize)]
+struct RegTreeCols {
+    root: i64,
+    branches: BranchCols,
+    leaves: RegLeafCols,
+    target_weight: f64,
+    rows_learned: u64,
+}
+
+/// [`ArfRegLeaf`]'s fields, a column each; `subspace` and `pending_radii`
+/// end to end behind their lengths.
+#[derive(Default, Serialize, Deserialize)]
+struct RegLeafCols {
+    stats: VarCols,
+    stats_w2: Vec<f64>,
+    last_split_attempt: Vec<f64>,
+    depth: Vec<u16>,
+    active: Vec<bool>,
+    capped: Vec<bool>,
+    subspace_len: Vec<u32>,
+    subspace: Vec<u32>,
+    obs: QoCols,
+    linear: LinearCols,
+    pending_radii_len: Vec<u32>,
+    pending_radii: Vec<f64>,
+    last_split_attempt_w2: Vec<f64>,
+}
+
+impl Serialize for ArfRegTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut branches = BranchCols::default();
+        for b in &self.branches {
+            branches.push(b.feature, b.threshold, link_of(b.left), link_of(b.right));
+        }
+        let mut l = RegLeafCols::default();
+        let leaves = &self.leaves;
+        flatten(
+            leaves.iter().map(|x| x.subspace.as_slice()),
+            &mut l.subspace_len,
+            &mut l.subspace,
+        );
+        flatten(
+            leaves.iter().map(|x| x.pending_radii.as_slice()),
+            &mut l.pending_radii_len,
+            &mut l.pending_radii,
+        );
+        for x in leaves {
+            l.stats.push(&x.stats);
+            l.stats_w2.push(x.stats_w2);
+            l.last_split_attempt.push(x.last_split_attempt);
+            l.depth.push(x.depth);
+            l.active.push(x.active);
+            l.capped.push(x.capped);
+            l.obs.push(x.obs.as_deref());
+            l.linear.push(x.linear.as_ref());
+            l.last_split_attempt_w2.push(x.last_split_attempt_w2);
+        }
+        RegTreeCols {
+            root: link_of(self.root),
+            branches,
+            leaves: l,
+            target_weight: self.target_weight,
+            rows_learned: self.rows_learned,
+        }
+        .serialize(s)
+    }
+}
+
+impl TryFrom<RegTreeCols> for ArfRegTree {
+    type Error = String;
+
+    fn try_from(c: RegTreeCols) -> Result<Self, String> {
+        let b = &c.branches;
+        let branches = (0..b.len()?)
+            .map(|i| {
+                Ok(ArfRegBranch {
+                    feature: b.feature[i],
+                    threshold: b.threshold[i],
+                    left: node_of(b.left[i])?,
+                    right: node_of(b.right[i])?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let l = c.leaves;
+        let n = l.stats.len("leaf statistics")?;
+        if !all_of_len(
+            n,
+            &[
+                l.stats_w2.len(),
+                l.last_split_attempt.len(),
+                l.depth.len(),
+                l.active.len(),
+                l.capped.len(),
+                l.subspace_len.len(),
+                l.obs.per.len(),
+                l.linear.len(),
+                l.pending_radii_len.len(),
+                l.last_split_attempt_w2.len(),
+            ],
+        ) {
+            return Err(
+                "leaves: the columns differ in length. Load an undamaged copy of the file.".into(),
+            );
+        }
+        let mut subspace = Lists::new(&l.subspace_len, &l.subspace, "leaf subspaces")?;
+        let mut radii = Lists::new(&l.pending_radii_len, &l.pending_radii, "leaf radii")?;
+        let mut obs = l.obs.read()?.into_iter();
+        let mut linear = l.linear.read()?.into_iter();
+        let leaves = (0..n)
+            .map(|i| {
+                Ok(ArfRegLeaf {
+                    stats: l.stats.get(i),
+                    stats_w2: l.stats_w2[i],
+                    last_split_attempt: l.last_split_attempt[i],
+                    depth: l.depth[i],
+                    active: l.active[i],
+                    capped: l.capped[i],
+                    subspace: subspace.take(l.subspace_len[i])?.to_vec(),
+                    obs: obs.next().flatten(),
+                    linear: linear.next().flatten(),
+                    pending_radii: radii.take(l.pending_radii_len[i])?.to_vec(),
+                    last_split_attempt_w2: l.last_split_attempt_w2[i],
+                    kish_guard: ObsKishGuard::default(),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Self {
+            root: node_of(c.root)?,
+            branches,
+            leaves,
+            target_weight: c.target_weight,
+            rows_learned: c.rows_learned,
+        })
+    }
 }
 
 impl ArfRegTree {
@@ -1094,7 +1253,7 @@ impl ArfRegMember {
             .warning_delta
             .map(|d| Adwin::new(arf_adwin_cfg(d, cfg.adwin_max_width, AdwinRange::Window)));
         let drift_detector = cfg
-            .drift_delta
+            .adwin_delta
             .map(|d| Adwin::new(arf_adwin_cfg(d, cfg.adwin_max_width, AdwinRange::Window)));
         Self {
             tree,
@@ -1232,7 +1391,7 @@ impl ArfRegMember {
             return false;
         }
         if self.warning_detector.is_some() != cfg.warning_delta.is_some()
-            || self.drift_detector.is_some() != cfg.drift_delta.is_some()
+            || self.drift_detector.is_some() != cfg.adwin_delta.is_some()
         {
             return false;
         }
@@ -1241,7 +1400,7 @@ impl ArfRegMember {
         {
             return false;
         }
-        if let (Some(dd), Some(d)) = (&self.drift_detector, cfg.drift_delta)
+        if let (Some(dd), Some(d)) = (&self.drift_detector, cfg.adwin_delta)
             && !(dd.sound() && dd.fits(&arf_adwin_cfg(d, cfg.adwin_max_width, AdwinRange::Window)))
         {
             return false;
@@ -1370,18 +1529,24 @@ impl ArfRegressor {
         self.targets[target].target_weight
     }
 
-    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.extend(self.targets.iter().map(|t| t.target_weight));
-        true
-    }
-
     pub fn n_warnings_detected(&self) -> u64 {
         self.targets
             .iter()
             .flat_map(|t| t.members.iter())
             .map(|m| m.n_warnings)
             .sum()
+    }
+
+    /// `emit_n_replaced`'s extra: each target's trees replaced on a drift before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: self
+                .targets
+                .iter()
+                .map(|t| t.members.iter().map(|m| m.n_drifts).sum::<u64>() as f64)
+                .collect(),
+        })
     }
 
     pub fn n_drifts_detected(&self) -> u64 {
@@ -1457,7 +1622,14 @@ impl ArfRegressor {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        // The cap the state was grown under holds it as it stands: a load
+        // under the same cap gives back the state it read, byte for byte.
+        // The cap pass would rank the leaves again and could wake a capped
+        // one the run left asleep.
+        if cap == self.cfg.max_state_bytes && self.sound() {
+            return Ok(());
+        }
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -1471,7 +1643,7 @@ impl ArfRegressor {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -1523,7 +1695,7 @@ impl ArfRegressor {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.share_weights();
@@ -1535,7 +1707,7 @@ impl ArfRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();
@@ -1551,20 +1723,7 @@ impl ArfRegressor {
         out.share_weights();
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
-    pub fn step_into(
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1584,7 +1743,7 @@ impl ArfRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();
@@ -1644,7 +1803,7 @@ impl ArfRegressor {
                         let warned = member
                             .warning_detector
                             .as_mut()
-                            .is_some_and(|wd| wd.update(abs_err));
+                            .is_some_and(|wd| crate::arf::error_rose(wd, abs_err));
                         if warned {
                             member.n_warnings += 1;
                             member.try_spawn_background(
@@ -1657,7 +1816,7 @@ impl ArfRegressor {
                         let drifted = member
                             .drift_detector
                             .as_mut()
-                            .is_some_and(|dd| dd.update(abs_err));
+                            .is_some_and(|dd| crate::arf::error_rose(dd, abs_err));
                         if drifted {
                             member.n_drifts += 1;
                             member.promote_or_reset(&self.cfg, member_budget, stream, stream_id);
@@ -1667,7 +1826,7 @@ impl ArfRegressor {
 
                 let k_draw = stream
                     .reader(LANE_ARF_POISSON, row_n, stream_id << 32)
-                    .next_poisson(self.cfg.lambda);
+                    .next_poisson(self.cfg.lambda_value);
                 if k_draw == 0 {
                     continue;
                 }
@@ -1706,11 +1865,111 @@ impl ArfRegressor {
             }
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for ArfRegressor {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a target's tree no row of
+    /// that target has reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        self.predict_into(x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    /// Each target's own weight: the rows on which that target was present.
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.extend(self.targets.iter().map(|t| t.target_weight));
+        true
+    }
+
+    /// The run's cap: each tree gives up what it can (observers, then live
+    /// alternates) to fit under a smaller one ([`ArfRegressor::try_set_state_cap`]).
+    /// A cap the structure cannot fit under is set as it stands, and
+    /// [`Self::held_state`] then has the load refused in the cap's words.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if self.try_set_state_cap(cap).is_err() {
+            self.cfg.max_state_bytes = cap;
+        }
+    }
+
+    /// The bytes the trees hold to their cap, and the cap.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.reserved_bytes(), self.cfg.cap()))
+    }
+
+    /// The trees' packed bytes as their cap holds them.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::ArfRegressor(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::ArfRegressor(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "arf_regressor",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        self.cfg.n_targets
     }
 }
 
@@ -1982,7 +2241,7 @@ mod tests {
             m.step(&x, &[Some(y)], 1.0, 1.0);
         }
         let (dd, wd, w) = (
-            cfg.drift_delta.unwrap(),
+            cfg.adwin_delta.unwrap(),
             cfg.warning_delta.unwrap(),
             cfg.adwin_max_width,
         );

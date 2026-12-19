@@ -27,12 +27,12 @@ pub struct OnlineBaggingClassifierCfg {
     pub n_models: usize,
     /// Online bagging variant (default `BaggingMethod::Oza`).
     pub method: BaggingMethod,
-    /// Poisson resampling mean `lambda` (`> 0`, finite; default `1.0` for
+    /// Poisson resampling mean `lambda_value` (`> 0`, finite; default `1.0` for
     /// Oza/ADWIN bagging; `6.0` is standard for `Leveraging(Bag)`).
-    pub lambda: f64,
+    pub lambda_value: f64,
     /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
     /// `Leveraging(_)` (default `0.002`).
-    pub drift_delta: f64,
+    pub adwin_delta: f64,
     /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
     pub adwin_max_width: u64,
     /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
@@ -67,8 +67,8 @@ impl Default for OnlineBaggingClassifierCfg {
             n_classes: 2,
             n_models: DEFAULT_ENSEMBLE_N_MODELS,
             method: BaggingMethod::Oza,
-            lambda: 1.0,
-            drift_delta: 0.002,
+            lambda_value: 1.0,
+            adwin_delta: 0.002,
             adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
             adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
             seed: 0,
@@ -92,12 +92,12 @@ impl OnlineBaggingClassifierCfg {
     }
 
     /// Convenience preset for Leveraging Bagging (Bifet et al. 2010; default
-    /// `lambda = 6.0`).
+    /// `lambda_value = 6.0`).
     pub fn leveraging(n_classes: usize, rule: LeveragingRule) -> Self {
         Self {
             n_classes,
             method: BaggingMethod::Leveraging(rule),
-            lambda: 6.0,
+            lambda_value: 6.0,
             ..Default::default()
         }
     }
@@ -128,18 +128,21 @@ impl OnlineBaggingClassifierCfg {
                 self.n_classes
             ));
         }
-        if !(self.lambda.is_finite() && self.lambda > 0.0 && self.lambda <= 10_000.0) {
+        if !(self.lambda_value.is_finite()
+            && self.lambda_value > 0.0
+            && self.lambda_value <= 10_000.0)
+        {
             no.refuse(format!(
-                "{OWNER}: lambda must be finite, above 0 and at most 10000, but it is {}. Set \
-                 lambda to a positive rate such as 1.0 or 6.0.",
-                self.lambda
+                "{OWNER}: lambda_value must be finite, above 0 and at most 10000, but it is {}. Set \
+                 lambda_value to a positive rate such as 1.0 or 6.0.",
+                self.lambda_value
             ));
         }
-        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+        if !(self.adwin_delta.is_finite() && self.adwin_delta > 0.0 && self.adwin_delta < 1.0) {
             no.refuse(format!(
-                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
-                 drift_delta to a confidence level such as 0.002.",
-                self.drift_delta
+                "{OWNER}: adwin_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 adwin_delta to a confidence level such as 0.002.",
+                self.adwin_delta
             ));
         }
         validate_shared_ensemble_cfg(
@@ -223,7 +226,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
-                .map(|_| new_clf_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .map(|_| new_clf_adwin(cfg.adwin_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
                 .collect()
         } else {
             Vec::new()
@@ -645,10 +648,10 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
     ) -> usize {
         match self.cfg.method {
             BaggingMethod::Oza | BaggingMethod::Adwin => {
-                reader.next_poisson(self.cfg.lambda) as usize
+                reader.next_poisson(self.cfg.lambda_value) as usize
             }
             BaggingMethod::Leveraging(LeveragingRule::Bag) => {
-                reader.next_poisson(self.cfg.lambda) as usize
+                reader.next_poisson(self.cfg.lambda_value) as usize
             }
             BaggingMethod::Leveraging(LeveragingRule::Me) => {
                 if oos_pred != Some(y_class) {
@@ -800,13 +803,13 @@ pub struct OnlineBaggingRegressorCfg {
     /// Online bagging variant (default `BaggingMethod::Oza`; `Leveraging(Me)`
     /// is classification-only and refused).
     pub method: BaggingMethod,
-    /// Poisson resampling mean `lambda` (`> 0`, finite; default `1.0`).
-    pub lambda: f64,
+    /// Poisson resampling mean `lambda_value` (`> 0`, finite; default `1.0`).
+    pub lambda_value: f64,
     /// Prediction aggregation rule across ensemble members (default `Mean`).
     pub aggregation: EnsembleAggregation,
     /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
     /// `Leveraging(_)` (default `0.002`).
-    pub drift_delta: f64,
+    pub adwin_delta: f64,
     /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
     pub adwin_max_width: u64,
     /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
@@ -831,9 +834,9 @@ impl Default for OnlineBaggingRegressorCfg {
             n_targets: 1,
             n_models: DEFAULT_ENSEMBLE_N_MODELS,
             method: BaggingMethod::Oza,
-            lambda: 1.0,
+            lambda_value: 1.0,
             aggregation: EnsembleAggregation::Mean,
-            drift_delta: 0.002,
+            adwin_delta: 0.002,
             adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
             adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
             seed: 0,
@@ -855,12 +858,12 @@ impl OnlineBaggingRegressorCfg {
         }
     }
 
-    /// Convenience preset for Leveraging Bagging regression (`lambda = 6.0`).
+    /// Convenience preset for Leveraging Bagging regression (`lambda_value = 6.0`).
     pub fn leveraging(n_targets: usize, rule: LeveragingRule) -> Self {
         Self {
             n_targets,
             method: BaggingMethod::Leveraging(rule),
-            lambda: 6.0,
+            lambda_value: 6.0,
             ..Default::default()
         }
     }
@@ -897,18 +900,21 @@ impl OnlineBaggingRegressorCfg {
                  leveraging subag."
             ));
         }
-        if !(self.lambda.is_finite() && self.lambda > 0.0 && self.lambda <= 10_000.0) {
+        if !(self.lambda_value.is_finite()
+            && self.lambda_value > 0.0
+            && self.lambda_value <= 10_000.0)
+        {
             no.refuse(format!(
-                "{OWNER}: lambda must be finite, above 0 and at most 10000, but it is {}. Set \
-                 lambda to a positive rate such as 1.0 or 6.0.",
-                self.lambda
+                "{OWNER}: lambda_value must be finite, above 0 and at most 10000, but it is {}. Set \
+                 lambda_value to a positive rate such as 1.0 or 6.0.",
+                self.lambda_value
             ));
         }
-        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+        if !(self.adwin_delta.is_finite() && self.adwin_delta > 0.0 && self.adwin_delta < 1.0) {
             no.refuse(format!(
-                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
-                 drift_delta to a confidence level such as 0.002.",
-                self.drift_delta
+                "{OWNER}: adwin_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 adwin_delta to a confidence level such as 0.002.",
+                self.adwin_delta
             ));
         }
         validate_shared_ensemble_cfg(
@@ -987,7 +993,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
-                .map(|_| new_reg_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .map(|_| new_reg_adwin(cfg.adwin_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
                 .collect()
         } else {
             Vec::new()
@@ -1304,7 +1310,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             BaggingMethod::Oza
             | BaggingMethod::Adwin
             | BaggingMethod::Leveraging(LeveragingRule::Bag) => {
-                reader.next_poisson(self.cfg.lambda) as usize
+                reader.next_poisson(self.cfg.lambda_value) as usize
             }
             BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),
             BaggingMethod::Leveraging(LeveragingRule::Wt) => {
@@ -1697,7 +1703,7 @@ mod tests {
                 n_classes: 2,
                 n_models: 4,
                 method: BaggingMethod::Adwin,
-                drift_delta: 0.02,
+                adwin_delta: 0.02,
                 max_state_bytes: Some(clf_cap),
                 seed: 537,
                 ..Default::default()
@@ -1733,7 +1739,7 @@ mod tests {
                 n_targets: 1,
                 n_models: 4,
                 method: BaggingMethod::Adwin,
-                drift_delta: 0.02,
+                adwin_delta: 0.02,
                 max_state_bytes: Some(reg_cap),
                 seed: 537,
                 ..Default::default()

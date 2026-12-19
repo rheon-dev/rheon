@@ -9532,6 +9532,83 @@ n = 40
 ideal = 0.0
 n = 40
 
+[group."hat_classifier.river_parity"]
+tests = [
+    "tests/test_hat_classifier.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."hat_regressor.river_parity"]
+tests = [
+    "tests/test_hat_regressor.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."hat_classifier.river_parity.tail_accuracy_minus_rivers"]
+ideal = 0.0
+n = 50
+
+[case."hat_regressor.river_parity.tail_mae_relative_to_rivers"]
+ideal = 0.0
+n = 50
+
+[group."sgt_classifier.rule"]
+tests = [
+    "tests/test_sgt_classifier.py::test_the_rule_50_seed_grid",
+]
+oracles = {}
+dataset = ""
+
+[group."sgt_regressor.river_parity"]
+tests = [
+    "tests/test_sgt_regressor.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."sgt_classifier.rule.tail_accuracy_below_the_rules"]
+ideal = 0.0
+n = 50
+
+[case."sgt_regressor.river_parity.tail_mae_relative_to_rivers"]
+ideal = 0.0
+n = 50
+
+[group."amrules.pieces"]
+tests = [
+    "tests/test_amrules.py::test_pieces_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."amrules.pieces.tail_mae_above_the_noise"]
+ideal = 0.0
+n = 50
+
+[group."arf_classifier.flip"]
+tests = [
+    "tests/test_arf_classifier.py::test_flip_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."arf_regressor.flip"]
+tests = [
+    "tests/test_arf_regressor.py::test_flip_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."arf_classifier.flip.tail_error_after_a_change"]
+ideal = 0.0
+n = 50
+
+[case."arf_regressor.flip.tail_mae_above_the_noise"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

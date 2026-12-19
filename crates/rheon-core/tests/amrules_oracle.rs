@@ -4,7 +4,8 @@
 
 use proptest::prelude::*;
 use rheon_core::{
-    AmRules, AmRulesCfg, LeafLinearCfg, LeafLinearKind, RegLeafPrediction, amrules_splitter_reserve,
+    AmRules, AmRulesCfg, LeafLinearCfg, LeafLinearKind, OnlineModel, RegLeafPrediction,
+    amrules_splitter_reserve,
 };
 
 struct SplitMix64(u64);
@@ -147,7 +148,7 @@ fn amrules_beats_river_on_piecewise_linear_and_abrupt_drift_streams() {
                 kind: LeafLinearKind::Ridge,
                 ..Default::default()
             },
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             ordered_rule_set: true,
             ..Default::default()
         })
@@ -162,7 +163,7 @@ fn amrules_beats_river_on_piecewise_linear_and_abrupt_drift_streams() {
                 kind: LeafLinearKind::Ridge,
                 ..Default::default()
             },
-            drift_delta: None,
+            adwin_delta: None,
             ordered_rule_set: true,
             ..Default::default()
         })
@@ -225,7 +226,7 @@ fn amrules_anomaly_filtering_protects_consequents_from_feature_target_spikes() {
         },
         anomaly_threshold,
         m_min: 30.0,
-        drift_delta: None,
+        adwin_delta: None,
         ..Default::default()
     };
     let mut guarded = AmRules::new(base_cfg(Some(-0.75))).unwrap();
@@ -346,7 +347,7 @@ fn amrules_validation_and_tight_memory_cap_and_shrink() {
     );
     assert!(
         AmRules::new(AmRulesCfg {
-            drift_delta: Some(1.0),
+            adwin_delta: Some(1.0),
             ..Default::default()
         })
         .is_err()
@@ -421,7 +422,7 @@ fn amrules_validation_and_tight_memory_cap_and_shrink() {
     assert!(m.total_rules() > 0);
     // Shrink cap dynamically to minimum: must reclaim splitters/rules cleanly.
     let min_cap = m.cfg().min_state_bytes();
-    m.set_state_cap(Some(min_cap)).unwrap();
+    m.try_set_state_cap(Some(min_cap)).unwrap();
     assert!(m.reserved_bytes() <= min_cap);
     assert!(m.sound());
 }

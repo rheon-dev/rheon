@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Seven models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Eleven models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -12,6 +12,10 @@ Seven models forecast time series from their own past or fit nonlinear relations
 | [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
 | [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | piecewise threshold splits and feature interactions |
 | [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) | step | $O(T \cdot N k)$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot k)$ | refused (accumulates every row alike) | refused | smooth or interacting nonlinear regression with no split test to tune |
+| [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression whose relationship changes abruptly |
+| [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
+| [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
+| [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
 
 ### `holt` — Holt's linear trend
 
@@ -672,6 +676,273 @@ tree   tail MAE: 0.159
 **Post-saturation behavior and resuming.** When a tree first reaches its node budget, the bank emits a one-time readiness warning (`ReadinessWarning`). The forest stops cutting and keeps learning in its existing nodes, stretching their leaf boxes without growing deeper. Increasing `max_state_bytes` on a saturated forest allows new splits only in newly reached regions outside already-stretched leaf boxes, so start under a larger `max_state_bytes` (or fewer `n_estimators`) when trees must deepen across a long stream. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused. Pass `max_state_bytes` at least as large as the saved forest to resume.
 
 **Accuracy, memory, and feature scale.** A node here takes `96` to `224` bytes versus `870` to `1,190` bytes in river's unbounded Python trees. On a smooth target of `10` features after `20,000` rows, tail RMSE stood `60%` above river's at `256 KiB`, `8%` above at `16 MiB`, and `3%` below at `64 MiB`. At `2` features, every cap from `4 MiB` up stayed within `3.5%`. See [Choose a forest's memory cap](../how-to/choose-a-forests-memory-cap.md) to size the cap and `n_estimators`. Because cut rates depend on each feature's raw extent, give features of comparable spread.
+
+### `hat_regressor` — Hoeffding adaptive tree regression
+
+*API:* [`rheon.spec.hat_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor) — *Rust:* [`hat/regressor.rs`](../../crates/rheon-core/src/hat/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#hat_regressor)
+
+A Hoeffding regression tree for each target (Bifet and Gavaldà, 2009) whose every branch watches its own absolute error with an ADWIN detector. When a branch's error rises, it grows an alternate subtree beside itself from the rows that reach it; once both have seen enough rows, a test swaps the alternate in when it errs less, or prunes it when it errs more. The tree replaces what a drift made stale, branch by branch, with no decay.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features whose relationship changes abruptly; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a stationary stream or leaf intervals, [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) for a forest. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_replaced_<t>` (`emit_n_replaced=True`; one tree per target; no `coef`). |
+| **Cost & state** | A row walks the main and alternate paths, stepping each node's detector, and updates an active leaf's `k` observers; the state is what [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s nodes hold plus `1,976` bytes a node reserved for its detector (a window of at most `2048` errors), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates every row alike, and forgets a past concept through its detectors. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hat_regressor). Its parameter names are river's `tree.HoeffdingAdaptiveTreeRegressor`'s.
+
+#### The update
+
+The tree splits as [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s does, with the same leaf models. A row $(x, y)$ of weight $w$ is weighted at the leaves by a draw $k \sim \text{Poisson}(1)$ (online bagging's, $k = 1$ without `bootstrap_sampling`), and every node $v$ on its main and alternate paths adds its pre-row absolute error $e_v = |y - \hat y_v|$ to its detector. A detected rise grows an alternate leaf at $v$. Once both $v$ and its alternate have seen more than `drift_window_threshold` rows, a two-sided Welch test of their mean errors decides:
+
+```math
+z = \frac{|\bar e_{\text{alt}} - \bar e_v|}{\sqrt{s^2_{\text{alt}} / n_{\text{alt}} + s^2_v / n_v}}, \qquad
+2\Phi(-z) \le \texttt{switch\_significance} \Rightarrow \begin{cases}\text{swap the alternate in} & \bar e_{\text{alt}} < \bar e_v \\ \text{prune it} & \text{otherwise}\end{cases}
+```
+
+with a zero standard error significant when the means differ. A prediction averages every leaf the row reaches, main and alternate. A split inside an alternate grows the alternate, never the main branch beside it, and the subtrees a swap or prune leaves unreachable are freed at the end of the row.
+
+#### Example
+
+**Follow a relationship that changes sign halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# A target whose relationship to x0 changes sign halfway.
+rng = np.random.default_rng(22)
+n = 8_000
+x0, x1 = rng.uniform(-2.0, 2.0, (2, n))
+sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
+y = sign * np.where(x0 > 0.0, 1.5 * x1, 2.0 - x1) + 0.1 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+# The adaptive tree and the Hoeffding tree it extends, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1"], grace_period=50.0)
+adaptive = rp.spec.hat_regressor("adaptive", **kw)
+plain = rp.spec.hoeffding_tree_regressor("plain", **kw)
+out = rp.ModelBank([adaptive, plain]).fit_predict(df).tail(2_000)
+for name in ("adaptive", "plain"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:8} tail MAE after the flip: {mae:.3f}")
+```
+
+```text
+adaptive tail MAE after the flip: 0.118
+plain    tail MAE after the flip: 0.390
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its leaf sums, leaf models and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
+
+**Against river.** Over 12 seeds of 6,000 rows whose piecewise-linear target flips sign halfway, tail MAE `0.119` against river 0.26.1's `0.177`: river's alternate leaf, at its first split, overwrites the main branch it stands beside, so it never swaps.
+
+### `sgt_regressor` — stochastic gradient tree regression
+
+*API:* [`rheon.spec.sgt_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor) — *Rust:* [`sgt/regressor.rs`](../../crates/rheon-core/src/sgt/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_regressor)
+
+A stochastic gradient tree for each target (Gouk, Pfahringer and Frank, 2019) whose leaves hold a value, not a model. Each leaf keeps the mean and variance of the squared error's gradient and Hessian at its value, overall and by quantization bin of each feature (the dynamic quantizer of Mastelini and de Carvalho, 2021). At each test it asks whether a Newton step, of the leaf as it stands or of the two sides of a cut, lowers the loss, and takes the step only when an F-test says so at level `delta`.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features and you want the loss itself, not a proxy such as variance reduction, to decide each split; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) when the relationship drifts. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
+| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates its gradients over every row alike. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row, at `init_pred`. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#sgt_regressor). Its parameter names are river's `tree.SGTRegressor`'s, with `radius` and `std_prop` its `DynamicQuantizer`'s.
+
+#### The update
+
+A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from `init_pred`. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Once $L$ has taken `grace_period` of weight since its last test, for the leaf as it stands and for each cut of each feature (the bins left of it merged against the rest):
+
+```math
+v = -\frac{\bar g}{\bar h + \lambda}, \qquad
+\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
+F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+```
+
+with $\lambda$ = `lambda_value`, $W$ the leaf's weight and, for a cut, the two sides' $\Delta L$ summed plus the split penalty $2\gamma / W$ ($\gamma$ = `gamma`). The candidate of least $\Delta L$ is taken when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`: a cut splits $L$ into two leaves of values $v_{\text{left}}, v_{\text{right}}$; the leaf as it stands moves its value by $v$ and starts its statistics again.
+
+#### Example
+
+**Reach the noise floor on a piecewise-constant target.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Four regions of constant level over three features, uniform noise.
+rng = np.random.default_rng(31)
+n = 4_000
+x0, x1, x2 = rng.uniform(-1.0, 1.0, (3, n))
+level = np.where(x0 > 0.0, np.where(x1 > 0.0, 3.0, 1.0), np.where(x2 > 0.0, -1.0, -3.0))
+y = level + 0.2 * (rng.uniform(size=n) - 0.5)
+df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+
+# The gradient tree and the Hoeffding tree, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1", "x2"], grace_period=50.0)
+sgt = rp.spec.sgt_regressor("sgt", delta=0.01, **kw)
+plain = rp.spec.hoeffding_tree_regressor("plain", leaf_prediction="mean", **kw)
+out = rp.ModelBank([sgt, plain]).fit_predict(df).tail(2_000)
+for name in ("sgt", "plain"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:5} tail MAE: {mae:.3f} (the noise's own: 0.050)")
+```
+
+```text
+sgt   tail MAE: 0.049 (the noise's own: 0.050)
+plain tail MAE: 0.081 (the noise's own: 0.050)
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; a tree whose structure alone is larger is refused.
+
+**Against river.** Over 50 seeds of the four regions above, the tail MAE equals river 0.26.1's `SGTRegressor` to rounding on most seeds. On the rest river is mostly the worse: after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
+
+### `amrules` — adaptive model rules
+
+*API:* [`rheon.spec.amrules`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules) — *Rust:* [`amrules.rs`](../../crates/rheon-core/src/amrules.rs) — *Outputs:* [fields](../OUTPUTS.md#amrules)
+
+A set of rules for each target (Almeida, Ferreira and Gama, 2013; Duarte, Gama and Bifet, 2016), each a conjunction of thresholds `x_f <= t` or `x_f > t`. Each rule has a model of its own: the mean of its rows, a linear model, or whichever of the two has the lower faded error. A default rule takes the rows no rule covers. Each rule grows a literal by the Hoeffding tree's test of variance reduction; when the default rule grows one, the literal starts a new rule. Each rule's ADWIN detector watches its absolute error and drops the rule when it rises, and a row far outside a rule's feature moments does not teach it.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features and you want the fit read as rules; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a tree, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) for a tree that regrows its branches on drift. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_dropped_<t>` (`emit_n_dropped=True`; one rule set per target; no `coef`). |
+| **Cost & state** | A row tests the rules' literals, then scores and teaches the rule that covers it (every covering rule under `ordered_rule_set=False`): its $k$ feature moments, its model, its detector, and while it may grow, one bin a feature. Each rule holds `64` bytes, `16` a literal, `32` a feature, its model and `1,976` for its detector; a rule that may grow adds up to `11 + 48 * max_slots` bytes a feature, within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the rules accumulate every row alike and forget a past concept by their detectors. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules), and output fields in [OUTPUTS.md](../OUTPUTS.md#amrules). Its parameter names are river's `rules.AMRules`'s; `fading_factor` defaults to `0.95` rather than river's `0.99`, which left the higher tail MAE over 20 seeds of two linear pieces (`0.439` against `0.395`).
+
+#### The update
+
+A row $x$ of weight $w$ and target $y$ is learned by the first rule that covers it (each covering rule under `ordered_rule_set=False`), or by the default rule when none does. Once a rule has taken more than `m_min` of Kish weight, it skips the row when its anomaly score falls below `anomaly_threshold`:
+
+```math
+s(x) = \frac{1}{|J|} \sum_{j \in J} \ln \frac{2 v_j}{v_j + (x_j - \mu_j)^2}, \qquad
+J = \{\, j : (x_j - \mu_j)^2 > v_j \,\}
+```
+
+with $\mu_j$ and $v_j$ the rule's weighted mean and variance of feature $j$, and $s = 0$ when $J$ is empty: Cantelli's bound on the probability of so large a deviation, in logs. Otherwise its detector takes $|y - \hat y|$, and a rise drops the rule (the default rule starts again). The rule then updates its moments, its model and its bins at weight $w$. Every `n_min` of Kish weight $n$ it compares the cuts of each feature by variance ratio:
+
+```math
+\mathrm{VR} = 1 - \frac{W_L}{W} \frac{v_L}{v} - \frac{W_R}{W} \frac{v_R}{v}, \qquad
+\varepsilon = \sqrt{\frac{\ln(1/\delta)}{2n}}
+```
+
+and adds the best cut's side of lower variance as a literal when $\mathrm{VR}_1 > 0$ and $\mathrm{VR}_1 - \mathrm{VR}_2 > \varepsilon$ or $\varepsilon <$ `tau` ($\delta$ = `delta`). A prediction is the first covering rule's, the mean of every covering rule's under `ordered_rule_set=False`, or the default rule's.
+
+#### Example
+
+**Learn two linear pieces as rules.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Two linear pieces split at x0 = 0, uniform noise.
+rng = np.random.default_rng(33)
+n = 4_000
+x0, x1, x2 = rng.uniform(-1.0, 1.0, (3, n))
+y = np.where(x0 > 0.0, 2.0 * x1 - x2 + 1.5, -1.5 * x1 + 0.5 * x2 - 1.5)
+y = y + 0.1 * (rng.uniform(size=n) - 0.5)
+df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+
+# The rules, and one linear fit of every row, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1", "x2"])
+rules = rp.spec.amrules("rules", n_min=50.0, delta=0.01, pred_model="ridge", **kw)
+line = rp.spec.ewridge("line", half_life=float("inf"), **kw)
+out = rp.ModelBank([rules, line]).fit_predict(df).tail(2_000)
+for name in ("rules", "line"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:5} tail MAE: {mae:.3f} (the noise's own: 0.025)")
+```
+
+```text
+rules tail MAE: 0.331 (the noise's own: 0.025)
+line  tail MAE: 1.043 (the noise's own: 0.025)
+```
+
+#### Notes
+
+**At the cap.** The rules with the most literals, and among them the least spread in their target, give up their bins and stop growing, and no rule is added; the rules go on learning their models, moments and detectors. Loading a saved bank under a smaller `max_state_bytes` sheds bins, then the newest rules, to fit.
+
+**Against river.** Over 50 seeds of two linear pieces in four features, the tail MAE at the defaults (`n_min=50`, `delta=0.01`) is `0.403` against river 0.26.1's `0.692`, and lower on 49 seeds. The anomaly score there has a pole where a feature's deviation nears one standard deviation, which can mask a spike in another feature, and the linear model truncates a fractional weight to a whole count; neither is copied. A rule there is also dropped when its error falls, which deletes a linear rule on many features while it converges: on a stationary stream in 16 features, the tail MAE was `0.61` with the detectors and `0.09` without. Here a fall empties the detector and keeps the rule. On the example's stream above, a Hoeffding tree with ridge leaves reaches a tail MAE of `0.128` against the rules' `0.331`.
+
+### `arf_regressor` — adaptive random forest regression
+
+*API:* [`rheon.spec.arf_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.arf_regressor) — *Rust:* [`arf/regressor.rs`](../../crates/rheon-core/src/arf/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#arf_regressor)
+
+An adaptive random forest for regression (Gomes et al., 2018): for each target, `n_models` Hoeffding regression trees. Each tree learns from its own Poisson resample of the rows and splits each new leaf on a random subset of the features. Each tree watches its absolute error with two ADWIN detectors. A warning starts a background tree beside it, and a confirmed rise replaces the tree with its background tree. The forest predicts the median of its trees, or their mean.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features whose form changes abruptly, and you want a forest rather than one tree; use [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) for one tree that regrows its branches, or [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) for a smooth fit on a stationary stream. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_replaced_<t>` (`emit_n_replaced=True`; one forest per target; no `coef`). |
+| **Cost & state** | A row walks one path in each tree and its background tree, steps two detectors a tree, and updates an active leaf's observers for its `m` drawn features and its leaf model over all $k$. Each tree reserves `1,976` bytes for each detector, each branch `20` and each leaf `51 + 4m` and its model, an active leaf's observers what [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s do, each tree within `max_state_bytes / (T * n_models)` for $T$ targets (default 256 KiB in all). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate every row alike, and forget a past concept by replacing a tree its drift detector flags. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.arf_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#arf_regressor). Its parameter names are river's `forest.ARFRegressor`'s.
+
+#### The update
+
+Each tree $i$ grows as [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree)'s does, splitting on the `max_features` features each new leaf draws; its leaf model reads all $k$. A row of target $y$ and weight $w$ gives each tree the error $e_i = |y - \hat y_i|$ of its pre-row prediction, and its warning and drift detectors take $e_i$. A rise in the mean of $e_i$ at `warning_delta` starts a background tree; a rise at `adwin_delta` replaces tree $i$ with it. Then tree $i$ and its background tree learn the row at weight $k_i w$, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the median (`aggregation="median"`) or mean of the $\hat y_i$; under `weighted_vote`, weighted by
+
+```math
+v_i = \sum_j \mathrm{MSE}_j - \mathrm{MSE}_i
+```
+
+normalized to sum to $1$, with $\mathrm{MSE}_i$ tree $i$'s weighted squared error since it last started. A detector cut to a lower error is a tree converging, so it replaces nothing. On a stationary linear stream in 16 features, river's rule of acting on a cut either way replaced trees 268 times in 100,000 rows; acting on a rise alone replaced none.
+
+#### Example
+
+**Follow a relationship whose sign flips halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Two linear pieces split at x0 = 0, their sign flipped halfway.
+rng = np.random.default_rng(5)
+n = 8_000
+x0, x1 = rng.uniform(-2.0, 2.0, (2, n))
+sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
+y = sign * np.where(x0 > 0.0, 2.0 + x1, -1.0 - x1) + 0.1 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+# The forest, and the same forest with its detectors off.
+kw = dict(targets=["y"], features=["x0", "x1"])
+forest = rp.spec.arf_regressor("forest", **kw)
+blind = rp.spec.arf_regressor("blind", adwin_delta=0.0, warning_delta=0.0, **kw)
+out = rp.ModelBank([forest, blind]).fit_predict(df).tail(2_000)
+for name in ("forest", "blind"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:6} MAE after the flip: {mae:.3f}")
+```
+
+```text
+forest MAE after the flip: 0.107
+blind  MAE after the flip: 0.191
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their observers and stop splitting, and no background tree is started; the trees go on learning their leaf sums, leaf models and detectors. Loading a saved forest under a smaller `max_state_bytes` sheds observers to fit; a forest whose structure alone is larger is refused.
+
+**Against river.** Over 10 seeds of 2,000 rows of two linear pieces whose sign flips halfway, tail MAE `0.19` against river 0.26.1's `0.61`, lower on all 10.
 
 ## Where to go next
 

@@ -1,5 +1,5 @@
 <!-- kind: record -->
-# The plan archive, part 9 of 10
+# The plan archive, part 9 of 11
 
 Moved out of `docs/records/PLAN.md` on 2026-12-12 (task 704), text unchanged: the plan
 had reached 918 KB of its 920 KB cap. Task 462's entry followed on 2026-12-19 (task 788's

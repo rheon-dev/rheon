@@ -360,6 +360,13 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::HoeffdingTreeRegressor(_)
             | crate::ModelKind::AmfClassifier(_)
             | crate::ModelKind::AmfRegressor(_)
+            | crate::ModelKind::HatClassifier(_)
+            | crate::ModelKind::HatRegressor(_)
+            | crate::ModelKind::ArfClassifier(_)
+            | crate::ModelKind::ArfRegressor(_)
+            | crate::ModelKind::SgtClassifier(_)
+            | crate::ModelKind::SgtRegressor(_)
+            | crate::ModelKind::AmRules(_)
             | crate::ModelKind::HalfSpaceTrees(_)
             | crate::ModelKind::RandomCutForest(_)
     ) {
@@ -619,6 +626,22 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             .zip(m)
             .flat_map(|(f, &n)| (0..n).map(move |c| format!("{f}={c}")))
             .collect()
+    } else if let crate::ModelKind::Hmm {
+        target: Some(_),
+        order,
+        ..
+    } = &spec.model
+    {
+        // A regime's regression: the intercept, the features, `lag<i>`, then
+        // its variance (`Hmm::regime_fit`).
+        let mut t = Vec::with_capacity(spec.features.len() + 2);
+        if spec.fit_intercept {
+            t.push("intercept".to_string());
+        }
+        t.extend(spec.features.iter().cloned());
+        t.extend((1..=order.unwrap_or(0)).map(|i| format!("lag{i}")));
+        t.push("variance".to_string());
+        t
     } else if matches!(
         spec.model,
         crate::ModelKind::KMeans { .. }
@@ -1578,14 +1601,15 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // hmm's state is hidden: per instance, the filtered and predicted
     // posteriors, the state, the row's log-likelihood, `n_eff` and the
     // state means as `coef`.
-    if let crate::ModelKind::Hmm { k, .. } = &spec.model {
+    if let crate::ModelKind::Hmm { k, target, .. } = &spec.model {
         let smoothed = spec.has_smoother();
         let list = spec.smoothed_is_list();
-        let labels = rheon_core::Hmm::labels_with(*k, smoothed);
-        // Flat slots per instance in `pred`: `2*k + 2` when smoothed states
-        // live in `smoothed_state_list`, matching `SpecDerived::per_model`.
+        let labels = rheon_core::Hmm::labels_full(*k, smoothed, target.is_some());
+        // Flat slots per instance in `pred`: `2*k + 2` (and `pred` under a
+        // target) when smoothed states live in `smoothed_state_list`,
+        // matching `SpecDerived::per_model`.
         let flat_slots = if list {
-            rheon_core::Hmm::n_outputs_for(*k)
+            rheon_core::Hmm::n_outputs_full(*k, false, target.is_some())
         } else {
             labels.len()
         };
@@ -1607,11 +1631,18 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     Some((kind, s)) => (kind, s.parse().ok()),
                     None => (l.as_str(), None),
                 };
-                let mut m = FieldMeta::new(format!("{l}{suffix}"), kind)
-                    .decay(suffix, d)
-                    .src(src);
+                // `pred_<t>` is the target's, the regime-weighted mean,
+                // named as every model's prediction of a target is.
+                let name = match l.as_str() {
+                    "pred" => format!("pred_{}{suffix}", spec.targets[0]),
+                    _ => format!("{l}{suffix}"),
+                };
+                let mut m = FieldMeta::new(name, kind).decay(suffix, d).src(src);
                 m.columns = Some(spec.features.clone());
                 m.state = state;
+                if l == "pred" {
+                    m = m.target(&spec.targets[0]);
+                }
                 fields.push(m);
             }
             if smoothed {
@@ -1641,12 +1672,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // Classification models predict a label, not a number: per instance, the
     // class the row is assigned to and one posterior per class (read before
     // the row is learned), `weight_sum`, and (where `has_coef()`) `coef`.
-    if let Some(classes) = match &spec.model {
-        crate::ModelKind::EwClass { classes, .. } => Some(classes),
-        crate::ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
-        crate::ModelKind::AmfClassifier(t) => Some(&t.classes),
-        _ => None,
-    } {
+    if let Some(classes) = spec.model.classes() {
         let n_slots = 1 + classes.len();
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {
@@ -1676,6 +1702,14 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     .decay(suffix, d)
                     .src(Source::NEff(mi)),
             );
+            // The trees' changes on a drift before the row, where asked.
+            if let Some((name, _)) = counts_field(spec) {
+                fields.push(
+                    FieldMeta::new(format!("{name}{suffix}"), name)
+                        .decay(suffix, d)
+                        .src(Source::ExtraId(mi * extra_width(spec))),
+                );
+            }
             if spec.model.has_coef() {
                 fields.push(
                     FieldMeta::new(format!("coef{suffix}"), "coef")
@@ -2576,6 +2610,27 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 );
             }
         }
+        // The trees' and the rules' own changes on a drift before the row:
+        // one count for a classifier, one a target otherwise.
+        if let Some((name, per_target)) = counts_field(spec) {
+            let w = extra_width(spec);
+            if per_target {
+                for (t_i, t) in spec.targets.iter().enumerate() {
+                    fields.push(
+                        FieldMeta::new(format!("{name}_{t}{suffix}"), name)
+                            .decay(suffix, d)
+                            .target(t)
+                            .src(Source::ExtraId(mi * w + t_i)),
+                    );
+                }
+            } else {
+                fields.push(
+                    FieldMeta::new(format!("{name}{suffix}"), name)
+                        .decay(suffix, d)
+                        .src(Source::ExtraId(mi * w)),
+                );
+            }
+        }
         if matches!(&spec.model, crate::ModelKind::Krls(k) if k.emit_n_atoms) {
             fields.push(
                 FieldMeta::new(format!("n_atoms{suffix}"), "n_atoms")
@@ -2741,6 +2796,20 @@ pub(super) fn slot_labels(spec: &Spec) -> Vec<String> {
     out
 }
 
+/// The field of the trees' and the rules' own changes on a drift, where
+/// the spec asks for it: its name, and whether it is one a target (else
+/// one, a classifier's).
+fn counts_field(spec: &Spec) -> Option<(&'static str, bool)> {
+    match &spec.model {
+        crate::ModelKind::ArfClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
+        crate::ModelKind::HatClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
+        crate::ModelKind::ArfRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
+        crate::ModelKind::HatRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
+        crate::ModelKind::AmRules(t) if t.emit_n_dropped => Some(("n_dropped", true)),
+        _ => None,
+    }
+}
+
 /// Values a row writes per instance into the extras buffer: one per target
 /// for `lasso`'s selected penalty and `huber`'s scale, and `vector_ar`'s
 /// statistic and p-value per test with its order under `select`.
@@ -2758,6 +2827,7 @@ pub fn extra_width(spec: &Spec) -> usize {
             2 * v.causality.as_ref().map_or(0, Vec::len) + usize::from(v.select.is_some())
         }
         crate::ModelKind::Krls(k) if k.emit_n_atoms => 1,
+        _ if counts_field(spec).is_some() => spec.m(),
         crate::ModelKind::Glm {
             emit_se_eta: true, ..
         } => spec.m(),

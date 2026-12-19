@@ -558,12 +558,7 @@ fn extract(
             // null on every row. A scoring call may leave a target out.
             if t.is_formula() || optional(c) {
                 Ok(vec![f64::NAN; chunk.height()])
-            } else if let Some(classes) = match &spec.model {
-                ModelKind::EwClass { classes, .. } => Some(classes),
-                ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
-                ModelKind::AmfClassifier(t) => Some(&t.classes),
-                _ => None,
-            } {
+            } else if let Some(classes) = spec.model.classes() {
                 label_column(chunk, spec, "label", "classes", c, classes, layout)
             } else if let ModelKind::Bandit(b) = &spec.model
                 && defs.len() > 1
@@ -3137,6 +3132,7 @@ impl Bank {
                     label_max_age: stream.label_max_age,
                     label_inherited: stream.persisted.label_inherited.is_some(),
                     closes: self.summary_closes(spec),
+                    drift_changes: stream.drift_changes(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }
@@ -3177,16 +3173,7 @@ impl Bank {
         let keep = |ci: usize, role: Role| -> Option<bool> {
             match role {
                 Role::Target if s.model.is_unsupervised() => None,
-                Role::Target
-                    if matches!(
-                        s.model,
-                        ModelKind::EwClass { .. }
-                            | ModelKind::HoeffdingTreeClassifier(_)
-                            | ModelKind::AmfClassifier(_)
-                    ) =>
-                {
-                    Some(false)
-                }
+                Role::Target if s.model.is_classifier() => Some(false),
                 Role::Target
                     if matches!(s.model, ModelKind::Bandit(_)) && ci == s.features.len() + 1 =>
                 {

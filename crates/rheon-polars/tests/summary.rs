@@ -413,6 +413,10 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 // Under group_close = ["flag"] (PLAN 709); null elsewhere.
                 "groups_closed_flag",
                 "close_flags_ignored",
+                // The trees' and the rules' changes on a drift (PLAN 819);
+                // null where the model keeps none.
+                "n_replaced",
+                "n_dropped",
                 // The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
                 "settled_frac",
                 "weight_sum_settled",
@@ -735,7 +739,7 @@ fn predict_moves_nothing_and_an_unseen_group_or_empty_bank_is_empty() {
     let empty = Bank::new(specs).unwrap();
     let s = empty.summary(0, None).unwrap();
     assert_eq!(s.height(), 0);
-    assert_eq!(s.width(), 30);
+    assert_eq!(s.width(), 32);
     let d = empty.describe(0, None).unwrap();
     assert_eq!(d.height(), 0);
     assert_eq!(d.width(), 9);
@@ -1287,6 +1291,55 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         (
             "amf_regressor",
             r#"{"type": "amf_regressor", "n_estimators": 3, "seed": 7}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "hat_classifier",
+            r#"{"type": "hat_classifier", "classes": ["up", "down"], "seed": 7}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "hat_regressor",
+            r#"{"type": "hat_regressor", "seed": 7}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "sgt_classifier",
+            r#"{"type": "sgt_classifier", "classes": ["up", "down"]}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "sgt_regressor",
+            r#"{"type": "sgt_regressor"}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "amrules",
+            r#"{"type": "amrules"}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "arf_classifier",
+            r#"{"type": "arf_classifier", "classes": ["up", "down"]}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "arf_regressor",
+            r#"{"type": "arf_regressor"}"#,
             r#"["y"]"#,
             r#"["x0", "x1"]"#,
             false,

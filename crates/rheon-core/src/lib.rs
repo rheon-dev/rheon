@@ -196,6 +196,7 @@ mod tdigest_model;
 /// sizes, held within what a Windows runner can commit.
 #[cfg(test)]
 mod test_pool;
+mod tree_columns;
 mod tree_drift;
 mod vector_ar;
 mod warmup;
@@ -360,6 +361,7 @@ pub use health_ks::{
 };
 pub use hmm::{
     EwCovSpherical, EwFactor, Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, HmmParams, Stabilized,
+    SwitchingCfg,
 };
 pub use hoeffding_tree_classifier::{
     DEFAULT_NB_PRIOR_ODDS, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, LeafPrediction,

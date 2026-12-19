@@ -63,6 +63,17 @@ LEFT_OUT = {
     "across the entire stream rather than tracked",
     "amf_regressor": "does not decay past history, so a drifting level is averaged "
     "across the entire stream rather than tracked",
+    "hat_regressor": "does not decay past history: it replaces a branch only once its "
+    "error rises past a drift test, so a steadily drifting level is followed in steps "
+    "rather than tracked",
+    "sgt_regressor": "does not decay past history, so a drifting level is averaged "
+    "across the entire stream rather than tracked",
+    "amrules": "does not decay past history: it drops a rule only once its error rises "
+    "past a drift test, so a steadily drifting level is followed in steps rather than "
+    "tracked",
+    "arf_regressor": "does not decay past history: it replaces a tree only once its error "
+    "rises past a drift test, so a steadily drifting level is followed in steps rather than "
+    "tracked",
 }
 
 

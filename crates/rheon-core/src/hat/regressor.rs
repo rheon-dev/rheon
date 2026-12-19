@@ -31,7 +31,10 @@ use crate::hoeffding_tree_regressor::qo::{
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
-use crate::model::{Reason, StateError, Step, all_usable, check_dims, check_min_weight, usable};
+use crate::model::{
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_dims,
+    check_min_weight, check_schema, usable,
+};
 use crate::philox::{DrawStream, LANE_HAT_BOOTSTRAP};
 
 /// Packed model-level header bytes.
@@ -85,7 +88,7 @@ pub struct HatRegressorCfg {
     /// testing a swap or prune (`>= 1`; default `300`).
     pub drift_window_threshold: u64,
     /// ADWIN drift confidence in `(0, 1)` at each node (default `0.002`).
-    pub drift_delta: f64,
+    pub adwin_delta: f64,
     /// Maximum window width of each node's ADWIN detector (default `2048`).
     pub adwin_max_width: u64,
     /// Significance level in `(0, 1)` for the two-sided Welch `z`-test
@@ -101,11 +104,16 @@ pub struct HatRegressorCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// Emit `n_replaced` (`Int64`): the subtrees replaced by their
+    /// alternates before the row (default `false`).
+    #[serde(default)]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for HatRegressorCfg {
     fn default() -> Self {
         Self {
+            emit_n_replaced: false,
             n_features: 1,
             n_targets: 1,
             grace_period: 200.0,
@@ -120,7 +128,7 @@ impl Default for HatRegressorCfg {
             max_depth: None,
             bootstrap_sampling: true,
             drift_window_threshold: 300,
-            drift_delta: 0.002,
+            adwin_delta: 0.002,
             adwin_max_width: DEFAULT_HAT_ADWIN_MAX_WIDTH,
             switch_significance: 0.05,
             min_weight: 0.0,
@@ -241,7 +249,7 @@ impl HatRegressorCfg {
 
     #[inline]
     fn adwin_cfg(&self) -> crate::drift::AdwinCfg {
-        hat_adwin_cfg(self.drift_delta, self.adwin_max_width, AdwinRange::Window)
+        hat_adwin_cfg(self.adwin_delta, self.adwin_max_width, AdwinRange::Window)
     }
 
     #[inline]
@@ -310,7 +318,7 @@ impl HatRegressorCfg {
         }
         validate_hat_drift(
             k_name,
-            self.drift_delta,
+            self.adwin_delta,
             self.switch_significance,
             self.drift_window_threshold,
             self.adwin_max_width,
@@ -327,10 +335,12 @@ impl HatRegressorCfg {
             let cap = self.cap();
             if need > cap {
                 no.refuse(format!(
-                    "{k_name}: {} target(s) with {} features need {need} bytes, past \
-                     max_state_bytes ({cap}). Raise max_state_bytes to at least {need} or lower \
-                     max_slots.",
-                    self.n_targets, self.n_features
+                    "{k_name}: {} target(s) with {} features need {need} bytes, past {cap_w}. \
+                     {raise_w} or lower max_slots.",
+                    self.n_targets,
+                    self.n_features,
+                    cap_w = crate::cap_words::cap_paren(cap),
+                    raise_w = crate::cap_words::raise_at_least(need)
                 ));
             }
         }
@@ -1370,12 +1380,6 @@ impl HatRegressor {
         self.trees[target].target_weight
     }
 
-    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.extend(self.trees.iter().map(|t| t.target_weight));
-        true
-    }
-
     pub fn total_leaves(&self) -> usize {
         self.trees.iter().map(|t| t.leaves.len()).sum()
     }
@@ -1386,6 +1390,18 @@ impl HatRegressor {
 
     pub fn n_alternate_trees(&self) -> u64 {
         self.trees.iter().map(|t| t.n_alternate_trees).sum()
+    }
+
+    /// `emit_n_replaced`'s extra: each target's subtrees replaced by their alternates before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_replaced.then(|| Extra::Counts {
+            counts: self
+                .trees
+                .iter()
+                .map(|t| t.n_switch_alternate_trees as f64)
+                .collect(),
+        })
     }
 
     pub fn n_switch_alternate_trees(&self) -> u64 {
@@ -1426,7 +1442,7 @@ impl HatRegressor {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -1440,7 +1456,7 @@ impl HatRegressor {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -1490,7 +1506,7 @@ impl HatRegressor {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.share_weights();
@@ -1502,7 +1518,7 @@ impl HatRegressor {
             return;
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         self.target_n_eff_into(&mut out.target_n_eff);
         out.pred.clear();
@@ -1518,20 +1534,9 @@ impl HatRegressor {
         out.share_weights();
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
-    pub fn step_into(
+    /// Out-of-sample prediction, then the row's update of each target's
+    /// tree whose target the row holds.
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1564,11 +1569,111 @@ impl HatRegressor {
             }
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for HatRegressor {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a target's tree no row of
+    /// that target has reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        self.predict_into(x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    /// Each target's own weight: the rows on which that target was present.
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.extend(self.trees.iter().map(|t| t.target_weight));
+        true
+    }
+
+    /// The run's cap: each tree gives up what it can (observers, then live
+    /// alternates) to fit under a smaller one ([`HatRegressor::try_set_state_cap`]).
+    /// A cap the structure cannot fit under is set as it stands, and
+    /// [`Self::held_state`] then has the load refused in the cap's words.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if self.try_set_state_cap(cap).is_err() {
+            self.cfg.max_state_bytes = cap;
+        }
+    }
+
+    /// The bytes the trees hold to their cap, and the cap.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.reserved_bytes(), self.cfg.cap()))
+    }
+
+    /// The trees' packed bytes as their cap holds them.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::HatRegressor(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::HatRegressor(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "hat_regressor",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        self.cfg.n_targets
     }
 }
 
@@ -1642,7 +1747,7 @@ mod tests {
             grace_period: 30.0,
             delta: 0.01,
             drift_window_threshold: 120,
-            drift_delta: 0.01,
+            adwin_delta: 0.01,
             leaf_prediction: RegLeafPrediction::Mean,
             seed: 5,
             ..Default::default()
@@ -1774,7 +1879,7 @@ mod tests {
             m.step(&x, &[Some(y)], 1.0, 1.0);
         }
         assert!(!m.trees[0].branches.is_empty());
-        let (d, w) = (cfg.drift_delta, cfg.adwin_max_width);
+        let (d, w) = (cfg.adwin_delta, cfg.adwin_max_width);
         for (what, other) in [
             ("max_width", hat_adwin_cfg(d, 2 * w, AdwinRange::Window)),
             ("delta", hat_adwin_cfg(0.01, w, AdwinRange::Window)),

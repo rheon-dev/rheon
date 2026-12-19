@@ -96,6 +96,13 @@ impl ModelKind {
         "gmm",
         "amf_classifier",
         "amf_regressor",
+        "hat_classifier",
+        "hat_regressor",
+        "sgt_classifier",
+        "sgt_regressor",
+        "amrules",
+        "arf_classifier",
+        "arf_regressor",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -149,6 +156,13 @@ impl ModelKind {
             ModelKind::Gmm(_) => "gmm",
             ModelKind::AmfClassifier(_) => "amf_classifier",
             ModelKind::AmfRegressor(_) => "amf_regressor",
+            ModelKind::HatClassifier(_) => "hat_classifier",
+            ModelKind::HatRegressor(_) => "hat_regressor",
+            ModelKind::ArfClassifier(_) => "arf_classifier",
+            ModelKind::ArfRegressor(_) => "arf_regressor",
+            ModelKind::SgtClassifier(_) => "sgt_classifier",
+            ModelKind::SgtRegressor(_) => "sgt_regressor",
+            ModelKind::AmRules(_) => "amrules",
         }
     }
 
@@ -167,7 +181,11 @@ impl ModelKind {
     pub fn targets_slot_column(&self) -> Option<&str> {
         match self {
             ModelKind::Bocpd { hazard_col, .. } => hazard_col.as_deref(),
-            ModelKind::Hmm { exog_tvtp, .. } => exog_tvtp.as_deref(),
+            ModelKind::Hmm {
+                exog_tvtp,
+                target: None,
+                ..
+            } => exog_tvtp.as_deref(),
             _ => None,
         }
     }
@@ -228,6 +246,13 @@ impl ModelKind {
                 | ModelKind::HoeffdingTreeRegressor(_)
                 | ModelKind::AmfClassifier(_)
                 | ModelKind::AmfRegressor(_)
+                | ModelKind::HatClassifier(_)
+                | ModelKind::HatRegressor(_)
+                | ModelKind::ArfClassifier(_)
+                | ModelKind::ArfRegressor(_)
+                | ModelKind::SgtClassifier(_)
+                | ModelKind::SgtRegressor(_)
+                | ModelKind::AmRules(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::RandomCutForest(_)
         )
@@ -675,6 +700,27 @@ impl ModelKind {
         }
     }
 
+    /// The classes a classifier's spec lists, in the order its posteriors
+    /// are written: `ew_class`'s and each tree's, forest's or ensemble's
+    /// that reads a column of classes. `None` for every other kind.
+    pub fn classes(&self) -> Option<&[String]> {
+        match self {
+            ModelKind::EwClass { classes, .. } => Some(classes),
+            ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
+            ModelKind::AmfClassifier(t) => Some(&t.classes),
+            ModelKind::HatClassifier(t) => Some(&t.classes),
+            ModelKind::ArfClassifier(t) => Some(&t.classes),
+            ModelKind::SgtClassifier(t) => Some(&t.classes),
+            _ => None,
+        }
+    }
+
+    /// Whether the spec classifies a column of classes
+    /// ([`ModelKind::classes`]).
+    pub fn is_classifier(&self) -> bool {
+        self.classes().is_some()
+    }
+
     /// True for the models that predict no target as a number: the
     /// unsupervised ones, `ew_class`, whose target is a label it
     /// classifies, `bandit`, which recommends an arm and scores each arm,
@@ -688,12 +734,14 @@ impl ModelKind {
     /// `pred`, not targets × combos.
     pub fn predicts_no_target(&self) -> bool {
         self.is_unsupervised()
+            || self.is_classifier()
             || matches!(
                 self,
-                ModelKind::EwClass { .. }
-                    | ModelKind::HoeffdingTreeClassifier(_)
-                    | ModelKind::AmfClassifier(_)
-                    | ModelKind::SeqTest { .. }
+                ModelKind::SeqTest { .. }
+                    // With a target, `hmm`'s outputs are the regimes' and the
+                    // regime-weighted mean, not a regression's per-target
+                    // prediction with residuals.
+                    | ModelKind::Hmm { .. }
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
                     | ModelKind::Garch { .. }

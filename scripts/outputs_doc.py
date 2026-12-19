@@ -58,6 +58,10 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "krls",
         "hoeffding_tree_regressor",
         "amf_regressor",
+        "hat_regressor",
+        "sgt_regressor",
+        "amrules",
+        "arf_regressor",
     ),
     "Covariance, moments, and dependence": (
         "ew_cov",
@@ -86,6 +90,9 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "ew_class",
         "hoeffding_tree_classifier",
         "amf_classifier",
+        "hat_classifier",
+        "sgt_classifier",
+        "arf_classifier",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -427,6 +434,17 @@ MEANING: dict[str, str] = {
     "n_atoms": (
         "number of dictionary atoms (or window rows, under a window) in the fit before this row"
     ),
+    "n_replaced": (
+        "the trees (`arf_classifier`) or subtrees replaced by their alternates "
+        "(`hat_classifier`) on a drift before this row"
+    ),
+    "n_replaced_<t>": (
+        "`<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates "
+        "(`hat_regressor`) on a drift before this row"
+    ),
+    "n_dropped_<t>": (
+        "`<t>`'s rules dropped on a drift before this row, the default rule among them"
+    ),
     "pc<j>_var": (
         "the variance along component `<j>`, from 0: its eigenvalue, times Bessel's correction at "
         "Kish's effective size"
@@ -639,6 +657,9 @@ ALSO_NULL: dict[str, str] = {
     "state": UNTIL_SEEDED,
     "huber_scale_<t>": "until the target has a scale above 0",
     "n_atoms": "never",
+    "n_replaced": "never",
+    "n_replaced_<t>": "never",
+    "n_dropped_<t>": "never",
     **{
         f"pc<j>_{s}": (
             "while withheld, and while the component is not told apart from the one above it "
@@ -678,6 +699,10 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("hmm", "pred_<t>"): (
+        "with a `target`, the prediction for `<t>` before this row: each regime's regression "
+        "mean, weighted by `predicted_state<j>`"
+    ),
     ("tdigest", "q<level>_<t>"): (
         "the quantile of `<t>` at `<level>` over the rows before this one, read from its digest "
         "before the row is added"
@@ -745,6 +770,10 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
 ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
+    ("hmm", "pred_<t>"): (
+        "while withheld, which includes the `warm_rows` learned rows that fit the regimes and "
+        "the rows before the target's `order` lags are in hand"
+    ),
     ("dcc", "var_<t>"): "while withheld, and before the target's margin's start is fitted",
     ("dcc", "corr_<a>_<b>"): (
         "while withheld, before the correlation's start is fitted, and while a learned start's "
@@ -809,6 +838,18 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         ("amf_classifier", s): "while withheld, before any row has carried a class"
         for s in ("class", "p_<label>")
     },
+    **{
+        ("hat_classifier", s): "while withheld, before any row has carried a class"
+        for s in ("class", "p_<label>")
+    },
+    **{
+        ("sgt_classifier", s): "while withheld, before any row has carried a class"
+        for s in ("class", "p_<label>")
+    },
+    **{
+        ("arf_classifier", s): "while withheld, before any row has carried a class"
+        for s in ("class", "p_<label>")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -829,6 +870,11 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         {"smooth_lag": 5, "emit_smoothed_se": True, "emit_loglik": True, "emit_mahal": True},
     ),
     "krls": ("emit_n_atoms=True", {"emit_n_atoms": True}),
+    "hat_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "hat_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "arf_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "arf_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
+    "amrules": ("emit_n_dropped=True", {"emit_n_dropped": True}),
     "glm": ("emit_se_eta=True", {"emit_se_eta": True}),
     "dependence": (
         'measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50',
@@ -841,7 +887,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
     "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
     "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
-    "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
+    "hmm": ('target="y", smooth_lag=5', {"target": "y", "smooth_lag": 5}),
 }
 
 #: What a model writes when it writes nothing per row.
@@ -1103,6 +1149,14 @@ OPTIONAL: list[tuple[str, str]] = [
         '(`leaf_interval_kind="conformal"`), null beside a null prediction, while a leaf sketch '
         "is empty, or while the leaf scale is undefined or the conformal window is too short",
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
+    ),
+    (
+        "`emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target "
+        "on `arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift "
+        "before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
+        "the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), "
+        "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor) and "
+        "[`amrules`](#amrules) tables",
     ),
     (
         "`emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row",
@@ -1502,6 +1556,8 @@ def stem(
             "pred",
             "resid",
             "huber_scale",
+            "n_replaced",
+            "n_dropped",
             "penalty_selected",
             "log_e_pos",
             "log_e_neg",
@@ -1648,13 +1704,16 @@ def main() -> None:
                     "m", **{k: v for k, v in kw.items() if v is not None}
                 )
                 more, known = dtypes(switched), known_at(switched)
+                # A switch may add targets (`hmm`'s regression), whose
+                # fields stem by the switched spec's own.
+                targets = tuple(switched.get("targets") or ())
                 rows = []
                 for f, dtype in more.items():
                     if f in declared:
                         continue
                     s = stem(f, targets, features, terms)
-                    null = ALSO_NULL.get(s, "**undocumented**")
-                    meaning = MEANING.get(s, "**undocumented**")
+                    null = ALSO_NULL_BY_MODEL.get((name, s), ALSO_NULL.get(s, "**undocumented**"))
+                    meaning = MEANING_BY_MODEL.get((name, s), MEANING.get(s, "**undocumented**"))
                     rows.append((f"`{f}`", f"`{dtype}`", meaning, null, known[f]))
                 print(f"\nUnder `{switch}`, it also writes:\n")
                 print(table(FIELD_HEAD, rows))

@@ -4,7 +4,7 @@
 //!
 //! 1. Tier 1: deterministic Philox stream reproducibility and seed/group/slot
 //!    independence.
-//! 2. Tier 2: exact Oza–Russell boosting weight/lambda equations (`< 1e-13`),
+//! 2. Tier 2: exact Oza–Russell boosting weight/lambda_value equations (`< 1e-13`),
 //!    all five Leveraging Bagging resampling rules (`bag`, `me`, `half`, `wt`,
 //!    `subag`), and multi-learner wrapping (`HoeffdingTree*`, `EwClass`, `Sgd`,
 //!    `EwRidge`, `HatClassifier`, `SgtClassifier`, `AmRules`, `OnlineModelMember`).
@@ -295,7 +295,7 @@ fn tier2_boosting_matches_a_mirror_multiclass_weighted_with_replacement_and_bole
             n_classes: 3,
             n_models: nm,
             method,
-            drift_delta: Some(0.05),
+            adwin_delta: Some(0.05),
             seed: 21,
             group_id: 3,
             slot_id: 9,
@@ -447,7 +447,7 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
     //   adaboost:  acc=0.7679 ll=0.5859
     //   lev_bag:   acc=0.8272 ll=0.4228
     //   bole:      acc=0.7591 ll=0.6101
-    let run_bag = |method: BaggingMethod, lambda: f64| -> (f64, f64) {
+    let run_bag = |method: BaggingMethod, lambda_value: f64| -> (f64, f64) {
         let (mut acc, mut ll) = (0.0, 0.0);
         for seed in 0..10u64 {
             let mut rng = SplitMix64::new(618_001 + seed);
@@ -456,7 +456,7 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
                     n_classes: 2,
                     n_models: 10,
                     method,
-                    lambda,
+                    lambda_value,
                     seed,
                     ..Default::default()
                 },
@@ -680,7 +680,7 @@ fn tier3_abrupt_drift_clf_e2_crushes_bugged_river_adwin_bagging_and_boosting() {
                 n_classes: 2,
                 n_models: 10,
                 method: BaggingMethod::Leveraging(LeveragingRule::Bag),
-                lambda: 6.0,
+                lambda_value: 6.0,
                 seed,
                 ..Default::default()
             },
@@ -692,7 +692,7 @@ fn tier3_abrupt_drift_clf_e2_crushes_bugged_river_adwin_bagging_and_boosting() {
                 n_classes: 2,
                 n_models: 10,
                 method: BoostingMethod::Adwin,
-                drift_delta: Some(0.002),
+                adwin_delta: Some(0.002),
                 seed,
                 ..Default::default()
             },
@@ -1127,7 +1127,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
     assert!(
         OnlineBaggingClassifier::new(
             OnlineBaggingClassifierCfg {
-                lambda: 0.0,
+                lambda_value: 0.0,
                 ..Default::default()
             },
             t_clf.clone(),
@@ -1137,7 +1137,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
     assert!(
         OnlineBaggingClassifier::new(
             OnlineBaggingClassifierCfg {
-                drift_delta: 1.0,
+                adwin_delta: 1.0,
                 ..Default::default()
             },
             t_clf.clone(),
@@ -1178,7 +1178,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
         OnlineBoostingClassifier::new(
             OnlineBoostingClassifierCfg {
                 method: BoostingMethod::Adwin,
-                drift_delta: None,
+                adwin_delta: None,
                 ..Default::default()
             },
             t_clf.clone(),
@@ -1255,7 +1255,7 @@ proptest! {
                     n_classes: 2,
                     n_models,
                     method,
-                    lambda: if matches!(method, BaggingMethod::Leveraging(_)) { 3.0 } else { 1.0 },
+                    lambda_value: if matches!(method, BaggingMethod::Leveraging(_)) { 3.0 } else { 1.0 },
                     seed,
                     ..Default::default()
                 },

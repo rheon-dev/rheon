@@ -60,8 +60,8 @@ pub fn draw_slot(spec: &Spec) -> u64 {
 /// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
 /// `FixedState::default().hash_one(key)` for a grouped spec whose model
 /// draws from a Philox stream (`bandit`, `random_cut_forest`,
-/// `half_space_trees`, `amf_classifier` and `amf_regressor`, the ones that
-/// do), and `0` for any other spec.
+/// `half_space_trees`, `amf_classifier`, `amf_regressor`, `hat_classifier`
+/// and `hat_regressor`, the ones that do), and `0` for any other spec.
 ///
 /// A draw stream's identity is this hash, not the key: two groups whose
 /// keys hash alike draw alike. [`rheon_core::FixedHasher`] is a table's
@@ -80,6 +80,10 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::AmfClassifier(_)
                 | ModelKind::AmfRegressor(_)
+                | ModelKind::HatClassifier(_)
+                | ModelKind::HatRegressor(_)
+                | ModelKind::ArfClassifier(_)
+                | ModelKind::ArfRegressor(_)
         )
     {
         return 0;
@@ -254,11 +258,13 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
             k,
             smooth_lag,
             smooth_span,
+            target,
             ..
         } => {
-            return Ok(Hmm::n_outputs_with(
+            return Ok(Hmm::n_outputs_full(
                 *k,
                 smooth_lag.is_some() || smooth_span.is_some(),
+                target.is_some(),
             ));
         }
         ModelKind::Ar { .. } | ModelKind::VectorAr(_) => return Ok(spec.m()),
@@ -295,9 +301,11 @@ pub(crate) fn model_holds_data_part(spec: &Spec) -> Result<bool, String> {
             warm_span,
             smooth_span,
             means,
+            coefs,
             ..
         } => {
-            return Ok((warm_span.is_some() && means.is_none()) || smooth_span.is_some());
+            return Ok((warm_span.is_some() && means.is_none() && coefs.is_none())
+                || smooth_span.is_some());
         }
         _ => {}
     }
@@ -1382,6 +1390,43 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 draw_slot(spec),
             )?)?,
         ))),
+        ModelKind::HatClassifier(_) => Ok(AnyModel::HatClassifier(Box::new(
+            rheon_core::HatClassifier::new(crate::spec::hat_classifier_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::HatRegressor(_) => Ok(AnyModel::HatRegressor(Box::new(
+            rheon_core::HatRegressor::new(crate::spec::hat_regressor_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::ArfClassifier(_) => Ok(AnyModel::ArfClassifier(Box::new(
+            rheon_core::ArfClassifier::new(crate::spec::arf_classifier_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::ArfRegressor(_) => Ok(AnyModel::ArfRegressor(Box::new(
+            rheon_core::ArfRegressor::new(crate::spec::arf_regressor_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::SgtClassifier(_) => Ok(AnyModel::SgtClassifier(Box::new(
+            rheon_core::SgtClassifier::new(crate::spec::sgt_classifier_cfg(spec)?)?,
+        ))),
+        ModelKind::SgtRegressor(_) => Ok(AnyModel::SgtRegressor(Box::new(
+            rheon_core::SgtRegressor::new(crate::spec::sgt_regressor_cfg(spec)?)?,
+        ))),
+        ModelKind::AmRules(_) => Ok(AnyModel::AmRules(Box::new(rheon_core::AmRules::new(
+            crate::spec::amrules_cfg(spec)?,
+        )?))),
         ModelKind::Bandit(_) => Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::new(
             crate::spec::bandit_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),

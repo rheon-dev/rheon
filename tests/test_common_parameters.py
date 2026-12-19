@@ -64,6 +64,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 from test_model_registry import MINIMAL
 
@@ -138,9 +139,17 @@ NO_FEATURES = frozenset(
 ONE_FEATURE = frozenset({"isotonic"})
 #: The randomized tree kinds whose Philox feature-split draws index the
 #: cumulative feature spans in ``features`` order, so reversing ``features``
-#: draws a different random tree.
+#: draws a different random tree. The adaptive random forests draw each
+#: leaf's subset of features by index the same way.
 RANDOM_FEATURE_ORDER = frozenset(
-    {"half_space_trees", "random_cut_forest", "amf_classifier", "amf_regressor"}
+    {
+        "half_space_trees",
+        "random_cut_forest",
+        "amf_classifier",
+        "amf_regressor",
+        "arf_classifier",
+        "arf_regressor",
+    }
 )
 #: The kinds whose clock parameters are rates, which have no unit on a
 #: temporal clock: ``hawkes``' ``kernel_decays`` is refused there, by name.
@@ -274,7 +283,7 @@ def frame(variant: str, df: pl.DataFrame | None = None) -> pl.DataFrame:
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+    if kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))

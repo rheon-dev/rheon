@@ -464,7 +464,8 @@ mod generated {
                 Some(Extra::LeafInterval { values: v }),
             ) => same_slice(u, v),
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
-            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => {
+            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v }))
+            | (Some(Extra::Counts { counts: u }), Some(Extra::Counts { counts: v })) => {
                 same_slice(u, v)
             }
             _ => false,
@@ -1374,6 +1375,16 @@ mod generated {
         }
 
         #[test]
+        fn hmm_switching(rows in stream(1, false), split in 0usize..60) {
+            contract(|| Hmm::new(hmm_switching_cfg(1, false)).unwrap(), &rows, split)?;
+        }
+
+        #[test]
+        fn hmm_switching_given(rows in stream(1, false), split in 0usize..60) {
+            contract(|| Hmm::new(hmm_switching_cfg(2, true)).unwrap(), &rows, split)?;
+        }
+
+        #[test]
         fn rcov(rows in stream(0, false), split in 0usize..60) {
             contract(|| Rcov::new(rcov_cfg()).unwrap(), &rows, split)?;
         }
@@ -2074,6 +2085,53 @@ mod generated {
         fn amf_regressor(rows in stream(2, false), split in 0usize..60, scale in 0usize..3) {
             let step_scale = [AmfStepScale::Residual, AmfStepScale::Target, AmfStepScale::Absolute][scale];
             contract(|| AmfRegressor::new(AmfRegressorCfg { step_scale, ..amf_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `hat_classifier` on bounded stream across splits, with and without bootstrap weights.
+        #[test]
+        fn hat_classifier(rows in stream(2, true), split in 0usize..60, boot in proptest::bool::ANY) {
+            contract(|| HatClassifier::new(HatClassifierCfg { bootstrap_sampling: boot, ..hat_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `hat_regressor` on bounded stream across splits, under each leaf prediction.
+        #[test]
+        fn hat_regressor(rows in stream(2, false), split in 0usize..60, leaf in 0usize..3) {
+            let leaf_prediction = [RegLeafPrediction::Mean, RegLeafPrediction::Model, RegLeafPrediction::Adaptive][leaf];
+            contract(|| HatRegressor::new(HatRegressorCfg { leaf_prediction, ..hat_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `sgt_classifier` on bounded stream across splits, of two classes and of three.
+        #[test]
+        fn sgt_classifier(rows in stream(2, true), split in 0usize..60, softmax in proptest::bool::ANY) {
+            let n_classes = if softmax { 3 } else { 2 };
+            contract(|| SgtClassifier::new(SgtClassifierCfg { n_classes, ..sgt_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `sgt_regressor` on bounded stream across splits, the bin width set or adaptive.
+        #[test]
+        fn sgt_regressor(rows in stream(2, false), split in 0usize..60, fixed in proptest::bool::ANY) {
+            let radius = fixed.then_some(0.5);
+            contract(|| SgtRegressor::new(SgtRegressorCfg { radius, ..sgt_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `amrules` on bounded stream across splits, ordered or every match.
+        #[test]
+        fn amrules(rows in stream(2, false), split in 0usize..60, ordered in proptest::bool::ANY) {
+            contract(|| AmRules::new(AmRulesCfg { ordered_rule_set: ordered, ..amrules_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `arf_classifier` on bounded stream across splits, of two classes and of three.
+        #[test]
+        fn arf_classifier(rows in stream(2, true), split in 0usize..60, three in proptest::bool::ANY) {
+            let n_classes = if three { 3 } else { 2 };
+            contract(|| ArfClassifier::new(ArfClassifierCfg { n_classes, ..arf_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `arf_regressor` on bounded stream across splits, the median or the mean.
+        #[test]
+        fn arf_regressor(rows in stream(2, false), split in 0usize..60, median in proptest::bool::ANY) {
+            let aggregation = if median { ArfAggregation::Median } else { ArfAggregation::Mean };
+            contract(|| ArfRegressor::new(ArfRegressorCfg { aggregation, ..arf_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
         #[test]

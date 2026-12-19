@@ -974,6 +974,32 @@ N_EFF_EXEMPT = {
         "whose trees and weights over their prunings accumulate every row alike, "
         "without exponential decay"
     ),
+    "hat_classifier": (
+        "whose tree accumulates every row alike, without exponential decay, and forgets a "
+        "past concept by its drift detectors"
+    ),
+    "hat_regressor": (
+        "whose tree accumulates every row alike, without exponential decay, and forgets a "
+        "past concept by its drift detectors"
+    ),
+    "sgt_classifier": (
+        "whose trees accumulate their gradients over every row alike, without exponential decay"
+    ),
+    "sgt_regressor": (
+        "whose trees accumulate their gradients over every row alike, without exponential decay"
+    ),
+    "amrules": (
+        "whose rules accumulate every row alike, without exponential decay, and forget a "
+        "past concept by their drift detectors"
+    ),
+    "arf_classifier": (
+        "whose trees accumulate every row alike, without exponential decay, and forget a past "
+        "concept by replacing a tree its drift detector flags"
+    ),
+    "arf_regressor": (
+        "whose trees accumulate every row alike, without exponential decay, and forget a past "
+        "concept by replacing a tree its drift detector flags"
+    ),
     "half_space_trees": (
         "which forgets by tumbling its reference and latest windows every window_rows learned rows"
     ),

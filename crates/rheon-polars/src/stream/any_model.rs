@@ -50,6 +50,13 @@ pub enum AnyModel {
     HoeffdingTreeRegressor(Box<rheon_core::HoeffdingTreeRegressor>),
     AmfClassifier(Box<rheon_core::AmfClassifier>),
     AmfRegressor(Box<rheon_core::AmfRegressor>),
+    HatClassifier(Box<rheon_core::HatClassifier>),
+    HatRegressor(Box<rheon_core::HatRegressor>),
+    ArfClassifier(Box<rheon_core::ArfClassifier>),
+    ArfRegressor(Box<rheon_core::ArfRegressor>),
+    SgtClassifier(Box<rheon_core::SgtClassifier>),
+    SgtRegressor(Box<rheon_core::SgtRegressor>),
+    AmRules(Box<rheon_core::AmRules>),
     Bandit(Box<rheon_core::Bandit>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
@@ -158,6 +165,13 @@ macro_rules! dispatch {
             AnyModel::HoeffdingTreeRegressor($m) => $body,
             AnyModel::AmfClassifier($m) => $body,
             AnyModel::AmfRegressor($m) => $body,
+            AnyModel::HatClassifier($m) => $body,
+            AnyModel::HatRegressor($m) => $body,
+            AnyModel::ArfClassifier($m) => $body,
+            AnyModel::ArfRegressor($m) => $body,
+            AnyModel::SgtClassifier($m) => $body,
+            AnyModel::SgtRegressor($m) => $body,
+            AnyModel::AmRules($m) => $body,
             AnyModel::Bandit($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
@@ -761,6 +775,13 @@ impl AnyModel {
                 | AnyModel::Sgd(_)
                 | AnyModel::AmfClassifier(_)
                 | AnyModel::AmfRegressor(_)
+                | AnyModel::HatClassifier(_)
+                | AnyModel::HatRegressor(_)
+                | AnyModel::ArfClassifier(_)
+                | AnyModel::ArfRegressor(_)
+                | AnyModel::SgtClassifier(_)
+                | AnyModel::SgtRegressor(_)
+                | AnyModel::AmRules(_)
         )
     }
 
@@ -999,6 +1020,23 @@ impl AnyModel {
         }
     }
 
+    /// The trees' and the rules' own changes on a drift since the model
+    /// began, for `summary()`: `(n_replaced, n_dropped)`. `arf_*`'s trees
+    /// replaced and `hat_*`'s subtrees replaced by their alternates are
+    /// `n_replaced`; `amrules`' rules dropped, the default rule among them,
+    /// are `n_dropped`. `None` where the model keeps no such
+    /// count.
+    pub fn drift_changes(&self) -> (Option<u64>, Option<u64>) {
+        match self {
+            AnyModel::ArfClassifier(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::ArfRegressor(m) => (Some(m.n_drifts_detected()), None),
+            AnyModel::HatClassifier(m) => (Some(m.n_switch_alternate_trees()), None),
+            AnyModel::HatRegressor(m) => (Some(m.n_switch_alternate_trees()), None),
+            AnyModel::AmRules(m) => (None, Some(m.n_drifts_detected())),
+            _ => (None, None),
+        }
+    }
+
     pub fn solve_failures(&self) -> u64 {
         match self {
             AnyModel::EwRidge(m) => m.solve_failures,
@@ -1049,6 +1087,13 @@ impl AnyModel {
             | AnyModel::HoeffdingTreeRegressor(_)
             | AnyModel::AmfClassifier(_)
             | AnyModel::AmfRegressor(_)
+            | AnyModel::HatClassifier(_)
+            | AnyModel::HatRegressor(_)
+            | AnyModel::ArfClassifier(_)
+            | AnyModel::ArfRegressor(_)
+            | AnyModel::SgtClassifier(_)
+            | AnyModel::SgtRegressor(_)
+            | AnyModel::AmRules(_)
             | AnyModel::Bandit(_)
             | AnyModel::HalfSpaceTrees(_)
             | AnyModel::RandomCutForest(_)
@@ -1157,7 +1202,12 @@ impl AnyModel {
             AnyModel::Rcov(_) => None,
             // The state means, one row per state, as `ew_class` reports its
             // class means.
-            AnyModel::Hmm(m) => Some((0..m.cfg().k).map(|s| m.state_means(s).to_vec()).collect()),
+            // With a target, each regime's coefficients then its variance.
+            AnyModel::Hmm(m) => Some(
+                (0..m.cfg().k)
+                    .map(|s| m.regime_fit(s).unwrap_or_else(|| m.state_means(s).to_vec()))
+                    .collect(),
+            ),
             // corrchange has no coefficients: its outputs are the test.
             AnyModel::CorrChange(_) => None,
             // bocpd has none either: its value is the run-length posterior.
@@ -1198,6 +1248,12 @@ impl AnyModel {
             // Trees have no linear coefficients.
             AnyModel::HoeffdingTreeClassifier(_) | AnyModel::HoeffdingTreeRegressor(_) => None,
             AnyModel::AmfClassifier(_) | AnyModel::AmfRegressor(_) => None,
+            AnyModel::HatClassifier(_)
+            | AnyModel::HatRegressor(_)
+            | AnyModel::ArfClassifier(_)
+            | AnyModel::ArfRegressor(_) => None,
+            AnyModel::SgtClassifier(_) | AnyModel::SgtRegressor(_) => None,
+            AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number

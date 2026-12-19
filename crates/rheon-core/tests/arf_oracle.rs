@@ -386,7 +386,7 @@ fn seed_group_slot_independence_and_validation_refusals() {
     );
     assert!(
         ArfClassifier::new(ArfClassifierCfg {
-            drift_delta: Some(0.05),
+            adwin_delta: Some(0.05),
             warning_delta: Some(0.01),
             ..Default::default()
         })
@@ -435,7 +435,7 @@ proptest! {
             n_classes,
             n_models,
             weighted_vote,
-            drift_delta: use_detectors.then_some(0.005),
+            adwin_delta: use_detectors.then_some(0.005),
             warning_delta: use_detectors.then_some(0.02),
             grace_period: 15.0,
             seed,

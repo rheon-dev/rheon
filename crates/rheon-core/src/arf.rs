@@ -4,6 +4,14 @@
 //! detection with background replacement trees, and strict per-group packed
 //! byte caps.
 //!
+//! **One-sided detectors.** A member's warning and drift detectors act only
+//! when their cut finds a higher mean error in the newer part
+//! ([`error_rose`]), as the reference implementation's change detector does.
+//! A cut to a lower error is the tree converging. river acts on a cut either
+//! way. On a stationary 3-class stream in 4 features (5 runs of 20,000 rows,
+//! 10 trees), it replaced 41 trees and erred 0.084 against 0.075 without
+//! detectors; one-sided, it replaced none.
+//!
 //! **Portability.** Subspace sizing (`ArfMaxFeatures::Log2`), tree split
 //! bounds, and Philox draws use pure-Rust `libm` (`log2`) so discrete subspace
 //! counts, split thresholds, drift flags, and saved states match bit for bit
@@ -149,19 +157,31 @@ pub(crate) fn arf_adwin_bytes(max_width: u64, extents: bool) -> u64 {
 }
 
 /// Validate ARF detector settings shared by classifier and regressor.
+/// Feed one error to a member's warning or drift detector and say whether
+/// the error rose: a cut whose newer part has a higher mean error than the
+/// window had before the row. A cut the other way is the tree converging;
+/// the detector restarts and the member keeps its tree. This is the
+/// reference implementation's change detector (MOA's `ADWINChangeDetector`,
+/// which Gomes et al. ran); river acts on a cut either way.
+pub(crate) fn error_rose(dd: &mut Adwin, err: f64) -> bool {
+    let before = dd.estimation();
+    let (changed, after) = dd.update_estimated(err);
+    changed && after > before
+}
+
 pub(crate) fn validate_detectors(
     k_name: &str,
-    drift_delta: Option<f64>,
+    adwin_delta: Option<f64>,
     warning_delta: Option<f64>,
     adwin_max_width: u64,
     no: &mut crate::Refusals,
 ) {
-    if let Some(d) = drift_delta
+    if let Some(d) = adwin_delta
         && !(d.is_finite() && d > 0.0 && d < 1.0)
     {
         no.refuse(format!(
-            "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
-             drift_delta to a confidence such as 0.001 or leave it out."
+            "{k_name}: adwin_delta must be finite, above 0 and below 1, but it is {d}. Set \
+             adwin_delta to a confidence such as 0.001 or leave it out."
         ));
     }
     if let Some(w) = warning_delta
@@ -172,7 +192,7 @@ pub(crate) fn validate_detectors(
              warning_delta to a confidence such as 0.01 or leave it out."
         ));
     }
-    if let (Some(d), Some(w)) = (drift_delta, warning_delta)
+    if let (Some(d), Some(w)) = (adwin_delta, warning_delta)
         && d.is_finite()
         && w.is_finite()
         && d > 0.0
@@ -182,16 +202,47 @@ pub(crate) fn validate_detectors(
         && w < d
     {
         no.refuse(format!(
-            "{k_name}: warning_delta ({w}) must be at least drift_delta ({d}) so warnings fire \
-             before drift. Raise warning_delta or lower drift_delta."
+            "{k_name}: warning_delta ({w}) must be at least adwin_delta ({d}) so warnings fire \
+             before drift. Raise warning_delta or lower adwin_delta."
         ));
     }
-    if (drift_delta.is_some() || warning_delta.is_some())
+    if (adwin_delta.is_some() || warning_delta.is_some())
         && adwin_max_width < MIN_ARF_ADWIN_MAX_WIDTH
     {
         no.refuse(format!(
             "{k_name}: adwin_max_width must be at least {MIN_ARF_ADWIN_MAX_WIDTH}, but it is \
              {adwin_max_width}. Raise adwin_max_width to at least {MIN_ARF_ADWIN_MAX_WIDTH}."
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A member's detector acts only on a rise in its error: the same step
+    /// down, then up, cuts both times, and only the rise counts.
+    #[test]
+    fn only_a_rise_in_the_error_is_a_change() {
+        let cfg = ArfRegressorCfg::default();
+        let mut dd = Adwin::new(arf_adwin_cfg(
+            cfg.adwin_delta.unwrap(),
+            cfg.adwin_max_width,
+            AdwinRange::Window,
+        ));
+        let mut falls = 0;
+        for i in 0..400 {
+            let e = if i < 200 { 1.0 } else { 0.0 };
+            let before = dd.estimation();
+            let (changed, after) = dd.clone().update_estimated(e);
+            falls += usize::from(changed && after < before);
+            assert!(!error_rose(&mut dd, e), "a fall was a change at row {i}");
+        }
+        assert!(
+            falls > 0,
+            "the fall was never cut, so the test shows nothing"
+        );
+        let rises = (0..400).filter(|_| error_rose(&mut dd, 1.0)).count();
+        assert!(rises > 0, "the rise was never cut");
     }
 }

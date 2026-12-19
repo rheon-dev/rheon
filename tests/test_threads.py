@@ -40,6 +40,7 @@ import polars as pl
 import pytest
 
 import child
+from kinds import CLASSIFIERS
 from rheon import _rheon as native
 from rheon import polars as rp
 from rheon._spec import _json
@@ -603,7 +604,7 @@ def kind_frame(case: str) -> pl.DataFrame:
         df = df.with_columns((pl.col("y") > 1).cast(pl.Float64), (pl.col("z") > 0).cast(pl.Float64))
     if builder == "glm":
         df = df.with_columns(pl.col("y", "z").abs().round())
-    if builder in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+    if builder in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if builder == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))

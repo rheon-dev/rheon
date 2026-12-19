@@ -317,7 +317,7 @@ fn amrules_arf_hat_sgt_pow2_bit_identical_and_extreme_scales() {
             delta: 1e-2,
             max_slots: 16,
             pred_type: RegLeafPrediction::Mean,
-            drift_delta: None,
+            adwin_delta: None,
             ..Default::default()
         })
         .unwrap();

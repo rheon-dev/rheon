@@ -79,12 +79,12 @@ fn build(
         ..Default::default()
     })
     .expect("a valid tree");
-    let bag = |method, lambda| {
+    let bag = |method, lambda_value| {
         let cfg = OnlineBaggingClassifierCfg {
             n_classes: 2,
             n_models: 10,
             method,
-            lambda,
+            lambda_value,
             seed,
             calibration,
             ..Default::default()
@@ -97,7 +97,7 @@ fn build(
             n_models: 10,
             method,
             seed,
-            drift_delta: drift.then_some(0.002),
+            adwin_delta: drift.then_some(0.002),
             calibration,
             ..Default::default()
         };

@@ -26,8 +26,12 @@
 //!    it.
 //! 2. **Drift pruning:** each non-default rule feeds its out-of-sample
 //!    absolute error `|y - y_hat|` to a bounded scale-free ADWIN detector
-//!    (`AdwinRange::Window`); rules that detect drift are deleted and their
-//!    packed byte budget is reclaimed immediately.
+//!    (`AdwinRange::Window`); a rule whose detector cuts to a higher mean
+//!    error is deleted and its packed byte budget is reclaimed immediately.
+//!    A cut to a lower error is the rule's model converging: the detector
+//!    restarts and the rule stays. river acts on a cut either way, so a
+//!    linear rule on many features, whose error falls for thousands of rows,
+//!    is deleted while it learns.
 //! 3. **Hoeffding rule expansion:** every `n_min` of Kish effective sample
 //!    size `n = W^2 / W2`, each active rule scores its per-feature bounded
 //!    quantization observers by the reliability-weighted variance-ratio
@@ -48,6 +52,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod columns;
+
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 use crate::hoeffding_tree_regressor::qo::{
@@ -55,7 +61,10 @@ use crate::hoeffding_tree_regressor::qo::{
     QoSplitCandidate, TargetVar, incremental_kish_n, kish_n, reliability_var,
 };
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
-use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
+use crate::model::{
+    Extra, ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_min_weight,
+    check_schema, usable,
+};
 
 /// Default ADWIN `max_width` inside each AMRules rule drift detector.
 pub const DEFAULT_AMRULES_ADWIN_MAX_WIDTH: u64 = 2048;
@@ -139,12 +148,14 @@ pub struct AmRulesCfg {
     pub max_slots: usize,
     /// Per-rule ADWIN drift confidence in `(0, 1)`, or `None` to disable drift
     /// pruning (default `Some(0.002)`).
-    pub drift_delta: Option<f64>,
+    pub adwin_delta: Option<f64>,
     /// Maximum window width of each rule's ADWIN detector (default `2048`).
     pub adwin_max_width: u64,
     /// Threshold on the Cantelli anomaly score (the mean of `ln p` over the
     /// features beyond one sd) below which an instance is skipped as an
-    /// anomaly during training, or `None` to disable anomaly filtering
+    /// anomaly during training (not NaN; `-inf` skips none, as `None` does,
+    /// and `+inf` every row a rule past `m_min` covers), or `None` to disable
+    /// anomaly filtering
     /// (default `Some(-ln(1 + e^0.75))`, about `-1.137`: river's `-0.75` on
     /// its log-odds `ln(p / (1 - p))` read as `ln p`, so that one feature
     /// alone is skipped beyond the same 2.29 sd as in river; `-0.75` as `ln
@@ -163,11 +174,16 @@ pub struct AmRulesCfg {
     pub min_weight: f64,
     /// Per-group packed state cap in bytes (`None` = 256 KiB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
+    /// Emit `n_dropped` (`Int64`): the rules dropped on a drift before the
+    /// row, the default rule among them (default `false`).
+    #[serde(default)]
+    pub emit_n_dropped: bool,
 }
 
 impl Default for AmRulesCfg {
     fn default() -> Self {
         Self {
+            emit_n_dropped: false,
             n_features: 1,
             n_targets: 1,
             n_min: 200.0,
@@ -178,7 +194,7 @@ impl Default for AmRulesCfg {
             min_samples_split: 5.0,
             radius: None,
             max_slots: 32,
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             adwin_max_width: DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
             anomaly_threshold: Some(DEFAULT_AMRULES_ANOMALY_THRESHOLD),
             m_min: 30.0,
@@ -226,6 +242,18 @@ pub fn amrules_rule_base_bytes(
         .saturating_add(drift_adwin_bytes)
 }
 
+/// Feed one absolute error to a rule's detector and say whether the error
+/// rose: a cut whose newer part has a higher mean error than the window had
+/// before the row. A cut the other way is the rule's model converging, as a
+/// linear model on many features does for thousands of rows; the detector
+/// restarts and the rule stays (the one-sided test of Almeida, Ferreira and
+/// Gama's Page-Hinkley, read off ADWIN's two-sided cut).
+fn error_rose(dd: &mut Adwin, abs_err: f64) -> bool {
+    let before = dd.estimation();
+    let (changed, after) = dd.update_estimated(abs_err);
+    changed && after > before
+}
+
 impl AmRulesCfg {
     /// Whether rule quantization observers adapt their per-feature radius (`radius.is_none()`).
     #[inline]
@@ -251,7 +279,7 @@ impl AmRulesCfg {
 
     #[inline]
     fn rule_adwin_bytes(&self) -> u64 {
-        if self.drift_delta.is_some() {
+        if self.adwin_delta.is_some() {
             Adwin::state_bytes_with(
                 self.adwin_max_width,
                 DEFAULT_AMRULES_ADWIN_MAX_BUCKETS,
@@ -264,7 +292,7 @@ impl AmRulesCfg {
 
     #[inline]
     fn new_adwin(&self) -> Option<Adwin> {
-        self.drift_delta.map(|delta| {
+        self.adwin_delta.map(|delta| {
             Adwin::new(AdwinCfg {
                 delta,
                 clock: 32,
@@ -301,7 +329,7 @@ impl AmRulesCfg {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        let k_name = "am_rules";
+        let k_name = "amrules";
         let mut no = crate::Refusals::new();
         if self.n_features == 0 {
             no.refuse(format!(
@@ -360,11 +388,11 @@ impl AmRulesCfg {
                 self.max_slots
             ));
         }
-        if let Some(d) = self.drift_delta {
+        if let Some(d) = self.adwin_delta {
             if !(d.is_finite() && d > 0.0 && d < 1.0) {
                 no.refuse(format!(
-                    "{k_name}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
-                     drift_delta to a confidence such as 0.002 or leave it out."
+                    "{k_name}: adwin_delta must be finite, above 0 and below 1, but it is {d}. Set \
+                     adwin_delta to a confidence such as 0.002 or leave it out."
                 ));
             }
             if self.adwin_max_width < MIN_AMRULES_ADWIN_MAX_WIDTH {
@@ -376,12 +404,14 @@ impl AmRulesCfg {
                 ));
             }
         }
+        // An infinite threshold is a limit: below -inf no row is skipped,
+        // below +inf every row a rule past `m_min` covers.
         if let Some(th) = self.anomaly_threshold
-            && !th.is_finite()
+            && th.is_nan()
         {
             no.refuse(format!(
-                "{k_name}: anomaly_threshold must be finite when set, but it is {th}. Set \
-                 anomaly_threshold to a finite threshold such as -0.75 or leave it out."
+                "{k_name}: anomaly_threshold must be a number, but it is NaN. Set \
+                 anomaly_threshold to a number, or leave it out for the default."
             ));
         }
         if !(self.m_min.is_finite() && self.m_min >= 0.0) {
@@ -406,9 +436,10 @@ impl AmRulesCfg {
             let cap = self.cap();
             if min_b > cap {
                 no.refuse(format!(
-                    "{k_name}: max_state_bytes ({cap} B) is below the {min_b} B minimum needed \
-                     for one active default rule per target. Raise max_state_bytes to at least \
-                     {min_b} or reduce max_slots."
+                    "{k_name}: one active default rule a target needs {min_b} bytes, past \
+                     {cap_w}. {raise_w} or reduce max_slots.",
+                    cap_w = crate::cap_words::cap_paren(cap),
+                    raise_w = crate::cap_words::raise_at_least(min_b)
                 ));
             }
         }
@@ -416,28 +447,20 @@ impl AmRulesCfg {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A rule, saved with its target's other rules as columns (`columns.rs`).
+#[derive(Debug, Clone, PartialEq)]
 struct AmRule {
     literals: Vec<RuleLiteral>,
     total_weight: f64,
-    #[serde(default)]
     total_w2: f64,
     last_expansion_at: f64,
     target_stats: TargetVar,
     feat_stats: Vec<TargetVar>,
-    #[serde(default)]
     feat_w2: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     drift_detector: Option<Adwin>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     splitters: Vec<QoObserver>,
     active_splitter: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::hoeffding_tree_regressor::qo::is_zero"
-    )]
     last_expansion_w2: f64,
 }
 
@@ -890,7 +913,7 @@ impl AmRule {
         {
             return false;
         }
-        let want_drift = cfg.drift_delta.is_some();
+        let want_drift = cfg.adwin_delta.is_some();
         if self.drift_detector.is_some() != want_drift {
             return false;
         }
@@ -926,7 +949,9 @@ struct AmRulesTarget {
     fallback_weight: f64,
     n_drifts: u64,
     n_anomalies: u64,
+    #[serde(with = "columns::rules")]
     rules: Vec<AmRule>,
+    #[serde(with = "columns::one_rule")]
     default_rule: AmRule,
 }
 
@@ -1096,7 +1121,7 @@ impl AmRulesTarget {
                 && let Some(dd) = &mut self.rules[idx].drift_detector
             {
                 let abs_err = (y - y_pred).abs();
-                if abs_err.is_finite() && dd.update(abs_err) {
+                if abs_err.is_finite() && error_rose(dd, abs_err) {
                     to_delete.push(idx);
                     self.n_drifts += 1;
                     continue;
@@ -1165,7 +1190,7 @@ impl AmRulesTarget {
                 && let Some(dd) = &mut self.default_rule.drift_detector
             {
                 let abs_err = (y - y_pred).abs();
-                if abs_err.is_finite() && dd.update(abs_err) {
+                if abs_err.is_finite() && error_rose(dd, abs_err) {
                     self.n_drifts += 1;
                     self.default_rule = AmRule::new(cfg, true, true);
                 }
@@ -1306,6 +1331,14 @@ impl AmRules {
     }
 
     /// Total concept drifts (pruned rules) detected across all targets.
+    /// `emit_n_dropped`'s extra: each target's rules dropped on a drift, the default rule among them before the row, from the
+    /// state as the row finds it (pre-target).
+    fn counts_extra(&self) -> Option<Extra> {
+        self.cfg.emit_n_dropped.then(|| Extra::Counts {
+            counts: self.targets.iter().map(|t| t.n_drifts as f64).collect(),
+        })
+    }
+
     pub fn n_drifts_detected(&self) -> u64 {
         self.targets.iter().map(|t| t.n_drifts).sum()
     }
@@ -1352,7 +1385,7 @@ impl AmRules {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -1366,7 +1399,7 @@ impl AmRules {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -1405,10 +1438,10 @@ impl AmRules {
 
     /// Validate configuration and structural soundness of a deserialized state.
     pub fn validate_restored(self) -> Result<Self, StateError> {
-        crate::model::check_cfg("am_rules", self.cfg.validate())?;
+        crate::model::check_cfg("amrules", self.cfg.validate())?;
         if !self.sound() {
             return Err(crate::model::damaged(
-                "am_rules",
+                "amrules",
                 "its rule set state has the wrong shape",
             ));
         }
@@ -1417,7 +1450,7 @@ impl AmRules {
 
     fn score_into(&self, x: &[f64], out: &mut Step) {
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         out.pred.clear();
@@ -1457,7 +1490,7 @@ impl AmRules {
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
         for t in &self.targets {
@@ -1475,22 +1508,9 @@ impl AmRules {
         self.score_into(x, out);
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
     /// Out-of-sample prediction followed by anomaly-filtered, drift-pruned
     /// rule learning and Hoeffding rule expansion.
-    pub fn step_into(
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1526,11 +1546,110 @@ impl AmRules {
             target.learn(x, yv, weight, &self.cfg, budget);
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for AmRules {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a target no labeled row has
+    /// reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        AmRules::predict_into(self, x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        AmRules::target_n_eff_into(self, out)
+    }
+
+    /// The run's cap: the rules give up their bins, then rules, to fit
+    /// under a smaller one ([`AmRules::try_set_state_cap`]). A cap their
+    /// structure cannot fit under is set as it stands, and
+    /// [`Self::held_state`] then has the load refused in the cap's words.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if self.try_set_state_cap(cap).is_err() {
+            self.cfg.max_state_bytes = cap;
+        }
+    }
+
+    /// The bytes the rules hold to their cap (their structure and a reserve
+    /// for each expanding rule's bins), and the cap: past it only after a
+    /// load under a smaller cap, which is refused.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.reserved_bytes(), self.cfg.cap()))
+    }
+
+    /// The rules' packed bytes as their cap holds them.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::AmRules(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::AmRules(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "amrules",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        self.cfg.n_targets
     }
 }
 
@@ -1538,6 +1657,36 @@ impl AmRules {
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
+
+    /// A detector cut drops a rule only on a rise in its error: the same
+    /// step down, then up, cuts both times, and only the rise counts.
+    #[test]
+    fn only_a_rise_in_the_error_drops_a_rule() {
+        let cfg = AmRulesCfg {
+            n_features: 1,
+            ..Default::default()
+        };
+        let mut dd = cfg.new_adwin().expect("a detector at the default delta");
+        let (mut falls, mut rises) = (0, 0);
+        for i in 0..400 {
+            let e = if i < 200 { 1.0 } else { 0.1 };
+            let before = dd.estimation();
+            let (changed, after) = dd.clone().update_estimated(e);
+            falls += usize::from(changed && after < before);
+            assert!(
+                !error_rose(&mut dd, e),
+                "a fall dropped the rule at row {i}"
+            );
+        }
+        assert!(
+            falls > 0,
+            "the fall was never cut, so the test shows nothing"
+        );
+        for _ in 0..400 {
+            rises += usize::from(error_rose(&mut dd, 1.0));
+        }
+        assert!(rises > 0, "the rise was never cut");
+    }
 
     #[test]
     fn predict_matches_step_and_zero_weight_is_bit_identical() {
@@ -1704,7 +1853,7 @@ mod tests {
                 ridge: 1e-2,
                 ..Default::default()
             },
-            drift_delta: Some(0.01),
+            adwin_delta: Some(0.01),
             anomaly_threshold: Some(-0.75),
             ..Default::default()
         };
@@ -1750,7 +1899,7 @@ mod tests {
         assert!(m.total_rules() > 0);
         assert!(m.sound());
 
-        m.set_state_cap(Some(min_b)).unwrap();
+        m.try_set_state_cap(Some(min_b)).unwrap();
         assert!(m.state_bytes() <= m.reserved_bytes());
         assert!(m.reserved_bytes() <= min_b);
         assert!(m.sound());

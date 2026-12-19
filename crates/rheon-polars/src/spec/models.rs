@@ -1566,6 +1566,27 @@ impl Spec {
             ModelKind::AmfRegressor(_) => {
                 crate::spec::amf::validate_amf_regressor(self, decay_key, no);
             }
+            ModelKind::HatClassifier(t) => {
+                crate::spec::hat::validate_hat_classifier(self, t, decay_key, no);
+            }
+            ModelKind::HatRegressor(_) => {
+                crate::spec::hat::validate_hat_regressor(self, decay_key, no);
+            }
+            ModelKind::ArfClassifier(t) => {
+                crate::spec::arf::validate_arf_classifier(self, t, decay_key, no);
+            }
+            ModelKind::ArfRegressor(_) => {
+                crate::spec::arf::validate_arf_regressor(self, decay_key, no);
+            }
+            ModelKind::SgtClassifier(t) => {
+                crate::spec::sgt::validate_sgt_classifier(self, t, decay_key, no);
+            }
+            ModelKind::SgtRegressor(_) => {
+                crate::spec::sgt::validate_sgt_regressor(self, decay_key, no);
+            }
+            ModelKind::AmRules(_) => {
+                crate::spec::amrules::validate_amrules(self, decay_key, no);
+            }
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the
@@ -1977,7 +1998,12 @@ impl Spec {
                     }
                 }
             }
-            ModelKind::Hmm { k, exog_tvtp, .. } => {
+            ModelKind::Hmm {
+                k,
+                exog_tvtp,
+                target,
+                ..
+            } => {
                 // `k` sizes the transition matrix and the states before the
                 // first row, as `kmeans`' sizes its centres; held here before
                 // the configuration is built from it (review 2026-10-06,
@@ -1985,7 +2011,30 @@ impl Spec {
                 // `k` stops the model's checks here.
                 let k_ok = no.take(rheon_core::Hmm::check_k(*k));
                 // As `bocpd`'s `hazard_col` (review 2026-09-12, C20).
-                if let Some(z) = exog_tvtp
+                if let Some(y) = target {
+                    let mut want = vec![crate::targets::TargetDef::plain(y.clone())];
+                    want.extend(
+                        exog_tvtp
+                            .iter()
+                            .map(|z| crate::targets::TargetDef::plain(z.clone())),
+                    );
+                    if self.targets.defs() != want.as_slice() {
+                        let cols: Vec<&str> = std::iter::once(y.as_str())
+                            .chain(exog_tvtp.as_deref())
+                            .collect();
+                        no.refuse(format!(
+                            "spec {:?}: hmm regresses target {y:?}{} as its targets, but targets \
+                             is {:?}. Set targets to {cols:?}.",
+                            self.name,
+                            if exog_tvtp.is_some() {
+                                " and reads exog_tvtp after it"
+                            } else {
+                                ""
+                            },
+                            self.targets.as_slice()
+                        ));
+                    }
+                } else if let Some(z) = exog_tvtp
                     && self.targets.defs() != [crate::targets::TargetDef::plain(z.clone())]
                 {
                     no.refuse(format!(

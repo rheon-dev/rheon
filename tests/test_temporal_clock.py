@@ -28,6 +28,7 @@ import polars as pl
 import pytest
 
 from conftest import run_online
+from kinds import CLASSIFIERS
 from rheon import polars as rp
 from rheon._rheon import spec_clock_fields
 from rheon._spec import _takes_duration
@@ -511,7 +512,7 @@ class TestEveryClockParameterTakesADuration:
         kw.update(MINIMAL[builder])
         if builder == "kalman":
             kw["coef_half_life"] = "1m"
-        if builder in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+        if builder in CLASSIFIERS:
             kw["label"] = "lab"
         if builder == "sgd":
             # `sgd`'s one clock parameter, the Huber scale's memory, is the

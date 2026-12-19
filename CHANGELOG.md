@@ -186,6 +186,162 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **The trees' and the rules' changes on a drift, counted** (PLAN 819).
+  `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`
+  take `emit_n_replaced`, and `amrules` takes `emit_n_dropped`, each off by
+  default. On, each row carries the trees replaced on a drift
+  (`n_replaced`; `n_replaced_<t>` per target on a regressor), the subtrees a
+  Hoeffding adaptive tree replaced by their alternates, or the rules
+  `amrules` dropped (`n_dropped_<t>`, the default rule among them), as the state stood when the row was predicted: a change the row's
+  own label makes shows from the next row. `summary()` gains `n_replaced`
+  and `n_dropped`, the totals since the group began over its instances and
+  targets, null on every other kind. The names stay apart from
+  `emit_drift`'s `drift_*` fields, a detector's verdict on the residuals.
+  The switch is saved in the model's configuration, which schema 76, not
+  yet released, already carries.
+
+- **`amrules`, adaptive model rules** (PLAN 620; Almeida, Ferreira and
+  Gama 2013; Duarte, Gama and Bifet 2016). Each target keeps an ordered
+  set of rules, each a conjunction of thresholds with a model of its own
+  (`pred_type`: the mean, a linear model, or whichever has the lower faded
+  error under `fading_factor`; `pred_model` the perceptron, with
+  `pred_learning_rate` and `pred_l2`, or ridge with `pred_ridge`, either
+  under `pred_standardize`), and a default rule for the rows no rule
+  covers. Every `n_min` of Kish weight a rule tests its quantization bins'
+  cuts by variance ratio under the Hoeffding bound at `delta` (ties under
+  `tau`, each side holding `min_samples_split` of weight) and adds a
+  literal; a literal the default rule adds starts a new
+  rule. Each rule's ADWIN detector at `adwin_delta` watches its absolute
+  error and drops the rule on a rise, not on a fall as river does, which
+  on a stationary stream in 16 features deleted linear rules while they
+  converged (tail MAE 0.61 against 0.09; `adwin_delta=0` keeps every rule),
+  and once a rule has more than `m_min` of weight a row whose Cantelli
+  anomaly score falls below `anomaly_threshold` does not teach it
+  (`anomaly_threshold=-inf` skips none). `ordered_rule_set=False` teaches
+  every covering rule and averages their predictions; `max_rules` caps the
+  rules. Parameter names are river's; `fading_factor` defaults to 0.95, not
+  river's 0.99, which left the higher tail MAE on two linear pieces (0.439
+  against 0.395 over 20 seeds). On those pieces the tail MAE at the
+  defaults is 0.403 against river 0.26.1's 0.692 over 50 seeds, river's
+  anomaly score having a pole near one standard deviation and its linear
+  model truncating fractional weights. The state is bounded by
+  `max_state_bytes` (default 256 KiB, split over the targets): `64` bytes a
+  rule, `16` a literal, `32` a feature, its model and `1,976` for its
+  detector, and while a rule may grow up to `11 + 48 * max_slots` bytes a
+  feature for its bins; at the cap the rules with the most literals give up
+  their bins and no rule is added, and a bank loaded under a smaller cap
+  sheds bins, then rules. It does not decay. A row costs about 640 ns on
+  four features through the bank (dev build), beside `hat_regressor`'s 535
+  in the same run. A target's rules are saved as columns, each field
+  written once with a value a rule: after 100,000 rows on four features
+  the state is 128 KB, where a map a rule took 189 KB. `SCHEMA_VERSION`
+  stays `76` (unreleased): the new `ModelState` variant `AmRules` is frozen in fixtures of every form
+  (adaptive with detectors and the filter, the mean consequent unordered
+  with neither and a fixed bin width, a ridge model under a cap the rules
+  reach).
+- **`arf_classifier` and `arf_regressor`, adaptive random forests**
+  (PLAN 615; Gomes et al. 2017 and 2018). `n_models` Hoeffding trees, each
+  learning a row at weight `k w` with `k ~ Poisson(lambda_value)`, a new
+  leaf drawing `max_features` of the features (a count, a share, `"sqrt"`,
+  `"log2"` or `"all"`) to observe and split on. Each tree watches its error
+  (0 or 1 for the classifier, the absolute error for the regressor) with
+  two ADWIN detectors: a rise at `warning_delta` starts a background tree,
+  and a rise at `adwin_delta` replaces the tree with it (`0` turns either
+  off). A detector acts on a rise alone, as the authors' implementation
+  does, where river acts on a cut either way and so replaces trees while
+  they converge: on a stationary 3-class stream river's rule replaced 41
+  trees and erred 0.084 against 0.075 without detectors, and on a
+  16-feature linear stream it replaced 268 regression trees in 100,000
+  rows; here, none. The classifier votes by each tree's accuracy since it
+  last started (`weighted_vote`); the regressor takes the median or the
+  mean of its trees (`aggregation`), weighted by `sum MSE - MSE_i` under
+  `weighted_vote`. The trees take every split and leaf keyword of
+  `hoeffding_tree_classifier` and `hoeffding_tree_regressor`; parameter
+  names are river's. After a change halfway through 2,000 rows, tail error
+  0.050 against river 0.26.1's 0.051 (classifier) and tail MAE 0.19
+  against its 0.61 (regressor), over 10 seeds; without detectors, 0.53 and
+  0.39. The state is bounded by `max_state_bytes` (default 256 KiB, split
+  over the targets and the trees): `1,040` (classifier) or `1,976`
+  (regressor) bytes a detector, `20` a branch, `35 + 4m + 8C` or `51 + 4m`
+  a leaf, and an active leaf's observers; at the cap the leaves of least
+  promise give up their observers and no background tree starts, and a
+  bank loaded under a smaller cap sheds observers. A loaded forest under
+  the cap it was grown under is left as it is, so it re-saves the bytes it
+  was loaded from. It does not decay. A row costs about 2.3 us
+  (regressor) and 1.4 us (classifier) on four features at the default 10
+  trees through the bank (dev build), beside `hat_regressor`'s 0.47 and
+  `hat_classifier`'s 0.53 in the same run. A tree's nodes are saved as
+  columns, each field written once with a value a node, so a state after
+  100,000 rows on four features is 251 KB (regressor) and 268 KB
+  (classifier, three classes), where a map a node took 414 KB and 541 KB,
+  half of it field names. `SCHEMA_VERSION` stays `76` (unreleased): the
+  new `ModelState` variants `ArfClassifier` and `ArfRegressor` are frozen
+  in fixtures of every form (with and without each detector and a
+  background tree, each `max_features` form, the mean aggregation, leaves
+  observing and capped, a ridge leaf model under a cap the trees reach).
+- **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
+  (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
+  the running mean and variance of the loss's gradient and Hessian at it
+  (squared error for the regressor, log-loss for the classifier), overall
+  and by quantization bin of each feature (Mastelini and de Carvalho's
+  dynamic quantizer: `radius` fixed, or each feature's spread when left
+  out, and `std_prop` of it for a child). Every `grace_period` of weight a
+  leaf compares a Newton step `-g/(h + lambda_value)` of itself, and of the
+  two sides of each cut less `2 gamma / W`, and takes the best when a
+  one-sided F-test of its mean loss change passes at `delta`: a cut splits
+  the leaf, a step of the leaf as it stands moves its value and starts its
+  statistics again. A prediction sums the step values on the row's path
+  from `init_pred`. Two classes take one tree of logits, more one a class
+  under a softmax; the regressor grows one tree a target. Parameter names
+  are river's. river 0.26.1's `SGTClassifier` takes its gradient of the
+  sigmoid applied twice, and both keep a leaf's last test weight across a
+  step, so tests come further apart; neither is copied: on a two-level rule
+  with 5% of labels flipped, tail accuracy 0.91 against river's 0.73; on a
+  piecewise-constant target the regressor matches river's tail MAE to
+  rounding on most of 50 seeds and is lower on the rest. The state is
+  bounded by `max_state_bytes` (default 256 KiB, the regressor's split over
+  its targets): `67` bytes a leaf and `20` a branch, and an active leaf
+  `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins); at
+  the cap the leaves of least promise give up their bins and stop
+  splitting, and a bank loaded under a smaller cap sheds bins. Neither
+  decays. A row costs about 175 ns for the regressor and 260 ns for the
+  binary classifier on four features through the bank (dev build), beside
+  `hoeffding_tree_regressor`'s 172. A tree's nodes are saved as columns,
+  each field written once with a value a node: after 100,000 rows on four
+  features the regressor's state is 111 KB and the classifier's 108 KB,
+  where a map a node took 190 KB and 184 KB. `SCHEMA_VERSION` stays `76`
+  (unreleased): the new `ModelState` variants `SgtClassifier` and
+  `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
+  fixed and adaptive radii, provisional and settled bins, capped leaves).
+
+- **`hat_classifier` and `hat_regressor`, Hoeffding adaptive trees**
+  (PLAN 616; Bifet and Gavaldà 2009). Each is a Hoeffding tree whose every
+  node watches its own pre-row error with an ADWIN detector of confidence
+  `adwin_delta` (0/1 for the classifier, absolute for the regressor). A detected rise grows an
+  alternate subtree beside the node, taught the same rows; once both have
+  seen more than `drift_window_threshold` rows, the classifier swaps it in
+  or prunes it by a pooled Hoeffding bound on the error rates' difference
+  at `switch_significance`, the regressor by a two-sided Welch test of the
+  mean absolute errors. A split inside an alternate grows the alternate,
+  never the main branch beside it (river's leaf overwrites its main branch
+  there, so on an abrupt change it never swaps). A row is taught at a
+  Poisson(1) weight by default (`bootstrap_sampling`), a Philox draw keyed
+  by the seed, the spec's name and the group. Parameter names are river's.
+  The state is bounded by `max_state_bytes` (default 256 KiB; the
+  regressor's split over its targets): each node reserves its detector's
+  window at `2048` errors, `1,040` bytes for the classifier's and `1,976`
+  for the regressor's, beside the Hoeffding trees' node and observer bytes;
+  at the cap the leaves of least promise give up their observers, no
+  alternate is grown, and a bank loaded under a smaller cap sheds
+  observers, then alternates. Neither decays. Over 12 seeds of 6,000 rows
+  with an abrupt change halfway: tail accuracy 0.9991 against river
+  0.26.1's 0.9988, and tail MAE 0.119 against river's 0.177; on one such
+  stream the Hoeffding tree without alternates scored 0.136 and 0.434.
+  `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variants
+  `HatClassifier` and `HatRegressor` are frozen in fixtures of every form
+  (bootstrap on and off, the three leaf predictions, capped observers,
+  live alternates).
+
 - **A how-to fits hazard models through `glm` (PLAN 804).**
   `docs/how-to/fit-a-hazard-model.md` fits the piecewise-exponential model
   as a Poisson `glm` with the time at risk as its `exposure`, and the
@@ -276,6 +432,36 @@ functions or window operators, outside the `Moves:` grammar.
   bytes (multinomial) against 6,536 (Gaussian), and categorical at 80 slots
   13,207; under `window_size` the stored copies are the `"diag"` shape's at
   the same width.
+- **`hmm` takes a target: Markov-switching regression and autoregression
+  (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
+  of `n_components` regimes on an intercept (`fit_intercept`), the
+  `features` and `order` lags of `y`, each regime with its own coefficients
+  and, under `switching_variance=True`, its own variance;
+  `switching_trend`, `switching_exog` and `switching_ar` share a group of
+  coefficients across the regimes, as statsmodels' `MarkovRegression` does.
+  The filter is Hamilton's at the parameters in force, and the parameters
+  are fitted by online EM (Cappé, 2011): each regime's decayed regression
+  statistics, kept as their expectation given the regime now, then a ridge
+  (`precision_prior`) and a prior variance worth `prior_rows` rows
+  (default 1) in the M-step. Without `coefs` and `variances` it fits its
+  first `warm_rows` learned rows by batch EM to convergence first; with
+  them and `learn=False` it filters at them. A new field `pred_<t>`, the
+  regime means weighted by `predicted_state<j>`, is read before the row;
+  `coef` holds each regime's coefficients, then its variance. Against
+  statsmodels at given parameters the filtered and predicted probabilities
+  and the row log-likelihoods agree within `1e-14` (`2.3e-12` under
+  `exog_tvtp` at three regimes); the batch start lands within 0.005 of a
+  standard error of `MarkovRegression.fit()`, and the online fit, which
+  reads each row at the parameters in force when it came, within 0.05 on
+  the test's stream (2.2 at worst over 20 simulated streams, where the
+  regimes overlap most). Hamilton's mean-form autoregression
+  (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
+  statistics outgrow the state cap at four lags. Cost: about 500 ns a row at
+  two regimes and three terms (the Gaussian `hmm` on two features,
+  350 ns), 180 ns at given parameters; state `8·(2Km + 2K + p + 1 + K²D +
+  K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
+  regimes and four terms. Saved states without a target are
+  unchanged.
 
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on

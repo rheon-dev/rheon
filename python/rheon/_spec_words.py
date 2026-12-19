@@ -225,6 +225,8 @@ _INF_OK: dict[str, frozenset[str]] = {
         }
     ),
     "ewridge": frozenset({"long_half_life", "coef_min", "coef_max"}),
+    # No score is below -inf: the anomaly filter that skips nothing.
+    "amrules": frozenset({"anomaly_threshold"}),
     "lasso": frozenset({"select_half_life"}),
     "kalman": frozenset({"coef_half_life", "revert_half_life"}),
     # A refit budget at `inf` is no bound (task 277).
@@ -554,6 +556,13 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "means_weight",
             "covariance_prior",
             "covariance_weight",
+            "order",
+            "switching_trend",
+            "switching_exog",
+            "switching_ar",
+            "switching_variance",
+            "coefs",
+            "variances",
         }
     ),
     "bocpd": frozenset(

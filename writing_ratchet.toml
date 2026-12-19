@@ -632,6 +632,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/amrules.rs"]
 
+[messages."crates/rheon-core/src/amrules/columns.rs"]
+
 [messages."crates/rheon-core/src/ar.rs"]
 
 [messages."crates/rheon-core/src/arf.rs"]
@@ -715,6 +717,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/hmm/spherical.rs"]
 
+[messages."crates/rheon-core/src/hmm/switching.rs"]
+
 [messages."crates/rheon-core/src/hmm/tests_smooth_span.rs"]
 "remedy" = 1
 
@@ -746,6 +750,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/leaf_linear.rs"]
 
+[messages."crates/rheon-core/src/leaf_linear/columns.rs"]
+
 [messages."crates/rheon-core/src/lincon.rs"]
 
 [messages."crates/rheon-core/src/normalized_conformal.rs"]
@@ -770,6 +776,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/sgt/classifier.rs"]
 
+[messages."crates/rheon-core/src/sgt/columns.rs"]
+
 [messages."crates/rheon-core/src/sgt/regressor.rs"]
 
 [messages."crates/rheon-core/src/shrink.rs"]
@@ -785,6 +793,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/tdigest.rs"]
 
 [messages."crates/rheon-core/src/tdigest_model.rs"]
+
+[messages."crates/rheon-core/src/tree_columns.rs"]
 
 [messages."crates/rheon-core/src/tree_drift.rs"]
 
@@ -841,13 +851,19 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/amf.rs"]
 
+[messages."crates/rheon-polars/src/spec/amrules.rs"]
+
 [messages."crates/rheon-polars/src/spec/anomaly.rs"]
+
+[messages."crates/rheon-polars/src/spec/arf.rs"]
 
 [messages."crates/rheon-polars/src/spec/bandit.rs"]
 
 [messages."crates/rheon-polars/src/spec/conformal.rs"]
 
 [messages."crates/rheon-polars/src/spec/count_caps.rs"]
+
+[messages."crates/rheon-polars/src/spec/decay_defaults.rs"]
 
 [messages."crates/rheon-polars/src/spec/dependence.rs"]
 
@@ -864,6 +880,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/hac_kernel.rs"]
 
+[messages."crates/rheon-polars/src/spec/hat.rs"]
+
 [messages."crates/rheon-polars/src/spec/horizon_span.rs"]
 
 [messages."crates/rheon-polars/src/spec/horizons.rs"]
@@ -878,6 +896,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/readiness.rs"]
 
+[messages."crates/rheon-polars/src/spec/sgt.rs"]
+
 [messages."crates/rheon-polars/src/spec/shrink.rs"]
 
 [messages."crates/rheon-polars/src/spec/smooth.rs"]
@@ -887,6 +907,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-polars/src/spec/vector_ar.rs"]
 
 [messages."crates/rheon-polars/src/spec/warmup_rules.rs"]
+
+[messages."crates/rheon-polars/src/spec/wired_trees.rs"]
 
 [messages."crates/rheon-polars/src/stream/build.rs"]
 "where" = 3
@@ -941,13 +963,19 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_spec_anomaly.py"]
 
+[messages."python/rheon/_spec_arf.py"]
+
 [messages."python/rheon/_spec_bandit.py"]
 
 [messages."python/rheon/_spec_dependence.py"]
 
 [messages."python/rheon/_spec_fields.py"]
 
+[messages."python/rheon/_spec_hat.py"]
+
 [messages."python/rheon/_spec_power_variation.py"]
+
+[messages."python/rheon/_spec_sgt.py"]
 
 [messages."python/rheon/_spec_tree.py"]
 
@@ -969,6 +997,14 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/polars/_fourier.py"]
 
+[docstrings."python/rheon/_spec_amrules.py"]
+
+[docstrings."python/rheon/_spec_arf.py"]
+
+[docstrings."python/rheon/_spec_hat.py"]
+
+[docstrings."python/rheon/_spec_sgt.py"]
+
 [vocabulary."crates/rheon-bank/src/bank.rs#messages"]
 
 [vocabulary."crates/rheon-bank/src/checkpoint.rs#messages"]
@@ -986,6 +1022,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/amf/regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/amrules.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/amrules/columns.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ar.rs#messages"]
 
@@ -1069,6 +1107,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/hmm/spherical.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/hmm/switching.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/hmm/tests_smooth_span.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hoeffding_tree_classifier.rs#messages"]
@@ -1099,6 +1139,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/leaf_linear.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/leaf_linear/columns.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/lincon.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/normalized_conformal.rs#messages"]
@@ -1121,6 +1163,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/sgt/classifier.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/sgt/columns.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/sgt/regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/shrink.rs#messages"]
@@ -1136,6 +1180,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/tdigest.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/tdigest_model.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/tree_columns.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/tree_drift.rs#messages"]
 
@@ -1187,13 +1233,19 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/amf.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/amrules.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/anomaly.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/spec/arf.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/bandit.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/conformal.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/count_caps.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/spec/decay_defaults.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/dependence.rs#messages"]
 
@@ -1209,6 +1261,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/hac_kernel.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/hat.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/horizon_span.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/horizons.rs#messages"]
@@ -1223,6 +1277,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/readiness.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/sgt.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/shrink.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/smooth.rs#messages"]
@@ -1232,6 +1288,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/spec/vector_ar.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/warmup_rules.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/spec/wired_trees.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/stream/build.rs#messages"]
 
@@ -1273,7 +1331,14 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."python/rheon/_spec_amf.py#messages"]
 
+[vocabulary."python/rheon/_spec_amrules.py#docstrings"]
+"retired" = 1
+
 [vocabulary."python/rheon/_spec_anomaly.py#messages"]
+
+[vocabulary."python/rheon/_spec_arf.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_arf.py#messages"]
 
 [vocabulary."python/rheon/_spec_bandit.py#messages"]
 
@@ -1283,7 +1348,15 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."python/rheon/_spec_fields.py#messages"]
 
+[vocabulary."python/rheon/_spec_hat.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_hat.py#messages"]
+
 [vocabulary."python/rheon/_spec_power_variation.py#messages"]
+
+[vocabulary."python/rheon/_spec_sgt.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_sgt.py#messages"]
 
 [vocabulary."python/rheon/_spec_tree.py#messages"]
 

@@ -208,9 +208,22 @@ impl Spec {
                 "its statistics are nonlinear dependence measures between features and targets, \
                  not predictions of a target"
             }
-            ModelKind::HoeffdingTreeClassifier(_) | ModelKind::HoeffdingTreeRegressor(_) => {
+            ModelKind::HoeffdingTreeClassifier(_)
+            | ModelKind::HoeffdingTreeRegressor(_)
+            | ModelKind::HatClassifier(_)
+            | ModelKind::HatRegressor(_)
+            | ModelKind::SgtClassifier(_)
+            | ModelKind::SgtRegressor(_) => {
                 "a decision tree partitions the feature space into leaves rather than fitting a \
                  linear model with a Gram matrix"
+            }
+            ModelKind::ArfClassifier(_) | ModelKind::ArfRegressor(_) => {
+                "a forest of decision trees pools its trees' leaves rather than fitting a linear \
+                 model with a Gram matrix"
+            }
+            ModelKind::AmRules(_) => {
+                "a rule set partitions the feature space by conjunctions of thresholds rather \
+                 than fitting a linear model with a Gram matrix"
             }
             ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_) => {
                 "a forest of Mondrian trees averages its nodes' means over their prunings rather \

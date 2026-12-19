@@ -587,9 +587,6 @@ impl EnsembleMember for HoeffdingTreeRegressor {
 }
 
 macro_rules! impl_direct_member {
-    ($($ty:ty),* $(,)?) => {
-        impl_direct_member!(@cap set_state_cap; $($ty),*);
-    };
     (@cap $cap:ident; $($ty:ty),* $(,)?) => {
         $(
             impl EnsembleMember for $ty {
@@ -649,19 +646,20 @@ macro_rules! impl_direct_member {
     };
 }
 
+// The trees and forests are wired models: their trait's `set_state_cap` takes no
+// refusal, so a member's cap goes through the one that does.
 impl_direct_member!(
-    ArfClassifier,
-    ArfRegressor,
+    @cap try_set_state_cap;
+    AmfClassifier,
+    AmfRegressor,
     HatClassifier,
     HatRegressor,
     SgtClassifier,
     SgtRegressor,
     AmRules,
+    ArfClassifier,
+    ArfRegressor,
 );
-
-// The forests are wired models: their trait's `set_state_cap` takes no
-// refusal, so a member's cap goes through the one that does.
-impl_direct_member!(@cap try_set_state_cap; AmfClassifier, AmfRegressor);
 
 /// Packed bytes of a classification wrapper's [`PoolLean`] (two `f64`s).
 pub const ENSEMBLE_POOL_LEAN_BYTES: u64 = 16;

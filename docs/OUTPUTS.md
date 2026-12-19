@@ -19,10 +19,10 @@ exact spec you built.
 | family | models |
 |---|---|
 | [Regression models](models/regression.md) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`expectile`](#expectile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`isotonic`](#isotonic) |
-| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`amf_regressor`](#amf_regressor) |
+| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`amf_regressor`](#amf_regressor) · [`hat_regressor`](#hat_regressor) · [`sgt_regressor`](#sgt_regressor) · [`amrules`](#amrules) · [`arf_regressor`](#arf_regressor) |
 | [Covariance, moments, and dependence](models/covariance-and-moments.md) | [`ew_cov`](#ew_cov) · [`pca`](#pca) · [`ewm_moments`](#ewm_moments) · [`marginal`](#marginal) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`spectral`](#spectral) · [`dependence`](#dependence) |
 | [Volatility, distributions, and sketches](models/volatility-and-distributions.md) | [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`dist_fit`](#dist_fit) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) |
-| [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) · [`amf_classifier`](#amf_classifier) |
+| [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) · [`amf_classifier`](#amf_classifier) · [`hat_classifier`](#hat_classifier) · [`sgt_classifier`](#sgt_classifier) · [`arf_classifier`](#arf_classifier) |
 | [Sequential tests and regimes](models/regimes.md) | [`seqtest`](#seqtest) · [`corrchange`](#corrchange) · [`bocpd`](#bocpd) · [`hmm`](#hmm) · [`hawkes`](#hawkes) |
 | [Bandits and anomaly detection](models/bandits-anomalies.md) | [`bandit`](#bandit) · [`half_space_trees`](#half_space_trees) · [`random_cut_forest`](#random_cut_forest) |
 
@@ -189,6 +189,7 @@ the docs set it:
 | `emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in | [`huber`'s table](#huber), and its [entry](models/regression.md#huber--robust-regression) |
 | `emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance | [`kalman`'s table](#kalman), and its [entry](models/regression.md#kalman--random-walk-β-dynamic-linear-model) |
 | `leaf_interval`, `hoeffding_tree_regressor`'s: `leaf_lo_<t>` and `leaf_hi_<t>` (`leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list of levels), the interval about the prediction from each leaf's residual sketch (`leaf_interval_kind="quantile"`, the default) or locally scaled normalized conformal calibration (`leaf_interval_kind="conformal"`), null beside a null prediction, while a leaf sketch is empty, or while the leaf scale is undefined or the conformal window is too short | its [entry](models/forecasting-and-trees.md#leaf-intervals) |
+| `emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target on `arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped | the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), [`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor) and [`amrules`](#amrules) tables |
 | `emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row | [`krls`'s table](#krls), and its [entry](models/forecasting-and-trees.md#krls--online-kernel-regression) |
 | `ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and `mahal_quantiles` (`mahal_q<p>`) | its own [section](models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) |
 | `seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>` | its own [section](models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) |
@@ -499,6 +500,72 @@ The fields of `rp.spec.amf_regressor("m", targets=["y"], features=["x0"])`:
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
+## `hat_regressor`
+
+The fields of `rp.spec.hat_regressor("m", targets=["y"], features=["x0"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`) on a drift before this row | never | its row |
+
+## `sgt_regressor`
+
+The fields of `rp.spec.sgt_regressor("m", targets=["y"], features=["x0"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+## `amrules`
+
+The fields of `rp.spec.amrules("m", targets=["y"], features=["x0"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_dropped=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_dropped_y` | `i64` | `<t>`'s rules dropped on a drift before this row, the default rule among them | never | its row |
+
+## `arf_regressor`
+
+The fields of `rp.spec.arf_regressor("m", targets=["y"], features=["x0"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`) on a drift before this row | never | its row |
+
 ## `ew_cov`
 
 The fields of `rp.spec.ew_cov("m", features=["x0", "x1"], half_life=50.0)`:
@@ -661,8 +728,8 @@ Under `margins="garch"`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
-| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's margin's start is fitted | its row |
+| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's margin's start is fitted | its row |
 
 ## `realized`
 
@@ -840,6 +907,57 @@ The fields of `rp.spec.amf_classifier("m", features=["x0"], label="y", classes=[
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
+## `hat_classifier`
+
+The fields of `rp.spec.hat_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced` | `i64` | the trees (`arf_classifier`) or subtrees replaced by their alternates (`hat_classifier`) on a drift before this row | never | its row |
+
+## `sgt_classifier`
+
+The fields of `rp.spec.sgt_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+## `arf_classifier`
+
+The fields of `rp.spec.arf_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced` | `i64` | the trees (`arf_classifier`) or subtrees replaced by their alternates (`hat_classifier`) on a drift before this row | never | its row |
+
 ## `seqtest`
 
 The fields of `rp.spec.seqtest("m", targets=["y"])`:
@@ -908,13 +1026,14 @@ The fields of `rp.spec.hmm("m", features=["x0", "x1"], half_life=50.0, n_compone
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
-Under `smooth_lag=5`, it also writes:
+Under `target="y", smooth_lag=5`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
+| `pred_y` | `f64` | with a `target`, the prediction for `<t>` before this row: each regime's regression mean, weighted by `predicted_state<j>` | while withheld, which includes the `warm_rows` learned rows that fit the regimes and the rows before the target's `order` lags are in hand | its row |
 | `smoothed_state0` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release. Under `smooth_span`, `list[f64]` on every row: one element per learned row whose span this row closes, its probability given every row learned before the clock was `smooth_span` past it, read before this row | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict`; under `smooth_span`, on every row that closes no span | its row |
 | `smoothed_state1` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release. Under `smooth_span`, `list[f64]` on every row: one element per learned row whose span this row closes, its probability given every row learned before the clock was `smooth_span` past it, read before this row | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict`; under `smooth_span`, on every row that closes no span | its row |
-| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` or `smooth_span` | where `smoothed_state<j>` is | its row |
+| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` or `smooth_span` | where `smoothed_state<j>` is | the row's known time |
 
 ## `hawkes`
 

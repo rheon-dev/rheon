@@ -330,6 +330,48 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "hat_classifier",
+        r#"{"type": "hat_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01, "seed": 7, "emit_n_replaced": true}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "hat_regressor",
+        r#"{"type": "hat_regressor", "grace_period": 15.0, "delta": 0.01, "seed": 7, "emit_n_replaced": true}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
+        "sgt_classifier",
+        r#"{"type": "sgt_classifier", "classes": ["a", "b"], "grace_period": 15.0, "delta": 0.01}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "sgt_regressor",
+        r#"{"type": "sgt_regressor", "grace_period": 15.0, "delta": 0.01}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
+        "amrules",
+        r#"{"type": "amrules", "n_min": 15.0, "delta": 0.01, "emit_n_dropped": true}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
+        "arf_classifier",
+        r#"{"type": "arf_classifier", "classes": ["a", "b"], "n_models": 3, "grace_period": 15.0, "emit_n_replaced": true}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "arf_regressor",
+        r#"{"type": "arf_regressor", "n_models": 3, "grace_period": 15.0, "emit_n_replaced": true}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,
@@ -722,6 +764,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         "hmm",
         r#"{"type": "hmm", "n_components": 2, "covariance_type": "full", "precision_prior": 0.1, "learn": true}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "hmm_switching",
+        r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1, "target": "y", "order": 2, "switching_variance": true, "warm_rows": 30}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
     (

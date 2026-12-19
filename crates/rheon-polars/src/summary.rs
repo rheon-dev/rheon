@@ -748,6 +748,10 @@ pub struct SummaryRow<'a> {
     /// The spec's counts of the groups its close rules closed at rows
     /// ([`CloseCounts`]), alike on each of its rows.
     pub closes: CloseCounts,
+    /// The trees' and the rules' own changes on a drift since the model
+    /// began, `(n_replaced, n_dropped)`, summed over the stream's instances
+    /// (`Stream::drift_changes`); each `None` where the model keeps none.
+    pub drift_changes: (Option<u64>, Option<u64>),
     /// Where the stream stands on the readiness statistics
     /// (docs/WARMUP-AND-CONVERGENCE.md §3); `None` where a caller has no
     /// stream to read them from.
@@ -798,7 +802,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`, `refit_at_room`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
 /// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
-/// `close_flags_ignored`, and the readiness
+/// `close_flags_ignored`, `n_replaced`, `n_dropped`, and the readiness
 /// statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
@@ -880,6 +884,8 @@ pub fn summary_frame(
             "close_flags_ignored",
             rows.iter().map(|r| r.closes.flags_ignored),
         ),
+        counts("n_replaced", rows.iter().map(|r| r.drift_changes.0)),
+        counts("n_dropped", rows.iter().map(|r| r.drift_changes.1)),
         // The readiness statistics, NaN as null: a fraction that does not
         // exist (no decay), a ratio the model has not got, a share before
         // the first solve.

@@ -18,7 +18,7 @@
 //!
 //! For any candidate partition with weighted gradient/Hessian moments
 //! `(W, mean_g, mean_h, S_g, S_h, C_gh)`, the regularized Newton step is
-//! `delta = -mean_g / (mean_h + lambda)`. The expected per-row second-order
+//! `delta = -mean_g / (mean_h + lambda_value)`. The expected per-row second-order
 //! loss change and its sum of squared deviations are:
 //! ```text
 //! mu_dL = delta * mean_g + 0.5 * delta^2 * mean_h
@@ -42,6 +42,7 @@ use crate::model::check_min_weight;
 use crate::special::f_sf;
 
 pub mod classifier;
+mod columns;
 pub mod regressor;
 
 pub use classifier::{SgtClassifier, SgtClassifierCfg};
@@ -66,11 +67,6 @@ pub(crate) const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 /// Lower floor on adapted child quantization radii under explicit fixed `radius`
 /// to avoid `x / radius` saturating on near-constant features.
 const MIN_ADAPTED_RADIUS: f64 = 1e-12;
-
-#[inline]
-fn is_false(b: &bool) -> bool {
-    !*b
-}
 
 /// Packed structural bytes of one SGT tree (excluding active feature
 /// observers, including per-leaf `radii` vector of length `k`).
@@ -228,10 +224,10 @@ impl GradHessStats {
         }
     }
 
-    /// Optimal regularized Newton shift `-mean_g / (mean_h + lambda)`.
+    /// Optimal regularized Newton shift `-mean_g / (mean_h + lambda_value)`.
     #[inline]
-    pub fn delta_pred(&self, lambda: f64) -> f64 {
-        let denom = self.h_mean.max(0.0) + lambda + f64::MIN_POSITIVE;
+    pub fn delta_pred(&self, lambda_value: f64) -> f64 {
+        let denom = self.h_mean.max(0.0) + lambda_value + f64::MIN_POSITIVE;
         let d = -self.g_mean / denom;
         if d.is_finite() { d } else { 0.0 }
     }
@@ -281,7 +277,7 @@ impl GradHessStats {
 }
 
 /// One quantization bucket for a single feature inside an active SGT leaf.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct SgtQoSlot {
     idx: i64,
     x_mean: f64,
@@ -373,7 +369,7 @@ struct SgtSplitCandidate {
 }
 
 /// Bounded dynamic quantization observer for one feature inside an SGT leaf.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtQoObserver {
     radius: f64,
     feat_stats: TargetVar,
@@ -381,7 +377,6 @@ struct SgtQoObserver {
     /// `true` while awaiting the leaf's first split/update attempt under
     /// adaptive root sizing (`radius == 0.0`: exact-points phase; `radius > 0`:
     /// dyadic provisional grid).
-    #[serde(default, skip_serializing_if = "is_false")]
     provisional: bool,
 }
 
@@ -692,7 +687,7 @@ impl SgtQoObserver {
 
     /// Evaluate every midpoint threshold between consecutive sorted bins using
     /// exact prefix/suffix Chan-Pébay merges (no subtraction).
-    fn best_split(&self, lambda: f64, gamma: f64) -> Option<SgtSplitCandidate> {
+    fn best_split(&self, lambda_value: f64, gamma: f64) -> Option<SgtSplitCandidate> {
         let m = self.slots.len();
         if m < 2 {
             return None;
@@ -731,8 +726,8 @@ impl SgtQoObserver {
                 }
             };
             if threshold.is_finite() && left.n > 0.0 && right.n > 0.0 {
-                let l_delta = left.delta_pred(lambda);
-                let r_delta = right.delta_pred(lambda);
+                let l_delta = left.delta_pred(lambda_value);
+                let r_delta = right.delta_pred(lambda_value);
                 let l_dl = left.delta_loss_var(l_delta);
                 let r_dl = right.delta_loss_var(r_delta);
                 let all_dl = l_dl.add(r_dl);
@@ -821,7 +816,7 @@ pub(crate) struct SgtTreeParams {
     pub grace_period: f64,
     pub init_pred: f64,
     pub max_depth: usize,
-    pub lambda: f64,
+    pub lambda_value: f64,
     pub gamma: f64,
     pub radius: Option<f64>,
     pub std_prop: f64,
@@ -839,7 +834,7 @@ impl SgtTreeParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtBranch {
     feature: u32,
     threshold: f64,
@@ -847,13 +842,12 @@ struct SgtBranch {
     right: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 struct SgtLeaf {
     prediction: f64,
     last_split_attempt_at: f64,
     stats: GradHessStats,
     radii: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     observers: Vec<SgtQoObserver>,
     depth: u16,
     active: bool,
@@ -919,14 +913,21 @@ impl SgtLeaf {
 /// Single incremental Stochastic Gradient Tree (arena of branches and leaves).
 ///
 /// Negative child indices encode leaves (`-(idx + 1)`); non-negative indices
-/// encode internal branches (`idx`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// encode internal branches (`idx`). Saved as columns (`columns.rs`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "columns::SgtTreeCols")]
 pub(crate) struct SgtTree {
     root: i32,
     branches: Vec<SgtBranch>,
     leaves: Vec<SgtLeaf>,
     n_splits: u64,
     n_node_updates: u64,
+}
+
+impl Serialize for SgtTree {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        columns::SgtTreeCols::from(self).serialize(s)
+    }
 }
 
 impl SgtTree {
@@ -1020,7 +1021,7 @@ impl SgtTree {
         let (total_w, null_delta, null_mean, null_var, can_split_struct) = {
             let leaf = &self.leaves[li];
             let tw = leaf.stats.n;
-            let nd = leaf.stats.delta_pred(p.lambda);
+            let nd = leaf.stats.delta_pred(p.lambda_value);
             let dl = leaf.stats.delta_loss_var(nd);
             let next_struct =
                 sgt_tree_struct_bytes(p.n_features, self.leaves.len() + 1, self.branches.len() + 1);
@@ -1054,7 +1055,7 @@ impl SgtTree {
                 if adaptive && obs.provisional {
                     continue;
                 }
-                if let Some(cand) = obs.best_split(p.lambda, p.gamma)
+                if let Some(cand) = obs.best_split(p.lambda_value, p.gamma)
                     && best_feature_split.is_none_or(|(_, b)| cand.loss_mean < b.loss_mean)
                 {
                     best_feature_split = Some((fi, cand));
@@ -1306,7 +1307,7 @@ pub(crate) fn validate_sgt_common(
     grace_period: f64,
     init_pred: f64,
     max_depth: Option<usize>,
-    lambda: f64,
+    lambda_value: f64,
     gamma: f64,
     radius: Option<f64>,
     std_prop: f64,
@@ -1349,9 +1350,9 @@ pub(crate) fn validate_sgt_common(
              max_depth or leave it out."
         ));
     }
-    if !(lambda.is_finite() && lambda >= 0.0) {
+    if !(lambda_value.is_finite() && lambda_value >= 0.0) {
         no.refuse(format!(
-            "{k_name}: lambda must be finite and at least 0, but it is {lambda}. Set lambda to \
+            "{k_name}: lambda_value must be finite and at least 0, but it is {lambda_value}. Set lambda_value to \
              a non-negative step penalty such as 0.1."
         ));
     }
@@ -1386,9 +1387,10 @@ pub(crate) fn validate_sgt_common(
     no.take(check_max_state_bytes(k_name, max_state_bytes));
     if n_features > 0 && max_bins >= 2 && min_state_bytes > cap {
         no.refuse(format!(
-            "{k_name}: max_state_bytes ({cap} B) is below the {min_state_bytes} B minimum needed \
-             for one active root leaf. Raise max_state_bytes to at least {min_state_bytes} or \
-             reduce max_bins."
+            "{k_name}: one active root leaf a tree with {n_features} features and {max_bins} \
+             bins needs {min_state_bytes} bytes, past {cap_w}. {raise_w} or reduce max_bins.",
+            cap_w = crate::cap_words::cap_paren(cap),
+            raise_w = crate::cap_words::raise_at_least(min_state_bytes)
         ));
     }
 }

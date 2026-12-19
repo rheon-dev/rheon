@@ -856,9 +856,13 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
         "isotonic",
         "hoeffding_tree_regressor",
         "amf_regressor",
+        "hat_regressor",
+        "sgt_regressor",
+        "amrules",
+        "arf_regressor",
         "sarima",
     }
-    assert len(inert) == 34, sorted(inert)
+    assert len(inert) == 41, sorted(inert)
 
     def run(name, flag):
         spec = {**_build(name), "fit_intercept": flag}

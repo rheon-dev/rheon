@@ -337,6 +337,26 @@ class TestPerTargetMinPeriods:
                 n_estimators=3,
                 **{k: v for k, v in common.items() if k != "half_life"},
             ),
+            "hat_regressor": lambda: rp.spec.hat_regressor(
+                "m",
+                features=["x0"],
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
+            "sgt_regressor": lambda: rp.spec.sgt_regressor(
+                "m",
+                features=["x0"],
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
+            "amrules": lambda: rp.spec.amrules(
+                "m",
+                features=["x0"],
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
+            "arf_regressor": lambda: rp.spec.arf_regressor(
+                "m",
+                features=["x0"],
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
             # A regression with white-noise errors: `y1`'s slots are nine in
             # ten unobserved, which leave no lag to identify. No decay; the
             # bound loose: this checks the plumbing, not the accuracy, which

@@ -43,7 +43,7 @@ pub struct OnlineBoostingClassifierCfg {
     /// Optional ADWIN confidence `delta` in `(0, 1)` (default `Some(0.002)`;
     /// required for `BoostingMethod::Adwin`, optional for `BoostingMethod::Bole`,
     /// unused for `BoostingMethod::Oza`).
-    pub drift_delta: Option<f64>,
+    pub adwin_delta: Option<f64>,
     /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
     pub adwin_max_width: u64,
     /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
@@ -79,7 +79,7 @@ impl Default for OnlineBoostingClassifierCfg {
             n_models: DEFAULT_ENSEMBLE_N_MODELS,
             method: BoostingMethod::Oza,
             error_bound: 0.5,
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
             adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
             seed: 0,
@@ -98,7 +98,7 @@ impl OnlineBoostingClassifierCfg {
         Self {
             n_classes,
             method: BoostingMethod::Adwin,
-            drift_delta: Some(0.002),
+            adwin_delta: Some(0.002),
             ..Default::default()
         }
     }
@@ -108,7 +108,7 @@ impl OnlineBoostingClassifierCfg {
         Self {
             n_classes,
             method: BoostingMethod::Bole,
-            drift_delta: None,
+            adwin_delta: None,
             ..Default::default()
         }
     }
@@ -119,7 +119,7 @@ impl OnlineBoostingClassifierCfg {
         match self.method {
             BoostingMethod::Oza => false,
             BoostingMethod::Adwin => true,
-            BoostingMethod::Bole => self.drift_delta.is_some(),
+            BoostingMethod::Bole => self.adwin_delta.is_some(),
         }
     }
 
@@ -164,16 +164,16 @@ impl OnlineBoostingClassifierCfg {
                 self.error_bound
             ));
         }
-        match self.drift_delta {
+        match self.adwin_delta {
             Some(d) if !(d.is_finite() && d > 0.0 && d < 1.0) => {
                 no.refuse(format!(
-                    "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
-                     drift_delta to a confidence level such as 0.002."
+                    "{OWNER}: adwin_delta must be finite, above 0 and below 1, but it is {d}. Set \
+                     adwin_delta to a confidence level such as 0.002."
                 ));
             }
             None if matches!(self.method, BoostingMethod::Adwin) => {
                 no.refuse(format!(
-                    "{OWNER}: drift_delta must be set when method is adwin. Set drift_delta to a \
+                    "{OWNER}: adwin_delta must be set when method is adwin. Set adwin_delta to a \
                      confidence level such as 0.002."
                 ));
             }
@@ -261,7 +261,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         template.member_set_state_cap(Some(member_cap))?;
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.uses_adwin() {
-            let delta = cfg.drift_delta.unwrap_or(0.002);
+            let delta = cfg.adwin_delta.unwrap_or(0.002);
             (0..cfg.n_models)
                 .map(|_| new_clf_adwin(delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
                 .collect()
@@ -1146,7 +1146,7 @@ mod tests {
                 n_classes: 2,
                 n_models: 4,
                 method: BoostingMethod::Bole,
-                drift_delta: Some(0.02),
+                adwin_delta: Some(0.02),
                 max_state_bytes: Some(cap),
                 seed: 537,
                 ..Default::default()

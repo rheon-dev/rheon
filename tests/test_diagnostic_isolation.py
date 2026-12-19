@@ -133,6 +133,30 @@ KINDS: dict[str, Builder] = {
         **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
         n_estimators=4,
     ),
+    "hat_regressor": lambda **kw: rp.spec.hat_regressor(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        grace_period=20.0,
+        delta=1e-2,
+    ),
+    "sgt_regressor": lambda **kw: rp.spec.sgt_regressor(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        grace_period=20.0,
+        delta=1e-2,
+    ),
+    "amrules": lambda **kw: rp.spec.amrules(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        n_min=20.0,
+        delta=1e-2,
+    ),
+    "arf_regressor": lambda **kw: rp.spec.arf_regressor(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        n_models=3,
+        grace_period=20.0,
+    ),
     # One lag of every target beside the features.
     "vector_ar": lambda **kw: rp.spec.vector_ar("m", lags=1, **kw),
     # The features as regressors of an AR(1). The bound loose: this checks

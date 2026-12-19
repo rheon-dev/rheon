@@ -1821,6 +1821,342 @@ fn amf_regressor_golden() {
     check_bits("amf_regressor", &got, GOLDEN_AMF_REGRESSOR);
 }
 
+/// `hat_classifier` over a 3-class stream whose classes move on by one at
+/// row 200, with a missing label and rows of weight 0, with and without
+/// bootstrap weights: the split bounds and draws are `libm`'s and the
+/// Philox stream's, so held to the bit everywhere.
+#[test]
+fn hat_classifier_golden() {
+    let mut got = Vec::new();
+    for bootstrap_sampling in [true, false] {
+        let mut m = HatClassifier::new(HatClassifierCfg {
+            n_features: 2,
+            n_classes: 3,
+            grace_period: 25.0,
+            delta: 1e-3,
+            drift_window_threshold: 40,
+            adwin_max_width: 128,
+            bootstrap_sampling,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let signal = 1.5 * x[0] - 0.8 * x[1] + 0.1 * lcg(&mut s);
+            let cls = if signal < -0.5 {
+                0.0
+            } else if signal < 0.5 {
+                1.0
+            } else {
+                2.0
+            };
+            let cls = if i >= 200 { (cls + 1.0) % 3.0 } else { cls };
+            let y = if i == 31 { None } else { Some(cls) };
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &[y], 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(
+            m.n_alternate_trees() > 0,
+            "classifier golden should grow an alternate"
+        );
+    }
+    check_bits("hat_classifier", &got, GOLDEN_HAT_CLASSIFIER);
+}
+
+/// `hat_regressor` over a 2-target stream whose targets change sign at
+/// row 200, with missing targets and rows of weight 0, under each leaf
+/// prediction: held to the bit everywhere, as `hat_classifier` is.
+#[test]
+fn hat_regressor_golden() {
+    let mut got = Vec::new();
+    for leaf_prediction in [
+        RegLeafPrediction::Mean,
+        RegLeafPrediction::Model,
+        RegLeafPrediction::Adaptive,
+    ] {
+        let mut m = HatRegressor::new(HatRegressorCfg {
+            n_features: 2,
+            n_targets: 2,
+            grace_period: 25.0,
+            delta: 1e-3,
+            drift_window_threshold: 40,
+            adwin_max_width: 128,
+            adwin_delta: 0.05,
+            leaf_prediction,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261220u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let sign = if i >= 200 { -1.0 } else { 1.0 };
+            let y0 = sign * (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = sign * (0.5 * x[0] - x[1]) + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(
+            m.n_alternate_trees() > 0,
+            "regressor golden should grow an alternate"
+        );
+    }
+    check_bits("hat_regressor", &got, GOLDEN_HAT_REGRESSOR);
+}
+
+/// `sgt_classifier` over a stream of three classes, with a missing label
+/// and rows of weight 0, as one tree of logits (the first two classes) and
+/// as softmax trees: the sigmoid and softmax are `libm`'s and the split
+/// test's survival function is the crate's own, so held to the bit
+/// everywhere.
+#[test]
+fn sgt_classifier_golden() {
+    let mut got = Vec::new();
+    for n_classes in [2usize, 3] {
+        let mut m = SgtClassifier::new(SgtClassifierCfg {
+            n_features: 2,
+            n_classes,
+            grace_period: 25.0,
+            delta: 1e-3,
+            gamma: 0.1,
+            max_bins: 16,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261221u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let signal = 1.5 * x[0] - 0.8 * x[1] * x[0] + 0.1 * lcg(&mut s);
+            let cls = if signal < -0.3 {
+                0.0
+            } else if signal < 0.3 || n_classes == 2 {
+                1.0
+            } else {
+                2.0
+            };
+            let y = if i == 31 { None } else { Some(cls) };
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &[y], 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.n_splits() > 0, "classifier golden should split");
+    }
+    check_bits("sgt_classifier", &got, GOLDEN_SGT_CLASSIFIER);
+}
+
+/// `sgt_regressor` over a 2-target stream with missing targets and rows of
+/// weight 0, its bins sized by each feature's spread and fixed: held to
+/// the bit everywhere, as `sgt_classifier` is.
+#[test]
+fn sgt_regressor_golden() {
+    let mut got = Vec::new();
+    for radius in [None, Some(0.25)] {
+        let mut m = SgtRegressor::new(SgtRegressorCfg {
+            n_features: 2,
+            n_targets: 2,
+            grace_period: 25.0,
+            delta: 1e-3,
+            gamma: 0.1,
+            max_bins: 16,
+            radius,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261222u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y0 = (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = 0.5 * x[0] - x[1] + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.n_splits() > 0, "regressor golden should split");
+    }
+    check_bits("sgt_regressor", &got, GOLDEN_SGT_REGRESSOR);
+}
+
+/// `amrules` over a 2-target stream with missing targets and rows of
+/// weight 0: ordered with adaptive consequents, drift detectors and the
+/// anomaly filter, then unordered with the mean consequent and bins of a
+/// fixed width. Its Hoeffding bound and anomaly score read `libm::log`, so
+/// it is held to the bit everywhere.
+#[test]
+fn amrules_golden() {
+    let mut got = Vec::new();
+    for (ordered, mean, radius) in [(true, false, None), (false, true, Some(0.25))] {
+        let mut m = AmRules::new(AmRulesCfg {
+            n_features: 2,
+            n_targets: 2,
+            n_min: 25.0,
+            delta: 1e-3,
+            m_min: 10.0,
+            max_slots: 16,
+            ordered_rule_set: ordered,
+            pred_type: if mean {
+                RegLeafPrediction::Mean
+            } else {
+                RegLeafPrediction::Adaptive
+            },
+            radius,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y0 = (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = 0.5 * x[0] - x[1] + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_rules() > 0, "the golden should grow a rule");
+    }
+    check_bits("amrules", &got, GOLDEN_AMRULES);
+}
+
+/// `arf_classifier` over a 3-class stream whose classes turn halfway, with
+/// missing labels and rows of weight 0: the adaptive naive Bayes leaf and a
+/// weighted vote, then the majority leaf, Gini and an unweighted vote. Its
+/// subspace size and Hoeffding bound read `libm`, so it is held to the bit
+/// everywhere.
+#[test]
+fn arf_classifier_golden() {
+    let mut got = Vec::new();
+    for (adaptive, weighted) in [(true, true), (false, false)] {
+        let mut m = ArfClassifier::new(ArfClassifierCfg {
+            n_features: 3,
+            n_classes: 3,
+            n_models: 5,
+            grace_period: 20.0,
+            weighted_vote: weighted,
+            split_criterion: if adaptive {
+                SplitCriterion::InfoGain
+            } else {
+                SplitCriterion::Gini
+            },
+            leaf_prediction: if adaptive {
+                LeafPrediction::NaiveBayesAdaptive
+            } else {
+                LeafPrediction::MajorityClass
+            },
+            seed: 7,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..600 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0, lcg(&mut s)];
+            let c = f64::from(u8::from(x[0] > x[1])) + f64::from(u8::from(x[0] + x[1] > 0.0));
+            let c = if i < 300 { c } else { (c + 1.0) % 3.0 };
+            let y = [(i % 29 != 5).then_some(c)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [40, 250, 420, 599].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_branches() > 0, "the golden should split");
+        assert!(m.n_drifts_detected() > 0, "the turn should be detected");
+    }
+    check_bits("arf_classifier", &got, GOLDEN_ARF_CLASSIFIER);
+}
+
+/// `arf_regressor` over a 2-target stream whose sign turns halfway, with
+/// missing targets and rows of weight 0: the median over adaptive leaves,
+/// then the error-weighted mean over the leaves' means at a fixed radius.
+/// Held to the bit everywhere, as the classifier is.
+#[test]
+fn arf_regressor_golden() {
+    let mut got = Vec::new();
+    for (median, radius) in [(true, None), (false, Some(0.25))] {
+        let mut m = ArfRegressor::new(ArfRegressorCfg {
+            n_features: 3,
+            n_targets: 2,
+            n_models: 5,
+            grace_period: 30.0,
+            max_slots: 16,
+            aggregation: if median {
+                ArfAggregation::Median
+            } else {
+                ArfAggregation::Mean
+            },
+            weighted_vote: !median,
+            leaf_prediction: if median {
+                RegLeafPrediction::Adaptive
+            } else {
+                RegLeafPrediction::Mean
+            },
+            radius,
+            seed: 7,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..600 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0, lcg(&mut s)];
+            let sign = if i < 300 { 1.0 } else { -1.0 };
+            let y0 = sign * (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = sign * (0.5 * x[0] - x[1]) + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [40, 250, 420, 599].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_branches() > 0, "the golden should split");
+        assert!(m.n_drifts_detected() > 0, "the turn should be detected");
+    }
+    check_bits("arf_regressor", &got, GOLDEN_ARF_REGRESSOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -6438,4 +6774,189 @@ const GOLDEN_GMM: &[f64] = &[
     f64::NAN,
     2.0703429137350344,
     0.29201814894707856,
+];
+
+const GOLDEN_HAT_CLASSIFIER: &[f64] = &[
+    0.0,
+    0.49379104120645206,
+    0.26412038533510246,
+    0.24208857345844542,
+    2.0,
+    7.62786469150754e-21,
+    0.0006557705219468675,
+    0.9993442294780531,
+    0.0,
+    0.774219114736848,
+    0.16547834393593946,
+    0.06030254132721249,
+    0.0,
+    0.7235509235238289,
+    0.05980283710057733,
+    0.216646239375594,
+    0.0,
+    0.47058823529411764,
+    0.20588235294117643,
+    0.3235294117647059,
+    2.0,
+    7.320969883783055e-22,
+    9.57114929550485e-5,
+    0.9999042885070449,
+    0.0,
+    0.4892858392630843,
+    0.45835986291011466,
+    0.05235429782680097,
+    0.0,
+    0.7093851234348147,
+    0.07658378237502976,
+    0.21403109419015537,
+];
+
+const GOLDEN_HAT_REGRESSOR: &[f64] = &[
+    0.25917178415947617,
+    -0.3349661751033593,
+    0.09294136848264549,
+    1.0811220014299292,
+    -0.8344988415083627,
+    0.6362176324894845,
+    2.2623811041802724,
+    0.3680335354078919,
+    -0.5435592075287153,
+    -0.5405573853813315,
+    0.05482600857252512,
+    0.6510646164146734,
+    -0.4497792614976626,
+    -0.6536071835193065,
+    1.0005924799669943,
+    1.0222792406891192,
+    0.25917178415947617,
+    -0.5405573853813315,
+    0.05482600857252512,
+    0.6510646164146734,
+    -0.4497792614976626,
+    -0.6536071835193065,
+    1.0005924799669943,
+    1.0222792406891192,
+];
+
+const GOLDEN_SGT_CLASSIFIER: &[f64] = &[
+    0.0,
+    0.5,
+    0.5,
+    0.0,
+    0.8755635736064672,
+    0.12443642639353276,
+    0.0,
+    0.9273447116666897,
+    0.07265528833331031,
+    1.0,
+    0.02522136117712237,
+    0.9747786388228776,
+    0.0,
+    0.3333333333333333,
+    0.3333333333333333,
+    0.3333333333333333,
+    0.0,
+    0.9241947798932981,
+    0.043170979807163515,
+    0.03263424029953834,
+    0.0,
+    0.9622522051972537,
+    0.01626153038359494,
+    0.02148626441915135,
+    1.0,
+    0.028429208452522014,
+    0.8700765672459776,
+    0.10149422430150049,
+];
+
+const GOLDEN_SGT_REGRESSOR: &[f64] = &[
+    0.0,
+    0.0,
+    -2.3076298740046672,
+    -1.5823390115879497,
+    0.39146951965670973,
+    1.0634623664572742,
+    0.4491888400326347,
+    2.2330148179110854,
+    0.0,
+    0.0,
+    -2.3076298740046672,
+    -1.5823390115879494,
+    0.39146951965670973,
+    1.5190802520895914,
+    0.4510319387900626,
+    1.5190802520895914,
+];
+
+const GOLDEN_AMRULES: &[f64] = &[
+    0.9957192141699402,
+    1.518045505738975,
+    3.594220129375249,
+    -1.3142403257713597,
+    3.0741600444090835,
+    -1.7261763721398138,
+    -3.0332167094739564,
+    -0.9180444566261775,
+    0.27824209675613215,
+    0.46041901370432686,
+    1.5916004327235884,
+    -0.8920187459162511,
+    1.1610305048587348,
+    -0.8555215592922444,
+    -1.542197847245568,
+    0.7681504910883746,
+];
+
+const GOLDEN_ARF_CLASSIFIER: &[f64] = &[
+    1.0,
+    0.043720190779014304,
+    0.5061133817708519,
+    0.45016642745013374,
+    1.0,
+    0.20891924277593252,
+    0.4551044763472837,
+    0.33597628087678383,
+    1.0,
+    0.22642074237262513,
+    0.3894066527552805,
+    0.38417260487209426,
+    2.0,
+    0.28895116285262795,
+    0.08296676757167251,
+    0.6280820695756995,
+    1.0,
+    0.13656500227092408,
+    0.5661498385247166,
+    0.2972851592043594,
+    1.0,
+    0.1542541755531479,
+    0.5440076399713634,
+    0.3017381844754888,
+    1.0,
+    0.21675566795688056,
+    0.4372325820943339,
+    0.34601174994878553,
+    2.0,
+    0.3244075741143573,
+    0.08857145065994328,
+    0.5870209752256994,
+];
+
+const GOLDEN_ARF_REGRESSOR: &[f64] = &[
+    1.109144888011478,
+    2.5674611302749835,
+    2.1806357152575235,
+    0.3984699545156144,
+    -0.5792669953282298,
+    -1.1601970523643943,
+    1.650255457864656,
+    1.1453980857825332,
+    1.2837827386114977,
+    1.117824218993141,
+    1.6229808141288602,
+    0.24761210808459,
+    -0.6189749194848004,
+    -0.860458885829955,
+    1.3533953902921343,
+    0.8860243575341578,
 ];

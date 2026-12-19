@@ -26,6 +26,7 @@ import test_golden_pipeline
 import test_kwargs_typing
 import test_portability
 import test_semantics_all_models
+from kinds import CLASSIFIERS
 from rheon import _rheon as _native
 from rheon import _spec
 from rheon import polars as rp
@@ -130,6 +131,28 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
     },
     "amf_regressor": {"half_life": None},
+    "hat_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+    },
+    "hat_regressor": {"half_life": None},
+    "sgt_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+    },
+    "sgt_regressor": {"half_life": None},
+    "amrules": {"half_life": None},
+    "arf_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+    },
+    "arf_regressor": {"half_life": None},
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -173,6 +196,9 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "ew_class",
     "hoeffding_tree_classifier",
     "amf_classifier",
+    "hat_classifier",
+    "sgt_classifier",
+    "arf_classifier",
     "seqtest",
     "marginal",
     "deco",
@@ -430,6 +456,13 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "hoeffding_tree_regressor",
             "amf_classifier",
             "amf_regressor",
+            "hat_classifier",
+            "sgt_classifier",
+            "hat_regressor",
+            "sgt_regressor",
+            "amrules",
+            "arf_classifier",
+            "arf_regressor",
             "bandit",
             "half_space_trees",
             "random_cut_forest",
@@ -871,7 +904,7 @@ def test_every_models_realized_dtypes_are_the_ones_output_index_declares():
     for name in sorted(MINIMAL):
         spec = _build(name)
         df = frame
-        if name in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
+        if name in CLASSIFIERS:
             df = frame.with_columns(pl.Series("y", ["a", "b"] * (n // 2)))
         if name == "bandit":
             df = frame.with_columns(pl.Series("arm", ["a", "b"] * (n // 2)))

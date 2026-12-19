@@ -17,7 +17,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock_span::DEFAULT_STATE_BYTES;
-use crate::model::{Reason, StateError, Step, all_usable, usable};
+use crate::model::{
+    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
+};
 use crate::sgt::{
     DEFAULT_MAX_DEPTH, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
     validate_sgt_common,
@@ -45,9 +47,9 @@ pub struct SgtRegressorCfg {
     pub init_pred: f64,
     /// Optional maximum tree depth (`None` = unbounded up to `u16::MAX`).
     pub max_depth: Option<usize>,
-    /// L2 step regularization `lambda >= 0` in `-g_bar / (h_bar + lambda)`
+    /// L2 step regularization `lambda_value >= 0` in `-g_bar / (h_bar + lambda_value)`
     /// (default `0.1`).
-    pub lambda: f64,
+    pub lambda_value: f64,
     /// Split penalty `gamma >= 0` (`+ 2 * gamma / W` per binary split; default
     /// `1.0`).
     pub gamma: f64,
@@ -78,7 +80,7 @@ impl Default for SgtRegressorCfg {
             grace_period: 200.0,
             init_pred: 0.0,
             max_depth: None,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 1.0,
             radius: None,
             std_prop: 0.25,
@@ -122,7 +124,7 @@ impl SgtRegressorCfg {
             grace_period: self.grace_period,
             init_pred: self.init_pred,
             max_depth: self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
-            lambda: self.lambda,
+            lambda_value: self.lambda_value,
             gamma: self.gamma,
             radius: self.radius,
             std_prop: self.std_prop,
@@ -151,7 +153,7 @@ impl SgtRegressorCfg {
             self.grace_period,
             self.init_pred,
             self.max_depth,
-            self.lambda,
+            self.lambda_value,
             self.gamma,
             self.radius,
             self.std_prop,
@@ -276,7 +278,7 @@ impl SgtRegressor {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -290,7 +292,7 @@ impl SgtRegressor {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -404,23 +406,10 @@ impl SgtRegressor {
         self.score_into(x, out, None);
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
     /// Out-of-sample prediction followed by squared-error gradient/Hessian
     /// updates (`g = y_hat - y, h = 1`) for every finite target present on this
     /// row.
-    pub fn step_into(
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -464,11 +453,110 @@ impl SgtRegressor {
             }
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for SgtRegressor {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a tree no labeled row has
+    /// reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        SgtRegressor::predict_into(self, x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        SgtRegressor::target_n_eff_into(self, out)
+    }
+
+    /// The run's cap: the trees give up their leaves' bins to fit under a
+    /// smaller one ([`SgtRegressor::try_set_state_cap`]). A cap their structure
+    /// cannot fit under is set as it stands, and [`Self::held_state`] then
+    /// has the load refused in the cap's words.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if self.try_set_state_cap(cap).is_err() {
+            self.cfg.max_state_bytes = cap;
+        }
+    }
+
+    /// The bytes the trees hold to their cap (their structure and a reserve
+    /// for each active leaf's bins), and the cap: past it only after a load
+    /// under a smaller cap, which is refused.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.reserved_bytes(), self.cfg.cap()))
+    }
+
+    /// The trees' packed bytes as their cap holds them.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::SgtRegressor(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::SgtRegressor(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "sgt_regressor",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        self.cfg.n_targets
     }
 }
 
@@ -535,7 +623,7 @@ mod tests {
             n_targets: 1,
             grace_period: 20.0,
             delta: 0.01,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 1.0,
             ..Default::default()
         };
@@ -646,7 +734,7 @@ mod tests {
         assert!(m.n_splits() > 0);
         assert!(m.sound());
 
-        m.set_state_cap(Some(min_b)).unwrap();
+        m.try_set_state_cap(Some(min_b)).unwrap();
         assert!(m.state_bytes() <= m.reserved_bytes());
         assert!(m.reserved_bytes() <= min_b);
         assert!(m.sound());

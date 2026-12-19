@@ -1,0 +1,499 @@
+//! The Markov-switching regression against longhand recursions: Hamilton's
+//! filter at given parameters, Cappé's statistics against a forward-backward
+//! pass and against every path of the chain enumerated, the M-step against
+//! faer's LU on the normal equations, and the model's own contract (a
+//! zero-weight row, a saved state, the start).
+
+use super::*;
+use crate::hmm::{HmmCfg, HmmCfgExtras};
+use crate::{Decay, HmmCovariance, OnlineModel, SeedRule};
+
+fn lcg(state: &mut u64) -> f64 {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    ((*state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(state: &mut u64) -> f64 {
+    let (u, v) = (lcg(state), lcg(state));
+    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+}
+
+fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
+    HmmCfg {
+        n_features: d,
+        k,
+        decay: Decay::Halflife(f64::INFINITY),
+        covariance: HmmCovariance::Full,
+        precision_prior: 1e-6,
+        min_weight: 0.0,
+        learn,
+        transition_prior: 1.0,
+        transition: None,
+        means: None,
+        covs: None,
+        warm_rows: 300,
+        seed_rule: SeedRule::First,
+        seed: 0,
+        tvtp: None,
+        prior_rows: None,
+        warm_clock: None,
+        extras: Some(Box::new(HmmCfgExtras {
+            switching: Some(Box::new(sc)),
+            ..Default::default()
+        })),
+    }
+}
+
+/// Two regimes, `y = a_s + b_s x + e`, staying with chance `stay`.
+fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
+    let mut st = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+    let (a, b, sd) = ([-2.0, 3.0], [1.0, -0.5], [0.5, 1.0]);
+    let mut s = 0;
+    (0..n)
+        .map(|_| {
+            if lcg(&mut st) > stay {
+                s = 1 - s;
+            }
+            let x = normal(&mut st);
+            let y = a[s] + b[s] * x + sd[s] * normal(&mut st);
+            (x, y, s)
+        })
+        .collect()
+}
+
+fn sc(intercept: bool, order: usize, switching: Vec<bool>, sv: bool) -> SwitchingCfg {
+    SwitchingCfg {
+        intercept,
+        order,
+        switching,
+        switching_variance: sv,
+        coefs: None,
+        variances: None,
+    }
+}
+
+/// Hamilton's filter written out at given parameters, from the uniform
+/// start, over rows whose regressors are in hand: per row the filtered
+/// probabilities before it, the predicted ones, the log-likelihood and the
+/// mean.
+fn hamilton(
+    rows: &[(Vec<f64>, f64)],
+    pi: &[f64],
+    coef: &[f64],
+    var: &[f64],
+    k: usize,
+) -> Vec<(Vec<f64>, Vec<f64>, f64, f64)> {
+    let m = coef.len() / k;
+    let mut p = vec![1.0 / k as f64; k];
+    let mut out = Vec::new();
+    for (z, y) in rows {
+        let pred: Vec<f64> = (0..k)
+            .map(|l| (0..k).map(|i| p[i] * pi[i * k + l]).sum())
+            .collect();
+        let mu: Vec<f64> = (0..k)
+            .map(|l| (0..m).map(|j| coef[l * m + j] * z[j]).sum())
+            .collect();
+        let f: Vec<f64> = (0..k)
+            .map(|l| {
+                (-(y - mu[l]).powi(2) / (2.0 * var[l])).exp()
+                    / (2.0 * std::f64::consts::PI * var[l]).sqrt()
+            })
+            .collect();
+        let lik: f64 = (0..k).map(|l| pred[l] * f[l]).sum();
+        let mean = (0..k).map(|l| pred[l] * mu[l]).sum();
+        out.push((p.clone(), pred.clone(), lik.ln(), mean));
+        p = (0..k).map(|l| pred[l] * f[l] / lik).collect();
+    }
+    out
+}
+
+#[test]
+fn the_filter_at_given_parameters_is_hamiltons() {
+    // Three regimes, an intercept, two features and one lag; the second
+    // feature's coefficient is shared and the variances switch.
+    let (k, d) = (3, 2);
+    let mut c = sc(true, 1, vec![true, true, false, true], true);
+    let coef = vec![
+        0.5, 1.0, 0.3, 0.2, //
+        -1.0, -0.5, 0.3, 0.6, //
+        2.0, 0.1, 0.3, -0.4,
+    ];
+    let var = vec![0.4, 1.5, 0.9];
+    c.coefs = Some(coef.clone());
+    c.variances = Some(var.clone());
+    let mut cf = cfg(k, d, c, false);
+    cf.transition = Some(vec![0.8, 0.15, 0.05, 0.1, 0.7, 0.2, 0.25, 0.25, 0.5]);
+    let mut m = Hmm::new(cf).unwrap();
+    let pi = m.transition();
+    let mut st = 11u64;
+    let mut prev_y: Option<f64> = None;
+    let mut rows = Vec::new();
+    let mut got = Vec::new();
+    for t in 0..200 {
+        let x = [normal(&mut st), normal(&mut st)];
+        let y = (t as f64 * 0.1).sin() * 3.0 + normal(&mut st);
+        let step = m.step(&x, &[Some(y)], 1.0, 1.0 + lcg(&mut st));
+        if let Some(py) = prev_y {
+            rows.push((vec![1.0, x[0], x[1], py], y));
+            got.push(step.pred.clone());
+        } else {
+            assert!(step.pred.iter().all(|v| v.is_nan()));
+            assert_eq!(step.withheld, crate::Reason::WarmRows);
+        }
+        prev_y = Some(y);
+    }
+    let want = hamilton(&rows, &pi, &coef, &var, k);
+    let mut worst = 0.0f64;
+    for (g, (p, pred, ll, mean)) in got.iter().zip(&want) {
+        for l in 0..k {
+            worst = worst.max((g[l] - p[l]).abs());
+            worst = worst.max((g[k + l] - pred[l]).abs());
+        }
+        worst = worst.max((g[2 * k + 1] - ll).abs() / (1.0 + ll.abs()));
+        worst = worst.max((g[2 * k + 2] - mean).abs() / (1.0 + mean.abs()));
+    }
+    assert!(worst < 1e-12, "worst {worst:e}");
+}
+
+/// A row: its features, its target and its weight.
+type Row = (Vec<f64>, f64, f64);
+
+/// Rows, a model holding them, and fixed parameters for the statistics'
+/// oracles: two regimes, an intercept and one feature.
+fn fixed_case(n: usize) -> (Hmm, Vec<Row>, Vec<f64>, Vec<f64>, f64) {
+    let m = Hmm::new(cfg(2, 1, sc(true, 0, vec![true, true], true), true)).unwrap();
+    let mut st = 5u64;
+    let rows: Vec<(Vec<f64>, f64, f64)> = two_regimes(n, 3, 0.8)
+        .into_iter()
+        .map(|(x, y, _)| (vec![1.0, x], y, 0.3 + 2.0 * lcg(&mut st)))
+        .collect();
+    let coef = vec![-1.5, 0.8, 2.5, -0.3];
+    let var = vec![0.6, 1.4];
+    let y0 = rows[0].1;
+    (m, rows, coef, var, y0)
+}
+
+fn held(rows: &[(Vec<f64>, f64, f64)]) -> Vec<HeldRow<'_>> {
+    rows.iter()
+        .map(|(z, y, w)| HeldRow {
+            z,
+            y: *y,
+            exog: None,
+            w: *w,
+        })
+        .collect()
+}
+
+/// The expected statistics and transitions under every path of the chain,
+/// enumerated from the uniform start one step before the first row: the
+/// exact smoothed expectation.
+fn enumerated(
+    rows: &[(Vec<f64>, f64, f64)],
+    pi: &[f64],
+    coef: &[f64],
+    var: &[f64],
+    y0: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let (k, n) = (2usize, rows.len());
+    let m = coef.len() / k;
+    let dl = SwitchingCfg::stat_len(m);
+    let mut stats = vec![0.0; k * dl];
+    let mut trans = vec![0.0; k * k];
+    let mut total = 0.0;
+    for path in 0..(1usize << (n + 1)) {
+        let s = |t: usize| (path >> t) & 1; // s(0) is the start, s(t + 1) row t's
+        let mut lik = 1.0 / k as f64;
+        for (t, (z, y, _)) in rows.iter().enumerate() {
+            let l = s(t + 1);
+            let mu: f64 = (0..m).map(|j| coef[l * m + j] * z[j]).sum();
+            lik *= pi[s(t) * k + l] * (-(y - mu).powi(2) / (2.0 * var[l])).exp()
+                / (2.0 * std::f64::consts::PI * var[l]).sqrt();
+        }
+        total += lik;
+        for (t, (z, y, w)) in rows.iter().enumerate() {
+            let l = s(t + 1);
+            add_stat(&mut stats[l * dl..(l + 1) * dl], z, y - y0, w * lik);
+            trans[s(t) * k + l] += w * lik;
+        }
+    }
+    stats.iter_mut().for_each(|v| *v /= total);
+    trans.iter_mut().for_each(|v| *v /= total);
+    (stats, trans)
+}
+
+fn rel(a: &[f64], b: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs() / (1.0 + y.abs()))
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn cappes_statistics_are_the_smoothed_expectation_of_every_path() {
+    let (mut m, rows, coef, var, y0) = fixed_case(9);
+    m.a = vec![3.0, 1.0, 0.5, 2.0];
+    let pi = m.transition();
+    let (want_s, want_t) = enumerated(&rows, &pi, &coef, &var, y0);
+    // The forward-backward pass the seeding's E-step runs.
+    let mut stats = vec![0.0; want_s.len()];
+    let mut trans = vec![0.0; 4];
+    let h = held(&rows);
+    m.sw_forward_backward(&h, &coef, &var, y0, &mut stats, &mut trans)
+        .unwrap();
+    assert!(rel(&stats, &want_s) < 1e-12, "{:e}", rel(&stats, &want_s));
+    assert!(rel(&trans, &want_t) < 1e-12, "{:e}", rel(&trans, &want_t));
+    // Cappé's forward recursion, read at the last row's filter.
+    m.sw_replay(&h, &coef, &var, y0);
+    let mut got = Vec::new();
+    Hmm::sw_expected(m.sw().unwrap(), &m.p, 2, 1.0, &mut got);
+    assert!(rel(&got, &want_s) < 1e-12, "{:e}", rel(&got, &want_s));
+    assert!(rel(&m.a, &want_t) < 1e-12, "{:e}", rel(&m.a, &want_t));
+}
+
+#[test]
+fn the_m_step_solves_the_normal_equations() {
+    // A shared coefficient and switching variances: the coupled system
+    // `Σₗ ωₗ Aₗ'(Gₗ + rI)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + r β̄ₗ)`, laid out in full and
+    // solved by faer's LU.
+    let (k, m) = (2, 3);
+    let c = sc(true, 0, vec![true, false, true], true);
+    let dl = SwitchingCfg::stat_len(m);
+    let mut st = 9u64;
+    let mut stats = vec![0.0; k * dl];
+    for l in 0..k {
+        for _ in 0..40 {
+            let z = [1.0, normal(&mut st), normal(&mut st)];
+            let y = normal(&mut st) + l as f64;
+            add_stat(&mut stats[l * dl..(l + 1) * dl], &z, y, 0.5 + lcg(&mut st));
+        }
+    }
+    let centre = vec![0.1, 0.2, 0.3, -0.1, 0.2, 0.4];
+    let (psi, var_in) = (vec![1.0, 2.0], vec![0.7, 1.9]);
+    let ridge = 0.3;
+    let ms = MStep {
+        cfg: &c,
+        k,
+        m,
+        ridge,
+        p0: 2.0,
+        centre: &centre,
+        psi: &psi,
+        var_in: &var_in,
+        y0: 0.0,
+    };
+    let (mut coef, mut var) = (Vec::new(), Vec::new());
+    assert!(ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+    // θ = (β₁ shared, β₀⁰, β₂⁰, β₀¹, β₂¹).
+    let idx = |l: usize, j: usize| match j {
+        1 => 0,
+        0 => 1 + 2 * l,
+        _ => 2 + 2 * l,
+    };
+    let nt = 5;
+    let mut a = vec![0.0; nt * nt];
+    let mut h = vec![0.0; nt];
+    for l in 0..k {
+        let g = &stats[l * dl..];
+        let b = &stats[l * dl + 6..];
+        let om = 1.0 / var_in[l];
+        for i in 0..m {
+            for j in 0..m {
+                a[idx(l, i) * nt + idx(l, j)] +=
+                    om * (packed(g, i, j) + if i == j { ridge } else { 0.0 });
+            }
+            h[idx(l, i)] += om * (b[i] + ridge * centre[l * m + i]);
+        }
+    }
+    let theta = crate::oracle::solve(&a, &h);
+    for l in 0..k {
+        for j in 0..m {
+            let (g, w) = (coef[l * m + j], theta[idx(l, j)]);
+            assert!((g - w).abs() < 1e-12 * (1.0 + w.abs()), "{l} {j}: {g} {w}");
+        }
+        // The variance: the residual sum at the solution, with the prior.
+        let base = l * dl;
+        let beta = &coef[l * m..(l + 1) * m];
+        let mut rss = stats[base + 6 + m];
+        for i in 0..m {
+            rss -= 2.0 * beta[i] * stats[base + 6 + i];
+            for j in 0..m {
+                rss += beta[i] * packed(&stats[base..], i, j) * beta[j];
+            }
+        }
+        let want = (rss + 2.0 * psi[l]) / (stats[base + 6 + m + 1] + 2.0);
+        assert!((var[l] - want).abs() < 1e-12 * want, "{} {want}", var[l]);
+    }
+}
+
+#[test]
+fn the_seeding_recovers_two_regimes() {
+    // 300 held rows of two well-separated regimes, then 2,700 online:
+    // the fit is held to the simulation's parameters up to the regimes'
+    // order, at a tolerance a few standard errors of 3,000 rows wide.
+    let rows = two_regimes(3000, 1, 0.97);
+    let mut m = Hmm::new(cfg(2, 1, sc(true, 0, vec![true, true], true), true)).unwrap();
+    let mut right = 0usize;
+    for (t, &(x, y, s)) in rows.iter().enumerate() {
+        let step = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        if t >= 300 {
+            let state = step.pred[4] as usize;
+            right += usize::from(state == s);
+        }
+    }
+    assert!(m.seeded());
+    assert_eq!(m.solve_failures, 0);
+    let (f0, f1) = (m.regime_fit(0).unwrap(), m.regime_fit(1).unwrap());
+    let (lo, hi) = if f0[0] < f1[0] { (f0, f1) } else { (f1, f0) };
+    let share = right.max(2700 - right) as f64 / 2700.0;
+    assert!(share > 0.95, "{share}");
+    for (got, want) in lo.iter().zip([-2.0, 1.0, 0.25]) {
+        assert!((got - want).abs() < 0.1, "{lo:?}");
+    }
+    for (got, want) in hi.iter().zip([3.0, -0.5, 1.0]) {
+        assert!((got - want).abs() < 0.15, "{hi:?}");
+    }
+}
+
+#[test]
+fn a_zero_weight_row_moves_nothing_but_the_decay() {
+    let rows = two_regimes(400, 2, 0.95);
+    let mut c = cfg(2, 1, sc(true, 1, vec![true, true, false], false), true);
+    c.decay = Decay::Halflife(50.0);
+    c.warm_rows = 100;
+    let mut m = Hmm::new(c).unwrap();
+    // A zero-weight first row: no 0/0 anywhere.
+    let first = m.step(&[0.3], &[Some(1.0)], 1.0, 0.0);
+    assert!(first.pred.iter().all(|v| v.is_nan()));
+    for &(x, y, _) in &rows[..250] {
+        m.step(&[x], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.seeded());
+    let before = m.clone();
+    let step = m.step(&[0.5], &[Some(0.2)], 2.0, 0.0);
+    assert!(step.pred.iter().all(|v| v.is_finite()));
+    let (a, b) = (before.sw().unwrap(), m.sw().unwrap());
+    assert_eq!(a.lags, b.lags);
+    assert_eq!(a.coef, b.coef);
+    assert_eq!(before.p, m.p);
+    let lam = Decay::Halflife(50.0).factor(2.0);
+    assert_eq!(m.n_eff, before.n_eff * lam);
+    assert!(b.rho_e.iter().chain(&b.rho_t).all(|v| v.is_finite()));
+    // The prediction of the next row is the one `predict` gives with the
+    // gap of both rows, to the bit within the read's rounding.
+    for &(x, y, _) in &rows[250..] {
+        let want = m.predict_with(&[x], &[Some(y)], 1.0);
+        let got = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        assert_eq!(
+            want.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            got.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn a_saved_state_continues_to_the_bit_at_every_stage() {
+    let rows = two_regimes(500, 4, 0.95);
+    let mut c = cfg(2, 1, sc(true, 2, vec![true, true, true, false], true), true);
+    c.decay = Decay::Halflife(200.0);
+    c.warm_rows = 150;
+    let mut m = Hmm::new(c).unwrap();
+    // Mid warm-up, a partial lag ring, just past the seeding, and online.
+    for cut in [1usize, 2, 100, 152, 400] {
+        let mut a = m.clone();
+        let mut b = Hmm::restore(&m.state()).unwrap();
+        for (t, &(x, y, _)) in rows.iter().enumerate().skip(cut).take(60) {
+            let yv = (t % 17 != 0).then_some(y);
+            let (sa, sb) = (a.step(&[x], &[yv], 1.0, 1.0), b.step(&[x], &[yv], 1.0, 1.0));
+            assert_eq!(
+                sa.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                sb.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(a, b);
+        m = Hmm::new(m.cfg().clone()).unwrap();
+        for &(x, y, _) in &rows[..cut] {
+            m.step(&[x], &[Some(y)], 1.0, 1.0);
+        }
+    }
+}
+
+#[test]
+fn clearing_the_lags_moves_nothing_else() {
+    let rows = two_regimes(300, 6, 0.95);
+    let mut c = cfg(2, 1, sc(true, 1, vec![true, true, true], true), true);
+    c.warm_rows = 100;
+    let mut m = Hmm::new(c).unwrap();
+    for &(x, y, _) in &rows {
+        m.step(&[x], &[Some(y)], 1.0, 1.0);
+    }
+    let mut cleared = m.clone();
+    cleared.clear_lags();
+    assert!(cleared.sw().unwrap().lags.is_empty());
+    cleared
+        .extras
+        .as_deref_mut()
+        .unwrap()
+        .switching
+        .as_deref_mut()
+        .unwrap()
+        .lags = m.sw().unwrap().lags.clone();
+    assert_eq!(cleared, m);
+    // The row after a break waits for its lag, and the one after reads.
+    m.clear_lags();
+    let s = m.step(&[0.1], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(s.withheld, crate::Reason::WarmRows);
+    assert!(
+        m.step(&[0.1], &[Some(1.0)], 1.0, 1.0)
+            .pred
+            .iter()
+            .all(|v| v.is_finite())
+    );
+}
+
+#[test]
+fn the_settings_are_refused_where_they_do_not_fit() {
+    let refused = |c: HmmCfg, words: &str| {
+        let e = Hmm::new(c).unwrap_err();
+        assert!(e.contains(words), "{e}");
+    };
+    let mut c = sc(true, 0, vec![true, false], true);
+    c.coefs = Some(vec![0.0, 1.0, 0.0, 2.0]);
+    c.variances = Some(vec![1.0, 1.0]);
+    refused(cfg(2, 1, c, true), "does not switch");
+    let mut c = sc(true, 0, vec![true, true], false);
+    c.coefs = Some(vec![0.0, 1.0, 0.0, 2.0]);
+    c.variances = Some(vec![1.0, 2.0]);
+    refused(cfg(2, 1, c, true), "variance does not switch");
+    refused(
+        cfg(2, 1, sc(true, 0, vec![true, true], true), false),
+        "learn off",
+    );
+    refused(
+        cfg(2, 0, sc(false, 0, vec![], true), true),
+        "at least one term to regress on",
+    );
+    let mut c = sc(true, 0, vec![true, true], true);
+    c.coefs = Some(vec![0.0; 3]);
+    c.variances = Some(vec![1.0, 0.0]);
+    let e = Hmm::new(cfg(2, 1, c, true)).unwrap_err();
+    assert!(
+        e.contains("coefs must hold") && e.contains("positive variance"),
+        "{e}"
+    );
+    // No features: a mean that switches, as statsmodels' `trend="c"` alone.
+    Hmm::new(cfg(2, 0, sc(true, 0, vec![true], true), true)).unwrap();
+}
+
+#[test]
+fn the_state_is_bounded_by_its_shape() {
+    // `K = 3`, ten regressors: Cappé's statistics are `K²·D` and `K³`.
+    let bytes = SwitchingCfg::bytes(3, 10, 0, true, true).unwrap();
+    let d = SwitchingCfg::stat_len(10) as u64;
+    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 1 + 9 * d + 27));
+    // Past the cap, refused at the call.
+    let c = cfg(16, 40, sc(true, 0, vec![true; 41], true), true);
+    let e = Hmm::new(c).unwrap_err();
+    assert!(e.contains("bytes a group"), "{e}");
+}

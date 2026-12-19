@@ -87,7 +87,9 @@ pub struct HoeffdingTreeClassifierSpec {
 
 /// Deserialize `HoeffdingTreeRegressorSpec::radius`, accepting `null`, `"auto"`
 /// (identical to `None`), or a numeric bucket width.
-fn de_htr_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+pub(super) fn de_htr_radius<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<f64>, D::Error> {
     struct V;
     impl<'de> serde::de::Visitor<'de> for V {
         type Value = Option<f64>;

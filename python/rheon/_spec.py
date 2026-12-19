@@ -1045,6 +1045,13 @@ __all__ = [
     "hoeffding_tree_regressor",
     "amf_classifier",
     "amf_regressor",
+    "hat_classifier",
+    "sgt_classifier",
+    "hat_regressor",
+    "sgt_regressor",
+    "amrules",
+    "arf_classifier",
+    "arf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3488,8 +3495,10 @@ def marginal(
 # cap); read back here, after everything they use, for `__all__`, the key
 # tables below and `rheon.spec`.
 from rheon._spec_amf import amf_classifier, amf_regressor  # noqa: E402
+from rheon._spec_amrules import amrules  # noqa: E402
 from rheon._spec_anomaly import half_space_trees, random_cut_forest  # noqa: E402
 from rheon._spec_ar import ar, spectral  # noqa: E402
+from rheon._spec_arf import arf_classifier, arf_regressor  # noqa: E402
 from rheon._spec_audit import audit  # noqa: E402
 from rheon._spec_bandit import bandit  # noqa: E402
 from rheon._spec_changepoint import bocpd, corrchange  # noqa: E402
@@ -3504,6 +3513,7 @@ from rheon._spec_expectile import expectile  # noqa: E402
 from rheon._spec_garch import garch  # noqa: E402
 from rheon._spec_glm import glm  # noqa: E402
 from rheon._spec_gradient import ftrl, pa, sgd  # noqa: E402
+from rheon._spec_hat import hat_classifier, hat_regressor  # noqa: E402
 from rheon._spec_isotonic import isotonic  # noqa: E402
 from rheon._spec_kalman import kalman  # noqa: E402
 from rheon._spec_krls import krls  # noqa: E402
@@ -3515,6 +3525,7 @@ from rheon._spec_realized import realized  # noqa: E402
 from rheon._spec_regimes import hmm, rcov  # noqa: E402
 from rheon._spec_robust import huber, quantile  # noqa: E402
 from rheon._spec_sarima import sarima  # noqa: E402
+from rheon._spec_sgt import sgt_classifier, sgt_regressor  # noqa: E402
 from rheon._spec_tdigest import tdigest  # noqa: E402
 from rheon._spec_tree import (  # noqa: E402
     hoeffding_tree_classifier,

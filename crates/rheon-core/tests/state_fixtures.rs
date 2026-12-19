@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 49] = [
+    const FROZEN: [&str; 56] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2547,6 +2547,13 @@ fn the_variant_names_are_frozen() {
         "Gmm",
         "AmfClassifier",
         "AmfRegressor",
+        "HatClassifier",
+        "HatRegressor",
+        "SgtClassifier",
+        "SgtRegressor",
+        "AmRules",
+        "ArfClassifier",
+        "ArfRegressor",
     ];
     assert_eq!(
         variants(),
@@ -2709,12 +2716,16 @@ mod forms_written;
 mod ftrl_aged;
 #[path = "state_fixtures_parts/gate_bound.rs"]
 mod gate_bound;
+#[path = "state_fixtures_parts/hmm_switching.rs"]
+mod hmm_switching;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/own_size_forms.rs"]
 mod own_size_forms;
 #[path = "state_fixtures_parts/realized_bv.rs"]
 mod realized_bv;
+#[path = "state_fixtures_parts/refit_forms.rs"]
+mod refit_forms;
 #[path = "state_fixtures_parts/refit_slide.rs"]
 mod refit_slide;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
@@ -2727,83 +2738,8 @@ mod spectral_counts;
 mod spectral_level_kept;
 #[path = "state_fixtures_parts/tied_pooled.rs"]
 mod tied_pooled;
-
-/// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
-/// `sgd_huber_refit` are saved with every target's buffer part full -- rows
-/// held, fewer learned than the configuration's count -- and their
-/// continuations fill them, so the refit runs on a row the fixture holds;
-/// `huber_refit_done` and `sgd_huber_refit_done` are saved after it, every
-/// buffer done and empty. `quantile_refit` and `quantile_refit_done` are
-/// the quantile refit's same two forms (task 278, D-Q2). The cases with the
-/// refit off write no buffer.
-#[test]
-fn the_refit_is_written_part_full_and_done() {
-    if regenerating() {
-        return;
-    }
-    let buffers = |bytes: &[u8], variant: &str| -> (u64, Vec<(bool, u64, usize)>) {
-        let v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
-        let cap = at(&v, &["model", variant, "cfg", "refit_rows"])
-            .and_then(rmpv::Value::as_u64)
-            .unwrap_or_else(|| panic!("{variant}: cfg.refit_rows"));
-        let list = at(&v, &["model", variant, "refit"])
-            .and_then(rmpv::Value::as_array)
-            .unwrap_or_else(|| panic!("{variant}: refit"))
-            .iter()
-            .map(|b| {
-                let done = at(b, &["done"]).and_then(rmpv::Value::as_bool).unwrap();
-                let learned = at(b, &["learned"]).and_then(rmpv::Value::as_u64).unwrap();
-                (done, learned, held(at(b, &["rows"]).unwrap()))
-            })
-            .collect();
-        (cap, list)
-    };
-    for (name, variant) in [
-        ("huber_refit", "Robust"),
-        ("sgd_huber_refit", "Sgd"),
-        ("quantile_refit", "Robust"),
-    ] {
-        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
-        let (cap, list) = buffers(&f.bytes(), variant);
-        assert_eq!(list.len(), 2, "{name}: a buffer a target");
-        for (done, learned, rows) in &list {
-            assert!(
-                !done && *learned > 0 && *learned < cap && *rows > 0,
-                "{name}: {list:?}"
-            );
-        }
-        let mut m = load(&case_of(f), &f.bytes()).unwrap();
-        for row in f.rows() {
-            m.step(&row);
-        }
-        let (_, after) = buffers(&named(&m.state()), variant);
-        assert!(
-            after.iter().all(|(done, _, rows)| *done && *rows == 0),
-            "{name}: the continuation does not reach the refit: {after:?}"
-        );
-    }
-    for (name, variant) in [
-        ("huber_refit_done", "Robust"),
-        ("sgd_huber_refit_done", "Sgd"),
-        ("quantile_refit_done", "Robust"),
-    ] {
-        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
-        let (cap, list) = buffers(&f.bytes(), variant);
-        assert_eq!(list.len(), 2, "{name}: a buffer a target");
-        for (done, learned, rows) in &list {
-            assert!(*done && *learned == cap && *rows == 0, "{name}: {list:?}");
-        }
-    }
-    for (name, variant) in [
-        ("huber", "Robust"),
-        ("sgd_huber", "Sgd"),
-        ("quantile", "Robust"),
-        ("quantile_mad", "Robust"),
-    ] {
-        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
-        assert_eq!(buffers(&f.bytes(), variant), (0, vec![]), "{name}");
-    }
-}
+#[path = "state_fixtures_parts/wired_trees.rs"]
+mod wired_trees;
 
 /// The bins' refit forms (schema 64, docs/PLAN.md task 278):
 /// `marginal_bins_refit` is saved with its edges given and its rows held,
@@ -4051,6 +3987,13 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
             | "HoeffdingTreeRegressor"
             | "AmfClassifier"
             | "AmfRegressor"
+            | "HatClassifier"
+            | "HatRegressor"
+            | "SgtClassifier"
+            | "SgtRegressor"
+            | "AmRules"
+            | "ArfClassifier"
+            | "ArfRegressor"
     ) || exact_ddsketch
     {
         0.0

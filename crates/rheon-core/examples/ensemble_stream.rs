@@ -38,25 +38,25 @@ impl Wrapper {
             ..Default::default()
         })
         .expect("a valid tree");
-        let bag = |method, lambda| {
+        let bag = |method, lambda_value| {
             let cfg = OnlineBaggingClassifierCfg {
                 n_classes: nc,
                 n_models: 10,
                 method,
-                lambda,
+                lambda_value,
                 seed,
                 calibration,
                 ..Default::default()
             };
             Self::Bag(OnlineBaggingClassifier::new(cfg, tree.clone()).expect("a valid bag"))
         };
-        let boost = |method, drift_delta| {
+        let boost = |method, adwin_delta| {
             let cfg = OnlineBoostingClassifierCfg {
                 n_classes: nc,
                 n_models: 10,
                 method,
                 seed,
-                drift_delta,
+                adwin_delta,
                 calibration,
                 ..Default::default()
             };
