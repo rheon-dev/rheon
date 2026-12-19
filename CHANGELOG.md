@@ -422,9 +422,10 @@ functions or window operators, outside the `Moves:` grammar.
   `c = 2G/A`: `n + 1` at `n` rows of one weight and no decay, `2/(1 − λ)`
   under one, near Kish's rows at weights of one size and past them after a
   heavy row. `|B/A − c|` on rows of one value is at most one unit of
-  `ε |c| · 2G/A` (each row's roundings, decayed; measured at most 0.55 over
-  400 series of seven levels, five kinds of weights and four half-lives,
-  against 133 units of Kish's rows), so a departure is read past 2.5 of
+  `ε |c| · 2G/A` (each row's roundings, decayed; measured under 1, 0.84 at
+  most, over 6,000 series of one value at fourteen kinds of weights and six
+  half-lives and 3,000,000 draws of two rows, against up to 201 units of
+  Kish's rows), so a departure is read past 2.5 of
   them, twice the worst case with the division's quarter; Kish's 8 units of
   theirs stay under a window, where the blocks already hold this case. Now
   none of those 60 series reads a power at any weight from `1e4` to `1e12`,
@@ -436,10 +437,14 @@ functions or window operators, outside the `Moves:` grammar.
   history (one read withheld, then up to `1.5e-3` off scipy's `lombscargle`
   of the rows against `7.6e-5`); at 2.5 they are read as before. Within schema 76
   (8 bytes a target, `counts`, written only under `lomb_scargle` with
-  `detrend` and no window). A state saved before loads with `G = A³/(2Q)`,
-  so that `2G/A` is Kish's rows, the count its sums were read by, since what
-  it holds says nothing more of the roundings they took, and counts each row
-  from the load; every other field continues as saved, and the frozen
+  `detrend` and no window). A state saved before loads with
+  `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, so that `2G/A` is `n + 1`, the
+  count at weights of one size with or without a decay, since its `A` and
+  `Q` say nothing more of the roundings its sums took, and counts each row
+  from the load. No start is exact at weights of very unequal size, where
+  the true count is bounded by neither: about 18 of 22,000 series of one
+  value saved by the previous build, at such weights, read a power after
+  the load that the previous build would not have read. Every other field continues as saved, and the frozen
   2.1.0 and 2.2.0 states continue to the bit of their frozen continuations.
   Moves: `spectral.power_*` and `spectral.withheld_reason` under
   `method="lomb_scargle"` with `detrend` and no window, for a series of one

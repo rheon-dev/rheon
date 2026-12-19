@@ -590,7 +590,11 @@ fn the_linear_sums_certify_a_spread_past_their_bound() {
         } else {
             Anchor::Flat(m)
         };
-        assert_eq!(live_move(&s, 8.0, m + 1.0, 1.0, 1.0), want, "{delta:?}");
+        assert_eq!(
+            live_move(&s, Some(8.0), m + 1.0, 1.0, 1.0),
+            want,
+            "{delta:?}"
+        );
     }
     // Not a number certifies nothing: the flat, as before.
     let mut s = four_rows([0.0, 0.0]);
@@ -599,5 +603,5 @@ fn the_linear_sums_certify_a_spread_past_their_bound() {
     // A history with a spread the guard sees is not asked.
     let mut s = four_rows([1e6, 0.0]);
     s.s += 1e12;
-    assert_eq!(live_move(&s, 8.0, m + 1.0, 1.0, 1.0), Anchor::Keep);
+    assert_eq!(live_move(&s, Some(8.0), m + 1.0, 1.0, 1.0), Anchor::Keep);
 }

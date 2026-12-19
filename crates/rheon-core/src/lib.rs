@@ -1463,7 +1463,9 @@ pub use window::{
 ///   each target's count of its sums' roundings (`counts`, `G = λ G + A`
 ///   a learned row), which the tests of its level read as `2G/A` in place
 ///   of Kish's rows. A state without it (75 or earlier, or a development
-///   build's 76) loads with `G = A³/(2Q)`, the count it was read by. The
+///   build's 76) loads with `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, the
+///   count at weights of one size; no start is exact at weights of very
+///   unequal size. The
 ///   form with the counts is every Lomb-Scargle `detrend` case without a
 ///   window (`spectral_ls`, `spectral_ls_level`).
 pub const SCHEMA_VERSION: u32 = 76;

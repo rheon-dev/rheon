@@ -230,20 +230,24 @@ fn a_departure_is_read_past_two_and_a_half_units_of_the_count() {
     let unit = f64::EPSILON * c * count;
     let mean = s.b / s.a;
     assert!(matches!(
-        live_move(&s, m.counts[0], mean + 3.0 * unit, 1.0, 1.0),
+        live_move(&s, Some(m.counts[0]), mean + 3.0 * unit, 1.0, 1.0),
         Anchor::Flat(_)
     ));
     assert_eq!(
-        live_move(&s, m.counts[0], mean + 2.0 * unit, 1.0, 1.0),
+        live_move(&s, Some(m.counts[0]), mean + 2.0 * unit, 1.0, 1.0),
         Anchor::Keep
     );
 }
 
-/// A state saved before the counts were kept loads with `G = A³/(2Q)`, so
-/// that `2G/A` is Kish's rows, the count it was read by, and goes on
-/// counting from there; saved, it loads back the same. A count where the
-/// model keeps none, a list of another length, one not a number or below 0, is
-/// damage.
+/// A state saved before the counts were kept loads with `G = A (n + 1)/2`,
+/// `n = A²/Q` Kish's rows, so that `2G/A` is Kish's rows plus one, the
+/// count at weights of one size (`n + 1` without a decay, `2/(1 − λ)` at a
+/// decay's steady state), and never under 2; at unit weights without a
+/// decay it is the count the model would hold, to the bit. It loads at
+/// both ends of the legal weights (700 rows of `1e100`, where `A³`
+/// overflows, and rows of `1e-100`), and after one row with a count of 2.
+/// Saved, it loads back the same. A count where the model keeps none, a
+/// list of another length, one not a number or below 0, is damage.
 #[test]
 fn a_state_without_counts_loads_with_kishs_rows() {
     let mut m = live(20.0);
@@ -256,10 +260,34 @@ fn a_state_without_counts_loads_with_kishs_rows() {
     old.counts.clear();
     let back = Spectral::restore(&old.state()).unwrap();
     for (g, s) in back.counts.iter().zip(&back.sums) {
-        assert_eq!(*g, s.a * s.a * s.a / (2.0 * s.q));
-        assert!((rounding_count(*g, s.a) - s.a * s.a / s.q).abs() <= 1e-12 * s.a * s.a / s.q);
+        let n = s.a * s.a / s.q;
+        assert_eq!(*g, 0.5 * s.a * (n + 1.0));
+        assert!((rounding_count(*g, s.a) - (n + 1.0)).abs() <= 1e-12 * n);
     }
     assert_eq!(Spectral::restore(&back.state()).unwrap(), back);
+    // Unit weights without a decay: the count the model holds, to the bit.
+    let mut unit = live(f64::INFINITY);
+    for i in 0..37 {
+        unit.step(&[], &[Some(3.0 + normal(&mut seed))], step_of(i), 1.0);
+    }
+    let mut old = unit.clone();
+    old.counts.clear();
+    assert_eq!(Spectral::restore(&old.state()).unwrap().counts, unit.counts);
+    // Both ends of the legal weights, and one row.
+    for (w, rows) in [(1e100, 700), (1e-100, 50), (1.0, 1), (1e100, 1)] {
+        let mut m = live(20.0);
+        for i in 0..rows {
+            m.step(&[], &[Some(3.0 + normal(&mut seed))], step_of(i), w);
+        }
+        let mut old = m.clone();
+        old.counts.clear();
+        let back = Spectral::restore(&old.state()).unwrap_or_else(|e| panic!("{w} x {rows}: {e}"));
+        let c = rounding_count(back.counts[0], back.sums[0].a);
+        assert!(c.is_finite() && c >= 2.0, "{w} x {rows}: {c}");
+        if rows == 1 {
+            assert_eq!(c, 2.0, "{w}: one row");
+        }
+    }
     let fresh = Spectral::restore(&live(20.0).state()).unwrap();
     assert_eq!(fresh.counts, vec![0.0]);
     for bad in [

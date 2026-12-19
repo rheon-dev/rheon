@@ -4,13 +4,14 @@
 //! Under Lomb-Scargle with `detrend` and no window each target keeps `G =
 //! λ G + A` a learned row, and the tests of its level read `2G/A` where
 //! they read Kish's rows `A²/Q`. A state saved before has no `G`, and what
-//! it holds says nothing of the roundings its sums took beyond what they
-//! were read by: it loads with `G = A³/(2Q)`, so that `2G/A` is Kish's rows,
-//! and counts each row from the load. The kept `v72/spectral_ls`,
+//! it holds says nothing more of the roundings its sums took than its `A`
+//! and `Q`: it loads with `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, so that
+//! `2G/A` is `n + 1`, the count at weights of one size, and counts each row
+//! from the load. The kept `v72/spectral_ls`,
 //! `v75/spectral_ls` and `v75/spectral_ls_level` therefore save the current
 //! fixture's bytes of the same case but for `counts` (the current one
-//! counted from the stream's first row), which is held to be `A³/(2Q)` of
-//! the kept sums; every other field is the current fixture's, and the
+//! counted from the stream's first row), which is held to be `A (n + 1)/2`
+//! of the kept sums; every other field is the current fixture's, and the
 //! state goes on to the bit of its frozen continuation, every read and
 //! `weight_sum` (the counts move no decision on these rows).
 //! `v72/spectral_ls_level` is 2.1.0's file at a level, held by the
@@ -91,8 +92,10 @@ pub(super) fn check(
     let want: Vec<f64> = sums_aq(&kept)
         .iter()
         .map(|&(a, q)| {
-            if a > 0.0 && q > 0.0 {
-                a * a * a / (2.0 * q)
+            if a > 0.0 {
+                let n = a * a / q;
+                let n = if n.is_finite() && n >= 1.0 { n } else { 1.0 };
+                0.5 * a * (n + 1.0)
             } else {
                 0.0
             }

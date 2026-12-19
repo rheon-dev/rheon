@@ -160,11 +160,15 @@
 //!   weights, took 8; the spread's own standard error reads Kish's rows,
 //!   which are the rows' information. A break and a restart zero it, with
 //!   the sums. A series of one value with one row of weight `1e4` to
-//!   `1e12` times the rest reads no power (before, 60 of 60 at `1e6` with a
+//!   `1e12` times the rest reads no power (before, 46 of 60 at `1e6` with a
 //!   half-life of 20). A state saved before the count was kept loads with
-//!   `G = A³/(2Q)`, so that `2G/A` is Kish's rows, the count it was read
-//!   by, and counts from there: what it holds says nothing more of the
-//!   roundings its sums took.
+//!   `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, so that `2G/A` is `n + 1`,
+//!   the count at weights of one size (with or without a decay), and
+//!   counts from there: that is all its `A` and `Q` say of the roundings
+//!   its sums took. At weights of very unequal size the true count is
+//!   bounded by neither and no start is exact: a series of one value saved
+//!   before the count, at such weights, can read a power after the load
+//!   that it would not have read before (about 18 in 22,000 such series).
 //! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
 //!   moves to a level after its first rows, which a decay forgets), they
 //!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
@@ -390,9 +394,10 @@ fn anchor_move(
 /// more; those standing after the decay sum to `2 ε |c| G`, so `|B/A − c|`
 /// is at most `ε |c| · 2G/A`, one unit, and the division half an ulp more,
 /// a quarter of a unit at the fewest roundings (`2G/A` is 2 after a row).
-/// Measured on 400 series of one value (seven levels to `3e14`, unit,
-/// uneven, lognormal and one-heavy-row weights, four half-lives, 600 rows
-/// each): at most 0.55 of a unit; in Kish's rows, 133 units. Under a
+/// Measured on 6,000 series of one value (levels to `3e14`, fourteen kinds
+/// of weights from unit to `1e±100`, lognormal and one heavy row, six
+/// half-lives) and on 3,000,000 draws of two rows: under 1 unit (0.84 at
+/// most); in Kish's rows, up to 201 units. Under a
 /// window, where Kish's rows are read, the bound is 8 of theirs.
 pub(crate) const DEPARTURE: f64 = 2.5;
 
@@ -455,12 +460,14 @@ fn same_value(dev: f64, v: f64) -> bool {
 }
 
 /// [`anchor_move`] without a window, the sums' roundings counted by `g`
-/// (`2G/A`): a flat whose linear sums certify a spread
-/// ([`certifies_spread`]) restarts the target instead, since `S` cannot
-/// give that spread (the module docs, "A level").
-fn live_move(s: &Sums, g: f64, dev: f64, lam: f64, w: f64) -> Anchor {
-    let c = rounding_count(g, s.a);
-    match anchor_move([s.a, s.b, s.s, s.q], Some(c), dev, lam, w, true) {
+/// (`2G/A`; Kish's rows `A²/Q` where no count is kept, which fails safe):
+/// a flat whose linear sums certify a spread ([`certifies_spread`])
+/// restarts the target instead, since `S` cannot give that spread (the
+/// module docs, "A level").
+fn live_move(s: &Sums, g: Option<f64>, dev: f64, lam: f64, w: f64) -> Anchor {
+    let count = g.map(|g| rounding_count(g, s.a));
+    let c = count.unwrap_or(s.a * s.a / s.q);
+    match anchor_move([s.a, s.b, s.s, s.q], count, dev, lam, w, true) {
         Anchor::Flat(m) if certifies_spread(s, m, c, s.a) => Anchor::Restart(m),
         other => other,
     }
@@ -814,8 +821,7 @@ pub struct Spectral {
     /// row, under Lomb-Scargle with `detrend` and no window: `2G/A` is the
     /// count the level's tests read (the module docs, "A level"). Empty in
     /// every other model, which keeps its bytes; a state saved before it
-    /// was kept loads with `G = A³/(2Q)`, Kish's rows, the count it was read
-    /// by.
+    /// was kept loads with `G = A (n + 1)/2`, `n` Kish's rows (`loaded_count`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     counts: Vec<f64>,
     /// The next step reads the model as it stands
@@ -1617,7 +1623,7 @@ impl Spectral {
                 // The row's value about the target's anchor, moved first
                 // where the sums are at a level (the module docs).
                 let r = anchor_of(&self.anchors, j);
-                let g = self.counts.get(j).copied().unwrap_or(0.0);
+                let g = self.counts.get(j).copied();
                 match live_move(s, g, v - r, lam, weight) {
                     Anchor::Keep => {}
                     Anchor::Flat(m) => {
