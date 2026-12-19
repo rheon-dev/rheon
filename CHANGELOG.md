@@ -794,14 +794,16 @@ functions or window operators, outside the `Moves:` grammar.
   `sgd` and `krls` specs move, `rls` specs go on to the bit, as on the
   frozen states. A state whose rows all weighed 0 or 1,
   and an `sgd` state saved before its step's cap (which keeps the weight in
-  its own units), continue to the bit. Moves, on weighted rows only:
-  `pa.*`, `ftrl.*`, `sgd.*`, `rls.*`, `krls.*`, `ewridge.*` and `huber.*`
-  and `quantile.*` under `ridge_scale="sum"`, `glm.*` with a ridge
-  (`pred_*`, `resid_*`, `coef` and every field read from them, `zscore_*`,
-  `lo_*`, `hi_*`, `sigma_*`, `se_coef_*`, `se_eta_*`, `error_inflation*`,
+  its own units), continue to the bit. What moves, on weighted rows only:
+  `ewridge`, `huber` and `quantile` under `ridge_scale="sum"`, `glm` with a
+  ridge, and `pa`, `ftrl`, `sgd`, `rls` and `krls` in every form (`pred_*`,
+  `resid_*`, `coef` and every field read from them, `zscore_*`, `lo_*`,
+  `hi_*`, `sigma_*`, `se_coef_*`, `se_eta_*`, `error_inflation*`,
   `coverage_*`, `ic_*`, `r2_*`, `hit_rate_*`, `abs_resid_q*`,
   `autocorr_*`, `cusum_*`, `calibration_*` and the diagnostics such as
   `breusch_pagan_*`); `weight_sum` and `withheld_reason` do not move.
+  Moves: `pa.*`, `ftrl.*`, `sgd.*`, `rls.*`, `krls.*`, `ewridge.*`,
+  `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
 
