@@ -2715,6 +2715,8 @@ mod kalman_discount;
 mod own_size_forms;
 #[path = "state_fixtures_parts/realized_bv.rs"]
 mod realized_bv;
+#[path = "state_fixtures_parts/refit_slide.rs"]
+mod refit_slide;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]

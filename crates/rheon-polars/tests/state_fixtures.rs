@@ -5556,9 +5556,11 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
 /// label counts (task 341, PLAN 670), `label_max_age` (672),
-/// `label_window_inherited` (670) and close counts (707). A kept frame
-/// takes each from the current fixture's frame of the same name.
+/// `label_window_inherited` (670), close counts (707) and `refit_at_room`
+/// (815). A kept frame takes each from the current fixture's frame of the
+/// same name.
 const ADDED_SINCE: &[&str] = &[
+    "refit_at_room",
     "labels_missing",
     "labels_dropped",
     "labels_outside_window",
