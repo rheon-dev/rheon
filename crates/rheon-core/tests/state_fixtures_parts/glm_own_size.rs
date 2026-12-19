@@ -4,19 +4,20 @@
 //!
 //! `glm` reads its rows at their weights over their own size `u = Q/d`
 //! (`Q = Σ λ^(2 age) w²`, `d = Σ λ^(2 age) w`), and its ridge is `R`
-//! pseudo-rows of that size, `R u`. A state saved before keeps no `Q`: it
-//! loads, starts `Q` from `d` on its first row of a weight neither 0 nor 1
-//! (`u` reads 1 for its history, as every such state was written), and
-//! goes on under the new definition from its fit and sums as saved (tier
-//! (c)). Every kept case's stream weighs rows 0.5, 1 and 2.5 (and 0), so
+//! pseudo-rows of the rows' decayed mean weight `m = Σ λ^a w / Σ λ^a`, `R
+//! m` (PLAN 788 moved the ridge from `R u` to `R m`, before either
+//! shipped). A state saved before keeps no `Q` and no `m`: it loads,
+//! starts `Q` from `d` on its first row of a weight neither 0 nor 1 (`u`
+//! reads 1 for its history, as every such state was written) and `m` at 1
+//! for its history, and goes on under the new definition from its fit and
+//! sums as saved (tier (c)). Every kept case's stream weighs rows 0.5, 1 and 2.5 (and 0), so
 //! each continuation moves from its first such row after the load. What
 //! is held: the state re-saves bytes that load back the same (tier (a));
-//! `n_eff` continues to the bit; every prediction within 0.15 of `1 +
-//! |frozen|` of the frozen continuation's (measured at most 0.099, on
-//! `v72/glm_refit`, a half-life of 10 rows, where `R u` is 1.39 pseudo-rows
-//! against a Kish size of about 14); and at most one prediction of a case
-//! changes between withheld and served (one: `v75/glm_adaptive`, row 15,
-//! its second target, now served), besides those the seventy-second
+//! `n_eff` continues to the bit; every prediction within 0.03 of `1 +
+//! |frozen|` of the frozen continuation's (measured at most 0.0257, on
+//! `v72/glm_refit`, a half-life of 10 rows; 0.099 when the ridge was `R
+//! u`); and at most one prediction of a case changes between withheld and
+//! served (none under `R m`), besides those the seventy-second
 //! exception withholds in a kept mid-buffer state of 72
 //! ([`glm_first_rows`]).
 
@@ -25,7 +26,7 @@ use crate::cases::Run;
 
 /// The largest move of a prediction from its frozen continuation, against
 /// `1 + |frozen|`.
-const BOUND: f64 = 0.15;
+const BOUND: f64 = 0.03;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
     matches!(schema, 72 | 75) && name.starts_with("glm")

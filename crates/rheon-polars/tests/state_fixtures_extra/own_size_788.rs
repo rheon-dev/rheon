@@ -1,30 +1,49 @@
-//! Kept bank fixtures with a `pa`, `ftrl` or `sgd` spec (PLAN 788; rule 5's
-//! eighty-seventh exception, the user's, 2026-12-18: "Switch"). Their steps
-//! read a row's weight over the weights' own size `u = Σλ^a w² / Σλ^a w`,
-//! where they read the weight itself. A kept state holds no `u`; it loads
-//! with `u` at 1 for its history and goes on under the new reading (tier
-//! (c)), so it does not convert to the current fixture's bytes, whose
-//! history was fitted under the new reading.
+//! Kept bank fixtures with a spec PLAN 788 moved (rule 5's eighty-seventh
+//! exception, the user's, 2026-12-18: "Switch"). `pa`, `ftrl` and `sgd` read
+//! a row's weight in their steps over the rows' decayed mean weight `u =
+//! Σλ^a w / Σλ^a`, where they read the weight itself; `rls`'s prior and
+//! `krls`'s ridge are `delta` and `ridge` rows of that mean, where they were
+//! rows of weight 1. A kept state holds no mean; it loads with it at 1 for
+//! its history and goes on under the new reading (tier (c)), so it does not
+//! convert to the current fixture's bytes, whose history was fitted under
+//! the new reading.
 //!
 //! What is held: the state re-saves bytes that load back the same (tier
-//! (a)); it differs from the current fixture's state only in the stepping
-//! specs' fits (`beta`, the averaged and elastic-net sums, `own_size`), the
-//! last row and residual variance they persist, the checksum, and Kish's
-//! sums where the seventy-sixth exception starts them from the weights
-//! ([`kish_floor`]): every weight, clock and setting is the current
-//! fixture's to the bit. Their continued `pred_*`, `resid_*` and `coef`
-//! are within [`BOUND`] of `1 + |frozen|` and every other field to the bit,
-//! `weight_sum` and `withheld_reason` among them. Measured on macOS arm64,
-//! 2026-12-18: at most 2.4e-3 (`v72/` and `v75/`).
+//! (a)); it differs from the current fixture's state only in the moved
+//! specs' fits (`beta`, the averaged and elastic-net sums, `own_size`;
+//! `rls`'s factor, solve and `prior_unit`; `krls`'s factor, solve, `unit`
+//! and `sized`), the last row and residual variance they persist, the
+//! checksum, and Kish's sums where the seventy-sixth exception starts them
+//! from the weights ([`kish_floor`]): every weight, clock and setting is the
+//! current fixture's to the bit. The stepping specs' continued `pred_*`,
+//! `resid_*` and `coef` are within [`BOUND`] of `1 + |frozen|`, `krls`'s
+//! `pred_*`, `resid_*` and `sigma_*` within [`KRLS_BOUND`], and every other
+//! field to the bit, `weight_sum` and `withheld_reason` among them; the
+//! `rls` specs' outputs continue to the bit (`bank_constrained`,
+//! `bank_label_clock`, `bank_robust_se_warming`: no row of their
+//! continuations is due a re-size of the prior). Measured on macOS arm64,
+//! 2026-12-19: the stepping specs at most 5.4e-4 (`sgd_var`'s residual),
+//! `krls` at most 4.5e-2 (`win_clock`'s prediction; `ald` 2.0e-3,
+//! `ald_decayed` 1.7e-2, `win_rows` 1.8e-2), `v72/` and `v75/`.
 
 use super::*;
 
-/// The kept bank fixtures whose specs step by a row's weight.
-const KEPT: &[&str] = &["bank_regression_variants"];
+/// The kept bank fixtures with a spec whose reading of the weights moved.
+const KEPT: &[&str] = &[
+    "bank_regression_variants",
+    "bank_krls",
+    "bank_label_clock",
+    "bank_constrained",
+    "bank_robust_se_warming",
+];
 
 /// The largest move of a continued output from its frozen continuation,
 /// against `1 + |frozen|`.
 const BOUND: f64 = 3e-3;
+
+/// The same for `krls`, whose ridge is `ridge` rows of the rows' mean
+/// weight where it was `ridge` rows of weight 1.
+const KRLS_BOUND: f64 = 5e-2;
 
 pub(crate) fn kept(_schema: u32, name: &str) -> bool {
     KEPT.contains(&name)
@@ -36,20 +55,35 @@ fn may_differ(path: &str, kish_started: bool) -> bool {
     if path == ".checksum" {
         return true;
     }
-    let fit = [".model.Pa.", ".model.Sgd.", ".model.Ftrl."]
-        .iter()
-        .find_map(|m| path.split_once(m).map(|(_, rest)| rest));
+    let fit = [
+        ".model.Pa.",
+        ".model.Sgd.",
+        ".model.Ftrl.",
+        ".model.Rls.",
+        ".model.Krls.",
+    ]
+    .iter()
+    .find_map(|m| path.split_once(m).map(|(_, rest)| rest));
     if let Some(rest) = fit {
-        let field = rest.split('.').next().unwrap_or("");
+        let mut parts = rest.split('.');
+        let field = parts.next().unwrap_or("");
+        if field == "mode" {
+            // `krls`'s fit under its ridge: the dictionary's or the
+            // window's factor and solve, and the ridge's unit.
+            let inner = parts.nth(1).unwrap_or("");
+            return matches!(inner, "mat" | "rhs" | "l_w" | "unit" | "sized");
+        }
         return matches!(
             field,
-            "beta" | "avg" | "extras" | "own_size" | "coef" | "zz" | "n"
+            "beta" | "avg" | "extras" | "own_size" | "coef" | "zz" | "n" | "prior_unit"
         ) || (field == "kish" && kish_started);
     }
     [
         ".persisted.last_row.coef.",
         ".persisted.last_row.pred.",
         ".persisted.last_row.resid.",
+        ".persisted.last_row.sigma.",
+        ".persisted.last_row.zscore.",
         ".persisted.resid_var.",
     ]
     .iter()
@@ -76,7 +110,7 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
     };
     let theirs: std::collections::HashMap<_, _> = b.iter().map(|(p, v)| (p, bits(v))).collect();
     let ours: std::collections::HashSet<_> = a.iter().map(|(p, _)| p).collect();
-    let wrong: Vec<&str> = a
+    let wrong: Vec<String> = a
         .iter()
         .filter(|(p, v)| theirs.get(p) != Some(&bits(v)))
         .map(|(p, _)| p.as_str())
@@ -86,6 +120,14 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
                 .map(|(p, _)| p.as_str()),
         )
         .filter(|p| !may_differ(p, kish_started))
+        .map(|p| {
+            p.split('.')
+                .map(|s| if s.parse::<u64>().is_ok() { "#" } else { s })
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
         .collect();
     assert!(
         wrong.is_empty(),
@@ -94,12 +136,22 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
     );
 }
 
-/// The continued outputs of a [`kept`] bank's stepping specs: their
-/// predictions, residuals and coefficients within [`BOUND`].
+/// The continued outputs of a [`kept`] bank's moved specs: the stepping
+/// specs' predictions, residuals and coefficients within [`BOUND`], and
+/// `krls`'s predictions, residuals and `sigma` within [`KRLS_BOUND`]. The
+/// `rls` specs' outputs continue to the bit.
 pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
     if !kept(schema, name) {
         return Vec::new();
     }
     let moving: &'static [&'static str] = &["pred_", "resid_", "coef"];
-    vec![("pa_avg", moving, BOUND), ("sgd_var", moving, BOUND)]
+    let kernel: &'static [&'static str] = &["pred_", "resid_", "sigma_"];
+    match name {
+        "bank_regression_variants" => vec![("pa_avg", moving, BOUND), ("sgd_var", moving, BOUND)],
+        "bank_krls" => ["ald", "ald_decayed", "win_rows", "win_clock"]
+            .iter()
+            .map(|&s| (s, kernel, KRLS_BOUND))
+            .collect(),
+        _ => Vec::new(),
+    }
 }

@@ -880,14 +880,15 @@ fn a_scaler_history_aged_below_the_normal_range_is_forgotten() {
 /// the history is forgotten, the scaler holds the heavy row alone and has
 /// no spread to divide by. Kept (the plain decay), the history gave the
 /// heavy row a spread of its own, `share·(1 − share)` times a squared
-/// difference of 1e-310, and the next rows' coefficients came out 1.5%
-/// (constant) and 0.9% (AdaGrad) away from these, the largest `|coef|` on
+/// difference of 1e-310, and the next rows' coefficients came out 3.5%
+/// (constant) and 4.2% (AdaGrad) away from these, the largest `|coef|` on
 /// the rows 1, 2 and 20 after the heavy one. (Re-pinned for PLAN 788: the
-/// step reads a row's weight over the weights' own size, so the heavy row
-/// takes about one row's step where it took `1e10` of them, and the
-/// coefficients, `1e7` and `7e3` before, are the target's own size. The rule
-/// off, measured by hand on the same build: 0.2771 and 0.04986 on the first
-/// row after, against 0.2729 and 0.04942.) Pinned to a relative 1e-8, a
+/// step reads a row's weight over the rows' decayed mean weight, so the
+/// heavy row takes about 22 rows' step, the decayed count of the rows it
+/// joins, where it took `1e10` of them, and the coefficients, `1e7` and
+/// `7e3` before, are a few times the target's own size, settling as the
+/// row fades. The rule off, measured by hand on the same build: 2.638 and
+/// 0.1305 on the first row after, against 2.732 and 0.1363.) Pinned to a relative 1e-8, a
 /// tolerance far over the platforms' `exp2` and far under the rule's effect;
 /// the values are the rule's, computed on arm64 with the rule in place.
 #[test]
@@ -896,11 +897,11 @@ fn a_scaler_history_under_a_heavy_row_is_forgotten() {
     let pinned = [
         (
             LearningRate::Constant,
-            [0.27293961931814836, 0.26870360242754515, 0.2989190784334918],
+            [2.7324273390411884, 2.3288827346136585, 0.38080800532953313],
         ),
         (
             LearningRate::AdaGrad,
-            [0.049419295350449345, 0.04896804314217348, 0.052779490568675334],
+            [0.1363317892038286, 0.1574356506268087, 0.11767060295328148],
         ),
     ];
     for (schedule, want) in pinned {

@@ -263,7 +263,7 @@ struct Seen<'a> {
     z: &'a [f64],
     sc: &'a [f64],
     w: f64,
-    /// The weights' own size with the row in, `Σλ^a w² / Σλ^a w` over the
+    /// The weights' own size with the row in, `Σλ^a w / Σλ^a` over the
     /// rows that carried the target (PLAN 788): `pa` and `sgd` read their
     /// step's weight over it.
     u: f64,
@@ -287,7 +287,7 @@ fn against_the_equations(
     let (mut stepped, mut moved) = (0, 0);
     // Kish's sums over the warm-up's rows, for the floor before the switch.
     let (mut kw, mut kw2) = (0.0f64, 0.0f64);
-    // Each target's two sums of the weights' own size.
+    // Each target's two sums of the rows' mean weight, `Σλ^a w / Σλ^a`.
     let mut own = [(0.0f64, 0.0f64); 2];
     for (i, (x, y, w)) in rows(260).into_iter().enumerate() {
         let d = if i == 0 { 0.0 } else { 1.0 };
@@ -295,7 +295,7 @@ fn against_the_equations(
         for (j, o) in own.iter_mut().enumerate() {
             let carried = y[j].is_some_and(f64::is_finite) && w > 0.0;
             let w = if carried { w } else { 0.0 };
-            *o = (lam * o.0 + w * w, lam * o.1 + w);
+            *o = (lam * o.0 + w, lam * o.1 + f64::from(carried));
         }
         let one = one_row(&history, &counts);
         if !model.switched() {

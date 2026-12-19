@@ -1,26 +1,36 @@
-//! Kept `pa`, `ftrl` and `sgd` states (every kept set) under the weights'
-//! own size (PLAN 788, rule 5's eighty-seventh exception, the user's,
-//! 2026-12-18: "Switch").
+//! Kept `pa`, `ftrl`, `sgd`, `rls`, `krls` and sum-scale `huber` states
+//! (every kept set) under the rows' mean weight (PLAN 788, rule 5's
+//! eighty-seventh exception, the user's, 2026-12-18: "Switch", and "Yes
+//! both" for the mean weight).
 //!
-//! `pa` reads its step's weight over the stream's own size, `min(w/u, 1)`,
-//! `u = Σλ^a w² / Σλ^a w` ([`rheon_core`]'s `own_size`), and `ftrl` and
-//! `sgd` their gradient's, `d·z·w/u` (`sgd` its rate's cap, level and
+//! `pa` reads its step's weight over the rows' decayed mean weight `u =
+//! Σλ^a w / Σλ^a` ([`rheon_core`]'s `own_size`), `min(w/u, 1)`, and `ftrl`
+//! and `sgd` their gradient's, `d·z·w/u` (`sgd` its rate's cap, level and
 //! inverse-scaling rate too; a state saved before `sgd`'s step cap keeps
-//! the weight in its own units). A state saved before keeps no `u`: it
-//! loads with `u` at 1 for its history and goes on under the new reading
-//! from its fit as saved (tier (c)). Every kept case's stream weighs rows
-//! 0.5, 1 and 2.5 (and 0), so each continuation moves from its first such
-//! row after the load, and the state no longer converts to the current
-//! fixture's bytes, whose history was fitted under the new reading.
+//! the weight in its own units). `rls`'s prior and `krls`'s ridge are
+//! `delta` rows of that mean, held in the factor and re-sized lazily, and
+//! sum-scale `huber`'s ridge is `ridge` rows of it at the solve. A state
+//! saved before keeps no mean: it loads with the mean at 1 for its history
+//! (`rls` and `krls` with their factor's prior sized at 1, as written) and
+//! goes on under the new reading from its fit as saved (tier (c)). Every
+//! kept case's stream weighs rows 0.5, 1 and 2.5 (and 0), so each
+//! continuation of a stepping model moves from its first such row after
+//! the load, and the state no longer converts to the current fixture's
+//! bytes, whose history was fitted under the new reading. A kept `rls`
+//! state goes on to the bit on these streams: no row of the continuation
+//! is due a re-size of its prior (the current fixture's differs from its
+//! first learned row, where the prior is sized at that row's weight).
 //!
 //! What is held: the state re-saves bytes that load back the same (tier
-//! (a)); its weights (`w_sum`, `w_target`, `kish`) and `cfg` are the
-//! current fixture's to the bit, as is `n_eff` on every row of the
-//! continuation; no prediction changes between withheld and served; and
-//! every prediction (and `sgd`'s Huber scale) is within [`bound`] of `1 +
-//! |frozen|` of the frozen continuation's. Measured on macOS arm64,
-//! 2026-12-18, the largest move of each: `pa` 0.258 (`pa_warming`), `ftrl`
-//! 0.1485 (`v72/ftrl_standardized`), `sgd` 3.12e-2.
+//! (a)); its configuration, and the weights where the model keeps them
+//! apart from its fit, are the current fixture's to the bit, as is `n_eff`
+//! on every row of the continuation; no prediction changes between withheld
+//! and served; and every prediction (and `sgd`'s Huber scale) is within
+//! [`bound`] of `1 + |frozen|` of the frozen continuation's. Measured on
+//! macOS arm64, 2026-12-18, the largest move of each: `pa` 0.0919
+//! (`v61/pa_warming`), `ftrl` 0.1487 (`v72/ftrl_standardized`), `sgd`
+//! 3.12e-2 (`v61/sgd_warming`), `krls` 2.78e-2 (`v72/krls_decayed_waiting`),
+//! `huber` 6.8e-4, `rls` 0.
 
 use super::*;
 use crate::cases::Run;
@@ -32,18 +42,41 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
 
 /// The model a kept case is of, by its name.
 fn model(name: &str) -> Option<&'static str> {
-    [("pa", "Pa"), ("ftrl", "Ftrl"), ("sgd", "Sgd")]
-        .into_iter()
-        .find(|(m, _)| name == *m || name.starts_with(&format!("{m}_")))
-        .map(|(_, tag)| tag)
+    if name == "huber_sum" {
+        return Some("Robust");
+    }
+    [
+        ("pa", "Pa"),
+        ("ftrl", "Ftrl"),
+        ("sgd", "Sgd"),
+        ("rls", "Rls"),
+        ("krls", "Krls"),
+    ]
+    .into_iter()
+    .find(|(m, _)| name == *m || name.starts_with(&format!("{m}_")))
+    .map(|(_, tag)| tag)
+}
+
+/// The fields a kept state's continuation leaves the current fixture's to
+/// the bit: its configuration, and the weights where the model keeps them
+/// apart from the fit.
+fn same_fields(tag: &str) -> &'static [&'static str] {
+    match tag {
+        "Pa" | "Ftrl" | "Sgd" => &["cfg", "w_sum", "w_target", "kish"],
+        "Rls" => &["cfg", "w_sum", "w_target"],
+        _ => &["cfg"],
+    }
 }
 
 /// The largest move of a prediction from its frozen continuation, against
 /// `1 + |frozen|`, just above each model's measured largest.
 fn bound(tag: &str) -> f64 {
     match tag {
-        "Pa" => 0.26,
+        "Pa" => 0.1,
         "Ftrl" => 0.15,
+        "Krls" => 3e-2,
+        "Robust" => 1e-3,
+        "Rls" => 0.0,
         _ => 3.2e-2,
     }
 }
@@ -58,7 +91,7 @@ pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, current: &Fi
     );
     let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
     let (ours, theirs) = (decode(&saved), decode(&current.bytes()));
-    for key in ["cfg", "w_sum", "w_target", "kish"] {
+    for &key in same_fields(tag) {
         assert_eq!(
             at(&ours, &["model", tag, key]),
             at(&theirs, &["model", tag, key]),

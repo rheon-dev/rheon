@@ -1404,6 +1404,23 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // The sum-scale prior on uneven weights (PLAN 788).
+        case!(
+            "ewridge_sum",
+            "EwRidge",
+            EwRidge,
+            EwRidge::new(EwRidgeCfg {
+                ridge: vec![0.5],
+                standardize: false,
+                ridge_scale: true,
+                target_gaps: TargetGaps::OwnRows,
+                ..ewridge_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         case!(
             "ewridge_window",
             "EwRidge",

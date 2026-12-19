@@ -3633,29 +3633,35 @@ const GOLDEN_ISOTONIC_DECAYED: &[f64] = &[
     -0.18039268640178485,
     20.212303545600623,
 ];
+// Moved for PLAN 788 (2026-12-19): the ridge counts rows of the learned
+// rows' mean weight. Before, at the predictions (the counts did not move):
+// `GOLDEN_KRLS` entries 0, 2, 6, 9 and 13 -0.46165572600355265,
+// -0.6253749583958156, -0.4366939401633355, -0.44643390571134856,
+// -0.015921320833547664; `GOLDEN_KRLS_DECAYED`
+// -0.44607306028888305, -0.611127977922333, -0.11897200792284321.
 const GOLDEN_KRLS: &[f64] = &[
-    -0.46165572600355265,
+    -0.46718400730257514,
     10.0,
-    -0.6253749583958156,
+    -0.6253749583958162,
     15.0,
     -0.12996024879564588,
     19.0,
-    -0.4366939401633355,
+    -0.4418668373721928,
     -0.6205755187028339,
     -0.036576778121862163,
-    -0.44643390571134856,
+    -0.45331904973562887,
     10.0,
     -0.5353209579385729,
     15.0,
-    -0.015921320833547664,
+    -0.015921320833547525,
     15.0,
 ];
 const GOLDEN_KRLS_DECAYED: &[f64] = &[
-    -0.44607306028888305,
+    -0.4519724590216845,
     8.186167028692243,
-    -0.611127977922333,
+    -0.6100586248826181,
     19.19679054593763,
-    -0.11897200792284321,
+    -0.1192664421969497,
     18.98632160451895,
 ];
 const GOLDEN_DEPENDENCE: &[f64] = &[
@@ -3904,7 +3910,13 @@ const GOLDEN_EWM_MOMENTS_WINDOW: &[f64] = &[
     0.10613107986933701,
     46.13394192468252,
 ];
-const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.7953348077052967, 1.6184007883575389, 1.3216637189324592];
+// Moved for PLAN 788 (2026-12-19), with `GOLDEN_GLM` and `GOLDEN_GLM_CAP`:
+// the ridge is `R` rows of the learned rows' decayed mean weight, where it
+// was `R` rows of Kish's weight-weighted mean `Q/d`. Before: adaptive
+// 0.7953348077052967, 1.6184007883575389, 1.3216637189324592; plain
+// 0.7957062093874411, 1.7698912768909034, 1.1296752707284978; cap NaN,
+// 2.515427594840121, 1.1371381530316689.
+const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.7943571935772296, 1.6220142946515659, 1.3227465497405495];
 const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
     0.2872272027783371,
     2.238386374921915,
@@ -3913,8 +3925,8 @@ const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
     1.5010145670327595,
     -0.7626981494934905,
 ];
-const GOLDEN_GLM: &[f64] = &[0.7957062093874411, 1.7698912768909034, 1.1296752707284978];
-const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.515427594840121, 1.1371381530316689];
+const GOLDEN_GLM: &[f64] = &[0.7950205620810123, 1.7737619307083567, 1.129789580663503];
+const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.526934192184206, 1.1361815554661103];
 const GOLDEN_EXPECTILE: &[f64] = &[
     0.2872272027783377,
     2.2382814276574305,
@@ -4090,11 +4102,11 @@ const GOLDEN_HUBER_ORIGIN_STD: &[f64] = &[
 // for explicit `q`, and clock-only ageing across null targets. Verified
 // against `tests/reference.py`'s `kalman_ref` and `tests/test_kalman_discount.py`.
 const GOLDEN_KALMAN_PLAIN: &[f64] = &[0.2516139242267409, 2.218027123352833, -0.05808144968669307];
-const GOLDEN_RLS: &[f64] = &[
-    0.24355619170018697,
-    2.1844587322364037,
-    -0.06708586579330882,
-];
+// Moved for PLAN 788 (2026-12-19): `delta` counts rows of the learned
+// rows' decayed mean weight `m = Σλ^a w/Σλ^a` (this stream's weights are
+// 0.5, 1 and 1.5), the prior in the factor re-sized when the rule asks.
+// Before: 0.24355619170018697, 2.1844587322364037, -0.06708586579330882.
+const GOLDEN_RLS: &[f64] = &[0.24345856770750665, 2.18422500435128, -0.06707947898647933];
 // `kalman` and `kalman_revert` again for task 206 (2026-10-08): past the
 // standardizer's warm-up, 22 rows by Kish's count of the weights, `b` and `P`
 // follow every move of the moments (review round 5, G1). Row 20 is inside the
@@ -4163,18 +4175,18 @@ const GOLDEN_QUANTILE: &[f64] = &[
 // docs, matches both to 1e-12. The three were 0.30033934813632857,
 // 2.1737716010750496, -0.05003225711626444 and 0.4905719577455938,
 // 0.6355286615357303, 0.43021936090127355.
-// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
-// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
-// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
-// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
-// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// Moved again for PLAN 788 (2026-12-19): the step reads a row's weight
+// over the rows' decayed mean weight `u = Σλ^a w/Σλ^a` (this stream's
+// weights are 0.5, 1 and 1.5), where it read the weight itself.
+// `tests/reference.py`'s `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref`
+// and `sgd_ref`, each with `u`, give the new values to 9.1e-17 (`.claude/coord/prior-units-788/
 // golden_check.py`).
 const GOLDEN_FTRL_SQUARED: &[f64] = &[
-    0.31132902166483356,
-    2.1646970716120975,
-    -0.05763123238239935,
+    0.29897955734164594,
+    2.1716435677976125,
+    -0.052272110828319354,
 ];
-const GOLDEN_FTRL: &[f64] = &[0.4939922332606516, 0.6301630857550741, 0.43518374222253925];
+const GOLDEN_FTRL: &[f64] = &[0.4923867017972356, 0.6385761736398194, 0.4316175615544335];
 // Regenerated for docs/PLAN.md task 74 (2026-09-08): `standardize`
 // standardises against the moments with the row admitted, so every
 // prediction of this scaled fit moved. Again for task 195 (2026-10-07):
@@ -4209,22 +4221,18 @@ const GOLDEN_FTRL: &[f64] = &[0.4939922332606516, 0.6301630857550741, 0.43518374
 // `GOLDEN_SGD_SQUARED`'s 0.31727038792368356, 1.429415537069254,
 // -0.007974524370910653, `GOLDEN_SGD_SIMPLEX`'s 0.5169094734826561,
 // 1.109247996359838, -0.020146022626397198.
-// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
-// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
-// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
-// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
-// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// Moved again for PLAN 788 (2026-12-19): the step reads a row's weight
+// over the rows' decayed mean weight `u = Σλ^a w/Σλ^a` (this stream's
+// weights are 0.5, 1 and 1.5), where it read the weight itself.
+// `tests/reference.py`'s `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref`
+// and `sgd_ref`, each with `u`, give the new values to 9.1e-17 (`.claude/coord/prior-units-788/
 // golden_check.py`).
 const GOLDEN_SGD: &[f64] = &[
-    -0.015599994281961613,
-    0.9113580976722805,
-    -0.10802710480393339,
+    -0.02560679301576077,
+    1.0001845362554627,
+    -0.12041149921153399,
 ];
-const GOLDEN_SGD_SQUARED: &[f64] = &[
-    0.2979267104977309,
-    1.3372190765648992,
-    0.0009699280131372501,
-];
+const GOLDEN_SGD_SQUARED: &[f64] = &[0.3233931898671366, 1.452463746265087, -0.009191000747465317];
 // Regenerated for task 195 (2026-10-07): `eps` is in units of the residual's
 // EW std (U1), the tube 0.05·σ where it was 0.05 of the target. Again for
 // task 202 (the same day): `eps` is in units of the target's own EW std, the
@@ -4234,19 +4242,19 @@ const GOLDEN_SGD_SQUARED: &[f64] = &[
 // the sum projected gives `GOLDEN_PA_BOX`'s to 8e-17. They were
 // 0.3512828551618081, 2.136865004465535, -0.062000906653408974 and
 // 0.5262123538733023, 1.6796740252199436, 0.1566262229378625.
-// Moved again for PLAN 788 (2026-12-18): the step reads a row's weight over
-// the weights' own size `u = Σλ^a w²/Σλ^a w` (this stream's weights are 0.5,
-// 1 and 1.5), where it read the weight itself. `tests/reference.py`'s
-// `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref` and `sgd_ref`, each
-// with `u`, give the new values to 1.4e-16 (`.claude/coord/prior-units-788/
+// Moved again for PLAN 788 (2026-12-19): the step reads a row's weight
+// over the rows' decayed mean weight `u = Σλ^a w/Σλ^a` (this stream's
+// weights are 0.5, 1 and 1.5), where it read the weight itself.
+// `tests/reference.py`'s `ftrl_ref`, `tests/reference_paths.py`'s `pa_ref`
+// and `sgd_ref`, each with `u`, give the new values to 9.1e-17 (`.claude/coord/prior-units-788/
 // golden_check.py`).
-const GOLDEN_PA: &[f64] = &[0.3269182768149148, 2.1440921240758746, -0.06431287788174991];
+const GOLDEN_PA: &[f64] = &[0.32022234597920873, 2.152364052093567, -0.06228312600601707];
 const GOLDEN_SGD_SIMPLEX: &[f64] = &[
-    0.49724875559820025,
-    1.1132763417432356,
-    -0.009837544397673897,
+    0.5200710854121312,
+    1.1118564331145147,
+    -0.018214840921628533,
 ];
-const GOLDEN_PA_BOX: &[f64] = &[0.5217036125673404, 1.6840717733554964, 0.12184432463545203];
+const GOLDEN_PA_BOX: &[f64] = &[0.5253240453429076, 1.679639593744923, 0.15671143827066913];
 // Re-frozen 2026-09-13: a null target is transparent to `holt` now -- the
 // next observed row forecasts over the clock since the last one -- where the
 // level stood still across it (review 2026-09-12, C22). Row 20 comes before

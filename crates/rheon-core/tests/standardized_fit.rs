@@ -300,7 +300,7 @@ fn fnv(h: &mut u64, v: f64) {
 /// the scaler's mean weight and switch later; theirs are this build's.
 ///
 /// Re-pinned for PLAN 788: `sgd`'s and `pa`'s steps read a row's weight
-/// over the weights' own size, so the weighted streams' rows moved from the
+/// over the rows' mean weight, so the weighted streams' rows moved from the
 /// second; the unit-weight ones did not. They were `0xb765_448d_110a_9836`,
 /// `0xa241_d6eb_45cf_2d81`, `0x98f1_1d55_c8ba_98e7`, `0x87fe_6168_0022_5d25`,
 /// `0xfb41_04cb_bbae_b548` and `0x4579_0ad7_56ac_9bf2`.
@@ -310,13 +310,13 @@ fn the_rows_up_to_the_switch_are_the_old_builds_to_the_bit() {
     // unit-weight streams), and on review C1's build (the weighted ones).
     const DIGESTS: &[(&str, u64)] = &[
         ("sgd squared", 0x68e5_9bcd_2b59_e202),
-        ("sgd huber adagrad l2, weighted", 0xa9c3_3898_6858_b643),
-        ("sgd simplex, weighted", 0x2f83_cfd0_f815_2da3),
-        ("sgd through the origin", 0x484b_4358_245a_d56d),
+        ("sgd huber adagrad l2, weighted", 0x1b90_6fe5_5808_ff8e),
+        ("sgd simplex, weighted", 0xb582_0c45_50df_d364),
+        ("sgd through the origin", 0xb37b_f0ff_58a0_d835),
         ("pa1", 0x5a75_67fe_8152_2a6e),
-        ("pa, weighted", 0x31d6_4992_426e_41d2),
-        ("pa2 simplex, weighted", 0x5175_1382_da04_f892),
-        ("pa1 through the origin", 0xd447_74d1_ff35_6a1f),
+        ("pa, weighted", 0xaa29_eba2_dbe5_d5e5),
+        ("pa2 simplex, weighted", 0x8200_445b_c4b3_65a5),
+        ("pa1 through the origin", 0x572d_0cdc_67ea_57a8),
     ];
     let mut got = Vec::new();
     // `kalman` has no warm-up since task 211, and its first rows moved
