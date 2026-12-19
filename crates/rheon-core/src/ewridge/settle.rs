@@ -375,6 +375,7 @@ impl EwRidge {
             first_period_by_share: self.first_period_by_share,
             inflation_form: self.inflation_form,
             ridge_relative: self.ridge_relative,
+            own_size: self.own_size.clone(),
             win,
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
@@ -551,6 +552,7 @@ impl EwRidge {
             identify_limit,
             inflation_form,
             ridge_relative,
+            own_size,
             zbuf,
             factors,
             spare_fit: _,
@@ -577,6 +579,7 @@ impl EwRidge {
         *identify_limit = self.identify_limit;
         *inflation_form = self.inflation_form;
         *ridge_relative = self.ridge_relative;
+        own_size.clone_from(&self.own_size);
         *first_period_by_share = self.first_period_by_share;
         evidence.clone_from(&self.evidence);
         dynamic_prior.clone_from(&self.dynamic_prior);

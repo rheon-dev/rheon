@@ -29,9 +29,12 @@
 //! - plain:        `(S + ridge D) beta = r_j`, D = I minus the intercept slot;
 //! - standardized: the same system scaled to correlation form, solved,
 //!   unscaled; ~zero-variance features dropped;
-//! - ridge_scale:  `(W_S S + prior_scale * ridge I) beta = W_S r_j` — a
+//! - ridge_scale:  `(W_S S + prior_scale * ridge * m_j I) beta = W_S r_j` — a
 //!   decaying prior on the sum scale, penalizing the intercept: exactly
-//!   classic RLS regularization (used by the RLS agreement test, task 9).
+//!   classic RLS regularization (used by the RLS agreement test, task 9),
+//!   `ridge` rows of the target's decayed mean weight `m_j = Σ λ^a w / Σ
+//!   λ^a` ([`crate::own_size`], PLAN 788), so a factor on every weight moves
+//!   no fit.
 //!
 //! With an intercept, and without `ridge_scale`, the unpenalized intercept is
 //! eliminated and the slopes are solved on the centred system
@@ -84,8 +87,9 @@ pub struct EwRidgeCfg {
     /// Empty means one full set named "all".
     pub feature_sets: Vec<(String, Vec<usize>)>,
     pub standardize: bool,
-    /// Decaying sum-scale prior (classic RLS regularization). Incompatible with
-    /// `standardize` and with grids; the intercept is penalized.
+    /// Decaying sum-scale prior (classic RLS regularization), `ridge` rows of
+    /// each target's decayed mean weight. Incompatible with `standardize`
+    /// and with grids; the intercept is penalized.
     pub ridge_scale: bool,
     /// Shrink toward these coefficients instead of toward zero
     /// (ENHANCEMENTS E15): the solve becomes `(S + ridge·D)β = r + ridge·D·β₀`.
@@ -821,6 +825,18 @@ pub struct EwRidge {
     /// in states saved before schema 74, which go on under absolute `ridge`.
     #[serde(default)]
     ridge_relative: bool,
+    /// Under `ridge_scale`, each target's rows' mean weight `m = Σ λ^a w /
+    /// Σ λ^a` over the rows of weight above 0 its Gram learned
+    /// ([`crate::own_size`]; [`EwRidge::sum_unit`]): the sum-scale prior is
+    /// `ridge` pseudo-rows of that size, so that a factor on every weight
+    /// moves no fit. Empty, and not written, while every one is 1, which is
+    /// every stream of weights 0 and 1. A state saved without it reads 1
+    /// for its history and starts the mean at its first row of weight above
+    /// 0 after the load. Boxed, so a fit at weights of 0 and 1, or without
+    /// `ridge_scale`, keeps one pointer.
+    #[serde(default)]
+    #[allow(clippy::box_collection)]
+    own_size: Option<Box<Vec<f64>>>,
     /// Row buffer for wide models (`k_total > STACK_Z`); narrow models build
     /// `z` on the stack with zero heap allocation per group. Not state.
     #[serde(skip)]
@@ -881,6 +897,7 @@ impl Serialize for EwRidge {
             + usize::from(self.identify_limit.is_some())
             + usize::from(self.inflation_form.is_bound())
             + usize::from(self.ridge_relative)
+            + usize::from(self.own_size.is_some())
             + usize::from(has_prior_clock);
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
@@ -923,6 +940,9 @@ impl Serialize for EwRidge {
         }
         if self.ridge_relative {
             st.serialize_field("ridge_relative", &self.ridge_relative)?;
+        }
+        if let Some(v) = &self.own_size {
+            st.serialize_field("own_size", v)?;
         }
         st.end()
     }
@@ -1309,6 +1329,7 @@ impl EwRidge {
             identify_limit: None,
             inflation_form: crate::InflationForm::InSample,
             ridge_relative: false,
+            own_size: None,
             settle_held: settle::SettleHeld::default(),
             all_fit: false,
             cfg,
@@ -1512,6 +1533,7 @@ impl EwRidge {
         out.identify_limit = template.identify_limit;
         out.inflation_form = template.inflation_form;
         out.ridge_relative = template.ridge_relative;
+        out.own_size = template.own_size.clone();
         out.solve();
         out
     }
@@ -2945,7 +2967,7 @@ impl EwRidge {
         }
         if self.cfg.ridge_scale {
             let w = cov.n_eff();
-            let ps = cov.prior_scale();
+            let ps = cov.prior_scale() * self.sum_unit_of(readers);
             for i in 0..kc {
                 for j in 0..kc {
                     parts.a[i * kc + j] *= w;
@@ -6130,6 +6152,9 @@ impl OnlineModel for EwRidge {
         if let (Some(slow), Some(h)) = (self.slow.as_mut(), long_half_life) {
             Self::learn_slow(slow, h, z, y, d_clock, weight, gaps);
         }
+        if self.cfg.ridge_scale {
+            Self::learn_sum_units(&mut self.own_size, &self.acc, y, lam, weight, gaps);
+        }
         self.acc.learn(z, y, lam, weight, gaps);
         if late {
             self.acc.forget_runs();
@@ -6348,6 +6373,10 @@ impl OnlineModel for EwRidge {
                     || !dyn_prior_ok
                     || m.wsig.len() != n
                     || m.sig2.len() != n
+                    || !m
+                        .own_size
+                        .as_deref()
+                        .is_none_or(|v| !v.is_empty() && crate::own_size::fits(v, n))
                     || m.win.is_some() != m.cfg.window.is_some()
                     || (m.fit_age.is_some() && !m.defers_solve())
                     || !m.check_and_norm_prior_clock()
@@ -6434,6 +6463,7 @@ mod evidence;
 mod inflation;
 mod relative;
 mod settle;
+mod sum_unit;
 mod warmup;
 #[cfg(test)]
 mod warmup_tests;

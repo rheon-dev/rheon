@@ -127,8 +127,9 @@
 //! h)² / w̄` and the prior `p0 / w̄` in units of the noise. The drift is one
 //! step of the clock's, and the rows of one instant are that step's
 //! information together, so weight `k` is the row repeated `k` times at one
-//! instant, as in `ewridge` and `rls`, and the memory on the clock is the
-//! same however many rows share an instant. (Counting rows, `k` copies read
+//! instant, as in `ewridge`'s default mean scale (and in `rls`'s sums, whose
+//! prior counts rows of the rows' mean weight instead), and the memory on
+//! the clock is the same however many rows share an instant. (Counting rows, `k` copies read
 //! a scale of 1 where the weighted row read `k`: on a stream with a third of
 //! its rows doubled, predictions 11% apart.) The one difference left is the
 //! prior's, which is sized on the first row that observes the covariance,

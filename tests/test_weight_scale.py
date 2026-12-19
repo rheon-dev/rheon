@@ -36,25 +36,12 @@ pytestmark = pytest.mark.filterwarnings("ignore::rheon.ReadinessWarning")
 #: The specs whose outputs a weight's scale reaches, and why: each is in its
 #: builder's docs.
 EXCEPTIONS = {
-    "rls": "A <- lam A + w z z' starts from delta * I: a sum-scale prior a heavier "
-    "stream outweighs sooner (classic RLS regularization)",
-    "sgd": "the gradient is d * z * w: a weight is a step size",
-    "sgd_huber_mad": "sgd's: the gradient is d * z * w, a weight is a step size",
-    # Its refit reads the weights' ratios alone (weighted least squares and
-    # a weighted median), so `huber_refit` does not move; the steps around
-    # it are sgd's.
-    "sgd_huber_refit": "sgd's: the gradient is d * z * w, a weight is a step size",
-    "ftrl": "an importance weight, as Vowpal Wabbit's: the gradient carries it "
-    "against l1, l2 and beta in absolute weight (task 147 kept VW's semantics)",
-    "pa": "a weight below 1 scales tau, one above 1 counts as 1",
     "hmm": "A <- decay A + w xi against the Dirichlet pseudo-count tau",
     # Its measures are sums of the returns at their weights, and the tests'
     # count of returns is the returns' weight: a weight counts its return
     # that many times (the builder's docs say so).
     "realized": "a weight counts its return that many times: the measures are sums",
     "power_variation": "a weight counts its terms that many times: the terms are sums",
-    "krls": "sum-scale ridge penalty r (matching sklearn KernelRidge(alpha=ridge)), "
-    "which a heavier stream outweighs sooner",
     "hoeffding_tree_regressor": (
         "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
         "scales with weight; mean-leaf trees, grace_period, the Hoeffding bound, the t test, "
@@ -83,6 +70,11 @@ EXCEPTIONS = {
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }
+
+#: ``sgd``, ``ftrl`` and ``pa`` are not among them since task 788: each reads
+#: a row's weight over the rows' decayed mean weight ``u = sum(lam^a w) /
+#: sum(lam^a)``, so a constant factor cancels in the step; nor are ``rls``
+#: and ``krls``, whose prior and ridge are ``delta`` rows of that mean.
 
 #: ``kalman`` is not among them: a weight is a precision at the stream's own
 #: weight scale, the EW mean weight of its clock instants, which the drift

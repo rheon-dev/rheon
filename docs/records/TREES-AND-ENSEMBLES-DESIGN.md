@@ -362,7 +362,7 @@ For **intervals (`621` part 2)**:
 - **`v73` wiring checklist owed on `macos-aarch64`:**
   1. Split `AnyModel` out of `crates/rheon-polars/src/stream.rs` into `stream/any_model.rs` (`MAX_SOURCE_BYTES` headroom, per `TREES-AND-ENSEMBLES-DESIGN.md` §4.3).
   2. Add `ModelState::ArfClassifier(Box<ArfClassifier>)` and `ModelState::ArfRegressor(Box<ArfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating directly to the inherent `predict_into` / `step_into` / `validate_restored` / `set_state_cap` methods), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
-  3. Add `ArfClassifierSpec` / `ArfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs` (or `ensemble.rs`), bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_arf.py`.
+  3. Add `ArfClassifierSpec` / `ArfRegressorSpec` in `crates/rheon-polars/src/spec/arf.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_arf.py` builders, `docs/MODELS.md` entries, and `tests/test_arf_classifier.py` and `tests/test_arf_regressor.py`.
   4. Freeze `arf_classifier` and `arf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
 #### Task `616` — Hoeffding Adaptive Tree (`HatClassifier`, `HatRegressor`)
@@ -387,7 +387,7 @@ For **intervals (`621` part 2)**:
   - `hat_reg_adapt_ridge` (`k = 5/10/20`): `1.06 / 1.69 / 4.26 us/row`, `state = 254.9 / 242.6 / 211.0 KiB` (`reserved <= 260.3 KiB`, `sw = 1/1/1`).
 - **`v73` wiring checklist owed on `macos-aarch64`:**
   1. Add `ModelState::HatClassifier(Box<HatClassifier>)` and `ModelState::HatRegressor(Box<HatRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
-  2. Add `HatClassifierSpec` / `HatRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_hat.py`.
+  2. Add `HatClassifierSpec` / `HatRegressorSpec` in `crates/rheon-polars/src/spec/hat.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_hat.py` builders, `docs/MODELS.md` entries, and `tests/test_hat_classifier.py` and `tests/test_hat_regressor.py`.
   3. Freeze `hat_classifier` and `hat_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
 #### Task `617` — Aggregated Mondrian Forest (`AmfClassifier`, `AmfRegressor`)
@@ -411,7 +411,7 @@ For **intervals (`621` part 2)**:
   - `amf_reg` (`M = 10`, `k = 5/10/20`): `5.97 / 6.40 / 6.26 us/row`, `state = 254.8 / 251.8 / 251.5 KiB` (`max_nodes = 181 / 116 / 68`).
 - **`v73` wiring checklist owed on `macos-aarch64`:**
   1. Add `ModelState::AmfClassifier(Box<AmfClassifier>)` and `ModelState::AmfRegressor(Box<AmfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
-  2. Add `AmfClassifierSpec` / `AmfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries (documenting coordinate-scale sensitivity of `eta(x)`), and `tests/test_amf.py`.
+  2. Add `AmfClassifierSpec` / `AmfRegressorSpec` in `crates/rheon-polars/src/spec/amf.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_amf.py` builders, `docs/MODELS.md` entries (documenting coordinate-scale sensitivity of `eta(x)`), and `tests/test_amf_classifier.py` and `tests/test_amf_regressor.py`.
   3. Freeze `amf_classifier` and `amf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
 #### Task `619` — Stochastic Gradient Trees (`SgtClassifier`, `SgtRegressor`)
@@ -435,7 +435,7 @@ For **intervals (`621` part 2)**:
   - `sgt_reg` (`k = 5/10/20`): `270.1 / 300.1 / 305.5 ns/row`, `state = 108.8 / 100.4 / 108.4 KiB` (`reserved <= 251.6 KiB`, `active = 24/12/6`).
 - **`v73` wiring checklist owed on `macos-aarch64`:**
   1. Add `ModelState::SgtClassifier(Box<SgtClassifier>)` and `ModelState::SgtRegressor(Box<SgtRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
-  2. Add `SgtClassifierSpec` / `SgtRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_sgt.py`.
+  2. Add `SgtClassifierSpec` / `SgtRegressorSpec` in `crates/rheon-polars/src/spec/sgt.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_sgt.py` builders, `docs/MODELS.md` entries, and `tests/test_sgt_classifier.py` and `tests/test_sgt_regressor.py`.
   3. Freeze `sgt_classifier` (binary + multi-class) and `sgt_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
 #### Task `620` — AMRules (`AmRules`, `AmRulesCfg`, `RuleLiteral`)
@@ -456,7 +456,7 @@ For **intervals (`621` part 2)**:
   - `amrules_adapt_ridge` (`k = 5/10/20`): `864.9 / 1,488.0 / 4,545.9 ns/row`, `state = 35.9 / 29.5 / 93.6 KiB` (`reserved <= 253.3 KiB`).
 - **`v73` wiring checklist owed on `macos-aarch64`:**
   1. Add `ModelState::AmRules(Box<AmRules>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on `AmRules` (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
-  2. Add `AmRulesSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (target predictions + optional rule count / anomaly score), `python/rheon/_spec_tree.py` builder, `docs/MODELS.md` entry, and `tests/test_amrules.py`.
+  2. Add `AmRulesSpec` in `crates/rheon-polars/src/spec/amrules.rs`, bank fields (target predictions + optional rule count / anomaly score), `python/rheon/_spec_amrules.py` builder, `docs/MODELS.md` entry, and `tests/test_amrules.py`.
   3. Freeze `amrules` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
 #### Task `618` — Online Bagging & Boosting Wrappers (`OnlineBaggingClassifier`, `OnlineBaggingRegressor`, `OnlineBoostingClassifier`)

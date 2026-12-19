@@ -631,7 +631,7 @@ impl EwRidge {
     ) -> Option<Solved> {
         let kc = zidx.len();
         let mr = readers.len();
-        let ps = scale_w(cov.prior_scale(), read_lam);
+        let ps = scale_w(cov.prior_scale(), read_lam) * self.sum_unit_of(readers);
         let pool_slot = |ai: usize| !self.cfg.fit_intercept || inc_int || ai > 0;
 
         parts.a.clear();
@@ -1235,7 +1235,7 @@ impl EwRidge {
         }
 
         // `ridge_scale = true`: full `kc x kc` QP with dynamic prior.
-        let ps = scale_w(cov.prior_scale(), read_lam);
+        let ps = scale_w(cov.prior_scale(), read_lam) * self.sum_unit(j);
         let pool_slot = |i: usize| !self.cfg.fit_intercept || inc_int || i > 0;
         parts.a.clear();
         parts.a.resize(kc * kc, 0.0);

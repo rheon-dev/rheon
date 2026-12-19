@@ -67,8 +67,14 @@ def test_ewridge_pred_is_out_of_sample():
 
 
 def test_ridge_decay_matches_rls_exactly():
+    """At weights all equal (1.75): both priors are ``ridge`` rows of the
+    rows' decayed mean weight, which ``ewridge_ref`` puts in at each solve
+    and ``rls_ref`` holds in its factor, re-sized only once the mean has
+    moved by about 0.001 of a prediction's standard error (task 788); where
+    the mean does not move the two are one system."""
     df, _ = synthetic(n_groups=1, n_rows=300, k=3, null_frac=0.0)
     x, y, t, s, w = _arrays(df)
+    w = np.full_like(w, 1.75)
     dc, rs = compute_dclock(t, s, len(df), gap_cap=50.0, session_gap=25.0)
     a = ewridge_ref(x, y, dc, w, rs, half_life=300.0, ridge=1.0, ridge_scale=True)
     b = rls_ref(x, y, dc, w, rs, half_life=300.0, ridge=1.0)

@@ -540,6 +540,70 @@ functions or window operators, outside the `Moves:` grammar.
   for a series whose sums reach a level with a spread under the guard, and
   for a constant series under a window with one row of weight far above the
   rest.
+- **`spectral(method="lomb_scargle")` with `detrend` and no window counts its
+  sums' roundings, so a constant series with one heavy row reads no power**
+  (PLAN 800; in 2.2.0). The tests of a level read the roundings `B/A` has
+  taken as Kish's rows `A²/Q`, which count them only at weights of one size:
+  after one row of weight far above the rest they stay near 1 while every
+  later row rounds `B` and `A` at that row's size, so the value again was
+  read as a departure from itself, the sums were set to a mean off the
+  value, and a power was read where the definition has none (46 of 60
+  constant series with one row of weight `1e6` among weights of 1 at a
+  half-life of 20, 22 of 60 at `1e8`). Each target now keeps `G = λ G + A`
+  after each row that adds to its sums or decays them (a row of weight 0 at
+  no step leaves it), zeroed with the sums at a restart and a break, and the
+  departure test, the rounding `R = 8 ε c S` and the linear sums' bound read
+  `c = 2G/A`: `n + 1` at `n` rows of one weight and no decay, `2/(1 − λ)`
+  under one, near Kish's rows at weights of one size and past them after a
+  heavy row. `|B/A − c|` on rows of one value is at most one unit of
+  `ε |c| · 2G/A` (each row's roundings, decayed; measured under 1, 0.84 at
+  most, over 6,000 series of one value at fourteen kinds of weights and six
+  half-lives and 3,000,000 draws of two rows, against up to 201 units of
+  Kish's rows), so a departure is read past 2.5 of
+  them, twice the worst case with the division's quarter; Kish's 8 units of
+  theirs stay under a window, where the blocks already hold this case. Now
+  none of those 60 series reads a power at any weight from `1e4` to `1e12`,
+  and 768 runs of series that leave a run of one value (four
+  levels to `1e12`, unit, uniform and lognormal weights, no window and
+  three windows) are bit-identical to the previous build: with the count
+  read at 8 units, three of them at `1e12` under lognormal weights missed a
+  real departure of 5 to 7 units, restarted a row later and lost the run's
+  history (one read withheld, then up to `1.5e-3` off scipy's `lombscargle`
+  of the rows against `7.6e-5`); at 2.5 they are read as before. Within schema 76
+  (8 bytes a target, `counts`, written only under `lomb_scargle` with
+  `detrend` and no window). A state saved before loads with
+  `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, so that `2G/A` is `n + 1`, the
+  count at weights of one size with or without a decay, since its `A` and
+  `Q` say nothing more of the roundings its sums took, and counts each row
+  from the load. No start is exact at weights of very unequal size, where
+  the true count is bounded by neither: about 18 of 22,000 series of one
+  value saved by the previous build, at such weights, read a power after
+  the load that the previous build would not have read. Every other field continues as saved, and the frozen
+  2.1.0 and 2.2.0 states continue to the bit of their frozen continuations.
+  Moves: `spectral.power_*` and `spectral.withheld_reason` under
+  `method="lomb_scargle"` with `detrend` and no window, for a series of one
+  value with weights of very unequal size.
+- **`spectral` without a decay no longer turns a target's sums on rows
+  where its target is null** (PLAN 801; in no release: the linear sums'
+  certificate above brought it). Each such row turned
+  the target's transform `X` and `U` by its clock step, rounding them,
+  while the sums of weights and values and the count of roundings took
+  nothing, so after a long run of null rows (10,000) the linear sums of a
+  target at a level certified a spread that its rows of one value never
+  had: the first departure restarted the target, one more read was
+  withheld, and the reads were of the rows since the gap, up to 0.999 off
+  scipy's `lombscargle` of all the rows. Now a row that adds nothing to a
+  target's sums and does not decay them owes them its clock step, and the
+  next row that does turns them once (the power does not depend on the
+  transform's origin, so no read needs the turn): the same case reads
+  scipy's power of every row within `3.8e-12`. Under a decay each row
+  decays and turns the sums as before, and nothing moved. Without a decay
+  and with null targets the reads move by the turns' rounding (1 to 3 ulps
+  on the stream the golden test holds). Within schema 76, 8 bytes a target
+  (`owed`, written only while a turn is owed); a state saved before owes
+  none, which is exact, and every frozen state continues to the bit.
+  Moves: `spectral.power_*` without a decay and without a window, on a
+  stream where a target is null on some rows.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform
@@ -590,8 +654,9 @@ functions or window operators, outside the `Moves:` grammar.
     and predictions out of all proportion to the series; fit such a target
     again from new rows.
 
-- **`glm` reads its rows, and its ridge, at the weights' own size, so a
-  factor on every weight moves nothing (PLAN 782).** The identification gate read
+- **`glm` reads its rows at the weights' own size, and its ridge in rows of
+  the stream's mean weight, so a factor on every weight moves nothing (PLAN
+  782, the ridge's unit PLAN 788).** The identification gate read
   the fit's error at the weights as precisions: weights times `1e-3` read
   every row's error 1,000 times too large, and 2,518 to 3,000 rows of 3,000
   were withheld as `not_identified` where 15 to 51 were at weights of 1 (four
@@ -615,21 +680,22 @@ functions or window operators, outside the `Moves:` grammar.
   weights times `2^-10`; it is 0.005 at both (binomial: -0.013 and 0.054, now
   0.002). The Tweedie's zero-fraction bound reads the rows' mean `μ^(2−p)`
   from `G₀₀` over their weight rather than their count. The ridge is now `R`
-  pseudo-rows of the same size, `R u` on each slope's spread: a prior worth
-  `R` rows weighs `R` against the data's Kish size whatever the weights'
-  unit. It was `R` pseudo-rows of weight 1, so at weights times `1e-3` the
+  pseudo-rows of the rows' decayed mean weight `m = Σλ^a w / Σλ^a` (over
+  the rows of weight above 0), `R m` on each slope's spread: a prior worth
+  `R` rows weighs `R` rows whatever the weights' unit (why the mean and not
+  `u`: the entry for PLAN 788 below). It was `R` pseudo-rows of weight 1, so at weights times `1e-3` the
   default ridge was a thousand rows' worth, its bias in no standard error,
   and every row was served while `η̂ ± 1.96 se_eta` covered the true `η` only
   61% to 72% of the time (Poisson, binomial and Gamma, 1,000 simulated
-  streams); it now covers it 95.2% to 97.4% of the time at weights times 1,
+  streams); it now covers it 95.2% to 97.3% of the time at weights times 1,
   `1e-3` and `1e3` alike (300 streams, the same coverage to the last digit
-  at each factor). `u` leaves the decay
-  out (`Q` and `d` age alike), so the ridge is `R` to the bit at weights of
-  1 under any half-life; it moves with the rows as the features' spreads
-  do, and the fit before a row is re-solved at the ridge the row leaves.
+  at each factor). `m` is 1 to the bit at
+  weights of 0 and 1 under any half-life, so the ridge is `R` there; it
+  moves with the rows as the features' spreads do, and the fit before a row
+  is re-solved at the ridge the row leaves.
   Weights times `c` alone now give the same predictions, nulls and
   `se_eta`, to the bit at a power of two: over four families, with and
-  without a half-life, 26 to 99 rows of 3,000 are withheld at weights times
+  without a half-life, 26 to 102 rows of 3,000 are withheld at weights times
   1, `1e-3`, `1e3`, `2^-10` and `2^10` alike, not one row differing. With
   every weight 0 or 1, `u` is 1 to the bit and nothing moves. What it costs: a row that stands for `w`
   observations (a binomial proportion with `weight = trials`, a Poisson rate
@@ -637,7 +703,7 @@ functions or window operators, outside the `Moves:` grammar.
   observation, its `se_eta` about `√u` too wide (5 times at trials of 2 to
   40), the gate later, and the second-order term over-corrects its intercept
   by 0.2 to 0.9 of the batch fit's standard error (exposures of 20 to 500);
-  their ridge, `R u` in rows of weight 1, is `u` times the prior it was
+  their ridge, `R m` in rows of weight 1, is `m` times the prior it was
   beside their information.
   *Saved states* (tier (c)): `Q` is the sum the default `min_weight` floor
   already keeps for Kish's size, and is kept once: in the floor's sums where
@@ -646,12 +712,11 @@ functions or window operators, outside the `Moves:` grammar.
   continues at its history's own `u`; one saved without them starts them
   from `d` (the sum of the squares to the bit while every weight has been 0
   or 1), so a state whose rows all weighed 0 or 1 continues to the bit, and
-  one with other weights continues from its fit and sums as saved, `u` (and
-  so the ridge `R u`) reading 1 for its history until the rows after the
-  load outweigh it: the frozen states' continuations move by up to 0.099 of
-  `1 + |pred|` over 16 rows, at a half-life of 10 rows where `R u` is 1.39
-  pseudo-rows against a Kish size of about 14 (rule 5's eighty-first
-  exception). A
+  one with other weights continues from its fit and sums as saved, `u` and
+  `m` (and so the ridge `R m`) reading 1 for its history until the rows
+  after the load outweigh it: the frozen states' continuations move by up
+  to 0.026 of `1 + |pred|` over 16 rows, at a half-life of 10 rows (rule
+  5's eighty-first exception; 0.099 when the ridge was `R u`). A
   floor taken up on a loaded state that kept no sums (a state saved before
   the floor read Kish's size) starts from `d` too, where it started from the
   weight: the same under unit weights without decay, and under decay Kish's
@@ -662,7 +727,156 @@ functions or window operators, outside the `Moves:` grammar.
   `glm.r2_*`, `glm.sigma_*`, `glm.studentized_*`, `glm.autocorr_*`,
   `glm.cusum_*`, `glm.calibration_*`, `glm.abs_resid_q*`.
 
+- **Every prior, ridge and step stated in rows reads a row at the stream's
+  own weight, so a factor on every weight moves no fit (PLAN 788).** A
+  weight says how much a row counts against the others, so weights times a
+  constant are the same rows in other units. Yet seven models read the
+  weight in its own units against something stated in rows: `pa`'s
+  `min(w, 1)` took a thousandth of every step at weights times `1e-3` and a
+  whole step on every row at weights times `1e3`; `ftrl`'s gradient
+  `(p − y)·z·w` made `beta/alpha`, `l1` and `l2` a thousand times the rows'
+  worth at weights times `1e-3`; `sgd`'s `d·z·w` took a thousandth of every
+  step under a constant rate (a prediction 0.258 where the unscaled
+  stream's was 8e-5 off it, seven rows in); `rls`'s prior `delta·I` was
+  `delta` rows of weight 1, so at weights times `1e-3` without a decay it
+  was worth a thousand rows and never faded (late estimation error 0.35 of
+  the noise's variance against 0.003); and `krls`'s ridge, `ewridge`'s
+  under `ridge_scale="sum"` and `huber`'s and `quantile`'s under the same
+  setting were pseudo-rows of weight 1 likewise. Each now reads the
+  weights over the stream's own size, the rows' decayed mean weight `m =
+  Σλ^a w / Σλ^a` over the rows that carried (`pa`, `sgd`), taught
+  (`ftrl`, `ewridge`, `huber`, `quantile`) or were learned by (`rls`,
+  `krls`) the target, the row in. `pa` steps by `min(w/m, 1)`; `ftrl`'s
+  gradient is `(p − y)·z·w/m`; `sgd` reads `w/m` wherever its step reads
+  the weight (the gradient, the step's cap, the intercept's comparison of
+  the running mean's gain `w/W` with the rate's `lr·w/m`, and the
+  inverse-scaling rate `lr / (1 + λ·n_eff/m)^p`, whose default under a
+  half-life gives a row the running mean's gain `w/(m + λW)`, `1/t` at
+  weights all equal whatever their size); `rls`'s prior is `delta·T·m`
+  (`T` the decays' product), `krls`'s ridge `ridge·m` (`ridge·m·W⁻¹` in a
+  window, whose `m` is the plain mean of the rows it holds), and the sum
+  scale's `ridge·T·m_j` per target. `m` is `c` at weights all `c` and 1 to
+  the bit at weights of 0 and 1, so such a stream keeps none, writes none,
+  and reports every number as before. It is kept as the mean itself, `m ←
+  m + (w − m)/(λW/m + 1)`, so weights of `1e-200` read their own size.
+  Why the plain mean and not Kish's weight-weighted mean `Σw²/Σw` (the
+  first form of this change, and `glm`'s ridge since 782): where a weight
+  is an inverse variance (weighted least squares' reading, a GLM's prior
+  weights), the mean is the size at which a prior of `delta` rows is the
+  Bayes prior, and Kish's is larger by the weights' design effect `1 +
+  cv²`, which makes such a prior that much too strong; measured on ridge
+  fits, the mean costs at most 4% of the fit's error where the weights are
+  importances on rows of equal noise (log-normal weights of spread 1),
+  where Kish's costs 66% where they are inverse variances; and Kish's form
+  with the decay and the weight at different powers diverges under weights
+  that fall faster than `1/√2` a half-life. The default `min_weight`
+  floor stays on Kish's count: it asks how many rows a fit is read from,
+  this how big one row is. A prior or a ridge inside a factor (`rls`;
+  `krls` without a decay, and its window) cannot take a moving `m` for
+  free (a multiple of the identity added to a factored matrix is `k`
+  rank-1 changes, `O(k³)`), so the factor keeps it at the mean it was last
+  sized at and re-sizes it only when `√delta·T·|m − m_s|/m` exceeds `0.001
+  ·√(W/m)`: each prediction stays within about 0.001 of its own standard
+  error of the one a prior re-sized every row gives, with no count of
+  rows in the rule. At weights of 0 and 1, or all equal, nothing is
+  re-sized. The comparison decides a discrete outcome from a decay the
+  platform's math library forms, so two platforms can re-size a row apart
+  on a tie at the rounding, which moves the rows after it by up to that
+  0.001 of their standard error. `ewridge`, `huber`, `quantile` and `krls`
+  under a decay add the ridge at the solve, at the exact `m`. So `rls` now
+  agrees with `ewridge(ridge_scale="sum")` solved every row to 1e-9 at
+  weights all equal and within the re-size rule's share otherwise
+  (measured 5.4e-4 of `1 + |pred|` on the agreement test's uneven
+  weights, 9.3e-4 with gaps, 2.5e-4 from a prior; `huber` at an infinite
+  cut against `rls` 1.4e-3). Weights times `2^±10` now give the same
+  predictions to the bit, and times `1e-3` and `1e3` the same nulls,
+  withheld rows and predictions within 1e-9 (`pa`, `ftrl`, `sgd` in every
+  mode, loss and schedule, with and without `standardize`, `average` and
+  a half-life; `ewridge` and `huber` under the sum scale; `glm`) or 1e-4 (`rls` with and without `coef_prior`, `krls` in its
+  three forms, where a re-size can fall a row apart at a factor that is
+  not a power of two). Every pinned value that moved was checked against
+  references written from the equations (`ftrl_ref`, `pa_ref`, `sgd_ref`
+  with `m`, to 9.1e-17). scikit-learn's `SGDRegressor`, river's and Vowpal
+  Wabbit's weighted steps, which read the weight in its own units, are the
+  same recursions handed `w/m` as the row's weight, and `krls` is
+  scikit-learn's `KernelRidge(alpha=ridge·m)`. The first row of a stream
+  is its own size whatever its weight, so it takes a whole step; a row
+  far heavier than the rest makes the rest light beside it until it
+  fades. `glm`'s ridge moves to `R m` the same way, where 782 made it `R`
+  rows of Kish's `Q/d`; its rows' reading at the weights (the gate's `s²`,
+  `se_eta`, the dispersion's count, the second-order term) stays on `Q/d`,
+  which sums them to Kish's size. A shard merge of `rls` (`rheon-core`'s
+  `merge_rls`) pools the shards' means in exact sums, so its bytes do not
+  depend on the shards' order; on a stream whose features sit at offsets
+  of `±1e8` the pooled matrix's condition is about 1e20, past what a
+  double Cholesky resolves, and the merge refuses it as not positive
+  definite in every order (it succeeded before by the rounding's luck).
+  `rls` and `ewridge` under `ridge_scale="sum"` no longer read a weight
+  `k` as `k` copies in the prior: their sums still do, but `m` counts rows,
+  and a row of weight `k` is one row of it. What holds is that every row
+  at weight `k` is `k` copies of every row under `delta·k` (or `ridge·k`),
+  to 3.9e-14 over 50 seeds; at uneven weights (a third of the rows
+  doubled) the two differ by the prior's share, up to 0.18 of `1 + |pred|`
+  in the first rows at `delta = 1` and 0.21 at 10, and past row 300 at a
+  half-life of 50 at most 2.2e-6 and 2.2e-5 (2.1e-3 and 2.0e-2 without
+  decay). No unit keeps both this and the scale-free reading without
+  moving streams that have no weight column. `ewridge`'s default
+  `ridge_scale="mean"` keeps both.
+  *Saved states* (rule 5's eighty-seventh exception): a state saved
+  before keeps no `m`; it loads with `m` at 1 for its history and goes on
+  under the new reading from its fit as saved, `m` moving from its first
+  learned row after the load. Its `n_eff`, weights, clocks and withheld
+  rows continue to the bit; its predictions, residuals, coefficients and
+  every statistic read from them move where its rows weighed other than 0
+  and 1. Measured on the frozen states, whose rows weigh 0, 0.5, 1 and 2.5,
+  against `1 + |v|`: up to 0.092 in `pa`, 0.149 in `ftrl`, 0.031 in `sgd`,
+  0.028 in `krls`, 6.8e-4 in `huber` under the sum scale, and none in
+  `rls` (no row of their continuations is due a re-size); `glm`'s up to
+  0.026 (rule 5's eighty-first exception, re-measured under `R m`: 0.099
+  under `R u`); saved banks up to 5.4e-4 in a stepping spec and 0.045 in
+  `krls`, `rls` to the bit; files saved by 2.2.0 and earlier: `pa`, `ftrl`,
+  `sgd` and `krls` specs move, `rls` specs go on to the bit, as on the
+  frozen states. A state whose rows all weighed 0 or 1,
+  and an `sgd` state saved before its step's cap (which keeps the weight in
+  its own units), continue to the bit. Moves, on weighted rows only:
+  `pa.*`, `ftrl.*`, `sgd.*`, `rls.*`, `krls.*`, `ewridge.*` and `huber.*`
+  and `quantile.*` under `ridge_scale="sum"`, `glm.*` with a ridge
+  (`pred_*`, `resid_*`, `coef` and every field read from them, `zscore_*`,
+  `lo_*`, `hi_*`, `sigma_*`, `se_coef_*`, `se_eta_*`, `error_inflation*`,
+  `coverage_*`, `ic_*`, `r2_*`, `hit_rate_*`, `abs_resid_q*`,
+  `autocorr_*`, `cusum_*`, `calibration_*` and the diagnostics such as
+  `breusch_pagan_*`); `weight_sum` and `withheld_reason` do not move.
+
 ### Performance
+
+- **`pa`, `ftrl`, `sgd`, `rls`, `krls` and `ewridge` under
+  `ridge_scale="sum"`** read the rows' decayed mean weight (PLAN 788):
+  counted on arm64 by `/usr/bin/time -l` over 1,000,000 rows of five
+  features and one target, a half-life of 200 (`rls` and `krls` also
+  without one), at log-normal weights and at weights of 1, against the
+  build before the change, instructions a row including the harness's own
+  draws: `pa` 2,650 to 2,719 and 2,447 to 2,485 (2.6% and 1.6%), `ftrl`
+  2,947 to 3,016 and 2,455 to 2,507 (2.3%, 2.1%), `sgd` (`inv_scaling`)
+  3,411 to 3,505 and 3,204 to 3,271 (2.7%, 2.1%), `rls` 3,209 to 3,277 and
+  3,157 to 3,164 (2.1%, 0.2%), `rls` without decay 3,128 to 3,220 and 3,077
+  to 3,105 (2.9%, 0.9%), `ewridge` on the sums 22,783 to 22,904 and 22,731
+  to 22,803 (0.5%, 0.3%). The lazy re-size of the prior in `rls`'s factor
+  is inside those figures: over the first 100,000 rows, where most re-sizes
+  fall, `rls` costs 1.021 times what it did at a half-life of 200 and 1.032
+  without one. `krls` (30 atoms, no decay) costs 36,978 to 38,546 at
+  log-normal weights and 36,913 to 38,500 at 1 (4.2%, 4.3%), 2.5% in time
+  (300,000 rows, three runs each alternated): at weights of 1 the new work
+  is one comparison a row, and the rest is the compiler's: `AldState::learn`
+  is inlined into the step and two of its sums are not (sampled with
+  `sample`). It ran 27% slower before its rank-1 loops took a slice for
+  `skip` on an enumerated `take`, which lowered to an out-of-line `nth`
+  once the downdate shared it. State: `pa`, `ftrl`, `sgd` and `ewridge`
+  keep 8 bytes a target and the field's name (about 10 + 9 bytes a target
+  written), `rls` two numbers (`prior_unit`, about 30 bytes written), `krls`
+  two (`unit` and `sized`, about 30 bytes written) or a window's one (about
+  15), each only where the weights are not all 0 and 1; in memory `ewridge`
+  holds one pointer, `rls` 24 bytes and `krls` 16 (8 in a window) whatever
+  the weights.
 
 - **`spectral(method="lomb_scargle")`'s level zones** (PLAN 798; the
   dev-wheel build on arm64, `detrend`, four frequencies, two targets, a
@@ -678,6 +892,23 @@ functions or window operators, outside the `Moves:` grammar.
   instructions a block and target, and every read of such a series is
   withheld. No state layout changes: a saved bank is the same size (72,649
   bytes at a window of 100 after 2,000 rows, 3,270 without one).
+- **`spectral(method="lomb_scargle")`'s count of roundings without a
+  window** (PLAN 800; measured as the entry above, three to five runs each,
+  the median less the frame's): about 45 instructions a row more for two
+  targets, 4,100 against 4,050 (each run within 300 of it on a loaded
+  machine); under a window it is not kept and the cost did not move (34,750
+  against 34,680, within the runs' spread). A saved bank without a window
+  grows by 8 bytes a target and the field's name (3,296 bytes against 3,270
+  for two targets); one under a window is the same size (72,649 bytes).
+- **`spectral`'s owed turn without a decay** (PLAN 801; measured as the
+  entry above, three runs each, the median less the frame's; four
+  frequencies, two targets, the second null on 9 rows of 10, 200,000
+  rows): 4,025 instructions a row against 3,939 before (about 2% more: the
+  turn owed at each learned row is one rotation, cached by its length, in
+  place of a turn at every row), and with no null rows and a half-life of
+  50 the cost did not move (4,152 against 4,136, within the runs' spread).
+  A saved bank is the same size while no turn is owed (3,296 bytes for two
+  targets), 8 bytes a target more while one is.
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only
@@ -695,14 +926,17 @@ functions or window operators, outside the `Moves:` grammar.
   smoothed-span case 2.46% (83,865,723 to 85,930,792), the same cost.
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
-  re-solves its fit at each row's ridge, `R u`, which now moves with the
-  weights' own size `u` (PLAN 782): about 140 ns a row more through the
+  re-solves its fit at each row's ridge, `R m`, which now moves with the
+  rows' mean weight `m` (PLAN 782; timed when it was `R u`, the same
+  re-solve): about 140 ns a row more through the
   bank on arm64 (Poisson, five features, 200,000 rows, the dev-wheel build,
   best of 5, load 9 to 15: 526 against 386 ns a row at unit weights, where
   the ridge does not move). Under `standardize=True`, the default, the fit
   was already re-solved each row at its features' moving spreads, and the
   same timing reads 575 against 585 ns. The weights' sum of squares costs
-  8 bytes and a power of two a target where the floor does not keep it.
+  8 bytes and a power of two a target where the floor does not keep it, and
+  the mean weight 8 bytes a target and its name where the weights are not
+  all 0 and 1.
 
 - **`garch` under a decay** costs about 1,500 instructions more a row
   through the bank on arm64 (the dev-wheel build, one target, 200,000

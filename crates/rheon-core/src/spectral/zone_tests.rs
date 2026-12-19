@@ -189,7 +189,7 @@ fn a_window_of_several_rows_a_block_restarts_past_the_sums() {
 /// Without a window: a state whose sums at a level are raw, about an
 /// anchor of 0, as a state saved before the anchor was kept holds them
 /// (60 rows at `3e7` or `1e10` with a spread of about 2, written here by
-/// the recursion). Their `S − B²/A` has lost the spread to its rounding,
+/// the recursion, and its count of roundings as it loads). Their `S − B²/A` has lost the spread to its rounding,
 /// but `X_k − m U_k`, linear in the rows, holds it past its own: the
 /// target restarts at the next row that departs, not set to rows of one
 /// value, and from three rows on it is the definition over the rows since
@@ -231,6 +231,10 @@ fn raw_sums_at_a_level_restart_where_the_linear_sums_see_a_spread() {
             raw.q = l * l * raw.q + 1.0;
             m.w_sum = l * m.w_sum + 1.0;
         }
+        // Such a state has no count of its roundings either: it takes
+        // Kish's rows, as it loads.
+        m.counts.clear();
+        m.load_counts().unwrap();
         let mut restart = None;
         for i in n0..n {
             let read = m.step(&[], &[Some(x[i])], 1.0, 1.0);
@@ -550,7 +554,8 @@ fn values_of_one_row_each_are_apart_only_past_four_ulps() {
 
 /// Sums of four Kish rows about a mean of `2^20` (`A = Q = 4`, `B = 2^22`,
 /// `S = 2^42`, `U = 4`), so the bound [`LINEAR`]` ε n |m| A` is `2^-24`
-/// and every term is exact: `X_k = m U_k` plus `δ`.
+/// and every term is exact: `X_k = m U_k` plus `δ`. Their count of
+/// roundings, `2G/A`, is 4 too at `G = 8`.
 fn four_rows(delta: [f64; 2]) -> Sums {
     let mut s = Sums::new(1, true);
     (s.a, s.q, s.b, s.s) = (4.0, 4.0, 4.0 * 2f64.powi(20), 4.0 * 2f64.powi(40));
@@ -585,7 +590,11 @@ fn the_linear_sums_certify_a_spread_past_their_bound() {
         } else {
             Anchor::Flat(m)
         };
-        assert_eq!(live_move(&s, m + 1.0, 1.0, 1.0), want, "{delta:?}");
+        assert_eq!(
+            live_move(&s, Some(8.0), m + 1.0, 1.0, 1.0),
+            want,
+            "{delta:?}"
+        );
     }
     // Not a number certifies nothing: the flat, as before.
     let mut s = four_rows([0.0, 0.0]);
@@ -594,5 +603,5 @@ fn the_linear_sums_certify_a_spread_past_their_bound() {
     // A history with a spread the guard sees is not asked.
     let mut s = four_rows([1e6, 0.0]);
     s.s += 1e12;
-    assert_eq!(live_move(&s, m + 1.0, 1.0, 1.0), Anchor::Keep);
+    assert_eq!(live_move(&s, Some(8.0), m + 1.0, 1.0, 1.0), Anchor::Keep);
 }

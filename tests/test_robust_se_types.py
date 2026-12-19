@@ -32,6 +32,7 @@ import pytest
 import statsmodels.api as sm
 
 import ledger
+from reference import own_size_after, resize_due
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -105,7 +106,8 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
     an inflation), each read times the squared weight of the bread's rows
     over its own; ``hc2`` below ``hc0`` (every inflation is above 1). The
     bread is the matrix the fit inverts: ``rls``'s carries what is left of
-    its prior, ``δ`` times the decays it has aged by (review 1211, LIN-02)."""
+    its prior, ``δ`` times the decays it has aged by (review 1211, LIN-02),
+    in rows of the mean weight its factor's prior was sized at (task 788)."""
     rng = np.random.default_rng(51201)
     n, k = 300, 3
     x = rng.normal(size=(n, k))
@@ -134,6 +136,7 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
     s_all = s0 = s2 = 0.0
     # The prior's share left: one decay a learned row after the first.
     faded, seen = 1.0, False
+    held, mean, sized, taught = 0.0, 1.0, 1.0, False
     for i in range(n):
         wi, ei = w[i], resids[i]
         # Every learned row of positive weight folds into the bread; the
@@ -148,6 +151,12 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
         s_all, s0, s2 = (lam * lam * v for v in (s_all, s0, s2))
         z = np.concatenate([[1.0], x[i]])
         bread += wi * np.outer(z, z)
+        aged = lam * held
+        held = aged + wi
+        mean = own_size_after(mean, aged, wi)
+        if not taught or resize_due(1e-6, faded, mean, sized, held / mean):
+            sized = mean
+        taught = True
         s_all += wi * wi
         ready = np.isfinite(settled[i]) and settled[i] >= 0.95 - 1e-15 and np.isfinite(ei)
         if ready:
@@ -158,7 +167,7 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
                 s2 += wi * wi
 
     if kind == "rls":
-        bread += 1e-6 * faded * np.eye(p)
+        bread += 1e-6 * faded * sized * np.eye(p)
     binv = np.linalg.inv(bread)
     ref = {
         "hc0": np.sqrt(np.diag(binv @ m0 @ binv) * s_all / s0),

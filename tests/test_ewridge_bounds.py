@@ -740,7 +740,8 @@ def test_ewridge_bounds_prior_window_multi_target_embargo_label_clock_zero_weigh
             x,
             y0,
             w,
-            ridge=0.5,
+            # The sum scale's ridge is `ridge` rows of the rows' mean weight.
+            ridge=0.5 * (float(w.mean()) if rscale == "sum" else 1.0),
             standardize=False,
             fit_intercept=True,
             ridge_scale=rscale,

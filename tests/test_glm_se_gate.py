@@ -148,7 +148,8 @@ def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half
     (ρ x̃'A x̃ + (1 - ρ) x̃'A P A x̃)`` with ``A = (X'WX + P)⁻¹`` and ``u = Q/d``
     the weights' own size (``Q = Σ λ^(2 age) w²``, ``d = Σ λ^(2 age) w``),
     computed directly from numpy and the converged weights; the ridge is ``R``
-    pseudo-rows of that size, ``P = R u diag(0, s0, s1)``."""
+    pseudo-rows of the rows' decayed mean weight ``m = Σ λ^age w / Σ λ^age``,
+    ``P = R m diag(0, s0, s1)``."""
     n = 100
     df = _make_stream("poisson", n, seed=694)
     R = 2.0
@@ -180,12 +181,15 @@ def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half
     u = sq / float(np.sum(w_d2))
 
     # Weighted variance of each feature for standardize=True penalty
-    # P = R u diag(0, s0, s1): R pseudo-rows of the weights' own size.
+    # P = R m diag(0, s0, s1): R pseudo-rows of the rows' decayed mean weight
+    # m = sum(lam^a w) / sum(lam^a) over the rows of weight above 0.
+    pos = raw_w > 0.0
+    m_mean = float(np.sum(w_eff[pos]) / np.sum(lam ** ages[pos]))
     x_raw = X[:, 1:]
     w_sum = float(np.sum(w_eff))
     means = (w_eff[:, None] * x_raw).sum(axis=0) / w_sum
     variances = (w_eff[:, None] * (x_raw - means) ** 2).sum(axis=0) / w_sum
-    P = np.diag([0.0, R * u * variances[0], R * u * variances[1]])
+    P = np.diag([0.0, R * m_mean * variances[0], R * m_mean * variances[1]])
     mu = np.exp(X @ coef)
     G = (X.T * (w_eff * mu)) @ X
     A = np.linalg.inv(G + P)

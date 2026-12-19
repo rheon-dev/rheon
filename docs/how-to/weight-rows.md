@@ -3,7 +3,7 @@
 
 Give some rows more influence than others in a fit, and understand how row weights affect `weight_sum`, `min_weight`, and clock steps.
 
-A [weight](../GLOSSARY.md#the-model-bank-and-what-it-reads) sets how strongly a row counts when learned. In any model built on running sums, a row with weight 2 affects the fit identically to two rows with weight 1 at the same clock value.
+A [weight](../GLOSSARY.md#the-model-bank-and-what-it-reads) sets how strongly a row counts when learned. In most models built on running sums, a row with weight 2 affects the fit identically to two rows with weight 1 at the same clock value; [Check how the model reads a weight](#check-how-the-model-reads-a-weight) lists the rest.
 
 **Valid weights are exactly `0` or between `1e-100` and `1e100` in magnitude.** Negative weights in `[1e-100, 1e100]` are refused with an error. Nonzero weights below `1e-100` in magnitude (positive or negative) or above `1e100` count as missing, just like null, NaN, or ±inf. Rows with missing weights are skipped with null outputs and no clock step ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
 
@@ -75,19 +75,20 @@ To downweight volatile rows automatically from the target's robust scale instead
 
 ## Check how the model reads a weight
 
-**Most models treat row weight as a frequency count in their running sums, so scaling all weights by a constant leaves the fit unchanged.** The models listed here interpret weights differently:
+**Most models read a row's weight as how much it counts against the others in their running sums.** Scaling all weights by a constant leaves the fit unchanged, and a row of weight 2 is two rows of weight 1 at its clock value. The models listed here interpret weights differently:
 
 | model | how it reads a row's weight |
 |---|---|
-| `rls` | sum-scale count against a fixed-size ridge penalty: heavier weights outweigh `ridge` sooner |
-| `glm` | sum-scale row count in the likelihood against a fixed-size `ridge`: heavier weights outweigh `ridge` sooner |
-| `krls` | sample weight scaling the data term against a fixed `ridge`, matching scikit-learn's `KernelRidge(sample_weight=...)` |
+| `rls` | the sums read weight `k` as `k` copies, and `delta` counts rows of the learned rows' decayed mean weight, to which a row of weight `k` is one row: weights times a constant give the same fit, and every row at weight `k` is `k` copies of every row under `delta·k`; at uneven weights the two differ by the prior's share, which fades with it. `ewridge`'s default `ridge_scale="mean"` keeps both properties |
+| `ewridge` under `ridge_scale="sum"` | as `rls`, with `ridge` in rows of each target's decayed mean weight: `k` copies of every row under `ridge·k` |
+| `glm` | one observation per row, its weight how much it counts: information read at the weights over their own size and `ridge` in rows of their mean weight, so weights times a constant give the same fit; a row standing for many observations (trials, exposure) reads as one |
+| `krls` | sample weight scaling the data term, `ridge` in rows of the rows' mean weight `m`, matching scikit-learn's `KernelRidge(alpha=ridge·m, sample_weight=...)` |
 | `bandit` | per-arm sample weight against fixed `ridge`; `min_weight` checks only rows with a logged arm and reward |
 | `kalman` | precision multiplier on observation noise: dividing `R_j` by `w` gives variance `obs_var / w` under fixed `obs_var=` |
 | `sarima` | scales each row's share of the innovation variance in the likelihood |
-| `sgd` | step-size multiplier scaling the row's gradient |
-| `ftrl` | importance weight (as in Vowpal Wabbit) against fixed penalties |
-| `pa` | step-size multiplier below 1; weights above 1 are capped at 1 |
+| `sgd` | step-size multiplier: the gradient times the row's weight over the rows' decayed mean weight |
+| `ftrl` | importance weight (as in Vowpal Wabbit), read over the rows' decayed mean weight |
+| `pa` | step-size multiplier: the row's weight over the rows' decayed mean weight, capped at 1 |
 | `hmm` | sum-scale count against the transition prior and, under `learn=True` with `"full"` or `"diag"` covariance, against the `prior_rows` covariance prior |
 | `hoeffding_tree_classifier`, `hoeffding_tree_regressor` | frequency weight counted toward `grace_period` and leaf split statistics |
 | `hawkes` | binary learn indicator: any positive weight learns the row's events at their marks, because event excitation is a property of the process |

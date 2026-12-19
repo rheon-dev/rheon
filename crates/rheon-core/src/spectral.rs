@@ -96,8 +96,9 @@
 //!   jump to the level have left it, a series that jumps to a level across
 //!   a gap the decay all but forgets, a state saved before the anchor was
 //!   kept). What they hold of it is read against the worst case of the
-//!   subtraction's rounding, `R = 8 ε n S`, `n = A²/Q` Kish's rows: at or
-//!   under `R` the rows held one value to the sums' resolution, as above;
+//!   subtraction's rounding, `R = 8 ε c S`, `c` the count of the roundings
+//!   the sums have taken (below; Kish's rows `n = A²/Q` under a window): at
+//!   or under `R` the rows held one value to the sums' resolution, as above;
 //!   with `R` under a tenth of the spread's own standard error at `n` rows,
 //!   `0.1 YY √(2/n)`, the sums resolve it and are moved to their mean (next
 //!   item), carrying that rounding; between, the sums see a spread they
@@ -113,7 +114,7 @@
 //!   n^1.5)`. Rows of one value `c` give `X_k = c U_k` and `B = c A`
 //!   exactly, whatever their weights, clocks and decay, every sum being the
 //!   same recursion applied to `w c` and to `w`; so `max_k |X_k − m U_k|`
-//!   past its rounding, [`LINEAR`]` ε n |m| A` (its worst case on rows of
+//!   past its rounding, [`LINEAR`]` ε c |m| A` (its worst case on rows of
 //!   one value measured at 1.1 of those units without a window, 2.5 under
 //!   one), certifies a spread, and by Cauchy-Schwarz one of at least
 //!   `|X_k − m U_k|²/A`. Where `R` reads one value and the linear sums
@@ -144,9 +145,44 @@
 //!   rounding of the `N` rows the blocks hold, `8 ε N |m|`, or the window's
 //!   `X_k − m U_k` summed afresh from the blocks past [`LINEAR`]` ε N |m|
 //!   A`, restarts the target instead of setting it to one value.
-//!   Without a window the count of the roundings is not in the state, so a
-//!   series of one value with one row of weight about `1e6` times the rest
-//!   can still read a power there.
+//! - **Without a window each target counts its sums' roundings.** `B`
+//!   and `A` round at about `ε` of their size at each row's decay and at
+//!   its addition, and each rounding then decays with the sums: their
+//!   count, in units of their size, is `2G/A` with `G = λ G + A` after
+//!   each row that adds to the sums or decays them. At weights of one
+//!   size it is Kish's rows near enough (`n + 1` against `n` without a
+//!   decay, `2/(1 − λ)` against `(1 + λ)/(1 − λ)` under one); after one
+//!   row of weight far above the rest Kish's rows stay near 1 while every
+//!   later row rounds at that row's size, and `2G/A` counts them. The
+//!   departure from rows of one value, `R` and the linear sums' bound read
+//!   it in place of `n`, the departure at [`DEPARTURE`] of its units, twice
+//!   the worst case the count gives, where Kish's rows, no bound at such
+//!   weights, took 8; the spread's own standard error reads Kish's rows,
+//!   which are the rows' information. A break and a restart zero it, with
+//!   the sums. A series of one value with one row of weight `1e4` to
+//!   `1e12` times the rest reads no power (before, 46 of 60 at `1e6` with a
+//!   half-life of 20). A state saved before the count was kept loads with
+//!   `G = A (n + 1)/2`, `n = A²/Q` Kish's rows, so that `2G/A` is `n + 1`,
+//!   the count at weights of one size (with or without a decay), and
+//!   counts from there: that is all its `A` and `Q` say of the roundings
+//!   its sums took. At weights of very unequal size the true count is
+//!   bounded by neither and no start is exact: a series of one value saved
+//!   before the count, at such weights, can read a power after the load
+//!   that it would not have read before (about 18 in 22,000 such series).
+//! - **A target's turn.** Without a window a row that adds nothing to a
+//!   target's sums (its target null, or its weight 0) and does not decay
+//!   them (no decay) leaves them as they are and owes them its clock step;
+//!   the next row that adds to them or decays them turns them once, by the
+//!   clock owed and its own step. The power does not depend on the
+//!   transform's origin, so a read needs no turn. Turned at every such row,
+//!   `X` and `U` took roundings that `A`, `B`, `S` and the count of
+//!   roundings did not: after 10,000 null rows the linear sums certified a
+//!   spread that rows of one value never had, and the target restarted and
+//!   read only the rows since (up to 0.997 off the definition). Under a
+//!   decay each such row decays the sums too, is counted, and turns them as
+//!   before. A state saved before the clock owed was kept owes nothing,
+//!   which is exact: it turned its sums at every row. The turn owed is 8
+//!   bytes a target, and a null row costs no `O(F)` turn.
 //! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
 //!   moves to a level after its first rows, which a decay forgets), they
 //!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
@@ -203,8 +239,8 @@
 //! The cost is `O(F)` a row for `F` frequencies, one `sin` and one `cos`
 //! each (none where the clock's step is the last one's), from the `libm`
 //! crate so the state is the same bits on every OS ([`rotation`]), and the state
-//! `8 (4F + 3)` bytes a target, bounded by the frequencies, never by the
-//! stream.
+//! `8 (4F + 3)` bytes a target (and the clock owed to it, below),
+//! bounded by the frequencies, never by the stream.
 //!
 //! **A break empties the transform.** The phase between rows either side of
 //! a session change or a capped gap is not known, as a lag across one is
@@ -257,21 +293,24 @@ enum Anchor {
 
 /// What sums whose spread `yy` is under the guard (`YY <= SPREAD · S`)
 /// hold of it, by the worst case of the rounding `S − B²/A` leaves,
-/// `R = 8 ε n S`, `n = A²/Q` Kish's rows (the module docs, "A level").
+/// `R = 8 ε c S`, `c` the count of the roundings the sums have taken
+/// (under a window Kish's rows `A²/Q`; without one `2G/A`, the module
+/// docs, "A level"), against the spread's own standard error at `n =
+/// A²/Q` Kish's rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Held {
     /// `YY <= R`: no spread past the rounding, rows of one value to the
     /// sums' resolution. A comparison that is not a number reads here.
     OneValue,
     /// `R <= 0.1 YY √(2/n)`: the rounding under a tenth of the spread's
-    /// own standard error at `n` rows, `YY √(2/n)`.
+    /// own standard error at `n` Kish's rows, `YY √(2/n)`.
     Spread,
     /// Between: a spread the sums see but cannot give to that bound.
     Lost,
 }
 
-fn held(yy: f64, s: f64, n: f64) -> Held {
-    let r = 8.0 * f64::EPSILON * n * s;
+fn held(yy: f64, s: f64, n: f64, c: f64) -> Held {
+    let r = 8.0 * f64::EPSILON * c * s;
     let past = yy > r;
     if !past {
         Held::OneValue
@@ -284,14 +323,16 @@ fn held(yy: f64, s: f64, n: f64) -> Held {
 
 /// Where sums `a`, `b`, `s`, `q` hold a spread and are at a level
 /// ([`LEVEL`]), their mean about the anchor: a spread the guard sees, or
-/// one under it that the sums resolve ([`Held::Spread`]).
-fn shift_due([a, b, s, q]: [f64; 4]) -> Option<f64> {
+/// one under it that the sums resolve ([`Held::Spread`]) at `c` roundings
+/// (`None` for Kish's rows).
+fn shift_due([a, b, s, q]: [f64; 4], c: Option<f64>) -> Option<f64> {
     if a.is_nan() || a <= 0.0 {
         return None;
     }
     let m = b / a;
     let yy = s - m * b;
-    let spread = yy > Spectral::SPREAD * s || held(yy, s, a * a / q) == Held::Spread;
+    let n = a * a / q;
+    let spread = yy > Spectral::SPREAD * s || held(yy, s, n, c.unwrap_or(n)) == Held::Spread;
     (spread && s > LEVEL * yy && m != 0.0).then_some(m)
 }
 
@@ -305,10 +346,20 @@ fn resolved_under_guard([a, b, s, q]: [f64; 4]) -> Option<f64> {
     let m = b / a;
     let yy = s - m * b;
     let seen = yy > Spectral::SPREAD * s;
-    (!seen && held(yy, s, a * a / q) == Held::Spread && m != 0.0).then_some(m)
+    let n = a * a / q;
+    (!seen && held(yy, s, n, n) == Held::Spread && m != 0.0).then_some(m)
 }
 
-fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {
+/// `count` is the roundings the sums have taken where the model keeps it
+/// (without a window, `2G/A`), and `None` for Kish's rows `A²/Q`.
+fn anchor_move(
+    [a, b, s, q]: [f64; 4],
+    count: Option<f64>,
+    dev: f64,
+    lam: f64,
+    w: f64,
+    shift: bool,
+) -> Anchor {
     if a.is_nan() || a <= 0.0 {
         return Anchor::Keep;
     }
@@ -320,9 +371,14 @@ fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) 
         // rounding of `m` is that value again: `B` and `A` round at a few
         // `ε` a row they hold, Kish's `A²/Q` of them. A real one brings a
         // spread `λA w d² / (λA + w)`, held against the raw sum after it.
+        // Kish's `A²/Q` counts the roundings only at weights of one size:
+        // after one row far heavier than the rest, each later row rounds
+        // at its size, which `2G/A` counts (the module docs), and bounds
+        // the rounding by [`DEPARTURE`] of its units.
         let n = a * a / q;
+        let c = count.unwrap_or(n);
         let d = dev - m;
-        let rounding = 8.0 * f64::EPSILON * n * m.abs();
+        let rounding = count.map_or(8.0, |_| DEPARTURE) * f64::EPSILON * c * m.abs();
         let la = lam * a;
         let brought = la * w / (la + w) * (d * d);
         let raw = lam * s + w * (dev * dev);
@@ -333,17 +389,31 @@ fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) 
         // (a window whose rows before a jump have left, a decay across a
         // gap, a state saved before the anchor was kept) hold a spread the
         // guard cannot see. What they resolve of it decides.
-        match held(yy, s, n) {
+        match held(yy, s, n, c) {
             Held::OneValue => Anchor::Flat(m),
             Held::Spread => Anchor::Shift(m),
             Held::Lost => Anchor::Restart(m),
         }
     } else if shift {
-        shift_due([a, b, s, q]).map_or(Anchor::Keep, Anchor::Shift)
+        shift_due([a, b, s, q], count).map_or(Anchor::Keep, Anchor::Shift)
     } else {
         Anchor::Keep
     }
 }
+
+/// The bound on the rounding of `m = B/A` on rows of one value `c`, in
+/// units of `ε |c| · 2G/A` (the departure test without a window): 2.5,
+/// twice the worst case. A row's step rounds `λB`, `w c` and their sum at
+/// half an ulp each, `ε A_k |c|` together, and `λA` and its sum at `ε A_k`
+/// more; those standing after the decay sum to `2 ε |c| G`, so `|B/A − c|`
+/// is at most `ε |c| · 2G/A`, one unit, and the division half an ulp more,
+/// a quarter of a unit at the fewest roundings (`2G/A` is 2 after a row).
+/// Measured on 6,000 series of one value (levels to `3e14`, fourteen kinds
+/// of weights from unit to `1e±100`, lognormal and one heavy row, six
+/// half-lives) and on 3,000,000 draws of two rows: under 1 unit (0.84 at
+/// most); in Kish's rows, up to 201 units. Under a
+/// window, where Kish's rows are read, the bound is 8 of theirs.
+pub(crate) const DEPARTURE: f64 = 2.5;
 
 /// The bound on `max_k |X_k − m U_k|` past which a target's linear sums
 /// certify a spread, in units of `ε n |m| A` (`n` the rows whose roundings
@@ -403,14 +473,31 @@ fn same_value(dev: f64, v: f64) -> bool {
     (dev - v).abs() <= APART * f64::EPSILON * v.abs().max(dev.abs())
 }
 
-/// [`anchor_move`] without a window: a flat whose linear sums certify a
-/// spread ([`certifies_spread`], Kish's rows for `n`) restarts the target
-/// instead, since `S` cannot give that spread (the module docs, "A level").
-fn live_move(s: &Sums, dev: f64, lam: f64, w: f64) -> Anchor {
-    match anchor_move([s.a, s.b, s.s, s.q], dev, lam, w, true) {
-        Anchor::Flat(m) if certifies_spread(s, m, s.a * s.a / s.q, s.a) => Anchor::Restart(m),
+/// [`anchor_move`] without a window, the sums' roundings counted by `g`
+/// (`2G/A`; Kish's rows `A²/Q` where no count is kept, which fails safe):
+/// a flat whose linear sums certify a spread ([`certifies_spread`])
+/// restarts the target instead, since `S` cannot give that spread (the
+/// module docs, "A level").
+fn live_move(s: &Sums, g: Option<f64>, dev: f64, lam: f64, w: f64) -> Anchor {
+    let count = g.map(|g| rounding_count(g, s.a));
+    let c = count.unwrap_or(s.a * s.a / s.q);
+    match anchor_move([s.a, s.b, s.s, s.q], count, dev, lam, w, true) {
+        Anchor::Flat(m) if certifies_spread(s, m, c, s.a) => Anchor::Restart(m),
         other => other,
     }
+}
+
+/// The count of the roundings sums of weight `a` have taken, `2G/A`, from
+/// their running `G = λ G + A`: `n + 1` at `n` rows of one weight and no
+/// decay, `2/(1 − λ)` at a long run of them under one, near Kish's
+/// `(1 + λ)/(1 − λ)`; past it where one row outweighs the rest, every
+/// later row rounding at that row's size.
+fn owes_nothing(owed: &[f64]) -> bool {
+    owed.iter().all(|o| *o == 0.0)
+}
+
+fn rounding_count(g: f64, a: f64) -> f64 {
+    2.0 * g / a
 }
 
 /// Whether taking `left` out of a window leaves past [`RESIDUE`] times
@@ -529,6 +616,13 @@ impl SpectralCfg {
     /// `Σ a x²` beside the transform.
     pub fn lomb_scargle(&self) -> bool {
         self.method == SpectralMethod::LombScargle
+    }
+
+    /// Whether each target keeps the count of its sums' roundings:
+    /// Lomb-Scargle with `detrend` and no window, whose sums are the
+    /// target's whole history (under a window its blocks hold each row).
+    pub(crate) fn counts_roundings(&self) -> bool {
+        self.lomb_scargle() && self.detrend && self.window.is_none()
     }
 
     /// The window's snapshot cadence.
@@ -741,6 +835,27 @@ pub struct Spectral {
     /// its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     anchors: Vec<f64>,
+    /// Each target's count of its sums' roundings, `G = λ G + A` a learned
+    /// row, under Lomb-Scargle with `detrend` and no window: `2G/A` is the
+    /// count the level's tests read (the module docs, "A level"). Empty in
+    /// every other model, which keeps its bytes; a state saved before it
+    /// was kept loads with `G = A (n + 1)/2`, `n` Kish's rows (`loaded_count`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    counts: Vec<f64>,
+    /// Without a window, each target's clock owed to its sums: rows that
+    /// add nothing to them and do not decay them (a null target without a
+    /// decay) leave them where they are, and the next row that does turns
+    /// them once by the clock owed with its own step (the module docs, "A
+    /// target's turn"). Written only while a turn is owed, so a state
+    /// without it owes none and keeps its bytes.
+    #[serde(default, skip_serializing_if = "owes_nothing")]
+    owed: Vec<f64>,
+    /// The rotations of the last turn owed and the bits of its clock, kept
+    /// so a row allocates nothing and a turn of the same length (a target
+    /// null on a regular pattern) takes no `sin` or `cos`: not state
+    /// (recomputed to the same bits).
+    #[serde(skip)]
+    turn: (u64, Vec<[f64; 2]>),
     /// The next step reads the model as it stands
     /// ([`crate::OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
@@ -860,6 +975,23 @@ impl Spectral {
             view: ViewKept::default(),
             settle_held: false,
             anchors: Vec::new(),
+            owed: vec![
+                0.0;
+                if cfg.window.is_none() {
+                    cfg.n_targets
+                } else {
+                    0
+                }
+            ],
+            turn: (0, Vec::new()),
+            counts: vec![
+                0.0;
+                if cfg.counts_roundings() {
+                    cfg.n_targets
+                } else {
+                    0
+                }
+            ],
             cfg,
         })
     }
@@ -876,15 +1008,16 @@ impl Spectral {
     }
 
     /// The bytes the state holds: `8 (4F + 3)` a target, `8 (6F + 4)`
-    /// under Lomb-Scargle and `8 (6F + 5)` with `detrend` (its anchor), and
-    /// 8 shared.
+    /// under Lomb-Scargle, `8 (6F + 5)` with `detrend` (its anchor) and
+    /// `8 (6F + 6)` with it and no window (its count of roundings); 8 more
+    /// a target without a window (its clock owed), and 8 shared.
     pub fn state_bytes(cfg: &SpectralCfg) -> u64 {
         let f = cfg.frequencies.len() as u64;
         let each = if cfg.lomb_scargle() {
-            8 * (6 * f + 4 + u64::from(cfg.detrend))
+            8 * (6 * f + 4 + u64::from(cfg.detrend) + u64::from(cfg.counts_roundings()))
         } else {
             8 * (4 * f + 3)
-        };
+        } + 8 * u64::from(cfg.window.is_none());
         each.saturating_mul(cfg.n_targets as u64) + 8
     }
 
@@ -1180,7 +1313,7 @@ impl Spectral {
                         h[3] + g * g * t.q,
                     ];
                 }
-                if let Some(m) = shift_due(h) {
+                if let Some(m) = shift_due(h, None) {
                     for blk in &mut win.blocks {
                         blk.sums[j].shift(m);
                     }
@@ -1231,7 +1364,7 @@ impl Spectral {
                     h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
                 }
                 let r = anchor_of(anchors, j);
-                let decided = match anchor_move(h, v - r, lam, weight, false) {
+                let decided = match anchor_move(h, None, v - r, lam, weight, false) {
                     Anchor::Keep => continue,
                     other => other,
                 };
@@ -1520,18 +1653,53 @@ impl Spectral {
     }
 
     /// One row learned under decay `lam`, its weight `weight`, with each
-    /// frequency's rotation `rot` for the row's clock step.
-    pub(crate) fn learn(&mut self, y: &[Option<f64>], lam: f64, weight: f64, rot: &[[f64; 2]]) {
+    /// frequency's rotation `rot` for the row's clock step `d`.
+    pub(crate) fn learn(
+        &mut self,
+        y: &[Option<f64>],
+        lam: f64,
+        weight: f64,
+        d: f64,
+        rot: &[[f64; 2]],
+    ) {
         self.w_sum = lam * self.w_sum + weight;
         let anchoring = self.cfg.lomb_scargle() && self.cfg.detrend;
         let n = self.sums.len();
         for (j, s) in self.sums.iter_mut().enumerate() {
             let mut xj = y[j].filter(|_| weight > 0.0);
+            // A row that adds nothing and does not decay leaves the sums
+            // as they are: the turn is owed to the next row that does.
+            if xj.is_none()
+                && lam == 1.0
+                && let Some(o) = self.owed.get_mut(j)
+            {
+                *o += d;
+                continue;
+            }
+            let rot = match self.owed.get_mut(j) {
+                Some(o) if *o != 0.0 => {
+                    let total = std::mem::take(o) + d;
+                    let (key, turn) = &mut self.turn;
+                    if *key != total.to_bits() || turn.len() != self.cfg.frequencies.len() {
+                        *key = total.to_bits();
+                        turn.clear();
+                        turn.extend(
+                            self.cfg
+                                .frequencies
+                                .iter()
+                                .map(|f| rotation(std::f64::consts::TAU * f * total)),
+                        );
+                    }
+                    &turn[..]
+                }
+                _ => rot,
+            };
             if anchoring && let Some(v) = xj {
                 // The row's value about the target's anchor, moved first
                 // where the sums are at a level (the module docs).
                 let r = anchor_of(&self.anchors, j);
-                match live_move(s, v - r, lam, weight) {
+                let g = self.counts.get(j).copied();
+                match live_move(s, g, v - r, lam, weight) {
                     Anchor::Keep => {}
                     Anchor::Flat(m) => {
                         s.flatten();
@@ -1543,6 +1711,9 @@ impl Spectral {
                     }
                     Anchor::Restart(m) => {
                         s.zero();
+                        if let Some(g) = self.counts.get_mut(j) {
+                            *g = 0.0;
+                        }
                         set_anchor(&mut self.anchors, n, j, r + m);
                     }
                 }
@@ -1567,6 +1738,13 @@ impl Spectral {
             s.a = lam * s.a + w;
             s.b = lam * s.b + wx;
             s.q = lam * lam * s.q + w * w;
+            // A row that adds to the sums or decays them rounds them, at
+            // their size: one that does neither leaves them as they were.
+            if let Some(g) = self.counts.get_mut(j)
+                && (w > 0.0 || lam != 1.0)
+            {
+                *g = lam * *g + s.a;
+            }
         }
     }
 
@@ -1737,7 +1915,7 @@ impl OnlineModel for Spectral {
         if prev_key != key || rot.len() != self.cfg.frequencies.len() {
             self.rotations_into(d_clock, &mut rot);
         }
-        self.learn(y, lam, weight, &rot);
+        self.learn(y, lam, weight, d_clock, &rot);
         self.rot = Some((key, rot));
     }
 
@@ -1789,6 +1967,8 @@ impl OnlineModel for Spectral {
         for s in &mut self.sums {
             s.zero();
         }
+        self.counts.fill(0.0);
+        self.owed.fill(0.0);
         // Every block's sums under a window: what is read afterwards is
         // the rows after the break, the shared weight kept.
         if let Some(win) = self.win.as_mut() {
@@ -1906,6 +2086,9 @@ impl OnlineModel for Spectral {
                          with detrend",
                     ));
                 }
+                let mut m = m;
+                m.load_counts()?;
+                m.load_owed()?;
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -1939,6 +2122,12 @@ mod anchor_tests;
 
 #[cfg(test)]
 mod zone_tests;
+
+#[cfg(test)]
+mod count_tests;
+
+#[cfg(test)]
+mod turn_tests;
 
 mod settle;
 

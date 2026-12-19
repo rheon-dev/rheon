@@ -22,6 +22,7 @@ from sklearn.kernel_ridge import KernelRidge
 
 import rheon
 from rheon import polars as rp
+from test_krls import _window_sized
 
 TIER = "essential"
 
@@ -495,11 +496,18 @@ class TestKrlsStandardizedOracle:
         y = df["y"].to_numpy()
         xs = (x - center) * inv_sd if kernel == "poly" else x * inv_sd
 
+        # The ridge is `ridge` rows of the window's mean weight (task 788),
+        # from the first row the window learns, the freeze's.
+        sized = _window_sized(w[freeze:], ridge, rows=win)
         worst = 0.0
         for i in range(first, df.height):
             lo = max(freeze, i - win)
             assert out["n_atoms"][i] == i - lo
-            kr_kw: dict[str, Any] = {"alpha": ridge, "kernel": kernel, "gamma": 1.0 / 3.0}
+            kr_kw: dict[str, Any] = {
+                "alpha": ridge * sized[i - freeze],
+                "kernel": kernel,
+                "gamma": 1.0 / 3.0,
+            }
             if kernel == "poly":
                 kr_kw.update(kw)
             kr = KernelRidge(**kr_kw).fit(xs[lo:i], y[lo:i], sample_weight=w[lo:i])

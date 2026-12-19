@@ -11,7 +11,8 @@
 //! PA    tau = loss / s                    (unbounded step)
 //! PA-I  tau = min(C, loss / s)            (step capped at C)
 //! PA-II tau = loss / (s + 1 / (2C))       (step damped by C)
-//! b    += min(w, 1) * tau * sign(y − p) * z
+//! u     = Σλ^a w / Σλ^a                (the rows' mean weight, row in)
+//! b    += min(w / u, 1) * tau * sign(y − p) * z
 //! ```
 //!
 //! With an intercept, `z` carries it as a constant 1, so it is inside
@@ -88,15 +89,15 @@
 //!   step is mapped by the row's map:
 //!
 //! ```text
-//! Δβ   = min(w, 1) · tau · sign(y − p) · z      the step in the row's coordinates
+//! Δβ   = min(w/u, 1) · tau · sign(y − p) · z    the step in the row's coordinates
 //! Δb   = Mᵀ Δβ:   Δb_i = Δβ_i / s_i,   Δb_0 = Δβ_0 − Σ_i m_i Δb_i
 //! ```
 //!
-//! The projection survives the map: `x̃ᵀΔb = (M x̃)ᵀΔβ = zᵀΔβ = min(w, 1)·
-//! tau·sign·||z||²`, so an uncapped step at weight 1 still puts the row on
-//! its tube's edge, `|y − x̃ᵀ(b + Δb)| = eps·σ_y`, and one at weight `w < 1`
-//! goes that fraction of the way, where read through the scaler after it
-//! learned the row at its weight the fraction was not `w` (review
+//! The projection survives the map: `x̃ᵀΔb = (M x̃)ᵀΔβ = zᵀΔβ = min(w/u, 1)·
+//! tau·sign·||z||²`, so an uncapped step at the stream's own size still puts
+//! the row on its tube's edge, `|y − x̃ᵀ(b + Δb)| = eps·σ_y`, and a lighter
+//! one goes `w/u` of the way, where read through the scaler after it
+//! learned the row at its weight the fraction was not that (review
 //! 2026-09-12, D5). A prediction reads no moment, so it never moves because
 //! the scaler did; read through the moments as they stood it moved with
 //! their wander under a finite half-life, 31.8 noise variances of
@@ -107,12 +108,24 @@
 //! ([`crate::SgdCfg::constraint`]). A step whose `Δb` is not finite
 //! teaches nothing.
 //!
-//! **Weight note.** A row weight below 1 scales the step; a weight above 1
-//! counts as 1. The update is a projection onto the row's constraint, and
-//! repeating a projection changes nothing, so there is no "two observations"
-//! to emulate -- scaling past the projection would overshoot it. sklearn's
+//! **Weight note.** A weight says how much a row counts against the
+//! others, so it is read in the stream's own unit: `u = Σλ^a w / Σλ^a`
+//! over the rows of weight above 0 that carried the target, with the row
+//! in, the rows' decayed mean weight ([`crate::own_size`]; 1 to the bit at
+//! weights of 0 and 1, `c` at weights all `c`). A row lighter
+//! than `u` takes `w/u` of its step; one heavier counts as one of `u`'s. The
+//! update is a projection onto the row's constraint, and repeating a
+//! projection changes nothing, so there is no "two observations" to emulate
+//! -- scaling past the projection would overshoot it. Read in the weights'
+//! own units, as it was, a stream at weights times `1e-3` took a thousandth
+//! of every step, and one at weights times `1e3` the whole step on every row,
+//! however the weights varied; in the stream's own unit weights times any
+//! constant give the same fit (times a power of two, to the bit). The first
+//! row is the stream's own size and takes its whole step, whatever its
+//! weight. A row far heavier than the rest makes the rest light beside it
+//! until it fades: it is most of the stream's weight. sklearn's
 //! `sample_weight` scales the step uncapped and river's `PARegressor` takes
-//! no weight, so a comparison with either holds for `w <= 1` only (T-S18;
+//! no weight, so a comparison with either holds at weights of 1 (T-S18;
 //! D10).
 //!
 //! **Decay note.** The coefficients keep no accumulators, so there is
@@ -318,6 +331,13 @@ pub struct Pa {
     /// while the floor reads the weight (schema 75).
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
+    /// Per target, the weights' own size `u` ([`crate::own_size`]): the
+    /// rows' decayed mean weight over the rows of weight above 0 that
+    /// carried it, aged as `w_target` is. A row's step reads its weight over
+    /// it, `min(w/u, 1)`. Empty, and not written, while every one is 1, as
+    /// at weights of 0 and 1.
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
 }
 
 thread_local! {
@@ -358,6 +378,7 @@ impl Pa {
             learned: Vec::new(),
             avg_taught: Vec::new(),
             kish: Default::default(),
+            own_size: Vec::new(),
             cfg,
         })
     }
@@ -419,6 +440,12 @@ impl Pa {
 
     pub fn n_eff(&self) -> f64 {
         self.w_sum
+    }
+
+    /// Target `j`'s weights' own size `u` ([`crate::own_size`]): the weight
+    /// a row takes its whole step at. 1 at weights of 0 and 1.
+    pub fn own_size(&self, j: usize) -> f64 {
+        crate::own_size::of(&self.own_size, j)
     }
 
     /// Per target, the weight of the rows that carried it: what its
@@ -730,6 +757,13 @@ impl OnlineModel for Pa {
             // module docs).
             let tube = self.tube(j);
             self.spread.update(j, y[j], lam, weight);
+            // The weights' own size with the row in, over the rows that
+            // carry the target, as `w_target` ages them below.
+            let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {
+                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight)
+            } else {
+                1.0
+            };
             let Some(yj) = y[j] else { continue };
             // `p` overflows when a feature at the input bound meets a large
             // coefficient; a step from an infinite loss would be permanent.
@@ -751,14 +785,17 @@ impl OnlineModel for Pa {
                 }
                 continue;
             }
-            // A weight below 1 scales the step, so a half-weight row moves the
-            // fit half as far. A weight above 1 counts as 1: the update is a
-            // projection onto this row's constraint, and a projection repeated
-            // is the same projection -- scaling past it would overshoot (a
-            // constant weight of 2 makes plain PA oscillate for ever) and,
-            // since nothing here decays, a weight at the input bound would
-            // move the fit by 1e100 with no way back (docs/IMPROVEMENTS.md C2).
-            let tau = weight.min(1.0)
+            // The weight is read in the stream's own unit `u`: a row of the
+            // stream's own size takes the whole projection, a lighter one its
+            // share, so a half-weight row moves the fit half as far, and no
+            // factor on every weight moves the fit (PLAN 788). A row heavier
+            // than `u` counts as one of it: the update is a projection onto
+            // this row's constraint, and a projection repeated is the same
+            // projection -- scaling past it would overshoot (a constant
+            // weight of 2 made plain PA oscillate for ever) and, since nothing
+            // here decays, a weight at the input bound would move the fit by
+            // 1e100 with no way back (docs/IMPROVEMENTS.md C2).
+            let tau = (weight / unit).min(1.0)
                 * match self.cfg.mode {
                     PaMode::Pa => loss / sq_norm,
                     PaMode::Pa1 => (loss / sq_norm).min(self.cfg.c),
@@ -941,7 +978,10 @@ impl OnlineModel for Pa {
                         "pa: its saved coefficients have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
                     ));
                 }
-                if m.w_target.len() != n || !m.kish.fits(n) {
+                if m.w_target.len() != n
+                    || !m.kish.fits(n)
+                    || !crate::own_size::fits(&m.own_size, n)
+                {
                     return Err(StateError::Invalid(
                         "pa: its saved target weights have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
                     ));
@@ -1122,6 +1162,7 @@ mod tests {
                 assert!(m.scaler.is_none());
                 let off = usize::from(fit_intercept);
                 let mut beta = vec![0.0; c.k_total()];
+                let (mut u, mut w_t) = (1.0, 0.0);
                 let mut s = 11u64;
                 for r in 0..200 {
                     let mut x: Vec<f64> = (0..3).map(|_| lcg(&mut s)).collect();
@@ -1155,8 +1196,10 @@ mod tests {
                         checked[0] += 1;
                     }
                     let loss = (y - p).abs();
+                    u = crate::own_size::after(u, w_t, w);
+                    w_t += w;
                     if w > 0.0 && sq_norm > 0.0 && loss > 0.0 {
-                        let tau = w.min(1.0)
+                        let tau = (w / u).min(1.0)
                             * match mode {
                                 PaMode::Pa => loss / sq_norm,
                                 PaMode::Pa1 => (loss / sq_norm).min(0.3),
@@ -1433,26 +1476,43 @@ mod tests {
         );
     }
 
+    /// A row's step is its weight's share of the stream's own size `u`
+    /// (PLAN 788): after a row of weight 1, a row of weight 0.5 makes `u`
+    /// the rows' mean weight 0.75 and takes `0.5/u = 2/3` of the projection, and
+    /// the first row of any weight is the stream's own size and takes all
+    /// of it.
     #[test]
     fn row_weight_scales_the_step() {
-        let step_for = |w: f64| {
+        let step_for = |w0: f64, w: f64| {
             let mut c = cfg(1, PaMode::Pa);
             c.eps = 0.0;
             c.min_weight = 0.0;
             let mut m = Pa::new(c).unwrap();
+            m.step(&[0.0], &[Some(0.0)], 0.0, w0);
             m.step(&[1.0], &[Some(4.0)], 0.0, w);
-            m.coefficients()[0][1]
+            (m.coefficients()[0][1], m.own_size(0))
         };
-        assert!((step_for(0.5) - 0.5 * step_for(1.0)).abs() < 1e-12);
+        let (full, u) = step_for(1.0, 1.0);
+        assert_eq!(u, 1.0);
+        let (part, u) = step_for(1.0, 0.5);
+        assert!((u - 0.75).abs() < 1e-15, "{u}");
+        assert!(
+            (part - 2.0 / 3.0 * full).abs() < 1e-12,
+            "{part} against {full}"
+        );
+        assert_eq!(step_for(0.5, 0.5).0.to_bits(), full.to_bits());
+        assert_eq!(step_for(1e-3, 1e-3).0.to_bits(), full.to_bits());
     }
 
-    /// A weight above 1 counts as 1, `weight.min(1.0)`: the step is a
-    /// projection onto the row's constraint, and a projection repeated is
-    /// the same projection. A row at weight 2 moves every coefficient as the
-    /// same row at weight 1 does, to the bit, in each mode, where
-    /// `row_weight_scales_the_step`'s half-weight row holds of a step with
-    /// no cap as well (review 2026-10-06, CC10). The row is no passive one:
-    /// at weight 0.5 it moves the fit elsewhere.
+    /// A weight above the stream's own size counts as one of it, `min(w/u,
+    /// 1)`: the step is a projection onto the row's constraint, and a
+    /// projection repeated is the same projection. A row at weight 2 in a
+    /// stream of 1s moves every coefficient as the same row at weight 1 does,
+    /// to the bit, in each mode, where `row_weight_scales_the_step`'s
+    /// half-weight row holds of a step with no cap as well (review
+    /// 2026-10-06, CC10). The row is no passive one: at weight 0.5 it moves
+    /// the fit elsewhere. Read on the row itself: the rows after it are read
+    /// at the stream's own size it moved.
     #[test]
     fn a_weight_above_one_steps_as_a_weight_of_one() {
         for mode in [PaMode::Pa, PaMode::Pa1, PaMode::Pa2] {
@@ -1462,7 +1522,7 @@ mod tests {
                 c.min_weight = 0.0;
                 let mut m = Pa::new(c).unwrap();
                 let mut s = 11u64;
-                for i in 0..20 {
+                for i in 0..8 {
                     let x = [lcg(&mut s), lcg(&mut s)];
                     let y = 1.5 * x[0] - 0.5 * x[1] + 0.3;
                     let d = if i == 0 { 0.0 } else { 1.0 };
@@ -1581,7 +1641,7 @@ mod tests {
             let x = [lcg(&mut s), lcg(&mut s)];
             m1.step(&x, &[Some(x[0])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
-        let bytes = rmp_serde::to_vec(&m1.state()).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m1.state()).unwrap();
         let mut m2 = Pa::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         assert_eq!(m2.cfg().constraint, m1.cfg().constraint);
         for _ in 0..60 {
@@ -1606,7 +1666,7 @@ mod tests {
         for (i, (x, y)) in rows[..60].iter().enumerate() {
             m1.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
-        let bytes = rmp_serde::to_vec(&m1.state()).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m1.state()).unwrap();
         let mut m2 = Pa::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         for (x, y) in &rows[60..] {
             assert_eq!(
@@ -2024,7 +2084,8 @@ mod tests {
     /// band, in the caller's units (the module docs; docs/PLAN.md task 206):
     /// `Δb = Mᵀ Δβ` with `M` the row's map, so `x̃ᵀ Δb = zᵀ Δβ = τ·sign·||z||²`,
     /// and an uncapped step (`Pa`) leaves the row on its band's edge, `|y −
-    /// x̃ᵀ b'| = eps·σ_y`; one at weight `w < 1` goes that fraction of the way.
+    /// x̃ᵀ b'| = eps·σ_y`; one lighter than the stream's own size `u` goes
+    /// `w/u` of the way (rows of 0.5 between rows of 1, `u` about 0.75).
     /// Read through the coefficients the model reports, at weights 1 and 0.5,
     /// with an intercept and without, under a decay, on every row past the
     /// switch that misses by a thousandth or more. Before task 206 the
@@ -2054,7 +2115,8 @@ mod tests {
                     if held {
                         assert!(m.warmup().switched(), "row {i}");
                     }
-                    let p = m.step(&x, &[Some(y)], d, w).pred[0];
+                    let wi = if i % 2 == 0 { w } else { 1.0 };
+                    let p = m.step(&x, &[Some(y)], d, wi).pred[0];
                     let miss = (y - p).abs() - tube;
                     if !held || miss <= 1e-3 {
                         continue;
@@ -2065,10 +2127,13 @@ mod tests {
                     } else {
                         b[0] * x[0] + b[1] * x[1]
                     };
-                    // The fraction of the miss the step closed.
+                    // The fraction of the miss the step closed: the row's
+                    // weight over the stream's own size with the row in.
                     let closed = (p - after).abs() / miss;
+                    let share = (wi / m.own_size(0)).min(1.0);
+                    assert!(w == 1.0 || i % 2 == 1 || share < 0.75, "row {i}: {share}");
                     assert!(
-                        (closed - w).abs() <= 1e-9,
+                        (closed - share).abs() <= 1e-9,
                         "intercept {fit_intercept}, w {w}, row {i}: closed {closed}"
                     );
                     assert_eq!((after - p).signum(), (y - p).signum());

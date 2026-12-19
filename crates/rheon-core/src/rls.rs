@@ -5,10 +5,13 @@
 //! `ridge_scale` mode of [`crate::EwRidge`], which the agreement test exploits:
 //!
 //! ```text
-//! A   <- lam A   + w z z^T          A_0 = delta I
-//! b_j <- lam b_j + w y_j z          b_0 = delta coef0_j
+//! A   <- lam A   + w z z^T          A_0 = delta m I
+//! b_j <- lam b_j + w y_j z          b_0 = delta m coef0_j
 //! beta_j = A^-1 b_j
 //! ```
+//!
+//! with `m` the rows' mean weight (*The prior's unit*, below; 1 at weights
+//! of 0 and 1).
 //!
 //! Neither `A` nor its inverse `P` is stored. The state is the Cholesky factor
 //! `R` of `A` (upper triangular, `A = R^T R`) and `u_j = R^-T b_j`; a row is
@@ -42,6 +45,44 @@
 //! penalty on the means that never fades; the two were one name until
 //! docs/PLAN.md task 195 (N11; review round 4, CA7). Its unit is the
 //! features' squared, summed: `A` is `Σ w z zᵀ`.
+//!
+//! **The prior's unit** (PLAN 788). `delta` is a count of rows of the
+//! stream's own size, the learned rows' decayed mean weight `m = Σ λ^a w /
+//! Σ λ^a` ([`crate::own_size`]), so the prior due is `δ T m` (`T` the
+//! decays' product, [`Rls::faded`]) and a factor on every weight moves no
+//! fit. `m` moves with the rows, and a multiple of the identity added to a
+//! factored matrix is `k` rank-1 changes, `O(k³)`, so the factor holds the
+//! prior at the mean it was last sized at, `δ T sized`, and re-sizes it to
+//! `δ T m` (`k` rows `√|Δ| e_i`, right-hand sides `√|Δ| coef_prior_ji`,
+//! rotated in, or out by hyperbolic rotations where `Δ = δ T (m − sized)`
+//! is below 0) only when
+//!
+//! ```text
+//! √δ · T · |m − sized| / m  >  0.001 · √(W / m)        W the learned rows' weight
+//! ```
+//!
+//! the prior's error, acting on coefficients of the size the prior states,
+//! against `0.001` of the noise in the weighted sums: to first order the
+//! prediction stays within `0.001` of its own standard error of the one a
+//! prior re-sized every row gives, with no count of rows in the rule. At
+//! weights of 0 and 1, or all `c`, `m` never moves and nothing is re-sized;
+//! measured on simulated streams of uneven weight, three in four of the
+//! first hundred rows re-size at `delta` 1 and almost none after the first
+//! thousand, and over 100,000 rows of five features `rls` costs 1.02 times
+//! an absolute prior's instructions at a half-life of 200 and 1.03 without
+//! decay. The comparison decides a discrete outcome
+//! from a decay the platform's math library forms (`λ = 0.5^(Δt/h)`): on a
+//! tie at the rounding two platforms can re-size a row apart, which moves
+//! the rows after it by up to `0.001` of their standard error rather than
+//! by ulps (the first of the math library's four cases; `docs/TESTING.md`).
+//! It agrees with [`crate::EwRidge`]'s `ridge_scale = "sum"`, which adds
+//! `δ T m` at its solve, exactly at weights of 0 and 1, at constant weights
+//! and at every factor of a power of two on the weights, and within that
+//! share of the standard error otherwise. The sums read a row of weight `k`
+//! as `k` copies at its stamp; the prior's count does not, since `m` counts
+//! rows and the row of weight `k` is one row of it: every row at weight
+//! `k` is `k` copies of every row under `δ k`, and at uneven weights the two
+//! part by the prior's share, which fades with it.
 //!
 //! **A feature that holds one value winds the fit up** (docs/PLAN.md task
 //! 217). The prior fades with the sums, so nothing holds a coefficient in a
@@ -148,8 +189,8 @@ pub struct RlsCfg {
     pub n_targets: usize,
     pub fit_intercept: bool,
     pub decay: Decay,
-    /// Prior strength: `P0 = I / delta`, `A_0 = delta I`, in the units of
-    /// `Σ w z zᵀ` (the module docs).
+    /// Prior strength: `A_0 = delta m I`, `delta` rows of the learned rows'
+    /// mean weight `m`, in the units of `Σ w z zᵀ` (the module docs).
     pub delta: f64,
     /// Initial coefficients per target (length `k_total`), default zeros.
     pub coef_prior: Option<Vec<Vec<f64>>>,
@@ -266,6 +307,23 @@ pub struct Rls {
     /// and not written (the module doc).
     #[serde(default, skip_serializing_if = "crate::inflation::is_in_sample")]
     inflation_form: crate::InflationForm,
+    /// The rows' mean weight and the one the prior in the factor was sized
+    /// at ([`PriorUnit`]; the module doc, *The prior's unit*). `None`, and
+    /// not written, while both are 1, which is every stream of weights 0
+    /// and 1, and every state saved before it, which reads its history at
+    /// a mean weight of 1, as it was fitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prior_unit: Option<PriorUnit>,
+}
+
+/// `rls`'s prior in rows of the stream's own size: the rows' decayed mean
+/// weight `m = Σ λ^a w / Σ λ^a` over the rows the fit learned
+/// ([`crate::own_size`]), and `sized`, the mean weight the prior the factor
+/// holds was last sized at, `δ T sized` (`T` = [`Rls::faded`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PriorUnit {
+    pub(crate) mean: f64,
+    pub(crate) sized: f64,
 }
 
 /// Whether [`ProjCache`] holds the projection against the factor `r` as it
@@ -540,6 +598,44 @@ fn solve_columns<'a, const N: usize, const B: usize>(
 /// instead of being read back from `zbuf`, which is the chain's
 /// critical path.
 #[inline(never)]
+/// The working row `z` (zero before `from`) and its targets `y` taken out
+/// of the packed factor `r` and the rotated right-hand sides `u` by
+/// hyperbolic rotations, `RᵀR − z zᵀ` and `Rᵀu_j − z y_j`, in the mixed form
+/// (Golub & Van Loan, 6.5.4): row `i`'s pivot `ρ = √(r_ii² − z_i²)`, `c =
+/// ρ / r_ii`, `s = z_i / r_ii`, each later entry `r' = (r − s z) / c`, `z' =
+/// c z − s r'`. `false`, with `r` and `u` part-way, where a pivot is not
+/// positive: the caller keeps its own copy.
+fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], from: usize) -> bool {
+    let k = z.len();
+    for i in from..k {
+        let zi = z[i];
+        let at = base(k, i);
+        if zi == 0.0 {
+            continue;
+        }
+        let rii = r[at + i];
+        let squares = (rii - zi) * (rii + zi);
+        if !(squares > 0.0 && squares.is_finite() && rii > 0.0) {
+            return false;
+        }
+        let rho = squares.sqrt();
+        let (c, s) = (rho / rii, zi / rii);
+        r[at + i] = rho;
+        z[i] = 0.0;
+        for j in i + 1..k {
+            let rij = (r[at + j] - s * z[j]) / c;
+            r[at + j] = rij;
+            z[j] = c * z[j] - s * rij;
+        }
+        for (uj, yj) in u.iter_mut().zip(y.iter_mut()) {
+            let ui = (uj[i] - s * *yj) / c;
+            uj[i] = ui;
+            *yj = c * *yj - s * ui;
+        }
+    }
+    true
+}
+
 fn fold<const DECAY: bool>(
     r: &mut [f64],
     zbuf: &mut [f64],
@@ -688,6 +784,7 @@ impl Rls {
             proj: ProjCache::default(),
             min_weight_kish: false,
             inflation_form: crate::InflationForm::InSample,
+            prior_unit: None,
             cfg,
         })
     }
@@ -728,6 +825,117 @@ impl Rls {
         out.inflation_form = template.inflation_form;
         out.solve();
         out
+    }
+
+    /// The rows' mean weight and the one the factor's prior was sized at,
+    /// `(m, sized)` ([`PriorUnit`]): `(1, 1)` while every weight has been 0
+    /// or 1.
+    #[inline]
+    pub(crate) fn prior_unit(&self) -> (f64, f64) {
+        self.prior_unit.map_or((1.0, 1.0), |p| (p.mean, p.sized))
+    }
+
+    /// Set the mean weight a shard merge pooled, the prior sized at it.
+    pub(crate) fn set_prior_unit(&mut self, m: f64) {
+        self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+    }
+
+    /// The mean weight after a learned row of `weight` over the weight
+    /// `held` the fit held before it, aged; and the prior re-sized to `δ T
+    /// m` where the one the factor holds, `δ T sized`, is off it by more
+    /// than [`crate::own_size::RESIZE_SHARE`] of the noise in the sums (the module doc, *The
+    /// prior's unit*). Called after the row's rotations, before the solve.
+    fn learn_unit(&mut self, held: f64, weight: f64) {
+        let (m0, sized) = self.prior_unit();
+        if weight == m0 && m0 == sized {
+            // The stream's mean weight again, the prior sized at it: every
+            // row of weights 0 and 1.
+            return;
+        }
+        let m = crate::own_size::after(m0, held, weight);
+        let mut sized = sized;
+        if let Some(t) = self.faded {
+            let delta = self.cfg.delta;
+            let rows = self.w_target.first().copied().unwrap_or(0.0) / m;
+            if crate::own_size::resize_due(delta, t, m, sized, rows)
+                && self.resize(delta * t * (m - sized))
+            {
+                sized = m;
+            }
+        }
+        self.prior_unit = (m != 1.0 || sized != 1.0).then_some(PriorUnit { mean: m, sized });
+    }
+
+    /// Before the first row the fit learns, the factor is the prior alone:
+    /// it is set at the row's own weight outright, `R = √(δ T m) I` and `u_j
+    /// = √(δ T m) coef_prior_j` with `T` the prior's share before the row
+    /// (`faded`, the row's own decay left to its fold), where a re-size
+    /// would rotate `δ T (m − 1)` into `δ T` and round otherwise than the
+    /// same stream at weights times a power of four.
+    fn size_first(&mut self, faded: Option<f64>, held: f64, weight: f64) {
+        let (m0, sized) = self.prior_unit();
+        let m = crate::own_size::after(m0, held, weight);
+        let Some(t) = faded.filter(|_| m != sized) else {
+            return;
+        };
+        let k = self.cfg.k_total();
+        let root = (self.cfg.delta * t * m).sqrt();
+        if !(root > 0.0 && root.is_finite()) {
+            return;
+        }
+        self.r.fill(0.0);
+        for i in 0..k {
+            self.r[base(k, i) + i] = root;
+        }
+        for (j, u) in self.u.iter_mut().enumerate() {
+            for (i, v) in u.iter_mut().enumerate() {
+                *v = self.cfg.coef_prior.as_ref().map_or(0.0, |c| root * c[j][i]);
+            }
+        }
+        self.proj.state = ProjState::Stale;
+        self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+    }
+
+    /// `δ_r I` added to `A` and `δ_r coef_prior_j` to each `b_j` (`δ_r`
+    /// below 0 taken out): `k` rows `√|δ_r| e_i` with right-hand sides
+    /// `√|δ_r| coef_prior_ji`, rotated in by Givens rotations, or out by
+    /// hyperbolic ones. A downdate is posed on the prior left in `A`, which
+    /// is above `|δ_r|`; one the rounding leaves without a positive pivot
+    /// changes nothing and returns `false`.
+    fn resize(&mut self, delta_r: f64) -> bool {
+        let k = self.cfg.k_total();
+        let root = delta_r.abs().sqrt();
+        if !(root > 0.0 && root.is_finite()) {
+            return false;
+        }
+        let n = self.cfg.n_targets;
+        self.ensure_buffers();
+        if delta_r > 0.0 {
+            for i in 0..k {
+                self.zbuf.fill(0.0);
+                self.zbuf[i] = root;
+                for j in 0..n {
+                    self.ybuf[j] = self.cfg.coef_prior.as_ref().map_or(0.0, |c| root * c[j][i]);
+                }
+                self.fold_row::<false>(1.0);
+            }
+            return true;
+        }
+        let (mut r, mut u) = (self.r.clone(), self.u.clone());
+        for i in 0..k {
+            self.zbuf.fill(0.0);
+            self.zbuf[i] = root;
+            for j in 0..n {
+                self.ybuf[j] = self.cfg.coef_prior.as_ref().map_or(0.0, |c| root * c[j][i]);
+            }
+            if !downdate(&mut r, &mut self.zbuf, &mut u, &mut self.ybuf, i) {
+                return false;
+            }
+        }
+        self.proj.state = ProjState::Stale;
+        self.r = r;
+        self.u = u;
+        true
     }
 
     pub fn coefficients(&self) -> &[Vec<f64>] {
@@ -1174,7 +1382,7 @@ impl OnlineModel for Rls {
             return false;
         };
         out.clear();
-        out.resize(self.cfg.k_total(), self.cfg.delta * p);
+        out.resize(self.cfg.k_total(), self.cfg.delta * p * self.prior_unit().1);
         true
     }
 
@@ -1238,10 +1446,14 @@ impl OnlineModel for Rls {
         let decays = lam != 1.0;
         let root = if decays { lam.sqrt() } else { 1.0 };
         self.w_sum = lam * self.w_sum + weight;
+        // The prior's share before this row's decay, which the first learned
+        // row's factor is set at: the fold below decays it with the row.
+        let faded_before = self.faded;
         if let Some(p) = &mut self.faded {
             *p *= lam;
         }
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
+        let held = lam * self.w_target.first().copied().unwrap_or(0.0);
         crate::model::age_target_weights(&mut self.w_target, |_| learns, lam, weight);
         // Kish's squared-weight sum, on the rows the fit learns (the module
         // doc): decayed by `λ²` on every row, as the weights by `λ`.
@@ -1250,6 +1462,9 @@ impl OnlineModel for Rls {
 
         // ---- update (only when every target is present) ----
         if learns {
+            if !self.seen {
+                self.size_first(faded_before, held, weight);
+            }
             // The working row is sqrt(w) [z, y]; each rotation zeroes one of
             // its entries against the matching row of R and moves what was
             // there down into the rest of the working row.
@@ -1265,6 +1480,7 @@ impl OnlineModel for Rls {
             } else {
                 self.fold_row::<false>(root);
             }
+            self.learn_unit(held, weight);
             self.solve();
             self.seen = true;
         } else if decays {
@@ -1374,6 +1590,14 @@ impl OnlineModel for Rls {
                     return Err(crate::model::damaged(
                         "rls",
                         "its factor holds a value no stream writes",
+                    ));
+                }
+                if m.prior_unit.is_some_and(|p| {
+                    !(non_neg(p.mean) && p.mean > 0.0 && non_neg(p.sized) && p.sized > 0.0)
+                }) {
+                    return Err(crate::model::damaged(
+                        "rls",
+                        "its saved mean weight is not a positive number",
                     ));
                 }
                 m.ensure_buffers();
@@ -1879,13 +2103,18 @@ mod tests {
         let mut z: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
         m.w_sum = lam * m.w_sum + weight;
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
+        let held = lam * m.w_target.first().copied().unwrap_or(0.0);
         crate::model::age_target_weights(&mut m.w_target, |_| learns, lam, weight);
         let w = if learns { weight } else { 0.0 };
         crate::sqsum::add(&mut m.s2, &mut m.s2_scale, lam, w);
+        let faded_before = m.faded;
         if let Some(p) = &mut m.faded {
             *p *= lam;
         }
         let root = (lam != 1.0).then(|| lam.sqrt());
+        if learns && !m.seen {
+            m.size_first(faded_before, held, weight);
+        }
         let mut r = square::unpack(&m.r, k);
         if learns {
             let sw = weight.sqrt();
@@ -1894,6 +2123,11 @@ mod tests {
             }
             let mut yb: Vec<f64> = y.iter().map(|v| sw * v.unwrap()).collect();
             fold_serial(&mut r, &mut m.u, &mut z, &mut yb, k, root);
+            // The prior's unit, the model's own code on the folded factor
+            // (PLAN 788): what this test holds is the fold's order.
+            m.r = square::pack(&r, k);
+            m.learn_unit(held, weight);
+            r = square::unpack(&m.r, k);
             m.beta = solve_serial(&r, &m.u, k);
             m.seen = true;
         } else if let Some(s) = root {
@@ -2050,9 +2284,32 @@ mod tests {
     }
 
     /// docs/PLAN.md §9 class 1: RLS and EW-ridge with `solve_every` = 1 row and
-    /// the matching decaying prior must agree to float precision.
+    /// the matching decaying prior agree to float precision at weights of 1
+    /// and at constant weights, where the rows' mean weight never moves
+    /// (PLAN 788). At uneven weights `rls` holds its prior lazily, sized at
+    /// a mean weight within [`crate::own_size::RESIZE_SHARE`] of the noise
+    /// in the sums of the one due (held after every row,
+    /// [`assert_held_lazily`]), and `ewridge` adds it at the solve: the two
+    /// part by the lag, 5.4e-4 measured here, held to 1e-3. The rule
+    /// reads the lag against coefficients the size the prior states; this
+    /// stream's are hundreds of times that, so the gap reads larger than
+    /// that share of the prediction's error. Times a power of two the
+    /// uneven gap is the same to 1e-12.
     #[test]
     fn agrees_with_ewridge_solved_every_row() {
+        let even = agreement_with_ewridge(&|_| 1.0);
+        assert!(even < 1e-9, "weights of 1: {even}");
+        let constant = agreement_with_ewridge(&|_| 0.37);
+        assert!(constant < 1e-9, "constant weights: {constant}");
+        let uneven = agreement_with_ewridge(&|r: f64| 0.5 + r.abs());
+        assert!(uneven < 1e-3, "uneven weights: {uneven}");
+        let doubled = agreement_with_ewridge(&|r: f64| 1024.0 * (0.5 + r.abs()));
+        assert!((doubled - uneven).abs() <= 1e-12, "{doubled} {uneven}");
+    }
+
+    /// The largest gap between `rls`'s predictions and `ewridge`'s under
+    /// `ridge_scale` on one stream, each row's weight `weight(r)` of a draw.
+    fn agreement_with_ewridge(weight: &dyn Fn(f64) -> f64) -> f64 {
         let (k, hl, ridge) = (3usize, 40.0, 0.7);
         let mut rls = Rls::new(rls_cfg(k, 2, hl, ridge)).unwrap();
         let mut ew = EwRidge::new(EwRidgeCfg {
@@ -2091,9 +2348,10 @@ mod tests {
             let y0 = 1.5 * x[0] - x[1] + 0.3 + 0.05 * lcg(&mut s);
             let y1 = 0.2 * x[2] + 0.01 * lcg(&mut s);
             let d = if i == 0 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
-            let w = 0.5 + lcg(&mut s).abs();
+            let w = weight(lcg(&mut s));
             let a = rls.step(&x, &[Some(y0), Some(y1)], d, w);
             let b = ew.step(&x, &[Some(y0), Some(y1)], d, w);
+            assert_held_lazily(&rls, i);
             if i > 5 {
                 for j in 0..2 {
                     assert!(a.pred[j].is_finite() && b.pred[j].is_finite());
@@ -2101,16 +2359,40 @@ mod tests {
                 }
             }
         }
-        assert!(max_diff < 1e-9, "max pred difference {max_diff}");
+        if std::env::var_os("RHEON_PRINT_AGREEMENT").is_some() {
+            eprintln!("rls against ewridge: {max_diff:e}");
+        }
+        max_diff
+    }
+
+    /// The prior `rls` holds after row `i` is off the one due by no more
+    /// than the re-size rule lets it be (the module doc, *The prior's
+    /// unit*).
+    fn assert_held_lazily(rls: &Rls, i: usize) {
+        let (m, sized) = rls.prior_unit();
+        let t = rls.faded.unwrap_or(1.0);
+        let rows = rls.w_target[0] / m;
+        assert!(
+            !crate::own_size::resize_due(rls.cfg.delta, t, m, sized, rows),
+            "row {i}: the prior sized at {sized}, the mean weight {m}"
+        );
     }
 
     /// The same agreement where the target is null on some rows
     /// (docs/PLAN.md task 81). RLS learns a row only when its target is
     /// there and decays on every row, which is EW-ridge under `target_gaps =
     /// "own_rows"`: its Gram skips the target's null rows and ages over them.
-    /// Under `"pairwise"` the Gram is over every row, and the two part.
+    /// Under `"pairwise"` the Gram is over every row, and the two part. To
+    /// 1e-9 at a constant weight; at uneven weights within the lag of
+    /// `rls`'s lazily sized prior (PLAN 788; 9.3e-4 measured, held to 2e-3).
     #[test]
     fn agrees_with_ewridge_on_a_stream_with_gaps() {
+        for (uneven, bound) in [(false, 1e-9), (true, 2e-3)] {
+            agrees_with_ewridge_on_a_stream_with_gaps_at(uneven, bound);
+        }
+    }
+
+    fn agrees_with_ewridge_on_a_stream_with_gaps_at(uneven: bool, bound: f64) {
         let (k, hl, ridge) = (3usize, 40.0, 0.7);
         let mut rls = Rls::new(rls_cfg(k, 1, hl, ridge)).unwrap();
         let cfg = EwRidgeCfg {
@@ -2155,8 +2437,10 @@ mod tests {
             // Missing on a schedule and where a feature is high.
             let y = (i % 4 != 2 && x[2] < 0.5).then_some(y);
             let d = if i == 0 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
-            let w = 0.5 + lcg(&mut s).abs();
+            let r = lcg(&mut s);
+            let w = if uneven { 0.5 + r.abs() } else { 0.6 };
             let a = rls.step(&x, &[y], d, w);
+            assert_held_lazily(&rls, i);
             let b = own.step(&x, &[y], d, w);
             let p = pairwise.step(&x, &[y], d, w);
             assert_eq!(a.pred[0].is_finite(), b.pred[0].is_finite(), "row {i}");
@@ -2168,7 +2452,13 @@ mod tests {
             }
         }
         assert!(rows > 350, "{rows} rows compared");
-        assert!(max_diff < 1e-9, "max pred difference {max_diff}");
+        if std::env::var_os("RHEON_PRINT_AGREEMENT").is_some() {
+            eprintln!("rls against ewridge across gaps, uneven {uneven}: {max_diff:e}");
+        }
+        assert!(
+            max_diff < bound,
+            "uneven {uneven}: max pred difference {max_diff}"
+        );
         assert!(
             apart > 1e-3,
             "a Gram over every row should not agree: {apart}"
@@ -2181,9 +2471,18 @@ mod tests {
     /// row 0 while RLS waits for its first learned row; EW-ridge waits too
     /// -- it has no fit before its first solve, and gates each target on
     /// the target's own weight -- so the two agree on every row, and on
-    /// which rows have a prediction.
+    /// which rows have a prediction. To 1e-9 at a constant weight; at uneven
+    /// weights within the lag of `rls`'s lazily sized prior, whose re-size
+    /// moves the prior's centre with it (PLAN 788; 2.5e-4 measured, held to
+    /// 1e-3).
     #[test]
     fn agrees_with_ewridge_from_the_first_row_with_a_prior() {
+        for (uneven, bound) in [(false, 1e-9), (true, 1e-3)] {
+            agrees_with_ewridge_from_the_first_row_with_a_prior_at(uneven, bound);
+        }
+    }
+
+    fn agrees_with_ewridge_from_the_first_row_with_a_prior_at(uneven: bool, bound: f64) {
         let (k, hl, ridge) = (3usize, 40.0, 0.7);
         let prior = vec![vec![0.3, 1.0, -0.5, 0.2]];
         let mut rc = rls_cfg(k, 1, hl, ridge);
@@ -2224,9 +2523,11 @@ mod tests {
             let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
             let y = 1.5 * x[0] - x[1] + 0.3 + 0.05 * lcg(&mut s);
             let d = if i == 0 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
-            let w = 0.5 + lcg(&mut s).abs();
+            let r = lcg(&mut s);
+            let w = if uneven { 0.5 + r.abs() } else { 0.6 };
             let a = rls.step(&x, &[Some(y)], d, w);
             let b = ew.step(&x, &[Some(y)], d, w);
+            assert_held_lazily(&rls, i);
             assert_eq!(
                 a.pred[0].is_finite(),
                 b.pred[0].is_finite(),
@@ -2246,7 +2547,13 @@ mod tests {
             Some(1),
             "both predict from the row after the first learned one"
         );
-        assert!(max_diff < 1e-9, "max pred difference {max_diff}");
+        if std::env::var_os("RHEON_PRINT_AGREEMENT").is_some() {
+            eprintln!("rls against ewridge with a prior, uneven {uneven}: {max_diff:e}");
+        }
+        assert!(
+            max_diff < bound,
+            "uneven {uneven}: max pred difference {max_diff}"
+        );
     }
 
     #[test]
@@ -2753,8 +3060,11 @@ mod tests {
             for (i, (x, y, w)) in rows.iter().enumerate() {
                 let d = if i == 0 { 0.0 } else { 1.0 };
                 if i > 0 {
-                    let (a, s1, s2) = by_definition(&rows[..i], 0.97, delta);
-                    let (ea, e1, e2) = definition_errors(&rows[..i], 0.97, delta);
+                    // The prior is `δ T` rows of the mean weight the factor
+                    // was sized at (PLAN 788).
+                    let p = delta * m.prior_unit().1;
+                    let (a, s1, s2) = by_definition(&rows[..i], 0.97, p);
+                    let (ea, e1, e2) = definition_errors(&rows[..i], 0.97, p);
                     let z = [1.0, x[0], x[1]];
                     let q = crate::oracle::quad_form(&a, &z);
                     let want = (1.0 + q * s2 / s1).sqrt();
@@ -2781,8 +3091,9 @@ mod tests {
                 m.step(x, &[*y], d, *w);
                 let lam = if i == 0 { 1.0 } else { 0.97 };
                 tr.update(x, y.is_some() && *w > 0.0, *w, lam);
-                let (a, s1, s2) = by_definition(&rows[..=i], 0.97, delta);
-                let (ea, e1, e2) = definition_errors(&rows[..=i], 0.97, delta);
+                let p = delta * m.prior_unit().1;
+                let (a, s1, s2) = by_definition(&rows[..=i], 0.97, p);
+                let (ea, e1, e2) = definition_errors(&rows[..=i], 0.97, p);
                 let inv = crate::oracle::inverse(&a);
                 let own = crate::oracle::inverse_error(&a);
                 let Some(crate::CoefVariance::PerNoise(v)) = m.coef_variance() else {
@@ -2982,9 +3293,12 @@ mod tests {
             if s1 > 0.0 {
                 let mut ap = a.clone();
                 let mut eap = ea.clone();
+                // The prior is `δ T` rows of the mean weight the factor was
+                // sized at (PLAN 788).
+                let unit = m.prior_unit().1;
                 for r in 0..k {
-                    ap[r * k + r] += prior;
-                    eap[r * k + r] += ep + U * ap[r * k + r].abs();
+                    ap[r * k + r] += prior * unit;
+                    eap[r * k + r] += ep * unit + U * ap[r * k + r].abs();
                 }
                 // Read before the row, against the rows before it (the
                 // row's own decay scales `A` and `s₂ / s₁` alike, and

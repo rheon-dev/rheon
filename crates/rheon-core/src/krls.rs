@@ -60,8 +60,21 @@
 //! are shared across targets, so a row with any null target is predict-only for
 //! all targets.
 //!
-//! **Weight scale:** `ridge` is on the sum scale (`S + r I`, `K_W + r W^{-1}`),
-//! matching scikit-learn's `KernelRidge(alpha=ridge, sample_weight=w)`.
+//! **Weight scale:** `ridge` is on the sum scale, `r` pseudo-rows of the
+//! learned rows' mean weight `m` (`S + r m I`, `K_W + r m W^{-1}`), so that a
+//! factor on every weight moves no fit; at weights of 0 and 1 `m` is 1 and
+//! the systems are scikit-learn's `KernelRidge(alpha=ridge,
+//! sample_weight=w)`, and at other weights they are its systems at
+//! `alpha = ridge·m`. Under decay `m = Σ λ^a w / Σ λ^a` ([`crate::own_size`])
+//! and `r m` is added at the solve. Without decay `L_s` holds the ridge at
+//! the mean it was last sized at and is re-sized by `m` rank-1 changes, and
+//! a window, whose mean is `Σ w / len` over the rows it holds, is factored
+//! again at the new ridge, each only when the ridge held is off the one
+//! due by `0.001` of the prediction's standard error
+//! ([`crate::own_size::resize_due`]; `rls`'s rule, with `δ = r`). Neither
+//! form decays, so the rule reads sums of the weights and a square root,
+//! correctly rounded on every platform: no platform re-sizes a row another
+//! does not.
 //!
 //! **Bounded state:** ALD mode and `window_rows` fix their maximum bytes at
 //! creation and refuse configurations past `max_state_bytes` (default 256 KB,
@@ -787,6 +800,18 @@ impl Krls {
     /// shared across targets).
     pub fn target_weights(&self) -> &[f64] {
         &self.w_target
+    }
+
+    /// The mean weight the ridge is sized at, the solve's ridge being
+    /// `ridge` times it: under decay the rows' mean weight itself, otherwise
+    /// the one the factor was last sized at (module docs, "Weight scale").
+    #[cfg(test)]
+    pub(crate) fn ridge_unit(&self) -> f64 {
+        match &self.mode {
+            Mode::Ald(a) if self.cfg.decays() => a.unit,
+            Mode::Ald(a) => a.sized,
+            Mode::Window(w) => w.sized,
+        }
     }
 
     /// Current number of dictionary atoms (ALD) or rows held (window).

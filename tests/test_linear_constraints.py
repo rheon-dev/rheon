@@ -164,9 +164,14 @@ def test_ewridge_matches_statsmodels_glm_constrained_and_rls_parity(fit_intercep
     # Use matching warm-up gates (`min_weight=0.0`, no error-inflation gate) so both
     # models fold the exact same residuals into `sigma` from the same first row,
     # and `ewridge`'s in-sample form, which folds them raw and solves first at a
-    # weight, as `rls`, which keeps no such form, does.
-    rng = np.random.default_rng(77)
-    df_w = df.with_columns(pl.Series("w", rng.uniform(0.5, 2.0, size=df.height)))
+    # weight, as `rls`, which keeps no such form, does. The weight is constant
+    # (not 1): both priors are `0.5` rows of the rows' mean weight, which
+    # `ewridge` adds at the solve and `rls` holds in its factor, re-sized only
+    # once the mean has moved by about 0.001 of a prediction's standard error
+    # (task 788), so the two are one system to the rounding where the mean
+    # does not move; at uneven weights they agree within that lag
+    # (`tests/test_rls.py`).
+    df_w = df.with_columns(w=pl.lit(1.75))
     s_ew = rp.spec.ewridge(
         "ew",
         targets=["y"],

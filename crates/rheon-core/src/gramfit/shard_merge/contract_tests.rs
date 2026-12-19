@@ -176,10 +176,31 @@ fn same_bytes_in_every_order<T, O>(
     merge: impl Fn(&[&T]) -> Result<O, String>,
     enc: impl Fn(&O) -> Vec<u8>,
 ) {
+    same_answer_in_every_order(what, shards, merge, enc, false);
+}
+
+/// Every order of `shards` merges to the same bytes, or, where `refusable`,
+/// to the same refusal: `rls`'s merge factors the pooled information
+/// matrix, which on the `Offset` stream has a condition near `1e20`
+/// (smallest eigenvalue the prior `δ m`, largest `6e19`), past what a
+/// double's Cholesky resolves; whether its last pivot rounds above 0 is
+/// the rounding's, so the merge may refuse it, and does so in every order
+/// alike (PLAN 788, whose re-sized priors moved that rounding).
+fn same_answer_in_every_order<T, O>(
+    what: &str,
+    shards: &[T],
+    merge: impl Fn(&[&T]) -> Result<O, String>,
+    enc: impl Fn(&O) -> Vec<u8>,
+    refusable: bool,
+) {
     let mut first: Option<Vec<u8>> = None;
     for (o, order) in orders(shards.len(), 0x528).into_iter().enumerate() {
         let refs: Vec<&T> = order.iter().map(|&i| &shards[i]).collect();
-        let got = enc(&merge(&refs).unwrap_or_else(|e| panic!("{what}: {e}")));
+        let got = match merge(&refs) {
+            Ok(out) => enc(&out),
+            Err(e) if refusable && e.contains("not positive definite") => e.into_bytes(),
+            Err(e) => panic!("{what}: {e}"),
+        };
         match &first {
             None => first = Some(got),
             Some(want) => assert!(
@@ -461,7 +482,8 @@ fn every_order_of_the_shards_merges_to_the_same_bytes() {
                     e.step(&r.x, &[Some(r.y)], 1.0, r.w);
                 },
             );
-            same_bytes_in_every_order(&tag("rls"), &s, merge_rls, state_bytes);
+            let refusable = matches!(stream, Stream::Offset);
+            same_answer_in_every_order(&tag("rls"), &s, merge_rls, state_bytes, refusable);
             for cov in [Covariance::Full, Covariance::Diagonal] {
                 let s = shards(
                     &rows,

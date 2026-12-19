@@ -3,8 +3,9 @@
 //! [`crate::EwRidge`]'s. On the means, `λ w` on each slope of the set, times
 //! the feature's squared scale under `standardize` or variance-relative ridge
 //! (the scale the solve standardizes by); on the sums (`ridge_scale`, Huber
-//! only), `p λ` on every coefficient of the set, the intercept too, `p` the
-//! product of the decays the target's sums have aged by. The sandwich it is
+//! only), `p λ m` on every coefficient of the set, the intercept too, `p` the
+//! product of the decays the target's sums have aged by and `m` its rows'
+//! mean weight ([`Robust::sum_unit`]). The sandwich it is
 //! added to keeps its own bread beside it: Huber's weighs a row by its
 //! score's slope, and a quantile fit's keeps the Gram `B` directly and scales
 //! its covariance by `1 / f²`, where `f` is the residual density at the
@@ -37,7 +38,7 @@ impl Robust {
         out.resize(self.cfg.k_total(), 0.0);
         let in_set = |f: usize| set.is_none_or(|set| set.contains(&f));
         if self.cfg.ridge_scale {
-            let p = cov.prior_scale() * ridge;
+            let p = cov.prior_scale() * ridge * self.sum_unit(j);
             if off == 1 {
                 out[0] = p;
             }

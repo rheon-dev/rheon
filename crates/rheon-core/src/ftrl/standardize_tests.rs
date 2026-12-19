@@ -281,7 +281,7 @@ fn predict_and_a_restored_state_follow_the_step_to_the_bit() {
                 );
             }
             if t == save_at {
-                let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+                let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
                 restored = Some(Ftrl::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap());
             }
             crossed.0 |= !warm;

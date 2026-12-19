@@ -3278,7 +3278,8 @@ class TestEwRidgeIsSklearnsRidge:
     deviation (centred) or root mean square (through the origin); a
     ``coef_prior`` ``c0`` is the ridge fit of ``y − X·c0``, shifted back by
     ``c0``; and ``ridge_scale``'s sum-scale system is ``Ridge`` at
-    ``alpha = λ`` with the intercept column penalized as a feature."""
+    ``alpha = λ·m``, ``m = Σw/n`` the rows' mean weight (``λ`` rows of the
+    stream's own size), with the intercept column penalized as a feature."""
 
     @staticmethod
     def rows(n=300, seed=5):
@@ -3320,7 +3321,8 @@ class TestEwRidgeIsSklearnsRidge:
         c0 = prior[1:]
         if mode == "ridge_scale":
             z = np.column_stack([np.ones(len(y)), x])
-            fit = Ridge(alpha=lam, fit_intercept=False).fit(z, y - z @ prior, sample_weight=w)
+            m = sw / np.count_nonzero(w > 0)
+            fit = Ridge(alpha=lam * m, fit_intercept=False).fit(z, y - z @ prior, sample_weight=w)
             want = prior + fit.coef_
         elif intercept:
             mean = (w[:, None] * x).sum(0) / sw
@@ -4002,7 +4004,13 @@ class TestSgdIsScikitLearnsSgd:
     M6-3, M6-5); on the first row that step alone. The rate's cap (M6-1)
     never binds on these rows, whose gain ``lr * w * |z|^2`` stays below 1.
     scikit-learn's ``partial_fit`` steps, then its intercept is set to the
-    one before plus that step (and its slopes put back, on the first row)."""
+    one before plus that step (and its slopes put back, on the first row).
+
+    Ours reads a row's weight over the rows' mean weight, ``w / u`` with
+    ``u = sum(w) / n`` over the rows so far, the row in (docs/PLAN.md
+    task 788), where scikit-learn reads ``sample_weight`` as it is given: so
+    scikit-learn is handed ``w / u`` row by row, and the level's comparison
+    reads ``lr * W / u < 1``."""
 
     TOL = 1e-12
     LR = 0.02
@@ -4048,12 +4056,15 @@ class TestSgdIsScikitLearnsSgd:
         classifier = hasattr(est, "predict_proba")
         pred = np.full(len(y), 0.5 if classifier else 0.0)
         lw = lw2 = 0.0
+        own_num = own_den = 0.0
         settled = False
         for i in range(len(y)):
             row = x[i : i + 1]
             if i:
                 pred[i] = est.predict_proba(row)[0, 1] if classifier else est.predict(row)[0]
-            kw: dict[str, Any] = {"sample_weight": [w[i]]} if weighted else {}
+            own_num, own_den = own_num + w[i], own_den + 1.0
+            own = own_num / own_den if weighted else 1.0
+            kw: dict[str, Any] = {"sample_weight": [w[i] / own]} if weighted else {}
             if classifier:
                 kw["classes"] = [0.0, 1.0]
             wi = w[i] if weighted else 1.0
@@ -4070,7 +4081,7 @@ class TestSgdIsScikitLearnsSgd:
             if before is None:
                 est.coef_ = np.zeros_like(est.coef_)
                 est.intercept_ = np.array([step])
-            elif young or (level == "squared" and rate(i) * lw < 1.0):
+            elif young or (level == "squared" and rate(i) * (lw / own) < 1.0):
                 est.intercept_ = np.array([before[1] + step])
             else:
                 settled = True

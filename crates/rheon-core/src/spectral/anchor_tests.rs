@@ -24,7 +24,7 @@ fn flat(got: Anchor) -> Option<f64> {
 #[test]
 fn shift_due_asks_for_a_level_with_a_spread() {
     // `a = q = 1`, `b = m = 1000`: `m b = 1e6`, `s = 1e6 + yy`.
-    let due = |yy: f64| shift_due([1.0, 1000.0, 1e6 + yy, 1.0]);
+    let due = |yy: f64| shift_due([1.0, 1000.0, 1e6 + yy, 1.0], None);
     assert_eq!(due(0.01), Some(1000.0), "1e6 / 0.01 is past LEVEL");
     assert_eq!(due(0.02), None, "1e6 / 0.02 is not");
     // A spread of `1e-12` of the sum is under the guard; one Kish row's
@@ -33,29 +33,35 @@ fn shift_due_asks_for_a_level_with_a_spread() {
     assert_eq!(due(1e-6), Some(1000.0), "resolved under the guard");
     // The same at `1e6` Kish rows (`q = 1e-6`): the rounding `1.8e-3`
     // is past the spread, which the sums do not hold.
-    assert_eq!(shift_due([1.0, 1000.0, 1e6 + 1e-6, 1e-6]), None);
+    assert_eq!(shift_due([1.0, 1000.0, 1e6 + 1e-6, 1e-6], None), None);
     // A spread the guard sees moves them whatever the rounding's bound:
     // `0.01` at `1e6` Kish rows, where `R` is past a tenth of its error.
-    assert_eq!(shift_due([1.0, 1000.0, 1e6 + 0.01, 1e-6]), Some(1000.0));
     assert_eq!(
-        shift_due([1.0, 0.0, 5.0, 1.0]),
+        shift_due([1.0, 1000.0, 1e6 + 0.01, 1e-6], None),
+        Some(1000.0)
+    );
+    assert_eq!(
+        shift_due([1.0, 0.0, 5.0, 1.0], None),
         None,
         "a mean of 0 moves nothing"
     );
     // The same ratio at another `a`, with a mean that is not `b`: `a = 4`,
     // `b = 4000` is the mean 1000 again.
-    assert_eq!(shift_due([4.0, 4000.0, 4e6 + 0.04, 4.0]), Some(1000.0));
-    assert_eq!(shift_due([4.0, 4000.0, 4e6 + 0.08, 4.0]), None);
+    assert_eq!(
+        shift_due([4.0, 4000.0, 4e6 + 0.04, 4.0], None),
+        Some(1000.0)
+    );
+    assert_eq!(shift_due([4.0, 4000.0, 4e6 + 0.08, 4.0], None), None);
     // `s` exactly `LEVEL` times the spread is not past it: with `m = 2^26
     // − 1`, `a = 1`, the spread `yy = 2^26 − 1` and `s = 2^26 yy`, all
     // exact.
     let m = LEVEL - 1.0;
-    assert_eq!(shift_due([1.0, m, LEVEL * m, 1.0]), None);
+    assert_eq!(shift_due([1.0, m, LEVEL * m, 1.0], None), None);
     // One less in the spread is one `LEVEL` less in its product.
-    assert_eq!(shift_due([1.0, m, LEVEL * m - 1.0, 1.0]), Some(m));
+    assert_eq!(shift_due([1.0, m, LEVEL * m - 1.0, 1.0], None), Some(m));
     // No weight, or a weight that is not a number, is no mean.
-    assert_eq!(shift_due([0.0, 0.0, 0.0, 0.0]), None);
-    assert_eq!(shift_due([f64::NAN, 1.0, 1.0, 1.0]), None);
+    assert_eq!(shift_due([0.0, 0.0, 0.0, 0.0], None), None);
+    assert_eq!(shift_due([f64::NAN, 1.0, 1.0, 1.0], None), None);
 }
 
 /// [`held`]'s two edges, each on both sides, where every term is exact:
@@ -68,18 +74,26 @@ fn held_reads_the_rounding_against_the_spreads_own_error() {
     let s = 2f64.powi(40);
     for (n, r, edge) in [(2.0, 2f64.powi(-8), 10.0), (8.0, 2f64.powi(-6), 20.0)] {
         assert_eq!(8.0 * f64::EPSILON * n * s, r);
-        assert_eq!(held(r, s, n), Held::OneValue, "n {n}: the rounding itself");
-        assert_eq!(held(r * (1.0 + 1e-12), s, n), Held::Lost, "n {n}");
-        assert_eq!(held(edge * r * (1.0 - 1e-9), s, n), Held::Lost, "n {n}");
-        assert_eq!(held(edge * r, s, n), Held::Spread, "n {n}: the edge");
-        assert_eq!(held(edge * r * (1.0 + 1e-9), s, n), Held::Spread, "n {n}");
+        assert_eq!(
+            held(r, s, n, n),
+            Held::OneValue,
+            "n {n}: the rounding itself"
+        );
+        assert_eq!(held(r * (1.0 + 1e-12), s, n, n), Held::Lost, "n {n}");
+        assert_eq!(held(edge * r * (1.0 - 1e-9), s, n, n), Held::Lost, "n {n}");
+        assert_eq!(held(edge * r, s, n, n), Held::Spread, "n {n}: the edge");
+        assert_eq!(
+            held(edge * r * (1.0 + 1e-9), s, n, n),
+            Held::Spread,
+            "n {n}"
+        );
     }
     // `√(2/n)` counts: at `n = 8`, fifteen times `R` is not enough.
-    assert_eq!(held(15.0 * 2f64.powi(-6), s, 8.0), Held::Lost);
+    assert_eq!(held(15.0 * 2f64.powi(-6), s, 8.0, 8.0), Held::Lost);
     // A rounding or a spread that is not a number reads as one value.
-    assert_eq!(held(f64::NAN, s, 2.0), Held::OneValue);
-    assert_eq!(held(1.0, s, f64::INFINITY), Held::OneValue);
-    assert_eq!(held(1.0, f64::NAN, 2.0), Held::OneValue);
+    assert_eq!(held(f64::NAN, s, 2.0, 2.0), Held::OneValue);
+    assert_eq!(held(1.0, s, f64::INFINITY, f64::INFINITY), Held::OneValue);
+    assert_eq!(held(1.0, f64::NAN, 2.0, 2.0), Held::OneValue);
 }
 
 /// Under the guard, a departure from sums at a level that resolve a
@@ -105,10 +119,14 @@ fn under_the_guard_the_sums_decide_flat_shift_or_restart() {
             "{yy}: under the guard"
         );
         for shift in [true, false] {
-            assert_eq!(anchor_move(h, m + 3.0, 1.0, 1.0, shift), want, "{yy}");
+            assert_eq!(anchor_move(h, None, m + 3.0, 1.0, 1.0, shift), want, "{yy}");
         }
         // No departure keeps them, whatever they hold.
-        assert_eq!(anchor_move(h, m, 1.0, 1.0, true), Anchor::Keep, "{yy}");
+        assert_eq!(
+            anchor_move(h, None, m, 1.0, 1.0, true),
+            Anchor::Keep,
+            "{yy}"
+        );
     }
 }
 
@@ -129,7 +147,7 @@ fn a_flat_departure_moves_the_anchor_between_its_two_thresholds() {
     ];
     for (a, q, lam, w, m) in cases {
         let h = one_value(a, m, q);
-        let moved = |dev: f64| flat(anchor_move(h, dev, lam, w, true));
+        let moved = |dev: f64| flat(anchor_move(h, None, dev, lam, w, true));
         // The rounding: nine tenths of it is the value again, eleven tenths not.
         let rounding = 8.0 * f64::EPSILON * (a * a / q) * m.abs();
         for sign in [1.0, -1.0] {
@@ -173,15 +191,29 @@ fn a_departure_of_exactly_the_rounding_is_the_value_again() {
     let rounding = 2f64.powi(-37);
     assert_eq!(8.0 * f64::EPSILON * 4.0 * 1024.0, rounding);
     assert!(matches!(
-        anchor_move(h, 1024.0 + rounding, 1.0, 1.0, true),
+        anchor_move(h, None, 1024.0 + rounding, 1.0, 1.0, true),
         Anchor::Keep
     ));
     assert_eq!(
-        flat(anchor_move(h, 1024.0 + 2.0 * rounding, 1.0, 1.0, true)),
+        flat(anchor_move(
+            h,
+            None,
+            1024.0 + 2.0 * rounding,
+            1.0,
+            1.0,
+            true
+        )),
         Some(1024.0)
     );
     assert_eq!(
-        flat(anchor_move(h, 1024.0 - 2.0 * rounding, 1.0, 1.0, true)),
+        flat(anchor_move(
+            h,
+            None,
+            1024.0 - 2.0 * rounding,
+            1.0,
+            1.0,
+            true
+        )),
         Some(1024.0)
     );
 }
@@ -191,20 +223,20 @@ fn a_departure_of_exactly_the_rounding_is_the_value_again() {
 #[test]
 fn an_empty_history_and_a_spread_keep_or_shift() {
     assert!(matches!(
-        anchor_move([0.0, 0.0, 0.0, 0.0], 5.0, 1.0, 1.0, true),
+        anchor_move([0.0, 0.0, 0.0, 0.0], None, 5.0, 1.0, 1.0, true),
         Anchor::Keep
     ));
     assert!(matches!(
-        anchor_move([f64::NAN, 1.0, 1.0, 1.0], 5.0, 1.0, 1.0, true),
+        anchor_move([f64::NAN, 1.0, 1.0, 1.0], None, 5.0, 1.0, 1.0, true),
         Anchor::Keep
     ));
     // A spread at a level: `a = 1`, `b = m = 1000`, `yy = 0.01`.
     let h = [1.0, 1000.0, 1e6 + 0.01, 1.0];
     assert_eq!(
-        anchor_move(h, 1000.0, 1.0, 1.0, true),
+        anchor_move(h, None, 1000.0, 1.0, 1.0, true),
         Anchor::Shift(1000.0)
     );
-    assert_eq!(anchor_move(h, 1000.0, 1.0, 1.0, false), Anchor::Keep);
+    assert_eq!(anchor_move(h, None, 1000.0, 1.0, 1.0, false), Anchor::Keep);
 }
 
 /// Rows `(x, w)` at phases `θ`: the sums a `Sums` holds for them, two
@@ -584,6 +616,6 @@ fn a_departure_in_a_stream_is_measured_from_the_anchor() {
     (s.a, s.b, s.s, s.q) = (20.0, 100.0, 500.0, 20.0);
     m.w_sum = 20.0;
     let rot = [[1.0, 0.0], [1.0, 0.0]];
-    m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, &rot);
+    m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, 0.0, &rot);
     assert_eq!(m.anchors, vec![1e9 + 5.0]);
 }

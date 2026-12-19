@@ -641,12 +641,17 @@ def test_sgd_elastic_optimal_invariant_50_seeds():
         ).fit(x, y)
         optavg_e.append(float(np.max(np.abs(got["c_optavg"][idx] - sk_optavg.coef_))))
 
-        # Exact Karampatziakis-Langford invariant update recursion
+        # Exact Karampatziakis-Langford invariant update recursion, at the
+        # row's weight over the rows' mean weight `u = sum(w) / n` over the
+        # rows so far of weight above 0, the row in (task 788)
         beta = np.zeros(k)
+        own_num = own_den = 0.0
         for i in range(n):
             xi = x[i]
             zz = float(xi @ xi)
-            s = -math.expm1(-0.25 * w[i] * zz) / zz if zz > 0.0 else 0.0
+            own_num, own_den = own_num + w[i], own_den + 1.0
+            w_rel = w[i] / (own_num / own_den)
+            s = -math.expm1(-0.25 * w_rel * zz) / zz if zz > 0.0 else 0.0
             err = float(xi @ beta) - y[i]
             beta = beta - s * err * xi
         inv_e.append(float(np.max(np.abs(got["c_inv"][idx] - beta))))
@@ -898,25 +903,35 @@ def test_huber_norms_match_statsmodels_weights_and_redescending_keeps_scale():
 
 
 def test_sgd_invariant_never_overshoots_under_huge_weights():
-    df = pl.DataFrame({"x0": [2.0] * 10, "y": [4.0] * 10, "w": [1e6] * 10})
-    spec = rp.spec.sgd(
-        "inv",
-        targets=["y"],
-        features=["x0"],
-        fit_intercept=False,
-        half_life=math.inf,
-        weight="w",
-        learning_rate=0.5,
-        standardize=False,
-        invariant=True,
-        min_weight=0.0,
-    )
-    out = rp.ModelBank([spec]).fit_predict(df)
-    preds = out["inv"].struct.field("pred_y").to_numpy()
-    assert np.all(np.isfinite(preds))
+    """A step of ``lr * w / u * |z|^2 = 200`` contracts the row's residual by
+    ``exp(-200)``, to the target and never past it. The weight is read over
+    the weights' own size ``u`` (docs/PLAN.md task 788), so weights of
+    ``1e6`` on every row are the stream's own size and read as 1: the step's
+    size comes from the rate here, and the fit is the unit-weight one."""
+
+    def preds(w: float) -> np.ndarray:
+        df = pl.DataFrame({"x0": [2.0] * 10, "y": [4.0] * 10, "w": [w] * 10})
+        spec = rp.spec.sgd(
+            "inv",
+            targets=["y"],
+            features=["x0"],
+            fit_intercept=False,
+            half_life=math.inf,
+            weight="w",
+            learning_rate=50.0,
+            standardize=False,
+            invariant=True,
+            min_weight=0.0,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df)
+        return out["inv"].struct.field("pred_y").to_numpy()
+
+    got = preds(1e6)
+    assert np.all(np.isfinite(got))
     # First row predicts 0, update contracts exact residual to 4.0, so row 1..9 predict 4.0!
-    assert preds[0] == 0.0
-    assert np.allclose(preds[1:], 4.0, atol=1e-12)
+    assert got[0] == 0.0
+    assert np.allclose(got[1:], 4.0, atol=1e-12)
+    np.testing.assert_allclose(got, preds(1.0), rtol=1e-12, atol=0.0)
 
 
 def test_validation_refusals():

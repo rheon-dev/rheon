@@ -235,13 +235,19 @@ class TestRidgeScale:
         return [_field(rp.ModelBank([s]).fit_predict(df), "pred_y0") for s in (hub, rls, ew)]
 
     def test_at_an_infinite_cut_it_is_rls_and_ewridge(self):
+        """``huber`` and ``ewridge`` add the prior at the solve, at the
+        rows' mean weight itself, and agree to the rounding. ``rls`` holds
+        its prior in a factor and re-sizes it only when the mean weight has
+        moved far enough to show, by about 0.001 of a prediction's standard
+        error, so on these uneven weights (0.5 to 1.5) it agrees within
+        that lag: measured 2.0e-4 of ``1 + |pred|`` (task 788)."""
         from data import synthetic
 
         df, _ = synthetic(seed=21, n_groups=1, n_rows=400, k=3, null_frac=0.0)
         h, r, e = self._three(df, self._common(), 0.7)
         both = np.isfinite(h) & np.isfinite(r) & np.isfinite(e)
         assert both.sum() > 350
-        assert np.max(np.abs(h[both] - r[both])) < 1e-9
+        assert np.max(np.abs(h[both] - r[both]) / (1.0 + np.abs(e[both]))) < 5e-4
         assert np.max(np.abs(h[both] - e[both])) < 1e-9
 
     def test_leading_zero_weight_rows_age_the_prior_as_rls_does(self):

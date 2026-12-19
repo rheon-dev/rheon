@@ -1679,6 +1679,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 hst_reference_weight::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
+            if own_size_788::kept(schema, f.name) {
+                own_size_788::check(&case, &mut m, f, current, &what);
+                continue;
+            }
             if glm_own_size::kept(schema, f.name) {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
                 continue;
@@ -1693,6 +1697,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if ridge_binding::kept(schema, f.name) {
                 ridge_binding::check(&case, &mut m, f, current, &what);
+                continue;
+            }
+            if spectral_counts::kept(schema, f.name) {
+                spectral_counts::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
             if spectral_level_kept::kept(schema, f.name) {
@@ -2689,6 +2697,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/own_size_788.rs"]
+mod own_size_788;
 #[path = "state_fixtures_parts/per_node.rs"]
 mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
@@ -2706,12 +2716,16 @@ mod ftrl_aged;
 mod gate_bound;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
+#[path = "state_fixtures_parts/own_size_forms.rs"]
+mod own_size_forms;
 #[path = "state_fixtures_parts/realized_bv.rs"]
 mod realized_bv;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
+#[path = "state_fixtures_parts/spectral_counts.rs"]
+mod spectral_counts;
 #[path = "state_fixtures_parts/spectral_level_kept.rs"]
 mod spectral_level_kept;
 #[path = "state_fixtures_parts/tied_pooled.rs"]

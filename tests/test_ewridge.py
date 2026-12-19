@@ -1129,14 +1129,17 @@ class TestParameterRelations:
     @pytest.mark.parametrize("seed", _SEEDS)
     def test_without_decay_sum_at_ridge_r_is_mean_at_r_over_the_weight(self, seed):
         """Through the origin at ``half_life=inf`` the sum form solves
-        ``(W S + r I) b = W s`` and the mean form ``(S + r' I) b = s``, ``W``
-        the weight learned: one system at ``r' = r / W``. ``W`` grows, so the
-        two meet at the last row only. Measured 4.9e-16 apart (relative)."""
+        ``(W S + r m I) b = W s`` and the mean form ``(S + r' I) b = s``,
+        ``W`` the weight learned and ``m = W / n`` the mean weight of the
+        ``n`` rows of weight above 0 (``r`` rows of the stream's own size):
+        one system at ``r' = r m / W = r / n``. ``n`` grows, so the two meet
+        at the last row only. Measured 4.9e-16 apart (relative)."""
         df = _relation_frame(seed)
         kw = dict(targets=["y"], half_life=float("inf"), fit_intercept=False)
         _, by_sum = self.run(df, ridge=0.5, ridge_scale="sum", **kw)
         weight = by_sum.gram("m")[0]["weight_sum"]
-        _, by_mean = self.run(df, ridge=0.5 / weight, **kw)
+        rows = int((df["w"] > 0).sum())
+        _, by_mean = self.run(df, ridge=0.5 * (weight / rows) / weight, **kw)
         a, b = self.last_coef(by_sum), self.last_coef(by_mean)
         np.testing.assert_allclose(b, a, rtol=1e-13, atol=0.0)
         # The ridge is not negligible here: at ``r`` itself the mean form is

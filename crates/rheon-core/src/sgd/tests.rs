@@ -984,7 +984,10 @@ fn the_one_pass_step_is_the_two_pass_check_and_update() {
 /// The check inside `step`, slot by slot. A row whose gradient is
 /// infinite in one slot only -- there through `l2·β`, the slot's
 /// coefficient at 5e298 after a first row -- leaves every coefficient
-/// where it was. A row whose gradient is 1e200 in one slot moves the fit
+/// where it was. (The coefficient is set by hand: a first row of weight
+/// 1e100 once took it there, but a row's weight is read over the weights'
+/// own size, so a first row is a whole row whatever its weight, PLAN 788,
+/// and no input within the bound reaches 5e298 at a rate of 0.05.) A row whose gradient is 1e200 in one slot moves the fit
 /// under a constant rate and, its square infinite, not under AdaGrad.
 #[test]
 fn a_step_refuses_a_row_by_any_one_slot() {
@@ -1002,7 +1005,8 @@ fn a_step_refuses_a_row_by_any_one_slot() {
         x[pos] = 1e100;
 
         let mut m = fresh(LearningRate::Constant, 1e10);
-        m.step(&x, &[Some(1e100)], 0.0, 1e100);
+        m.step(&x, &[Some(1e100)], 0.0, 1.0);
+        m.beta[0][1 + pos] = 5e298;
         let before = m.coefficients()[0].clone();
         assert!(before[1 + pos] > 1e298, "slot {pos}: {before:?}");
         m.step(&[1.0; 4], &[Some(0.0)], 1.0, 1.0);
@@ -1085,33 +1089,39 @@ fn the_folded_check_decides_at_the_overflow_edge_of_each_term() {
 }
 
 /// The intercept's check inside `step`, at its own overflow edge,
-/// with every input inside the bound. A first row at 1e100 sets the
-/// slope to 5e298; a second, its feature at 1e-50, predicts 5e248, so
-/// the intercept's gradient `d·w` at a weight of 1e100 is infinite
-/// where the slope's, `d·z·w`, is 5e298 (and `d + w`, `d / w` are
-/// finite). The row is refused, as the short-circuit form refused it,
-/// and the fit does not move. Without an intercept no slot's gradient
-/// is `d·w`, and the same row moves the slope, to the bit.
+/// with every input inside the bound. After a first row that moves
+/// nothing, the slope is set by hand to 1.7e308 (no row within the
+/// bound takes it there at a rate of 0.05); a second row, its feature at
+/// 0.9, predicts 1.53e308, and its weight `5/3` reads `w/u` at 1.25 over
+/// the two rows' mean weight `4/3` (PLAN 788), so the intercept's gradient
+/// `d·w/u` is infinite where the slope's, `d·z·w/u`, is 1.72e308. The row is refused, as the
+/// short-circuit form refused it, and the fit does not move. Without an
+/// intercept no slot's gradient is `d·w/u`, and the same row moves the
+/// slope, to the bit.
 #[test]
 fn a_step_refuses_a_row_by_the_intercept_alone() {
+    let (y, w) = (0.0, 5.0 / 3.0);
     for fit_intercept in [true, false] {
         let mut c = cfg(1, SgdLoss::Squared);
         c.clip_gradient = f64::INFINITY;
         c.min_weight = 0.0;
         c.fit_intercept = fit_intercept;
         let mut m = Sgd::new(c).unwrap();
-        m.step(&[1e100], &[Some(1e100)], 0.0, 1e100);
+        m.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
+        *m.beta[0].last_mut().unwrap() = 1.7e308;
         let before = m.coefficients()[0].clone();
         let b1 = *before.last().unwrap();
-        assert!(b1 > 1e298, "{before:?}");
-        m.step(&[1e-50], &[Some(0.0)], 0.0, 1e100);
+        let pred = before.first().filter(|_| fit_intercept).unwrap_or(&0.0) + b1 * 0.9;
+        m.step(&[0.9], &[Some(y)], 0.0, w);
         let after = m.coefficients()[0].clone();
+        let unit = m.own_size(0);
+        let d = pred - y;
+        assert!(d.is_finite() && (d * (w / unit)).is_infinite());
         if fit_intercept {
             assert_eq!(after, before);
         } else {
-            let d = b1 * 1e-50;
-            assert!((d * 1e100).is_infinite());
-            let g = d * 1e-50 * 1e100 + 0.0 * b1;
+            let g = d * 0.9 * (w / unit) + 0.0 * b1;
+            assert!(g.is_finite());
             assert_eq!(after, vec![b1 - 0.05 * g]);
             assert!(after[0] < b1);
         }
@@ -1602,6 +1612,7 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
     let mut m = Sgd::new(c).unwrap();
     let (mut w_sum, mut s2, mut b) = (0.0f64, [0.0f64; 3], [0.0f64; 3]);
     let (mut kish_w, mut kish_w2, mut held) = (0.0f64, 0.0f64, false);
+    let (mut u_num, mut u_den) = (0.0f64, 0.0f64);
     // The scaler's weighted rows, decayed as its weight is, and each
     // feature's terms of its raw second moment, `w·x²`, and their squares,
     // undecayed until the switch (`crate::Warmup`).
@@ -1653,12 +1664,17 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
             (got - want).abs() <= 1e-10 * want.abs().max(1.0),
             "row {i}: {got} against {want}"
         );
+        // The step reads the row's weight over the weights' own size, the
+        // row in, aged as the target's weight is (PLAN 788).
+        u_num = lam * u_num + w;
+        u_den = lam * u_den + f64::from(w > 0.0);
+        let w_rel = w / (u_num / u_den);
         for f in 0..3 {
             if held {
-                let step = -0.1 * ((want - y) * z[f] * w + 0.01 * scale[f] * b[f]);
+                let step = -0.1 * ((want - y) * z[f] * w_rel + 0.01 * scale[f] * b[f]);
                 b[f] += step / scale[f];
             } else {
-                b[f] -= 0.1 * ((want - y) * z[f] * w + 0.01 * b[f]);
+                b[f] -= 0.1 * ((want - y) * z[f] * w_rel + 0.01 * b[f]);
             }
             s2[f] = lam_s * s2[f] + w * x[f] * x[f];
         }
@@ -1731,6 +1747,9 @@ fn adagrad_is_its_recursion() {
         let off = usize::from(fit_intercept);
         let k = 3 + off;
         let (mut b, mut g2) = (vec![0.0f64; k], vec![0.0f64; k]);
+        // The weights' own size `u`, the row in: a row's weight is read
+        // over it (PLAN 788).
+        let (mut u_num, mut u_den) = (0.0f64, 0.0f64);
         let mut s = 79u64;
         for i in 0..200 {
             let x = [lcg(&mut s), 2.0 * lcg(&mut s), 0.5 * lcg(&mut s)];
@@ -1750,9 +1769,12 @@ fn adagrad_is_its_recursion() {
                 (got - want).abs() <= 1e-12 * want.abs().max(1.0),
                 "intercept {fit_intercept}, row {i}: {got} against {want}"
             );
+            u_num = lam * u_num + w;
+            u_den = lam * u_den + f64::from(w > 0.0);
+            let w_rel = w / (u_num / u_den);
             for f in 0..k {
                 let pen = if f < off { 0.0 } else { 0.05 * b[f] };
-                let g = (want - y) * zrow[f] * w + pen;
+                let g = (want - y) * zrow[f] * w_rel + pen;
                 g2[f] += g * g;
                 b[f] -= 0.3 / (g2[f].sqrt() + 1e-8) * g;
             }
@@ -2035,6 +2057,12 @@ fn a_target_held_constant_is_learned_under_epsilon_insensitive() {
 /// 4.245156316660929]` and `[3.811314295083695, 0.6033274744442707,
 /// 4.811773607294475]`, the digests `0x64d4_76ea_964d_a496` and
 /// `0xf556_bcfe_7a79_a474`.
+/// Re-pinned for PLAN 788: the step reads a row's weight over the rows'
+/// mean weight, `w/m` with `m = Σλ^a w/Σλ^a` (about 1 for these weights
+/// from 0.5 to 1.5), where it read `w`. The picks were
+/// `[2.5011446126832855, 0.14621091844939738, 4.245028849837373]` and
+/// `[3.8288410154459034, 0.6037773589112128, 4.811283838288721]`, the
+/// digests `0xf2fe_8606_b5a9_35a7` and `0x26cc_4e82_700b_b0f5`.
 #[test]
 fn the_huber_and_squared_losses_did_not_move() {
     let run = |loss: SgdLoss| {
@@ -2074,12 +2102,12 @@ fn the_huber_and_squared_losses_did_not_move() {
     assert_ne!(huber.0, squared.0, "the cut binds on the outliers");
     for ((h, got), (digest, picks)) in [huber, squared].into_iter().zip([
         (
-            0xf2fe_8606_b5a9_35a7_u64,
-            [2.5011446126832855, 0.14621091844939738, 4.245028849837373],
+            0x9251_e0ae_26ee_1f69_u64,
+            [2.4782468125836847, 0.1461948833054718, 4.244322751251415],
         ),
         (
-            0x26cc_4e82_700b_b0f5_u64,
-            [3.8288410154459034, 0.6037773589112128, 4.811283838288721],
+            0x6d44_58d7_6e85_3e5b_u64,
+            [3.748758284829309, 0.6005166360156604, 4.810053895184973],
         ),
     ]) {
         assert_eq!(h, digest, "picks {got:?}");

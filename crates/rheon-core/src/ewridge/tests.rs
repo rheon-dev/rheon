@@ -3570,7 +3570,8 @@ fn closed_form_error(
 ///
 /// - through the origin, raw: `(E[zz'] + λI) β = E[zy] + λ c0`;
 /// - through the origin, standardized: the penalty per slot is `λ E[z_i²]`;
-/// - `ridge_scale`: `(W E[zz'] + λI) β = W E[zy] + λ c0`, `W` the weight;
+/// - `ridge_scale`: `(W E[zz'] + λ m I) β = W E[zy] + λ m c0`, `W` the
+///   weight and `m` the rows' mean weight (PLAN 788);
 /// - with an intercept: the slopes from the weighted covariance, with
 ///   `λ` (plain) or `λ Var(x_i)` (standardized), and `β_0 = ȳ − m·β`.
 #[test]
@@ -3590,6 +3591,7 @@ fn every_solve_is_its_closed_form_across_targets_and_ridges() {
         })
         .collect();
     let wsum: f64 = rows.iter().map(|r| r.2).sum();
+    let mw = wsum / rows.len() as f64;
     let mean = |f: &dyn Fn(&OracleRow) -> f64| -> f64 {
         rows.iter().map(|r| r.2 * f(r)).sum::<f64>() / wsum
     };
@@ -3681,6 +3683,8 @@ fn every_solve_is_its_closed_form_across_targets_and_ridges() {
                         let pen = |i: usize| {
                             if standardize {
                                 lam * mean(&|r| z(r, i) * z(r, i))
+                            } else if ridge_scale {
+                                lam * mw
                             } else {
                                 lam
                             }
@@ -4169,6 +4173,13 @@ fn the_row_error_inflation_is_the_leverage_of_its_definition() {
         let wq: f64 = rows.iter().map(|r| r.2 * r.2).sum();
         let n = ws * ws / wq;
         let mean = |f: &dyn Fn(&[f64]) -> f64| rows.iter().map(|r| r.2 * f(&r.0)).sum::<f64>() / ws;
+        // The sum-scale prior is `ridge` rows of the rows' mean weight (PLAN
+        // 788).
+        let lam = if ridge_scale {
+            lam * ws / rows.iter().filter(|r| r.2 > 0.0).count() as f64
+        } else {
+            lam
+        };
         // Task 274: within both sides' rounding, where it was `1e-10`
         // relative. The model's Gram carried along its run
         // ([`crate::ewcov::rounding::Rounding`]), the test's sums read off
@@ -4962,17 +4973,20 @@ fn the_row_error_inflation_has_each_slots_own_leverage() {
     assert!(out.iter().all(|v| *v == f64::INFINITY), "{out:?}");
 }
 
-/// Under `ridge_scale` the system is on the sum scale, `W E[zz'] + λI`,
-/// and a slope's share of its coefficient is `1 − λ [(W E[zz'] +
-/// λI)⁻¹]_ii`: the penalty the readiness reads is `λ`, as solved.
+/// Under `ridge_scale` the system is on the sum scale, `W E[zz'] + λ m I`
+/// (`m` the rows' mean weight, PLAN 788), and a slope's share of its
+/// coefficient is `1 − λ m [(W E[zz'] + λ m I)⁻¹]_ii`: the penalty the
+/// readiness reads is `λ m`, as solved.
 #[test]
 fn the_support_under_ridge_decay_is_the_sum_scale_systems() {
-    let lam = 5.0;
+    let ridge = 5.0;
     let mut c = cfg(2, 1);
-    c.ridge = vec![lam];
+    c.ridge = vec![ridge];
     c.ridge_scale = true;
     c.min_weight = 0.0;
     let (m, rows) = fitted(c, 25, 73);
+    let ws: f64 = rows.iter().map(|r| r.2).sum();
+    let lam = ridge * ws / rows.iter().filter(|r| r.2 > 0.0).count() as f64;
     let z = |x: &[f64], i: usize| if i == 0 { 1.0 } else { x[i - 1] };
     let a: Vec<Vec<f64>> = (0..3)
         .map(|i| {

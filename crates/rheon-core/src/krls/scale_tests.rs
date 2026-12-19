@@ -193,6 +193,9 @@ fn window_auto_scale_matches_lu_oracle_on_frozen_standardized_columns() {
 
         for i in 0..n {
             let was_frozen = m.scale_frozen();
+            // The ridge is `ridge` rows of the mean weight the window's
+            // factor was sized at (PLAN 788), as it stood for the prediction.
+            let sized = m.ridge_unit();
             let step = m.step(&xs[i], &[Some(ys[i][0])], 1.0, ws[i]);
             if !was_frozen {
                 assert!(step.pred[0].is_nan());
@@ -224,7 +227,7 @@ fn window_auto_scale_matches_lu_oracle_on_frozen_standardized_columns() {
                     &scaled_train,
                     &ys[lo..i],
                     &ws[lo..i],
-                    cfg.ridge,
+                    cfg.ridge * sized,
                     cfg.fit_intercept,
                     &scaled_q,
                 )[0];

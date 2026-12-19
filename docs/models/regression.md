@@ -63,10 +63,12 @@ W' &= \lambda W + w && \text{(weight\_sum, over every row)} \\
 W'_j &= \lambda W_j + w && \text{(where } y_j \text{ is present; } \lambda W_j \text{ otherwise)} \\
 S'_j &= \frac{\lambda W_j S_j + w\, z z^\top}{W'_j}, & \eta'_j &= \frac{\lambda W_j \eta_j + w\, z\, y_j}{W'_j} \\
 \texttt{ridge\_scale="mean":}\quad &(S_j + P)\,\beta_j = \eta_j + P \beta_0 && (P = \mathop{\mathrm{diag}}\nolimits(0, p_1, \dots, p_k)) \\
-\texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot I)\,\beta_j = W_j \eta_j + p \cdot \text{ridge} \cdot \beta_0 && (p = \text{cumulative decay},\; \beta_0 = \texttt{coef\_prior}) \\
+\texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot m_j I)\,\beta_j = W_j \eta_j + p \cdot \text{ridge} \cdot m_j \beta_0 && (p = \text{cumulative decay},\; m_j = \tfrac{\sum \lambda^a w}{\sum \lambda^a},\; \beta_0 = \texttt{coef\_prior}) \\
 \texttt{evidence=True:}\quad &\max_{\alpha, \lambda}\; \log p(y \mid \alpha, \lambda), \qquad \text{pred\_std} = \sqrt{\frac{1}{\alpha} + z^\top \Sigma z}
 \end{aligned}
 ```
+
+Under `ridge_scale="sum"`, `ridge` counts rows of the stream's own size. Here `m_j` is the mean weight of the rows that taught target `j`, each counted by its decay since (`λ^a`). Weights times any constant give the same fit, and at weights of 0 and 1 `m_j` is exactly 1.
 
 **Variance-relative default ridge (`ridge_factor`).** When `ridge` is left unset with `standardize=False` and `ridge_scale="mean"`, each slope penalty scales with its feature variance: $`p_i = \texttt{ridge\_factor} \cdot c_{ii}`$ (default `ridge_factor=1e-6`, where $`c_{ii}`$ is feature $`i`$'s centered variance, or raw second moment without an intercept). That makes default fits scale-equivariant across arbitrary feature units and drops zero-variance columns (coefficient `0`). Passing an explicit `ridge` puts `ridge` in raw squared units ($`p_i = \text{ridge}`$), or dimensionless correlation units when `standardize=True`.
 
@@ -169,7 +171,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`). Because `A` is a sum, row weights enter on the sum scale and larger weights overwhelm the prior sooner ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
+`A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`). `delta` counts rows of the stream's own size, the learned rows' decayed mean weight `m = Σ λ^a w / Σ λ^a` (`a` a row's age). The prior due is `delta · T · m`, `T` the product of the decays since the start. So weights times any constant give the same fit, and at weights of 0 and 1 `m` is exactly 1 ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
 
 ```math
 \begin{aligned}
@@ -177,6 +179,8 @@ A' &= \lambda A + w\, z z^\top, & b'_j &= \lambda b_j + w\, y_j\, z, & \beta_j &
 A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
 \end{aligned}
 ```
+
+The prior sits inside the factor, and changing it there costs `k` rank-1 updates, `O(k³)`. So the factor keeps the prior at the mean weight it was last sized at, `m_s`, and re-sizes it to `m` only when the difference could show. That is when `√delta · T · |m − m_s| / m` exceeds `0.001 · √(W / m)`, `W` the learned rows' decayed weight. That keeps each prediction within about `0.001` of its own standard error of the one a prior re-sized on every row gives. At weights of 0 and 1, or all equal, `m` never moves and nothing is re-sized. On streams of uneven weight most re-sizes fall early, while the prior is still a large share of the fit: the threshold grows with `√W` as the prior's share `T` falls. Over 100,000 rows of five features at log-normal weights, counted in instructions, `rls` costs 1.02 times what an absolute prior costs at a half-life of 200, and 1.03 times without decay.
 
 #### Example
 
@@ -226,7 +230,7 @@ Alternatives and multi-target notes:
 
 #### Notes
 
-**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9`. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
+**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9` at weights all equal (and at weights of 0 and 1). At uneven weights it agrees within the re-size rule's share of the standard error above, as `ewridge` adds the prior at the exact `m` on each solve. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
 
 ### `lasso` — lasso path, its penalty chosen as it runs
 
@@ -562,7 +566,7 @@ Related models and guides:
 - [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): least-squares fit on identical running sums.
 - [`quantile`](#quantile--robust-regression): conditional quantile regression sharing the same sums, MAD scale, and refit mechanism.
 - [`sgd`](#sgd--stochastic-gradient-descent) with `loss="huber"`: `O(k)` per-row Huber steps.
-- [`rls`](#rls--recursive-least-squares): reproduced within `1e-9` by `huber` with `ridge_scale="sum"`, `huber_delta=inf`, `solve_every=0`, and `ridge` equal to `rls`'s `delta`.
+- [`rls`](#rls--recursive-least-squares): reproduced within `1e-9` by `huber` with `ridge_scale="sum"`, `huber_delta=inf`, `solve_every=0`, and `ridge` equal to `rls`'s `delta`, at weights all equal.
 - [Run algorithm H over one Gram](../how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram): exact offline Huber regression from a shared Gram in two passes per iteration.
 - [Bound a run's memory](../how-to/bound-memory.md#bound-the-rows-a-refit-holds): capping cross-group refit memory via `refit_budget`.
 - [Reproduce an earlier version's fit](../how-to/reproduce-an-earlier-versions-fit.md): disabling the initial refit with `huber_refit_rows=0`.
@@ -573,7 +577,7 @@ See [The robust scale and the refit of the first rows](../explanation/robust-sca
 
 **Initial refit sizing and iteration cap.** The refit executes once, and subsequent per-row throughput stays within `2%` of normal speed. By default, `huber_refit_rows` scales at `10` rows per feature above `50` and disables itself above `100` features (where one target's buffer would exceed `0.8 MB`), though an explicit count works at any width. Passing a count smaller than the number of coefficients (such as `200` rows at `1,000` features) leaves the problem ridge-dominated and hits the `200`-pass iteration cap (~`9 s` once, logged in `solve_failures`). Although a `50`-pass cap would take ~`2 s` there, `200` passes is needed for heavy one-sided contamination. Across `3,000` streams (`50`–`500` rows, up to `45%` one-sided shifts), `50` passes hit the cap on `127` streams for `huber` versus `8` at `200` passes (slowest: `428` passes). For `sgd(loss="huber")`, those counts were `149` and `9` (all nine above `39%` contamination).
 
-**Reference parity.** One-pass `huber` matches a NumPy reference of its exact recursion within `1e-12` of `1 + |pred|` (max observed `1.9e-15`), and its initial refit matches statsmodels' `RLM` within `1e-5`. With `huber_delta=inf`, `ridge_scale="sum"`, and solving every row, it matches `rls` (`delta=ridge`) within `1e-9`. Against a full-stream offline objective such as scikit-learn's `HuberRegressor`, online `huber` lands close rather than exact for two structural reasons:
+**Reference parity.** One-pass `huber` matches a NumPy reference of its exact recursion within `1e-12` of `1 + |pred|` (max observed `1.9e-15`), and its initial refit matches statsmodels' `RLM` within `1e-5`. With `huber_delta=inf`, `ridge_scale="sum"`, and solving every row, it matches `rls` (`delta=ridge`) within `1e-9` at weights all equal. Against a full-stream offline objective such as scikit-learn's `HuberRegressor`, online `huber` lands close rather than exact for two structural reasons:
 
 | reason | applies to |
 |---|---|
@@ -767,7 +771,7 @@ Online stochastic gradient descent taking one gradient step per row across six l
 | **Use when** | Wide feature sets require $O(k)$ per-row updates across squared, Huber, quantile, epsilon-insensitive, Poisson, or logistic losses; use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact $O(k^2)$ fits. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
 | **Cost & state** | $O(k)$ per-row gradient step ($O(k \log k)$ with simplex bounds); $O(k)$ state per target. |
-| **Decay & window** | `half_life` decays `weight_sum`, scaler, loss scales, and AdaGrad sums, and sets the default `inv_scaling` rate `1/(1 + λW)` when neither `schedule` nor `learning_rate` is given (coefficients themselves do not shrink on gaps); refuses `window_size`. |
+| **Decay & window** | `half_life` decays `weight_sum`, scaler, loss scales, and AdaGrad sums, and sets the default `inv_scaling` rate `1/(1 + λW/w̄)` when neither `schedule` nor `learning_rate` is given (coefficients themselves do not shrink on gaps); refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); automatic per-row step cap guards overshoot. |
 
 Use `sgd` when per-row learning must stay `O(k)` for `k` features without solving linear systems. With `loss="poisson"`, it fits count targets in `O(k)` per row (compared to `O(k³)` Newton steps in [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)), and it supports slope bounds and sum constraints (`coef_min`, `coef_max`, `coef_sum`) for problems like portfolio weights. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact `O(k²)` ridge regression, [`huber`](#huber--robust-regression) or [`quantile`](#quantile--robust-regression) for moment-based robust or quantile regression, and [`pa`](#pa--passive-aggressive-regression) when you want closed-form steps with no learning rate.
@@ -776,24 +780,27 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Let `p` be the pre-row prediction, `h` the inverse link, `d` the loss derivative with respect to `eta`, `lrᵢ` the step size for coefficient `i`, and `Gᵢ` AdaGrad's decayed sum of squared gradients. Each unweighted per-unit loss gradient (and slope `l2` term) is clipped to `clip = clip_gradient · u` before multiplying by row weight `w`, so uniform weight rescaling does not distort clipping. Under `standardize=False` (`z = [1, x]` in raw caller units), each row takes:
+Let `p` be the pre-row prediction, `h` the inverse link, `d` the loss derivative with respect to `eta`, `lrᵢ` the step size for coefficient `i`, and `Gᵢ` AdaGrad's decayed sum of squared gradients. Each unweighted per-unit loss gradient (and slope `l2` term) is clipped to `clip = clip_gradient · u` before multiplying by the row's weight over the weights' own size, `w / w̄` (below), so uniform weight rescaling does not distort clipping. Under `standardize=False` (`z = [1, x]` in raw caller units), each row takes:
 
 ```math
 \begin{aligned}
 \eta &= z^\top \beta, \qquad p = h(\eta), \qquad d = \frac{\partial L}{\partial \eta} \\
-g_0 &= \mathop{\mathrm{clamp}}\nolimits(d,\, \pm \text{clip}) \cdot w, \qquad g_i = \mathop{\mathrm{clamp}}\nolimits(d \cdot z_i,\, \pm \text{clip}) \cdot w + \mathop{\mathrm{clamp}}\nolimits(l_2 \beta_i,\, \pm \text{clip}) && \text{(no } l_2 \text{ on intercept)} \\
+\bar w &= \frac{\sum_r \lambda^{a_r} w_r}{\sum_r \lambda^{a_r}} \qquad \text{(the rows that carried the target, this row in)} \\
+g_0 &= \mathop{\mathrm{clamp}}\nolimits(d,\, \pm \text{clip}) \cdot \frac{w}{\bar w}, \qquad g_i = \mathop{\mathrm{clamp}}\nolimits(d \cdot z_i,\, \pm \text{clip}) \cdot \frac{w}{\bar w} + \mathop{\mathrm{clamp}}\nolimits(l_2 \beta_i,\, \pm \text{clip}) && \text{(no } l_2 \text{ on intercept)} \\
 \beta_i &\leftarrow \beta_i - \text{lr}_i g_i, \qquad \text{lr}_i = \begin{cases}
 \text{learning\_rate}, & \texttt{schedule="constant"} \\
-\text{learning\_rate} / (1 + \lambda W)^{\text{power}}, & \texttt{schedule="inv\_scaling"} \\
+\text{learning\_rate} / (1 + \lambda W / \bar w)^{\text{power}}, & \texttt{schedule="inv\_scaling"} \\
 \text{learning\_rate} / (\sqrt{G_i} + 10^{-8} u), & \texttt{schedule="adagrad"} \\
 1 / (\alpha (t_0 + t)), & \texttt{schedule="optimal"}\; (\alpha = l_1 + l_2 > 0)
 \end{cases}
 \end{aligned}
 ```
 
-With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·w·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
+With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·(w/w̄)·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
 
-Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `1 / (1 + λW)` starts at `1 / t` and approaches `1 − λ`, matching the stream's half-life. Without decay (`half_life=inf`), omitting them keeps `schedule="constant"` with `learning_rate=0.01`. Setting `learning_rate` explicitly without `schedule` keeps `schedule="constant"`, and setting `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and `power=0.5`. On strongly correlated features under a long half-life, first-order convergence along weak eigenvectors scales as `1 / ((1 − λ)·λ_min)`. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features are strongly correlated.
+Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `(w/w̄) / (1 + λW/w̄) = w / (w̄ + λW)` is the running mean's `1 / t` at weights all equal, whatever their size, and approaches `1 − λ`, matching the stream's half-life.
+
+`w̄` is the weights' own size: the rows' mean weight, each row counted by its decay since (`λ^a`). A row's weight is read over it wherever the step reads the weight: the gradient, the inverse-scaling rate, the step cap and the intercept's running-mean comparison below. So `learning_rate`, `l1` and `l2` mean the same, and the fit is the same, at weights times any constant: weights in grams or in kilograms fit alike. `w̄` is `c` at weights all `c` and exactly 1 at weights of 0 and 1. The first row is the stream's own size whatever its weight, and a row far heavier than the rest makes the rest light beside it until it fades. Without decay (`half_life=inf`), omitting them keeps `schedule="constant"` with `learning_rate=0.01`. Setting `learning_rate` explicitly without `schedule` keeps `schedule="constant"`, and setting `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and `power=0.5`. On strongly correlated features under a long half-life, first-order convergence along weak eigenvectors scales as `1 / ((1 − λ)·λ_min)`. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features are strongly correlated.
 
 The unit factor `u` makes gradient clipping and AdaGrad's epsilon scale-invariant. Under `squared` and `huber` losses (whose gradients share target units), `u` equals the target spread `s_y`, and clipping waits until `s_y` is defined. Under the other four losses (whose gradients are signs, counts, or probability errors), `u = 1`.
 
@@ -816,7 +823,7 @@ Under the default `standardize=True`, steps operate on standardized features `z�
 \beta_i \leftarrow \beta_i - \frac{\text{lr}_i g_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 - \text{lr}_0 g_0 + \sum_i \frac{m_i\, \text{lr}_i g_i}{s_i}
 ```
 
-For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count:
+For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count (the rate's gain on the intercept is `lr·w/w̄`, so `a > rate` reads `lr·W_y/w̄ < 1`):
 
 ```math
 \begin{aligned}
@@ -912,15 +919,18 @@ Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the t
 \min(c,\; \text{loss} / q), & \texttt{mode="pa1"} \\
 \text{loss} / (q + 1 / (2 c)), & \texttt{mode="pa2"}
 \end{cases} \\
-\beta &\leftarrow \beta + \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \cdot z
+u &= \frac{\sum \lambda^{a} w}{\sum \lambda^{a}} \\
+\beta &\leftarrow \beta + \min(w / u, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \cdot z
 \end{aligned}
 ```
+
+`u` is the weights' own size: the rows' mean weight, each row counted by its decay since (`λ^a`), over the rows that carried the target, the current row in. It is 1 at weights of 0 and 1, so a row of that size takes its whole step, a lighter one the share `w / u`, and a heavier one counts as one of it; weights times any constant give the same fit.
 
 Under the default `standardize=True`, `sgd`'s scaler forms standardized vector `z̃` in place of `z`. After scaler warm-up, coefficients remain in caller units and each step maps back using the row's running means `mᵢ` and standard deviations `sᵢ`:
 
 ```math
 \begin{aligned}
-\text{step} &= \min(w, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \\
+\text{step} &= \min(w / u, 1) \cdot \tau \cdot \mathop{\mathrm{sign}}\nolimits(y - p) \\
 \beta_i &\leftarrow \beta_i + \frac{\text{step} \cdot \tilde{z}_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 + \text{step} - \sum_i \frac{m_i \cdot \text{step} \cdot \tilde{z}_i}{s_i}
 \end{aligned}
 ```
@@ -1009,14 +1019,17 @@ Let `β` be the working coefficient vector, `zz`, `n`, and `d` be per-coordinate
 \end{cases} \qquad \text{(slopes)} \\
 p &= \mathop{\mathrm{sigmoid}}\nolimits\!\bigl(\mathop{\mathrm{clamp}}\nolimits(z^\top \beta,\, \pm 30)\bigr) \qquad \bigl(\text{or } m_y + s_y (z^\top \beta) \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
 zz_i &\leftarrow \lambda_t zz_i, \qquad n_i \leftarrow \lambda_t^2 n_i, \qquad d_i \leftarrow \lambda_t d_i \qquad \text{(on each learned row)} \\
-g_i &= (p - y)\, z_i\, w \qquad \bigl(\text{divided by } s_y \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
-v_i &= \begin{cases} p(1 - p)(z_i w)^2, & \texttt{loss="logistic"} \text{ with finite } \texttt{half\_life} \\ g_i^2, & \text{otherwise} \end{cases}, \qquad s_i = \frac{\sqrt{n_i + v_i} - \sqrt{n_i}}{\alpha} \\
+\bar w &= \frac{\sum_r \lambda^{a_r} w_r}{\sum_r \lambda^{a_r}} \qquad \text{(the rows that taught the target, this row in)} \\
+g_i &= (p - y)\, z_i\, w / \bar w \qquad \bigl(\text{divided by } s_y \text{ under } \texttt{loss="squared"} \text{ with } \texttt{standardize=True}\bigr) \\
+v_i &= \begin{cases} p(1 - p)(z_i w / \bar w)^2, & \texttt{loss="logistic"} \text{ with finite } \texttt{half\_life} \\ g_i^2, & \text{otherwise} \end{cases}, \qquad s_i = \frac{\sqrt{n_i + v_i} - \sqrt{n_i}}{\alpha} \\
 g_i &\leftarrow \mathop{\mathrm{clamp}}\nolimits\!\bigl(g_i,\; \pm \texttt{max\_step} \cdot (r'_i + l_{2,i})\bigr) \qquad \text{(when } \texttt{max\_step} \text{ is finite; } l_{2,0} = 0\text{)} \\
 zz_i &\leftarrow zz_i + g_i - s_i \beta_i, \qquad n_i \leftarrow n_i + v_i, \qquad d_i \leftarrow d_i + s_i
 \end{aligned}
 ```
 
-**Decayed logistic Fisher information, log-odds clamp, and `max_step`.** Under `loss="logistic"` with a finite `half_life`, `n_i` accumulates predictable Fisher information $p(1 - p)(z_i w)^2$ instead of realized $g_i^2$. That removes correlation between the step denominator and the row's own target so rare-event probabilities stay calibrated. Clamping log-odds $z^\top \beta$ to $\pm 30$ before `sigmoid` keeps predictions inside $(0, 1)$ so gradients do not underflow after separable windows. `max_step` bounds each coordinate's single-row working move $|\Delta \beta_i|$ (default `1.0` under decayed logistic, `float("inf")` under `half_life=inf` or `loss="squared"`).
+**Row weights.** `w̄` is the weights' own size: the rows' mean weight, each row counted by its decay since. Read over it, a row's weight makes `alpha`, `beta`, `l1` and `l2` worth the same number of rows, and the fit the same, at weights times any constant. Read in its own units, weights times `1e-3` made the proximal prior and penalties a thousand times the rows' worth. `w̄` is exactly 1 at weights of 0 and 1.
+
+**Decayed logistic Fisher information, log-odds clamp, and `max_step`.** Under `loss="logistic"` with a finite `half_life`, `n_i` accumulates predictable Fisher information $p(1 - p)(z_i w / \bar w)^2$ instead of realized $g_i^2$. That removes correlation between the step denominator and the row's own target so rare-event probabilities stay calibrated. Clamping log-odds $z^\top \beta$ to $\pm 30$ before `sigmoid` keeps predictions inside $(0, 1)$ so gradients do not underflow after separable windows. `max_step` bounds each coordinate's single-row working move $|\Delta \beta_i|$ (default `1.0` under decayed logistic, `float("inf")` under `half_life=inf` or `loss="squared"`).
 
 **Aged proximal prior and telescoping rate.** Because round 0's `beta / alpha` starts in `d` and `n` decays by $\lambda_t^2$, `d_i` telescopes at every step to $p_t (\beta / \alpha) + \sqrt{n_i} / \alpha$, where $p_t$ is cumulative decay since the target's first learned row. Without decay ($\lambda_t = 1$), `r_i` equals $(\beta + \sqrt{n_i}) / \alpha$, matching river's `FTRLProximal` on every slope (and every coordinate when `fit_intercept=False` or `l1 = l2 = 0`).
 

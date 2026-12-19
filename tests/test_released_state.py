@@ -956,6 +956,17 @@ for _name in KALMAN_DISCOUNT:
 #: row the release served). What the reading leaves alone is held
 #: (`_own_size`).
 OWN_SIZE: dict[str, str] = {name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "glm"}
+#: The workload's `pa`, `ftrl` and `sgd` specs, which read a row's weight in
+#: their steps over the weights' own size `u = Σλ^a w / Σλ^a` since PLAN
+#: 788 (the next release's Changed; rule 5's eighty-seventh exception, the
+#: user's, 2026-12-18: "Switch"), by the newest release whose files it
+#: covers. A released file keeps no `u`: it loads with `u` at 1 for its
+#: history and goes on under the new reading from its fit as saved, so on
+#: the probe's weighted rows its fit and every field read from it are its
+#: own, held as `glm`'s are (`_own_size`), with no gate between them.
+STEPS_OWN_SIZE: dict[str, str] = {
+    name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind in ("pa", "ftrl", "sgd")
+}
 #: The reasons a row of an `OWN_SIZE` spec may be withheld for where the
 #: release's served it, or served where the release's withheld it: the gates
 #: that read the fit's error at the weights' own size.
@@ -967,6 +978,37 @@ DECLARED.update(
         for name, since in OWN_SIZE.items()
     }
 )
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: `pa`, `ftrl` and `sgd` read a row's "
+        "weight in the stream's own unit"
+        for name, since in STEPS_OWN_SIZE.items()
+    }
+)
+#: The workload's `rls` and `krls` specs, whose prior and ridge count rows of
+#: the learned rows' decayed mean weight `m = Σλ^a w / Σλ^a` since PLAN 788
+#: (the same Changed entry and exception), where they were absolute, by the
+#: newest release whose files it covers: a fit from the start moves. A
+#: released file keeps no `m`: it loads with the prior or ridge its factor
+#: holds read as sized at `m = 1`, its history at 1. `rls` re-sizes its
+#: prior only once the mean has moved by about 0.001 of a prediction's
+#: standard error from the one it holds, which on the probe's second half,
+#: after a first half's weight, it never does: it goes on as the release did,
+#: to the bit. `krls`'s refits its window or adds the ridge at each solve
+#: under a decay, so its continuation is its own, held as `glm`'s is
+#: (`_own_size`).
+PRIORS_MOVED: dict[str, str] = {
+    name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind in ("rls", "krls")
+}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: `rls`'s prior and `krls`'s ridge "
+        "count rows of the stream's own size"
+        for name, since in PRIORS_MOVED.items()
+    }
+)
+OWN_SIZE.update(STEPS_OWN_SIZE)
+OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "krls"})
 
 KISH_FLOOR: dict[str, str] = {
     name: "2.1.0"
@@ -2257,7 +2299,14 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         and not _read_at_the_row(n, version)
     ]
     assert used["pit"] == len(pit), used
-    ftrl_specs = [n for n in names if _version(version) <= _version(FTRL_AGED.get(n, "0.0.0"))]
+    # An `ftrl` file read at the weights' own size since 788 is held by
+    # `_own_size`, which the ageing's rule comes before no longer.
+    ftrl_specs = [
+        n
+        for n in names
+        if _version(version) <= _version(FTRL_AGED.get(n, "0.0.0"))
+        and not _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))
+    ]
     assert bool(used["ftrl_aged"]) == bool(ftrl_specs), used
     kalman_specs = [
         n for n in names if _version(version) <= _version(KALMAN_DISCOUNT.get(n, "0.0.0"))

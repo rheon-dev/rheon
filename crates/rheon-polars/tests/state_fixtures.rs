@@ -4958,6 +4958,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_first_rows::tier_a(&kind, &again, current, f, &what);
             } else if prior_at_read::kept(schema, f.name) {
                 prior_at_read::tier_a(&kind, &again, current, f, &what);
+            } else if own_size_788::kept(schema, f.name) {
+                // Rule 5's eighty-seventh exception (PLAN 788).
+                own_size_788::tier_a(&kind, &again, current, f, &what);
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.
                 hst_reference_weight::tier_a(&kind, &again, current, f, &what);
@@ -5048,7 +5051,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     CONTINUES_WITHIN
                 };
-                let within = &[within, &hac_review::within(schema, f.name)].concat();
+                let within = &[
+                    within,
+                    &hac_review::within(schema, f.name),
+                    &own_size_788::within(schema, f.name),
+                ]
+                .concat();
                 // Rule 5's fifty-ninth exception.
                 let (got, want) = if w2_seeded::kept(schema, f.name) {
                     w2_seeded::brier_restarted(got, &want, &format!("{what}: {name}"))
@@ -5681,6 +5689,8 @@ mod moments_seeded;
 mod moved_since;
 #[path = "state_fixtures_extra/old_horizon.rs"]
 mod old_horizon;
+#[path = "state_fixtures_extra/own_size_788.rs"]
+mod own_size_788;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
 mod pit_seeded;
 #[path = "state_fixtures_extra/prior_at_read.rs"]

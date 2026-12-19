@@ -1,0 +1,362 @@
+// A factor on every weight moves no fit (PLAN 788, after `glm`'s 782).
+//
+// A weight says how much a row counts against the others: weights times `c`
+// are the same rows in other units. A prior or a ridge stated in rows, and a
+// learning rate, are read in the stream's own unit of weight -- the rows'
+// decayed mean weight `m = Σλ^a w / Σλ^a`, exactly 1 at weights of 0 and 1
+// -- so the stream at weights times `c` gives the same predictions and the
+// same nulls. At a power of two every sum, ratio and step scales by that
+// power exactly, so the doubles are the same to the bit; at `1e-3` and `1e3`
+// they move by roundings, within 1e-9, and no row's null moves. A prior held
+// in a factor and re-sized when it is off by a share of the prediction's
+// standard error (`rls`, `krls` without decay or in a window) decides each
+// re-size by a comparison: at a scale that is not a power of two a tie at
+// the rounding can fall the other way, which moves the rows after it by up
+// to that share, so there it is held within 1e-4 of the prediction. Each model's floor is the
+// default one, Kish's size, which is free of the weights' unit; a
+// `min_weight` given is a weight, compared with `n_eff` (hard rule 8), and
+// moves with them by design.
+
+/// Uneven weights from 0.1 to about 6.7, a zero every 13th row.
+fn scale_weight(i: usize) -> f64 {
+    if i % 13 == 5 {
+        0.0
+    } else {
+        0.1 * (1.0 + (i as f64 * 0.618_033_988_749_895).fract() * 4.2).exp()
+    }
+}
+
+/// Two features, two targets (the second null every seventh row), a
+/// linear signal with noise: `n` rows.
+fn scale_rows(n: usize) -> Vec<(Vec<f64>, Vec<Option<f64>>)> {
+    let mut s = 788_u64;
+    (0..n)
+        .map(|i| {
+            let x = vec![lcg(&mut s) * 2.0, lcg(&mut s) + 0.5];
+            let e = 0.3 * lcg(&mut s);
+            let y0 = 1.0 + 0.8 * x[0] - 0.5 * x[1] + e;
+            let y1 = (i % 7 != 3).then_some(-0.4 + 0.3 * x[0] + x[1] - e);
+            (x, vec![Some(y0), y1])
+        })
+        .collect()
+}
+
+/// Each row's predictions from `build()` at the weights times `c` (or at
+/// weights of 0 and 1 where `unit`), its `min_weight` floor reading Kish's
+/// size, as the default floor does.
+fn scaled_preds<M: OnlineModel>(build: &dyn Fn() -> M, c: f64, unit: bool) -> Vec<Vec<f64>> {
+    let mut m = build();
+    m.set_min_weight_kish(true);
+    let targets = m.n_targets();
+    scale_rows(400)
+        .iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            let w = if unit {
+                f64::from(i % 13 != 5)
+            } else {
+                scale_weight(i)
+            };
+            m.step(x, &y[..targets], 1.0, w * c).pred
+        })
+        .collect()
+}
+
+/// `build()`'s predictions at weights times `2^±10` are those at weights
+/// times 1 to the bit; at `1e-3` and `1e3` they are served on the same rows
+/// and agree within 1e-9. `None` where they do, else the first row that
+/// parts, and how.
+fn scale_free<M: OnlineModel>(build: &dyn Fn() -> M) -> Option<String> {
+    scale_free_within(build, 1e-9)
+}
+
+/// [`scale_free`], at a scale that is not a power of two within `tol` of
+/// the prediction.
+fn scale_free_within<M: OnlineModel>(build: &dyn Fn() -> M, tol: f64) -> Option<String> {
+    let one = scaled_preds(build, 1.0, false);
+    let served = one.iter().flatten().filter(|p| p.is_finite()).count();
+    assert!(served > 300, "only {served} predictions served");
+    for c in [2f64.powi(-10), 2f64.powi(10), 1e-3, 1e3] {
+        let exact = c.log2().fract() == 0.0;
+        for (i, (a, b)) in one.iter().zip(scaled_preds(build, c, false)).enumerate() {
+            for (j, (&a, &b)) in a.iter().zip(&b).enumerate() {
+                let same = if exact {
+                    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+                } else {
+                    a.is_finite() == b.is_finite()
+                        && (!a.is_finite() || (a - b).abs() <= tol * a.abs().max(1.0))
+                };
+                if !same {
+                    return Some(format!("x{c} row {i} target {j}: {a} against {b}"));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn assert_scale_free<M: OnlineModel>(what: &str, build: &dyn Fn() -> M) {
+    if let Some(e) = scale_free(build) {
+        panic!("{what}: a factor on every weight moved the fit: {e}");
+    }
+}
+
+/// [`assert_scale_free`] for a prior held lazily: tolerant of a re-size
+/// decided a row apart at a scale that is not a power of two.
+fn assert_scale_free_lazily<M: OnlineModel>(what: &str, build: &dyn Fn() -> M) {
+    if let Some(e) = scale_free_within(build, 1e-4) {
+        panic!("{what}: a factor on every weight moved the fit: {e}");
+    }
+}
+
+fn pa_scaled(mode: PaMode, standardize: bool, average: bool) -> Pa {
+    Pa::new(PaCfg {
+        mode,
+        standardize,
+        average,
+        eps: 0.01,
+        ..pa_cfg()
+    })
+    .unwrap()
+}
+
+/// **`pa`'s step reads a row's weight over the stream's own unit**,
+/// `min(w/u, 1)`: a row of the stream's own size takes the whole projection,
+/// a lighter one its share. In the weight's own units a stream at weights
+/// times `1e-3` took a thousandth of each step.
+#[test]
+fn pa_is_free_of_the_weights_unit() {
+    for mode in [PaMode::Pa, PaMode::Pa1, PaMode::Pa2] {
+        for standardize in [false, true] {
+            for average in [false, true] {
+                assert_scale_free(&format!("pa {mode:?} {standardize} {average}"), &|| {
+                    pa_scaled(mode, standardize, average)
+                });
+            }
+        }
+    }
+}
+
+/// Models already free of the weights' unit, held so: `ewridge`'s default
+/// ridge (a penalty on the means), `lasso`, `huber` and `quantile` at their
+/// default ridge. Their floors here are none (`min_weight` 0) where a model's
+/// floor reads no Kish size.
+#[test]
+fn the_mean_form_models_are_free_of_the_weights_unit() {
+    assert_scale_free("ewridge", &|| {
+        EwRidge::new(EwRidgeCfg {
+            ridge: vec![0.1],
+            min_weight: 0.0,
+            ..ewridge_cfg()
+        })
+        .unwrap()
+    });
+    assert_scale_free("lasso", &|| {
+        Lasso::new(LassoCfg {
+            min_weight: 0.0,
+            ..lasso_cfg()
+        })
+        .unwrap()
+    });
+    for loss in ROBUST_LOSSES {
+        assert_scale_free(&format!("{loss:?}"), &|| Robust::new(robust_cfg(loss)).unwrap());
+    }
+}
+
+/// The weights' own unit is 1 to the bit at weights of 0 and 1, so such a
+/// stream keeps none and writes none: its state's bytes are the bytes a
+/// build before PLAN 788 wrote, and every number it reports is the same.
+#[test]
+fn weights_of_zero_and_one_keep_no_unit() {
+    let mut m = pa_scaled(PaMode::Pa1, true, true);
+    for (i, (x, y)) in scale_rows(200).iter().enumerate() {
+        m.step(x, y, 1.0, f64::from(i % 13 != 5));
+    }
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    assert!(
+        !bytes.windows(8).any(|w| w == b"own_size"),
+        "a stream of weights 0 and 1 wrote its unit"
+    );
+}
+
+/// **`ftrl`'s gradient reads a row's weight over the stream's own unit**,
+/// `(p − y)·z·w/u`, so `beta/alpha`, `l1` and `l2` weigh against sums in
+/// rows of the stream's own size. In the weight's own units they were a
+/// prior of fixed mass: at weights times `1e-3` a thousand times stronger.
+#[test]
+fn ftrl_is_free_of_the_weights_unit() {
+    for (loss, l1, l2) in [
+        (FtrlLoss::Squared, 0.0, 1.0),
+        (FtrlLoss::Squared, 0.05, 0.0),
+        (FtrlLoss::Logistic, 0.0, 1.0),
+    ] {
+        for standardize in [false, true] {
+            for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+                assert_scale_free(&format!("ftrl {loss:?} {l1} {l2} {standardize}"), &|| {
+                    Ftrl::new(FtrlCfg {
+                        loss,
+                        l1,
+                        l2,
+                        standardize,
+                        decay,
+                        ..ftrl_cfg()
+                    })
+                    .unwrap()
+                });
+            }
+        }
+    }
+}
+
+/// **`sgd`'s step reads a row's weight over the stream's own unit**: the
+/// gradient's `w` is `w/u`, the rate's cap reads the row's curvature at it,
+/// the level's running mean hands over when `lr·W/u` reaches 1, and the
+/// inverse-scaling rate anneals with the weight in rows of that size,
+/// `lr / (1 + λW/u)^p`. In the weight's own units a stream at weights times
+/// `1e-3` took a thousandth of every step under a constant rate.
+#[test]
+fn sgd_is_free_of_the_weights_unit() {
+    let schedules = [
+        (LearningRate::Constant, 0.02),
+        (LearningRate::InvScaling { power: 0.25 }, 0.05),
+        (LearningRate::AdaGrad, 0.1),
+        (LearningRate::Optimal, 1e-3),
+    ];
+    let losses = [
+        SgdLoss::Squared,
+        SgdLoss::Huber { delta: 1.0 },
+        SgdLoss::EpsilonInsensitive { eps: 0.1 },
+        SgdLoss::Logistic,
+    ];
+    for (schedule, learning_rate) in schedules {
+        for loss in losses {
+            for standardize in [false, true] {
+                let what = format!("sgd {schedule:?} {loss:?} {standardize}");
+                assert_scale_free(&what, &|| {
+                    Sgd::new(SgdCfg {
+                        schedule,
+                        learning_rate,
+                        loss,
+                        standardize,
+                        l2: if matches!(schedule, LearningRate::Optimal) {
+                            0.1
+                        } else {
+                            0.0
+                        },
+                        ..sgd_cfg()
+                    })
+                    .unwrap()
+                });
+            }
+        }
+    }
+    for (what, cfg) in [
+        ("l1", SgdCfg { l1: 0.01, ..sgd_cfg() }),
+        ("average", SgdCfg { average: true, ..sgd_cfg() }),
+        ("invariant", SgdCfg { invariant: true, ..sgd_cfg() }),
+        ("target_spread", SgdCfg { target_spread: true, ..sgd_cfg() }),
+        ("l2", SgdCfg { l2: 0.05, ..sgd_cfg() }),
+    ] {
+        assert_scale_free(&format!("sgd {what}"), &|| Sgd::new(cfg.clone()).unwrap());
+    }
+}
+
+/// **`rls`'s prior is `delta` rows of the stream's mean weight**, `δ T m`,
+/// held in the factor at the mean it was last sized at and re-sized when it
+/// is off by `1e-3` of the prediction's standard error. In the weight's own
+/// units it was `δ` of weight: at weights times `1e-3` a thousand rows'
+/// worth.
+#[test]
+fn rls_is_free_of_the_weights_unit() {
+    for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+        for delta in [1.0, 25.0] {
+            for prior in [None, Some(vec![vec![0.5, 0.2, -0.1], vec![-0.3, 0.0, 0.4]])] {
+                assert_scale_free_lazily(&format!("rls {decay:?} {delta} {}", prior.is_some()), &|| {
+                    Rls::new(RlsCfg {
+                        decay,
+                        delta,
+                        coef_prior: prior.clone(),
+                        min_weight: 0.0,
+                        ..rls_cfg()
+                    })
+                    .unwrap()
+                });
+            }
+        }
+    }
+}
+
+/// **`krls`'s ridge is `r` rows of the stream's mean weight**: at the solve
+/// under decay, held in the factor and re-sized lazily without it and in a
+/// window.
+#[test]
+fn krls_is_free_of_the_weights_unit() {
+    for fit_intercept in [false, true] {
+        for decay in [Decay::Halflife(HALFLIFE), Decay::Halflife(f64::INFINITY)] {
+            assert_scale_free_lazily(&format!("krls {decay:?} {fit_intercept}"), &|| {
+                Krls::new(KrlsCfg {
+                    fit_intercept,
+                    decay,
+                    n_targets: 1,
+                    ..krls_cfg()
+                })
+                .unwrap()
+            });
+        }
+        assert_scale_free_lazily(&format!("krls window {fit_intercept}"), &|| {
+            Krls::new(KrlsCfg {
+                fit_intercept,
+                decay: Decay::Halflife(f64::INFINITY),
+                window_rows: Some(40),
+                max_atoms: None,
+                ald_threshold: None,
+                n_targets: 1,
+                ..krls_cfg()
+            })
+            .unwrap()
+        });
+    }
+}
+
+/// **The sum-scale ridge of `ewridge` and `huber` is `ridge` rows of the
+/// stream's mean weight**, added at the solve.
+#[test]
+fn the_sum_scale_ridges_are_free_of_the_weights_unit() {
+    for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+        assert_scale_free(&format!("ewridge sum {decay:?}"), &|| {
+            EwRidge::new(EwRidgeCfg {
+                ridge: vec![2.0],
+                ridge_scale: true,
+                decay,
+                min_weight: 0.0,
+                ..ewridge_cfg()
+            })
+            .unwrap()
+        });
+        assert_scale_free(&format!("huber sum {decay:?}"), &|| {
+            Robust::new(RobustCfg {
+                ridge: 2.0,
+                ridge_scale: true,
+                decay,
+                min_weight: 0.0,
+                ..robust_cfg(ROBUST_LOSSES[0])
+            })
+            .unwrap()
+        });
+    }
+}
+
+/// **`kalman` under `calibrated_noise` reads a weight against the rows' mean
+/// weight**, so it is free of the weights' unit; the legacy form a state of
+/// it saved before keeps (`calibrated_noise` off) is not.
+#[test]
+fn kalman_calibrated_is_free_of_the_weights_unit() {
+    assert_scale_free("kalman calibrated", &|| {
+        Kalman::new(KalmanCfg {
+            calibrated_noise: true,
+            min_weight: 0.0,
+            ..kalman_cfg()
+        })
+        .unwrap()
+    });
+}

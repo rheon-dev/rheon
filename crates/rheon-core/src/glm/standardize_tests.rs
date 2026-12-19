@@ -29,8 +29,8 @@ fn rows(flat: usize) -> Vec<(Vec<f64>, f64, f64)> {
         .collect()
 }
 
-/// After every row, each slope's penalty is `R u` (`R` pseudo-rows of the
-/// weights' own size `u = Σ λ^(2 age) w² / Σ λ^(2 age) w`) times its
+/// After every row, each slope's penalty is `R m` (`R` pseudo-rows of the
+/// rows' mean weight `m = Σ λ^age w / Σ λ^age`, PLAN 788) times its
 /// feature's spread about its weighted mean (`True`), its weighted mean
 /// square (`None`) or 1 (`False`), the moments decayed by `lam` a row,
 /// written longhand: within 1e-12. Under `True`, a feature constant so far has a
@@ -46,9 +46,9 @@ fn the_penalty_reads_the_moments_its_form_names() {
         for (t, (x, y, wt)) in rows(flat).iter().enumerate() {
             m.step(x, &[Some(*y)], 1.0, *wt);
             w = 0.99 * w + wt;
-            q = 0.99 * 0.99 * q + wt * wt;
-            d = 0.99 * 0.99 * d + wt;
-            let r = 1.5 * q / d;
+            q = 0.99 * q + f64::from(*wt > 0.0);
+            d = 0.99 * d + wt;
+            let r = 1.5 * d / q;
             for i in 0..2 {
                 s1[i] = 0.99 * s1[i] + wt * x[i];
                 s2[i] = 0.99 * s2[i] + wt * x[i] * x[i];

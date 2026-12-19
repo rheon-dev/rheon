@@ -63,7 +63,7 @@ impl EwRidge {
             None
         };
         if let Some(sys) = sys.as_ref().filter(|_| self.cfg.ridge_scale) {
-            let ps = sys.cov.prior_scale();
+            let ps = sys.cov.prior_scale() * self.sum_unit(j);
             if icpt {
                 out[0] = ps * ridge + tau0.unwrap_or(0.0);
             }

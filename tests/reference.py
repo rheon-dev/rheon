@@ -18,7 +18,8 @@ section 9). Conventions, shared with the core:
   mean scale (per-observation, stable). With ``ridge_scale=True`` here (the
   builder's ``ridge_scale="sum"``; ``False`` is its ``"mean"``) the ridge is a
   decaying prior on the *sum* scale, penalizing the intercept too -- exactly
-  classic RLS regularization (used by the RLS agreement test).
+  classic RLS regularization (used by the RLS agreement test) -- ``ridge``
+  pseudo-rows of the target's decayed mean weight (task 788).
 - ``sigma2_j`` (EW residual variance) accumulates only on rows where ``pred_j``
   was emitted and ``y_j`` is present.
 """
@@ -172,6 +173,7 @@ def ewridge_ref(
             "sig2": np.zeros(m),
             "beta": None,
             "prior_scale": 1.0,
+            "mean": np.ones(m),
             "pending": 0.0,
         }
 
@@ -210,6 +212,10 @@ def ewridge_ref(
             yij = Y[i, j]
             if not np.isnan(yij):
                 Wj_new = lam * st["Wj"][j] + w[i]
+                if w[i] > 0.0:
+                    # The sum scale's pseudo-row: the target's rows' decayed
+                    # mean weight (task 788), with the row in.
+                    st["mean"][j] = own_size_after(st["mean"][j], lam * st["Wj"][j], w[i])
                 if Wj_new > 0.0:
                     keep = lam * st["Wj"][j]
                     st["S"][j] = (keep * st["S"][j] + w[i] * np.outer(xi, xi)) / Wj_new
@@ -248,12 +254,39 @@ def ewridge_ref(
                     fit_intercept,
                     standardize,
                     ridge_scale,
-                    st["prior_scale"],
+                    st["prior_scale"] * st["mean"][j],
                 )
         st["beta"] = beta
         coef[i] = beta.T
 
     return {"pred": pred, "resid": resid, "weight_sum": weight_sum, "coef": coef, "sig2": sig2_out}
+
+
+#: The share of a prediction's standard error a prior held in a factor may
+#: lag the one due before it is re-sized (``rheon-core``'s
+#: ``own_size::RESIZE_SHARE``, task 788).
+RESIZE_SHARE = 1e-3
+
+
+def own_size_after(m: float, held: float, w: float) -> float:
+    """The rows' decayed mean weight after a row of weight ``w`` over the
+    weight ``held`` the fit held before it, aged (task 788): ``m + (w - m)
+    / (held / m + 1)``, the row's own weight on the first row, and ``m``
+    untouched by a row of weight 0."""
+    if w == m or not (w > 0.0 and math.isfinite(w)):
+        return m
+    if not held > 0.0:
+        return w
+    nxt = m + (w - m) / (held / m + 1.0)
+    return nxt if math.isfinite(nxt) and nxt > 0.0 else m
+
+
+def resize_due(delta: float, t: float, m: float, sized: float, rows: float) -> bool:
+    """Whether a prior of ``delta`` rows held in a factor at the mean weight
+    ``sized``, faded to ``t``, is re-sized to the mean weight ``m``: when its
+    error, on coefficients of the size the prior states, passes
+    ``RESIZE_SHARE`` of the noise in ``rows`` rows' sums."""
+    return math.sqrt(delta) * t * abs(m - sized) / m > RESIZE_SHARE * math.sqrt(rows)
 
 
 def rls_ref(
@@ -270,8 +303,10 @@ def rls_ref(
 ) -> dict[str, np.ndarray]:
     """Classic RLS oracle via direct normal-equation solves (no Sherman-Morrison).
 
-    A = decayed sum of w*x x^T plus the decaying prior ridge*I (intercept
-    penalized); b_j = decayed sum of w*x*y_j. Rows with any NaN target are
+    A = decayed sum of w*x x^T plus the decaying prior ridge*T*s*I (intercept
+    penalized; ``T`` the decays' product, ``s`` the rows' decayed mean weight
+    the prior was last sized at, re-sized by :func:`resize_due`, task 788);
+    b_j = decayed sum of w*x*y_j. Rows with any NaN target are
     predict-only for all targets (RLS null-policy deviation, documented).
     ``min_weight`` reads the weight of the rows learned from (hard rule 8,
     docs/PLAN.md task 115 (d)); ``weight_sum`` is every row's.
@@ -291,13 +326,17 @@ def rls_ref(
 
     def init():
         return {
-            "A": ridge * np.eye(k_total),
+            "G": np.zeros((k_total, k_total)),
             "b": np.zeros((k_total, m)),
+            "T": 1.0,
+            "mean": 1.0,
+            "sized": 1.0,
             "W": 0.0,
             "Wt": 0.0,
             "beta": None,
             "pending": 0.0,
             "seen": False,
+            "taught": False,
         }
 
     st = init()
@@ -321,16 +360,26 @@ def rls_ref(
                     resid[i, j] = Y[i, j] - pred[i, j]
         weight_sum[i] = st["W"]
 
-        st["A"] = lam * st["A"]
+        st["G"] = lam * st["G"]
         st["b"] = lam * st["b"]
+        st["T"] = lam * st["T"]
         st["W"] = lam * st["W"] + w[i]
         learns = not np.isnan(Y[i]).any()
+        held = lam * st["Wt"]
         st["Wt"] = lam * st["Wt"] + (w[i] if learns and w[i] > 0.0 else 0.0)
         if learns:
-            st["A"] = st["A"] + w[i] * np.outer(xi, xi)
+            st["G"] = st["G"] + w[i] * np.outer(xi, xi)
             st["b"] = st["b"] + w[i] * np.outer(xi, Y[i])
+            if w[i] > 0.0:
+                st["mean"] = own_size_after(st["mean"], held, w[i])
+                if not st["taught"] or resize_due(
+                    ridge, st["T"], st["mean"], st["sized"], st["Wt"] / st["mean"]
+                ):
+                    st["sized"] = st["mean"]
+                st["taught"] = True
             st["seen"] = True
-        st["beta"] = np.linalg.solve(st["A"], st["b"])
+        prior = ridge * st["T"] * st["sized"]
+        st["beta"] = np.linalg.solve(st["G"] + prior * np.eye(k_total), st["b"])
         coef[i] = st["beta"].T
 
     return {"pred": pred, "resid": resid, "weight_sum": weight_sum, "coef": coef}
@@ -2008,6 +2057,14 @@ def ftrl_ref(
     the target's own weight, the rows that carried it (a label
     ``strict_binary`` refuses does not), decayed, to reach ``min_weight``
     (hard rule 8, docs/PLAN.md task 115 (d)); ``weight_sum`` is every row's.
+
+    The gradient reads a row's weight over the weights' own size
+    ``u = sum(lam^a w) / sum(lam^a)`` of the rows that taught the target,
+    the row in (docs/PLAN.md task 788), kept here as the model keeps it:
+    by the recursion ``own_size_after`` over the target's decayed weight,
+    aged with ``z``: ``g_i = (p - y) z_i w / u``. The ratio of the two sums
+    is the same number but for its rounding, and one ulp of ``u`` moves a
+    squared-loss prediction under a half-life by 1.5e-10 of itself.
     """
     n, k = X.shape
     m = Y.shape[1]
@@ -2033,6 +2090,8 @@ def ftrl_ref(
             "since": np.zeros(m),
             "taught_any": np.zeros(m, dtype=bool),
             "pending": 0.0,
+            "u_num": np.zeros(m),
+            "u_mean": np.ones(m),
         }
 
     def weights(st, j):
@@ -2099,13 +2158,17 @@ def ftrl_ref(
                 st["n"][j] *= owed * owed
                 st["z"][j] *= owed
                 st["d"][j] *= owed
+                st["u_num"][j] *= owed
+            st["u_mean"][j] = own_size_after(st["u_mean"][j], st["u_num"][j], w[i])
             st["taught_any"][j] = True
+            st["u_num"][j] += w[i]
+            w_rel = w[i] / st["u_mean"][j]
             err = p - yb
             use_fisher = loss == "logistic" and forgets
             eff_cap = (1.0 if use_fisher else math.inf) if max_step is None else max_step
             fisher_var = p * (1.0 - p)
             for ii in range(kt):
-                zw = z[ii] * w[i]
+                zw = z[ii] * w_rel
                 g_raw = err * zw
                 info = fisher_var * zw * zw if use_fisher else g_raw * g_raw
                 n_new = st["n"][j, ii] + info

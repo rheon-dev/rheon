@@ -148,11 +148,12 @@ impl EwRidge {
             return;
         }
 
-        // `ridge_scale = true`: `(W S + ps * ridge * I) beta = W r + ps * ridge * beta_0`.
+        // `ridge_scale = true`: `(W S + ps * ridge * I) beta = W r + ps * ridge * beta_0`,
+        // `ps` the decays' product times the rows' mean weight.
         // `standardize` is always false here. If `fit_intercept = true`, slot 0
         // is the penalized but unconstrained intercept.
         let w = cov.n_eff();
-        let ps = cov.prior_scale();
+        let ps = cov.prior_scale() * self.sum_unit_of(readers);
         parts.a.clear();
         parts.a.resize(kc * kc, 0.0);
         for i in 0..kc {

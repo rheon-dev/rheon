@@ -203,7 +203,27 @@ fn ald_matches_lu_oracle_across_kernels_decay_and_intercept() {
                 let u: Vec<f64> = (0..n)
                     .map(|i| ws[i] * lam.powi((n - 1 - i) as i32))
                     .collect();
-                let want = batch_sor(kern, &xs[..cap], &xs, &ys, &u, 0.25, fit_intercept, &x_test);
+                // The ridge is `0.25` rows of the rows' mean weight `m =
+                // Σλ^a w / Σλ^a` (PLAN 788); without decay, of the mean the
+                // factor was last sized at, within the re-size's share of it.
+                let mean = u.iter().sum::<f64>()
+                    / (0..n).map(|i| lam.powi((n - 1 - i) as i32)).sum::<f64>();
+                let sized = m.ridge_unit();
+                assert!(
+                    (sized - mean).abs() <= 1e-2 * mean,
+                    "decay={decay:?}: sized at {sized}, the mean {mean}"
+                );
+                let ridge = 0.25 * sized;
+                let want = batch_sor(
+                    kern,
+                    &xs[..cap],
+                    &xs,
+                    &ys,
+                    &u,
+                    ridge,
+                    fit_intercept,
+                    &x_test,
+                );
                 for t in 0..2 {
                     let gap = (pred[t] - want[t]).abs();
                     assert!(
@@ -271,12 +291,21 @@ fn window_rows_matches_lu_oracle_across_all_kernels_and_intercepts() {
             assert_eq!(m.n_atoms(), w_rows);
             let pred = m.predict(&x_test, 1.0).pred;
             let lo = n - w_rows;
+            // The ridge is `0.25` rows of the mean weight the window's factor
+            // was last sized at, within the re-size's share of the window's
+            // mean weight (PLAN 788).
+            let mean = ws[lo..].iter().sum::<f64>() / w_rows as f64;
+            let sized = m.ridge_unit();
+            assert!(
+                (sized - mean).abs() <= 1e-2 * mean,
+                "sized at {sized}, the mean {mean}"
+            );
             let want = batch_kernel_ridge(
                 kern,
                 &xs[lo..],
                 &ys[lo..],
                 &ws[lo..],
-                0.25,
+                0.25 * sized,
                 fit_intercept,
                 &x_test,
             );

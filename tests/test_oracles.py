@@ -1193,10 +1193,12 @@ class TestFtrlOracle:
         D10), and under a half-life the proximal term is a decayed sum of its
         own (C24), which the reference carries. Over 400 rows of decaying
         squared-loss FTRL with an unpenalized intercept, 1-ULP FMA/libm
-        rounding differences between Rust and Python amplify to ~5e-12..2e-11
-        across x86-64/arm64 (0.0 with identical rounding)."""
+        rounding differences between Rust and Python amplify: one ulp in the
+        weights' own size ``u`` moves a prediction by 1.5e-10 of itself, and
+        the two sides agree to 3.1e-10 (arm64, 2026-12-19; ~5e-12..2e-11
+        before ``u`` was the rows' mean weight, task 788)."""
         df = self._binary(seed=11).with_columns(y0=1.5 * pl.col("x0") - 0.5 * pl.col("x1"))
-        self._compare(df, tol=1e-10, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
+        self._compare(df, tol=1e-9, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
 
     def test_null_targets(self):
         df = self._binary(seed=10)
