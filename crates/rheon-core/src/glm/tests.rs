@@ -872,8 +872,9 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     let st_out = m_out.refit_status()[0];
     assert!(st_out.done && st_out.learned <= 512, "{st_out:?}");
 
-    // 5. Tight max_state_bytes: adaptive refit commits at cap_rows without
-    // setting state_over_cap.
+    // 5. Tight max_state_bytes: at the room (12 rows, below the first
+    // check's 16) the buffer slides, never past the room and without
+    // setting state_over_cap, and a later doubling's replay commits.
     let cap_bytes = 8 * (3 + 2) * 12; // room for 12 rows (below initial 16)
     let c_cap = GlmCfg {
         max_state_bytes: Some(cap_bytes),
@@ -883,19 +884,37 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     let mut m_cap = Glm::new(c_cap).unwrap();
     for (x, y) in &rows[..30] {
         m_cap.step(x, &[Some(*y)], 1.0, 1.0);
+        let r = &m_cap.refit[0];
+        assert!(
+            r.held() < 12 && r.rows.len() == r.held() as usize * 5,
+            "{r:?}"
+        );
     }
-    assert!(m_cap.refit_status()[0].done && m_cap.refit_status()[0].learned == 12);
+    let st = m_cap.refit_status()[0];
+    assert!(!st.done && st.at_room && st.learned == 30, "{st:?}");
+    assert!(m_cap.refit[0].frozen > 0 && m_cap.take_room_notice() == Some(0));
+    assert!(m_cap.take_room_notice().is_none());
+    for (x, y) in &rows[30..] {
+        m_cap.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    let st = m_cap.refit_status()[0];
+    assert!(st.done && st.at_room, "{st:?}");
+    assert!(m_cap.refit[0].frozen == 0 && m_cap.refit[0].frozen_gram.is_empty());
     assert!(m_cap.state_over_cap().is_none());
 
     // 6. No k > 100 cliff: n_features = 105 fits inside default 256 KiB cap
-    // (306 rows >= 2 * 106 = 212) and refits cleanly.
+    // (306 rows >= 2 * 106 = 212) and refits cleanly: its first check at 212
+    // rows does not commit, and the room's 306 slide it, never past the
+    // room: at about two rows a coefficient the recursion from the fit of
+    // 212 rows lags the fit of 424 by 13 standard errors in its worst
+    // direction, from 424 to 848 by 0.72, and to 6,784 by 0.32.
     assert!(default_glm_adaptive_refit(
         105,
         1,
         true,
         GLM_GROUP_REFIT_CAP as u64
     ));
-    let wide = stream(GlmFamily::Poisson, 106, 350, 93);
+    let wide = stream(GlmFamily::Poisson, 106, 1000, 93);
     let c_wide = GlmCfg {
         adaptive_refit: true,
         ..cfg(GlmFamily::Poisson, 105, 0)
@@ -903,8 +922,11 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     let mut m_wide = Glm::new(c_wide).unwrap();
     for (x, y) in &wide {
         m_wide.step(x, &[Some(*y)], 1.0, 1.0);
+        assert!(m_wide.refit[0].held() < 306);
     }
     let st_w = m_wide.refit_status()[0];
-    assert!(st_w.done && !st_w.failed && st_w.learned <= 306, "{st_w:?}");
+    assert!(!st_w.done && !st_w.failed && st_w.at_room, "{st_w:?}");
+    let replays: Vec<f64> = m_wide.work.checks.iter().map(|c| c.replay).collect();
+    assert!(replays[1] > 10.0 && replays[2] < 1.0, "{replays:?}");
     assert!(m_wide.state_over_cap().is_none());
 }

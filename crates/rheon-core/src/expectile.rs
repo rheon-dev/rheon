@@ -763,6 +763,7 @@ impl Refit {
             abandoned: false,
             failed: self.failed,
             over_budget: self.over_budget,
+            at_room: false,
         }
     }
 

@@ -864,6 +864,16 @@ impl Stream {
             .count() as u64
     }
 
+    /// The targets, over the model instances, whose adaptive refit reached
+    /// its room before its replay passed ([`rheon_core::RefitStatus::at_room`]).
+    pub fn refits_at_room(&self) -> u64 {
+        self.models
+            .iter()
+            .flat_map(|(_, m)| m.refit_status())
+            .filter(|r| r.at_room)
+            .count() as u64
+    }
+
     pub fn solve_failures(&self) -> u64 {
         self.models.iter().map(|(_, m)| m.solve_failures()).sum()
     }
@@ -1154,6 +1164,7 @@ mod notified;
 mod pre_row_sigma;
 mod prior;
 mod ready_at;
+mod refit_room;
 mod score_rows;
 mod scratch_pool;
 mod shared;
@@ -3652,6 +3663,11 @@ fn drain_model_notice(spec: &Spec, model: &mut AnyModel, notified: &mut Notified
                 notified.raise(krls_drift::krls_drift_notice(spec, &drift));
             }
         }
+        AnyModel::Glm(m) => {
+            if let Some(j) = m.take_room_notice() {
+                notified.raise(refit_room::refit_room_notice(spec, j));
+            }
+        }
         _ => {}
     }
 }
@@ -3762,7 +3778,7 @@ fn run_instance(
     // PLAN 548 to 505).
     let has_model_notice = matches!(
         inst.model.get(),
-        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_) | AnyModel::Krls(_)
+        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_) | AnyModel::Krls(_) | AnyModel::Glm(_)
     );
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;

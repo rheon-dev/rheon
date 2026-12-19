@@ -151,6 +151,45 @@ impl Leverage {
     }
 }
 
+/// The replay's cut: a one-pass fit within `√H_CUT` = 1/4 of a standard
+/// error of the batch fit of the same rows, in every direction, the
+/// library's line for a determined linear predictor ([`replay`]).
+pub(crate) const REPLAY_CUT: f64 = 0.25;
+
+/// The replay statistic of an adaptive try (the module docs, *The
+/// replay*): `L = √(Δ'(G + P)Δ / φ)`, `Δ = b_rec − b` the gap between the
+/// one-pass fit `b_rec` run since the last try (from that try's fit) and
+/// the try's own batch fit `b`, `G` the try's information at `b` (packed
+/// lower, `k(k+1)/2` numbers) and `P` its penalty's diagonal, `φ` the
+/// fit's variance per unit of information: the largest gap over every
+/// direction in the batch fit's own standard errors. Infinite where any
+/// part is not a finite number, or `φ` is not above 0: a try that cannot
+/// read it does not pass.
+pub(crate) fn replay(gram: &[f64], pen: &[f64], b_rec: &[f64], b: &[f64], phi: f64) -> f64 {
+    let k = b.len();
+    if b_rec.len() != k || gram.len() != k * (k + 1) / 2 || !(phi > 0.0 && phi.is_finite()) {
+        return f64::INFINITY;
+    }
+    let d: Vec<f64> = b_rec.iter().zip(b).map(|(r, f)| r - f).collect();
+    let mut q = 0.0;
+    for i in 0..k {
+        let mut off = 0.0;
+        for m in 0..i {
+            off += gram[at(i, m)] * d[m];
+        }
+        q += d[i] * (gram[at(i, i)] * d[i] + 2.0 * off);
+        q += pen.get(i).copied().unwrap_or(0.0) * d[i] * d[i];
+    }
+    let l = (q.max(0.0) / phi).sqrt();
+    if l.is_finite() { l } else { f64::INFINITY }
+}
+
+/// The rows a sliding buffer freezes at a time (the module docs, *The
+/// slide*): a quarter of the room's `cap_rows`, at least one.
+pub(crate) fn slide_block(cap_rows: u32) -> u32 {
+    (cap_rows / 4).max(1)
+}
+
 /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
 #[inline]
 fn at(i: usize, j: usize) -> usize {

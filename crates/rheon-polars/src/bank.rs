@@ -3128,6 +3128,7 @@ impl Bank {
                     summary: stream.summary(),
                     solve_failures: stream.solve_failures(),
                     refit_given_up: stream.refits_given_up(),
+                    refit_at_room: stream.refits_at_room(),
                     labels: (
                         stream.persisted.labels_missing,
                         stream.persisted.labels_dropped,

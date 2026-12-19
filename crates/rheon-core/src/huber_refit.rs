@@ -337,6 +337,11 @@ pub struct RefitStatus {
     /// Given up before it began, past its spec's `refit_budget`
     /// ([`refit_reservation`]).
     pub over_budget: bool,
+    /// An adaptive refit that reached the room `max_state_bytes` gives it
+    /// before its replay passed: the one-pass fit run since its last try
+    /// was more than a quarter of a standard error from the try's batch fit
+    /// ([`crate::refit_rule::replay`]). Latched; the refit then slides.
+    pub at_room: bool,
 }
 
 /// Whether a refit that took `passes` passes ran to [`REFIT_PASSES`].
@@ -649,6 +654,7 @@ impl RefitBuf {
             abandoned: self.abandoned,
             failed: self.failed,
             over_budget: self.over_budget,
+            at_room: false,
         }
     }
 

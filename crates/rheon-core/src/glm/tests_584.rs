@@ -84,8 +84,12 @@ fn m8_2_the_intercept_is_not_pulled_toward_zero() {
 /// a unit at every row).
 #[test]
 fn m8_3_sixteen_rows_of_zeros_determine_no_rate() {
+    // The first check's leverage rules alone: the replay holds every first
+    // check back.
     let mut zeros = Glm::new(adaptive(GlmFamily::Binomial, 1)).unwrap();
     let mut counts = Glm::new(adaptive(GlmFamily::Poisson, 1)).unwrap();
+    zeros.work.replay_off = true;
+    counts.work.replay_off = true;
     for i in 0..16 {
         let x = [0.0];
         zeros.step(&x, &[Some(0.0)], 1.0, 1.0);
@@ -209,6 +213,9 @@ fn check_at_256(half: f64, d: impl Fn(usize) -> f64, seed: u64) -> (Check, bool)
         ..adaptive(GlmFamily::Gamma, 1)
     })
     .unwrap();
+    // The plateau's rule alone: these streams' recursion is not what the
+    // tests read.
+    m.work.replay_off = true;
     for i in 0..256 {
         let x = if i % 8 == 7 { 30.0 } else { 0.0 };
         let y = (-(lcg(&mut s).ln())) * 2.0;
