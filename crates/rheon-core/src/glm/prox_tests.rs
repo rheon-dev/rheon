@@ -586,7 +586,7 @@ fn after_a_refit_one_far_target_leaves_no_run_of_nulls() {
                     }
                     nulls += usize::from(pred.is_nan());
                     assert!(
-                        m.mean_of(0, x).is_finite(),
+                        m.mean_of(0, x, 0.0).is_finite(),
                         "{family:?} {p} seed {seed} rare {rare} row {i}: no mean after its step"
                     );
                 }

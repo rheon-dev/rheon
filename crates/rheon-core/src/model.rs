@@ -882,7 +882,7 @@ fn usable_targets(y: &[Option<f64>]) -> Vec<Option<f64>> {
 
 /// The [`Step`] of a row with a feature that is not usable: `s` with NaN in
 /// every slot and in every number of its `extra`, and its `n_eff`.
-fn reports_nothing(mut s: Step) -> Step {
+pub(crate) fn reports_nothing(mut s: Step) -> Step {
     s.pred.fill(f64::NAN);
     // Every variant by name, so a new one is filled here or fails to build
     // (review 584 M22-7: `Huber`'s scale passed through a wildcard).

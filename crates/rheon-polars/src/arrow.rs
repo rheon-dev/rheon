@@ -978,7 +978,7 @@ fn wanted(specs: &[Spec]) -> Vec<(PlSmallStr, Want)> {
         }
     };
     for s in specs {
-        for f in &s.features {
+        for f in s.row_columns() {
             push(f, Want::Feature);
         }
         // `ew_class` reads its target as a label; `bandit` reads target 0
@@ -1040,6 +1040,11 @@ fn spec_reads(s: &Spec) -> Vec<(&str, Want, &'static str)> {
         .features
         .iter()
         .map(|f| (f.as_str(), Want::Feature, "feature"))
+        .chain(
+            s.row_extra_columns()
+                .into_iter()
+                .map(|f| (f, Want::Feature, "offset")),
+        )
         .collect();
     if s.model.compares().is_none() {
         for (ti, t) in s.targets.defs().iter().enumerate() {
@@ -1624,6 +1629,7 @@ fn first_reader<'a>(specs: &'a [Spec], column: &str) -> Option<(&'a str, &'stati
             .features
             .iter()
             .map(|c| (c.as_str(), "feature"))
+            .chain(s.row_extra_columns().into_iter().map(|c| (c, "offset")))
             .chain(s.targets.defs().iter().enumerate().flat_map(|(ti, t)| {
                 let target_role = match &s.model {
                     ModelKind::EwClass { .. }

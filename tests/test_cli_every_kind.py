@@ -741,6 +741,33 @@ CASES: list[Case] = [
             "targets": ["h"],
         },
     ),
+    # An offset and an exposure, each a column read as a feature is (the
+    # first feature's nulls skip their rows either way).
+    Case(
+        "glm_offset",
+        "glm",
+        {
+            **without(full(family="gamma", offset="e", exposure="t"), NOT_GLM),
+            "targets": ["h"],
+        },
+    ),
+    # The new links and families (task 805): the binomial's complementary
+    # log-log, the negative binomial at a given alpha, the inverse Gaussian.
+    Case(
+        "glm_cloglog",
+        "glm",
+        {**without(full(family="binomial", link="cloglog"), NOT_GLM), "targets": ["hit"]},
+    ),
+    Case(
+        "glm_negative_binomial",
+        "glm",
+        {**without(full(family="negative_binomial", alpha=0.4), NOT_GLM), "targets": ["hit"]},
+    ),
+    Case(
+        "glm_inverse_gaussian",
+        "glm",
+        {**without(full(family="inverse_gaussian"), NOT_GLM), "targets": ["h"]},
+    ),
     Case(
         "expectile_span",
         "expectile",

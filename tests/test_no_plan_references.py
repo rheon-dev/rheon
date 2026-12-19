@@ -125,6 +125,7 @@ FILES: list[str] = [
     "docs/how-to/track-a-columns-quantiles.md",
     "docs/how-to/model-events-that-trigger-more-events.md",
     "docs/how-to/fit-a-generalized-linear-model.md",
+    "docs/how-to/fit-a-hazard-model.md",
     "docs/how-to/predict-an-expectile.md",
     "docs/how-to/fit-on-factor-residuals.md",
     "docs/how-to/check-a-two-stage-fit.md",

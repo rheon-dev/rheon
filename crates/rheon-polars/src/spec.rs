@@ -36,6 +36,7 @@ pub(crate) use kalman::kalman_obs;
 pub use metrics::*;
 mod names;
 mod readiness;
+mod row_columns;
 pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
 mod shrink;
 mod smooth;
@@ -1733,18 +1734,23 @@ pub enum ModelKind {
     /// A generalized linear model by recursive IRLS: Poisson, Gamma,
     /// binomial or Tweedie (`rheon_core::Glm`; docs/PLAN.md task 500).
     Glm {
-        /// `"poisson"` (the default), `"gamma"`, `"binomial"` or
-        /// `"tweedie"`.
+        /// `"poisson"` (the default), `"gamma"`, `"binomial"`,
+        /// `"tweedie"`, `"negative_binomial"` or `"inverse_gaussian"` (the
+        /// Tweedie family at power 3).
         #[serde(default)]
         family: Option<String>,
-        /// `"log"`, `"logit"`, `"inverse"` or `"power"`; absent is the
-        /// family's default, the logit for the binomial and the log for
-        /// the rest.
+        /// `"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"` or
+        /// `"power"`; absent is the family's default, the logit for the
+        /// binomial and the log for the rest.
         #[serde(default)]
         link: Option<String>,
         /// The Tweedie family's power; default 1.5, refused for the others.
         #[serde(default)]
         var_power: Option<f64>,
+        /// The negative binomial family's `α`, `Var(y) = μ + α μ²`; required
+        /// there, refused for the others. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alpha: Option<f64>,
         /// The penalty `R/2 |β|²` on the sum scale; default 1.
         #[serde(default)]
         ridge: Option<f64>,
@@ -1809,6 +1815,15 @@ pub enum ModelKind {
         /// gate reads. Skipped when false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_se_eta: bool,
+        /// A column added to each row's linear predictor, `η = x̃'β + o`,
+        /// read as a feature is (a null skips the row). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<String>,
+        /// A column of exposures above 0 whose log is added to each row's
+        /// linear predictor, read as a feature is (a null skips the row; a
+        /// value not above 0 refuses the chunk). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exposure: Option<String>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row
@@ -4335,11 +4350,11 @@ impl Spec {
         // A formula target's columns may be features (docs/PLAN.md task 104,
         // reviewed): a window over `mid` looking ahead is not the row's
         // `mid`, and `closed` decides whether the row's own value is in it.
-        let is_target = |f: &String| {
+        let is_target = |f: &str| {
             self.targets
                 .defs()
                 .iter()
-                .any(|t| t.value_column() == Some(f.as_str()))
+                .any(|t| t.value_column() == Some(f))
         };
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
@@ -4368,6 +4383,18 @@ impl Spec {
                      predict it from itself on the same row. Remove {leak:?} from features, or \
                      make its previous value a column with Polars' {shift} in the query before \
                      the bank, and use that as the feature."
+                ));
+            }
+            for leak in self
+                .row_extra_columns()
+                .into_iter()
+                .filter(|f| is_target(f))
+            {
+                no.refuse(format!(
+                    "spec {name:?}: {leak:?} is both {role} and an offset or exposure, so the \
+                     model would predict it from itself on the same row. Name another column, \
+                     or make its previous value a column with Polars' {shift} in the query \
+                     before the bank."
                 ));
             }
         }

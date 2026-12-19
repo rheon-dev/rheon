@@ -1895,6 +1895,7 @@ impl Spec {
             ModelKind::Glm {
                 family,
                 var_power,
+                alpha,
                 refit_budget,
                 solve_every,
                 ..
@@ -1911,6 +1912,25 @@ impl Spec {
                          family=\"tweedie\".",
                         self.name
                     ));
+                }
+                // And `alpha` the negative binomial's, which needs one.
+                if alpha.is_some() != (family == "negative_binomial") {
+                    no.refuse(if alpha.is_some() {
+                        format!(
+                            "spec {:?}: alpha is the negative binomial family's \
+                             overdispersion, but family is {family:?}, which reads none. \
+                             Leave alpha out, or set family=\"negative_binomial\".",
+                            self.name
+                        )
+                    } else {
+                        format!(
+                            "spec {:?}: the negative binomial family needs alpha, its \
+                             overdispersion (the share of the mean's square in the \
+                             variance), and none was given. Set alpha above 0: a fit of \
+                             the negative binomial to past data estimates it.",
+                            self.name
+                        )
+                    });
                 }
                 // The words, the numbers being the model's own to check as
                 // it is built;

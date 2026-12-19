@@ -143,6 +143,59 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **A how-to fits hazard models through `glm` (PLAN 804).**
+  `docs/how-to/fit-a-hazard-model.md` fits the piecewise-exponential model
+  as a Poisson `glm` with the time at risk as its `exposure`, and the
+  discrete-time proportional-hazards model as a binomial `glm` under
+  `link="cloglog"`, on a simulated stream of censored subjects; each
+  coefficient is a log hazard ratio, held to the planted values and to
+  statsmodels. It names the case where the one-pass fit lags: the pieces
+  known first are the short ones, so on a short stream the mix of rows
+  moves, and `refit_span` over two follow-up horizons brings the fit to
+  within a quarter of a standard error.
+- **`glm`'s binomial takes the `probit` and `cloglog` links, and `glm`
+  fits the `negative_binomial` and `inverse_gaussian` families (PLAN
+  805).** `link="probit"` reads `mu = Phi(eta)`; `link="cloglog"` reads
+  `mu = 1 - exp(-exp(eta))`, the discrete-time hazard of a
+  proportional-hazards model. `family="negative_binomial"` (NB2) has
+  `Var(y) = mu + alpha * mu^2` at the `alpha` given (required there, refused
+  elsewhere) under the log link; `family="inverse_gaussian"` is the Tweedie
+  family at power 3, to the bit, under the log or the canonical `"power"`
+  (`mu^-2`) link. Both new links are clipped where the mean is about 1e-13
+  from its bound, and their weights are formed from `eta`, not `1 - mu`.
+  Every pair statsmodels does not offer, or warns is not valid for its
+  family, is refused by name, as before, but for the Gamma's canonical
+  inverse link, taken under its domain guard. A refit of every row is
+  statsmodels' `GLM` with the same family and link at
+  `var_weights=w * 0.5 ** (age / half_life)` to within 4e-9 of its
+  standard errors at no decay and under decay, and the one-pass fit after
+  the default refit within 0.1. The identity and square-root links are not
+  offered yet. A state saved before loads and continues to the bit: the
+  existing families' and links' paths are unchanged.
+- **`glm` takes an `offset` and an `exposure` (PLAN 803).** `offset="o"`
+  adds a column to each row's linear predictor, `eta = x'b + o`, its
+  coefficient held at 1; `exposure="u"` adds the log of a column of values
+  above 0, so under the log link a count over a time at risk or a
+  population is modelled as `u * exp(x'b)`. A count passed as a rate with
+  its exposure as the weight was read as one observation of that weight,
+  its standard errors about `sqrt(u)` too wide. Each is read as a feature
+  is: a null skips the row (all-null outputs, nothing learned, no clock
+  moved, counted in `rows_skipped`), and an exposure not above 0 refuses
+  the chunk naming its row. A row's prediction includes its own offset,
+  which is known before its target. Every link takes them: under the log
+  link the level a target waits for folds each row's offset into its
+  target and weight exactly (`y e^(-o)` at `w e^((2-p) o)`); under the
+  logit, inverse and power links a target with an offset starts at once,
+  as one without an intercept does, held by the standard-error gate. A
+  refit of every row is statsmodels' `GLM(offset=, exposure=,
+  var_weights=w * 0.5 ** (age / half_life))` to within 1e-11 of its
+  standard errors at no decay and under decay, for the Poisson, Gamma,
+  Tweedie and binomial families at their links, and the one-pass fit after
+  the default refit within 0.15. The state grows only in a refit buffer's
+  rows, one number a row for each of the two, and, with no refit, one
+  number a waiting target under the log link; a state saved without
+  either loads and goes on to the bit.
+
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
   rows or on the clock, so the parameters follow a process that changes. The

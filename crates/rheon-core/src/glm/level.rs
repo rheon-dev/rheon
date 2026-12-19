@@ -31,15 +31,29 @@ pub(super) struct Level {
     pub(super) xy: Vec<f64>,
     pub(super) wy2: f64,
     pub(super) w2: f64,
+    /// Under an offset, `Σ w` of the rows' own weights, decayed: the rows
+    /// join the other sums at their rates (`y e^(−o)` at the weight `w
+    /// e^((2−p) o)`, the module docs, *The offset*), and `w2` holds `Σ w ·
+    /// w e^((2−p) o)`, so the spread's degrees of freedom read this beside
+    /// them. Absent without an offset, where it is `G`'s `Σ w`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) raw: Option<f64>,
 }
 
 impl Level {
-    pub(super) fn new(k: usize) -> Self {
+    pub(super) fn new(k: usize, offset: bool) -> Self {
         Self {
             xy: vec![0.0; k],
             wy2: 0.0,
             w2: 0.0,
+            raw: offset.then_some(0.0),
         }
+    }
+
+    /// `Σ w` of the rows' own weights where the rows join at their rates
+    /// (an offset), else `sw`, `G`'s `Σ w`.
+    pub(super) fn raw_or(&self, sw: f64) -> f64 {
+        self.raw.unwrap_or(sw)
     }
 
     /// The sums age a row: `λ` on each weight, `λ²` on each squared one.
@@ -49,12 +63,17 @@ impl Level {
         self.xy.iter_mut().for_each(|v| *v *= lam);
         self.wy2 *= lam;
         self.w2 *= lam * lam;
+        if let Some(r) = self.raw.as_mut() {
+            *r *= lam;
+        }
     }
 
     /// Whether every sum is a finite number and every weight's at least 0,
     /// as a stream leaves them (a restored state's check).
-    pub(super) fn sound(&self, k: usize) -> bool {
-        self.xy.len() == k
+    pub(super) fn sound(&self, k: usize, offset: bool) -> bool {
+        self.raw.is_some() == offset
+            && self.raw.is_none_or(|r| r.is_finite() && r >= 0.0)
+            && self.xy.len() == k
             && self.xy.iter().all(|v| v.is_finite())
             && self.wy2.is_finite()
             && self.wy2 >= 0.0
@@ -132,17 +151,28 @@ impl Level {
                 let m = swy * sw / self.w2;
                 m > 0.5 && 1.0 / (m - 0.5) <= se_cut * se_cut
             }
+            // The Poisson's count of events, and the overdispersion's own
+            // share: `Var(ln ȳ) = (1/μ + α) Σw²/(Σw)²` at `μ = ȳ`.
+            GlmFamily::NegativeBinomial => {
+                let m = swy * sw / self.w2;
+                m > 0.5 && 1.0 / (m - 0.5) + fam.power * self.w2 / (sw * sw) <= se_cut * se_cut
+            }
             GlmFamily::Binomial => {
                 let m1 = swy * sw / self.w2;
                 let m0 = (sw - swy) * sw / self.w2;
                 m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= se_cut * se_cut
             }
             _ => {
-                let nu = sw * sw / self.w2 - 1.0;
+                // Under an offset the spread's degrees of freedom are the
+                // rows' own, `Σw − Σ w w'/Σw'`, in rows of `Σw'/Σ w w'`.
+                let nu = match self.raw {
+                    None => sw * sw / self.w2 - 1.0,
+                    Some(raw) => (raw - self.w2 / sw) * sw / self.w2,
+                };
                 if nu.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                     return false;
                 }
-                let spread = (self.wy2 - swy * ybar).max(0.0) / (sw - self.w2 / sw);
+                let spread = (self.wy2 - swy * ybar).max(0.0) / (self.raw_or(sw) - self.w2 / sw);
                 // This look's share of `1 − confidence`: the `k`th doubling
                 // of the rows' Kish count `n`, `k = 1 + log₂ n`.
                 let k = 1.0 + (nu + 1.0).log2();

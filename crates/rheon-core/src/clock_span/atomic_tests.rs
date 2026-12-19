@@ -222,6 +222,8 @@ fn glm_refit_span_is_atomic() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     };
     let mut m = Glm::new(cfg).unwrap();
     for i in 0..2 {
