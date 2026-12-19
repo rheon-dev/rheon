@@ -2071,6 +2071,12 @@ mod generated {
             contract(|| SgtRegressor::new(SgtRegressorCfg { radius, ..sgt_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `amrules` on bounded stream across splits, ordered or every match.
+        #[test]
+        fn amrules(rows in stream(2, false), split in 0usize..60, ordered in proptest::bool::ANY) {
+            contract(|| AmRules::new(AmRulesCfg { ordered_rule_set: ordered, ..amrules_cfg() }).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

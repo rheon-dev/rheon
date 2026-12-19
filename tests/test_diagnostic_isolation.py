@@ -145,6 +145,12 @@ KINDS: dict[str, Builder] = {
         grace_period=20.0,
         delta=1e-2,
     ),
+    "amrules": lambda **kw: rp.spec.amrules(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        n_min=20.0,
+        delta=1e-2,
+    ),
     # One lag of every target beside the features.
     "vector_ar": lambda **kw: rp.spec.vector_ar("m", lags=1, **kw),
     # The features as regressors of an AR(1). The bound loose: this checks

@@ -2106,6 +2106,52 @@ CASES: list[Case] = [
         "sgt_regressor",
         without(full2(), ("lam", "min_settled_frac", "coef_every")),
     ),
+    # Adaptive model rules: no decay, no coefficients, every model key.
+    Case(
+        "amrules",
+        "amrules",
+        {
+            **without(full(), ("half_life", "min_settled_frac", "max_rows_between_coefs")),
+            "n_min": 20.0,
+            "delta": 1e-2,
+            "tau": 0.1,
+            "pred_type": "model",
+            "pred_model": "ridge",
+            "pred_learning_rate": 0.02,
+            "pred_l2": 0.1,
+            "pred_ridge": 2.0,
+            "pred_standardize": False,
+            "fading_factor": 0.9,
+            "min_samples_split": 3.0,
+            "radius": 0.5,
+            "max_slots": 16,
+            "adwin_delta": 0.01,
+            "anomaly_threshold": -2.0,
+            "m_min": 10.0,
+            "ordered_rule_set": False,
+            "max_rules": 8,
+            "max_state_bytes": 1 << 20,
+        },
+    ),
+    Case(
+        "amrules2",
+        "amrules",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "pred_type": "mean",
+            "adwin_delta": 0.0,
+            "anomaly_threshold": float("-inf"),
+        },
+    ),
+    Case(
+        "amrules_close",
+        "amrules",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "targets": ["y"],
+            "features": F3,
+        },
+    ),
     # A sketch a target: no decay and no coefficients, every key it takes.
     Case(
         "ddsketch",

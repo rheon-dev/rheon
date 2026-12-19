@@ -113,6 +113,9 @@ impl AnyModel {
             ModelState::SgtRegressor(_) => Ok(AnyModel::SgtRegressor(Box::new(
                 rheon_core::SgtRegressor::restore(s)?,
             ))),
+            ModelState::AmRules(_) => Ok(AnyModel::AmRules(Box::new(
+                rheon_core::AmRules::restore(s)?,
+            ))),
             ModelState::Bandit(_) => {
                 Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::restore(s)?)))
             }

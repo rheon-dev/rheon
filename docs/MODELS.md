@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Models
 
-This page indexes all fifty-three models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
+This page indexes all fifty-four models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
 
 **All model equations share one notation.** A symbol in this table keeps the same meaning in every entry listed under *used by*. Each model entry defines any extra symbols right beside its own equations:
 
@@ -19,7 +19,7 @@ Without a `clock` column, each row advances the clock by one unit. Models store 
 
 ## The models at a glance
 
-rheon's fifty-three models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
+rheon's fifty-four models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
 
 | model | learns by | what it is |
 |---|---|---|
@@ -46,6 +46,7 @@ rheon's fifty-three models fall into seven families, each answering a different 
 | [`amf_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_regressor) · [entry](models/forecasting-and-trees.md#amf_regressor--aggregated-mondrian-forest-regression) | step | forest of Mondrian trees per target, each prediction an exact average over every pruning of each tree, with a step scaled to the forest's own error, within a per-group byte cap |
 | [`hat_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor) · [entry](models/forecasting-and-trees.md#hat_regressor--hoeffding-adaptive-tree-regression) | step | Hoeffding tree per target whose branches each watch their error with ADWIN, grow an alternate subtree when it rises, and swap it in when a test finds it better, within a per-group byte cap |
 | [`sgt_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor) · [entry](models/forecasting-and-trees.md#sgt_regressor--stochastic-gradient-tree-regression) | step | Tree of Newton steps on the squared error per target, whose leaves split, or move their value, once an F-test finds the step lowers the loss, within a per-group byte cap |
+| [`amrules`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules) · [entry](models/forecasting-and-trees.md#amrules--adaptive-model-rules) | step | set of conjunctive rules per target, each with its own mean or linear model, grown by a Hoeffding test on variance reduction; a rule whose error rises past ADWIN is dropped and rows that look anomalous to a rule do not teach it, within a per-group byte cap |
 | **[Covariance, moments, and dependence](models/covariance-and-moments.md)** | | track running covariance, principal components, higher-order moments, screening tables, spectra, data audits, and nonlinear dependence |
 | [`ew_cov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) · [entry](models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) | accumulate | running mean, variance, covariance, correlation, partial correlation, Mahalanobis distance, and principal components |
 | [`pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) · [entry](models/covariance-and-moments.md#pca--streaming-principal-components) | step | streaming principal components (incremental SVD, CCIPCA, or Oja's rule) with state proportional to components times columns rather than columns squared, withholding each component until it separates from its neighbors |
@@ -240,7 +241,7 @@ The default depends on the model:
 | the feature count plus one (1 for `holt`) | `ew_cov`, `ew_class`, `kmeans`, `micro`, `holt` |
 | 3 | `marginal`, `deco` |
 | 1 | `bocpd` |
-| 0, each having a gate of its own or nothing to gate | `ewridge`, `rls`, `kalman`, `ewm_moments`, `seqtest`, `rcov`, `hmm`, `corrchange`, `audit`, `hawkes`, `garch`, `dcc`, `realized`, `pca`, `power_variation`, `tdigest`, `ddsketch`, `ar`, `spectral`, `sarima`, `gmm`, `isotonic`, `krls`, `vector_ar`, `dependence`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor`, `hat_classifier`, `hat_regressor`, `sgt_classifier`, `sgt_regressor`, `bandit`, `dist_fit`, `half_space_trees`, `random_cut_forest` |
+| 0, each having a gate of its own or nothing to gate | `ewridge`, `rls`, `kalman`, `ewm_moments`, `seqtest`, `rcov`, `hmm`, `corrchange`, `audit`, `hawkes`, `garch`, `dcc`, `realized`, `pca`, `power_variation`, `tdigest`, `ddsketch`, `ar`, `spectral`, `sarima`, `gmm`, `isotonic`, `krls`, `vector_ar`, `dependence`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `amf_classifier`, `amf_regressor`, `hat_classifier`, `hat_regressor`, `sgt_classifier`, `sgt_regressor`, `amrules`, `bandit`, `dist_fit`, `half_space_trees`, `random_cut_forest` |
 
 `rls` and a linear-Gaussian `kalman` set no floor because their default noise gate stands in for it: it opens only past $2k + 1$ effective rows, beyond the floor of $k$. With that gate off (`max_error_inflation=inf`), on its earlier statistic (`error_inflation_form="in_sample"` on `rls`, `"per_row"` on `kalman`), or on a non-Gaussian `kalman`, which has no noise gate, they take the floor of one row per unknown.
 

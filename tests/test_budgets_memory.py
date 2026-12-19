@@ -183,6 +183,7 @@ EXCEPT = {
     "amf_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "hat_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sgt_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
+    "amrules": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sarima": ONE_SLOT | NOT_LEAST_SQUARES,
 }
 
@@ -355,6 +356,17 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         "sgt_regressor",
         fullest(
             "sgt_regressor",
+            **{k: v for k, v in FIT.items() if k != "half_life"},
+            feature_health_half_life=25.0,
+            breaks_half_life=25.0,
+        ),
+        [],
+    ),
+    (
+        "amrules",
+        "amrules",
+        fullest(
+            "amrules",
             **{k: v for k, v in FIT.items() if k != "half_life"},
             feature_health_half_life=25.0,
             breaks_half_life=25.0,

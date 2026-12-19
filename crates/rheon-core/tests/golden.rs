@@ -2000,6 +2000,53 @@ fn sgt_regressor_golden() {
     check_bits("sgt_regressor", &got, GOLDEN_SGT_REGRESSOR);
 }
 
+/// `amrules` over a 2-target stream with missing targets and rows of
+/// weight 0: ordered with adaptive consequents, drift detectors and the
+/// anomaly filter, then unordered with the mean consequent and bins of a
+/// fixed width. Its Hoeffding bound and anomaly score read `libm::log`, so
+/// it is held to the bit everywhere.
+#[test]
+fn amrules_golden() {
+    let mut got = Vec::new();
+    for (ordered, mean, radius) in [(true, false, None), (false, true, Some(0.25))] {
+        let mut m = AmRules::new(AmRulesCfg {
+            n_features: 2,
+            n_targets: 2,
+            n_min: 25.0,
+            delta: 1e-3,
+            m_min: 10.0,
+            max_slots: 16,
+            ordered_rule_set: ordered,
+            pred_type: if mean {
+                RegLeafPrediction::Mean
+            } else {
+                RegLeafPrediction::Adaptive
+            },
+            radius,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y0 = (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = 0.5 * x[0] - x[1] + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_rules() > 0, "the golden should grow a rule");
+    }
+    check_bits("amrules", &got, GOLDEN_AMRULES);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -6688,4 +6735,23 @@ const GOLDEN_SGT_REGRESSOR: &[f64] = &[
     1.5190802520895914,
     0.4510319387900626,
     1.5190802520895914,
+];
+
+const GOLDEN_AMRULES: &[f64] = &[
+    0.9957192141699402,
+    1.518045505738975,
+    3.594220129375249,
+    -1.3142403257713597,
+    3.0741600444090835,
+    -1.7261763721398138,
+    -3.0332167094739564,
+    -0.9180444566261775,
+    0.27824209675613215,
+    0.46041901370432686,
+    1.5916004327235884,
+    -0.8920187459162511,
+    1.1610305048587348,
+    -0.8555215592922444,
+    -1.542197847245568,
+    0.7681504910883746,
 ];

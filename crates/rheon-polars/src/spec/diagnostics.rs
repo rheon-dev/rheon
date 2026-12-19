@@ -98,6 +98,7 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => t.max_state_bytes,
             ModelKind::SgtClassifier(t) => t.max_state_bytes,
             ModelKind::SgtRegressor(t) => t.max_state_bytes,
+            ModelKind::AmRules(t) => t.max_state_bytes,
             ModelKind::HalfSpaceTrees(h) => h.max_state_bytes,
             ModelKind::Bandit(b) => b.max_state_bytes,
             ModelKind::RandomCutForest(r) => r.max_state_bytes,
@@ -192,6 +193,7 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
             ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
             ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
             ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
@@ -238,6 +240,7 @@ impl ModelKind {
                 | ModelKind::HatRegressor(_)
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
+                | ModelKind::AmRules(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::RandomCutForest(_)

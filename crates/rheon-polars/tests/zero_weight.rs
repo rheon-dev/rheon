@@ -340,6 +340,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "amrules",
+        r#"{"type": "amrules", "n_min": 15.0, "delta": 0.01}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,

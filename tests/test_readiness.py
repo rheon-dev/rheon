@@ -382,6 +382,7 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
         "sgt_classifier",
         "hat_regressor",
         "sgt_regressor",
+        "amrules",
         "half_space_trees",
         "random_cut_forest",
     ):

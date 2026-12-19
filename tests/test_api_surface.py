@@ -371,6 +371,10 @@ def describe_api(cli: Path | None = None) -> str:
             "sgt_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "amrules",
+            dict(targets=["y", "z"], features=["x0", "x1"]),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1357,6 +1361,9 @@ ENUM_PROBES: list[
     ("hat_regressor.radius", "hat_regressor", {}, "model.radius", "word"),
     ("sgt_classifier.radius", "sgt_classifier", {}, "model.radius", "word"),
     ("sgt_regressor.radius", "sgt_regressor", {}, "model.radius", "word"),
+    ("amrules.pred_type", "amrules", {}, "model.pred_type", "word"),
+    ("amrules.pred_model", "amrules", {}, "model.pred_model", "word"),
+    ("amrules.radius", "amrules", {}, "model.radius", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

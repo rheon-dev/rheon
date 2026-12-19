@@ -1702,6 +1702,7 @@ DOUBLED: dict[str, dict] = {
     "hat_regressor": {},
     "sgt_classifier": {},
     "sgt_regressor": {},
+    "amrules": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},
@@ -1914,8 +1915,10 @@ DRIFT = "drift_"
 #: other's spread, and the shift trips no flag either (2026-11-24).
 #: `hoeffding_tree_regressor` starts at a single leaf mean with `grace_period`
 #: 200, so its residuals carry the unsplit variance of both features across
-#: the 400-row stream and the shift trips no flag either.
-QUIET = frozenset({"holt", "ftrl", "glm", "isotonic", "hoeffding_tree_regressor"})
+#: the 400-row stream and the shift trips no flag either. `sgt_regressor`
+#: tests its root first at the same `grace_period` and moves a leaf by its
+#: Newton step, and the shift trips no flag either (2026-12-19).
+QUIET = frozenset({"holt", "ftrl", "glm", "isotonic", "hoeffding_tree_regressor", "sgt_regressor"})
 
 
 def scores_a_target(kind: str) -> bool:

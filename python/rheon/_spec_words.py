@@ -225,6 +225,8 @@ _INF_OK: dict[str, frozenset[str]] = {
         }
     ),
     "ewridge": frozenset({"long_half_life", "coef_min", "coef_max"}),
+    # No score is below -inf: the anomaly filter that skips nothing.
+    "amrules": frozenset({"anomaly_threshold"}),
     "lasso": frozenset({"select_half_life"}),
     "kalman": frozenset({"coef_half_life", "revert_half_life"}),
     # A refit budget at `inf` is no bound (task 277).

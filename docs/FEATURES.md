@@ -5,7 +5,7 @@ This index lists every public feature of rheon in one scannable reference. Each 
 
 | section | what it covers |
 |---|---|
-| [Models](#models) | all fifty-three models a spec can build |
+| [Models](#models) | all fifty-four models a spec can build |
 | [Running a bank](#running-a-bank) | running a bank in a Polars query, in a Python loop, or via Arrow |
 | [Saving, loading and serving](#saving-loading-and-serving) | saving and resuming state, bank-wide byte caps, JSON export, and Rust hand-off |
 | [Reading a bank](#reading-a-bank) | inspecting fits, diagnostics, Grams, broken-bank status, and output field names |
@@ -45,6 +45,7 @@ Each model is built by a function in `rheon.spec`, taking the spec name as its f
 | [`rheon.spec.amf_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_regressor) | aggregated Mondrian forest regression (one forest per target), each tree's prediction averaged exactly over its prunings, within a per-group byte cap | [entry](models/forecasting-and-trees.md#amf_regressor--aggregated-mondrian-forest-regression) |
 | [`rheon.spec.hat_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hat_regressor) | Hoeffding adaptive tree regression (one tree per target) that regrows a branch when its error rises, within a per-group byte cap | [entry](models/forecasting-and-trees.md#hat_regressor--hoeffding-adaptive-tree-regression) |
 | [`rheon.spec.sgt_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor) | Stochastic gradient tree regression (one tree per target) that splits by a test of the loss, within a per-group byte cap | [entry](models/forecasting-and-trees.md#sgt_regressor--stochastic-gradient-tree-regression) |
+| [`rheon.spec.amrules`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules) | adaptive model rules (one rule set per target), each rule a conjunction of thresholds with its own model, dropped when its error rises, within a per-group byte cap | [entry](models/forecasting-and-trees.md#amrules--adaptive-model-rules) |
 | [`rheon.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) | online seasonal ARIMA with optional exogenous features (SARIMAX) fitted per target | [entry](models/forecasting-and-trees.md#sarima--seasonal-arima-estimated-online) · [forecast a seasonal series](how-to/forecast-a-seasonal-series.md) |
 | [`rheon.spec.ew_cov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) | running means, variances, covariances, correlations, partial correlations, Mahalanobis distances, lagged correlations, and principal components | [entry](models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) · [flag joint outliers](how-to/flag-joint-outliers.md) · [track principal components](how-to/track-principal-components.md) · [find which series leads](how-to/find-which-series-leads.md) |
 | [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) | streaming principal components learned row by row in components-by-features state via incremental SVD, CCIPCA, or Oja's rule | [entry](models/covariance-and-moments.md#pca--streaming-principal-components) · [track principal components](how-to/track-principal-components.md) |

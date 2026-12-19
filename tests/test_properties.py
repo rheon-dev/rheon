@@ -71,6 +71,7 @@ MODELS = [
     ("amf_regressor", {"n_estimators": 4}),
     ("hat_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    ("amrules", {"n_min": 20.0, "delta": 1e-2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -440,7 +441,13 @@ def build(model, extra, **kw):
     opts.update(kw)
     if opts.get("features", ()) is None:
         del opts["features"]  # a model with no features keyword (holt)
-    if model in ("hoeffding_tree_regressor", "amf_regressor", "hat_regressor", "sgt_regressor"):
+    if model in (
+        "hoeffding_tree_regressor",
+        "amf_regressor",
+        "hat_regressor",
+        "sgt_regressor",
+        "amrules",
+    ):
         opts.pop("half_life", None)
     return getattr(rp.spec, model)("m", **opts)
 
@@ -1077,6 +1084,8 @@ INERT = frozenset(
         ("hat_regressor", "session"),
         ("sgt_regressor", "no intercept"),
         ("sgt_regressor", "session"),
+        ("amrules", "no intercept"),
+        ("amrules", "session"),
     }
 )
 

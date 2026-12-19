@@ -60,6 +60,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "amf_regressor",
         "hat_regressor",
         "sgt_regressor",
+        "amrules",
     ),
     "Covariance, moments, and dependence": (
         "ew_cov",

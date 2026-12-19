@@ -1049,6 +1049,7 @@ __all__ = [
     "sgt_classifier",
     "hat_regressor",
     "sgt_regressor",
+    "amrules",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3492,6 +3493,7 @@ def marginal(
 # cap); read back here, after everything they use, for `__all__`, the key
 # tables below and `rheon.spec`.
 from rheon._spec_amf import amf_classifier, amf_regressor  # noqa: E402
+from rheon._spec_amrules import amrules  # noqa: E402
 from rheon._spec_anomaly import half_space_trees, random_cut_forest  # noqa: E402
 from rheon._spec_ar import ar, spectral  # noqa: E402
 from rheon._spec_audit import audit  # noqa: E402

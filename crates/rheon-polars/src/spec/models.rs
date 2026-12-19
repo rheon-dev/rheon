@@ -1468,6 +1468,9 @@ impl Spec {
             ModelKind::SgtRegressor(_) => {
                 crate::spec::sgt::validate_sgt_regressor(self, decay_key, no);
             }
+            ModelKind::AmRules(_) => {
+                crate::spec::amrules::validate_amrules(self, decay_key, no);
+            }
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

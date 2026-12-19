@@ -36,6 +36,10 @@ pub(super) const FORGETS_BY_DETECTORS: &str = "whose tree accumulates every row 
 pub(super) const SGT_ACCUMULATES: &str =
     "whose trees accumulate their gradients over every row alike, without exponential decay";
 
+/// [`refuse_decay`]'s reason for adaptive model rules.
+pub(super) const RULES_FORGET_BY_DETECTORS: &str = "whose rules accumulate every row alike, without \
+     exponential decay, and forget a past concept by their drift detectors";
+
 /// A classifier's one target and its classes: at least two, each named
 /// once. Whether they are, so the configuration is checked only then.
 pub(super) fn check_classes(

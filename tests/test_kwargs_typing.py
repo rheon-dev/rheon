@@ -67,6 +67,7 @@ BUILDERS = [
     "sgt_classifier",
     "hat_regressor",
     "sgt_regressor",
+    "amrules",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

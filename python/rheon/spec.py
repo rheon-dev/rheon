@@ -116,7 +116,7 @@ for guided examples.
     ``pa``, ``ftrl``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
-    ``sgt_regressor``, plus ``ew_class``, ``hoeffding_tree_classifier``,
+    ``sgt_regressor``, ``amrules``, plus ``ew_class``, ``hoeffding_tree_classifier``,
     ``amf_classifier``, ``hat_classifier``, and ``sgt_classifier`` on their
     labeled rows,
     and ``marginal`` per target) check each target against its own decayed
@@ -174,8 +174,8 @@ for guided examples.
            ``vector_ar``, ``dependence``, ``hoeffding_tree_classifier``,
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
-           ``sgt_regressor``, ``bandit``, ``dist_fit``, ``half_space_trees``,
-           ``random_cut_forest``
+           ``sgt_regressor``, ``amrules``, ``bandit``, ``dist_fit``,
+           ``half_space_trees``, ``random_cut_forest``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
@@ -973,6 +973,7 @@ are re-validated with the same rules everywhere they enter
 from rheon._spec import (
     amf_classifier,
     amf_regressor,
+    amrules,
     ar,
     audit,
     bandit,
@@ -1085,6 +1086,7 @@ __all__ = [
     "sgt_classifier",
     "hat_regressor",
     "sgt_regressor",
+    "amrules",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

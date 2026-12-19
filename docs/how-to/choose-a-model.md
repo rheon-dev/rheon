@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's fifty-three models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's fifty-four models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its fifty-three models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its fifty-four models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -30,7 +30,7 @@ flowchart TD
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
 
     FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
-    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor"]
+    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor, amrules"]
 
     CM --> CM1["Moments & wide screening: ew_cov, pca, ewm_moments, marginal, deco, audit"]
     CM --> CM2["Ticks, cycles, dependence: rcov, spectral, dependence"]
@@ -90,6 +90,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `amf_regressor` | the target is nonlinear and smooth, and you want the depth chosen by the data rather than a split test |
 | `hat_regressor` | the target is nonlinear and its relationship to the features changes abruptly, so a tree must replace its stale branches |
 | `sgt_regressor` | the target is nonlinear and you want each split, and each step of a leaf, made by a test of the squared loss itself |
+| `amrules` | the target is nonlinear and you want the fit as readable rules, each a conjunction of thresholds with its own model |
 
 ### Covariance, moments, volatility, and quantile models
 

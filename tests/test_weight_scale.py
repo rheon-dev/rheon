@@ -72,6 +72,10 @@ EXCEPTIONS = {
     "Hessian's weighted mean, a fixed prior a heavier stream does not outweigh sooner",
     "sgt_regressor": "a leaf's Newton step -g/(h + lambda_value) adds lambda_value to the "
     "Hessian's weighted mean, a fixed prior a heavier stream does not outweigh sooner",
+    "amrules": (
+        "default pred_type='adaptive' uses the perceptron consequent whose step scales "
+        "with weight, as hoeffding_tree_regressor's leaves do"
+    ),
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }

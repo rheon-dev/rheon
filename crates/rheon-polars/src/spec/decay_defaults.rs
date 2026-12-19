@@ -210,7 +210,8 @@ impl Spec {
             | ModelKind::HatClassifier(_)
             | ModelKind::HatRegressor(_)
             | ModelKind::SgtClassifier(_)
-            | ModelKind::SgtRegressor(_) => 0.0,
+            | ModelKind::SgtRegressor(_)
+            | ModelKind::AmRules(_) => 0.0,
             // Each term is withheld by its own condition -- no weight, no
             // lagged pair, no spread to standardize by, an unbiased form's
             // denominator that keeps no digit -- not by a count of rows.

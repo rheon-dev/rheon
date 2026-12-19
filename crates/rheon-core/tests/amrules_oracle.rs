@@ -4,7 +4,8 @@
 
 use proptest::prelude::*;
 use rheon_core::{
-    AmRules, AmRulesCfg, LeafLinearCfg, LeafLinearKind, RegLeafPrediction, amrules_splitter_reserve,
+    AmRules, AmRulesCfg, LeafLinearCfg, LeafLinearKind, OnlineModel, RegLeafPrediction,
+    amrules_splitter_reserve,
 };
 
 struct SplitMix64(u64);
@@ -421,7 +422,7 @@ fn amrules_validation_and_tight_memory_cap_and_shrink() {
     assert!(m.total_rules() > 0);
     // Shrink cap dynamically to minimum: must reclaim splitters/rules cleanly.
     let min_cap = m.cfg().min_state_bytes();
-    m.set_state_cap(Some(min_cap)).unwrap();
+    m.try_set_state_cap(Some(min_cap)).unwrap();
     assert!(m.reserved_bytes() <= min_cap);
     assert!(m.sound());
 }

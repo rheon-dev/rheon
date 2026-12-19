@@ -555,6 +555,17 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             ),
         ),
         (
+            "amrules",
+            // The rules do not decay.
+            each_target_weight_is_its_own_with(
+                AmRules::new(amrules_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
             "dist_fit",
             each_target_weight_is_its_own(
                 DistFit::new(DistFitCfg {
@@ -685,6 +696,7 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(HatRegressor::new(hat_regressor_cfg()).unwrap()),
         keeping_kind(SgtClassifier::new(sgt_classifier_cfg()).unwrap()),
         keeping_kind(SgtRegressor::new(sgt_regressor_cfg()).unwrap()),
+        keeping_kind(AmRules::new(amrules_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

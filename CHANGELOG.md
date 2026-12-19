@@ -143,6 +143,43 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`amrules`, adaptive model rules** (PLAN 620; Almeida, Ferreira and
+  Gama 2013; Duarte, Gama and Bifet 2016). Each target keeps an ordered
+  set of rules, each a conjunction of thresholds with a model of its own
+  (`pred_type`: the mean, a linear model, or whichever has the lower faded
+  error under `fading_factor`; `pred_model` the perceptron, with
+  `pred_learning_rate` and `pred_l2`, or ridge with `pred_ridge`, either
+  under `pred_standardize`), and a default rule for the rows no rule
+  covers. Every `n_min` of Kish weight a rule tests its quantization bins'
+  cuts by variance ratio under the Hoeffding bound at `delta` (ties under
+  `tau`, each side holding `min_samples_split` of weight) and adds a
+  literal; a literal the default rule adds starts a new
+  rule. Each rule's ADWIN detector at `adwin_delta` watches its absolute
+  error and drops the rule on a rise, not on a fall as river does, which
+  on a stationary stream in 16 features deleted linear rules while they
+  converged (tail MAE 0.61 against 0.09; `adwin_delta=0` keeps every rule),
+  and once a rule has more than `m_min` of weight a row whose Cantelli
+  anomaly score falls below `anomaly_threshold` does not teach it
+  (`anomaly_threshold=-inf` skips none). `ordered_rule_set=False` teaches
+  every covering rule and averages their predictions; `max_rules` caps the
+  rules. Parameter names are river's; `fading_factor` defaults to 0.95, not
+  river's 0.99, which left the higher tail MAE on two linear pieces (0.439
+  against 0.395 over 20 seeds). On those pieces the tail MAE at the
+  defaults is 0.403 against river 0.26.1's 0.692 over 50 seeds, river's
+  anomaly score having a pole near one standard deviation and its linear
+  model truncating fractional weights. The state is bounded by
+  `max_state_bytes` (default 256 KiB, split over the targets): `64` bytes a
+  rule, `16` a literal, `32` a feature, its model and `1,976` for its
+  detector, and while a rule may grow up to `11 + 48 * max_slots` bytes a
+  feature for its bins; at the cap the rules with the most literals give up
+  their bins and no rule is added, and a bank loaded under a smaller cap
+  sheds bins, then rules. It does not decay. A row costs about 640 ns on
+  four features through the bank (dev build), beside `hat_regressor`'s 535
+  in the same run. `SCHEMA_VERSION` stays `76` (unreleased): the new
+  `ModelState` variant `AmRules` is frozen in fixtures of every form
+  (adaptive with detectors and the filter, the mean consequent unordered
+  with neither and a fixed bin width, a ridge model under a cap the rules
+  reach).
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
   (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
   the running mean and variance of the loss's gradient and Hessian at it

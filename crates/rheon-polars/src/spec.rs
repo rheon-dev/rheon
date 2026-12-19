@@ -64,6 +64,7 @@ pub use horizons::{Horizon, SpanHorizon, check_horizon_labels};
 pub use renamed::RENAMED_WHERE_EXPECTED;
 pub use renamed::{RENAMED, RENAMED_VALUES, name_renamed};
 mod amf;
+mod amrules;
 mod anomaly;
 mod bandit;
 mod decay_defaults;
@@ -79,6 +80,7 @@ mod vector_ar;
 pub(crate) mod warmup_rules;
 mod wired_trees;
 pub use amf::{AmfClassifierSpec, AmfRegressorSpec, amf_classifier_cfg, amf_regressor_cfg};
+pub use amrules::{AmRulesSpec, amrules_cfg};
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
 };
@@ -2444,6 +2446,9 @@ pub enum ModelKind {
     /// `rheon_core::SgtRegressor`.
     #[serde(rename = "sgt_regressor")]
     SgtRegressor(SgtRegressorSpec),
+    /// `rheon_core::AmRules`.
+    #[serde(rename = "amrules")]
+    AmRules(AmRulesSpec),
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -3399,6 +3404,7 @@ impl Spec {
             | ModelKind::HatRegressor(_)
             | ModelKind::SgtClassifier(_)
             | ModelKind::SgtRegressor(_)
+            | ModelKind::AmRules(_)
             | ModelKind::HalfSpaceTrees(_)
             | ModelKind::RandomCutForest(_) => true,
             ModelKind::CorrChange { scalar, .. } => !scalar.unwrap_or(false),

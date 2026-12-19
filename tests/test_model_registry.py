@@ -145,6 +145,7 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
     },
     "sgt_regressor": {"half_life": None},
+    "amrules": {"half_life": None},
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -451,6 +452,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "sgt_classifier",
             "hat_regressor",
             "sgt_regressor",
+            "amrules",
             "bandit",
             "half_space_trees",
             "random_cut_forest",

@@ -318,6 +318,14 @@ pub const CELLS: &[Cell] = &[
     cell("sgt_regressor.k", 4, 8, Pow(1), Pow(1)),
     cell("sgt_regressor.targets", 1, 8, Pow(1), Pow(1)),
     cell("sgt_regressor.history", 10_000, 8, Const, Const),
+    // Adaptive model rules: a row tests each rule's literals, scores the
+    // matching rule's k anomaly moments, steps its ADWIN detector and
+    // linear model, and updates its k moments and, while it may expand, one
+    // bin of each of its k features; under the byte cap the rules, and so a
+    // row's work, stay bounded at any stream age.
+    cell("amrules.k", 4, 8, Pow(1), Pow(1)),
+    cell("amrules.targets", 1, 8, Pow(1), Pow(1)),
+    cell("amrules.history", 10_000, 8, Const, Const),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1513,6 +1521,37 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             obj.remove("min_weight");
             let shape = if classify { Shape::Classes(wide) } else { lin };
             let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
+        }
+        ("amrules", "k" | "targets" | "history") => {
+            // An n_min no rule reaches in the block for the sizes, under a cap
+            // that holds the default rules' bins at the largest; the
+            // history's small cap the rules reach in their warm-up.
+            let (k, t, n_min, cap) = match dim {
+                "k" => (n, 1, 100_000.0, 4_194_304u64),
+                "targets" => (4, n, 100_000.0, 4_194_304u64),
+                _ => (4, 1, 20.0, 32_768u64),
+            };
+            let mut model = json!({
+                "type": kind,
+                "n_min": n_min,
+                "max_state_bytes": cap,
+            });
+            if dim == "history" {
+                // Two rules besides the default fill within the warm-up, so
+                // the history cell reads a full rule set at both lengths.
+                model["delta"] = json!(1e-2);
+                model["max_rules"] = json!(2);
+            }
+            let mut s = fit(model, k, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let c = ModelCase::new(s, lin).block(200);
             if dim == "history" {
                 c.warm(n).block(2_000)
             } else {

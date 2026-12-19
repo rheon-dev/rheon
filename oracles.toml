@@ -9576,6 +9576,17 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."amrules.pieces"]
+tests = [
+    "tests/test_amrules.py::test_pieces_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."amrules.pieces.tail_mae_above_the_noise"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

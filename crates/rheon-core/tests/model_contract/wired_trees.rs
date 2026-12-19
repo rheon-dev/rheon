@@ -123,6 +123,17 @@ fn sgt_regressor_cfg() -> SgtRegressorCfg {
     }
 }
 
+fn amrules_cfg() -> AmRulesCfg {
+    AmRulesCfg {
+        n_features: K,
+        n_targets: 2,
+        n_min: 30.0,
+        delta: 1e-3,
+        max_slots: 8,
+        ..Default::default()
+    }
+}
+
 #[test]
 fn sgt_classifier() {
     let m = SgtClassifier::new(sgt_classifier_cfg()).unwrap();
@@ -187,4 +198,35 @@ fn sgt_regressor_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(2), || {
         SgtRegressor::new(sgt_regressor_cfg()).unwrap()
     });
+}
+
+#[test]
+fn amrules() {
+    let m = AmRules::new(amrules_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 2);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 2);
+    let r = probe_with(m, 2, Some(&AmRules::n_eff));
+    assert_eq!(r.kind, "amrules");
+    assert_eq!(r.pred_len, 2);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn amrules_predict_is_the_step() {
+    for (ordered, radius) in [(true, None), (false, Some(0.5))] {
+        let cfg = AmRulesCfg {
+            ordered_rule_set: ordered,
+            radius,
+            ..amrules_cfg()
+        };
+        predict_is_the_step_without_the_step(move || AmRules::new(cfg.clone()).unwrap(), 2, false);
+    }
+}
+
+#[test]
+fn amrules_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(2), || AmRules::new(amrules_cfg()).unwrap());
 }

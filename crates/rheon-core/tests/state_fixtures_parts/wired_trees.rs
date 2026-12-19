@@ -198,3 +198,90 @@ fn the_sgt_forms_are_written() {
     let depth = at(&softmax, &["model", "SgtClassifier", "cfg", "max_depth"]);
     assert_eq!(depth.and_then(rmpv::Value::as_u64), Some(4));
 }
+
+/// Every rule of an `amrules` fixture, its default rules included.
+fn amrules_rules(v: &rmpv::Value) -> Vec<&rmpv::Value> {
+    let mut out = Vec::new();
+    for t in items(v, &["model", "AmRules", "targets"]) {
+        out.extend(items(t, &["rules"]));
+        out.extend(at(t, &["default_rule"]));
+    }
+    out
+}
+
+/// `amrules`: rules grown with literals, each rule's optional linear
+/// model, drift detector and bins written where set and left out where
+/// not (the mean consequent, `adwin_delta=0`, a capped rule), bins of an
+/// adaptive width provisional and settled and of a fixed one; the cfg's off forms (`adwin_delta` and
+/// `anomaly_threshold` absent), a fixed radius and a rule cap.
+#[test]
+fn the_amrules_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let names = ["amrules", "amrules_mean_unordered", "amrules_ridge_capped"];
+    let (mut prov, mut settled) = (false, false);
+    let (mut active, mut inactive, mut fixed) = (false, false, false);
+    for name in names {
+        let v = decoded(name);
+        let rules = amrules_rules(&v);
+        assert!(
+            rules.iter().any(|r| !items(r, &["literals"]).is_empty()),
+            "{name}: no rule grew a literal"
+        );
+        let linear = rules.iter().any(|r| at(r, &["linear"]).is_some());
+        let detector = rules.iter().any(|r| at(r, &["drift_detector"]).is_some());
+        assert_eq!(linear, name != "amrules_mean_unordered", "{name}: linear");
+        assert_eq!(
+            detector,
+            name != "amrules_mean_unordered",
+            "{name}: detector"
+        );
+        for r in &rules {
+            match at(r, &["active_splitter"]).and_then(rmpv::Value::as_bool) {
+                Some(true) => active = true,
+                _ => inactive = true,
+            }
+            for o in items(r, &["splitters"]) {
+                match at(o, &["adaptive", "provisional"]).and_then(rmpv::Value::as_bool) {
+                    Some(true) => prov = true,
+                    Some(false) => settled = true,
+                    None => fixed = true,
+                }
+            }
+        }
+    }
+    assert!(active && inactive, "a rule with bins and one without");
+    assert!(
+        prov && settled && fixed,
+        "bins of an adaptive width provisional and settled, and of a fixed one"
+    );
+    let cfg = |name: &str, key: &str| {
+        let v = decoded(name);
+        at(&v, &["model", "AmRules", "cfg", key]).cloned()
+    };
+    let num = |name: &str, key: &str| cfg(name, key).and_then(|x| x.as_f64());
+    assert!(num("amrules", "adwin_delta").is_some());
+    assert!(num("amrules", "anomaly_threshold").is_some());
+    assert_eq!(num("amrules", "radius"), None);
+    let off = "amrules_mean_unordered";
+    assert!(matches!(
+        cfg(off, "adwin_delta"),
+        None | Some(rmpv::Value::Nil)
+    ));
+    assert!(matches!(
+        cfg(off, "anomaly_threshold"),
+        None | Some(rmpv::Value::Nil)
+    ));
+    assert_eq!(num(off, "radius"), Some(0.25));
+    assert_eq!(cfg(off, "max_rules").and_then(|x| x.as_u64()), Some(3));
+    assert_eq!(
+        cfg(off, "ordered_rule_set").and_then(|x| x.as_bool()),
+        Some(false)
+    );
+    let capped = decoded("amrules_ridge_capped");
+    assert!(
+        at(&capped, &["model", "AmRules", "cfg", "max_state_bytes"])
+            .is_some_and(|x| x.as_u64().is_some())
+    );
+}

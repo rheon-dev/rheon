@@ -877,6 +877,19 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    (
+        "amrules",
+        "amrules",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            n_min=20.0,
+            delta=1e-2,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

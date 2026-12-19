@@ -841,6 +841,9 @@ NOT_REGISTERED: dict[str, str] = {
     "sgt_regressor": "it fits a tree of Newton steps without decay, whereas the convergence "
     "harness tests linear designs under exponential decay; its accuracy against river's "
     "SGTRegressor is held in tests/test_sgt_regressor.py",
+    "amrules": "it fits conjunctive rules with their own models, without decay, whereas the "
+    "convergence harness tests linear designs under exponential decay; its accuracy "
+    "against river's AMRules is held in tests/test_amrules.py",
     "sarima": "its design is the target's own differenced past and its past "
     "innovations, which the harness's streams and oracles (`Stream.X`, the "
     "features' design) do not carry, and it takes no decay; its estimate is held "

@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Nine models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Ten models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -14,6 +14,7 @@ Nine models forecast time series from their own past or fit nonlinear relationsh
 | [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) | step | $O(T \cdot N k)$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot k)$ | refused (accumulates every row alike) | refused | smooth or interacting nonlinear regression with no split test to tune |
 | [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression whose relationship changes abruptly |
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
+| [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 
 ### `holt` — Holt's linear trend
 
@@ -803,6 +804,78 @@ plain tail MAE: 0.081 (the noise's own: 0.050)
 **At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; a tree whose structure alone is larger is refused.
 
 **Against river.** Over 50 seeds of the four regions above, the tail MAE equals river 0.26.1's `SGTRegressor` to rounding on most seeds. On the rest river is mostly the worse: after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
+
+### `amrules` — adaptive model rules
+
+*API:* [`rheon.spec.amrules`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules) — *Rust:* [`amrules.rs`](../../crates/rheon-core/src/amrules.rs) — *Outputs:* [fields](../OUTPUTS.md#amrules)
+
+A set of rules for each target (Almeida, Ferreira and Gama, 2013; Duarte, Gama and Bifet, 2016), each a conjunction of thresholds `x_f <= t` or `x_f > t`. Each rule has a model of its own: the mean of its rows, a linear model, or whichever of the two has the lower faded error. A default rule takes the rows no rule covers. Each rule grows a literal by the Hoeffding tree's test of variance reduction; when the default rule grows one, the literal starts a new rule. Each rule's ADWIN detector watches its absolute error and drops the rule when it rises, and a row far outside a rule's feature moments does not teach it.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features and you want the fit read as rules; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for a tree, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) for a tree that regrows its branches on drift. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one rule set per target; no `coef`). |
+| **Cost & state** | A row tests the rules' literals, then scores and teaches the rule that covers it (every covering rule under `ordered_rule_set=False`): its $k$ feature moments, its model, its detector, and while it may grow, one bin a feature. Each rule holds `64` bytes, `16` a literal, `32` a feature, its model and `1,976` for its detector; a rule that may grow adds up to `11 + 48 * max_slots` bytes a feature, within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the rules accumulate every row alike and forget a past concept by their detectors. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amrules), and output fields in [OUTPUTS.md](../OUTPUTS.md#amrules). Its parameter names are river's `rules.AMRules`'s; `fading_factor` defaults to `0.95` rather than river's `0.99`, which left the higher tail MAE over 20 seeds of two linear pieces (`0.439` against `0.395`).
+
+#### The update
+
+A row $x$ of weight $w$ and target $y$ is learned by the first rule that covers it (each covering rule under `ordered_rule_set=False`), or by the default rule when none does. Once a rule has taken more than `m_min` of Kish weight, it skips the row when its anomaly score falls below `anomaly_threshold`:
+
+```math
+s(x) = \frac{1}{|J|} \sum_{j \in J} \ln \frac{2 v_j}{v_j + (x_j - \mu_j)^2}, \qquad
+J = \{\, j : (x_j - \mu_j)^2 > v_j \,\}
+```
+
+with $\mu_j$ and $v_j$ the rule's weighted mean and variance of feature $j$, and $s = 0$ when $J$ is empty: Cantelli's bound on the probability of so large a deviation, in logs. Otherwise its detector takes $|y - \hat y|$, and a rise drops the rule (the default rule starts again). The rule then updates its moments, its model and its bins at weight $w$. Every `n_min` of Kish weight $n$ it compares the cuts of each feature by variance ratio:
+
+```math
+\mathrm{VR} = 1 - \frac{W_L}{W} \frac{v_L}{v} - \frac{W_R}{W} \frac{v_R}{v}, \qquad
+\varepsilon = \sqrt{\frac{\ln(1/\delta)}{2n}}
+```
+
+and adds the best cut's side of lower variance as a literal when $\mathrm{VR}_1 > 0$ and $\mathrm{VR}_1 - \mathrm{VR}_2 > \varepsilon$ or $\varepsilon <$ `tau` ($\delta$ = `delta`). A prediction is the first covering rule's, the mean of every covering rule's under `ordered_rule_set=False`, or the default rule's.
+
+#### Example
+
+**Learn two linear pieces as rules.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Two linear pieces split at x0 = 0, uniform noise.
+rng = np.random.default_rng(33)
+n = 4_000
+x0, x1, x2 = rng.uniform(-1.0, 1.0, (3, n))
+y = np.where(x0 > 0.0, 2.0 * x1 - x2 + 1.5, -1.5 * x1 + 0.5 * x2 - 1.5)
+y = y + 0.1 * (rng.uniform(size=n) - 0.5)
+df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+
+# The rules, and one linear fit of every row, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1", "x2"])
+rules = rp.spec.amrules("rules", n_min=50.0, delta=0.01, pred_model="ridge", **kw)
+line = rp.spec.ewridge("line", half_life=float("inf"), **kw)
+out = rp.ModelBank([rules, line]).fit_predict(df).tail(2_000)
+for name in ("rules", "line"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:5} tail MAE: {mae:.3f} (the noise's own: 0.025)")
+```
+
+```text
+rules tail MAE: 0.331 (the noise's own: 0.025)
+line  tail MAE: 1.043 (the noise's own: 0.025)
+```
+
+#### Notes
+
+**At the cap.** The rules with the most literals, and among them the least spread in their target, give up their bins and stop growing, and no rule is added; the rules go on learning their models, moments and detectors. Loading a saved bank under a smaller `max_state_bytes` sheds bins, then the newest rules, to fit.
+
+**Against river.** Over 50 seeds of two linear pieces in four features, the tail MAE at the defaults (`n_min=50`, `delta=0.01`) is `0.403` against river 0.26.1's `0.692`, and lower on 49 seeds. The anomaly score there has a pole where a feature's deviation nears one standard deviation, which can mask a spike in another feature, and the linear model truncates a fractional weight to a whole count; neither is copied. A rule there is also dropped when its error falls, which deletes a linear rule on many features while it converges: on a stationary stream in 16 features, the tail MAE was `0.61` with the detectors and `0.09` without. Here a fall empties the detector and keeps the rule. On the example's stream above, a Hoeffding tree with ridge leaves reaches a tail MAE of `0.128` against the rules' `0.331`.
 
 ## Where to go next
 

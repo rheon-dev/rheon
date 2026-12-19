@@ -364,6 +364,7 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::HatRegressor(_)
             | crate::ModelKind::SgtClassifier(_)
             | crate::ModelKind::SgtRegressor(_)
+            | crate::ModelKind::AmRules(_)
             | crate::ModelKind::HalfSpaceTrees(_)
             | crate::ModelKind::RandomCutForest(_)
     ) {

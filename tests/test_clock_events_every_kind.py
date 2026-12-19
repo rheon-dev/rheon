@@ -444,6 +444,7 @@ STEP_BLIND: frozenset[str] = frozenset(
         "sgt_classifier",
         "hat_regressor",
         "sgt_regressor",
+        "amrules",
         "half_space_trees",
         "random_cut_forest",
     }
@@ -593,6 +594,7 @@ GROUP_SEEDED = frozenset(
         "sgt_classifier",
         "hat_regressor",
         "sgt_regressor",
+        "amrules",
     }
 )
 #: The fields each group-seeded kind's draws decide, by their prefixes: the
@@ -606,6 +608,7 @@ DRAWN = {
     "hat_regressor": ("pred_", "resid_"),
     "sgt_classifier": ("class", "p_"),
     "sgt_regressor": ("pred_", "resid_"),
+    "amrules": ("pred_", "resid_"),
 }
 
 

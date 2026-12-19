@@ -100,6 +100,7 @@ impl ModelKind {
         "hat_regressor",
         "sgt_classifier",
         "sgt_regressor",
+        "amrules",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -157,6 +158,7 @@ impl ModelKind {
             ModelKind::HatRegressor(_) => "hat_regressor",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
+            ModelKind::AmRules(_) => "amrules",
         }
     }
 
@@ -240,6 +242,7 @@ impl ModelKind {
                 | ModelKind::HatRegressor(_)
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
+                | ModelKind::AmRules(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::RandomCutForest(_)
         )
