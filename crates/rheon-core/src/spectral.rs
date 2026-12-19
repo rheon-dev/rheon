@@ -169,6 +169,20 @@
 //!   bounded by neither and no start is exact: a series of one value saved
 //!   before the count, at such weights, can read a power after the load
 //!   that it would not have read before (about 18 in 22,000 such series).
+//! - **A target's turn.** Without a window a row that adds nothing to a
+//!   target's sums (its target null, or its weight 0) and does not decay
+//!   them (no decay) leaves them as they are and owes them its clock step;
+//!   the next row that adds to them or decays them turns them once, by the
+//!   clock owed and its own step. The power does not depend on the
+//!   transform's origin, so a read needs no turn. Turned at every such row,
+//!   `X` and `U` took roundings that `A`, `B`, `S` and the count of
+//!   roundings did not: after 10,000 null rows the linear sums certified a
+//!   spread that rows of one value never had, and the target restarted and
+//!   read only the rows since (up to 0.997 off the definition). Under a
+//!   decay each such row decays the sums too, is counted, and turns them as
+//!   before. A state saved before the clock owed was kept owes nothing,
+//!   which is exact: it turned its sums at every row. The turn owed is 8
+//!   bytes a target, and a null row costs no `O(F)` turn.
 //! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
 //!   moves to a level after its first rows, which a decay forgets), they
 //!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
@@ -225,8 +239,8 @@
 //! The cost is `O(F)` a row for `F` frequencies, one `sin` and one `cos`
 //! each (none where the clock's step is the last one's), from the `libm`
 //! crate so the state is the same bits on every OS ([`rotation`]), and the state
-//! `8 (4F + 3)` bytes a target, bounded by the frequencies, never by the
-//! stream.
+//! `8 (4F + 3)` bytes a target (and the clock owed to it, below),
+//! bounded by the frequencies, never by the stream.
 //!
 //! **A break empties the transform.** The phase between rows either side of
 //! a session change or a capped gap is not known, as a lag across one is
@@ -478,6 +492,10 @@ fn live_move(s: &Sums, g: Option<f64>, dev: f64, lam: f64, w: f64) -> Anchor {
 /// decay, `2/(1 − λ)` at a long run of them under one, near Kish's
 /// `(1 + λ)/(1 − λ)`; past it where one row outweighs the rest, every
 /// later row rounding at that row's size.
+fn owes_nothing(owed: &[f64]) -> bool {
+    owed.iter().all(|o| *o == 0.0)
+}
+
 fn rounding_count(g: f64, a: f64) -> f64 {
     2.0 * g / a
 }
@@ -824,6 +842,20 @@ pub struct Spectral {
     /// was kept loads with `G = A (n + 1)/2`, `n` Kish's rows (`loaded_count`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     counts: Vec<f64>,
+    /// Without a window, each target's clock owed to its sums: rows that
+    /// add nothing to them and do not decay them (a null target without a
+    /// decay) leave them where they are, and the next row that does turns
+    /// them once by the clock owed with its own step (the module docs, "A
+    /// target's turn"). Written only while a turn is owed, so a state
+    /// without it owes none and keeps its bytes.
+    #[serde(default, skip_serializing_if = "owes_nothing")]
+    owed: Vec<f64>,
+    /// The rotations of the last turn owed and the bits of its clock, kept
+    /// so a row allocates nothing and a turn of the same length (a target
+    /// null on a regular pattern) takes no `sin` or `cos`: not state
+    /// (recomputed to the same bits).
+    #[serde(skip)]
+    turn: (u64, Vec<[f64; 2]>),
     /// The next step reads the model as it stands
     /// ([`crate::OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
@@ -943,6 +975,15 @@ impl Spectral {
             view: ViewKept::default(),
             settle_held: false,
             anchors: Vec::new(),
+            owed: vec![
+                0.0;
+                if cfg.window.is_none() {
+                    cfg.n_targets
+                } else {
+                    0
+                }
+            ],
+            turn: (0, Vec::new()),
             counts: vec![
                 0.0;
                 if cfg.counts_roundings() {
@@ -968,15 +1009,15 @@ impl Spectral {
 
     /// The bytes the state holds: `8 (4F + 3)` a target, `8 (6F + 4)`
     /// under Lomb-Scargle, `8 (6F + 5)` with `detrend` (its anchor) and
-    /// `8 (6F + 6)` with it and no window (its count of roundings), and 8
-    /// shared.
+    /// `8 (6F + 6)` with it and no window (its count of roundings); 8 more
+    /// a target without a window (its clock owed), and 8 shared.
     pub fn state_bytes(cfg: &SpectralCfg) -> u64 {
         let f = cfg.frequencies.len() as u64;
         let each = if cfg.lomb_scargle() {
             8 * (6 * f + 4 + u64::from(cfg.detrend) + u64::from(cfg.counts_roundings()))
         } else {
             8 * (4 * f + 3)
-        };
+        } + 8 * u64::from(cfg.window.is_none());
         each.saturating_mul(cfg.n_targets as u64) + 8
     }
 
@@ -1612,13 +1653,47 @@ impl Spectral {
     }
 
     /// One row learned under decay `lam`, its weight `weight`, with each
-    /// frequency's rotation `rot` for the row's clock step.
-    pub(crate) fn learn(&mut self, y: &[Option<f64>], lam: f64, weight: f64, rot: &[[f64; 2]]) {
+    /// frequency's rotation `rot` for the row's clock step `d`.
+    pub(crate) fn learn(
+        &mut self,
+        y: &[Option<f64>],
+        lam: f64,
+        weight: f64,
+        d: f64,
+        rot: &[[f64; 2]],
+    ) {
         self.w_sum = lam * self.w_sum + weight;
         let anchoring = self.cfg.lomb_scargle() && self.cfg.detrend;
         let n = self.sums.len();
         for (j, s) in self.sums.iter_mut().enumerate() {
             let mut xj = y[j].filter(|_| weight > 0.0);
+            // A row that adds nothing and does not decay leaves the sums
+            // as they are: the turn is owed to the next row that does.
+            if xj.is_none()
+                && lam == 1.0
+                && let Some(o) = self.owed.get_mut(j)
+            {
+                *o += d;
+                continue;
+            }
+            let rot = match self.owed.get_mut(j) {
+                Some(o) if *o != 0.0 => {
+                    let total = std::mem::take(o) + d;
+                    let (key, turn) = &mut self.turn;
+                    if *key != total.to_bits() || turn.len() != self.cfg.frequencies.len() {
+                        *key = total.to_bits();
+                        turn.clear();
+                        turn.extend(
+                            self.cfg
+                                .frequencies
+                                .iter()
+                                .map(|f| rotation(std::f64::consts::TAU * f * total)),
+                        );
+                    }
+                    &turn[..]
+                }
+                _ => rot,
+            };
             if anchoring && let Some(v) = xj {
                 // The row's value about the target's anchor, moved first
                 // where the sums are at a level (the module docs).
@@ -1840,7 +1915,7 @@ impl OnlineModel for Spectral {
         if prev_key != key || rot.len() != self.cfg.frequencies.len() {
             self.rotations_into(d_clock, &mut rot);
         }
-        self.learn(y, lam, weight, &rot);
+        self.learn(y, lam, weight, d_clock, &rot);
         self.rot = Some((key, rot));
     }
 
@@ -1893,6 +1968,7 @@ impl OnlineModel for Spectral {
             s.zero();
         }
         self.counts.fill(0.0);
+        self.owed.fill(0.0);
         // Every block's sums under a window: what is read afterwards is
         // the rows after the break, the shared weight kept.
         if let Some(win) = self.win.as_mut() {
@@ -2012,6 +2088,7 @@ impl OnlineModel for Spectral {
                 }
                 let mut m = m;
                 m.load_counts()?;
+                m.load_owed()?;
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -2048,6 +2125,9 @@ mod zone_tests;
 
 #[cfg(test)]
 mod count_tests;
+
+#[cfg(test)]
+mod turn_tests;
 
 mod settle;
 

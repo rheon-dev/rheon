@@ -449,6 +449,27 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `spectral.power_*` and `spectral.withheld_reason` under
   `method="lomb_scargle"` with `detrend` and no window, for a series of one
   value with weights of very unequal size.
+- **`spectral` without a decay no longer turns a target's sums on rows
+  where its target is null** (PLAN 801; in no release: the linear sums'
+  certificate above brought it). Each such row turned
+  the target's transform `X` and `U` by its clock step, rounding them,
+  while the sums of weights and values and the count of roundings took
+  nothing, so after a long run of null rows (10,000) the linear sums of a
+  target at a level certified a spread that its rows of one value never
+  had: the first departure restarted the target, one more read was
+  withheld, and the reads were of the rows since the gap, up to 0.999 off
+  scipy's `lombscargle` of all the rows. Now a row that adds nothing to a
+  target's sums and does not decay them owes them its clock step, and the
+  next row that does turns them once (the power does not depend on the
+  transform's origin, so no read needs the turn): the same case reads
+  scipy's power of every row within `3.8e-12`. Under a decay each row
+  decays and turns the sums as before, and nothing moved. Without a decay
+  and with null targets the reads move by the turns' rounding (1 to 3 ulps
+  on the stream the golden test holds). Within schema 76, 8 bytes a target
+  (`owed`, written only while a turn is owed); a state saved before owes
+  none, which is exact, and every frozen state continues to the bit.
+  Moves: `spectral.power_*` without a decay and without a window, on a
+  stream where a target is null on some rows.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform
@@ -595,6 +616,15 @@ functions or window operators, outside the `Moves:` grammar.
   against 34,680, within the runs' spread). A saved bank without a window
   grows by 8 bytes a target and the field's name (3,296 bytes against 3,270
   for two targets); one under a window is the same size (72,649 bytes).
+- **`spectral`'s owed turn without a decay** (PLAN 801; measured as the
+  entry above, three runs each, the median less the frame's; four
+  frequencies, two targets, the second null on 9 rows of 10, 200,000
+  rows): 4,025 instructions a row against 3,939 before (about 2% more: the
+  turn owed at each learned row is one rotation, cached by its length, in
+  place of a turn at every row), and with no null rows and a half-life of
+  50 the cost did not move (4,152 against 4,136, within the runs' spread).
+  A saved bank is the same size while no turn is owed (3,296 bytes for two
+  targets), 8 bytes a target more while one is.
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only

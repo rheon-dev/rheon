@@ -616,6 +616,6 @@ fn a_departure_in_a_stream_is_measured_from_the_anchor() {
     (s.a, s.b, s.s, s.q) = (20.0, 100.0, 500.0, 20.0);
     m.w_sum = 20.0;
     let rot = [[1.0, 0.0], [1.0, 0.0]];
-    m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, &rot);
+    m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, 0.0, &rot);
     assert_eq!(m.anchors, vec![1e9 + 5.0]);
 }

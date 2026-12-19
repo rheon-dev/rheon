@@ -298,6 +298,44 @@ def test_a_constant_with_one_heavy_row_reads_no_power_without_a_window(heavy):
             assert out[col].drop_nulls().drop_nans().len() == 0, (heavy, at, c, col)
 
 
+def test_null_rows_without_a_decay_leave_the_sums_unturned():
+    """One row at ``1e6 π``, 10,000 rows whose target is null, then a cycle
+    with noise about the value, without a decay: every read is scipy's
+    ``lombscargle`` of the rows learned before it, centred, within
+    ``1e-9``, and only the read of two rows is withheld (a floating mean
+    and a sinusoid are not identified by two). Turned at every null row,
+    the sums took roundings the tests of a level did not count: the first
+    departure restarted the target and the reads were of the rows since the
+    gap, up to 0.999 off."""
+    n, after = 10_000, 80
+    rng = np.random.default_rng(0)
+    c = 1e6 * np.pi
+    cycle = c + 2 * np.sin(2 * np.pi * 0.2 * np.arange(after)) + rng.normal(size=after)
+    y = np.concatenate([[c], np.full(n, np.nan), cycle])
+    t = np.arange(len(y), dtype=float)
+    df = pl.DataFrame({"t": t, "y": y}).with_columns(pl.col("y").fill_nan(None))
+    freqs = np.array([0.2, 0.45])
+    spec = rp.spec.spectral(
+        "s", targets=["y"], periods=list(1 / freqs), method="lomb_scargle", clock="t",
+        gap_cap=1e9, half_life=float("inf"),
+    )  # fmt: skip
+    out = _out(spec, df)
+    reads = 0
+    for end in range(n + 2, len(y)):
+        keep = np.flatnonzero(~np.isnan(y[:end]))
+        x = y[keep]
+        got = [out[f"power_p{j}_y"][end] for j in range(2)]
+        if len(keep) == 2:
+            assert got == [None, None], end
+            continue
+        want = lombscargle(
+            t[keep], x - x.mean(), 2 * np.pi * freqs, normalize=True, floating_mean=True
+        )
+        assert got == pytest.approx(list(want), rel=1e-9, abs=1e-9), end
+        reads += 1
+    assert reads == after - 2
+
+
 def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
     """A period below twice ``spacing`` is refused for a periodogram and
     taken for Lomb-Scargle; an infinite one is refused, by the spec for

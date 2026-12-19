@@ -179,3 +179,35 @@ fn spectral_keeps_each_targets_count() {
         }
     }
 }
+
+/// The form with a turn owed (PLAN 801): `spectral_ls_owed`, without a
+/// decay, its last row before the save null, writes a clock owed a target,
+/// that row's step; every other case owes none and writes none, as no kept
+/// state does.
+#[test]
+fn spectral_keeps_each_targets_turn_owed() {
+    if regenerating() {
+        return;
+    }
+    let owed = |f: &Fixture| {
+        at(&decode(&f.bytes()), &["model", "Spectral", "owed"]).map(|c| {
+            c.as_array()
+                .expect("a list")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect::<Vec<_>>()
+        })
+    };
+    for f in frozen::ALL.iter().filter(|f| f.variant == "Spectral") {
+        if f.name == "spectral_ls_owed" {
+            assert_eq!(owed(f), Some(vec![1.0, 1.0]), "{}", f.name);
+        } else {
+            assert!(owed(f).is_none(), "{}", f.name);
+        }
+    }
+    for (schema, set) in previous_sets() {
+        for f in set.iter().filter(|f| f.variant == "Spectral") {
+            assert!(owed(f).is_none(), "v{schema}/{}", f.name);
+        }
+    }
+}

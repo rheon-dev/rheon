@@ -4258,12 +4258,15 @@ const GOLDEN_SPECTRAL: &[f64] = &[
     2.9174867193629694,
 ];
 
+// Moved by PLAN 801's owed turn (1 to 3 ulps): the stream's null rows,
+// without a decay, no longer turn the sums one step at a time; one turn by
+// the clock owed at the next learned row rounds fewer times.
 const GOLDEN_SPECTRAL_UNDECAYED: &[f64] = &[
     0.6776738003578449,
-    0.2110513549455075,
-    1.1460205332362976,
+    0.21105135494550742,
+    1.1460205332362978,
     0.0,
-    1.2172479193873462,
+    1.2172479193873467,
     3.7411947465245143,
 ];
 const GOLDEN_HOLT: &[f64] = &[1.510543784944197, 0.05346222911849938, 0.1063893470704486];

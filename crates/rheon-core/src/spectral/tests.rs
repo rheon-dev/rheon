@@ -409,8 +409,9 @@ fn lomb_scargle_withholds_an_undetermined_fit() {
 
 /// Under Lomb-Scargle a period below twice `spacing` is taken, an even
 /// clock's limit that does not apply, and an infinite one is refused; the
-/// state holds `8 (6F + 6)` a target with `detrend` and no window (its
-/// anchor and its count of roundings), and goes on to the bit.
+/// state holds `8 (6F + 7)` a target with `detrend` and no window (its
+/// anchor, its count of roundings and its clock owed), and goes on to the
+/// bit.
 #[test]
 fn lomb_scargle_settings_and_state() {
     let c = SpectralCfg {
@@ -418,7 +419,7 @@ fn lomb_scargle_settings_and_state() {
         ..cfg(vec![0.1, 3.0], Decay::Halflife(40.0))
     };
     let mut m = Spectral::new(c.clone()).unwrap();
-    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 6) + 8);
+    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 7) + 8);
     let e = Spectral::new(SpectralCfg {
         frequencies: vec![0.0],
         ..c.clone()

@@ -187,6 +187,35 @@ pub(super) fn loaded_count(a: f64, q: f64) -> f64 {
 }
 
 impl Spectral {
+    /// A loaded state's clock owed to each target's sums without a window:
+    /// none where it has no record, which a state saved before it was kept
+    /// holds exactly, since it turned the sums on every row.
+    pub(super) fn load_owed(&mut self) -> Result<(), StateError> {
+        let live = self.cfg.window.is_none();
+        if !live {
+            return if self.owed.is_empty() {
+                Ok(())
+            } else {
+                Err(crate::model::damaged(
+                    "spectral",
+                    "it owes a turn to sums under a window",
+                ))
+            };
+        }
+        if self.owed.is_empty() {
+            self.owed = vec![0.0; self.cfg.n_targets];
+        }
+        let owed = self.owed.len() == self.cfg.n_targets && self.owed.iter().all(|o| o.is_finite());
+        if owed {
+            Ok(())
+        } else {
+            Err(crate::model::damaged(
+                "spectral",
+                "its clock owed is not one finite number a target",
+            ))
+        }
+    }
+
     /// A loaded state's counts of its sums' roundings ([`SpectralCfg::counts_roundings`]):
     /// one finite count of at least 0 a target where the model keeps them,
     /// none elsewhere. A state saved before they were kept has none, and

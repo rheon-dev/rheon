@@ -1467,7 +1467,12 @@ pub use window::{
 ///   count at weights of one size; no start is exact at weights of very
 ///   unequal size. The
 ///   form with the counts is every Lomb-Scargle `detrend` case without a
-///   window (`spectral_ls`, `spectral_ls_level`).
+///   window (`spectral_ls`, `spectral_ls_level`). And within 76 (PLAN
+///   801): `spectral` without a window keeps each target's clock owed to
+///   its sums (`owed`), the steps of rows that added nothing to them and
+///   did not decay them, turned once at its next learned row; written only
+///   while a turn is owed. A state without it owes none, which is exact (it
+///   turned its sums at every row). The form with it is `spectral_ls_owed`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
