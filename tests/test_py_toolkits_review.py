@@ -503,8 +503,20 @@ def test_gram_solve_collinear_returns_identified_matching_lstsq_and_nan_unidenti
     b1_shuf = gram.solve(g1_shuf, ridge=0.0, standardize=standardize)
 
     X1 = np.column_stack([np.ones(n), x0, x1, x2_sum, x3])
+    # Both libraries make numpy's rank decision: drop every singular value at
+    # or below ``eps * max(n, k)`` of the largest. SciPy's own default cutoff
+    # is ``eps`` alone, and ``fl(x0 + x1)`` leaves X1's smallest singular
+    # value at about ``0.5 eps`` of its largest (1.06e-16, Accelerate on
+    # arm64): the SVD's own rounding, so which side of ``eps`` it lands on
+    # depends on the BLAS, and kept, it is divided into the residual and
+    # moves the intercept by 2e-3 (1.23012 under OpenBLAS's Prescott and
+    # SandyBridge kernels on Windows). Exact rational least squares on these
+    # doubles gives the intercept 1.2274789458449833 on [1, x0, x1, x3], the
+    # identified fit, and 1.22904 on all five columns with no rank decision:
+    # the kept direction is rounding, not the data.
+    rcond = np.finfo(float).eps * max(X1.shape)
     lstsq_np = np.linalg.lstsq(X1, y1, rcond=None)[0]
-    lstsq_sp = sp_linalg.lstsq(X1, y1)[0]
+    lstsq_sp = sp_linalg.lstsq(X1, y1, cond=rcond)[0]
 
     # Columns order: [intercept, x0, x1, x2, x3]
     assert np.isfinite(b1[0]) and np.isfinite(b1[4]), b1
@@ -530,7 +542,7 @@ def test_gram_solve_collinear_returns_identified_matching_lstsq_and_nan_unidenti
 
     X2 = np.column_stack([np.ones(n), x0, x1, x2_aff, x3])
     lstsq2_np = np.linalg.lstsq(X2, y2, rcond=None)[0]
-    lstsq2_sp = sp_linalg.lstsq(X2, y2)[0]
+    lstsq2_sp = sp_linalg.lstsq(X2, y2, cond=rcond)[0]
 
     assert np.isnan(b2[0]) and np.isnan(b2[1]) and np.isnan(b2[3]), b2
     assert np.isfinite(b2[2]) and np.isfinite(b2[4]), b2
