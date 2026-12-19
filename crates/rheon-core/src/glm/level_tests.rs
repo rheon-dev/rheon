@@ -148,7 +148,7 @@ fn the_fit_starts_by_the_first_pass_from_the_level() {
             xy[i] += w * y * xt[i];
         }
         sw += w;
-        sw2 += w * w;
+        sw2 += f64::from(*w > 0.0);
         for t in 0..2 {
             msq[t] += w * x[t] * x[t];
         }
@@ -156,8 +156,9 @@ fn the_fit_starts_by_the_first_pass_from_the_level() {
     let ybar = xy[0] / sw;
     let (wt, a) = (ybar.powf(0.5), ybar.powf(-0.5));
     let mut lhs: Vec<f64> = mm.iter().map(|v| wt * v).collect();
-    // The ridge, 1, in pseudo-rows of the weights' own size `Σw²/Σw`.
-    let u = sw2 / sw;
+    // The ridge, 1, in pseudo-rows of the rows' mean weight (PLAN 788),
+    // `sw2` counting the rows of weight above 0.
+    let u = sw / sw2;
     for t in 0..2 {
         lhs[(t + 1) * k + t + 1] += u * msq[t] / sw;
     }

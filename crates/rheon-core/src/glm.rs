@@ -40,8 +40,9 @@
 //! not carry it, at a penalty its own rows had not set: after a stretch
 //! where the other targets saw a feature 100 times as large, its slope
 //! moved by 2% a row where it was null, past the truth.
-//! So `R` is `R` pseudo-rows of each feature's own size, and of the
-//! weights' own size `u` (*The gate*): the penalty is `R u s_i`, so the fit
+//! So `R` is `R` pseudo-rows of each feature's own size, and of the rows'
+//! decayed mean weight `m = Σ λ^a w / Σ λ^a` ([`crate::own_size`]): the
+//! penalty is `R m s_i`, so the fit
 //! of `x` and of `1000 x` predict the same, and so do the fits at weights
 //! `w` and `1000 w`: a ridge in the features' raw
 //! units all but ignored a feature of spread 0.001 for hundreds of
@@ -510,16 +511,18 @@
 //! read every row's error 1,000 times too large, and 2,518 to 3,000 rows of
 //! 3,000 were withheld where 15 to 51 were at weights of 1. `u` is 1 to the bit
 //! while every weight has been 0 or 1. The ridge is `R` pseudo-rows of the
-//! same size, `R u` (above): a prior worth `R` rows weighs `R` against the
-//! data's Kish size, whatever the weights' unit. Read as `R` pseudo-rows of
-//! weight 1, weights of `1e-3` made it a thousand rows' worth, its bias in
-//! no standard error, and every row was served while `η̂ ± 1.96 se_eta`
-//! covered the true `η` 61% to 72% of the time. `u` leaves the decay out
-//! (`Q` and `d` age alike), so the ridge is `R` to the bit at weights of 1
-//! under any half-life. It moves with the rows as the features' mean
-//! squares do, and is read where they are: the fit before a row is
-//! re-solved at the ridge the row leaves. The same `u` is read wherever
-//! the rows' information is: the dispersion's
+//! rows' decayed mean weight `m = Σ λ^a w / Σ λ^a` ([`crate::own_size`]),
+//! `R m` (above): a prior worth `R` rows of the stream's mean weight, the
+//! size at which, with the weights read as inverse variances, a prior of
+//! `R` rows is the Bayes prior, whatever the weights' unit. Read as `R`
+//! pseudo-rows of weight 1, weights of `1e-3` made it a thousand rows'
+//! worth, its bias in no standard error, and every row was served while
+//! `η̂ ± 1.96 se_eta` covered the true `η` 61% to 72% of the time. `m` is
+//! 1 to the bit at weights of 0 and 1 under any half-life. It moves with
+//! the rows as the features' mean squares do, and is read where they are:
+//! the fit before a row is re-solved at the ridge the row leaves. The
+//! rows' own reading, `u`, is read wherever the rows' information is: the
+//! dispersion's
 //! count `ν`, the refit's checks and the dispersion it hands over, the
 //! observed events' bound, the error inflation and the second-order term.
 //!
@@ -995,7 +998,7 @@ impl GlmCfg {
     /// moved penalty leaves the intercept unheld while `G₀₀` keeps normal
     /// precision, since a hold of the intercept as it stands is a pull on
     /// the slopes once a feature sits far from 0. Under `False` the penalty
-    /// moves only with the weights' own size: at weights of 0 and 1 never.
+    /// moves only with the rows' mean weight: at weights of 0 and 1 never.
     pub fn penalty_free_of_level(&self) -> bool {
         self.standardize.is_some() && self.fit_intercept
     }
@@ -1451,6 +1454,14 @@ pub struct Glm {
     /// state saved with it goes on at the `u` of its history.
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
+    /// Per target, the mean weight `m = Σ λ^a w / Σ λ^a` of the rows of
+    /// weight above 0 that carried it ([`crate::own_size`]): the size of
+    /// the ridge's pseudo-row, `R m` ([`Glm::ridge_now`]). Empty, and not
+    /// written, while every one is 1, which is every stream of weights 0
+    /// and 1. A state saved without it reads 1 for its history and starts
+    /// the mean at its first row of weight above 0 after the load.
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
 }
 
 /// [`Glm::x_weight`] as a state file holds it: a number for a model of one
@@ -1515,8 +1526,8 @@ struct Work {
     /// The penalty's diagonal before the row's features moved the mean
     /// squares: what the fit before the row was solved at ([`Glm::rescale`]).
     pen_before: Vec<f64>,
-    /// The ridge of the row's step, `R` times the weights' own size after
-    /// the row ([`Glm::weight_unit_after`]): what the fit after it is solved
+    /// The ridge of the row's step, `R` times the rows' mean weight after
+    /// the row ([`Glm::ridge_now`]): what the fit after it is solved
     /// at, and what the next row reads as the fit's penalty before it. Set
     /// for each target as its row is learned; `None` before any, where the
     /// state's own is read.
@@ -1973,7 +1984,7 @@ fn penalty_of(ridge: f64, mean_square: f64) -> f64 {
 
 /// The penalty's diagonal into `pen`: 0 on the intercept, [`penalty_of`]
 /// on each slope from the features' mean squares, at `ridge`: `R` pseudo-rows
-/// of the weights' own size, `R u` ([`Glm::ridge_now`]).
+/// of the rows' mean weight, `R m` ([`Glm::ridge_now`]).
 fn penalties_into(cfg: &GlmCfg, ridge: f64, mean_square: &[f64], pen: &mut Vec<f64>) {
     pen.clear();
     if cfg.fit_intercept {
@@ -2066,6 +2077,7 @@ impl Glm {
             w_target: vec![0.0; m],
             w_target_d2: vec![0.0; m],
             w_target_sq: Default::default(),
+            own_size: Vec::new(),
             gram: vec![vec![0.0; k * (k + 1) / 2]; m],
             beta: vec![vec![0.0; k]; m],
             refit: if cfg.refits() {
@@ -2614,13 +2626,25 @@ impl Glm {
         }
     }
 
-    /// Target `j`'s ridge between rows: `R` pseudo-rows of the weights' own
-    /// size, `R u` ([`Glm::weight_unit`]), so a factor on every weight moves
+    /// Target `j`'s ridge between rows: `R` pseudo-rows of the rows' mean
+    /// weight, `R m` ([`Glm::own_size`]), so a factor on every weight moves
     /// the penalty with the rows' information and no fit; `R` to the bit
-    /// while every weight has been 0 or 1.
+    /// while every weight has been 0 or 1. The mean, not the gate's `u`:
+    /// a prior of `R` rows is `R` rows of the stream's typical size, where
+    /// `u` is larger by the weights' design effect `1 + cv²`, and a ridge
+    /// sized by it would grow with the weights' spread.
     #[inline]
-    fn ridge_now(&self, j: usize) -> f64 {
-        self.cfg.ridge * self.weight_unit(j)
+    pub(crate) fn ridge_now(&self, j: usize) -> f64 {
+        self.cfg.ridge * crate::own_size::of(&self.own_size, j)
+    }
+
+    /// [`Glm::ridge_now`] after a row of `weight` that reaches target `j`
+    /// (0 for one that does not), aged by `lam`: the same arithmetic the
+    /// row's ageing runs ([`Glm::learn`]), to the bit.
+    #[inline]
+    fn ridge_after(&self, j: usize, lam: f64, weight: f64) -> f64 {
+        let m = crate::own_size::of(&self.own_size, j);
+        self.cfg.ridge * crate::own_size::after(m, lam * self.w_target[j], weight)
     }
 
     /// The ridge of target `j`'s step on the row being learned: the one set
@@ -2636,20 +2660,6 @@ impl Glm {
         GlmCfg {
             ridge: r,
             ..self.cfg.clone()
-        }
-    }
-
-    /// [`Glm::weight_unit`] as it will read after a row of `weight` that
-    /// reaches target `j` (0 for one that does not), aged by `lam`: the
-    /// same arithmetic the row's ageing runs, to the bit.
-    fn weight_unit_after(&self, j: usize, lam: f64, weight: f64) -> f64 {
-        let d = lam * lam * self.w_target_d2[j] + weight;
-        match self.squares() {
-            Some(sq) => sq.share_after(j, lam, weight, d).unwrap_or(1.0),
-            None if weight == 0.0 || weight == 1.0 => 1.0,
-            None => crate::sqsum::Squares::as_counts(&self.w_target_d2[j..=j])
-                .share_after(0, lam, weight, d)
-                .unwrap_or(1.0),
         }
     }
 
@@ -3625,7 +3635,7 @@ impl Glm {
         // and the fit after it at the ridge the row leaves, `R` at the
         // weights' own size with the row in it.
         let before = self.ridge_now(j);
-        let after = self.cfg.ridge * self.weight_unit_after(j, lam, weight);
+        let after = self.ridge_after(j, lam, weight);
         self.work.ridge = Some(after);
         let square = &mut self.x_square[j * nf..(j + 1) * nf];
         let w = &mut self.x_weight[j];
@@ -4974,7 +4984,7 @@ impl OnlineModel for Glm {
                 self.learn_scales(j, x, lam, weight);
             } else {
                 self.x_weight[j] *= lam;
-                self.work.ridge = Some(self.cfg.ridge * self.weight_unit_after(j, lam, 0.0));
+                self.work.ridge = Some(self.ridge_now(j));
             }
             // The refit's buffer ages with the sums, and keeps every row
             // that carried the target in the family's support, whether or
@@ -5103,6 +5113,22 @@ impl OnlineModel for Glm {
             }
         }
         self.w_sum = lam * self.w_sum + weight;
+        // The ridge's mean weight, from the weight each target held before
+        // the row, as [`Glm::ridge_after`] read it for the row's step.
+        if weight > 0.0 {
+            let m = self.cfg.n_targets;
+            for (j, yj) in y.iter().enumerate().take(m) {
+                if yj.is_some_and(|t| fam.takes(t)) {
+                    crate::own_size::learn(
+                        &mut self.own_size,
+                        m,
+                        j,
+                        lam * self.w_target[j],
+                        weight,
+                    );
+                }
+            }
+        }
         crate::model::age_target_weights(
             &mut self.w_target,
             |j| y[j].is_some_and(|t| fam.takes(t)),
@@ -5321,6 +5347,7 @@ impl OnlineModel for Glm {
                     && m.kish.fits(n)
                     // One sum of the squares, never two.
                     && !(m.w_target_sq.is_on() && m.kish.is_on())
+                    && crate::own_size::fits(&m.own_size, n)
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n

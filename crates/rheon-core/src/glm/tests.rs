@@ -93,18 +93,21 @@ fn x_len(rows: &[(Vec<f64>, f64)]) -> usize {
     rows.first().map_or(0, |(x, _)| x.len())
 }
 
-/// The weights' own size of rows of weights `w`, the last the newest, under
-/// a decay `lam` a row: `u = Σ λ^(2 age) w² / Σ λ^(2 age) w`, at which the
-/// ridge is `R u` (1 at weights of 0 and 1).
+/// The rows' decayed mean weight of rows of weights `w`, the last the
+/// newest, under a decay `lam` a row: `m = Σ λ^age w / Σ λ^age` over the
+/// rows of weight above 0, at which the ridge is `R m` (1 at weights of 0
+/// and 1; PLAN 788).
 pub(super) fn own_size(w: &[f64], lam: f64) -> f64 {
     let n = w.len();
-    let (mut q, mut d) = (0.0, 0.0);
+    let (mut s, mut c) = (0.0, 0.0);
     for (i, wi) in w.iter().enumerate() {
-        let f = lam.powi(2 * (n - 1 - i) as i32);
-        q += f * wi * wi;
-        d += f * wi;
+        if *wi > 0.0 {
+            let f = lam.powi((n - 1 - i) as i32);
+            s += f * wi;
+            c += f;
+        }
     }
-    if q > 0.0 && d > 0.0 { q / d } else { 1.0 }
+    if s > 0.0 && c > 0.0 { s / c } else { 1.0 }
 }
 
 /// The batch target, `argmin Σ v d(y, μ)/2 + Σ P_i b_i²/2` (the refit's
@@ -331,8 +334,8 @@ fn the_refit_reads_the_decayed_weights() {
     let v: Vec<f64> = (0..n)
         .map(|i| w(i) * lam.powi((n - 1 - i) as i32))
         .collect();
-    // The ridge is `R` pseudo-rows of the weights' own size, `u = Σ λ^(2
-    // age) w² / Σ λ^(2 age) w`.
+    // The ridge is `R` pseudo-rows of the rows' mean weight, `m = Σ λ^age
+    // w / Σ λ^age` over the rows of weight above 0.
     let u = own_size(&(0..n).map(w).collect::<Vec<_>>(), lam);
     let at_u = GlmCfg {
         ridge: c.ridge * u,

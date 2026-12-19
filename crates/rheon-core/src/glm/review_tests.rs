@@ -234,7 +234,7 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
         let pen = m.work.pen.clone();
         // The row is scored at the fit re-solved at its own penalty.
         let g_lam: Vec<f64> = g0.iter().map(|v| lam * v).collect();
-        // The intercept's hold at the ridge the row leaves, `R u`.
+        // The intercept's hold at the ridge the row leaves, `R m`.
         let r = m.ridge_row(0);
         let hold = r * r / (r + g_lam[0]);
         let held = |p: &[f64]| -> Vec<f64> {
