@@ -39,13 +39,17 @@ impl Spec {
                 // its window: no decay is the plain form. So is an isotonic
                 // fit, scikit-learn's on every row learned, and a SARIMA
                 // estimate, statsmodels' on every row. So is a `garch`, whose
-                // recursive QML weighs every row learned alike without one.
+                // recursive QML weighs every row learned alike without one,
+                // and a nearest-neighbour estimate, scikit-learn's on the
+                // window's rows, which its window bounds.
                 ModelKind::DdSketch { .. }
                 | ModelKind::TDigest { .. }
                 | ModelKind::Sarima { .. }
                 | ModelKind::Garch { .. }
                 | ModelKind::Isotonic { .. }
                 | ModelKind::Krls(_)
+                | ModelKind::KnnRegressor(_)
+                | ModelKind::KnnClassifier(_)
                 | ModelKind::Dependence(_) => {
                     Ok(vec![(String::new(), Decay::Halflife(f64::INFINITY))])
                 }
@@ -203,6 +207,10 @@ impl Spec {
             // count of rows is the gate.
             ModelKind::Isotonic { .. }
             | ModelKind::Krls(_)
+            // A target with fewer present rows in the window than
+            // n_neighbors is withheld, the model's own rule.
+            | ModelKind::KnnRegressor(_)
+            | ModelKind::KnnClassifier(_)
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::AmfClassifier(_)

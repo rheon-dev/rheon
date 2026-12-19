@@ -677,6 +677,24 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "knn_regressor_rows",
+        r#"{"type": "knn_regressor", "window_rows": 30, "weights": "distance"}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        UNTIMED,
+    ),
+    (
+        "knn_regressor_clock",
+        r#"{"type": "knn_regressor", "window_size": @30, "closed": "both", "n_neighbors": 6, "aggregation": "rbf", "smoothing": 0.01}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "knn_classifier",
+        r#"{"type": "knn_classifier", "classes": ["a", "b"], "window_size": @30, "n_neighbors": 3}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
         "krls",
         r#"{"type": "krls", "max_atoms": 25, "emit_n_atoms": true}"#,
         r#""targets": ["y"], "features": ["x0", "x1"]"#,

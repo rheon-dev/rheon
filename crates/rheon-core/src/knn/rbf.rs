@@ -183,12 +183,13 @@ impl RbfCfg {
             _ => {}
         }
         let (d, least) = (self.degree(), self.kernel.min_degree());
-        if d < -1 || (d >= 0 && d < least) {
+        if d < least.max(-1) {
+            let none = if least < 0 { ", or -1 for no polynomial" } else { "" };
             return Err(format!(
                 "{kind}: degree {d} is below {least}, the least under which kernel \"{}\" gives \
-                 a system with one solution. Give degree at least {least}, or -1 for no \
-                 polynomial.",
-                self.kernel.name()
+                 a system with one solution. Give degree at least {least}{none}.",
+                self.kernel.name(),
+                least = least.max(-1)
             ));
         }
         if !(self.smoothing.is_finite() && self.smoothing >= 0.0) {

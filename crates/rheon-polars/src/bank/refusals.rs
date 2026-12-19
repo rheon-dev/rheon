@@ -407,6 +407,14 @@ pub(crate) fn over_state_cap_message(
             | ModelKind::Krls(crate::spec::KrlsSpec {
                 window_size: Some(w),
                 ..
+            })
+            | ModelKind::KnnRegressor(crate::spec::KnnRegressorSpec {
+                window_size: Some(w),
+                ..
+            })
+            | ModelKind::KnnClassifier(crate::spec::KnnClassifierSpec {
+                window_size: Some(w),
+                ..
             }) => (
                 format!("the rows inside window_size = {w}"),
                 "Shorten window_size",

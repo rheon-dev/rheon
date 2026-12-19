@@ -129,6 +129,14 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
         | ModelKind::Krls(crate::spec::KrlsSpec {
             window_size: Some(w),
             ..
+        })
+        | ModelKind::KnnRegressor(crate::spec::KnnRegressorSpec {
+            window_size: Some(w),
+            ..
+        })
+        | ModelKind::KnnClassifier(crate::spec::KnnClassifierSpec {
+            window_size: Some(w),
+            ..
         }) => (format!("window_size = {w}"), "Shorten window_size", "rows"),
         ModelKind::Isotonic { .. } => (
             "the feature column".to_string(),

@@ -74,6 +74,7 @@ mod dependence;
 mod gmm;
 mod hat;
 mod kind;
+mod knn;
 mod krls;
 mod moments;
 mod sgt;
@@ -92,6 +93,7 @@ pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
 pub use gmm::{GmmSpec, RegCovar};
 pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
+pub use knn::{KnnClassifierSpec, KnnRegressorSpec, knn_classifier_cfg, knn_regressor_cfg};
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
@@ -2523,6 +2525,14 @@ pub enum ModelKind {
     /// `rheon_core::ArfRegressor`.
     #[serde(rename = "arf_regressor")]
     ArfRegressor(ArfRegressorSpec),
+    /// k nearest neighbours regression over a window
+    /// (`rheon_core::KnnRegressor`).
+    #[serde(rename = "knn_regressor")]
+    KnnRegressor(KnnRegressorSpec),
+    /// k nearest neighbours classification over a window
+    /// (`rheon_core::KnnClassifier`).
+    #[serde(rename = "knn_classifier")]
+    KnnClassifier(KnnClassifierSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.

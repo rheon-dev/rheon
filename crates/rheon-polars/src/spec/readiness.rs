@@ -191,6 +191,10 @@ impl Spec {
                 "a kernel fit operates in a reproducing kernel Hilbert space over a dynamic \
                  dictionary, so a linear least-squares uncertainty does not hold for it"
             }
+            ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_) => {
+                "its estimate is read from the nearest rows of its window, not from a fitted \
+                 linear model, so a least-squares uncertainty does not hold for it"
+            }
             ModelKind::EwCov { .. }
             | ModelKind::Pca { .. }
             | ModelKind::Marginal { .. }
@@ -262,6 +266,10 @@ impl Spec {
             }
             ModelKind::Krls(_) => {
                 "a kernel fit keeps no linear feature Gram to read one row's leverage from"
+            }
+            ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_) => {
+                "a nearest-neighbour estimate keeps no feature Gram to read one row's \
+                 leverage from"
             }
             ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
                 "a gradient fit keeps no second moments of the features to read one row's \

@@ -103,6 +103,8 @@ impl ModelKind {
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "knn_regressor",
+        "knn_classifier",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -163,6 +165,8 @@ impl ModelKind {
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
+            ModelKind::KnnRegressor(_) => "knn_regressor",
+            ModelKind::KnnClassifier(_) => "knn_classifier",
         }
     }
 
@@ -255,6 +259,8 @@ impl ModelKind {
                 | ModelKind::AmRules(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::RandomCutForest(_)
+                | ModelKind::KnnRegressor(_)
+                | ModelKind::KnnClassifier(_)
         )
     }
 
@@ -410,7 +416,9 @@ impl ModelKind {
             | ModelKind::Spectral(SpectralSpec { window_size, .. })
             | ModelKind::VectorAr(VectorArSpec { window_size, .. })
             | ModelKind::Krls(super::KrlsSpec { window_size, .. })
-            | ModelKind::Dependence(super::DependenceSpec { window_size, .. }) => {
+            | ModelKind::Dependence(super::DependenceSpec { window_size, .. })
+            | ModelKind::KnnRegressor(super::KnnRegressorSpec { window_size, .. })
+            | ModelKind::KnnClassifier(super::KnnClassifierSpec { window_size, .. }) => {
                 window_size.as_ref()
             }
             _ => None,
@@ -586,7 +594,11 @@ impl ModelKind {
             | ModelKind::Isotonic { closed, .. }
             | ModelKind::Hawkes { closed, .. }
             | ModelKind::Dependence(super::DependenceSpec { closed, .. })
-            | ModelKind::Krls(super::KrlsSpec { closed, .. }) => model_edge(*closed),
+            | ModelKind::Krls(super::KrlsSpec { closed, .. })
+            | ModelKind::KnnRegressor(super::KnnRegressorSpec { closed, .. })
+            | ModelKind::KnnClassifier(super::KnnClassifierSpec { closed, .. }) => {
+                model_edge(*closed)
+            }
             _ => self.window_edge(),
         }
     }
@@ -711,6 +723,7 @@ impl ModelKind {
             ModelKind::HatClassifier(t) => Some(&t.classes),
             ModelKind::ArfClassifier(t) => Some(&t.classes),
             ModelKind::SgtClassifier(t) => Some(&t.classes),
+            ModelKind::KnnClassifier(t) => Some(&t.classes),
             _ => None,
         }
     }

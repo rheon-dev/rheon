@@ -1038,6 +1038,8 @@ __all__ = [
     "ddsketch",
     "spectral",
     "isotonic",
+    "knn_classifier",
+    "knn_regressor",
     "krls",
     "vector_ar",
     "dependence",
@@ -3516,6 +3518,7 @@ from rheon._spec_gradient import ftrl, pa, sgd  # noqa: E402
 from rheon._spec_hat import hat_classifier, hat_regressor  # noqa: E402
 from rheon._spec_isotonic import isotonic  # noqa: E402
 from rheon._spec_kalman import kalman  # noqa: E402
+from rheon._spec_knn import knn_classifier, knn_regressor  # noqa: E402
 from rheon._spec_krls import krls  # noqa: E402
 from rheon._spec_moments import ewm_moments  # noqa: E402
 from rheon._spec_pca import pca  # noqa: E402

@@ -354,6 +354,8 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::EwmMoments { .. }
             | crate::ModelKind::Spectral(_)
             | crate::ModelKind::Isotonic { .. }
+            | crate::ModelKind::KnnRegressor(_)
+            | crate::ModelKind::KnnClassifier(_)
             | crate::ModelKind::Krls(_)
             | crate::ModelKind::Dependence(_)
             | crate::ModelKind::HoeffdingTreeClassifier(_)

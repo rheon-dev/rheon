@@ -142,6 +142,16 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
     ),
     (
+        "knn_regressor",
+        r#"{"type": "knn_regressor", "window_rows": 50}"#,
+        r#""targets": ["y"], "features": ["x0"], "half_life": 50.0"#,
+    ),
+    (
+        "knn_classifier",
+        r#"{"type": "knn_classifier", "classes": ["a", "b"], "window_rows": 50}"#,
+        r#""targets": ["lab"], "features": ["x0"], "half_life": 50.0"#,
+    ),
+    (
         "bandit",
         r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": 50.0"#,

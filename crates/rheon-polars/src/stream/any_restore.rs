@@ -69,6 +69,12 @@ impl AnyModel {
             ModelState::TDigest(_) => Ok(AnyModel::TDigest(Box::new(
                 rheon_core::TDigestModel::restore(s)?,
             ))),
+            ModelState::KnnRegressor(_) => Ok(AnyModel::KnnRegressor(Box::new(
+                rheon_core::KnnRegressor::restore(s)?,
+            ))),
+            ModelState::KnnClassifier(_) => Ok(AnyModel::KnnClassifier(Box::new(
+                rheon_core::KnnClassifier::restore(s)?,
+            ))),
             ModelState::Isotonic(_) => Ok(AnyModel::Isotonic(Box::new(
                 rheon_core::Isotonic::restore(s)?,
             ))),

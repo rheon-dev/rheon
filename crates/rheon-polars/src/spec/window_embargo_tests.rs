@@ -33,6 +33,11 @@ fn windowed() -> Vec<(&'static str, &'static str)> {
             "window_size",
         ),
         (r#"{"type": "isotonic", "window_size": WIN}"#, "window_size"),
+        (r#"{"type": "knn_regressor", "window_size": WIN}"#, "window_size"),
+        (
+            r#"{"type": "knn_classifier", "classes": ["a", "b"], "window_size": WIN}"#,
+            "window_size",
+        ),
     ]
 }
 

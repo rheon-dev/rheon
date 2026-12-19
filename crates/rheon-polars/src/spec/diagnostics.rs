@@ -98,6 +98,8 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => t.max_state_bytes,
             ModelKind::ArfClassifier(t) => t.max_state_bytes,
             ModelKind::ArfRegressor(t) => t.max_state_bytes,
+            ModelKind::KnnRegressor(t) => t.max_state_bytes,
+            ModelKind::KnnClassifier(t) => t.max_state_bytes,
             ModelKind::SgtClassifier(t) => t.max_state_bytes,
             ModelKind::SgtRegressor(t) => t.max_state_bytes,
             ModelKind::AmRules(t) => t.max_state_bytes,
@@ -195,6 +197,8 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::KnnRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::KnnClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
@@ -247,6 +251,8 @@ impl ModelKind {
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
                 | ModelKind::AmRules(_)
+                | ModelKind::KnnRegressor(_)
+                | ModelKind::KnnClassifier(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::RandomCutForest(_)
@@ -1595,7 +1601,17 @@ impl Spec {
                 window_size,
                 window_rows,
                 ..
-            } => window_size.as_ref().map(Span::value).or_else(|| {
+            }
+            | super::ModelKind::KnnRegressor(super::KnnRegressorSpec {
+                window_size,
+                window_rows,
+                ..
+            })
+            | super::ModelKind::KnnClassifier(super::KnnClassifierSpec {
+                window_size,
+                window_rows,
+                ..
+            }) => window_size.as_ref().map(Span::value).or_else(|| {
                 window_rows
                     .filter(|_| self.clock.is_none())
                     .map(|n| n as f64)

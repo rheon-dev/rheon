@@ -44,6 +44,8 @@ pub enum AnyModel {
     VectorAr(Box<rheon_core::VectorAr>),
     Spectral(Box<rheon_core::Spectral>),
     Isotonic(Box<rheon_core::Isotonic>),
+    KnnRegressor(Box<rheon_core::KnnRegressor>),
+    KnnClassifier(Box<rheon_core::KnnClassifier>),
     Krls(Box<rheon_core::Krls>),
     Dependence(Box<rheon_core::Dependence>),
     HoeffdingTreeClassifier(Box<rheon_core::HoeffdingTreeClassifier>),
@@ -159,6 +161,8 @@ macro_rules! dispatch {
             AnyModel::VectorAr($m) => $body,
             AnyModel::Spectral($m) => $body,
             AnyModel::Isotonic($m) => $body,
+            AnyModel::KnnRegressor($m) => $body,
+            AnyModel::KnnClassifier($m) => $body,
             AnyModel::Krls($m) => $body,
             AnyModel::Dependence($m) => $body,
             AnyModel::HoeffdingTreeClassifier($m) => $body,
@@ -463,6 +467,8 @@ impl AnyModel {
             (AnyModel::Hawkes(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Expectile(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Isotonic(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
+            (AnyModel::KnnRegressor(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
+            (AnyModel::KnnClassifier(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::DdSketch(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::CorrChange(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Audit(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
@@ -540,6 +546,8 @@ impl AnyModel {
             AnyModel::Hawkes(m) => m.predict_with_floor_at(x, d_clock, s, floor),
             AnyModel::Expectile(m) => m.predict_with_floor_at(x, d_clock, s, floor),
             AnyModel::Isotonic(m) => m.predict_with_floor_at(x, d_clock, s, floor),
+            AnyModel::KnnRegressor(m) => m.predict_with_floor_at(x, d_clock, s, floor),
+            AnyModel::KnnClassifier(m) => m.predict_with_floor_at(x, d_clock, s, floor),
             AnyModel::DdSketch(m) => m.predict_at(x, d_clock, s),
             AnyModel::CorrChange(m) => m.predict_at(x, d_clock, s),
             AnyModel::Audit(m) => m.predict_at(x, d_clock, s),
@@ -766,6 +774,8 @@ impl AnyModel {
                 | AnyModel::Hawkes(_)
                 | AnyModel::Hmm(_)
                 | AnyModel::Isotonic(_)
+                | AnyModel::KnnRegressor(_)
+                | AnyModel::KnnClassifier(_)
                 | AnyModel::Kalman(_)
                 | AnyModel::Krls(_)
                 | AnyModel::Marginal(_)
@@ -1074,6 +1084,10 @@ impl AnyModel {
             | AnyModel::Isotonic(_)
             | AnyModel::Krls(_)
             | AnyModel::Dependence(_)
+            // A neighbourhood the RBF cannot pass through is withheld as
+            // not identified, a condition of the rows, no failure.
+            | AnyModel::KnnRegressor(_)
+            | AnyModel::KnnClassifier(_)
             // A term it withholds is withheld by its condition, no failure.
             | AnyModel::EwmMoments(_) => 0,
             // The components are withheld, never failed: the rotation has no
@@ -1242,6 +1256,8 @@ impl AnyModel {
             AnyModel::Spectral(_) => None,
             // Its fit is a curve, read at each row's feature.
             AnyModel::Isotonic(_) => None,
+            // Its estimate is read from the neighbours, no coefficients.
+            AnyModel::KnnRegressor(_) | AnyModel::KnnClassifier(_) => None,
             // Its dual weights grow with the dictionary and have no fixed term layout.
             AnyModel::Krls(_) => None,
             AnyModel::Dependence(_) => None,

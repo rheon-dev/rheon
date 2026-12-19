@@ -1339,6 +1339,13 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Krls(_) => Ok(AnyModel::Krls(Box::new(rheon_core::Krls::new(
             crate::spec::krls_cfg(spec, decay)?,
         )?))),
+        // A window of rows or of the clock, under any decay.
+        ModelKind::KnnRegressor(_) => Ok(AnyModel::KnnRegressor(Box::new(
+            rheon_core::KnnRegressor::new(crate::spec::knn_regressor_cfg(spec, decay)?)?,
+        ))),
+        ModelKind::KnnClassifier(_) => Ok(AnyModel::KnnClassifier(Box::new(
+            rheon_core::KnnClassifier::new(crate::spec::knn_classifier_cfg(spec, decay)?)?,
+        ))),
         ModelKind::Dependence(_) => Ok(AnyModel::Dependence(Box::new(
             rheon_core::Dependence::new(crate::spec::dependence_cfg(spec, decay)?)?,
         ))),

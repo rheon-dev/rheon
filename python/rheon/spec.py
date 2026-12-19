@@ -26,7 +26,8 @@ for guided examples.
     ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone.
     ``bandit`` takes ``features``, ``reward``, and ``arm``; ``ew_class``,
     ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
-    ``sgt_classifier``, and ``arf_classifier`` take ``features`` and ``label``;
+    ``sgt_classifier``, ``arf_classifier``, and ``knn_classifier`` take
+    ``features`` and ``label``;
     and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
     ``spectral``, and ``dist_fit`` take no features and read their targets
@@ -116,9 +117,10 @@ for guided examples.
     ``pa``, ``ftrl``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
-    ``sgt_regressor``, ``amrules``, ``arf_regressor``, plus ``ew_class``,
-    ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
-    ``sgt_classifier``, and ``arf_classifier`` on their labeled rows,
+    ``sgt_regressor``, ``amrules``, ``arf_regressor``, ``knn_regressor``, plus
+    ``ew_class``, ``hoeffding_tree_classifier``, ``amf_classifier``,
+    ``hat_classifier``, ``sgt_classifier``, ``arf_classifier``, and
+    ``knn_classifier`` on their labeled rows,
     and ``marginal`` per target) check each target against its own decayed
     weight (or window weight under a hard window). ``rls`` learns only from rows
     where all targets are non-null, so its targets share equal weights. All
@@ -175,7 +177,8 @@ for guided examples.
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
-           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
+           ``knn_regressor``, ``knn_classifier``, ``bandit``, ``dist_fit``,
+           ``half_space_trees``, ``random_cut_forest``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
@@ -527,12 +530,14 @@ A standard regression spec writes (for each target ``<t>``):
     ``above_max_error_inflation``. When all stream gates pass, model-specific
     reasons appear: ``below_warm_rows`` (seeding or initial warm-up rows in
     ``kmeans``, ``hmm``, ``bocpd``, ``kalman``, ``garch``, ``deco``, ``holt``,
-    ``ar``, ``vector_ar``, ``sarima``, or tree/anomaly models),
+    ``ar``, ``vector_ar``, ``sarima``, tree/anomaly models, or a
+    nearest-neighbour model whose window holds fewer than ``n_neighbors``
+    rows),
     ``ill_conditioned`` (singular or near-singular system in ``ewridge``,
     ``krls``, or ``gmm``), ``unstable_rate`` (legacy ``sgd`` step-rate guard),
     ``not_identified`` (insufficient rank, separation, support, or IRLS fallback
     in ``glm``, ``garch``, ``dcc``, ``vector_ar``, ``isotonic``, ``krls``,
-    ``hawkes``, ``gmm``, ``sarima``, or ``ewridge``), ``scale_ratio_moved``
+    ``hawkes``, ``gmm``, ``sarima``, ``ewridge``, or ``knn_regressor``'s RBF), ``scale_ratio_moved``
     (``corrchange`` scale shift), ``not_separated`` (``gmm`` or ``pca``),
     ``level_beyond_sample`` (``tdigest`` or ``ddsketch`` extreme quantile),
     ``feature_negative`` (negative feature in ``garch``/``gjr``, or a negative
@@ -1012,6 +1017,8 @@ from rheon._spec import (
     isotonic,
     kalman,
     kmeans,
+    knn_classifier,
+    knn_regressor,
     krls,
     lasso,
     marginal,
@@ -1081,6 +1088,8 @@ __all__ = [
     "ddsketch",
     "spectral",
     "isotonic",
+    "knn_classifier",
+    "knn_regressor",
     "krls",
     "vector_ar",
     "hoeffding_tree_classifier",

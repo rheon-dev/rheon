@@ -118,6 +118,8 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("power_variation", &["window_size"]),
     ("ddsketch", &["window_size"]),
     ("isotonic", &["window_size"]),
+    ("knn_regressor", &["window_size"]),
+    ("knn_classifier", &["window_size"]),
     ("ewm_moments", &["lag_tolerance", "window_size"]),
     ("ar", &["window_size", "snapshot_every", "spacing"]),
     (
@@ -682,7 +684,9 @@ impl Spec {
             }
             ModelKind::DdSketch { window_size, .. }
             | ModelKind::Isotonic { window_size, .. }
-            | ModelKind::Krls(super::KrlsSpec { window_size, .. }) => {
+            | ModelKind::Krls(super::KrlsSpec { window_size, .. })
+            | ModelKind::KnnRegressor(super::KnnRegressorSpec { window_size, .. })
+            | ModelKind::KnnClassifier(super::KnnClassifierSpec { window_size, .. }) => {
                 put(&mut out, "window_size", window_size.as_ref());
             }
             ModelKind::HalfSpaceTrees(h) => {
@@ -897,6 +901,12 @@ impl ModelKind {
                     distinct_window_size: Some(_),
                     ..
                 } | ModelKind::Krls(super::KrlsSpec {
+                    window_size: Some(_),
+                    ..
+                }) | ModelKind::KnnRegressor(super::KnnRegressorSpec {
+                    window_size: Some(_),
+                    ..
+                }) | ModelKind::KnnClassifier(super::KnnClassifierSpec {
                     window_size: Some(_),
                     ..
                 }) | ModelKind::HalfSpaceTrees(super::HalfSpaceTreesSpec {

@@ -1587,6 +1587,11 @@ impl Spec {
             ModelKind::AmRules(_) => {
                 crate::spec::amrules::validate_amrules(self, decay_key, no);
             }
+            // Every value is the model's own to check, under each decay
+            // the spec's grid gives, where the window's bytes against the
+            // cap are known too.
+            ModelKind::KnnRegressor(_) => crate::spec::knn::validate_knn_regressor(self, no),
+            ModelKind::KnnClassifier(t) => crate::spec::knn::validate_knn_classifier(self, t, no),
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the
@@ -3281,7 +3286,13 @@ impl Spec {
                     }) | ModelKind::Isotonic {
                         window_rows: Some(_),
                         ..
-                    }
+                    } | ModelKind::KnnRegressor(crate::spec::KnnRegressorSpec {
+                        window_rows: Some(_),
+                        ..
+                    }) | ModelKind::KnnClassifier(crate::spec::KnnClassifierSpec {
+                        window_rows: Some(_),
+                        ..
+                    })
                 ) && self.clock.is_some();
                 let why = if memory.is_some() {
                     "feature_health_half_life is inf"

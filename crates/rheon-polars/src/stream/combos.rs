@@ -118,6 +118,8 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::Sarima { .. }
         | ModelKind::Spectral(_)
         | ModelKind::Isotonic { .. }
+        | ModelKind::KnnRegressor(_)
+        | ModelKind::KnnClassifier(_)
         | ModelKind::Krls(_)
         | ModelKind::HoeffdingTreeClassifier(_)
         | ModelKind::HoeffdingTreeRegressor(_)

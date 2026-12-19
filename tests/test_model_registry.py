@@ -153,6 +153,14 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
     },
     "arf_regressor": {"half_life": None},
+    # A window is required: it bounds the rows searched.
+    "knn_regressor": {"window_rows": 50},
+    "knn_classifier": {
+        "targets": None,
+        "label": "y",
+        "classes": ["a", "b"],
+        "window_rows": 50,
+    },
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -199,6 +207,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "hat_classifier",
     "sgt_classifier",
     "arf_classifier",
+    "knn_classifier",
     "seqtest",
     "marginal",
     "deco",
@@ -463,6 +472,8 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "amrules",
             "arf_classifier",
             "arf_regressor",
+            "knn_regressor",
+            "knn_classifier",
             "bandit",
             "half_space_trees",
             "random_cut_forest",
