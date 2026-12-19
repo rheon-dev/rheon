@@ -12,7 +12,8 @@
 //! fixture's bytes of the same case but for `counts` (the current one
 //! counted from the stream's first row), which is held to be `A (n + 1)/2`
 //! of the kept sums; every other field is the current fixture's, and the
-//! state goes on to the bit of its frozen continuation, every read and
+//! state goes on to the bit of its frozen continuation on the writer's
+//! platform (within the fixtures' tolerance on another), every read and
 //! `weight_sum` (the counts move no decision on these rows).
 //! `v72/spectral_ls_level` is 2.1.0's file at a level, held by the
 //! eighty-sixth ([`super::spectral_level_kept`]), which reads it against
@@ -119,7 +120,13 @@ pub(super) fn check(
             "{what}: the current bytes but for the counts"
         );
     }
-    let tol = if same_writer { 0.0 } else { TOL };
+    // To the bit only on the platform that wrote both fixtures: the
+    // continuation's last bits are its math library's.
+    let tol = if same_writer && f.writer == writer() {
+        0.0
+    } else {
+        TOL
+    };
     for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {
         let out = m.step(row);
         assert!(
