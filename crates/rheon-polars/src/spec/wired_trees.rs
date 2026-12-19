@@ -16,19 +16,25 @@ pub(super) fn prefix_lines(name: &str, prefix: &str, err: String) -> String {
         .join("\n")
 }
 
-/// The decay keys a model that weighs every row alike refuses: its trees
-/// or rules accumulate every row, and its drift detectors, not a decay,
-/// forget a past concept.
-pub(super) fn refuse_decay(spec: &Spec, kind: &str, decay_key: &str, no: &mut Refusals) {
+/// The decay keys a model that weighs every row alike refuses, `why` its
+/// reason: its trees or rules accumulate every row, and where it has drift
+/// detectors they, not a decay, forget a past concept.
+pub(super) fn refuse_decay(spec: &Spec, kind: &str, why: &str, decay_key: &str, no: &mut Refusals) {
     if spec.half_life.is_some() || spec.lam.is_some() {
         no.refuse(format!(
-            "spec {:?}: {decay_key} does not apply to {kind}, which accumulates every row \
-             alike, without exponential decay, and forgets a past concept by its drift \
-             detectors. Leave {decay_key} out.",
+            "spec {:?}: {decay_key} does not apply to {kind}, {why}. Leave {decay_key} out.",
             spec.name
         ));
     }
 }
+
+/// [`refuse_decay`]'s reason for a tree that forgets by its detectors.
+pub(super) const FORGETS_BY_DETECTORS: &str = "whose tree accumulates every row alike, without \
+     exponential decay, and forgets a past concept by its drift detectors";
+
+/// [`refuse_decay`]'s reason for the stochastic gradient trees.
+pub(super) const SGT_ACCUMULATES: &str =
+    "whose trees accumulate their gradients over every row alike, without exponential decay";
 
 /// A classifier's one target and its classes: at least two, each named
 /// once. Whether they are, so the configuration is checked only then.

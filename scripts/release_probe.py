@@ -837,6 +837,20 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     (
+        "sgt_classifier",
+        "sgt_classifier",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            grace_period=20.0,
+            delta=1e-2,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
         "hat_regressor",
         "hat_regressor",
         dict(
@@ -845,6 +859,19 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             grace_period=20.0,
             delta=1e-2,
             seed=7,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "sgt_regressor",
+        "sgt_regressor",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            grace_period=20.0,
+            delta=1e-2,
             group="g",
             **CLOCK,
         ),

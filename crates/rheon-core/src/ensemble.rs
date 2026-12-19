@@ -649,17 +649,19 @@ macro_rules! impl_direct_member {
     };
 }
 
-impl_direct_member!(
-    ArfClassifier,
-    ArfRegressor,
-    SgtClassifier,
-    SgtRegressor,
-    AmRules,
-);
+impl_direct_member!(ArfClassifier, ArfRegressor, AmRules,);
 
 // The forests are wired models: their trait's `set_state_cap` takes no
 // refusal, so a member's cap goes through the one that does.
-impl_direct_member!(@cap try_set_state_cap; AmfClassifier, AmfRegressor, HatClassifier, HatRegressor);
+impl_direct_member!(
+    @cap try_set_state_cap;
+    AmfClassifier,
+    AmfRegressor,
+    HatClassifier,
+    HatRegressor,
+    SgtClassifier,
+    SgtRegressor,
+);
 
 /// Packed bytes of a classification wrapper's [`PoolLean`] (two `f64`s).
 pub const ENSEMBLE_POOL_LEAN_BYTES: u64 = 16;

@@ -281,7 +281,13 @@ pub(super) fn validate_hat_classifier(
     decay_key: &str,
     no: &mut Refusals,
 ) {
-    super::wired_trees::refuse_decay(spec, "hat_classifier", decay_key, no);
+    super::wired_trees::refuse_decay(
+        spec,
+        "hat_classifier",
+        super::wired_trees::FORGETS_BY_DETECTORS,
+        decay_key,
+        no,
+    );
     if super::wired_trees::check_classes(spec, "hat_classifier", &t.classes, no) {
         no.take(
             hat_classifier_cfg(spec, 0, 0)
@@ -293,7 +299,13 @@ pub(super) fn validate_hat_classifier(
 
 /// Spec-level validation for `hat_regressor`.
 pub(super) fn validate_hat_regressor(spec: &Spec, decay_key: &str, no: &mut Refusals) {
-    super::wired_trees::refuse_decay(spec, "hat_regressor", decay_key, no);
+    super::wired_trees::refuse_decay(
+        spec,
+        "hat_regressor",
+        super::wired_trees::FORGETS_BY_DETECTORS,
+        decay_key,
+        no,
+    );
     no.take(
         hat_regressor_cfg(spec, 0, 0)
             .map(|_| ())

@@ -1915,6 +1915,91 @@ fn hat_regressor_golden() {
     check_bits("hat_regressor", &got, GOLDEN_HAT_REGRESSOR);
 }
 
+/// `sgt_classifier` over a stream of three classes, with a missing label
+/// and rows of weight 0, as one tree of logits (the first two classes) and
+/// as softmax trees: the sigmoid and softmax are `libm`'s and the split
+/// test's survival function is the crate's own, so held to the bit
+/// everywhere.
+#[test]
+fn sgt_classifier_golden() {
+    let mut got = Vec::new();
+    for n_classes in [2usize, 3] {
+        let mut m = SgtClassifier::new(SgtClassifierCfg {
+            n_features: 2,
+            n_classes,
+            grace_period: 25.0,
+            delta: 1e-3,
+            gamma: 0.1,
+            max_bins: 16,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261221u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let signal = 1.5 * x[0] - 0.8 * x[1] * x[0] + 0.1 * lcg(&mut s);
+            let cls = if signal < -0.3 {
+                0.0
+            } else if signal < 0.3 || n_classes == 2 {
+                1.0
+            } else {
+                2.0
+            };
+            let y = if i == 31 { None } else { Some(cls) };
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &[y], 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.n_splits() > 0, "classifier golden should split");
+    }
+    check_bits("sgt_classifier", &got, GOLDEN_SGT_CLASSIFIER);
+}
+
+/// `sgt_regressor` over a 2-target stream with missing targets and rows of
+/// weight 0, its bins sized by each feature's spread and fixed: held to
+/// the bit everywhere, as `sgt_classifier` is.
+#[test]
+fn sgt_regressor_golden() {
+    let mut got = Vec::new();
+    for radius in [None, Some(0.25)] {
+        let mut m = SgtRegressor::new(SgtRegressorCfg {
+            n_features: 2,
+            n_targets: 2,
+            grace_period: 25.0,
+            delta: 1e-3,
+            gamma: 0.1,
+            max_bins: 16,
+            radius,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261222u64;
+        for i in 0..400 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y0 = (if x[0] > 0.0 { 2.0 + x[1] } else { -1.0 - x[1] }) + 0.1 * lcg(&mut s);
+            let y1 = 0.5 * x[0] - x[1] + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.n_splits() > 0, "regressor golden should split");
+    }
+    check_bits("sgt_regressor", &got, GOLDEN_SGT_REGRESSOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -6553,4 +6638,54 @@ const GOLDEN_HAT_REGRESSOR: &[f64] = &[
     -0.6536071835193065,
     1.0005924799669943,
     1.0222792406891192,
+];
+
+const GOLDEN_SGT_CLASSIFIER: &[f64] = &[
+    0.0,
+    0.5,
+    0.5,
+    0.0,
+    0.8755635736064672,
+    0.12443642639353276,
+    0.0,
+    0.9273447116666897,
+    0.07265528833331031,
+    1.0,
+    0.02522136117712237,
+    0.9747786388228776,
+    0.0,
+    0.3333333333333333,
+    0.3333333333333333,
+    0.3333333333333333,
+    0.0,
+    0.9241947798932981,
+    0.043170979807163515,
+    0.03263424029953834,
+    0.0,
+    0.9622522051972537,
+    0.01626153038359494,
+    0.02148626441915135,
+    1.0,
+    0.028429208452522014,
+    0.8700765672459776,
+    0.10149422430150049,
+];
+
+const GOLDEN_SGT_REGRESSOR: &[f64] = &[
+    0.0,
+    0.0,
+    -2.3076298740046672,
+    -1.5823390115879497,
+    0.39146951965670973,
+    1.0634623664572742,
+    0.4491888400326347,
+    2.2330148179110854,
+    0.0,
+    0.0,
+    -2.3076298740046672,
+    -1.5823390115879494,
+    0.39146951965670973,
+    1.5190802520895914,
+    0.4510319387900626,
+    1.5190802520895914,
 ];

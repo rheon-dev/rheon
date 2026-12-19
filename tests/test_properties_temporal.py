@@ -982,6 +982,12 @@ N_EFF_EXEMPT = {
         "whose tree accumulates every row alike, without exponential decay, and forgets a "
         "past concept by its drift detectors"
     ),
+    "sgt_classifier": (
+        "whose trees accumulate their gradients over every row alike, without exponential decay"
+    ),
+    "sgt_regressor": (
+        "whose trees accumulate their gradients over every row alike, without exponential decay"
+    ),
     "half_space_trees": (
         "which forgets by tumbling its reference and latest windows every window_rows learned rows"
     ),

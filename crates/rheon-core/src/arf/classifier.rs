@@ -59,8 +59,8 @@ pub struct ArfClassifierCfg {
     pub n_models: usize,
     /// Features randomly sampled per leaf (default [`ArfMaxFeatures::Sqrt`]).
     pub max_features: ArfMaxFeatures,
-    /// Poisson bagging rate `lambda > 0` (default `6.0`, Leveraging Bagging).
-    pub lambda: f64,
+    /// Poisson bagging rate `lambda_value > 0` (default `6.0`, Leveraging Bagging).
+    pub lambda_value: f64,
     /// Weight each tree's soft vote by its online accuracy (default `true`).
     pub weighted_vote: bool,
     /// ADWIN drift detector confidence in `(0, 1)`, or `None` to disable
@@ -112,7 +112,7 @@ impl Default for ArfClassifierCfg {
             n_classes: 2,
             n_models: 10,
             max_features: ArfMaxFeatures::Sqrt,
-            lambda: 6.0,
+            lambda_value: 6.0,
             weighted_vote: true,
             adwin_delta: Some(0.001),
             warning_delta: Some(0.01),
@@ -245,11 +245,11 @@ impl ArfClassifierCfg {
             ));
         }
         self.max_features.validate(k_name, self.n_features, &mut no);
-        if !(self.lambda.is_finite() && self.lambda > 0.0) {
+        if !(self.lambda_value.is_finite() && self.lambda_value > 0.0) {
             no.refuse(format!(
-                "{k_name}: lambda must be finite and above 0, but it is {}. Set lambda to the \
+                "{k_name}: lambda_value must be finite and above 0, but it is {}. Set lambda_value to the \
                  Poisson bagging rate, such as 6.0.",
-                self.lambda
+                self.lambda_value
             ));
         }
         validate_detectors(
@@ -1693,7 +1693,7 @@ impl ArfClassifier {
     }
 
     /// Out-of-sample prediction followed by prequential drift/warning checks
-    /// and Philox Poisson(`lambda`) bagged tree updates.
+    /// and Philox Poisson(`lambda_value`) bagged tree updates.
     pub fn step_into(
         &mut self,
         x: &[f64],
@@ -1757,7 +1757,7 @@ impl ArfClassifier {
 
             let k_draw = stream
                 .reader(LANE_ARF_POISSON, row_n, (mi as u64) << 32)
-                .next_poisson(self.cfg.lambda);
+                .next_poisson(self.cfg.lambda_value);
             if k_draw == 0 {
                 continue;
             }

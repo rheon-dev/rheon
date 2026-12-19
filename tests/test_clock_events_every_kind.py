@@ -111,6 +111,7 @@ OTHER_KINDS = sorted(
         "hoeffding_tree_classifier",
         "amf_classifier",
         "hat_classifier",
+        "sgt_classifier",
         "bandit",
         "half_space_trees",
         "random_cut_forest",
@@ -440,7 +441,9 @@ STEP_BLIND: frozenset[str] = frozenset(
         "amf_classifier",
         "amf_regressor",
         "hat_classifier",
+        "sgt_classifier",
         "hat_regressor",
+        "sgt_regressor",
         "half_space_trees",
         "random_cut_forest",
     }
@@ -587,7 +590,9 @@ GROUP_SEEDED = frozenset(
         "amf_classifier",
         "amf_regressor",
         "hat_classifier",
+        "sgt_classifier",
         "hat_regressor",
+        "sgt_regressor",
     }
 )
 #: The fields each group-seeded kind's draws decide, by their prefixes: the
@@ -599,6 +604,8 @@ DRAWN = {
     "amf_regressor": ("pred_", "resid_"),
     "hat_classifier": ("class", "p_"),
     "hat_regressor": ("pred_", "resid_"),
+    "sgt_classifier": ("class", "p_"),
+    "sgt_regressor": ("pred_", "resid_"),
 }
 
 

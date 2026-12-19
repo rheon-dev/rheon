@@ -275,12 +275,13 @@ def hat_classifier(
 
     .. rubric:: Notes
 
-    **State size.** Each branch holds ``48`` bytes beside its ADWIN detector,
-    each leaf ``51 + 8 * C`` beside its detector, and each active leaf's
-    observers ``k * C`` Gaussian summaries of ``48`` bytes for ``k`` features
-    and ``C`` classes. At the cap the leaves of least promise give up their
-    observers and stop splitting, and no alternate is grown; the tree goes on
-    learning its class counts and detectors.
+    **State size.** Each node reserves ``1,040`` bytes for its ADWIN detector
+    (at most ``2048`` errors in exponential buckets). Beside it each branch
+    holds ``48`` bytes, each leaf ``51 + 8 * C``, and each active leaf's
+    observers ``40 * k * C + 8 * C`` for ``k`` features and ``C`` classes.
+    At the cap the leaves of least promise give up their observers and stop
+    splitting, and no alternate is grown; the tree goes on learning its class
+    counts and detectors.
     """
     if "targets" in common:
         msg = (
@@ -488,8 +489,9 @@ def hat_regressor(
     .. rubric:: Notes
 
     **State size.** Each target's tree takes ``max_state_bytes / n_targets``.
-    Its nodes hold what :func:`hoeffding_tree_regressor`'s do, and each one an
-    ADWIN detector of at most ``2048`` errors in exponential buckets. At the
+    Its nodes hold what :func:`hoeffding_tree_regressor`'s do, and each one
+    reserves ``1,976`` bytes for an ADWIN detector of at most ``2048`` errors
+    in exponential buckets. At the
     cap the leaves of least promise give up their observers and stop
     splitting, and no alternate is grown; the tree goes on learning its leaf
     sums, leaf models, and detectors.

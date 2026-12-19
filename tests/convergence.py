@@ -837,7 +837,10 @@ NOT_REGISTERED: dict[str, str] = {
     "hat_regressor": "it fits a decision tree that regrows its branches on drift, without "
     "decay, whereas the convergence harness tests linear designs under exponential decay; "
     "its accuracy against river's HoeffdingAdaptiveTreeRegressor is held in "
-    "tests/test_hat.py",
+    "tests/test_hat_regressor.py",
+    "sgt_regressor": "it fits a tree of Newton steps without decay, whereas the convergence "
+    "harness tests linear designs under exponential decay; its accuracy against river's "
+    "SGTRegressor is held in tests/test_sgt_regressor.py",
     "sarima": "its design is the target's own differenced past and its past "
     "innovations, which the harness's streams and oracles (`Stream.X`, the "
     "features' design) do not carry, and it takes no decay; its estimate is held "

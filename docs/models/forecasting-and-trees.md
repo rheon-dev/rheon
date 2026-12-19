@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Eight models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Nine models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -13,6 +13,7 @@ Eight models forecast time series from their own past or fit nonlinear relations
 | [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | piecewise threshold splits and feature interactions |
 | [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) | step | $O(T \cdot N k)$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot k)$ | refused (accumulates every row alike) | refused | smooth or interacting nonlinear regression with no split test to tune |
 | [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression whose relationship changes abruptly |
+| [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 
 ### `holt` — Holt's linear trend
 
@@ -736,6 +737,72 @@ plain    tail MAE after the flip: 0.390
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its leaf sums, leaf models and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
 
 **Against river.** Over 12 seeds of 6,000 rows whose piecewise-linear target flips sign halfway, tail MAE `0.119` against river 0.26.1's `0.177`: river's alternate leaf, at its first split, overwrites the main branch it stands beside, so it never swaps.
+
+### `sgt_regressor` — stochastic gradient tree regression
+
+*API:* [`rheon.spec.sgt_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor) — *Rust:* [`sgt/regressor.rs`](../../crates/rheon-core/src/sgt/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_regressor)
+
+A stochastic gradient tree for each target (Gouk, Pfahringer and Frank, 2019) whose leaves hold a value, not a model. Each leaf keeps the mean and variance of the squared error's gradient and Hessian at its value, overall and by quantization bin of each feature (the dynamic quantizer of Mastelini and de Carvalho, 2021). At each test it asks whether a Newton step, of the leaf as it stands or of the two sides of a cut, lowers the loss, and takes the step only when an F-test says so at level `delta`.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a nonlinear function of the features and you want the loss itself, not a proxy such as variance reduction, to decide each split; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) when the relationship drifts. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
+| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates its gradients over every row alike. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row, at `init_pred`. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#sgt_regressor). Its parameter names are river's `tree.SGTRegressor`'s, with `radius` and `std_prop` its `DynamicQuantizer`'s.
+
+#### The update
+
+A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from `init_pred`. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Once $L$ has taken `grace_period` of weight since its last test, for the leaf as it stands and for each cut of each feature (the bins left of it merged against the rest):
+
+```math
+v = -\frac{\bar g}{\bar h + \lambda}, \qquad
+\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
+F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+```
+
+with $\lambda$ = `lambda_value`, $W$ the leaf's weight and, for a cut, the two sides' $\Delta L$ summed plus the split penalty $2\gamma / W$ ($\gamma$ = `gamma`). The candidate of least $\Delta L$ is taken when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`: a cut splits $L$ into two leaves of values $v_{\text{left}}, v_{\text{right}}$; the leaf as it stands moves its value by $v$ and starts its statistics again.
+
+#### Example
+
+**Reach the noise floor on a piecewise-constant target.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Four regions of constant level over three features, uniform noise.
+rng = np.random.default_rng(31)
+n = 4_000
+x0, x1, x2 = rng.uniform(-1.0, 1.0, (3, n))
+level = np.where(x0 > 0.0, np.where(x1 > 0.0, 3.0, 1.0), np.where(x2 > 0.0, -1.0, -3.0))
+y = level + 0.2 * (rng.uniform(size=n) - 0.5)
+df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+
+# The gradient tree and the Hoeffding tree, on the same rows.
+kw = dict(targets=["y"], features=["x0", "x1", "x2"], grace_period=50.0)
+sgt = rp.spec.sgt_regressor("sgt", delta=0.01, **kw)
+plain = rp.spec.hoeffding_tree_regressor("plain", leaf_prediction="mean", **kw)
+out = rp.ModelBank([sgt, plain]).fit_predict(df).tail(2_000)
+for name in ("sgt", "plain"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:5} tail MAE: {mae:.3f} (the noise's own: 0.050)")
+```
+
+```text
+sgt   tail MAE: 0.049 (the noise's own: 0.050)
+plain tail MAE: 0.081 (the noise's own: 0.050)
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; a tree whose structure alone is larger is refused.
+
+**Against river.** Over 50 seeds of the four regions above, the tail MAE equals river 0.26.1's `SGTRegressor` to rounding on most seeds. On the rest river is mostly the worse: after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
 
 ## Where to go next
 

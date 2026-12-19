@@ -404,6 +404,18 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.0.into(),
             "adwin_delta must be finite, above 0 and below 1",
         ),
+        refused(
+            SgtClassifier::new(sgt_classifier_cfg()).unwrap(),
+            "lambda_value",
+            (-1.0).into(),
+            "lambda_value must be finite and at least 0",
+        ),
+        refused(
+            SgtRegressor::new(sgt_regressor_cfg()).unwrap(),
+            "max_bins",
+            1.into(),
+            "max_bins must be at least 2",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -883,6 +895,14 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "hat_regressor",
             share(HatRegressor::new(hat_regressor_cfg()).unwrap()),
         ),
+        (
+            "sgt_classifier",
+            share(SgtClassifier::new(sgt_classifier_cfg()).unwrap()),
+        ),
+        (
+            "sgt_regressor",
+            share(SgtRegressor::new(sgt_regressor_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -970,6 +990,8 @@ const PROBED: &[(&str, &str)] = &[
     ("AmfRegressor", "amf_regressor"),
     ("HatClassifier", "hat_classifier"),
     ("HatRegressor", "hat_regressor"),
+    ("SgtClassifier", "sgt_classifier"),
+    ("SgtRegressor", "sgt_regressor"),
 ];
 
 #[test]

@@ -13,5 +13,6 @@ CLASSIFIERS = frozenset(
         "hoeffding_tree_classifier",
         "amf_classifier",
         "hat_classifier",
+        "sgt_classifier",
     }
 )

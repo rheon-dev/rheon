@@ -7215,6 +7215,7 @@ pub fn all() -> Vec<Case> {
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
     .chain(hat::cases())
+    .chain(sgt::cases())
     .collect()
 }
 
@@ -7917,6 +7918,7 @@ mod hat;
 mod kish_floor;
 mod rcov_auto;
 mod rv_bocpd_gmm;
+mod sgt;
 mod shrink_diag;
 mod smooth_span;
 mod window_flat;

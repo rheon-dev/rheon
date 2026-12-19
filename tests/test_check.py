@@ -922,7 +922,8 @@ def test_check_places_every_regression():
     and ``isotonic``, which has no coefficients: its fit
     is identified at a feature once rows lie on both sides of it, which it
     reports itself; nor do the trees and forests (``krls``,
-    ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``), which have no
+    ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``, ``sgt_regressor``), which
+    have no
     coefficients to count rows against."""
     from test_model_registry import REGRESSIONS
 
@@ -937,6 +938,7 @@ def test_check_places_every_regression():
             "hoeffding_tree_regressor",
             "amf_regressor",
             "hat_regressor",
+            "sgt_regressor",
             "sarima",
         }
         == _check._REGRESSIONS

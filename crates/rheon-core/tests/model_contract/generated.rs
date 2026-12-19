@@ -2057,6 +2057,20 @@ mod generated {
             contract(|| HatRegressor::new(HatRegressorCfg { leaf_prediction, ..hat_regressor_cfg() }).unwrap(), &rows, split)?;
         }
 
+        /// `sgt_classifier` on bounded stream across splits, of two classes and of three.
+        #[test]
+        fn sgt_classifier(rows in stream(2, true), split in 0usize..60, softmax in proptest::bool::ANY) {
+            let n_classes = if softmax { 3 } else { 2 };
+            contract(|| SgtClassifier::new(SgtClassifierCfg { n_classes, ..sgt_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `sgt_regressor` on bounded stream across splits, the bin width set or adaptive.
+        #[test]
+        fn sgt_regressor(rows in stream(2, false), split in 0usize..60, fixed in proptest::bool::ANY) {
+            let radius = fixed.then_some(0.5);
+            contract(|| SgtRegressor::new(SgtRegressorCfg { radius, ..sgt_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];

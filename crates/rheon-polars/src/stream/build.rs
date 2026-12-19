@@ -1373,6 +1373,12 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 draw_slot(spec),
             )?)?,
         ))),
+        ModelKind::SgtClassifier(_) => Ok(AnyModel::SgtClassifier(Box::new(
+            rheon_core::SgtClassifier::new(crate::spec::sgt_classifier_cfg(spec)?)?,
+        ))),
+        ModelKind::SgtRegressor(_) => Ok(AnyModel::SgtRegressor(Box::new(
+            rheon_core::SgtRegressor::new(crate::spec::sgt_regressor_cfg(spec)?)?,
+        ))),
         ModelKind::Bandit(_) => Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::new(
             crate::spec::bandit_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),

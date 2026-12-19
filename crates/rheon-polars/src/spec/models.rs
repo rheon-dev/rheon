@@ -1462,6 +1462,12 @@ impl Spec {
             ModelKind::HatRegressor(_) => {
                 crate::spec::hat::validate_hat_regressor(self, decay_key, no);
             }
+            ModelKind::SgtClassifier(t) => {
+                crate::spec::sgt::validate_sgt_classifier(self, t, decay_key, no);
+            }
+            ModelKind::SgtRegressor(_) => {
+                crate::spec::sgt::validate_sgt_regressor(self, decay_key, no);
+            }
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

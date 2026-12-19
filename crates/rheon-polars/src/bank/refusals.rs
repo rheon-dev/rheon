@@ -463,9 +463,10 @@ pub(crate) fn over_state_cap_message(
                 "its forest".to_string(),
                 "Reduce n_estimators or set max_nodes",
             ),
-            ModelKind::HatClassifier(_) | ModelKind::HatRegressor(_) => {
-                ("its tree".to_string(), "Set max_depth")
-            }
+            ModelKind::HatClassifier(_)
+            | ModelKind::HatRegressor(_)
+            | ModelKind::SgtClassifier(_)
+            | ModelKind::SgtRegressor(_) => ("its tree".to_string(), "Set max_depth"),
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

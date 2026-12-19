@@ -98,3 +98,93 @@ fn hat_regressor_recovers_from_bounded_extremes() {
         HatRegressor::new(hat_regressor_cfg()).unwrap()
     });
 }
+
+fn sgt_classifier_cfg() -> SgtClassifierCfg {
+    SgtClassifierCfg {
+        n_features: K,
+        n_classes: 2,
+        grace_period: 30.0,
+        delta: 1e-3,
+        gamma: 0.1,
+        max_bins: 8,
+        ..Default::default()
+    }
+}
+
+fn sgt_regressor_cfg() -> SgtRegressorCfg {
+    SgtRegressorCfg {
+        n_features: K,
+        n_targets: 2,
+        grace_period: 30.0,
+        delta: 1e-3,
+        gamma: 0.1,
+        max_bins: 8,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn sgt_classifier() {
+    let m = SgtClassifier::new(sgt_classifier_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 1);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 3);
+    let r = probe_with(m, 1, Some(&SgtClassifier::n_eff));
+    assert_eq!(r.kind, "sgt_classifier");
+    assert_eq!(r.pred_len, 3);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn sgt_classifier_predict_is_the_step() {
+    for n_classes in [2, 3] {
+        let cfg = SgtClassifierCfg {
+            n_classes,
+            ..sgt_classifier_cfg()
+        };
+        predict_is_the_step_without_the_step(move || SgtClassifier::new(cfg.clone()).unwrap(), 1, true);
+    }
+}
+
+#[test]
+fn sgt_regressor() {
+    let m = SgtRegressor::new(sgt_regressor_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 2);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 2);
+    let r = probe_with(m, 2, Some(&SgtRegressor::n_eff));
+    assert_eq!(r.kind, "sgt_regressor");
+    assert_eq!(r.pred_len, 2);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn sgt_regressor_predict_is_the_step() {
+    for radius in [None, Some(0.5)] {
+        let cfg = SgtRegressorCfg {
+            radius,
+            ..sgt_regressor_cfg()
+        };
+        predict_is_the_step_without_the_step(move || SgtRegressor::new(cfg.clone()).unwrap(), 2, false);
+    }
+}
+
+#[test]
+fn sgt_classifier_recovers_from_bounded_extremes() {
+    let mut rows = bounded_script(1);
+    for r in &mut rows {
+        r.y = vec![Some(f64::from(r.y[0].unwrap() > 0.0))];
+    }
+    stays_finite_over(&rows, || SgtClassifier::new(sgt_classifier_cfg()).unwrap());
+}
+
+#[test]
+fn sgt_regressor_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(2), || {
+        SgtRegressor::new(sgt_regressor_cfg()).unwrap()
+    });
+}

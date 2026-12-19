@@ -1304,6 +1304,20 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             false,
         ),
         (
+            "sgt_classifier",
+            r#"{"type": "sgt_classifier", "classes": ["up", "down"]}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
+            "sgt_regressor",
+            r#"{"type": "sgt_regressor"}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
+        (
             "random_cut_forest",
             r#"{"type": "random_cut_forest", "n_trees": 2, "tree_size": 8, "shingle_size": 2, "seed": 7}"#,
             "[]",

@@ -122,6 +122,8 @@ INTRODUCED = {
     # Unreleased: the next minor release is the first that builds them.
     "hat_classifier": "2.3.0",
     "hat_regressor": "2.3.0",
+    "sgt_classifier": "2.3.0",
+    "sgt_regressor": "2.3.0",
 }
 
 #: The workload's specs that need a parameter newer than a release, by the

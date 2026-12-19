@@ -70,6 +70,7 @@ MODELS = [
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amf_regressor", {"n_estimators": 4}),
     ("hat_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -439,7 +440,7 @@ def build(model, extra, **kw):
     opts.update(kw)
     if opts.get("features", ()) is None:
         del opts["features"]  # a model with no features keyword (holt)
-    if model in ("hoeffding_tree_regressor", "amf_regressor", "hat_regressor"):
+    if model in ("hoeffding_tree_regressor", "amf_regressor", "hat_regressor", "sgt_regressor"):
         opts.pop("half_life", None)
     return getattr(rp.spec, model)("m", **opts)
 
@@ -1074,6 +1075,8 @@ INERT = frozenset(
         ("amf_regressor", "session"),
         ("hat_regressor", "no intercept"),
         ("hat_regressor", "session"),
+        ("sgt_regressor", "no intercept"),
+        ("sgt_regressor", "session"),
     }
 )
 
@@ -1524,6 +1527,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
         "random_cut_forest",
         "rcov",
         "seqtest",
+        "sgt_classifier",
         "tdigest",
     ]
     for kind in UNCLOCKED_KINDS:

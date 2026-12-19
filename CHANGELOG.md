@@ -143,10 +143,42 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
+  (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
+  the running mean and variance of the loss's gradient and Hessian at it
+  (squared error for the regressor, log-loss for the classifier), overall
+  and by quantization bin of each feature (Mastelini and de Carvalho's
+  dynamic quantizer: `radius` fixed, or each feature's spread when left
+  out, and `std_prop` of it for a child). Every `grace_period` of weight a
+  leaf compares a Newton step `-g/(h + lambda_value)` of itself, and of the
+  two sides of each cut less `2 gamma / W`, and takes the best when a
+  one-sided F-test of its mean loss change passes at `delta`: a cut splits
+  the leaf, a step of the leaf as it stands moves its value and starts its
+  statistics again. A prediction sums the step values on the row's path
+  from `init_pred`. Two classes take one tree of logits, more one a class
+  under a softmax; the regressor grows one tree a target. Parameter names
+  are river's. river 0.26.1's `SGTClassifier` takes its gradient of the
+  sigmoid applied twice, and both keep a leaf's last test weight across a
+  step, so tests come further apart; neither is copied: on a two-level rule
+  with 5% of labels flipped, tail accuracy 0.91 against river's 0.73; on a
+  piecewise-constant target the regressor matches river's tail MAE to
+  rounding on most of 50 seeds and is lower on the rest. The state is
+  bounded by `max_state_bytes` (default 256 KiB, the regressor's split over
+  its targets): `67` bytes a leaf and `20` a branch, and an active leaf
+  `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins); at
+  the cap the leaves of least promise give up their bins and stop
+  splitting, and a bank loaded under a smaller cap sheds bins. Neither
+  decays. A row costs about 175 ns for the regressor and 260 ns for the
+  binary classifier on four features through the bank (dev build), beside
+  `hoeffding_tree_regressor`'s 172. `SCHEMA_VERSION` stays `76`
+  (unreleased): the new `ModelState` variants `SgtClassifier` and
+  `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
+  fixed and adaptive radii, provisional and settled bins, capped leaves).
+
 - **`hat_classifier` and `hat_regressor`, Hoeffding adaptive trees**
   (PLAN 616; Bifet and Gavaldà 2009). Each is a Hoeffding tree whose every
-  node watches its own pre-row error with an ADWIN detector (0/1 for the
-  classifier, absolute for the regressor). A detected rise grows an
+  node watches its own pre-row error with an ADWIN detector of confidence
+  `adwin_delta` (0/1 for the classifier, absolute for the regressor). A detected rise grows an
   alternate subtree beside the node, taught the same rows; once both have
   seen more than `drift_window_threshold` rows, the classifier swaps it in
   or prunes it by a pooled Hoeffding bound on the error rates' difference

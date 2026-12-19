@@ -447,7 +447,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(arfc.n_classes, 2);
     assert_eq!(arfc.n_models, 10);
     assert_eq!(arfc.max_features, ArfMaxFeatures::Sqrt);
-    assert_eq!(arfc.lambda, 6.0);
+    assert_eq!(arfc.lambda_value, 6.0);
     assert!(arfc.weighted_vote);
     assert_eq!(arfc.adwin_delta, Some(0.001));
     assert_eq!(arfc.warning_delta, Some(0.01));
@@ -477,7 +477,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(arfr.n_targets, 1);
     assert_eq!(arfr.n_models, 10);
     assert_eq!(arfr.max_features, ArfMaxFeatures::Sqrt);
-    assert_eq!(arfr.lambda, 6.0);
+    assert_eq!(arfr.lambda_value, 6.0);
     assert_eq!(arfr.aggregation, ArfAggregation::Median);
     assert!(!arfr.weighted_vote);
     assert_eq!(arfr.adwin_delta, Some(0.001));
@@ -564,7 +564,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtc.grace_period, 200.0);
     assert_eq!(sgtc.init_pred, 0.0);
     assert_eq!(sgtc.max_depth, None);
-    assert_eq!(sgtc.lambda, 0.1);
+    assert_eq!(sgtc.lambda_value, 0.1);
     assert_eq!(sgtc.gamma, 1.0);
     assert_eq!(sgtc.radius, None);
     assert_eq!(sgtc.std_prop, 0.25);
@@ -582,7 +582,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.grace_period, 200.0);
     assert_eq!(sgtr.init_pred, 0.0);
     assert_eq!(sgtr.max_depth, None);
-    assert_eq!(sgtr.lambda, 0.1);
+    assert_eq!(sgtr.lambda_value, 0.1);
     assert_eq!(sgtr.gamma, 1.0);
     assert_eq!(sgtr.radius, None);
     assert_eq!(sgtr.std_prop, 0.25);
@@ -597,7 +597,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(obc.n_classes, 2);
     assert_eq!(obc.n_models, DEFAULT_ENSEMBLE_N_MODELS);
     assert_eq!(obc.method, BaggingMethod::Oza);
-    assert_eq!(obc.lambda, 1.0);
+    assert_eq!(obc.lambda_value, 1.0);
     assert_eq!(obc.adwin_delta, 0.002);
     assert_eq!(obc.adwin_max_width, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH);
     assert_eq!(obc.adwin_max_buckets, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS);
@@ -619,7 +619,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(obr.n_targets, 1);
     assert_eq!(obr.n_models, DEFAULT_ENSEMBLE_N_MODELS);
     assert_eq!(obr.method, BaggingMethod::Oza);
-    assert_eq!(obr.lambda, 1.0);
+    assert_eq!(obr.lambda_value, 1.0);
     assert_eq!(obr.aggregation, EnsembleAggregation::Mean);
     assert_eq!(obr.adwin_delta, 0.002);
     assert_eq!(obr.adwin_max_width, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH);

@@ -9532,6 +9532,50 @@ n = 40
 ideal = 0.0
 n = 40
 
+[group."hat_classifier.river_parity"]
+tests = [
+    "tests/test_hat_classifier.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."hat_regressor.river_parity"]
+tests = [
+    "tests/test_hat_regressor.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."hat_classifier.river_parity.tail_accuracy_minus_rivers"]
+ideal = 0.0
+n = 50
+
+[case."hat_regressor.river_parity.tail_mae_relative_to_rivers"]
+ideal = 0.0
+n = 50
+
+[group."sgt_classifier.rule"]
+tests = [
+    "tests/test_sgt_classifier.py::test_the_rule_50_seed_grid",
+]
+oracles = {}
+dataset = ""
+
+[group."sgt_regressor.river_parity"]
+tests = [
+    "tests/test_sgt_regressor.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."sgt_classifier.rule.tail_accuracy_below_the_rules"]
+ideal = 0.0
+n = 50
+
+[case."sgt_regressor.river_parity.tail_mae_relative_to_rivers"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

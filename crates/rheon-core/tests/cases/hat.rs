@@ -35,7 +35,7 @@ struct DriftingReg(HatRegressor);
 
 impl Run for DriftingReg {
     fn step(&mut self, r: &Row) -> Out {
-        let sign = if turns(self.0.n_eff()) as u64 % 2 == 0 {
+        let sign = if (turns(self.0.n_eff()) as u64).is_multiple_of(2) {
             1.0
         } else {
             -1.0

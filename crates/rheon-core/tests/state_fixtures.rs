@@ -2489,7 +2489,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 51] = [
+    const FROZEN: [&str; 53] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2541,6 +2541,8 @@ fn the_variant_names_are_frozen() {
         "AmfRegressor",
         "HatClassifier",
         "HatRegressor",
+        "SgtClassifier",
+        "SgtRegressor",
     ];
     assert_eq!(
         variants(),
@@ -4039,6 +4041,8 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
             | "AmfRegressor"
             | "HatClassifier"
             | "HatRegressor"
+            | "SgtClassifier"
+            | "SgtRegressor"
     ) || exact_ddsketch
     {
         0.0

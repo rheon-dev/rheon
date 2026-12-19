@@ -63,8 +63,8 @@ pub struct ArfRegressorCfg {
     pub n_models: usize,
     /// Features randomly sampled per leaf (default [`ArfMaxFeatures::Sqrt`]).
     pub max_features: ArfMaxFeatures,
-    /// Poisson bagging rate `lambda > 0` (default `6.0`, Leveraging Bagging).
-    pub lambda: f64,
+    /// Poisson bagging rate `lambda_value > 0` (default `6.0`, Leveraging Bagging).
+    pub lambda_value: f64,
     /// Tree aggregation rule (default [`ArfAggregation::Median`]).
     pub aggregation: ArfAggregation,
     /// Weight member predictions by online accuracy (inverse MSE; default `false`,
@@ -120,7 +120,7 @@ impl Default for ArfRegressorCfg {
             n_targets: 1,
             n_models: 10,
             max_features: ArfMaxFeatures::Sqrt,
-            lambda: 6.0,
+            lambda_value: 6.0,
             aggregation: ArfAggregation::Median,
             weighted_vote: false,
             adwin_delta: Some(0.001),
@@ -285,11 +285,11 @@ impl ArfRegressorCfg {
             ));
         }
         self.max_features.validate(k_name, self.n_features, &mut no);
-        if !(self.lambda.is_finite() && self.lambda > 0.0) {
+        if !(self.lambda_value.is_finite() && self.lambda_value > 0.0) {
             no.refuse(format!(
-                "{k_name}: lambda must be finite and above 0, but it is {}. Set lambda to the \
+                "{k_name}: lambda_value must be finite and above 0, but it is {}. Set lambda_value to the \
                  Poisson bagging rate, such as 6.0.",
-                self.lambda
+                self.lambda_value
             ));
         }
         validate_detectors(
@@ -1667,7 +1667,7 @@ impl ArfRegressor {
 
                 let k_draw = stream
                     .reader(LANE_ARF_POISSON, row_n, stream_id << 32)
-                    .next_poisson(self.cfg.lambda);
+                    .next_poisson(self.cfg.lambda_value);
                 if k_draw == 0 {
                     continue;
                 }

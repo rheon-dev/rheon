@@ -5,7 +5,8 @@
 
 use proptest::prelude::*;
 use rheon_core::{
-    GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
+    GradHessStats, OnlineModel, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg,
+    sgt_obs_reserve,
 };
 
 struct SplitMix64(u64);
@@ -94,7 +95,7 @@ fn sgt_classifier_beats_bugged_river_and_learns_multiclass_softmax() {
             n_classes: 2,
             delta: 0.01,
             grace_period: 50.0,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 1.0,
             radius: Some(0.25),
             std_prop: 0.25,
@@ -150,7 +151,7 @@ fn sgt_classifier_beats_bugged_river_and_learns_multiclass_softmax() {
             n_classes: 3,
             delta: 0.01,
             grace_period: 50.0,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 0.5,
             radius: Some(0.25),
             std_prop: 0.25,
@@ -204,7 +205,7 @@ fn sgt_regressor_matches_river_and_learns_multitarget_nonlinear() {
             n_targets: 1,
             delta: 0.01,
             grace_period: 50.0,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 0.5,
             radius: Some(0.25),
             std_prop: 0.25,
@@ -253,7 +254,7 @@ fn sgt_regressor_matches_river_and_learns_multitarget_nonlinear() {
             n_targets: 2,
             delta: 0.01,
             grace_period: 40.0,
-            lambda: 0.1,
+            lambda_value: 0.1,
             gamma: 0.1,
             radius: Some(0.2),
             std_prop: 0.25,
@@ -320,7 +321,7 @@ fn sgt_validation_and_tight_memory_cap_deactivation() {
     );
     assert!(
         SgtClassifier::new(SgtClassifierCfg {
-            lambda: -0.1,
+            lambda_value: -0.1,
             ..Default::default()
         })
         .is_err()

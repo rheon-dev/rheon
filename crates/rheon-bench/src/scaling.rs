@@ -308,6 +308,16 @@ pub const CELLS: &[Cell] = &[
     cell("hat_regressor.k", 4, 8, Pow(1), Pow(1)),
     cell("hat_regressor.targets", 1, 8, Pow(1), Pow(1)),
     cell("hat_regressor.history", 10_000, 8, Const, Const),
+    // Stochastic gradient trees: a row walks one path a tree and updates its
+    // leaf's statistics and, at an active leaf, one bin of each of its k
+    // features (one tree a class past two); under the byte cap the state and
+    // a row's work stay bounded at any stream age.
+    cell("sgt_classifier.k", 4, 8, Pow(1), Pow(1)),
+    cell("sgt_classifier.classes", 3, 8, Pow(1), Pow(1)),
+    cell("sgt_classifier.history", 10_000, 8, Const, Const),
+    cell("sgt_regressor.k", 4, 8, Pow(1), Pow(1)),
+    cell("sgt_regressor.targets", 1, 8, Pow(1), Pow(1)),
+    cell("sgt_regressor.history", 10_000, 8, Const, Const),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1465,6 +1475,43 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             } else {
                 lin
             };
+            let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
+        }
+        ("sgt_classifier", "k" | "classes" | "history")
+        | ("sgt_regressor", "k" | "targets" | "history") => {
+            let classify = kind == "sgt_classifier";
+            // A grace no leaf reaches in the block for the sizes, under a cap
+            // that holds the roots' bins at the largest; the history's small
+            // cap the trees reach in their warm-up.
+            let (k, wide, grace, cap) = match dim {
+                "k" => (n, if classify { 3 } else { 1 }, 100_000.0, 4_194_304u64),
+                "classes" | "targets" => (4, n, 100_000.0, 4_194_304u64),
+                _ => (4, if classify { 3 } else { 1 }, 20.0, 32_768u64),
+            };
+            let mut model = json!({
+                "type": kind,
+                "grace_period": grace,
+                "max_state_bytes": cap,
+            });
+            if classify {
+                let labels: Vec<String> = (0..wide).map(|c| c.to_string()).collect();
+                model["classes"] = json!(labels);
+            }
+            if dim == "history" {
+                model["delta"] = json!(1e-2);
+                model["gamma"] = json!(0.1);
+            }
+            let t = if classify { 1 } else { wide };
+            let mut s = fit(model, k, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let shape = if classify { Shape::Classes(wide) } else { lin };
             let c = ModelCase::new(s, shape).block(200);
             if dim == "history" {
                 c.warm(n).block(2_000)

@@ -1046,7 +1046,9 @@ __all__ = [
     "amf_classifier",
     "amf_regressor",
     "hat_classifier",
+    "sgt_classifier",
     "hat_regressor",
+    "sgt_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3518,6 +3520,7 @@ from rheon._spec_realized import realized  # noqa: E402
 from rheon._spec_regimes import hmm, rcov  # noqa: E402
 from rheon._spec_robust import huber, quantile  # noqa: E402
 from rheon._spec_sarima import sarima  # noqa: E402
+from rheon._spec_sgt import sgt_classifier, sgt_regressor  # noqa: E402
 from rheon._spec_tdigest import tdigest  # noqa: E402
 from rheon._spec_tree import (  # noqa: E402
     hoeffding_tree_classifier,

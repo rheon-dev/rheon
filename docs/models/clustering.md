@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Seven models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Eight models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -12,6 +12,7 @@ Seven models assign each row to a cluster discovered from features alone or to a
 | [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | nonlinear piecewise classification boundaries |
 | [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) | step | $O(T \cdot N (k + C))$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot (k + C))$ | refused (accumulates every row alike) | refused | nonlinear classification with calibrated probabilities from the first rows |
 | [`hat_classifier`](#hat_classifier--hoeffding-adaptive-tree-classification) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | class boundaries that move over the stream |
+| [`sgt_classifier`](#sgt_classifier--stochastic-gradient-tree-classification) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear class boundaries split by a test of the log-loss itself |
 
 ### `kmeans` — exponentially weighted k-means
 
@@ -598,6 +599,77 @@ plain    classed right after the turn: 0.402
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its class counts and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
 
 **Against river.** Over 12 seeds of 6,000 rows whose class boundary turns over halfway, tail accuracy `0.9991` against river 0.26.1's `0.9988`. On the core's stationary stream of four features with 5% noise, accuracy `0.894` and log-loss `0.401` against river's `0.889` and `0.490` (10 seeds).
+
+### `sgt_classifier` — stochastic gradient tree classification
+
+*API:* [`rheon.spec.sgt_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_classifier) — *Rust:* [`sgt/classifier.rs`](../../crates/rheon-core/src/sgt/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_classifier)
+
+A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tree for two classes, under a sigmoid, and one a class for more, under a softmax. Each leaf keeps the mean and variance of the log-loss's gradient and Hessian at its logit, overall and by quantization bin of each feature. It takes a Newton step, of the leaf as it stands or of the two sides of a cut, only when an F-test at level `delta` finds the step lowers the loss.
+
+| property | specification |
+|---|---|
+| **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), the trees together within `max_state_bytes` (default 256 KiB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
+| **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#sgt_classifier). It takes `label` instead of `targets`, and its parameter names are river's `tree.SGTClassifier`'s, with `radius` and `std_prop` its `DynamicQuantizer`'s.
+
+#### The update
+
+With $p$ the pre-row probabilities, the tree of class $j$ takes, at the leaf $L$ a row of class $c$ and weight $w$ reaches, $g = p_j - [c = j]$ and $h = p_j (1 - p_j)$, and tests and steps as [`sgt_regressor`](forecasting-and-trees.md#sgt_regressor--stochastic-gradient-tree-regression)'s leaves do:
+
+```math
+v = -\frac{\bar g}{\bar h + \lambda}, \qquad
+\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
+F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+```
+
+taking the candidate of least $\Delta L$ when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`, a cut paying $2\gamma / W$. A row's logit is the sum of the step values on its path from `init_pred`.
+
+#### Example
+
+**Learn a round boundary with noisy labels.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Inside a circle or out, 5% of the labels flipped.
+rng = np.random.default_rng(32)
+n = 4_000
+x0, x1 = rng.uniform(-1.0, 1.0, (2, n))
+inside = x0**2 + x1**2 < 0.5
+lab = np.where(inside ^ (rng.uniform(size=n) < 0.05), "in", "out")
+df = pl.DataFrame({"x0": x0, "x1": x1, "lab": lab})
+
+# The gradient tree and the Hoeffding tree, on the same rows.
+kw = dict(features=["x0", "x1"], label="lab", classes=["in", "out"], grace_period=50.0)
+sgt = rp.spec.sgt_classifier("sgt", delta=0.01, **kw)
+plain = rp.spec.hoeffding_tree_classifier("plain", **kw)
+
+# Score each on the last 2,000 rows' accuracy and log-loss.
+out = rp.ModelBank([sgt, plain]).fit_predict(df).tail(2_000)
+truth = out["lab"]
+for name in ("sgt", "plain"):
+    p = out[name].struct.field("p_in").clip(1e-12, 1.0 - 1e-12)
+    loss = -(pl.Series(np.where(truth == "in", np.log(p), np.log(1.0 - p)))).mean()
+    acc = (out[name].struct.field("class").cast(pl.String) == truth).mean()
+    print(f"{name:5} tail accuracy {acc:.3f}, log-loss {loss:.3f}")
+```
+
+```text
+sgt   tail accuracy 0.886, log-loss 0.311
+plain tail accuracy 0.815, log-loss 0.448
+```
+
+#### Notes
+
+**At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; trees whose structure alone is larger are refused.
+
+**Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.91` against its `0.73`.
 
 ## Where to go next
 

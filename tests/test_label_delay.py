@@ -1700,6 +1700,8 @@ DOUBLED: dict[str, dict] = {
     "amf_regressor": {},
     "hat_classifier": {},
     "hat_regressor": {},
+    "sgt_classifier": {},
+    "sgt_regressor": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},

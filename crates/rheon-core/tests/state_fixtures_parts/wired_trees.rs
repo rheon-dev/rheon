@@ -104,3 +104,97 @@ fn the_hat_forms_are_written() {
         Some(0.25)
     );
 }
+
+/// The path of each tree of an SGT fixture, with `tail` appended.
+fn sgt_trees(v: &rmpv::Value, name: &str, tail: &str) -> Vec<Vec<String>> {
+    let (kind, list, inner) = if name.starts_with("sgt_classifier") {
+        ("SgtClassifier", "trees", None)
+    } else {
+        ("SgtRegressor", "targets", Some("tree"))
+    };
+    let n = items(v, &["model", kind, list]).len();
+    (0..n)
+        .map(|t| {
+            let mut p = vec!["model".to_string(), kind.into(), list.into(), t.to_string()];
+            p.extend(inner.map(String::from));
+            p.push(tail.into());
+            p
+        })
+        .collect()
+}
+
+fn strs(p: &[String]) -> Vec<&str> {
+    p.iter().map(String::as_str).collect()
+}
+
+/// `sgt_classifier` and `sgt_regressor`: branches grown, a leaf with
+/// observers and one without (capped or split), an observer still
+/// provisional (the adaptive root's first grid) and one settled, the cfg's
+/// fixed `radius` and its `None`, a `max_depth`, and the softmax
+/// classifier's tree a class.
+#[test]
+fn the_sgt_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let names = [
+        "sgt_classifier",
+        "sgt_classifier_softmax",
+        "sgt_regressor",
+        "sgt_regressor_capped",
+    ];
+    let (mut prov, mut settled) = (false, false);
+    for name in names {
+        let v = decoded(name);
+        let branches = sgt_trees(&v, name, "branches");
+        assert!(!branches.is_empty(), "{name}: no trees");
+        assert!(
+            branches.iter().any(|p| !items(&v, &strs(p)).is_empty()),
+            "{name}: no tree grew a branch"
+        );
+        let (mut obs, mut no_obs) = (false, false);
+        for p in sgt_trees(&v, name, "leaves") {
+            let (h, l) = some_hold(&v, &strs(&p), "observers");
+            obs |= h;
+            no_obs |= l;
+            for leaf in items(&v, &strs(&p)) {
+                for o in items(leaf, &["observers"]) {
+                    match at(o, &["provisional"]).and_then(rmpv::Value::as_bool) {
+                        Some(true) => prov = true,
+                        _ => settled = true,
+                    }
+                }
+            }
+        }
+        if name.ends_with("softmax") || name.ends_with("capped") {
+            assert!(
+                obs && no_obs,
+                "{name}: a leaf with observers and one without"
+            );
+        }
+    }
+    assert!(prov && settled, "an observer provisional and one settled");
+    let softmax = decoded("sgt_classifier_softmax");
+    assert_eq!(
+        items(&softmax, &["model", "SgtClassifier", "trees"]).len(),
+        3
+    );
+    let binary = decoded("sgt_classifier");
+    assert_eq!(
+        items(&binary, &["model", "SgtClassifier", "trees"]).len(),
+        1
+    );
+    let cfg = |v: &rmpv::Value, kind: &str, key: &str| {
+        at(v, &["model", kind, "cfg", key]).and_then(rmpv::Value::as_f64)
+    };
+    assert_eq!(cfg(&softmax, "SgtClassifier", "radius"), Some(0.25));
+    assert_eq!(cfg(&binary, "SgtClassifier", "radius"), None);
+    let capped = decoded("sgt_regressor_capped");
+    assert_eq!(cfg(&capped, "SgtRegressor", "radius"), Some(0.5));
+    assert_eq!(
+        cfg(&decoded("sgt_regressor"), "SgtRegressor", "radius"),
+        None
+    );
+    let depth = at(&softmax, &["model", "SgtClassifier", "cfg", "max_depth"]);
+    assert_eq!(depth.and_then(rmpv::Value::as_u64), Some(4));
+}

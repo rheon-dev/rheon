@@ -847,6 +847,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/count_caps.rs"]
 
+[messages."crates/rheon-polars/src/spec/decay_defaults.rs"]
+
 [messages."crates/rheon-polars/src/spec/dependence.rs"]
 
 [messages."crates/rheon-polars/src/spec/diagnostics.rs"]
@@ -877,6 +879,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-polars/src/spec/moments.rs"]
 
 [messages."crates/rheon-polars/src/spec/readiness.rs"]
+
+[messages."crates/rheon-polars/src/spec/sgt.rs"]
 
 [messages."crates/rheon-polars/src/spec/shrink.rs"]
 
@@ -953,6 +957,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_spec_power_variation.py"]
 
+[messages."python/rheon/_spec_sgt.py"]
+
 [messages."python/rheon/_spec_tree.py"]
 
 [messages."python/rheon/_spec_vector_ar.py"]
@@ -974,6 +980,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."python/rheon/polars/_fourier.py"]
 
 [docstrings."python/rheon/_spec_hat.py"]
+
+[docstrings."python/rheon/_spec_sgt.py"]
 
 [vocabulary."crates/rheon-bank/src/bank.rs#messages"]
 
@@ -1199,6 +1207,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/count_caps.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/decay_defaults.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/dependence.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/diagnostics.rs#messages"]
@@ -1228,6 +1238,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/spec/moments.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/readiness.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/spec/sgt.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/shrink.rs#messages"]
 
@@ -1294,6 +1306,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_hat.py#messages"]
 
 [vocabulary."python/rheon/_spec_power_variation.py#messages"]
+
+[vocabulary."python/rheon/_spec_sgt.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_sgt.py#messages"]
 
 [vocabulary."python/rheon/_spec_tree.py#messages"]
 

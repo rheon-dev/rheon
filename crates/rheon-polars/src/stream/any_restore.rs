@@ -107,6 +107,12 @@ impl AnyModel {
             ModelState::HatRegressor(_) => Ok(AnyModel::HatRegressor(Box::new(
                 rheon_core::HatRegressor::restore(s)?,
             ))),
+            ModelState::SgtClassifier(_) => Ok(AnyModel::SgtClassifier(Box::new(
+                rheon_core::SgtClassifier::restore(s)?,
+            ))),
+            ModelState::SgtRegressor(_) => Ok(AnyModel::SgtRegressor(Box::new(
+                rheon_core::SgtRegressor::restore(s)?,
+            ))),
             ModelState::Bandit(_) => {
                 Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::restore(s)?)))
             }

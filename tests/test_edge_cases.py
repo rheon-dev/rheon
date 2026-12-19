@@ -31,6 +31,7 @@ _NO_SOLVE_SCHEDULE = {
     "hoeffding_tree_regressor",
     "amf_regressor",
     "hat_regressor",
+    "sgt_regressor",
     "sarima",
 }
 
@@ -62,6 +63,7 @@ MODELS = [
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amf_regressor", {"n_estimators": 4}),
     ("hat_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se. Its parameters given: these streams are a dozen rows
     # of a target with a level and no feature of ones, which an estimated
@@ -80,7 +82,7 @@ def _spec(model="ewridge", **kw):
     d.update(kw)
     if d.get("features", ()) is None:
         del d["features"]  # a model with no features keyword (holt)
-    if model in ("hoeffding_tree_regressor", "amf_regressor", "hat_regressor"):
+    if model in ("hoeffding_tree_regressor", "amf_regressor", "hat_regressor", "sgt_regressor"):
         d.pop("half_life", None)
     # A keyword a model's entry sets to None it does not take (sarima's
     # half-life).

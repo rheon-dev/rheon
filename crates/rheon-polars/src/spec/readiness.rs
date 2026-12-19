@@ -211,7 +211,9 @@ impl Spec {
             ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::HatClassifier(_)
-            | ModelKind::HatRegressor(_) => {
+            | ModelKind::HatRegressor(_)
+            | ModelKind::SgtClassifier(_)
+            | ModelKind::SgtRegressor(_) => {
                 "a decision tree partitions the feature space into leaves rather than fitting a \
                  linear model with a Gram matrix"
             }

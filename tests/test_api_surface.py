@@ -363,6 +363,14 @@ def describe_api(cli: Path | None = None) -> str:
             "hat_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "sgt_classifier",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b"]),
+        ),
+        (
+            "sgt_regressor",
+            dict(targets=["y", "z"], features=["x0", "x1"]),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1347,6 +1355,8 @@ ENUM_PROBES: list[
     ("hat_regressor.leaf_prediction", "hat_regressor", {}, "model.leaf_prediction", "word"),
     ("hat_regressor.leaf_model", "hat_regressor", {}, "model.leaf_model", "word"),
     ("hat_regressor.radius", "hat_regressor", {}, "model.radius", "word"),
+    ("sgt_classifier.radius", "sgt_classifier", {}, "model.radius", "word"),
+    ("sgt_regressor.radius", "sgt_regressor", {}, "model.radius", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')
