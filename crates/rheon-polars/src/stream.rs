@@ -1160,6 +1160,7 @@ mod counter;
 mod heavy_tail;
 mod hst_limits;
 mod krls_drift;
+mod model_notice;
 mod notified;
 mod pre_row_sigma;
 mod prior;
@@ -3642,31 +3643,6 @@ fn rounding_steps(steps: u64, notified: &Notified) -> f64 {
 /// of them back. Scoring is the learning path with its updates switched off
 /// rather than a second loop, so the two cannot drift apart
 /// (docs/ENHANCEMENTS.md E31).
-/// Drain any one-shot runtime notice raised by a model step (`dcc`,
-/// `half_space_trees`, `krls`), kept out of line from [`run_instance`].
-#[cold]
-#[inline(never)]
-fn drain_model_notice(spec: &Spec, model: &mut AnyModel, notified: &mut Notified) {
-    match model {
-        AnyModel::Dcc(m) => {
-            if let Some((j, nu)) = m.take_heavy_tail() {
-                notified.raise(heavy_tail::heavy_tail_notice(spec, j, nu));
-            }
-        }
-        AnyModel::HalfSpaceTrees(m) => {
-            if let Some(oob) = m.take_limits_notice() {
-                notified.raise(hst_limits::hst_limits_notice(spec, &oob));
-            }
-        }
-        AnyModel::Krls(m) => {
-            if let Some(drift) = m.take_scale_drift_notice() {
-                notified.raise(krls_drift::krls_drift_notice(spec, &drift));
-            }
-        }
-        _ => {}
-    }
-}
-
 /// Raise the one-shot `kalman` `revert_half_life` underflow notice out of line
 /// so its formatting buffer never inflates [`run_instance`]'s stack frame.
 #[cold]
@@ -4438,7 +4414,7 @@ fn run_instance(
             // explicit limits exceeded in the first window, `krls` post-freeze
             // scale drift): said once, by the bank.
             if has_model_notice {
-                drain_model_notice(inst.spec, inst.model.get_mut(), inst.notified);
+                model_notice::drain_model_notice(inst.spec, inst.model.get_mut(), inst.notified);
             }
         } else {
             // A row only scored, of weight 0 or held for its label, read at
