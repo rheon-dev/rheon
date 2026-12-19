@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 56] = [
+    const FROZEN: [&str; 57] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2554,6 +2554,7 @@ fn the_variant_names_are_frozen() {
         "AmRules",
         "ArfClassifier",
         "ArfRegressor",
+        "Fm",
     ];
     assert_eq!(
         variants(),
@@ -2689,6 +2690,8 @@ mod brier;
 mod faded;
 #[path = "state_fixtures_parts/far_sums.rs"]
 mod far_sums;
+#[path = "state_fixtures_parts/fm.rs"]
+mod fm;
 #[path = "state_fixtures_parts/glm_first_rows.rs"]
 mod glm_first_rows;
 #[path = "state_fixtures_parts/glm_own_size.rs"]

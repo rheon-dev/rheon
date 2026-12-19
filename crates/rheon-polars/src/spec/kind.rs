@@ -103,6 +103,7 @@ impl ModelKind {
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "fm",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -160,6 +161,7 @@ impl ModelKind {
             ModelKind::HatRegressor(_) => "hat_regressor",
             ModelKind::ArfClassifier(_) => "arf_classifier",
             ModelKind::ArfRegressor(_) => "arf_regressor",
+            ModelKind::Fm(_) => "fm",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -214,6 +216,7 @@ impl ModelKind {
                 | ModelKind::Ar { .. }
                 | ModelKind::VectorAr(_)
                 | ModelKind::Bandit(_)
+                | ModelKind::Fm(_)
         )
     }
 

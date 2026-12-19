@@ -1587,6 +1587,7 @@ impl Spec {
             ModelKind::AmRules(_) => {
                 crate::spec::amrules::validate_amrules(self, decay_key, no);
             }
+            ModelKind::Fm(_) => crate::spec::fm::validate_fm(self, no),
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

@@ -34,6 +34,7 @@ rheon's fifty-six models fall into seven families, each answering a different qu
 | [`sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) · [entry](models/regression.md#sgd--stochastic-gradient-descent) | step | stochastic gradient descent supporting squared, Huber, quantile, ε-insensitive, Poisson, and logistic losses |
 | [`pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa) · [entry](models/regression.md#pa--passive-aggressive-regression) | step | passive-aggressive regression with closed-form per-row steps and no learning rate to tune |
 | [`ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) · [entry](models/regression.md#ftrl--online-logistic-regression) | step | FTRL-proximal regression (logistic by default) with an L1 penalty that drives weak coefficients to exact zero |
+| [`fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) · [entry](models/regression.md#fm--factorization-machines) | step | factorization machine, plain or field-aware: a linear fit plus a weight for every pair of features from their latent vectors, by one gradient step a row |
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | online Poisson, Gamma, binomial (logit, probit, complementary log-log), Tweedie, negative binomial and inverse Gaussian regression via per-row Newton steps on the likelihood for counts, positive amounts, proportions, and zero-inflated totals |
 | [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](models/regression.md#isotonic--a-monotone-function-of-one-feature) | solve | monotone isotonic regression of each target on one feature maintained by local pool-adjacent-violators repair; matches scikit-learn's `IsotonicRegression` on identical rows (scikit-learn pools values within `1e-15`, whereas this model pools equal values only) |
 | **[Forecasting, kernels, and trees](models/forecasting-and-trees.md)** | | forecast a target from its own past or fit nonlinear curves and threshold splits |
@@ -239,7 +240,7 @@ The default depends on the model:
 
 | default | models |
 |---|---|
-| one per unknown: the features, and the intercept when there is one | `lasso`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm` |
+| one per unknown: the features, and the intercept when there is one | `lasso`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm`, `fm` |
 | the feature count plus one (1 for `holt`) | `ew_cov`, `ew_class`, `kmeans`, `micro`, `holt` |
 | 3 | `marginal`, `deco` |
 | 1 | `bocpd` |

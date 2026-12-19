@@ -122,6 +122,7 @@ impl AnyModel {
             ModelState::AmRules(_) => Ok(AnyModel::AmRules(Box::new(
                 rheon_core::AmRules::restore(s)?,
             ))),
+            ModelState::Fm(_) => Ok(AnyModel::Fm(Box::new(rheon_core::Fm::restore(s)?))),
             ModelState::Bandit(_) => {
                 Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::restore(s)?)))
             }

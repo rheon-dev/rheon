@@ -71,6 +71,7 @@ mod arf;
 mod bandit;
 mod decay_defaults;
 mod dependence;
+mod fm;
 mod gmm;
 mod hat;
 mod kind;
@@ -90,6 +91,7 @@ pub use anomaly::{
 pub use arf::{ArfClassifierSpec, ArfRegressorSpec, arf_classifier_cfg, arf_regressor_cfg};
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
+pub use fm::{FmSpec, fm_cfg};
 pub use gmm::{GmmSpec, RegCovar};
 pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
 pub use krls::{KrlsSpec, krls_cfg};
@@ -2523,6 +2525,9 @@ pub enum ModelKind {
     /// `rheon_core::ArfRegressor`.
     #[serde(rename = "arf_regressor")]
     ArfRegressor(ArfRegressorSpec),
+    /// Factorization machine, plain or field-aware (`rheon_core::Fm`).
+    #[serde(rename = "fm")]
+    Fm(FmSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -4215,6 +4220,10 @@ impl Spec {
                     "fits a probability to a 0/1 target under loss=\"logistic\"",
                     ", and name a 0/1 column in targets, or set loss=\"squared\"",
                 )),
+                ModelKind::Fm(f) if f.loss.as_deref() == Some("logistic") => Some((
+                    "fits a probability to a 0/1 target under loss=\"logistic\"",
+                    ", and name a 0/1 column in targets, or set loss=\"squared\"",
+                )),
                 ModelKind::Sgd { loss, .. } if loss.as_deref() == Some("poisson") => Some((
                     "fits a log rate to a count under loss=\"poisson\"",
                     ", and name a column of counts in targets, or set loss=\"squared\"",
@@ -4380,6 +4389,10 @@ impl Spec {
                 ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
                     "a gradient fit keeps no second moments of the features to read a covariance \
                      from"
+                }
+                ModelKind::Fm(_) => {
+                    "a factorization machine is fitted by gradient steps and keeps no second \
+                     moments of the features to read a covariance from"
                 }
                 ModelKind::Sarima { .. } => {
                     "its recursion keeps its parameters' information in the coordinates it \

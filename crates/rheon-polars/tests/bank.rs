@@ -1064,6 +1064,7 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         r#"{"type": "quantile", "quantile": 0.5}"#,
         r#"{"type": "ftrl"}"#,
         r#"{"type": "sgd", "learning_rate": 0.01}"#,
+        r#"{"type": "fm"}"#,
         r#"{"type": "pa"}"#,
         r#"{"type": "holt"}"#,
         r#"{"type": "rls"}"#,

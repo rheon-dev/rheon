@@ -103,6 +103,7 @@ impl ModelKind {
             ModelKind::AmRules(t) => t.max_state_bytes,
             ModelKind::HalfSpaceTrees(h) => h.max_state_bytes,
             ModelKind::Bandit(b) => b.max_state_bytes,
+            ModelKind::Fm(f) => f.max_state_bytes,
             ModelKind::RandomCutForest(r) => r.max_state_bytes,
             ModelKind::Gmm(g) => g.max_state_bytes,
             _ => None,
@@ -200,6 +201,7 @@ impl ModelKind {
             ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
             ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
             ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
+            ModelKind::Fm(f) => Some(&mut f.max_state_bytes),
             ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
             ModelKind::Gmm(g) => Some(&mut g.max_state_bytes),
             _ => None,
@@ -249,6 +251,7 @@ impl ModelKind {
                 | ModelKind::AmRules(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
+                | ModelKind::Fm(_)
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::Gmm(_)
@@ -369,13 +372,15 @@ impl Spec {
     }
 
     /// Whether this spec's model produces binary probabilities against a 0/1
-    /// target (`ftrl` logistic, `sgd(loss="logistic")`, or `glm(family="binomial")`).
+    /// target (`ftrl` logistic, `sgd(loss="logistic")`, `fm(loss="logistic")`, or
+    /// `glm(family="binomial")`).
     pub fn is_logistic(&self) -> bool {
         match &self.model {
             super::ModelKind::Ftrl { loss, .. } => {
                 loss.as_deref().unwrap_or("logistic") == "logistic"
             }
             super::ModelKind::Sgd { loss, .. } => loss.as_deref() == Some("logistic"),
+            super::ModelKind::Fm(f) => f.loss.as_deref() == Some("logistic"),
             super::ModelKind::Glm { family, .. } => family.as_deref() == Some("binomial"),
             _ => false,
         }
@@ -1219,9 +1224,10 @@ impl Spec {
                     "an expectile fit weighs each row by the side its residual falls on, not as \
                      least squares does"
                 }
-                ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
-                    "a gradient fit is not a weighted least-squares fit"
-                }
+                ModelKind::Sgd { .. }
+                | ModelKind::Pa { .. }
+                | ModelKind::Ftrl { .. }
+                | ModelKind::Fm(_) => "a gradient fit is not a weighted least-squares fit",
                 _ => "it has no least-squares coefficients",
             };
             no.refuse(format!(

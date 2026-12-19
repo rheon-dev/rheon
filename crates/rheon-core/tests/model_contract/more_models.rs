@@ -429,6 +429,10 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             each_target_weight_is_its_own(Pa::new(pa_cfg()).unwrap(), false),
         ),
         (
+            "fm",
+            each_target_weight_is_its_own(Fm::new(fm_cfg()).unwrap(), false),
+        ),
+        (
             "holt",
             each_target_weight_is_its_own(Holt::new(holt_cfg()).unwrap(), false),
         ),
@@ -771,6 +775,7 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(AmRules::new(amrules_cfg()).unwrap()),
         keeping_kind(ArfClassifier::new(arf_classifier_cfg()).unwrap()),
         keeping_kind(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
+        keeping_kind(Fm::new(fm_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

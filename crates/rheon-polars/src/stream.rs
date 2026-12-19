@@ -3590,6 +3590,7 @@ fn run_instance(
     // per target.
     let binary_loss = match &inst.spec.model {
         ModelKind::Sgd { loss, .. } => loss.as_deref() == Some("logistic"),
+        ModelKind::Fm(f) => f.loss.as_deref() == Some("logistic"),
         ModelKind::Ftrl { loss, .. } => loss.as_deref().unwrap_or("logistic") == "logistic",
         // A binomial `glm`'s mean is a probability against a 0/1 label
         // (review 2026-11-23, GLM-METRICS).

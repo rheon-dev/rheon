@@ -28,6 +28,7 @@ flowchart TD
     REG --> REG1["Standard or drifting: ewridge, rls, kalman"]
     REG --> REG2["Outliers, tails, counts, monotone: huber, quantile, expectile, glm, isotonic"]
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
+    REG --> REG4["Products of features: fm"]
 
     FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
     FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor, amrules, arf_regressor"]
@@ -54,7 +55,7 @@ flowchart TD
 
 | your question | family | start with | switch when |
 |---|---|---|---|
-| What will the target be from features? | [Regression models](../models/regression.md) | `ewridge` | coefficients drift (`kalman`), targets have outliers (`huber`), you need quantiles/expectiles/counts/monotone curves, or `O(k)` steps (`sgd`, `pa`, `ftrl`) |
+| What will the target be from features? | [Regression models](../models/regression.md) | `ewridge` | coefficients drift (`kalman`), targets have outliers (`huber`), you need quantiles/expectiles/counts/monotone curves, or `O(k)` steps (`sgd`, `pa`, `ftrl`), or products of features too many to fit one weight each (`fm`) |
 | What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`, `amf_regressor`, `sgt_regressor`), or drifts (`hat_regressor`) |
 | How do columns vary, cycle, and move together? | [Covariance, moments, and dependence](../models/covariance-and-moments.md) | `ew_cov` | you have thousands of columns (`pca`, `marginal`), nonlinear rank dependence (`dependence`), noisy ticks (`rcov`), cycles (`spectral`), or column profiling (`audit`) |
 | How volatile is the stream, or what distribution and quantiles does it follow? | [Volatility, distributions, and sketches](../models/volatility-and-distributions.md) | `garch` / `tdigest` | correlations move (`dcc`), you measure realized jumps (`realized`, `power_variation`), parametric tails (`dist_fit`), or relative-error quantiles (`ddsketch`) |
@@ -79,6 +80,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `ftrl` | sparse high-dimensional linear regression or 0/1 classification with L1 and L2 penalties |
 | `sgd` | learning each row must run in O(k) time for `k` features (supports squared, Huber, and Poisson losses) |
 | `pa` | passive-aggressive regression in O(k) time that moves coefficients only when a row misses its margin |
+| `fm` | the target depends on products of features, as a rating on a user and an item, and the pairs are too many to fit one weight each (a factorization machine; `fields` for the field-aware form) |
 | [`glm`](fit-a-generalized-linear-model.md) | the target is a count, a positive amount, or a proportion (exact IRLS; use `sgd` when you need O(k) steps) |
 | `holt` | a feature-free baseline tracking level, trend, optional trend damping, and optional additive or multiplicative seasons |
 | [`ar`](forecast-a-series-from-its-own-past.md) | the target follows its own recent lagged values |

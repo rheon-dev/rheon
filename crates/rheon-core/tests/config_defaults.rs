@@ -19,14 +19,14 @@ use rheon_core::{
     DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
     DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, DEFAULT_HAT_ADWIN_MAX_WIDTH,
     Decay, Dependence, DependenceCfg, DependenceMeasure, EnsembleAggregation, EvidenceCfg,
-    EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
-    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
+    EwClassOpts, Fm, FmCfg, FmLoss, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg,
+    HmmCfgExtras, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
     Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind, LeafPrediction,
-    LeafQuantileCfg, NbPrior, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
-    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
-    OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate, SgtClassifier,
-    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
+    LeafQuantileCfg, LearningRate, NbPrior, OnClockReset, OnlineBaggingClassifier,
+    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
+    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate,
+    SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -59,6 +59,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "EvidenceCfg",
     "EwmMomentsCfg",
     "ExpectileCfg",
+    "FmCfg",
     "FtrlCfg",
     "GarchCfg",
     "GlmCfg",
@@ -117,6 +118,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "ClockCfg",
     "DependenceCfg",
     "EvidenceCfg",
+    "FmCfg",
     "HatClassifierCfg",
     "HatRegressorCfg",
     "HoeffdingTreeClassifierCfg",
@@ -592,6 +594,26 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.max_state_bytes, None);
     SgtRegressor::new(sgtr.clone()).unwrap();
     roundtrip_named(&sgtr, "SgtRegressorCfg::default()");
+
+    // FmCfg
+    let fm = FmCfg::default();
+    assert_eq!(fm.n_features, 1);
+    assert_eq!(fm.n_targets, 1);
+    assert!(fm.fit_intercept);
+    assert_eq!(fm.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!(fm.loss, FmLoss::Squared);
+    assert_eq!(fm.n_factors, 10);
+    assert_eq!(fm.learning_rate, 0.01);
+    assert_eq!(fm.schedule, LearningRate::Constant);
+    assert_eq!((fm.l2, fm.l2_latent), (0.0, 0.0));
+    assert_eq!(fm.clip_gradient, 1e3);
+    assert_eq!(fm.init_std, 0.1);
+    assert_eq!((fm.seed, fm.group_hash, fm.slot), (0, 0, 0));
+    assert_eq!(fm.fields, None);
+    assert_eq!(fm.min_weight, 0.0);
+    assert_eq!(fm.max_state_bytes, None);
+    Fm::new(fm.clone()).unwrap();
+    roundtrip_named(&fm, "FmCfg::default()");
 
     // OnlineBaggingClassifierCfg
     let obc = OnlineBaggingClassifierCfg::default();

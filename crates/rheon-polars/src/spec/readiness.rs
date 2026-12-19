@@ -171,7 +171,10 @@ impl Spec {
                 "a bounded ewridge fit is not linear in its targets, so a \
                  least-squares fit's uncertainty does not hold for it"
             }
-            ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
+            ModelKind::Sgd { .. }
+            | ModelKind::Pa { .. }
+            | ModelKind::Ftrl { .. }
+            | ModelKind::Fm(_) => {
                 "a gradient fit keeps no second moments of the features to read that \
                  uncertainty from"
             }
@@ -263,7 +266,10 @@ impl Spec {
             ModelKind::Krls(_) => {
                 "a kernel fit keeps no linear feature Gram to read one row's leverage from"
             }
-            ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
+            ModelKind::Sgd { .. }
+            | ModelKind::Pa { .. }
+            | ModelKind::Ftrl { .. }
+            | ModelKind::Fm(_) => {
                 "a gradient fit keeps no second moments of the features to read one row's \
                  leverage from"
             }

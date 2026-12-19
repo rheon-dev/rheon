@@ -509,6 +509,52 @@ fn sgd_squared_golden() {
     check("sgd_squared", &signature(&mut m, 0), GOLDEN_SGD_SQUARED);
 }
 
+fn fm_golden_cfg() -> FmCfg {
+    FmCfg {
+        n_features: 2,
+        decay: Decay::Halflife(20.0),
+        n_factors: 3,
+        learning_rate: 0.05,
+        schedule: LearningRate::InvScaling { power: 0.5 },
+        l2: 0.01,
+        l2_latent: 0.02,
+        init_std: 0.3,
+        seed: 5,
+        min_weight: 3.0,
+        ..FmCfg::default()
+    }
+}
+
+/// `fm` on the busier paths: the plain machine under inverse scaling with
+/// both ridges, and the field-aware one under AdaGrad with the logistic loss
+/// (its label the target's sign).
+#[test]
+fn fm_golden() {
+    let mut m = Fm::new(fm_golden_cfg()).unwrap();
+    check("fm", &signature(&mut m, 0), GOLDEN_FM);
+}
+
+#[test]
+fn fm_ffm_logistic_golden() {
+    let mut m = Fm::new(FmCfg {
+        fields: Some(vec![0, 1]),
+        schedule: LearningRate::AdaGrad,
+        loss: FmLoss::Logistic,
+        learning_rate: 0.1,
+        ..fm_golden_cfg()
+    })
+    .unwrap();
+    let rows = stream()
+        .into_iter()
+        .map(|(x, y, d, w)| (x, [y[0].map(|v| f64::from(v > 0.0))], d, w))
+        .collect();
+    check(
+        "fm_ffm_logistic",
+        &signature_on(&mut m, 0, rows),
+        GOLDEN_FM_FFM_LOGISTIC,
+    );
+}
+
 #[test]
 fn pa_golden() {
     let mut m = Pa::new(PaCfg {
@@ -3811,6 +3857,8 @@ fn random_cut_forest_shingle_golden() {
 }
 
 // --- generated; see the module docs ---
+const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
+const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];
 const GOLDEN_AMF_CLASSIFIER: &[f64] = &[
     0.0,
     0.7754864271283488,

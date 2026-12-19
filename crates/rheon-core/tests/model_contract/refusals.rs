@@ -434,6 +434,12 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.into(),
             "n_models must be at least 1",
         ),
+        refused(
+            Fm::new(fm_cfg()).unwrap(),
+            "init_std",
+            0.0.into(),
+            "init_std must be finite and above 0",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -930,6 +936,7 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "arf_regressor",
             share(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
         ),
+        ("fm", share(Fm::new(fm_cfg()).unwrap())),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1022,6 +1029,7 @@ const PROBED: &[(&str, &str)] = &[
     ("AmRules", "amrules"),
     ("ArfClassifier", "arf_classifier"),
     ("ArfRegressor", "arf_regressor"),
+    ("Fm", "fm"),
 ];
 
 #[test]
