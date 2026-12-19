@@ -850,6 +850,10 @@ SWITCHES |= {
     "forecast spans": {"forecast_spans": [1.0, 5.0]},
     "isotonic decreasing": {"increasing": False},
     "isotonic window rows": {"window_rows": 12},
+    # `glm`'s offset and exposure (PLAN 803), each a column of its own that
+    # `_switched` adds: read as a feature is, a missing value skips the row.
+    "offset": {"offset": "o"},
+    "exposure": {"exposure": "u"},
 }
 
 #: What a switch needs beside it on one model: `glm`'s solve cadence starts
@@ -906,9 +910,28 @@ def test_every_switch_reaches_a_model_and_every_model_a_switch():
     assert {m for m, _ in MODELS} == set(REGRESSIONS)
 
 
+#: The columns a switch names that the streams do not draw: an offset, the
+#: second feature's values in reverse, and an exposure, the first feature's
+#: in reverse made positive (above 0.5, so no exposure refuses the chunk;
+#: a null, NaN or infinity stays missing, and the bound stays the bound).
+SWITCH_COLUMNS = {
+    "o": pl.col("x1").reverse().alias("o"),
+    "u": (pl.col("x0").reverse().abs() + 0.5).alias("u"),
+}
+
+
+def _extra_columns(spec: dict) -> list[str]:
+    """The columns ``spec`` reads beside its features that a switch adds."""
+    model = spec.get("model", {})
+    return [model[k] for k in ("offset", "exposure") if model.get(k) in SWITCH_COLUMNS]
+
+
 def _switched(df: pl.DataFrame, spec: dict) -> pl.DataFrame:
-    """``df`` with the second target where ``spec`` names it."""
-    return df.with_columns(SECOND_TARGET) if "y1" in spec["targets"] else df
+    """``df`` with the second target where ``spec`` names it, and the
+    columns a switch adds (`SWITCH_COLUMNS`)."""
+    if "y1" in spec["targets"]:
+        df = df.with_columns(SECOND_TARGET)
+    return df.with_columns(SWITCH_COLUMNS[c] for c in _extra_columns(spec))
 
 
 def _holds_under(model: str, extra: dict, switch: str, df, chunk: int, split: int) -> None:
@@ -922,6 +945,11 @@ def _holds_under(model: str, extra: dict, switch: str, df, chunk: int, split: in
     bank = rp.ModelBank([spec])
     many = pl.concat([bank.fit_predict(df.slice(i, chunk)) for i in range(0, df.height, chunk)])
     assert unnested(one).equals(unnested(many), null_equal=True), "chunking moved a number"
+    # One frame of several Polars chunks, which the bank reads a column of in
+    # parts (an exposure in parts was once refused as the wrong type).
+    parts = pl.concat([df.slice(i, chunk) for i in range(0, df.height, chunk)], rechunk=False)
+    got = rp.ModelBank([spec]).fit_predict(parts)
+    assert unnested(one).equals(unnested(got), null_equal=True), "a chunked frame moved a number"
     a = rp.ModelBank([spec])
     a.fit_predict(df.slice(0, split))
     b = rp.ModelBank.load_bytes(a.save_bytes(), specs=[spec])
@@ -931,7 +959,7 @@ def _holds_under(model: str, extra: dict, switch: str, df, chunk: int, split: in
     fields = one.select("m").unnest("m")
     _finite_or_null(fields)
     cond = _missing("w")
-    for f in spec["features"]:
+    for f in [*spec["features"], *_extra_columns(spec)]:
         cond = cond | _missing(f)
     for i, skip in enumerate(df.select(cond).to_series().to_list()):
         if skip:
