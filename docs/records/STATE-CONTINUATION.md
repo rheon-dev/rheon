@@ -2945,10 +2945,9 @@ holds it (`REPLAYED`, checked by `_own_size`; `full_glm` by its `OWN_SIZE`
 entry, whose floor and break checks leave a row of `OWN_SIZE_GATES` to
 `_own_size`).
 
-A ninetieth, **proposed, awaiting the user's grant** (the user's decision
-of 2026-12-19, "Adaptive everywhere", relayed by the coordinator, moves the
-default; the relaxation of the frozen check below is asked for here, not yet
-granted). A `hoeffding_tree_regressor` spec that leaves out
+A ninetieth, granted by the user 2026-12-19 ("Exception granted"; the
+user's decision of the same day, "Adaptive everywhere", moves the default,
+and this grants the relaxation of the frozen check below). A `hoeffding_tree_regressor` spec that leaves out
 `leaf_prediction` now reads adaptive leaves on every surface (the command
 line, a raw spec table, a raw base table), as the Python builder always
 wrote; before schema 76 it read mean leaves. Which files: a released bank
