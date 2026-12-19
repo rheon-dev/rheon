@@ -18,7 +18,8 @@ section 9). Conventions, shared with the core:
   mean scale (per-observation, stable). With ``ridge_scale=True`` here (the
   builder's ``ridge_scale="sum"``; ``False`` is its ``"mean"``) the ridge is a
   decaying prior on the *sum* scale, penalizing the intercept too -- exactly
-  classic RLS regularization (used by the RLS agreement test).
+  classic RLS regularization (used by the RLS agreement test) -- ``ridge``
+  pseudo-rows of the target's decayed mean weight (task 788).
 - ``sigma2_j`` (EW residual variance) accumulates only on rows where ``pred_j``
   was emitted and ``y_j`` is present.
 """
@@ -172,6 +173,7 @@ def ewridge_ref(
             "sig2": np.zeros(m),
             "beta": None,
             "prior_scale": 1.0,
+            "mean": np.ones(m),
             "pending": 0.0,
         }
 
@@ -210,6 +212,10 @@ def ewridge_ref(
             yij = Y[i, j]
             if not np.isnan(yij):
                 Wj_new = lam * st["Wj"][j] + w[i]
+                if w[i] > 0.0:
+                    # The sum scale's pseudo-row: the target's rows' decayed
+                    # mean weight (task 788), with the row in.
+                    st["mean"][j] = own_size_after(st["mean"][j], lam * st["Wj"][j], w[i])
                 if Wj_new > 0.0:
                     keep = lam * st["Wj"][j]
                     st["S"][j] = (keep * st["S"][j] + w[i] * np.outer(xi, xi)) / Wj_new
@@ -248,7 +254,7 @@ def ewridge_ref(
                     fit_intercept,
                     standardize,
                     ridge_scale,
-                    st["prior_scale"],
+                    st["prior_scale"] * st["mean"][j],
                 )
         st["beta"] = beta
         coef[i] = beta.T
