@@ -36,16 +36,12 @@ pytestmark = pytest.mark.filterwarnings("ignore::rheon.ReadinessWarning")
 #: The specs whose outputs a weight's scale reaches, and why: each is in its
 #: builder's docs.
 EXCEPTIONS = {
-    "rls": "A <- lam A + w z z' starts from delta * I: a sum-scale prior a heavier "
-    "stream outweighs sooner (classic RLS regularization)",
     "hmm": "A <- decay A + w xi against the Dirichlet pseudo-count tau",
     # Its measures are sums of the returns at their weights, and the tests'
     # count of returns is the returns' weight: a weight counts its return
     # that many times (the builder's docs say so).
     "realized": "a weight counts its return that many times: the measures are sums",
     "power_variation": "a weight counts its terms that many times: the terms are sums",
-    "krls": "sum-scale ridge penalty r (matching sklearn KernelRidge(alpha=ridge)), "
-    "which a heavier stream outweighs sooner",
     "hoeffding_tree_regressor": (
         "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
         "scales with weight; mean-leaf trees, grace_period, the Hoeffding bound, the t test, "
@@ -60,8 +56,9 @@ EXCEPTIONS = {
 }
 
 #: ``sgd``, ``ftrl`` and ``pa`` are not among them since task 788: each reads
-#: a row's weight over the weights' own size ``u = sum(lam^a w^2) /
-#: sum(lam^a w)``, so a constant factor cancels in the step.
+#: a row's weight over the rows' decayed mean weight ``u = sum(lam^a w) /
+#: sum(lam^a)``, so a constant factor cancels in the step; nor are ``rls``
+#: and ``krls``, whose prior and ridge are ``delta`` rows of that mean.
 
 #: ``kalman`` is not among them: a weight is a precision at the stream's own
 #: weight scale, the EW mean weight of its clock instants, which the drift

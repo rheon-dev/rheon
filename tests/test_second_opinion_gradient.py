@@ -104,8 +104,8 @@ class TestSgdPoissonAndAdaGradAreRivers:
     own at 0, and ours without ``fit_intercept`` takes no running-mean step
     for a level, which river does not have. Weighted rows too: river's
     ``learn_one(x, y, w)`` scales the loss's gradient by ``w``, and ours by
-    ``w / u``, the row's weight over the weights' own size ``u = sum(lam^a
-    w^2) / sum(lam^a w)`` (docs/PLAN.md task 788), so river is handed
+    ``w / u``, the row's weight over the rows' decayed mean weight ``u =
+    sum(lam^a w) / sum(lam^a)`` (docs/PLAN.md task 788), so river is handed
     ``w / u`` row by row.
 
     - **Poisson, a constant rate:** river's ``Poisson`` loss is ``exp(η) −
@@ -181,7 +181,7 @@ class TestSgdPoissonAndAdaGradAreRivers:
         for i in range(len(y)):
             row = dict(zip(names, x[i], strict=True))
             pred[i] = model.predict_one(row)
-            own_num, own_den = lam * own_num + w[i] ** 2, lam * own_den + w[i]
+            own_num, own_den = lam * own_num + w[i], lam * own_den + 1.0
             model.learn_one(row, y[i], w[i] / (own_num / own_den) if weighted else 1.0)
             coef[i] = [model.weights.get(k, 0.0) for k in names]
         return pred, coef
@@ -311,8 +311,8 @@ class TestFtrlIsVowpalWabbits:
 
     The mapping: ``--ftrl_alpha``, ``--ftrl_beta``, ``--l1`` and ``--l2`` are
     ours by name. VW's constant feature is the intercept (``--noconstant``
-    without one). A row's weight over the weights' own size, ``w / u`` with
-    ``u = sum(w^2) / sum(w)`` over the rows that taught the target, the row
+    without one). A row's weight over the rows' mean weight, ``w / u`` with
+    ``u = sum(w) / n`` over the rows that taught the target, the row
     in (docs/PLAN.md task 788), is VW's importance, which scales the
     gradient as ours does. VW's squared loss is ``(p - y)²``, with derivative
     ``2(p - y)`` where ours is ``p - y``, so a row goes in at half its weight;
@@ -439,7 +439,7 @@ class TestFtrlIsVowpalWabbits:
             y = row[target]
             if y is not None:
                 if row["w"] > 0.0:
-                    own_num, own_den = own_num + row["w"] ** 2, own_den + row["w"]
+                    own_num, own_den = own_num + row["w"], own_den + 1.0
                 own = own_num / own_den if own_den > 0.0 else 1.0
                 importance = row["w"] / own if weighted else 1.0
                 if loss == "logistic":

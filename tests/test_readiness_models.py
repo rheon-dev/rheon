@@ -508,12 +508,17 @@ class TestSeCoef:
     def test_rls_is_ewridge_with_its_ridge_on_the_sums(self, delta, half_life):
         """``rls``'s prior ``delta·I`` is ``ewridge``'s ridge on the sums,
         ``ridge_scale="sum"``: the same fit, residuals and spread, so the
-        same ``se_coef``, run once and under a memory, with weights.
-        Both noise gates (``max_error_inflation``, default ``√2`` on each
-        since PLAN 763) are opened so both score the same rows. Measured 2026-10-26 over
-        the four cases: ``se_coef`` 4.3e-15 relative at most, ``coef``
-        2.1e-13 (the first rows at ``delta = 1e-3``), ``pred`` 2.1e-14
-        absolute.
+        same ``se_coef``, run once and under a memory, with weights. The
+        weights are constant (1.75, not 1): both priors are ``delta`` rows of
+        the rows' mean weight, which ``ewridge`` adds at the solve and ``rls``
+        holds in its factor, re-sized only once the mean has moved by about
+        0.001 of a prediction's standard error (task 788), so the two are one
+        system to the rounding where the mean does not move, and agree within
+        that lag at uneven weights (``tests/test_rls.py``). Both noise gates
+        (``max_error_inflation``, default ``√2`` on each since PLAN 763) are
+        opened so both score the same rows. Measured 2026-10-26 over the four
+        cases: ``se_coef`` 4.3e-15 relative at most, ``coef`` 2.1e-13 (the
+        first rows at ``delta = 1e-3``), ``pred`` 2.1e-14 absolute.
 
         ``min_weight`` is 0: since task 278's batch 17 the spread folds each
         slot's own prediction on the rows a readiness gate withholds, and
@@ -528,7 +533,7 @@ class TestSeCoef:
         size of a row per coefficient whatever ``min_weight`` says, and its
         spread folds each residual over the row's deflator, neither of which
         ``rls`` does."""
-        df = frame(400)
+        df = frame(400).with_columns(w=pl.lit(1.75))
         common: dict[str, Any] = dict(
             targets=["y"],
             features=["x0", "x1"],

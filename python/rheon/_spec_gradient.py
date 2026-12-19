@@ -305,13 +305,13 @@ def sgd(
     .. code-block:: text
 
         clip = clip_gradient * s_y   (squared, huber; else clip_gradient)
-        u    = sum(λ^a w^2) / sum(λ^a w)   (the weights' own size, the row in)
+        u    = sum(λ^a w) / sum(λ^a)       (the weights' own size, the row in)
         g_i  = clamp(d * z_i, +/- clip) * w / u + clamp(l2 * b_i, +/- clip)
         g_0  = clamp(d, +/- clip) * w / u
         b_i -= lr_i * g_i
 
-    ``u`` is the rows' mean weight, each counted by its weight as the fit
-    holds it (``λ^a`` a row's decay), over the rows that carried the target:
+    ``u`` is the rows' mean weight, each row counted by its decay since
+    (``λ^a``), over the rows that carried the target:
     one row's weight of the stream, 1 at weights of 0 and 1. A row's weight
     is read over it wherever the step reads it, the inverse-scaling rate's
     ``lr / (1 + λ * weight_sum / u) ** power`` included, so ``l2``, ``l1``
@@ -690,7 +690,7 @@ def ftrl(
               = (beta + sqrt(n_i)) / alpha    (infinite half_life)
         p     = sigmoid(clamp(z . b, +/- 30))   (m_y + s_y * (z . b) for squared + standardize)
         n_i   <- λ^2 * n_i ;  zz_i <- λ * zz_i ;  d_i <- λ * d_i
-        u     = sum(λ^a w^2) / sum(λ^a w)       (the weights' own size, the row in)
+        u     = sum(λ^a w) / sum(λ^a)           (the weights' own size, the row in)
         g_i   = (p - y) * z_i * w / u           (divided by s_y for squared + standardize)
         v_i   = p * (1 - p) * (z_i * w / u)^2   (decayed logistic: predictable Fisher)
               = g_i^2                           (otherwise: squared gradient)
@@ -701,11 +701,10 @@ def ftrl(
     Here ``b`` holds the working coefficients, ``p`` is the out-of-sample
     prediction before learning, and ``r_i' = r_i + s_i`` is the updated rate
     (with ``l2_0 = 0`` on the intercept). ``u`` is the rows' mean weight, each
-    counted by its weight as the fit holds it (``λ^a`` a row's decay), over the
-    rows that taught the target: one row's weight of the stream, 1 at weights
-    of 0 and 1. A row's weight is read over it, so ``beta``, ``l1`` and ``l2``
-    are worth the same number of rows at weights times any constant, and the
-    fit is the same.
+    row counted by its decay since (``λ^a``), over the rows that taught the
+    target: one row's weight of the stream, 1 at weights of 0 and 1. A row's
+    weight is read over it, so ``beta``, ``l1`` and ``l2`` are worth the same
+    number of rows at weights times any constant, and the fit is the same.
 
     .. rubric:: Examples
 
@@ -932,11 +931,11 @@ def pa(
         pa    tau = loss / q                 (unbounded)
         pa1   tau = min(c, loss / q)         (capped at c)
         pa2   tau = loss / (q + 1 / (2c))    (damped by c)
-        u     = sum(lam^a w^2) / sum(lam^a w)    (the weights' own size, the row in)
+        u     = sum(lam^a w) / sum(lam^a)        (the weights' own size, the row in)
         b    += min(w / u, 1) * tau * sign(y - p) * z
 
-    ``u`` is the rows' mean weight, each counted by its weight as the fit
-    holds it (``lam^a`` a row's decay), over the rows that carried the
+    ``u`` is the rows' mean weight, each row counted by its decay since
+    (``lam^a``), over the rows that carried the
     target: one row's weight of the stream, 1 at weights of 0 and 1. A row
     of that size takes its whole step, a lighter one its share ``w / u``,
     and a heavier one counts as one of it, so weights times any constant

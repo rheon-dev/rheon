@@ -25,6 +25,7 @@ import statsmodels.api as sm
 from sklearn.linear_model import Ridge
 from statsmodels.stats.sandwich_covariance import S_hac_simple
 
+from reference import own_size_after, resize_due
 from rheon import polars as rp
 
 TIER = "essential"
@@ -150,9 +151,10 @@ def test_a_memory_of_its_own_reads_the_penalty_at_its_weight():
 
 
 def test_the_sum_scale_penalizes_every_coefficient_as_given():
-    """``ridge_scale="sum"``: the ridge as given, the intercept penalized too,
-    which in the frame the sums are kept in (about the first row) is no
-    longer diagonal; at no decay nothing of it fades."""
+    """``ridge_scale="sum"``: the ridge as given, in rows of the rows' mean
+    weight ``m`` (task 788), the intercept penalized too, which in the frame
+    the sums are kept in (about the first row) is no longer diagonal; at no
+    decay nothing of it fades."""
     ridge = 50.0
     df = _rows(600, 1215)
     out = _run(
@@ -161,16 +163,19 @@ def test_the_sum_scale_penalizes_every_coefficient_as_given():
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     om = df["w"].to_numpy()
     y = df["y"].to_numpy()
-    beta = np.linalg.solve((X * om[:, None]).T @ X + ridge * np.eye(3), (X * om[:, None]).T @ y)
+    pen = ridge * float(om[om > 0].mean()) * np.eye(3)
+    beta = np.linalg.solve((X * om[:, None]).T @ X + pen, (X * om[:, None]).T @ y)
     np.testing.assert_allclose(_last(out["coef"]), beta, rtol=1e-7)
-    want = _sandwich(X, out["resid_y"].to_numpy(), om, _ready(out), ridge * np.eye(3))
+    want = _sandwich(X, out["resid_y"].to_numpy(), om, _ready(out), pen)
     np.testing.assert_allclose(_last(out["se_coef_hc0"]), want, rtol=1e-8)
 
 
 @pytest.mark.parametrize("half_life", [float("inf"), 200.0])
 def test_rls_reads_what_is_left_of_its_prior(half_life):
-    """``rls``: ``δ · p``, ``p`` the product of the decays its prior has aged
-    by, the intercept penalized with the slopes."""
+    """``rls``: ``δ · p · s``, ``p`` the product of the decays its prior has
+    aged by and ``s`` the rows' mean weight its factor's prior was last sized
+    at (task 788, :func:`reference.resize_due`), the intercept penalized with
+    the slopes."""
     delta = 5.0
     df = _rows(900, 1216)
     kw = {k: v for k, v in _KW.items() if k != "max_rows_between_solves"}
@@ -179,7 +184,18 @@ def test_rls_reads_what_is_left_of_its_prior(half_life):
     om = _omega(df["w"].to_numpy(), half_life)
     # The first row has no step to decay over.
     p = 0.5 ** ((df.height - 1) / half_life)
-    pen = delta * p * np.eye(3)
+    lam, t, held, mean, sized = 0.5 ** (1.0 / half_life), 1.0, 0.0, 1.0, 1.0
+    first = True
+    for i, wi in enumerate(df["w"].to_numpy()):
+        step = lam if i else 1.0
+        t, aged = step * t, step * held
+        held = aged + wi
+        if wi > 0.0:
+            mean = own_size_after(mean, aged, wi)
+            if first or resize_due(delta, t, mean, sized, held / mean):
+                sized = mean
+            first = False
+    pen = delta * p * sized * np.eye(3)
     y = df["y"].to_numpy()
     beta = np.linalg.solve((X * om[:, None]).T @ X + pen, (X * om[:, None]).T @ y)
     np.testing.assert_allclose(_last(out["coef"]), beta, rtol=1e-7)

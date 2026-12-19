@@ -444,19 +444,19 @@ def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
     intercept included, ``w_0`` the weight of the first row that observes
     the target (the stream's weight scale before it has a history), so its
     mean is the ridge fit with penalty ``w_0 / p0`` on every coefficient --
-    ``rls(delta=w_0/p0)`` without decay. The two compute it
+    ``rls(delta=1/p0)`` without decay, whose prior is ``delta`` rows of the
+    rows' mean weight, ``w_0`` where every weight above 0 is ``w_0`` (1.75
+    here: ``kalman``'s prior is sized once, at the first weight, and
+    ``rls``'s at the mean weight, task 788). The two compute it
     apart (a covariance update against a solve), so they agree to rounding:
     5.2e-14 in a prediction and 2.5e-14 in a coefficient, measured
     2026-10-26. The noise only scales ``P``, so another ``obs_var`` moves no
     prediction beyond rounding either (1.4e-14). Both at ``min_weight=0``,
     so every row from the second learned one is compared."""
     df = _relations_frame()
+    df = df.with_columns(w=pl.when(pl.col("w") > 0.0).then(1.75).otherwise(pl.col("w")))
     kw = dict(half_life=float("inf"), min_weight=0.0, max_error_inflation=float("inf"))
     filt, _ = _run(df, q=[0.0] * 4, obs_var=1.0, p0=p0, standardize=False, **kw)
-    # The prior is as uncertain as one observation at the stream's weight
-    # scale, which on the first row that observes the target is that row's
-    # weight: `rls`'s penalty is absolute.
-    w0 = float(df["w"].filter(df["w"] > 0.0)[0])
     rls = (
         rp.ModelBank(
             [
@@ -468,7 +468,7 @@ def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
                     gap_cap=1e9,
                     weight="w",
                     coef_every=0,
-                    delta=w0 / p0,
+                    delta=1.0 / p0,
                     **kw,
                 )
             ],

@@ -31,7 +31,13 @@ class TestRls:
 
     def test_matches_ewridge_solved_every_row(self):
         # ewridge with ridge_scale is algebraically the same estimator as RLS
-        # with the same prior; solving every row must reproduce it exactly.
+        # with the same prior, `delta` rows of the rows' decayed mean weight.
+        # ewridge adds it at the solve at the mean itself; rls holds it in its
+        # factor and re-sizes it only once it is off by about 0.001 of a
+        # prediction's standard error (task 788), so on these uneven weights
+        # (0.5 to 1.5) the two agree within that lag: measured 5.4e-4 of
+        # `1 + |pred|`. `test_matches_numpy_oracle` holds rls to its exact
+        # recursion, the lag included.
         df, _ = synthetic(seed=21, n_groups=2, n_rows=300, k=3, null_frac=0.0)
         common = dict(
             targets=["y0"],
@@ -58,7 +64,7 @@ class TestRls:
         pa, pb = _np(a, "pred_y0"), _np(b, "pred_y0")
         m = np.isfinite(pa) & np.isfinite(pb)
         assert m.sum() > 500
-        assert np.max(np.abs(pa[m] - pb[m])) < 1e-9
+        assert np.max(np.abs(pa[m] - pb[m]) / (1.0 + np.abs(pb[m]))) < 1e-3
 
     def test_leading_zero_weight_rows_age_the_prior_as_rls_does(self):
         """Task 159 (R1): ``ewridge(ridge_scale="sum")`` refused a zero-weight

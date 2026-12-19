@@ -642,14 +642,14 @@ def test_sgd_elastic_optimal_invariant_50_seeds():
         optavg_e.append(float(np.max(np.abs(got["c_optavg"][idx] - sk_optavg.coef_))))
 
         # Exact Karampatziakis-Langford invariant update recursion, at the
-        # row's weight over the weights' own size `u = sum(w^2) / sum(w)`
-        # over the rows so far, the row in (task 788)
+        # row's weight over the rows' mean weight `u = sum(w) / n` over the
+        # rows so far of weight above 0, the row in (task 788)
         beta = np.zeros(k)
         own_num = own_den = 0.0
         for i in range(n):
             xi = x[i]
             zz = float(xi @ xi)
-            own_num, own_den = own_num + w[i] ** 2, own_den + w[i]
+            own_num, own_den = own_num + w[i], own_den + 1.0
             w_rel = w[i] / (own_num / own_den)
             s = -math.expm1(-0.25 * w_rel * zz) / zz if zz > 0.0 else 0.0
             err = float(xi @ beta) - y[i]

@@ -415,8 +415,8 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
       without.
     - At non-trivial ridges (``1.0`` and ``25.0``), the refit lands where
       statsmodels' penalized score vanishes: ``GLM.score(b, scale=1.0) ==
-      R u * b`` (``u`` the weights' own size, of which the ridge counts
-      pseudo-rows) within the refit's step tolerance and score rounding bound
+      R m * b`` (``m`` the rows' decayed mean weight, of which the ridge
+      counts pseudo-rows) within the refit's step tolerance and score rounding bound
       (matching
       ``test_a_tweedie_refit_at_the_power_link_solves_statsmodels_score_equation``).
     """
@@ -673,11 +673,12 @@ def level_start(
 
 
 def own_size(w: np.ndarray, decay: np.ndarray) -> float:
-    """The weights' own size, ``u = Σ λ^(2 age) w² / Σ λ^(2 age) w`` with
-    ``decay = λ^age``: the ridge is ``R u``, ``R`` pseudo-rows of it (1 at
-    weights of 0 and 1, whatever the decay)."""
-    f = decay * decay
-    return float((f * w * w).sum() / (f * w).sum())
+    """The rows' decayed mean weight, ``m = Σ λ^age w / Σ λ^age`` over the
+    rows of weight above 0, with ``decay = λ^age``: the ridge is ``R m``,
+    ``R`` pseudo-rows of it (1 at weights of 0 and 1, whatever the decay)."""
+    on = w > 0
+    decay = np.broadcast_to(np.asarray(decay, dtype=float), w.shape)
+    return float((decay * w)[on].sum() / decay[on].sum())
 
 
 def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:

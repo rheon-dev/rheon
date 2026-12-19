@@ -1127,14 +1127,17 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
     review reads the slope that stays near 0 after the weights fall a
     million-fold as the frozen unit of weight ``ŵ = Σw² / Σw`` freezing the
     scaler. It is the step's weight: a row's gradient is multiplied by its
-    weight over the weights' own size, ``w / u`` with ``u = Σλ^a w² / Σλ^a
-    w`` over the rows so far, the row in, so a row of weight 1e-6 after rows
-    of weight 1 still held moves the fit a millionth of a row's step until
-    the heavy rows fade, about 330 rows at this half-life of 20. Weights of
-    1e-6 on every row are the stream's own size, ``u = 1e-6``: they learn as
-    weights of 1 do, where read in their own units they learned nothing.
-    scikit-learn's ``SGDRegressor`` handed ``w / u`` as ``sample_weight``
-    stays as near 0 on the fall."""
+    weight over the rows' decayed mean weight, ``w / u`` with ``u = Σλ^a w
+    / Σλ^a`` over the rows so far, the row in, so a row of weight 1e-6 after rows
+    of weight 1 still held moves the fit a small share of a row's step until
+    the heavy rows fade from the mean, about 400 rows at this half-life of
+    20: the 275 light rows take 0.69 of one row's step between them, and the
+    slope reaches 0.022 of the 3 the rows carry (0.019 under
+    ``standardize``), where weights of 1 reach 2.8. Weights of 1e-6 on every
+    row are the stream's own size, ``u = 1e-6``: they learn as weights of 1
+    do, where read in their own units they learned nothing. scikit-learn's
+    ``SGDRegressor`` handed ``w / u`` as ``sample_weight`` reaches the same
+    slope, 0.022 (4e-6 apart without ``standardize``)."""
     from sklearn.linear_model import SGDRegressor
 
     rng = np.random.default_rng(3)
@@ -1161,7 +1164,7 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
         return bank.coef().filter(pl.col("term") == "x")["coef"][0]
 
     for standardize in (True, False):
-        assert abs(slope(fall, standardize)) < 1e-4, standardize
+        assert abs(slope(fall, standardize)) < 0.03, standardize
         ones = slope(np.ones(n0 + n1), standardize)
         assert ones > 2.0, standardize
         tiny = slope(np.full(n0 + n1, 1e-6), standardize)
@@ -1170,11 +1173,11 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
     lam = 0.5 ** (1.0 / 20.0)
     own_num = own_den = 0.0
     for i in range(n0 + n1):
-        own_num, own_den = lam * own_num + fall[i] ** 2, lam * own_den + fall[i]
+        own_num, own_den = lam * own_num + fall[i], lam * own_den + 1.0
         sk.partial_fit(
             x[i : i + 1, None], y[i : i + 1], sample_weight=[fall[i] / (own_num / own_den)]
         )
-    assert abs(sk.coef_[0]) < 1e-4
+    assert abs(sk.coef_[0] - slope(fall, False)) < 1e-4
 
 
 def test_glf06_high_weights_follow_half_life_after_break():

@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from reference import EwMedian, _enet_descent, _enet_exact
+from reference import EwMedian, _enet_descent, _enet_exact, resize_due
 
 
 def _within(horizon: float, closed: str):
@@ -1025,10 +1025,14 @@ def rls_paths_ref(
     docstring), summed from the raw rows rather than rotated in::
 
         A <- lam * A + w * z z'        b_j <- lam * b_j + w * y_j * z        beta_j = A^-1 b_j
-        A_0 = delta * I                b_0 = delta * coef_prior
+        A_0 = delta * s I              b_0 = delta * s * coef_prior
 
     so after rows at ages ``a_r`` (the prior's age is the whole stream's),
-    ``A = delta * lam^T I + sum_r w_r lam^a_r z_r z_r'`` and ``b_j`` likewise.
+    ``A = delta * s * lam^T I + sum_r w_r lam^a_r z_r z_r'`` and ``b_j``
+    likewise. ``s`` is the rows' decayed mean weight ``m = sum lam^a w / sum
+    lam^a`` over the learned rows of weight above 0, taken at the first and
+    again each time :func:`reference.resize_due` says the prior held is off
+    the one due (task 788).
     The factor ``R`` is shared, so a row with any null target is learned
     for none (it still ages the sums). Scoring: once the weight of the rows
     learned from reaches ``min_weight`` (hard rule 8, docs/PLAN.md task 115
@@ -1060,11 +1064,12 @@ def rls_paths_ref(
     Z: list[np.ndarray] = []
     Yr: list[np.ndarray] = []
     beta = None
+    sized = 1.0
 
     def solve(t: float) -> np.ndarray:
         age = t - np.asarray(T)
         om = np.asarray(Wr) * 0.5 ** (age / half_life) * np.asarray(learned)
-        prior_w = delta * 0.5 ** (t / half_life)
+        prior_w = delta * 0.5 ** (t / half_life) * sized
         za, ya = np.asarray(Z), np.nan_to_num(np.asarray(Yr))
         A = prior_w * np.eye(kt) + (om[:, None, None] * np.einsum("ri,rj->rij", za, za)).sum(axis=0)
         b = prior_w * prior.T + (om[:, None, None] * np.einsum("ri,rj->rij", za, ya)).sum(axis=0)
@@ -1096,6 +1101,15 @@ def rls_paths_ref(
         learned.append(not np.isnan(Y[i]).any())
         Z.append(z)
         Yr.append(Y[i].copy())
+        if learned[-1] and w[i] > 0.0:
+            ages = t_now - np.asarray(T)
+            on = np.asarray(learned) & (np.asarray(Wr) > 0.0)
+            decay = 0.5 ** (ages / half_life) * on
+            w_now = float((np.asarray(Wr) * decay).sum())
+            mean = w_now / float(decay.sum())
+            first = int(on.sum()) == 1
+            if first or resize_due(delta, 0.5 ** (t_now / half_life), mean, sized, w_now / mean):
+                sized = mean
         beta = solve(t_now)
         coef[i] = beta
     return {"pred": pred, "weight_sum": weight_sum, "coef": coef}
@@ -1407,11 +1421,11 @@ def pa_ref(
 
         p = z . b    loss = max(0, |y - p| - eps * sigma)    s = ||z||^2  (the intercept's 1 in)
         pa: tau = loss / s    pa1: tau = min(c, loss / s)    pa2: tau = loss / (s + 1 / (2c))
-        u = sum(lam^a w^2) / sum(lam^a w)    (the rows that carried the target, the row in)
+        u = sum(lam^a w) / sum(lam^a)    (the rows that carried the target, the row in)
         b += min(w / u, 1) * tau * sign(y - p) * z
 
     per target, from zero. ``u`` is the weights' own size, the rows' mean
-    weight each counted by its weight as the fit holds it, so no factor on
+    weight each counted by its decay since, so no factor on
     every weight moves the fit (docs/PLAN.md task 788); kept here as its two
     sums. ``sigma`` is the target's own EW std as the row
     arrives: ``sigma ** 2`` the EW variance of ``y`` around its EW mean over
@@ -1466,8 +1480,8 @@ def pa_ref(
     for i, d in _accepted_steps(X, dclock, gap_cap):
         lam = _decay(half_life, decay_lam, d)
         carried = ~np.isnan(Y[i]) & (w[i] > 0.0)
-        u_num = lam * u_num + np.where(carried, w[i] ** 2, 0.0)
-        u_den = lam * u_den + np.where(carried, w[i], 0.0)
+        u_num = lam * u_num + np.where(carried, w[i], 0.0)
+        u_den = lam * u_den + np.where(carried, 1.0, 0.0)
         xt = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
         z = xt
         if standardize:
@@ -1585,7 +1599,7 @@ def sgd_ref(
         poisson: exp(eta) - y         logistic: sigmoid(eta) - clamp(y, 0, 1)
         g_i = clamp(d * z_i * w / u + l2 * b_i, +/- clip_gradient)    b_i -= lr_i * g_i
 
-    ``u = sum(lam^a w^2) / sum(lam^a w)`` is the weights' own size over the
+    ``u = sum(lam^a w) / sum(lam^a)`` is the weights' own size over the
     rows that carried the target, the row in (docs/PLAN.md task 788), aged
     as ``w_target`` is: a row's weight is read over it wherever the step
     reads it (the gradient, the rate's cap, the level's comparison of its
@@ -1697,8 +1711,8 @@ def sgd_ref(
         lam = _decay(half_life, decay_lam, d)
         G *= lam
         carried = ~np.isnan(Y[i]) & (w[i] > 0.0)
-        u_num = lam * u_num + np.where(carried, w[i] ** 2, 0.0)
-        u_den = lam * u_den + np.where(carried, w[i], 0.0)
+        u_num = lam * u_num + np.where(carried, w[i], 0.0)
+        u_den = lam * u_den + np.where(carried, 1.0, 0.0)
         lam_s = lam if huber_scale_half_life is None else 0.5 ** (d / huber_scale_half_life)
         wsig *= lam_s
         for q in mads:

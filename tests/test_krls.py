@@ -25,6 +25,7 @@ from sklearn.linear_model import Ridge
 from sklearn.metrics.pairwise import pairwise_kernels
 
 import ledger
+from reference import own_size_after, resize_due
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -125,6 +126,67 @@ def _ald_online_features(
     return counts, psi_arr, query_z
 
 
+def _ald_sized(w: np.ndarray, ridge: float) -> np.ndarray:
+    """The mean weight the ridge in an undecayed dictionary's factor is
+    sized at before each row is predicted (task 788): the first row's own
+    weight, then the rows' running mean, taken each time the ridge held is
+    off the one due by :func:`reference.resize_due`'s share. The oracle's
+    ``alpha`` is ``ridge`` times it."""
+    out = np.full(len(w), 1.0)
+    unit, sized, held = 1.0, 1.0, 0.0
+    for i, wi in enumerate(w):
+        out[i] = sized
+        if wi != unit:
+            unit = own_size_after(unit, held, wi)
+            due = unit != sized and resize_due(ridge, 1.0, unit, sized, (held + wi) / unit)
+            if i == 0 or due:
+                sized = unit
+        held += wi
+    return out
+
+
+def _window_sized(
+    w: np.ndarray,
+    ridge: float,
+    *,
+    rows: int | None = None,
+    t: np.ndarray | None = None,
+    span: float | None = None,
+    closed: str = "right",
+) -> np.ndarray:
+    """The mean weight a window's ridge is sized at before each row is
+    predicted (task 788): a window that is empty takes the next row's own
+    weight, and after each change (rows leaving at a row's stamp, a row
+    learned) the window's mean ``sum w / len`` where the ridge held is off
+    the one due by :func:`reference.resize_due`'s share."""
+    out = np.full(len(w), 1.0)
+    win: list[int] = []
+    sized = 1.0
+
+    def check() -> None:
+        nonlocal sized
+        if win:
+            m = float(w[win].sum()) / len(win)
+            if m != sized and resize_due(ridge, 1.0, m, sized, float(len(win))):
+                sized = m
+
+    for i in range(len(w)):
+        if span is not None and t is not None:
+            both = closed == "both"
+            keep = [j for j in win if (t[i] - t[j] <= span if both else t[i] - t[j] < span)]
+            if len(keep) < len(win):
+                win = keep
+                check()
+        out[i] = sized
+        if rows is not None and len(win) >= rows:
+            win.pop(0)
+        if not win:
+            sized = float(w[i])
+        win.append(i)
+        check()
+    return out
+
+
 def _ridge_oracle_predict(
     x_train: np.ndarray,
     y_train: np.ndarray,
@@ -222,6 +284,8 @@ class TestWindowAgainstScikitLearn:
         assert out["withheld_reason"][0] == "not_identified"
         assert out["n_atoms"][0] == 0
 
+        # The ridge is `ridge` rows of the window's mean weight (task 788).
+        sized = _window_sized(w, ridge, rows=win)
         worst = 0.0
         for i in range(1, df.height):
             lo = max(0, i - win)
@@ -236,7 +300,7 @@ class TestWindowAgainstScikitLearn:
                     gamma=None,
                     degree=kw.get("degree"),
                     coef0=kw.get("coef0"),
-                    ridge=ridge,
+                    ridge=ridge * sized[i],
                 )[0]
             else:
                 want = _ridge_oracle_predict(
@@ -249,7 +313,7 @@ class TestWindowAgainstScikitLearn:
                     gamma=None,
                     degree=kw.get("degree"),
                     coef0=kw.get("coef0"),
-                    ridge=ridge,
+                    ridge=ridge * sized[i],
                     fit_intercept=True,
                 )[0]
             got = np.array([out["pred_y0"][i], out["pred_y1"][i]], dtype=float)
@@ -284,6 +348,7 @@ class TestWindowAgainstScikitLearn:
             weight="w",
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+        sized = _window_sized(w, ridge, t=t, span=span, closed=closed)
         worst = 0.0
         for i in range(1, df.height):
             keep = [
@@ -304,7 +369,7 @@ class TestWindowAgainstScikitLearn:
                 gamma=0.7,
                 degree=None,
                 coef0=None,
-                ridge=ridge,
+                ridge=ridge * sized[i],
             )[0]
             got = float(out["pred_y0"][i])
             worst = max(worst, abs(got - want) / (1.0 + abs(want)))
@@ -344,6 +409,7 @@ class TestAldAgainstScikitLearn:
             **kw,
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+        sized = _ald_sized(w, ridge)
         worst = 0.0
         for i in range(1, df.height):
             want = _kernel_ridge_predict(
@@ -355,7 +421,7 @@ class TestAldAgainstScikitLearn:
                 gamma=None,
                 degree=kw.get("degree"),
                 coef0=kw.get("coef0"),
-                ridge=ridge,
+                ridge=ridge * sized[i],
             )[0]
             got = float(out["pred_y0"][i])
             worst = max(worst, abs(got - want) / (1.0 + abs(want)))
@@ -394,15 +460,22 @@ class TestAldAgainstScikitLearn:
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
         counts, psi_arr, query_z = _ald_online_features(x, kernel, None, None, None, max_atoms, nu)
+        # The ridge is `ridge` rows of the rows' mean weight (task 788): under
+        # a decay the decayed mean itself, added at the solve; without one the
+        # mean the factor's ridge was last sized at.
+        sized = _ald_sized(w, ridge)
         worst = 0.0
         for i in range(1, df.height):
             m = counts[i]
             assert out["n_atoms"][i] == m
             if math.isinf(half_life):
                 w_eff = w[:i]
+                unit = sized[i]
             else:
-                w_eff = w[:i] * (0.5 ** ((t[i - 1] - t[:i]) / half_life))
-            reg = Ridge(alpha=ridge, fit_intercept=fit_intercept, solver="cholesky")
+                decay = 0.5 ** ((t[i - 1] - t[:i]) / half_life)
+                w_eff = w[:i] * decay
+                unit = float(w_eff.sum() / decay.sum())
+            reg = Ridge(alpha=ridge * unit, fit_intercept=fit_intercept, solver="cholesky")
             reg.fit(psi_arr[:i, :m], y[:i], sample_weight=w_eff)
             want = np.asarray(reg.predict(query_z[i].reshape(1, m)), dtype=float)[0]
             got = np.array([out["pred_y0"][i], out["pred_y1"][i]], dtype=float)
@@ -753,6 +826,9 @@ def test_krls_oracle_grid() -> None:
         y = df["y0"].to_numpy()
         w = df["w"].to_numpy()
         t = df["t"].to_numpy()
+        # Each ridge is `ridge` rows of the rows' mean weight (task 788).
+        sized_u = _ald_sized(w, 0.2)
+        sized_w = _window_sized(w, 0.25, rows=12)
 
         # 1. Uncapped ALD vs KernelRidge (last 5 rows per seed).
         e_u = 0.0
@@ -766,7 +842,7 @@ def test_krls_oracle_grid() -> None:
                 gamma=None,
                 degree=None,
                 coef0=None,
-                ridge=0.2,
+                ridge=0.2 * sized_u[i],
             )[0]
             e_u = max(e_u, abs(float(got["ald_uncapped"][seed][i - 1]) - want) / (1.0 + abs(want)))
         err_uncapped.append(e_u)
@@ -776,8 +852,10 @@ def test_krls_oracle_grid() -> None:
         e_d = 0.0
         for i in range(df.height - 5, df.height):
             m = counts[i]
-            w_eff = w[:i] * (0.5 ** ((t[i - 1] - t[:i]) / 15.0))
-            reg = Ridge(alpha=0.3, fit_intercept=True, solver="cholesky")
+            decay = 0.5 ** ((t[i - 1] - t[:i]) / 15.0)
+            w_eff = w[:i] * decay
+            alpha = 0.3 * w_eff.sum() / decay.sum()
+            reg = Ridge(alpha=alpha, fit_intercept=True, solver="cholesky")
             reg.fit(psi_arr[:i, :m], y[:i], sample_weight=w_eff)
             want = float(reg.predict(query_z[i].reshape(1, m))[0])
             e_d = max(e_d, abs(float(got["ald_decayed"][seed][i - 1]) - want) / (1.0 + abs(want)))
@@ -796,7 +874,7 @@ def test_krls_oracle_grid() -> None:
                 gamma=None,
                 degree=None,
                 coef0=None,
-                ridge=0.25,
+                ridge=0.25 * sized_w[i],
             )[0]
             e_w = max(e_w, abs(float(got["win_rows"][seed][i - 1]) - want) / (1.0 + abs(want)))
         err_win.append(e_w)
@@ -815,7 +893,7 @@ def test_krls_oracle_grid() -> None:
                 gamma=None,
                 degree=None,
                 coef0=None,
-                ridge=0.25,
+                ridge=0.25 * sized_w[i],
                 fit_intercept=True,
             )[0]
             e_wi = max(
