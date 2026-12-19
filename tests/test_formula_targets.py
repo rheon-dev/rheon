@@ -1063,9 +1063,7 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     record of the groups it closed at rows, the sums of squared weights
     the default ``min_weight`` floor reads, started from the weights at the
     load, and a window run's carried cross-sections, so 74 loads too; 76
-    since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too;
-    77 since ``spectral``'s count of roundings, so 75 loads too (76, which
-    no release carried, is refused by its number).
+    since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too.
     Since task 791 only a schema a release carried loads (61 to 64, 67, 72
     and 75): 65, 66, 68 to 71, 73 and 74, written by development builds
     alone, are refused by their number as never released. A file
@@ -1078,7 +1076,7 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     state = _before_the_envelope(_unsealed(bank.save_bytes()))
     key = b"\xaeschema_version"
     i = state.index(key) + len(key)
-    assert state[i] == 77, state[i]
+    assert state[i] == 76, state[i]
     for before in range(25, 61):
         old = state[:i] + bytes([before]) + state[i + 1 :]
         with pytest.raises(

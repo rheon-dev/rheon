@@ -1,4 +1,4 @@
-//! `spectral`'s count of its sums' roundings (PLAN 800, schema 77, rule
+//! `spectral`'s count of its sums' roundings (PLAN 800, within schema 76, rule
 //! 5's eighty-eighth exception, the user's, 2026-12-18: "Yes both").
 //!
 //! Under Lomb-Scargle with `detrend` and no window each target keeps `G =

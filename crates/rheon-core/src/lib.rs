@@ -1458,15 +1458,15 @@ pub use window::{
 ///   where it was left out. The forms with the sums are the cases
 ///   `kalman_bound` and `rls_bound`; 75's fixtures are kept
 ///   (`tests/state_fixtures/v75/`).
-/// - 77 (2026-12-18, PLAN 800): `spectral` under Lomb-Scargle with
-///   `detrend` and no window keeps each target's count of its sums'
-///   roundings (`counts`, `G = λ G + A` a learned row), which the tests of
-///   its level read as `2G/A` in place of Kish's rows. A state of 75 or
-///   earlier has none, and loads with `G = A³/(2Q)`, the count it was read
-///   by; no release carried 76, so it keeps no set. The form with the
-///   counts is every Lomb-Scargle `detrend` case without a window
-///   (`spectral_ls`, `spectral_ls_level`).
-pub const SCHEMA_VERSION: u32 = 77;
+///   Within 76, which no release carried (PLAN 800, 2026-12-18):
+///   `spectral` under Lomb-Scargle with `detrend` and no window keeps
+///   each target's count of its sums' roundings (`counts`, `G = λ G + A`
+///   a learned row), which the tests of its level read as `2G/A` in place
+///   of Kish's rows. A state without it (75 or earlier, or a development
+///   build's 76) loads with `G = A³/(2Q)`, the count it was read by. The
+///   form with the counts is every Lomb-Scargle `detrend` case without a
+///   window (`spectral_ls`, `spectral_ls_level`).
+pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

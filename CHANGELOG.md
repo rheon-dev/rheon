@@ -434,7 +434,7 @@ functions or window operators, outside the `Moves:` grammar.
   read at 8 units, three of them at `1e12` under lognormal weights missed a
   real departure of 5 to 7 units, restarted a row later and lost the run's
   history (one read withheld, then up to `1.5e-3` off scipy's `lombscargle`
-  of the rows against `7.6e-5`); at 2.5 they are read as before. Schema 77
+  of the rows against `7.6e-5`); at 2.5 they are read as before. Within schema 76
   (8 bytes a target, `counts`, written only under `lomb_scargle` with
   `detrend` and no window). A state saved before loads with `G = A³/(2Q)`,
   so that `2G/A` is Kish's rows, the count its sums were read by, since what

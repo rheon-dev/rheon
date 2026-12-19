@@ -2792,7 +2792,7 @@ the coordinator: "Yes both", to Fable's Q2 in
 `.claude/coord/spectral-anchor-796/fable/ZONES.md`, section 4: keep a count
 of the roundings a target's sums have taken, a layout change; PLAN 800; the
 eighty-seventh is on another branch at the time of writing). `spectral`
-under Lomb-Scargle with `detrend` and no window keeps, from schema 77, each
+under Lomb-Scargle with `detrend` and no window keeps, within schema 76 (which no release carried; no bump, as 488 did at 72), each
 target's `G = λ G + A` a learned row (8 bytes a target, `counts`), and the
 tests of its level (the departure from rows of one value, the rounding
 `R = 8 ε c S` and the linear sums' bound `16 ε c |m| A`) read `c = 2G/A`
@@ -2820,5 +2820,5 @@ holds it (`kept`, `check`, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`),
 and `spectral_keeps_each_targets_count` holds the form: the current
 `spectral_ls` and `spectral_ls_level` write a count a target, at least its
-`A`, and no other case and no kept state writes one. A state of 76 is
-refused by its number (no release carried 76).
+`A`, and no other case and no kept state writes one. A development
+build's 76 state without counts loads as a 75 does.
