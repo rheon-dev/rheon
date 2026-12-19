@@ -1280,8 +1280,8 @@ are unaffected.
 
 The leg under SDE runs two pytest workers where the native legs run four.
 Each process under SDE carries Pin's translated code for every library it
-loads (NumPy, SciPy, Polars, numba's LLVM, the extension), and four of them
-with the controller ran the 16 GB runner out of memory: NumPy refused
+loads: NumPy, SciPy, Polars, numba's LLVM and the extension. Four of them
+with the controller ran the 16 GB runner out of memory. NumPy refused
 arrays of 392 MiB and up, Pin failed to allocate its own indirect-branch
 table, and access violations came in a new place each week, never in the
 extension.
