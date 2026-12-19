@@ -80,13 +80,16 @@ use crate::{
 };
 
 pub mod bagging;
+mod base;
 pub mod boosting;
 mod pool_calibrator;
+mod wired;
 
 pub use bagging::{
     OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
     OnlineBaggingRegressorCfg,
 };
+pub use base::EnsembleBase;
 pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
 pub use pool_calibrator::{
     CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
@@ -927,7 +930,7 @@ pub(crate) fn extract_clf_probs(step: &Step, n_classes: usize, probs: &mut [f64]
 }
 
 /// Validate shared ensemble parameters (`n_models`, `adwin_max_width`,
-/// `adwin_max_buckets`, `min_weight`, `max_state_bytes`).
+/// `adwin_max_buckets`, `min_weight`, `max_state_bytes`, `decay`).
 pub(crate) fn validate_shared_ensemble_cfg(
     owner: &str,
     n_models: usize,
@@ -935,8 +938,12 @@ pub(crate) fn validate_shared_ensemble_cfg(
     adwin_max_buckets: usize,
     min_weight: f64,
     max_state_bytes: Option<u64>,
+    decay: crate::Decay,
     no: &mut crate::Refusals,
 ) {
+    if let Err(e) = decay.check() {
+        no.refuse(format!("{owner}: {e}"));
+    }
     // No most: every member's bytes are held to `max_state_bytes` when the
     // wrapper is built (`min_needed`), so the cap bounds the count, and
     // raising it raises the members a group may hold (a fixed 256 was the
@@ -1020,6 +1027,30 @@ pub(crate) fn carry_d_clock(pending: &mut [f64], d_clock: f64) {
             *pd = nd;
         }
     }
+}
+
+/// Carry a row's clock step into the wrapper's own pending step, as
+/// [`carry_d_clock`] does each member's: a row of weight 0 moves no clock of
+/// the wrapper's own (hard rule 9), so the next row of weight ages its sums
+/// over both steps.
+#[inline]
+pub(crate) fn carry_own_d(pending: &mut f64, d_clock: f64) {
+    let nd = *pending + d_clock;
+    if nd.is_finite() {
+        *pending = nd;
+    }
+}
+
+/// The factor a wrapper's own sums age by over a row's clock step and the
+/// steps carried to it ([`carry_own_d`]), which it then clears: the members'
+/// decay over the same span, so the wrapper's `n_eff` is the base's own
+/// recursion `W <- f W + w`, read before the row.
+#[inline]
+pub(crate) fn own_factor(decay: crate::Decay, pending: &mut f64, d_clock: f64) -> f64 {
+    let d = *pending + d_clock;
+    *pending = 0.0;
+    let d = if d.is_finite() { d } else { d_clock };
+    decay.factor(d)
 }
 
 /// Single observation passed to [`step_member_k`].

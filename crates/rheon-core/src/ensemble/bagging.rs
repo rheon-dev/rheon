@@ -4,13 +4,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Decay;
 use crate::clock_span::DEFAULT_STATE_BYTES;
 use crate::drift::Adwin;
 use crate::ensemble::{
     BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleAggregation, EnsembleMember,
-    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock,
+    LeveragingRule, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock, carry_own_d, own_factor,
     ensemble_adwin_bytes, finish_pool, new_clf_adwin, new_reg_adwin, parse_class_label,
     read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
     worst_adwin_idx,
@@ -52,13 +53,15 @@ pub struct OnlineBaggingClassifierCfg {
     /// Whether the pooled class probabilities are calibrated before they
     /// are emitted ([`PoolCalibrator`]; default `true`). Off, the wrapper
     /// emits the members' pool as it is. The class is the pool's either way.
-    #[serde(default = "calibrate_by_default")]
     pub calibration: bool,
-}
-
-/// A configuration saved without `calibration` calibrates, as a new one does.
-fn calibrate_by_default() -> bool {
-    true
+    /// The decay the wrapper's own sums age by, which is the spec's and
+    /// the members' own: `n_eff` is the stream's weight on the base's
+    /// recursion `W <- factor(d) W + w`, with no resampling count in it
+    /// (default none).
+    pub decay: Decay,
+    /// Report the members replaced on a drift before each row, the count as
+    /// the state stood when the row was read (default `false`).
+    pub emit_n_replaced: bool,
 }
 
 impl Default for OnlineBaggingClassifierCfg {
@@ -77,6 +80,8 @@ impl Default for OnlineBaggingClassifierCfg {
             min_weight: 0.0,
             max_state_bytes: None,
             calibration: true,
+            decay: Decay::Halflife(f64::INFINITY),
+            emit_n_replaced: false,
         }
     }
 }
@@ -152,6 +157,7 @@ impl OnlineBaggingClassifierCfg {
             self.adwin_max_buckets,
             self.min_weight,
             self.max_state_bytes,
+            self.decay,
             &mut no,
         );
         no.finish()
@@ -181,15 +187,15 @@ pub struct OnlineBaggingClassifier<M> {
     draw_row: u64,
     n_drifts: u64,
     /// The lean between the members' pooled class shares and pooled naive
-    /// Bayes, where the members read both ([`PoolLean`]). Last, so a state
-    /// saved without it loads with no evidence (`a = 0`).
-    #[serde(default)]
+    /// Bayes, where the members read both ([`PoolLean`]).
     pool_lean: PoolLean,
     /// The calibration of the emitted pool ([`PoolCalibrator`]), learned
-    /// only where `cfg.calibration` is on. Last, so a state saved without
-    /// it loads with the uniform prior.
-    #[serde(default)]
+    /// only where `cfg.calibration` is on.
     pool_calibrator: PoolCalibrator,
+    /// The clock steps of the rows that touched none of the wrapper's own
+    /// sums (a weight of 0, a value refused), carried to the next row that
+    /// does: a row of weight 0 is in no clock (hard rule 9).
+    pending_d: f64,
 }
 
 impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
@@ -244,6 +250,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             n_drifts: 0,
             pool_lean: PoolLean::default(),
             pool_calibrator: PoolCalibrator::default(),
+            pending_d: 0.0,
         })
     }
 
@@ -468,7 +475,9 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
-            && self.labeled_weight >= 0.0)
+            && self.labeled_weight >= 0.0
+            && self.pending_d.is_finite()
+            && self.pending_d >= 0.0)
         {
             return false;
         }
@@ -717,10 +726,15 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             || !(usable(weight) && weight >= f64::MIN_POSITIVE)
         {
             carry_d_clock(&mut self.pending_d_clock, d_clock);
+            carry_own_d(&mut self.pending_d, d_clock);
             return;
         }
 
-        self.w_sum += weight;
+        // The wrapper's own sums age on the stream's clock as the members'
+        // decay does, a row with no label included: `W <- f W + w`.
+        let f = own_factor(self.cfg.decay, &mut self.pending_d, d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        self.labeled_weight *= f;
         let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
             carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
@@ -785,6 +799,31 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         }
     }
 
+    /// `min_weight` set to `floor`, returning the one it held: the floor
+    /// the bank reads a row it scores and does not step against.
+    pub(crate) fn replace_min_weight(&mut self, floor: f64) -> f64 {
+        std::mem::replace(&mut self.cfg.min_weight, floor)
+    }
+
+    /// The cap set as given, with no member made to fit under it: the load
+    /// is then refused in the cap's words where the members do not fit.
+    pub(crate) fn replace_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    /// The wrapper with its template and members passed through `f`, which
+    /// may refuse them: the load of a saved wrapper runs each through its
+    /// own kind's checks.
+    pub(crate) fn try_replace_bases<E>(
+        mut self,
+        f: impl FnOnce(M, Vec<M>) -> Result<(M, Vec<M>), E>,
+    ) -> Result<Self, E> {
+        let (template, members) = f(self.template, self.members)?;
+        self.template = template;
+        self.members = members;
+        Ok(self)
+    }
+
     /// Prequential step returning the out-of-sample [`Step`].
     pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
         let mut out = Step::default();
@@ -826,6 +865,14 @@ pub struct OnlineBaggingRegressorCfg {
     pub min_weight: f64,
     /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
     pub max_state_bytes: Option<u64>,
+    /// The decay the wrapper's own sums age by, which is the spec's and
+    /// the members' own: `n_eff` is the stream's weight on the base's
+    /// recursion `W <- factor(d) W + w`, with no resampling count in it
+    /// (default none).
+    pub decay: Decay,
+    /// Report the members replaced on a drift before each row, the count as
+    /// the state stood when the row was read (default `false`).
+    pub emit_n_replaced: bool,
 }
 
 impl Default for OnlineBaggingRegressorCfg {
@@ -844,6 +891,8 @@ impl Default for OnlineBaggingRegressorCfg {
             slot_id: 0,
             min_weight: 0.0,
             max_state_bytes: None,
+            decay: Decay::Halflife(f64::INFINITY),
+            emit_n_replaced: false,
         }
     }
 }
@@ -924,6 +973,7 @@ impl OnlineBaggingRegressorCfg {
             self.adwin_max_buckets,
             self.min_weight,
             self.max_state_bytes,
+            self.decay,
             &mut no,
         );
         no.finish()
@@ -943,6 +993,10 @@ pub struct OnlineBaggingRegressor<M> {
     target_weights: Vec<f64>,
     draw_row: u64,
     n_drifts: u64,
+    /// The clock steps of the rows that touched none of the wrapper's own
+    /// sums (a weight of 0, a value refused), carried to the next row that
+    /// does: a row of weight 0 is in no clock (hard rule 9).
+    pending_d: f64,
 }
 
 impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
@@ -1009,6 +1063,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             w_sum: 0.0,
             draw_row: 0,
             n_drifts: 0,
+            pending_d: 0.0,
         })
     }
 
@@ -1163,7 +1218,11 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         {
             return false;
         }
-        if !(self.w_sum.is_finite() && self.w_sum >= 0.0) {
+        if !(self.w_sum.is_finite()
+            && self.w_sum >= 0.0
+            && self.pending_d.is_finite()
+            && self.pending_d >= 0.0)
+        {
             return false;
         }
         if self.target_weights.len() != self.cfg.n_targets
@@ -1354,10 +1413,17 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             || !(usable(weight) && weight >= f64::MIN_POSITIVE)
         {
             carry_d_clock(&mut self.pending_d_clock, d_clock);
+            carry_own_d(&mut self.pending_d, d_clock);
             return;
         }
 
-        self.w_sum += weight;
+        // The wrapper's own sums age on the stream's clock as the members'
+        // decay does, a row with no target included: `W <- f W + w`.
+        let f = own_factor(self.cfg.decay, &mut self.pending_d, d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for tw in &mut self.target_weights {
+            *tw *= f;
+        }
         let nt = self.cfg.n_targets;
         let mut any_obs = false;
         let mut y_clean = Vec::with_capacity(nt);
@@ -1433,6 +1499,31 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             self.pending_d_clock[worst] = 0.0;
             self.n_drifts = self.n_drifts.saturating_add(1);
         }
+    }
+
+    /// `min_weight` set to `floor`, returning the one it held: the floor
+    /// the bank reads a row it scores and does not step against.
+    pub(crate) fn replace_min_weight(&mut self, floor: f64) -> f64 {
+        std::mem::replace(&mut self.cfg.min_weight, floor)
+    }
+
+    /// The cap set as given, with no member made to fit under it: the load
+    /// is then refused in the cap's words where the members do not fit.
+    pub(crate) fn replace_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    /// The wrapper with its template and members passed through `f`, which
+    /// may refuse them: the load of a saved wrapper runs each through its
+    /// own kind's checks.
+    pub(crate) fn try_replace_bases<E>(
+        mut self,
+        f: impl FnOnce(M, Vec<M>) -> Result<(M, Vec<M>), E>,
+    ) -> Result<Self, E> {
+        let (template, members) = f(self.template, self.members)?;
+        self.template = template;
+        self.members = members;
+        Ok(self)
     }
 
     /// Prequential step returning the out-of-sample [`Step`].
