@@ -251,7 +251,12 @@ def test_under_a_half_life_and_on_a_clock_the_mean_is_pandas_ewm(
     resid, sigma = out["resid_y"].to_numpy(), out["sigma_y"].to_numpy()
     flags = out["drift_y"].fill_null(False).to_numpy()
     if clock is None:
-        t = np.arange(len(df), dtype=float)
+        # The row clock counts the rows of weight above 0 alone: a row of
+        # weight 0 moves no clock (rows 700 and 701 here). Counting them
+        # aged the mean by two rows too many, 1.4e-3 of the statistic by row
+        # 745, which a flag at 745 against 746 showed once the residuals
+        # moved (PLAN 788, 2026-12-19).
+        t = np.cumsum(df["w"].to_numpy() > 0).astype(float)
     elif clock == "t":
         t = df["t"].to_numpy()
     else:
