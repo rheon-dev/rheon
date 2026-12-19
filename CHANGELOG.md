@@ -406,6 +406,44 @@ functions or window operators, outside the `Moves:` grammar.
   for a series whose sums reach a level with a spread under the guard, and
   for a constant series under a window with one row of weight far above the
   rest.
+- **`spectral(method="lomb_scargle")` with `detrend` and no window counts its
+  sums' roundings, so a constant series with one heavy row reads no power**
+  (PLAN 800; in 2.2.0). The tests of a level read the roundings `B/A` has
+  taken as Kish's rows `A²/Q`, which count them only at weights of one size:
+  after one row of weight far above the rest they stay near 1 while every
+  later row rounds `B` and `A` at that row's size, so the value again was
+  read as a departure from itself, the sums were set to a mean off the
+  value, and a power was read where the definition has none (46 of 60
+  constant series with one row of weight `1e6` among weights of 1 at a
+  half-life of 20, 22 of 60 at `1e8`). Each target now keeps `G = λ G + A`
+  after each row that adds to its sums or decays them (a row of weight 0 at
+  no step leaves it), zeroed with the sums at a restart and a break, and the
+  departure test, the rounding `R = 8 ε c S` and the linear sums' bound read
+  `c = 2G/A`: `n + 1` at `n` rows of one weight and no decay, `2/(1 − λ)`
+  under one, near Kish's rows at weights of one size and past them after a
+  heavy row. `|B/A − c|` on rows of one value is at most one unit of
+  `ε |c| · 2G/A` (each row's roundings, decayed; measured at most 0.55 over
+  400 series of seven levels, five kinds of weights and four half-lives,
+  against 133 units of Kish's rows), so a departure is read past 2.5 of
+  them, twice the worst case with the division's quarter; Kish's 8 units of
+  theirs stay under a window, where the blocks already hold this case. Now
+  none of those 60 series reads a power at any weight from `1e4` to `1e12`,
+  and 768 runs of series that leave a run of one value (four
+  levels to `1e12`, unit, uniform and lognormal weights, no window and
+  three windows) are bit-identical to the previous build: with the count
+  read at 8 units, three of them at `1e12` under lognormal weights missed a
+  real departure of 5 to 7 units, restarted a row later and lost the run's
+  history (one read withheld, then up to `1.5e-3` off scipy's `lombscargle`
+  of the rows against `7.6e-5`); at 2.5 they are read as before. Schema 77
+  (8 bytes a target, `counts`, written only under `lomb_scargle` with
+  `detrend` and no window). A state saved before loads with `G = A³/(2Q)`,
+  so that `2G/A` is Kish's rows, the count its sums were read by, since what
+  it holds says nothing more of the roundings they took, and counts each row
+  from the load; every other field continues as saved, and the frozen
+  2.1.0 and 2.2.0 states continue to the bit of their frozen continuations.
+  Moves: `spectral.power_*` and `spectral.withheld_reason` under
+  `method="lomb_scargle"` with `detrend` and no window, for a series of one
+  value with weights of very unequal size.
 - **`sarima` with `enforce_invertibility=False` no longer starts from a
   moving-average part that is not invertible** (PLAN 785). The start's
   bound check read only the factors a transform held, so with the transform
@@ -544,6 +582,14 @@ functions or window operators, outside the `Moves:` grammar.
   instructions a block and target, and every read of such a series is
   withheld. No state layout changes: a saved bank is the same size (72,649
   bytes at a window of 100 after 2,000 rows, 3,270 without one).
+- **`spectral(method="lomb_scargle")`'s count of roundings without a
+  window** (PLAN 800; measured as the entry above, three to five runs each,
+  the median less the frame's): about 45 instructions a row more for two
+  targets, 4,100 against 4,050 (each run within 300 of it on a loaded
+  machine); under a window it is not kept and the cost did not move (34,750
+  against 34,680, within the runs' spread). A saved bank without a window
+  grows by 8 bytes a target and the field's name (3,296 bytes against 3,270
+  for two targets); one under a window is the same size (72,649 bytes).
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only

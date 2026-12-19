@@ -282,8 +282,9 @@ def test_a_constant_with_one_heavy_row_reads_no_power_without_a_window(heavy):
     """A series of one value (five values) with one row of weight ``heavy``
     times the rest, without a window at a half-life of 20 rows: no power,
     every read withheld, as a series with no spread has none to read. The
-    sums count their roundings at that row's size from then on. Before, 60
-    of 60 such series at ``1e6`` read a power, and 22 of 60 at ``1e8``."""
+    sums count their roundings at that row's size from then on. Before, at
+    a half-life of 20, 46 of 60 such series read a power at ``1e6`` and 22
+    at ``1e8``; these read one at both."""
     for at, c in zip((30, 60, 100, 140, 200), (0.1, 1 / 3, 7.3, 1e3 / 7, 1e6 * np.pi), strict=True):
         w = np.ones(260)
         w[at] = heavy

@@ -155,6 +155,90 @@ fn a_restart_counts_from_its_row() {
     assert_eq!(rounding_count(m.counts[0], m.sums[0].a), 2.0);
 }
 
+/// [`DEPARTURE`]'s worst case: on rows of one value `c`, by the model's
+/// own steps, `|B/A − c|` stays within one unit of `ε |c| · 2G/A` and the
+/// division's quarter, over seven levels, unit, uneven, lognormal and
+/// one-heavy-row weights and four half-lives; in Kish's rows it runs past
+/// eight units of theirs, the bound read before, once one row outweighs
+/// the rest.
+#[test]
+fn rows_of_one_value_round_within_the_count() {
+    let levels = [
+        1e6 * std::f64::consts::PI,
+        1e12 + 0.25,
+        -3.7e9 / 7.0,
+        1e3 / 7.0,
+        0.1,
+        7.3,
+        1e15 / 3.0,
+    ];
+    let (mut worst, mut kish) = (0.0f64, 0.0f64);
+    let mut seed = 17u64;
+    for (k, &c) in levels.iter().enumerate() {
+        for h in [5.0, 20.0, 300.0, f64::INFINITY] {
+            for kind in 0..5 {
+                let mut m = live(h);
+                let heavy_at = (k * 37 + kind * 11) % 400;
+                for i in 0..400 {
+                    let w = match kind {
+                        0 => 1.0,
+                        1 => 0.5 + lcg(&mut seed),
+                        2 => (2.0 * normal(&mut seed)).exp(),
+                        3 => (3.0 * normal(&mut seed)).exp(),
+                        _ if i == heavy_at => 1e9,
+                        _ => 1.0,
+                    };
+                    m.step(&[], &[Some(c)], 0.2 + 1.6 * lcg(&mut seed), w);
+                    let s = &m.sums[0];
+                    if m.anchors.is_empty() && s.a > 0.0 {
+                        let err = (s.b / s.a - c).abs() / (f64::EPSILON * c.abs());
+                        worst = worst.max(err / rounding_count(m.counts[0], s.a));
+                        kish = kish.max(err / (s.a * s.a / s.q));
+                    }
+                }
+            }
+        }
+    }
+    assert!(worst <= 1.25, "{worst}");
+    assert!(kish > 8.0, "{kish}");
+}
+
+/// Both sides of [`DEPARTURE`]: after 200 rows of one value at `1e12`
+/// under lognormal weights of `σ` 2, whose count of roundings runs far
+/// past Kish's rows, a row 3 units of `ε |c| · 2G/A` off the value departs
+/// (the sums are set to rows of one value about it) and one 2 units off is
+/// that value again. Read by Kish's eight units of theirs, the second was
+/// a departure; by eight of the count, the first was not, and the series
+/// restarted a row later and lost its history (three of the 768 runs of
+/// the grid of series that leave a run of one value).
+#[test]
+fn a_departure_is_read_past_two_and_a_half_units_of_the_count() {
+    let c = 1e12 + 0.25;
+    let mut m = live(f64::INFINITY);
+    let mut seed = 23u64;
+    for _ in 0..200 {
+        let w = (2.0 * normal(&mut seed)).exp();
+        m.step(&[], &[Some(c)], 0.2 + 1.6 * lcg(&mut seed), w);
+    }
+    let s = m.sums[0].clone();
+    let count = rounding_count(m.counts[0], s.a);
+    assert!(
+        count > 4.0 * s.a * s.a / s.q,
+        "{count}, {}",
+        s.a * s.a / s.q
+    );
+    let unit = f64::EPSILON * c * count;
+    let mean = s.b / s.a;
+    assert!(matches!(
+        live_move(&s, m.counts[0], mean + 3.0 * unit, 1.0, 1.0),
+        Anchor::Flat(_)
+    ));
+    assert_eq!(
+        live_move(&s, m.counts[0], mean + 2.0 * unit, 1.0, 1.0),
+        Anchor::Keep
+    );
+}
+
 /// A state saved before the counts were kept loads with `G = A³/(2Q)`, so
 /// that `2G/A` is Kish's rows, the count it was read by, and goes on
 /// counting from there; saved, it loads back the same. A count where the

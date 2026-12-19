@@ -155,7 +155,9 @@
 //!   row of weight far above the rest Kish's rows stay near 1 while every
 //!   later row rounds at that row's size, and `2G/A` counts them. The
 //!   departure from rows of one value, `R` and the linear sums' bound read
-//!   it in place of `n`; the spread's own standard error reads Kish's rows,
+//!   it in place of `n`, the departure at [`DEPARTURE`] of its units, twice
+//!   the worst case the count gives, where Kish's rows, no bound at such
+//!   weights, took 8; the spread's own standard error reads Kish's rows,
 //!   which are the rows' information. A break and a restart zero it, with
 //!   the sums. A series of one value with one row of weight `1e4` to
 //!   `1e12` times the rest reads no power (before, 60 of 60 at `1e6` with a
@@ -353,11 +355,12 @@ fn anchor_move(
         // spread `λA w d² / (λA + w)`, held against the raw sum after it.
         // Kish's `A²/Q` counts the roundings only at weights of one size:
         // after one row far heavier than the rest, each later row rounds
-        // at its size, which `2G/A` counts (the module docs).
+        // at its size, which `2G/A` counts (the module docs), and bounds
+        // the rounding by [`DEPARTURE`] of its units.
         let n = a * a / q;
         let c = count.unwrap_or(n);
         let d = dev - m;
-        let rounding = 8.0 * f64::EPSILON * c * m.abs();
+        let rounding = count.map_or(8.0, |_| DEPARTURE) * f64::EPSILON * c * m.abs();
         let la = lam * a;
         let brought = la * w / (la + w) * (d * d);
         let raw = lam * s + w * (dev * dev);
@@ -379,6 +382,19 @@ fn anchor_move(
         Anchor::Keep
     }
 }
+
+/// The bound on the rounding of `m = B/A` on rows of one value `c`, in
+/// units of `ε |c| · 2G/A` (the departure test without a window): 2.5,
+/// twice the worst case. A row's step rounds `λB`, `w c` and their sum at
+/// half an ulp each, `ε A_k |c|` together, and `λA` and its sum at `ε A_k`
+/// more; those standing after the decay sum to `2 ε |c| G`, so `|B/A − c|`
+/// is at most `ε |c| · 2G/A`, one unit, and the division half an ulp more,
+/// a quarter of a unit at the fewest roundings (`2G/A` is 2 after a row).
+/// Measured on 400 series of one value (seven levels to `3e14`, unit,
+/// uneven, lognormal and one-heavy-row weights, four half-lives, 600 rows
+/// each): at most 0.55 of a unit; in Kish's rows, 133 units. Under a
+/// window, where Kish's rows are read, the bound is 8 of theirs.
+pub(crate) const DEPARTURE: f64 = 2.5;
 
 /// The bound on `max_k |X_k − m U_k|` past which a target's linear sums
 /// certify a spread, in units of `ε n |m| A` (`n` the rows whose roundings

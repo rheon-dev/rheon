@@ -1079,8 +1079,9 @@ def test_schema_version_is_current():
     keep (task 712), and 76 for the noise gate's bound on ``rls`` and
     ``kalman``: ``rls``'s form and ``kalman``'s sums of its own memory's
     weights, which a state of 75 has none of and goes on without (PLAN
-    763)."""
-    assert rp.schema_version() == 76
+    763), and 77 for ``spectral``'s count of its sums' roundings without a
+    window, which a state of 75 starts from Kish's rows (PLAN 800)."""
+    assert rp.schema_version() == 77
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

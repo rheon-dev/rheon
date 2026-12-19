@@ -2797,7 +2797,8 @@ target's `G = λ G + A` a learned row (8 bytes a target, `counts`), and the
 tests of its level (the departure from rows of one value, the rounding
 `R = 8 ε c S` and the linear sums' bound `16 ε c |m| A`) read `c = 2G/A`
 where they read Kish's rows `A²/Q`, which count the roundings only at
-weights of one size. A change of layout and of definition. Which states:
+weights of one size (the departure at 2.5 units of `ε |m| c`, twice its
+worst case, where Kish's rows took 8). A change of layout and of definition. Which states:
 the kept `v72/spectral_ls`, `v75/spectral_ls` and `v75/spectral_ls_level`
 (every kept Lomb-Scargle `detrend` state without a window; `v72/spectral_ls_level`
 is 2.1.0's file at a level, held by the eighty-sixth, which compares it with
