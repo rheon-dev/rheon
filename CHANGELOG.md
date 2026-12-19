@@ -152,8 +152,10 @@ functions or window operators, outside the `Moves:` grammar.
   spec from a base's finished spec. Bagging resamples each row for each copy
   by a Poisson draw (`method="oza"`), adds an ADWIN detector a copy that
   replaces the worst on a rise in its error (`"adwin"`), or both with a
-  heavier resample and five draw rules (`"leveraging"`); boosting chains the
-  copies on the rows the earlier ones missed (`"oza"`, `"adwin"`, `"bole"`).
+  heavier resample and five draw rules (`"leveraging"`, its
+  `leveraging_rule`); boosting chains the copies on the rows the earlier ones
+  missed (`"oza"`, `"adwin"`, `"bole"`), a copy whose weighted error reaches
+  `error_bound` voting nothing.
   A classifier's pool is calibrated by a Bayes mixture over 105
   power-and-floor maps (`calibration`, on by default), and a pool of trees
   that read two forecasts leans between them by a least-squares weight. The

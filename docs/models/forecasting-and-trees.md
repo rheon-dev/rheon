@@ -964,7 +964,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-A row of targets $y$ and weight $w$, after its read, gives copy $i$ the error $e_i$, the mean over the targets of $|y_t - \hat y_{i,t}|$ from its pre-row prediction, and its detector takes $e_i$; a rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the mean (`aggregation="mean"`, the default) or median of the copies' predictions, over the copies that read.
+A row of targets $y$ and weight $w$, after its read, gives copy $i$ the error $e_i$, the mean over the targets of $|y_t - \hat y_{i,t}|$ from its pre-row prediction, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the mean (`aggregation="mean"`, the default) or median of the copies' predictions, over the copies that read.
 
 #### Example
 

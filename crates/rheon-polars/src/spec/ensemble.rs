@@ -388,7 +388,7 @@ impl Spec {
 
 /// A word of `words`, or the refusal naming them.
 fn word<'a>(
-    owner: &str,
+    who: &str,
     key: &str,
     set: Option<&'a str>,
     default: &'a str,
@@ -399,7 +399,7 @@ fn word<'a>(
         Ok(w)
     } else {
         Err(format!(
-            "{owner}: {key} must be one of {}, but it is {w:?}. Use one of those.",
+            "{who}: {key} must be one of {}, but it is {w:?}. Use one of those.",
             words
                 .iter()
                 .map(|w| format!("{w:?}"))
@@ -412,13 +412,13 @@ fn word<'a>(
 /// The bagging method a wrapper's words name; `rules` are the leveraging
 /// rules it takes (`"me"` weighs a misclassified row, a classifier's alone).
 fn bagging_method(
-    owner: &str,
+    who: &str,
     method: Option<&str>,
     rule: Option<&str>,
     rules: &[&str],
 ) -> Result<BaggingMethod, String> {
     let m = word(
-        owner,
+        who,
         "method",
         method,
         "oza",
@@ -426,14 +426,14 @@ fn bagging_method(
     )?;
     if m != "leveraging" && rule.is_some() {
         return Err(format!(
-            "{owner}: leveraging_rule is read only under method = \"leveraging\", but method is \
+            "{who}: leveraging_rule is read only under method = \"leveraging\", but method is \
              {m:?}. Leave leveraging_rule out, or set method to \"leveraging\"."
         ));
     }
     Ok(match m {
         "adwin" => BaggingMethod::Adwin,
         "leveraging" => {
-            BaggingMethod::Leveraging(match word(owner, "leveraging_rule", rule, "bag", rules)? {
+            BaggingMethod::Leveraging(match word(who, "leveraging_rule", rule, "bag", rules)? {
                 "me" => LeveragingRule::Me,
                 "half" => LeveragingRule::Half,
                 "wt" => LeveragingRule::Wt,
@@ -614,9 +614,10 @@ pub(super) fn validate_wrapper(spec: &Spec, no: &mut Refusals) {
     let mut inner = Refusals::new();
     base.validate_model(&mut inner);
     let prefix = format!("spec {:?}: ", spec.name);
+    let where_base = format!("{prefix}base: ");
     for p in inner.problems() {
         let p = p.strip_prefix(prefix.as_str()).unwrap_or(p);
-        no.refuse(format!("{prefix}base: {p}"));
+        no.refuse(format!("{where_base}{p}"));
     }
     let decay = spec
         .decays()

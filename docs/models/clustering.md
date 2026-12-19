@@ -771,7 +771,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-A row of class $c$ and weight $w$, after its read, gives copy $i$ the error $e_i = 1$ if its pre-row class differs from $c$, else $0$, and its detector takes $e_i$; a rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value` (`1`, or `6` under leveraging bagging, whose `leveraging_rule` sets other draws). The pool is the mean of the copies' probabilities, and the emitted forecast maps it through a Bayes mixture over a grid of 105 maps
+A row of class $c$ and weight $w$, after its read, gives copy $i$ the error $e_i = 1$ if its pre-row class differs from $c$, else $0$, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value` (`1`, or `6` under leveraging bagging, whose `leveraging_rule` sets other draws). The pool is the mean of the copies' probabilities, and the emitted forecast maps it through a Bayes mixture over a grid of 105 maps
 
 ```math
 q_k = (1 - g)\,\frac{p_k^{\,b}}{\sum_c p_c^{\,b}} + \frac{g}{K}

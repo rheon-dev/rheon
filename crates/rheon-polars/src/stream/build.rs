@@ -432,9 +432,13 @@ fn ensemble_base(
     decay: Decay,
     group_hash: u64,
 ) -> Result<rheon_core::EnsembleBase, String> {
-    let base = spec
-        .base_spec()
-        .ok_or_else(|| format!("spec {:?} wraps no base", spec.name))??;
+    let base = spec.base_spec().ok_or_else(|| {
+        format!(
+            "spec {:?}: it wraps no base, which is a defect in rheon. Open an issue at \
+                 https://github.com/rheon-dev/rheon/issues with this message.",
+            spec.name
+        )
+    })??;
     let m = build_one_for(&base, decay, group_hash)?;
     rheon_core::EnsembleBase::from_model_state(m.state().model).map_err(|other| {
         format!(

@@ -131,9 +131,7 @@ def test_online_bagging_wraps_a_finished_spec():
     tree = rp.spec.hoeffding_tree_regressor(
         "m", targets=["y"], features=["x0", "x1"], grace_period=50.0
     )
-    assert rp.spec.online_bagging(tree, method="adwin") == _bag(
-        base=tree["model"], method="adwin"
-    )
+    assert rp.spec.online_bagging(tree, method="adwin") == _bag(base=tree["model"], method="adwin")
     with pytest.raises(ValueError, match="calibration"):
         rp.spec.online_bagging(tree, calibration=False)
 

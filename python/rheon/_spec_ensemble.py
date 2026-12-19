@@ -305,9 +305,9 @@ def online_bagging_regressor(
     emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Online bagging of a base regressor: each member learns a ``Poisson`` resample of the rows.
+    """Online bagging of a regression model: each member learns a ``Poisson`` resample of the rows.
 
-    Use it to make a single regressor steadier, or to follow a stream whose
+    Use it to make a single regression model steadier, or to follow a stream whose
     relation moves: each of ``n_models`` copies of the base learns each row
     a ``Poisson`` number of times, so the members differ as bootstrap
     resamples do, and the emitted predictions are their mean (or median).
@@ -691,11 +691,12 @@ def _unwrapped(
     fn: str, spec: dict[str, Any]
 ) -> tuple[str, dict[str, Any], list[str] | None, int | None]:
     """A finished spec's name, its model table without ``classes`` and
-    ``max_state_bytes``, its classes (``None`` for a regressor) and its
+    ``max_state_bytes``, its classes (``None`` for a regression model) and its
     byte cap (``None`` where it sets none), both of which are a wrapper's."""
     if not isinstance(spec, dict) or not isinstance(spec.get("model"), dict):
+        who = f"rheon.spec.{fn}"
         msg = (
-            f"rheon.spec.{fn}: spec must be a spec a builder returned, a dict with a model, "
+            f"{who}: spec must be a spec a builder returned, a dict with a model, "
             f"but it is {type(spec).__name__}. Build the base's spec first, as "
             "rheon.spec.hoeffding_tree_classifier(...)."
         )
@@ -728,14 +729,27 @@ def online_bagging(
     lists ``classes``) or :func:`online_bagging_regressor`, and its
     ``classes`` and ``max_state_bytes`` move to the wrapper. The keyword
     arguments are the wrapper's, as those builders document them;
-    ``aggregation`` is a regressor's and ``calibration`` a classifier's.
+    ``aggregation`` is a regression model's and ``calibration`` a classifier's.
+
+    .. rubric:: Parameters
+
+    ``spec``
+        A spec a builder of :mod:`rheon.spec` returned. Its model becomes the
+        base; its other keys stay the wrapper's.
+    the keyword arguments
+        The wrapper's settings, as :func:`online_bagging_classifier` and
+        :func:`online_bagging_regressor` document them.
+
+    .. rubric:: Returns
+
+    The wrapper's spec dict, under the spec's name.
 
     .. rubric:: Raises
 
     ``TypeError``
         For a ``spec`` that is not a dict with a ``model``.
     ``ValueError``
-        For a regressor's ``calibration`` or a classifier's
+        For a regression model's ``calibration`` or a classifier's
         ``aggregation``. The spec's checks (the base's kind and settings,
         the wrapper's settings) run where every spec is checked.
 
@@ -769,12 +783,12 @@ def online_bagging(
     if classes is None and not calibration:
         msg = (
             f"{who}: calibration is a classifier's setting, and the spec's model is a "
-            "regressor. Leave calibration out."
+            "regression model. Leave calibration out."
         )
         raise ValueError(msg)
     if classes is not None and aggregation != "mean":
         msg = (
-            f"{who}: aggregation is a regressor's setting, and the spec's model classifies. "
+            f"{who}: aggregation is a regression model's setting, and the spec's model classifies. "
             "Leave aggregation out."
         )
         raise ValueError(msg)
@@ -818,6 +832,18 @@ def online_boosting(
     ``classes`` and ``max_state_bytes`` move to the wrapper. The keyword
     arguments are the wrapper's, as that builder documents them.
 
+    .. rubric:: Parameters
+
+    ``spec``
+        A spec a builder of :mod:`rheon.spec` returned. Its model becomes the
+        base; its other keys stay the wrapper's.
+    the keyword arguments
+        The wrapper's settings, as :func:`online_boosting_classifier` document them.
+
+    .. rubric:: Returns
+
+    The wrapper's spec dict, under the spec's name.
+
     .. rubric:: Raises
 
     ``TypeError``
@@ -855,8 +881,8 @@ def online_boosting(
     if classes is None:
         msg = (
             f"spec {quoted(name)}: online_boosting() boosts a classifier, and the spec's model "
-            f"{base.get('type')!r} lists no classes. Wrap a classifier's spec, or bag a "
-            "regressor with rheon.spec.online_bagging."
+            f"{base.get('type')!r} lists no classes. Pass a classifier's spec, or bag a "
+            "regression model with rheon.spec.online_bagging."
         )
         raise ValueError(msg)
     model: dict[str, Any] = {

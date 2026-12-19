@@ -252,10 +252,11 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let cap = cfg.cap();
         if cap < min_needed {
             return Err(format!(
-                "{OWNER}: {} members need {min_needed} bytes, past {}. {} or reduce n_models.",
-                cfg.n_models,
-                crate::cap_words::cap_paren(cap),
-                crate::cap_words::raise_at_least(min_needed),
+                "{OWNER}: {n} members need {min_needed} bytes, past {cap_w}. {raise_w} or \
+                 reduce n_models.",
+                n = cfg.n_models,
+                cap_w = crate::cap_words::cap_paren(cap),
+                raise_w = crate::cap_words::raise_at_least(min_needed),
             ));
         }
 
