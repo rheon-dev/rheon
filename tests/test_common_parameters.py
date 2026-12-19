@@ -24,11 +24,16 @@ The relations:
   bit, field for field.
 - a weight column of ones is no weight column.
 - weight ``k`` is the row repeated ``k`` times at one clock instant, where
-  the model sums weight as a count: ``rls``, ``marginal``, ``ewridge`` with
-  its Kish-reading gate off, ``kalman`` with a fixed ``obs_var`` (past the
-  stream's first instant, where its prior is sized on one row). The other
-  kinds read a weight differently by design (a Kish correction, a count of
-  rows, a step size: ``tests/test_weight_scale.py``'s table).
+  the model sums weight as a count: ``marginal``, ``ewridge`` with its
+  Kish-reading gate off, ``kalman`` with a fixed ``obs_var`` (past the
+  stream's first instant, where its prior is sized on one row). ``rls`` and
+  ``ewridge`` under ``ridge_scale="sum"`` sum weight as a count but size
+  their prior in rows of the rows' decayed mean weight, to which a row of
+  weight ``k`` is one row: for them every row at weight ``k`` is ``k``
+  copies of every row under ``k`` times the prior, and at uneven weights
+  the two part by the prior's share, which fades with it. The other kinds
+  read a weight differently by design (a Kish correction, a count of rows,
+  a step size: ``tests/test_weight_scale.py``'s table).
 - the order the features are listed in moves no number: each field is the
   same once the names are mapped.
 - a temporal clock with duration parameters is a seconds clock with the
@@ -171,14 +176,21 @@ COPIES: dict[str, dict[str, Any]] = {
         "max_error_inflation": math.inf,
         "solve_every": 0,
     },
-    # The default ``min_weight`` floor reads Kish's size, (Σw)²/Σw², on which
-    # a row of weight 2 is fewer rows than its two copies by design; a floor
-    # that is given reads ``weight_sum``, on which they are the same. The
-    # default's count, given: the two features and the intercept. The noise
-    # gate's bound reads Kish's size too, so it is off here, as on ``ewridge``.
-    "rls": {"min_weight": 3.0, "max_error_inflation": math.inf},
     "marginal": {},
     "kalman": {"obs_var": 1.0, "min_weight": 3.0, "max_error_inflation": math.inf},
+}
+#: The kinds whose sums read weight ``k`` as ``k`` copies but whose prior
+#: counts rows of the rows' decayed mean weight (task 788), with the gates
+#: that read Kish's size off as in ``COPIES``, and the name of the prior's
+#: size. ``rls``: the default ``min_weight`` floor reads Kish's size,
+#: (Σw)²/Σw², on which a row of weight 2 is fewer rows than its two copies
+#: by design; a floor that is given reads ``weight_sum``, on which they are
+#: the same (the default's count, given: the two features and the
+#: intercept); the noise gate's bound reads Kish's size too. ``ewridge``
+#: under ``ridge_scale="sum"``: ``COPIES``' gates.
+PRIOR_COPIES: dict[str, tuple[str, dict[str, Any], str]] = {
+    "rls": ("rls", {"min_weight": 3.0, "max_error_inflation": math.inf}, "delta"),
+    "ewridge_sum": ("ewridge", {**COPIES["ewridge"], "ridge_scale": "sum"}, "ridge"),
 }
 #: The columns of a state's table that report how the decay was spelled
 #: (``marginal``'s table names its ``half_life`` or its ``lam``).
@@ -527,36 +539,28 @@ def test_a_weight_of_ones_is_no_weight(variant: str):
 
 #: Weight ``k`` against ``k`` copies: the copies' sums add in another order
 #: than one multiplication, so the last bits may differ. Measured
-#: 2026-10-25, worst of 50 seeds: 1.3e-15 (``marginal``), 1.4e-14
-#: (``rls``), 1.6e-14 (``kalman``), 2.8e-14 (``ewridge``, seed 15).
+#: 2026-10-25, worst of 50 seeds: 1.3e-15 (``marginal``), 1.6e-14
+#: (``kalman``), 2.8e-14 (``ewridge``, seed 15).
 COPIES_RTOL = 1e-12
+#: Every row at weight ``k`` against ``k`` copies of every row under ``k``
+#: times the prior: worst of 50 seeds 3.2e-14 in ``pred`` (``rls``) and
+#: 2.5e-14 (sum-scale ``ewridge``), k 2 and 3, with and without decay
+#: (Fable, 2026-12-19), and 3.9e-14 over every field, the coefficients
+#: included (2026-12-19). Before 788, when the prior was absolute, it
+#: failed by 0.23 to 0.37.
+PRIOR_COPIES_RTOL = 1e-13
+#: Uneven ``k`` (a third of the rows doubled) against the copies at the
+#: same prior: the two differ by the prior's share, which fades with it.
+#: Past ``PRIOR_COPIES_BURN`` rows at a half-life of 50 the gap in ``pred``
+#: was at most 2.2e-6 at a prior of 1 and 2.2e-5 at 10, worst of 50 seeds
+#: (Fable, 2026-12-19); a gap that does not fade fails the bound.
+PRIOR_COPIES_GAP = 1e-4
+PRIOR_COPIES_BURN = 300
 
 
-@pytest.mark.parametrize(
-    ("variant", "seed"), _seeded(sorted(COPIES), essential=("ewridge", "rls", "marginal"))
-)
-def test_a_weight_k_is_k_copies_of_the_row(variant: str, seed: int, request: pytest.FixtureRequest):
-    if variant == "rls":
-        # Open (PLAN 788, for the coordinator): `rls`'s prior counts rows of
-        # the learned rows' decayed mean weight, and a row of weight 2 is one
-        # row of twice the mean where its two copies are two rows of 1 (here
-        # 0.092 of `1 + |v|` apart in `pred_y`). Counting the rows of one
-        # instant as one, as `kalman` sizes its prior, would make the two
-        # agree and leave weights times a constant free, but would move
-        # unit-weight streams whose stamps tie. Strict, so a resolution shows.
-        request.applymarker(
-            pytest.mark.xfail(
-                strict=True, reason="a weight k is not k copies under 788's mean weight"
-            )
-        )
-    df = _stream(seed)
-    # The first row is single: kalman sizes its prior at the stream's weight
-    # scale on the first row that observes a target, and before any instant
-    # has closed that scale is the row's own weight, which copies split
-    # (its module doc, "The noise estimate"). From the second instant on the
-    # scale counts the rows of an instant together.
-    k = np.where((np.arange(N) % 3 == 0) & (np.arange(N) > 0), 2, 1)
-    weighted = df.with_columns(k=pl.Series(k.astype(np.float64)))
+def _copies(df: pl.DataFrame, k: np.ndarray) -> tuple[pl.DataFrame, np.ndarray, np.ndarray]:
+    """Each row repeated ``k`` times at its stamp, at weight 1, and each
+    original row's first and last copy."""
     copies = (
         df.with_row_index("i")
         .select(pl.all().repeat_by(pl.Series(k)).explode())
@@ -567,26 +571,138 @@ def test_a_weight_k_is_k_copies_of_the_row(variant: str, seed: int, request: pyt
         .group_by("i", maintain_order=True)
         .agg(first=pl.col("r").first(), last=pl.col("r").last())
     )
+    return copies.drop("i"), ends["first"].to_numpy(), ends["last"].to_numpy()
+
+
+def _as_rows(b, first: np.ndarray, last: np.ndarray):
+    """The copies' run read at the original rows: a row's output is read
+    before its update and its coefficients after, the first copy's and the
+    last copy's."""
+    rows = b[0][first]
+    post = [c for c in ("coef", "support_coef") if c in rows.columns]
+    return rows.with_columns(b[0][last].select(post)), b[1]
+
+
+#: A third of the rows doubled. The first row is single: kalman sizes its
+#: prior at the stream's weight scale on the first row that observes a
+#: target, and before any instant has closed that scale is the row's own
+#: weight, which copies split (its module doc, "The noise estimate"). From
+#: the second instant on the scale counts the rows of an instant together.
+UNEVEN_K = np.where((np.arange(N) % 3 == 0) & (np.arange(N) > 0), 2, 1)
+
+
+@pytest.mark.parametrize(
+    ("variant", "seed"), _seeded(sorted(COPIES), essential=("ewridge", "marginal"))
+)
+def test_a_weight_k_is_k_copies_of_the_row(variant: str, seed: int):
+    df = _stream(seed)
+    weighted = df.with_columns(k=pl.Series(UNEVEN_K.astype(np.float64)))
+    copies, first, last = _copies(df, UNEVEN_K)
     every = {} if variant == "marginal" else {"coef_every": 0}
     kw = _clocked(weight="k", **every, **COPIES[variant])
     a = run(variant, weighted, **kw)
-    b = run(variant, copies.drop("i"), **kw)
+    b = run(variant, copies, **kw)
     assert_live(a, variant)
     assert_differs(
         a, run(variant, df, **_clocked(**every, **COPIES[variant])), f"{variant}: the weights"
     )
-    # A row's output is read before its update and its coefficients after:
-    # the first copy's and the last copy's.
-    b_rows = b[0][ends["first"].to_numpy()]
-    post = [c for c in ("coef", "support_coef") if c in b_rows.columns]
-    b_rows = b_rows.with_columns(b[0][ends["last"].to_numpy()].select(post))
     assert_same(
         a,
-        (b_rows, b[1]),
+        _as_rows(b, first, last),
         rtol=COPIES_RTOL,
         skip=KISH.get(variant, ()),
         label=f"{variant}: weight k vs k copies",
     )
+
+
+def _prior_cases():
+    """(kind, k, half-life, seed): seed 5 at k 2 and a half-life of 50 is
+    essential; seed 5 elsewhere is extended; every other seed is in the
+    oracle-grid tier."""
+    ext = pytest.mark.extended(reason="every k and half-life")
+    grid = pytest.mark.oracle_grid(reason="the worst of 50 seeds")
+    out = []
+    for kind in sorted(PRIOR_COPIES):
+        for k in (2, 3):
+            for hl in (50.0, math.inf):
+                for seed in range(SEEDS):
+                    if seed == SEED and k == 2 and hl == 50.0:
+                        out.append((kind, k, hl, seed))
+                    else:
+                        mark = ext if seed == SEED else grid
+                        out.append(pytest.param(kind, k, hl, seed, marks=mark))
+    return out
+
+
+@pytest.mark.parametrize(("kind", "k", "half_life", "seed"), _prior_cases())
+def test_every_row_at_weight_k_is_k_copies_under_k_times_the_prior(
+    kind: str, k: int, half_life: float, seed: int
+):
+    """``rls``'s prior and sum-scale ``ewridge``'s ridge count rows of the
+    rows' decayed mean weight: a row of weight ``k`` is one row to that
+    count, so the copies relation leaves the prior. What holds is the sums':
+    with every row at weight ``k`` the mean weight is ``k`` and never moves,
+    and ``k`` copies of every row under a prior ``k`` times as large are
+    the same fit, field for field and null for null."""
+    variant, gates, size = PRIOR_COPIES[kind]
+    df = _stream(seed)
+    copies, first, last = _copies(df, np.full(N, k))
+    kw = _clocked(weight="k", coef_every=0, half_life=half_life, **gates)
+    a = run(variant, df.with_columns(k=pl.lit(float(k))), **kw, **{size: 1.0})
+    b = run(variant, copies, **kw, **{size: float(k)})
+    assert_live(a, kind)
+    assert_differs(a, run(variant, copies, **kw, **{size: 1.0}), f"{kind}: the prior's size")
+    assert_same(
+        a,
+        _as_rows(b, first, last),
+        rtol=PRIOR_COPIES_RTOL,
+        label=f"{kind}: weight {k} vs {k} copies under {size} x {k}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "prior", "seed"),
+    [
+        (kind, prior, seed)
+        if seed == SEED and prior == 1.0
+        else pytest.param(
+            kind,
+            prior,
+            seed,
+            marks=pytest.mark.extended(reason="every prior")
+            if seed == SEED
+            else pytest.mark.oracle_grid(reason="the worst of 50 seeds"),
+        )
+        for kind in sorted(PRIOR_COPIES)
+        for prior in (1.0, 10.0)
+        for seed in range(SEEDS)
+    ],
+)
+def test_uneven_weights_part_from_their_copies_by_the_priors_share(
+    kind: str, prior: float, seed: int
+):
+    """At uneven weights a row of weight 2 is one row of twice the mean to
+    the prior's count and its two copies are two rows of 1, so the two
+    streams differ, by the prior's share of the fit. That share fades with
+    the prior: past ``PRIOR_COPIES_BURN`` rows (a window of this test, not a
+    guard in the model) the predictions agree within ``PRIOR_COPIES_GAP``,
+    and the rows each withholds are the same."""
+    variant, gates, size = PRIOR_COPIES[kind]
+    df = _stream(seed)
+    copies, first, last = _copies(df, UNEVEN_K)
+    kw = _clocked(weight="k", coef_every=0, half_life=50.0, **gates, **{size: prior})
+    a = run(variant, df.with_columns(k=pl.Series(UNEVEN_K.astype(np.float64))), **kw)
+    b = _as_rows(run(variant, copies, **kw), first, last)
+    assert_differs(a, b, f"{kind}: weight k vs k copies")
+    x = a[0]["pred_y"].to_numpy().astype(float)
+    y = b[0]["pred_y"].to_numpy().astype(float)
+    assert np.array_equal(np.isnan(x), np.isnan(y)), f"{kind}: the withheld rows differ"
+    ok = ~np.isnan(x)
+    ok[:PRIOR_COPIES_BURN] = False
+    assert ok.sum() > 50, "the comparison would be empty"
+    gap = float((np.abs(x - y)[ok] / np.maximum(1.0, np.maximum(np.abs(x), np.abs(y))[ok])).max())
+    print(f"{kind} at {size} {prior:g}: past row {PRIOR_COPIES_BURN}, gap {gap:.2e}")
+    assert gap <= PRIOR_COPIES_GAP, (kind, prior, gap)
 
 
 def _reordered(
