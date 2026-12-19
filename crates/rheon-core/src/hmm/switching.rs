@@ -18,7 +18,7 @@
 //! states, and statsmodels' `MarkovRegression` with the lags as `exog`
 //! computes the same filter. Hamilton's mean form, `yₜ − μₛₜ = Σᵢ φᵢ (yₜ₋ᵢ −
 //! μₛₜ₋ᵢ)` (`MarkovAutoregression`), filters over `K^(p+1)` joint states and
-//! has no closed-form M-step; PLAN 814 holds it, with its cost.
+//! has no closed-form M-step; PLAN 817 holds it, with its cost.
 //!
 //! # The filter
 //!
