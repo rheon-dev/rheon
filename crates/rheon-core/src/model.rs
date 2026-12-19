@@ -148,6 +148,10 @@ pub enum Reason {
     /// `max_state_bytes` merged its smallest magnitudes into, which states
     /// no accuracy.
     LevelCollapsed,
+    /// The row's feature is no category its likelihood declares: a code
+    /// under `ew_class`'s categorical naive Bayes that is not an integer
+    /// from 0 to its feature's count of categories less one.
+    FeatureNotACategory,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).

@@ -3573,7 +3573,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading covariance regularizer (`reg_param`).
+        // Fixed priors and a covariance regularizer (`reg_param`).
         case!(
             "ew_class_priors_reg",
             "EwClass",
@@ -3583,10 +3583,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.2, 0.3, 0.5]),
                     reg_param: Some(0.15),
-                    var_smoothing: None,
+                    ..Default::default()
                 },
             )
             .unwrap(),
@@ -3612,7 +3612,7 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
-        // Fixed priors and non-fading variance floor (`var_smoothing`) on diagonal.
+        // Fixed priors and a variance floor (`var_smoothing`) on diagonal.
         case!(
             "ew_class_var_smoothing",
             "EwClass",
@@ -3623,10 +3623,10 @@ pub fn all() -> Vec<Case> {
                     precision_prior: 0.0,
                     ..ew_class_cfg()
                 },
-                rheon_core::EwClassOpts {
+                EwClassOpts {
                     priors: Some(vec![0.25, 0.25, 0.5]),
-                    reg_param: None,
                     var_smoothing: Some(1e-2),
+                    ..Default::default()
                 },
             )
             .unwrap(),
@@ -7207,6 +7207,7 @@ pub fn all() -> Vec<Case> {
     .chain(corrchange_clock::cases())
     .chain(smooth_span::cases())
     .chain(shrink_diag::cases())
+    .chain(naive_bayes::cases())
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
     .chain(kish_floor::cases())
@@ -7912,6 +7913,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 mod corrchange_clock;
 mod gate_bound;
 mod kish_floor;
+mod naive_bayes;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod shrink_diag;

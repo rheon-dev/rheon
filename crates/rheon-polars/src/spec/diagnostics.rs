@@ -243,6 +243,11 @@ impl ModelKind {
                     bin_refit_span: Some(_),
                     ..
                 }
+        ) || matches!(
+            // A discrete naive Bayes likelihood's classes, which its
+            // categories size (PLAN 808).
+            self,
+            ModelKind::EwClass { likelihood: Some(l), .. } if l != "gaussian"
         )
     }
 }

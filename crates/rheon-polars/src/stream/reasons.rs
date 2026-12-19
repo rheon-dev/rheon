@@ -16,7 +16,7 @@ use rheon_core::Reason;
 /// The first three are the stream's own gates, in their precedence when
 /// several apply; the rest are the models' own reasons ([`Reason`]), which
 /// the stream names where no gate of its own withheld the row.
-pub const WITHHELD_REASONS: [&str; 18] = [
+pub const WITHHELD_REASONS: [&str; 19] = [
     "below_min_settled_frac",
     "below_min_weight",
     "above_max_error_inflation",
@@ -37,6 +37,9 @@ pub const WITHHELD_REASONS: [&str; 18] = [
     // The stream's own, after the models' (append-only): a window a file
     // of an earlier version keyed by label time, still inside it.
     "inherited_label_window",
+    // A model's own again, at the next code: a categorical feature's code
+    // outside the categories its spec declares (PLAN 808).
+    "feature_not_a_category",
 ];
 
 /// Every reason any spec can name ([`WITHHELD_REASONS`]): the same for
@@ -72,6 +75,7 @@ pub(super) const fn code_of(r: Reason) -> u8 {
         Reason::OutsideLinkRange => 15,
         Reason::OnBound => 16,
         Reason::LevelCollapsed => 17,
+        Reason::FeatureNotACategory => 19,
     }
 }
 
@@ -98,6 +102,7 @@ mod tests {
             (Reason::OutsideLinkRange, "outside_link_range"),
             (Reason::OnBound, "on_bound"),
             (Reason::LevelCollapsed, "level_collapsed"),
+            (Reason::FeatureNotACategory, "feature_not_a_category"),
         ];
         for (r, name) in named {
             let code = code_of(r);

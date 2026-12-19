@@ -305,7 +305,7 @@ pub use ensemble::{
     OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg,
     OnlineModelMember, PoolCalibrator, PoolLean,
 };
-pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts};
+pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts, Likelihood, NaiveBayes};
 pub use ewcov::{
     EwCov, EwCovCfg, EwCovDiag, EwCovModel, EwCovStat, LowerTriangle, Pca, TargetMoments,
     partial_corr, variance_is_usable,

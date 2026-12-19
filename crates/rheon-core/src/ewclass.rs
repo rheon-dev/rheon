@@ -119,11 +119,19 @@ pub struct EwClassOpts {
     /// scikit-learn's `GaussianNB(var_smoothing=...)`).
     #[serde(default)]
     pub var_smoothing: Option<f64>,
+    /// A discrete naive Bayes likelihood in place of the Gaussian
+    /// ([`NaiveBayes`], PLAN 808). Absent for the Gaussian, and then not
+    /// written, so a state without it keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub naive_bayes: Option<NaiveBayes>,
 }
 
 impl EwClassOpts {
     pub fn is_empty(&self) -> bool {
-        self.priors.is_none() && self.reg_param.is_none() && self.var_smoothing.is_none()
+        self.priors.is_none()
+            && self.reg_param.is_none()
+            && self.var_smoothing.is_none()
+            && self.naive_bayes.is_none()
     }
 }
 
@@ -259,8 +267,14 @@ impl EwClassCfg {
         let reg_param = opts.and_then(|o| o.reg_param);
         let var_smoothing = opts.and_then(|o| o.var_smoothing);
         let priors = opts.and_then(|o| o.priors.as_deref());
+        // Under a discrete likelihood, its own check names the Gaussian's
+        // regularizers it refuses ([`NaiveBayes`]).
+        let nb = opts.is_some_and(|o| o.naive_bayes.is_some());
         let has_reg = reg_param.is_some() || var_smoothing.is_some();
-        if has_reg {
+        if let Some((nb, o)) = opts.and_then(|o| Some((o.naive_bayes.as_ref()?, o))) {
+            // The discrete likelihoods' own checks, the ridge's among them.
+            nb.check(self, o, &mut no);
+        } else if has_reg {
             if !(self.precision_prior.is_finite() && self.precision_prior >= 0.0) {
                 no.refuse(format!(
                     "ew_class: precision_prior must be finite and at least 0 when reg_param or \
@@ -277,6 +291,7 @@ impl EwClassCfg {
             ));
         }
         if let Some(r) = reg_param
+            && !nb
             && !(r.is_finite() && (0.0..=1.0).contains(&r))
         {
             no.refuse(format!(
@@ -284,7 +299,7 @@ impl EwClassCfg {
                  reg_param to a fraction in [0, 1], such as 0.1."
             ));
         }
-        if let Some(v) = var_smoothing {
+        if let Some(v) = var_smoothing.filter(|_| !nb) {
             if !(v.is_finite() && v >= 0.0) {
                 no.refuse(format!(
                     "ew_class: var_smoothing must be finite and at least 0, but it is {v}. Set \
@@ -336,7 +351,7 @@ impl EwClassCfg {
             self.window_every,
             self.max_rows_between_snapshots,
         ));
-        if let Some(sh) = &self.shrinkage {
+        if let Some(sh) = self.shrinkage.as_ref().filter(|_| !nb) {
             no.take(sh.validate("ew_class", self.n_features));
             if reg_param.is_some() {
                 no.refuse(
@@ -559,6 +574,10 @@ struct ScoreWork {
     shrunk: Vec<f64>,
     dev: Vec<f64>,
     cu: Vec<f64>,
+    /// A discrete likelihood's row as its classes learn it, and the
+    /// complement's class sums ([`naive_bayes`]).
+    nb_x: Vec<f64>,
+    nb_sums: Vec<f64>,
 }
 
 /// The `shared` shape's buffers, kept between rows as [`ScoreWork`]'s
@@ -822,9 +841,15 @@ impl EwClass {
                     .map(|c| if windowed { c } else { c.without_runs() })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // A discrete likelihood's classes keep its slots
+        // ([`naive_bayes`]).
+        let width = opts
+            .as_ref()
+            .and_then(|o| o.naive_bayes.as_ref())
+            .map_or(cfg.n_features, |nb| nb.width(cfg.n_features));
         let diag_classes = (0..if diagonal { cfg.n_classes } else { 0 })
             .map(|_| {
-                EwCovDiag::with_precision_prior(cfg.n_features, cov_prior)
+                EwCovDiag::with_precision_prior(width, cov_prior)
                     .map(|c| if windowed { c } else { c.without_runs() })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1183,11 +1208,12 @@ impl EwClass {
     /// were the whole history's, beside a windowed weight and windowed
     /// scores (review round 4, CE1).
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
+        let width = self.class_width();
         let means = |w: f64, m: &[f64]| {
             if w > 0.0 {
                 m.to_vec()
             } else {
-                vec![f64::NAN; self.cfg.n_features]
+                vec![f64::NAN; width]
             }
         };
         let view = self.view();
@@ -1434,9 +1460,11 @@ impl EwClass {
     /// its own in and gets the stale ones rebuilt; `predict` has only `&self`
     /// and reads whatever is ready, factorizing the rest without keeping it.
     /// `work` is the buffers the scores are formed in ([`ScoreWork`]).
+    #[allow(clippy::too_many_arguments)]
     fn score(
         &self,
         x: &[f64],
+        lam: f64,
         valid: bool,
         solve_failed: &mut bool,
         mut factors: Option<&mut Factors>,
@@ -1456,6 +1484,8 @@ impl EwClass {
             shrunk,
             dev: _,
             cu: _,
+            nb_x: _,
+            nb_sums,
         } = work;
         let nc = self.cfg.n_classes;
         let k = self.cfg.n_features;
@@ -1495,8 +1525,10 @@ impl EwClass {
         // ln π_c − ½ ln det M_c − ½ q_c per class; −∞ where n_c = 0.
         ell.clear();
         ell.resize(nc, f64::NEG_INFINITY);
-        match self.cfg.covariance {
-            Covariance::Full => {
+        match (self.naive_bayes(), self.cfg.covariance) {
+            // A discrete likelihood's counts, decayed to the row.
+            (Some(nb), _) => nb.scores(x, lam, diag, weights, log_prior, nb_sums, ell),
+            (None, Covariance::Full) => {
                 delta.clear();
                 delta.resize(k, 0.0);
                 for c in 0..nc {
@@ -1560,7 +1592,7 @@ impl EwClass {
                     }
                 }
             }
-            Covariance::Shared => {
+            (None, Covariance::Shared) => {
                 // M = Σ_c π_c (C_c + r_c I) (or `(1 - r) * S + r * I + Σ_c π_c r_c I`
                 // under `reg_param`), then every class's quadratic form against it
                 // from one factorization: the factor `quad_forms_logdet` makes, its
@@ -1645,7 +1677,7 @@ impl EwClass {
                     }
                 }
             }
-            Covariance::Diagonal => {
+            (None, Covariance::Diagonal) => {
                 // Non-fading `var_smoothing` floor pooled from the class moments
                 // via the law of total variance: no new state.
                 let eps = match var_smoothing {
@@ -1891,6 +1923,16 @@ impl OnlineModel for EwClass {
             *out = refused;
             return;
         }
+        // A row a discrete likelihood cannot read reports nothing and is
+        // learned as a row of weight 0, every feature 0 (a code every
+        // feature declares), as `garch` refuses an input below 0.
+        if let Some(reason) = self.naive_bayes().and_then(|nb| nb.refuses(x)) {
+            let zeros = vec![0.0; x.len()];
+            self.step_row_into(&zeros, y, d_clock, 0.0, out);
+            out.pred.fill(f64::NAN);
+            out.withhold(reason);
+            return;
+        }
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
         if !std::mem::take(&mut self.settle_held) {
@@ -1906,6 +1948,7 @@ impl OnlineModel for EwClass {
         let mut work = std::mem::take(&mut self.work);
         self.score(
             x,
+            lam,
             valid,
             &mut failed,
             Some(&mut factors),
@@ -1919,6 +1962,17 @@ impl OnlineModel for EwClass {
         }
         let learn = valid && weight > 0.0 && weight.is_finite();
         let label = if learn { self.label(y) } else { None };
+        // The row a discrete likelihood's class learns: its indicators or
+        // categories ([`naive_bayes`]); `x` itself otherwise.
+        let mut nb_x = std::mem::take(&mut self.work.nb_x);
+        let counts = self.naive_bayes().is_some();
+        let xt: &[f64] = match self.naive_bayes() {
+            Some(nb) if label.is_some() && nb.transforms() => {
+                nb.transform_into(x, &mut nb_x);
+                &nb_x
+            }
+            _ => x,
+        };
         // A window without decay subtracts its snapshots' Kish sums as pairs
         // (PLAN 778): kept from the first row, or from the first after a
         // state saved before them is loaded, for every class.
@@ -1945,7 +1999,7 @@ impl OnlineModel for EwClass {
                     m.absorb(x, w);
                 } else if let Some(m) = snap.diag_classes.get_mut(c) {
                     from.get_or_insert(m.rows);
-                    m.absorb(x, w);
+                    m.absorb(xt, w);
                 }
                 snap.n_eff += w;
             });
@@ -2028,11 +2082,17 @@ impl OnlineModel for EwClass {
         }
         for (c, cov) in self.diag_classes.iter_mut().enumerate() {
             if label == Some(c) {
-                cov.update(x, lam, weight);
+                // A count reads no variance.
+                if counts {
+                    cov.update_mean_only(xt, lam, weight);
+                } else {
+                    cov.update(x, lam, weight);
+                }
             } else {
                 cov.decay(lam);
             }
         }
+        self.work.nb_x = nb_x;
         if let (Some(c), Some(win)) = (label, self.win.as_mut())
             && let (Some(firsts), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))
             && let Some(first) = firsts.get_mut(c)
@@ -2108,6 +2168,9 @@ impl OnlineModel for EwClass {
                 }
                 crate::model::check_cfg("ew_class", m.cfg.validate_with_opts(m.opts.as_ref()))?;
                 let (k, nc) = (m.cfg.n_features, m.cfg.n_classes);
+                // A diagonal class's slots: the features, or a discrete
+                // likelihood's categories.
+                let kd = m.class_width();
                 let diagonal = matches!(m.cfg.covariance, Covariance::Diagonal);
                 // A `diagonal` state saved before schema 66 kept every
                 // class's whole co-moments, and every snapshot its window
@@ -2151,7 +2214,7 @@ impl OnlineModel for EwClass {
                 if kept != nc
                     || other != 0
                     || m.classes.iter().any(|c| !c.has_shape(k))
-                    || m.diag_classes.iter().any(|c| !c.has_shape(k))
+                    || m.diag_classes.iter().any(|c| !c.has_shape(kd))
                     || m.win.is_some() != m.cfg.window.is_some()
                     || !shrink_ok
                 {
@@ -2173,7 +2236,7 @@ impl OnlineModel for EwClass {
                     kept == nc
                         && other == 0
                         && s.classes.iter().all(|c| c.has_shape(k))
-                        && s.diag_classes.iter().all(|c| c.has_shape(k))
+                        && s.diag_classes.iter().all(|c| c.has_shape(kd))
                         && s.classes.iter().enumerate().all(|(i, c)| {
                             c.low_part_follows(m.classes.get(i).and_then(EwCov::q_lo))
                         })
@@ -4436,5 +4499,10 @@ mod tests {
 
 #[cfg(test)]
 mod shrink_tests;
+
+mod naive_bayes;
+pub use naive_bayes::{Likelihood, NaiveBayes};
+#[cfg(test)]
+mod naive_bayes_tests;
 
 mod settle;

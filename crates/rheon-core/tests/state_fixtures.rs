@@ -2690,6 +2690,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/naive_bayes.rs"]
+mod naive_bayes;
 #[path = "state_fixtures_parts/own_size_788.rs"]
 mod own_size_788;
 #[path = "state_fixtures_parts/per_node.rs"]

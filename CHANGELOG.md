@@ -195,6 +195,43 @@ functions or window operators, outside the `Moves:` grammar.
   rows, one number a row for each of the two, and, with no refit, one
   number a waiting target under the log link; a state saved without
   either loads and goes on to the bit.
+- **Naive Bayes over counts, indicators and categories: `ew_class(likelihood=)`
+  (PLAN 808).** Beside `"gaussian"` (the covariance shapes, Gaussian naive
+  Bayes being `covariance_type="diag"`, still its one path),
+  `likelihood="multinomial"`, `"bernoulli"` (with `binarize`, default 0),
+  `"complement"` (with `norm`) and `"categorical"` (with `n_categories`, one
+  count of codes `0..m_j` a feature), each smoothed by `alpha` (default 1).
+  Each class keeps decayed weighted counts in mean form on the `"diag"`
+  class's accumulator, its means alone stepped, so the class prior, the
+  decay, `window_size`, late labels and the Kish floor are the Gaussian
+  forms' own, and a row is scored on the counts decayed to its own clock.
+  The fit is exact: every row's posteriors equal scikit-learn's
+  `MultinomialNB`, `BernoulliNB`, `ComplementNB` (both `norm`s) and
+  `CategoricalNB` (`min_categories` set) refitted on the learned rows
+  before it with `sample_weight = w * 0.5 ** (age / half_life)`, within
+  1e-12 at no decay and under decay, and within 1e-11 under a window
+  (`tests/test_second_opinion_naive_bayes.py`); river's `MultinomialNB`
+  agrees row for row within 1e-12 at no decay, and its `BernoulliNB` within
+  1e-8, the 1e-9 river adds to each probability before its log. A count
+  below 0 (multinomial, complement) withholds the row as `feature_negative`,
+  and a feature that is not one of its codes (categorical) as the new
+  `feature_not_a_category`; either row teaches nothing, as `garch`'s refused
+  input. `coef` holds each class's means of what it counts (`<feature>=<code>`
+  under categorical). State: `C (24 k' + 96)` bytes for `C` classes, `k' = p`
+  or `Σ m_j`, and `16 k'` a class more under a window beside its stored
+  copies; held to `max_state_bytes`, by default the larger of 256 KiB and
+  the multinomial's size at the same width. New forms within schema 76:
+  `EwClassOpts::naive_bayes` and the spec's five words, frozen in four core
+  fixtures (`ew_class_nb_*`) and `bank_naive_bayes`.
+  Measured through the bank on this Mac (arm64, dev-wheel build, 1-minute
+  load about 10, 195,000 rows of 3 classes, half-life 2,000): at 20
+  features 394 to 487 ns a row (multinomial 464, Bernoulli 394, complement
+  487) against 366 for Gaussian naive Bayes, and categorical at 4 codes a
+  feature (80 slots) 546; at 100 features 1,113 to 1,575 ns against 1,002,
+  categorical (400 slots) 1,920. A saved bank of 20 features holds 6,655
+  bytes (multinomial) against 6,536 (Gaussian), and categorical at 80 slots
+  13,207; under `window_size` the stored copies are the `"diag"` shape's at
+  the same width.
 
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on

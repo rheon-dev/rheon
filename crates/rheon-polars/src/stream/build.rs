@@ -1047,7 +1047,29 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             var_smoothing,
             shrinkage,
             shrinkage_target,
+            likelihood,
+            alpha,
+            binarize,
+            norm,
+            n_categories,
         } => {
+            // A discrete likelihood ([`rheon_core::NaiveBayes`]), its
+            // settings' defaults scikit-learn's.
+            let naive_bayes = match likelihood.as_deref() {
+                Some(word) => rheon_core::Likelihood::parse(word)?,
+                None => None,
+            }
+            .map(|lk| rheon_core::NaiveBayes {
+                likelihood: lk,
+                alpha: alpha.unwrap_or(1.0),
+                binarize: match lk {
+                    rheon_core::Likelihood::Bernoulli => Some(binarize.unwrap_or(0.0)),
+                    _ => *binarize,
+                },
+                norm: norm.unwrap_or(false),
+                n_categories: n_categories.clone().unwrap_or_default(),
+                max_state_bytes: spec.model_state_cap(),
+            });
             let cfg = EwClassCfg {
                 n_features: spec.k(),
                 n_classes: classes.len(),
@@ -1055,6 +1077,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 min_weight: spec.min_periods_per_target()[0],
                 covariance: match covariance_type {
                     Some(c) => Covariance::parse(c)?,
+                    // A discrete likelihood reads each feature alone.
+                    None if naive_bayes.is_some() => Covariance::Diagonal,
                     None => Covariance::Full,
                 },
                 precision_prior: *precision_prior,
@@ -1072,6 +1096,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 priors: priors.clone(),
                 reg_param: *reg_param,
                 var_smoothing: *var_smoothing,
+                naive_bayes,
             };
             Ok(AnyModel::EwClass(Box::new(EwClass::with_opts(cfg, opts)?)))
         }

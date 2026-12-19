@@ -926,7 +926,115 @@ impl Spec {
                 var_smoothing,
                 shrinkage,
                 shrinkage_target,
+                likelihood,
+                alpha,
+                binarize,
+                norm,
+                n_categories,
             } => {
+                // A discrete likelihood (PLAN 808): its words, the settings
+                // only it reads, and the Gaussian ones it does not; the
+                // model checks the values ([`rheon_core::NaiveBayes`]).
+                let lk = match likelihood.as_deref().map(rheon_core::Likelihood::parse) {
+                    Some(Ok(lk)) => lk,
+                    Some(Err(e)) => {
+                        no.refuse(format!("spec {:?}: {e}", self.name));
+                        None
+                    }
+                    None => None,
+                };
+                let lk_word = lk.map_or("gaussian", |l| l.name());
+                if lk.is_none() && likelihood.as_deref().is_none_or(|w| w == "gaussian") {
+                    for (key, given) in [
+                        ("alpha", alpha.is_some()),
+                        ("binarize", binarize.is_some()),
+                        ("norm", norm.is_some()),
+                        ("n_categories", n_categories.is_some()),
+                    ] {
+                        if given {
+                            no.refuse(format!(
+                                "spec {:?}: {key} applies only under a naive Bayes likelihood,                                  but likelihood is \"gaussian\". Set likelihood, or leave {key}                                  out.",
+                                self.name
+                            ));
+                        }
+                    }
+                }
+                if let Some(lk) = lk {
+                    for (key, given, owner) in [
+                        (
+                            "binarize",
+                            binarize.is_some(),
+                            rheon_core::Likelihood::Bernoulli,
+                        ),
+                        ("norm", norm.is_some(), rheon_core::Likelihood::Complement),
+                        (
+                            "n_categories",
+                            n_categories.is_some(),
+                            rheon_core::Likelihood::Categorical,
+                        ),
+                    ] {
+                        if given && lk != owner {
+                            no.refuse(format!(
+                                "spec {:?}: {key} applies only under likelihood {:?}, but \
+                                 likelihood is {lk_word:?}. Leave {key} out.",
+                                self.name,
+                                owner.name()
+                            ));
+                        }
+                    }
+                    if lk == rheon_core::Likelihood::Categorical && n_categories.is_none() {
+                        no.refuse(format!(
+                            "spec {:?}: likelihood \"categorical\" needs n_categories, each \
+                             feature's number of categories. List one count per feature.",
+                            self.name
+                        ));
+                    }
+                    if let Some(a) = alpha
+                        && !(a.is_finite() && *a > 0.0)
+                    {
+                        no.refuse(format!(
+                            "spec {:?}: alpha must be finite and above 0, but it is {}. Set \
+                             alpha to the count each slot starts with, such as 1.",
+                            self.name,
+                            num_label(*a)
+                        ));
+                    }
+                    if covariance_type.as_deref().is_some_and(|c| c != "diag") {
+                        no.refuse(format!(
+                            "spec {:?}: likelihood {lk_word:?} reads each feature alone, so it \
+                             takes no covariance_type but \"diag\". Leave covariance_type out.",
+                            self.name
+                        ));
+                    }
+                    if *precision_prior != 0.0 {
+                        no.refuse(format!(
+                            "spec {:?}: precision_prior is the Gaussian likelihood's ridge, but \
+                             likelihood is {lk_word:?}, which alpha smooths. Leave \
+                             precision_prior out.",
+                            self.name
+                        ));
+                    }
+                    for (key, given) in [
+                        ("reg_param", reg_param.is_some()),
+                        ("var_smoothing", var_smoothing.is_some()),
+                        ("shrinkage", shrinkage.is_some()),
+                    ] {
+                        if given {
+                            no.refuse(format!(
+                                "spec {:?}: {key} regularizes a Gaussian likelihood, but \
+                                 likelihood is {lk_word:?}. Leave {key} out.",
+                                self.name
+                            ));
+                        }
+                    }
+                    if lk == rheon_core::Likelihood::Complement && priors.is_some() {
+                        no.refuse(format!(
+                            "spec {:?}: likelihood \"complement\" reads no class prior, so \
+                             priors would be ignored. Leave priors out.",
+                            self.name
+                        ));
+                    }
+                }
                 for e in crate::spec::shrinkage_refusals(
                     self,
                     "ew_class",
@@ -1006,7 +1114,9 @@ impl Spec {
                     None => Some(rheon_core::Covariance::Full),
                 };
                 let has_reg = reg_param.is_some() || var_smoothing.is_some();
-                if has_reg {
+                if lk.is_some() {
+                    // Checked with the likelihood's settings above.
+                } else if has_reg {
                     if !(precision_prior.is_finite() && *precision_prior >= 0.0) {
                         no.refuse(format!(
                             "spec {:?}: precision_prior must be finite and at least 0 when \
@@ -1035,7 +1145,7 @@ impl Spec {
                         num_label(*r)
                     ));
                 }
-                if let Some(v) = var_smoothing {
+                if let Some(v) = var_smoothing.as_ref().filter(|_| lk.is_none()) {
                     if !(v.is_finite() && *v >= 0.0) {
                         no.refuse(format!(
                             "spec {:?}: var_smoothing must be finite and at least 0, but it is \

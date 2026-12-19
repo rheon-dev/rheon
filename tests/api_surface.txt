@@ -312,6 +312,11 @@
     var_smoothing = None
     shrinkage = None
     shrinkage_target = None
+    likelihood = 'gaussian'
+    alpha = None
+    binarize = None
+    norm = None
+    n_categories = None
     common
   ew_cov:
     name
@@ -4470,6 +4475,7 @@
   ar.window_budget: refuse, thin
   marginal.closed: both, right
   ew_class.covariance_type: diag, full, tied
+  ew_class.likelihood: bernoulli, categorical, complement, gaussian, multinomial
   ew_class.window_budget: refuse, thin
   hoeffding_tree_classifier.split_criterion: gini, hellinger, info_gain
   hoeffding_tree_classifier.leaf_prediction: adaptive, majority, naive_bayes
@@ -4679,7 +4685,7 @@
     deco: alpha, beta, blocks, dynamics, level
     dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
     dist_fit: es_levels, family, floc, quantiles, resolution
-    ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
+    ew_class: alpha, binarize, classes, closed, covariance_type, likelihood, max_rows_between_snapshots, n_categories, norm, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
     ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
     ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_factor, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size

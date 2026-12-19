@@ -1,3 +1,32 @@
+/// `ew_class` under a discrete naive Bayes likelihood (PLAN 808), with a
+/// window of `window` clock units where given.
+fn ew_class_nb(likelihood: Likelihood, window: Option<f64>) -> EwClass {
+    EwClass::with_opts(
+        EwClassCfg {
+            covariance: Covariance::Diagonal,
+            precision_prior: 0.0,
+            window,
+            ..ew_class_cfg()
+        },
+        EwClassOpts {
+            naive_bayes: Some(NaiveBayes {
+                likelihood,
+                alpha: 0.7,
+                binarize: (likelihood == Likelihood::Bernoulli).then_some(0.25),
+                norm: false,
+                n_categories: if likelihood == Likelihood::Categorical {
+                    vec![3; K]
+                } else {
+                    Vec::new()
+                },
+                max_state_bytes: None,
+            }),
+            ..EwClassOpts::default()
+        },
+    )
+    .unwrap()
+}
+
 fn ew_class_cfg() -> EwClassCfg {
     EwClassCfg {
         n_features: K,
@@ -100,6 +129,19 @@ fn the_n_eff_accessor_is_the_steps_under_a_window() {
         accessor_is_the_step(ew_class(Some(WINDOW)), 0, &EwClass::n_eff),
         accessor_is_the_step(ew_class(None), 0, &EwClass::n_eff),
     );
+    // Each discrete naive Bayes likelihood keeps its classes in the
+    // diagonal shape's accumulators (PLAN 808): the same weight.
+    for lk in [
+        Likelihood::Multinomial,
+        Likelihood::Bernoulli,
+        Likelihood::Complement,
+    ] {
+        pair(
+            "ew_class naive Bayes",
+            accessor_is_the_step(ew_class_nb(lk, Some(WINDOW)), 0, &EwClass::n_eff),
+            accessor_is_the_step(ew_class_nb(lk, None), 0, &EwClass::n_eff),
+        );
+    }
     let ew_cov = |window| {
         // A hard window cuts no lagged co-moments, so it runs without lags.
         EwCovModel::new(EwCovCfg {
@@ -578,6 +620,15 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
     let mut held = kept.clone();
     held.sort_unstable();
     assert_eq!(held, keeping, "the models that keep a weight per target");
+    // `ew_class` under a discrete likelihood keeps the same label weight
+    // (PLAN 808).
+    assert!(each_target_weight_is_its_own_with(
+        ew_class_nb(Likelihood::Bernoulli, None),
+        false,
+        HALF,
+        0,
+        |i, _, _, _| (i % 2) as f64,
+    ));
 }
 
 /// The kind of `m` where its accessor says it keeps a weight per target.

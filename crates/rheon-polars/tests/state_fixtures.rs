@@ -5735,6 +5735,8 @@ mod like_weight;
 mod moments_seeded;
 #[path = "state_fixtures_extra/moved_since.rs"]
 mod moved_since;
+#[path = "state_fixtures_extra/naive_bayes.rs"]
+mod naive_bayes;
 #[path = "state_fixtures_extra/old_horizon.rs"]
 mod old_horizon;
 #[path = "state_fixtures_extra/own_size_788.rs"]

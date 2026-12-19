@@ -1057,6 +1057,45 @@ CASES: list[Case] = [
             "var_smoothing": 1e-2,
         },
     ),
+    # The discrete naive Bayes likelihoods: indicators of real features,
+    # counts that are never below 0, and codes.
+    Case(
+        "ew_class_bernoulli",
+        "ew_class",
+        {
+            **STREAM2,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "likelihood": "bernoulli",
+            "alpha": 0.5,
+            "binarize": 0.2,
+        },
+    ),
+    Case(
+        "ew_class_complement",
+        "ew_class",
+        {
+            **STREAM2,
+            "features": ["h", "hit"],
+            "label": "lab",
+            "classes": ["down", "up"],
+            "likelihood": "complement",
+            "norm": True,
+        },
+    ),
+    Case(
+        "ew_class_categorical",
+        "ew_class",
+        {
+            **STREAM2,
+            "features": ["block", "hit"],
+            "label": "lab",
+            "classes": ["down", "up"],
+            "likelihood": "categorical",
+            "n_categories": [3, 2],
+        },
+    ),
     Case(
         "deco",
         "deco",
