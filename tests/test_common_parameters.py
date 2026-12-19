@@ -134,9 +134,17 @@ NO_FEATURES = frozenset(
 ONE_FEATURE = frozenset({"isotonic"})
 #: The randomized tree kinds whose Philox feature-split draws index the
 #: cumulative feature spans in ``features`` order, so reversing ``features``
-#: draws a different random tree.
+#: draws a different random tree. The adaptive random forests draw each
+#: leaf's subset of features by index the same way.
 RANDOM_FEATURE_ORDER = frozenset(
-    {"half_space_trees", "random_cut_forest", "amf_classifier", "amf_regressor"}
+    {
+        "half_space_trees",
+        "random_cut_forest",
+        "amf_classifier",
+        "amf_regressor",
+        "arf_classifier",
+        "arf_regressor",
+    }
 )
 #: The kinds whose clock parameters are rates, which have no unit on a
 #: temporal clock: ``hawkes``' ``kernel_decays`` is refused there, by name.
