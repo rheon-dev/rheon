@@ -1139,9 +1139,9 @@ OPTIONAL: list[tuple[str, str]] = [
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
     ),
     (
-        "`emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target on "
-        "`arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift before the row; "
-        "`emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
+        "`emit_n_replaced`, `arf_*`'s and `hat_*`'s: `n_replaced` (`n_replaced_<t>` per target "
+        "on `arf_regressor` and `hat_regressor`), the trees or subtrees replaced on a drift "
+        "before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
         "the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), "
         "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor) and "
         "[`amrules`](#amrules) tables",

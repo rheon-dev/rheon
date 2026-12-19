@@ -26,7 +26,7 @@ fn lcg(seed: u64) -> impl FnMut() -> f64 {
 /// A boundary and a plane in two of four features, each turned over halfway.
 fn frame() -> DataFrame {
     let mut r = lcg(11);
-    let (mut x, mut lbl, mut y) = (vec![Vec::with_capacity(N); 4], Vec::new(), Vec::new());
+    let (mut x, mut lbl, mut y) = (vec![Vec::new(); 4], Vec::new(), Vec::new());
     for i in 0..N {
         let row: Vec<f64> = (0..4).map(|_| r()).collect();
         let after = i >= N / 2;

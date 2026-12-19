@@ -1965,6 +1965,7 @@ CASES: list[Case] = [
             "switch_significance": 0.1,
             "seed": 3,
             "max_state_bytes": 1 << 20,
+            "emit_n_replaced": True,
             "emit_target_weight": True,
         },
     ),
@@ -2014,6 +2015,7 @@ CASES: list[Case] = [
             "switch_significance": 0.1,
             "seed": 3,
             "max_state_bytes": 1 << 20,
+            "emit_n_replaced": True,
         },
     ),
     Case(
@@ -2131,6 +2133,7 @@ CASES: list[Case] = [
             "ordered_rule_set": False,
             "max_rules": 8,
             "max_state_bytes": 1 << 20,
+            "emit_n_dropped": True,
         },
     ),
     Case(
@@ -2171,6 +2174,7 @@ CASES: list[Case] = [
             "max_depth": 6,
             "seed": 3,
             "max_state_bytes": 1 << 20,
+            "emit_n_replaced": True,
             "emit_target_weight": True,
         },
     ),
@@ -2226,6 +2230,7 @@ CASES: list[Case] = [
             "max_depth": 6,
             "seed": 3,
             "max_state_bytes": 1 << 20,
+            "emit_n_replaced": True,
         },
     ),
     Case(
