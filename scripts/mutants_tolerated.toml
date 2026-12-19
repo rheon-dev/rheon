@@ -1043,7 +1043,7 @@ why = """`yy == SPREAD · Σ a x²` exactly"""
 file = "crates/rheon-core/src/spectral.rs"
 function = "shift_due"
 mutation = "replace > with >="
-line_has = "let spread = yy > Spectral::SPREAD * s || held(yy, s, a * a / q) == Held::Spread;"
+line_has = "let spread = yy > Spectral::SPREAD * s || held(yy, s, n, c.unwrap_or(n)) == Held::Spread;"
 columns = [21]
 kind = "tie"
 why = """equality of `yy` and `SPREAD · s`, `SPREAD = 1e-10` not a dyadic \
