@@ -152,14 +152,15 @@ functions or window operators, outside the `Moves:` grammar.
   its replay, the one-pass fit run from the last try against the try's
   batch fit, `L² = Δ'(I + P)Δ/φ` in the batch fit's own standard errors
   (`glm` its Fisher information and dispersion, `expectile` `Σ v a x̃x̃'`
-  and `Σ v² a² r²/Σ v a`, `huber` and `quantile` `Σ v z z'` and their
-  sandwich's variance per row of information), and commits only where `L
-  ≤ 1/4`; the first try never commits. Where the buffer fills the room
+  and `Σ v² a² r²/Σ v a`), and commits only where `L ≤ 1/4`; the first
+  try never commits. `huber` and `quantile` are unchanged: without a slide
+  the replay moved none of their fits on the late-label streams and cost
+  their oracle grids 5% to 8%. Where the buffer fills the room
   `max_state_bytes` gives it first, `glm` (under a link defined at 0) and
   `expectile` freeze the oldest quarter of the room at the room's batch fit
   as the quadratic that stands for those rows, keep the newest, and commit
-  at the first doubling whose replay passes; `huber`, `quantile` and `glm`
-  under the inverse and power links commit as before. A target that
+  at the first doubling whose replay passes; `glm` under the inverse and
+  power links commits there as before. A target that
   reaches the room so is said once (`ReadinessWarning`) and counted in
   `summary()`'s new `refit_at_room`. The survival stream now ends 0.38,
   0.12 and 0.28 standard errors from statsmodels' fit at the default room
@@ -172,11 +173,12 @@ functions or window operators, outside the `Moves:` grammar.
   424 to 3,392 rows, so such a buffer reaches its room and slides). The
   replay reads the last doubling, not the future: a stream whose order
   turns only after a commit (a positive residual known 1,000 rows late) is
-  not caught, and ends where it did (`huber` 2.2 to 2.5, `expectile(0.9)`
-  3.7 to 4.2 standard errors from the batch fit). The state's layout gains
+  not caught, and ends where it did (`expectile(0.9)` 3.7 to 4.2 standard
+  errors from the batch fit). A wide `glm` on rows in no order can reach
+  its room unpassed and slide too (twenty coefficients on the oracle
+  grids), where it ends nearer statsmodels' fit than before. The state's layout gains
   each target's frozen rows' sums inside the room, schema 76 unchanged (no
-  release carried it). Moves: `glm.*`, `expectile.*`, `huber.*`,
-  `quantile.*`.
+  release carried it). Moves: `glm.*`, `expectile.*`.
 
 ### Added
 

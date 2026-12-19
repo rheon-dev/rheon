@@ -5135,16 +5135,19 @@ impl Frozen<'_> {
 
     /// `(h_f − G_f b)'d`: the frozen rows' score at `b` along `d`.
     fn score_along(&self, b: &[f64], d: &[f64]) -> f64 {
-        let k = b.len();
         let mut s = 0.0;
-        for i in 0..k {
-            let mut gb = 0.0;
-            for (m, bm) in b.iter().enumerate() {
-                gb += self.gram[if m <= i { at(i, m) } else { at(m, i) }] * bm;
-            }
-            s += (self.score[i] - gb) * d[i];
+        for (i, (h, di)) in self.score.iter().zip(d).enumerate() {
+            s += (h - self.gram_row(i, b)) * di;
         }
         s
+    }
+
+    /// `(G_f b)_i`, from the packed lower triangle.
+    fn gram_row(&self, i: usize, b: &[f64]) -> f64 {
+        b.iter()
+            .enumerate()
+            .map(|(m, bm)| self.gram[if m <= i { at(i, m) } else { at(m, i) }] * bm)
+            .sum()
     }
 }
 
@@ -5183,15 +5186,13 @@ fn score_along(
     pen: &[f64],
     b: &[f64],
     d: &[f64],
-    frozen: Option<Frozen<'_>>,
 ) -> Option<f64> {
     let mut s = -b
         .iter()
         .zip(d)
         .zip(pen)
         .map(|((u, v), p)| p * u * v)
-        .sum::<f64>()
-        + frozen.map_or(0.0, |z| z.score_along(b, d));
+        .sum::<f64>();
     for row in rows.chunks_exact(cfg.buffer_width()) {
         let eta = cfg.eta_buffered(b, row);
         let wk = fam.working(eta, row[nf])?;
@@ -5333,12 +5334,8 @@ fn refit_fit_with(
         }
         if let Some(z) = frozen {
             hess.copy_from_slice(z.gram);
-            for i in 0..k {
-                let mut gb = 0.0;
-                for (m, bm) in b.iter().enumerate() {
-                    gb += z.gram[if m <= i { at(i, m) } else { at(m, i) }] * bm;
-                }
-                grad[i] += z.score[i] - gb;
+            for (i, (g, h)) in grad.iter_mut().zip(z.score).enumerate() {
+                *g += h - z.gram_row(i, &b);
             }
         }
         for row in rows.chunks_exact(cfg.buffer_width()) {
@@ -5395,7 +5392,8 @@ fn refit_fit_with(
                 fresh < f
             } else {
                 fresh.is_finite()
-                    && score_along(cfg, &fam, rows, nf, &pen, &trial, &d, frozen)
+                    && score_along(cfg, &fam, rows, nf, &pen, &trial, &d)
+                        .map(|at_t| at_t + frozen.map_or(0.0, |z| z.score_along(&trial, &d)))
                         .is_some_and(|at_t| slope + at_t >= 0.0)
             };
             if fell {

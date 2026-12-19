@@ -58,66 +58,57 @@
 //! keep at most [`DECAY_PLATEAU_KEPT`] of their weight, the fade spread
 //! over the rows since that try ([`plateaued`]).
 //!
-//! **The replay** (docs/PLAN.md task 815). The rules above read the rows,
-//! not what the one-pass recursion makes of them. Every one of these
-//! models' one pass holds each row at a weight or a curvature read at the
-//! fit before it (`glm`'s Fisher weight, the expectile's side, the
-//! M-estimate's IRLS weight), and where the order of the rows tells of
-//! their targets -- a label known later for one outcome than another, a
-//! piece of survival time that ends in an event before the same piece of
-//! a survivor -- the fits those were read at are off by the stream's edge,
-//! and the gap lasts: a `t(4)` stream whose positive residuals came 10
-//! rows late left `huber` 7.8, `quantile(0.5)` 10.0, `quantile(0.9)` 31.6
-//! and `expectile(0.9)` 16.5 standard errors from the batch fit of the
-//! same rows, the same rows shuffled 0.04 to 0.35 (4.0 for
-//! `quantile(0.9)`). So a try commits only where its replay passes: the
-//! one pass run from the last try's installed fit, `b_rec` -- what a
-//! commit there would have left -- against the try's own batch fit `b`,
+//! **The replay** (docs/PLAN.md task 815), `glm` and `expectile`. The
+//! rules above read the rows, not what the one-pass recursion makes of
+//! them. The one pass holds each row at a weight read at the fit before it
+//! (`glm`'s Fisher weight, the expectile's side), and where the order of
+//! the rows tells of their targets -- a piece of survival time that ends
+//! in an event is known before the same piece of a survivor, a label comes
+//! later for one outcome than another -- the fits those were read at are
+//! off by the stream's edge, and the gap lasts (the hazard-model how-to's
+//! survival stream ended 3.5 standard errors from statsmodels' fit of the
+//! same rows on one coefficient, 0.02 shuffled). So a try commits only
+//! where its replay passes: the one pass run from the last try's installed
+//! fit, `b_rec` -- what a commit there would have left -- against the try's
+//! own batch fit `b`,
 //!
 //! ```text
 //! L² = (b_rec − b)'(I + P)(b_rec − b) / φ
-//! ```
-//!
-//! at most [`REPLAY_CUT`], `I` the rows' information and `φ` the variance
-//! per row of it, so `φ (I + P)⁻¹` is the batch fit's variance and `L` the
-//! largest gap in any direction in its own standard errors
-//! ([`replay`]). Each model's `I` and `φ`:
-//!
-//! ```text
 //! glm         I = Σ c x̃x̃'       φ = u (1 under Poisson, binomial, negative binomial; Pearson's otherwise)
 //! expectile   I = Σ v a x̃x̃'     φ = Σ v² a² r² / Σ v a           a the side's weight
-//! huber       I = Σ v z z'       φ = u κ s²,  κ = E[ψ²]/(s E[ψ'])²
-//! quantile    I = Σ v z z'       φ = u τ(1 − τ)/f²                 f the density at the quantile
 //! ```
 //!
-//! (`u = Σ v²/Σ v`, the weights' own size, so a factor on every weight
-//! moves no `L`). The likelihood's is its Fisher information. An
-//! M-estimate's is its sandwich, `I⁻¹ (Σ v² ψ² z z') I⁻¹ / E[ψ']²` with
-//! `I = Σ v ψ' z z'`: with `ψ²` and `ψ'` read apart from `z` (the noise
-//! independent of the features, as `ρ` already reads it), `Σ v ψ' z z' ≈
-//! E[ψ'] Σ v z z'` and `Σ v² ψ² z z' ≈ u E[ψ²] Σ v z z'`, so the variance
-//! is `u ρ S² (Σ v z z')⁻¹`, `ρ S²` the variance per row of information in
-//! the target's units ([`crate::huber_refit::m_replay`]). The expectile's
-//! equations `Σ v a r x̃ = P b` are an M-estimate's with `ψ = a r` and `ψ' =
-//! a`, which gives its line the same way. The ridge is left out of the
-//! M-estimates' (`P = 0`): it holds the fit at every later row as at the
-//! try, and leaving it out reads the gap no smaller than it is. The first
-//! try has no last try and does not commit; `sgd(loss = "huber")` reads no
-//! replay. The replay reads the damage a commit would do rather than
-//! whether the rows are exchangeable, costs a quadratic form a try, and
-//! reads `k` coefficients' gap jointly, so it waits longer on a wide fit
-//! (106 coefficients: 2.8, 1.8, 0.90 and 0.29 at 424 to 3,392 rows).
+//! at most [`REPLAY_CUT`]: `φ (I + P)⁻¹` is the batch fit's variance, so
+//! `L` is the largest gap in any direction in its own standard errors
+//! ([`replay`]), and a factor on every weight moves no `L` (`u = Σ v²/Σ v`,
+//! the weights' own size). The expectile's equations `Σ v a r x̃ = P b`
+//! are an M-estimate's with `ψ = a r` and `ψ' = a`; its sandwich is
+//! `A⁻¹ (Σ v² ψ² x̃x̃') A⁻¹`, and with `v ψ²` read apart from `x̃` it is
+//! `φ A⁻¹`. The first try has no last try and does not commit. The replay
+//! reads the damage a commit would do rather than whether the rows are
+//! exchangeable and costs a quadratic form a try; it reads `k`
+//! coefficients' gap jointly, so a wide fit waits longer (106
+//! coefficients: 2.8, 1.8, 0.90 and 0.29 at 424 to 3,392 rows). It reads
+//! the last doubling, not the future: a stream whose order turns only
+//! after a commit is not caught.
 //!
 //! **The room.** Where the buffer fills the room `max_state_bytes` gives it
 //! with no replay passed, `glm` (under a link defined at 0) and `expectile`
 //! slide: the oldest quarter of the room ([`slide_block`]) is frozen at the
 //! room's batch fit as the quadratic that stands for those rows' loss
 //! there, and freed, the frozen sums kept within the room ([`frozen_rows`]),
-//! and the next try at a doubling whose replay passes commits. `huber` and
-//! `quantile` have no slide: their scale is a median of the rows held,
-//! which no sum keeps, so the room commits as before. Either way the
-//! target is said once by the bank and counted in `summary()`'s
-//! `refit_at_room`.
+//! and the next try at a doubling whose replay passes commits. The target
+//! is said once by the bank and counted in `summary()`'s `refit_at_room`.
+//!
+//! **Not the M-estimates.** `huber` and `quantile` read no replay. The same
+//! derivation gives theirs (`I = Σ v z z'`, `φ = u ρ S²` from the sandwich
+//! with `ψ²` read apart from `z`), but measured without a slide it bought
+//! nothing and cost: on `t(4)` streams whose positive residuals came 10 to
+//! 1,000 rows late it left every fit where it was, while on the oracle
+//! grids' heavy-tailed streams in no order it reached the room unpassed and
+//! moved their worst gaps to the batch fit 5% to 8% the wrong way. A slide
+//! for them waits on a form for their scale, a median of the rows held
+//! that no sum keeps (docs/PLAN.md task 823).
 
 /// The leverage cut (`h ≤ 1/16`; equivalently a standard error of the
 /// fitted value of a quarter of the row's noise, a leave-one-out variance

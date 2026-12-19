@@ -14,7 +14,6 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
     let (j, slides) = match model {
         AnyModel::Glm(m) => (m.take_room_notice(), m.refit_slides()),
         AnyModel::Expectile(m) => (m.take_room_notice(), true),
-        AnyModel::Robust(m) => (m.take_room_notice(), false),
         _ => return,
     };
     if let Some(j) = j {
@@ -31,14 +30,15 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
         "It keeps the room and freezes its oldest rows at the batch fit of their time until the \
          two agree"
     } else {
-        "It cannot freeze rows under this model, so it ends the refit there and goes on one row \
+        "Under this link it cannot freeze rows, so it ends the refit there and goes on one row \
          at a time from the batch fit of the rows it holds"
     };
     format!(
         "target {name:?}'s refit of its first rows filled the room max_state_bytes gives it \
          while the fit made one row at a time still differed from the batch fit of the same \
-         rows by more than a quarter of a standard error, as it does when the order of the rows \
-         tells of their targets (a label known later for one outcome than another). {now}; the \
+         rows by more than a quarter of a standard error: as where the order of the rows tells of \
+         their targets (a label known later for one outcome than another), or where the room \
+         holds few rows for each coefficient. {now}; the \
          column refit_at_room of ModelBank.summary() counts such targets. A larger \
          max_state_bytes lets the refit hold more rows, a refit_span sets the clock span it \
          fits instead, and a half_life makes the target a fit that forgets, which the one-pass \

@@ -209,9 +209,6 @@ impl Robust {
         } else {
             None
         };
-        // The one-pass fit run from the last try's, which this try's replay
-        // reads; none before a try has installed one.
-        let b_rec = beta.clone().filter(|_| self.refit[j].tried());
         let mut z = vec![0.0; k];
         let mut r = vec![0.0; n];
         let mut absr = vec![0.0; n];
@@ -500,10 +497,9 @@ impl Robust {
         // replay: the next solve or nudge builds it again.
         *self.systems.slot(self.cfg.n_targets, j) = None;
         self.resolve_target(j, fitted_before);
-        // An adaptive try whose fit its rows do not settle, or whose replay
-        // does not pass, hands them back, its fit and scale standing for the
-        // rows until the next try.
-        if self.try_outcome(j, &rows, &b, b_rec.as_deref(), trying, ran_to_cap) {
+        // An adaptive try whose fit its rows do not settle hands them back,
+        // its fit and scale standing for the rows until the next try.
+        if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {
             for (a, i) in absr.iter_mut().zip(0..n) {
                 *a = (rows.y(i) - fitted(&b, rows.x(i), intercept)).abs();
             }

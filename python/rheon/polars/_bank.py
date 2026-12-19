@@ -2480,14 +2480,14 @@ class ModelBank:
             ``refit_budget`` or buffer age limits (``huber``, ``quantile``,
             ``sgd(loss="huber")``, and binned ``marginal``).
         ``refit_at_room``
-            Targets whose adaptive refit (``glm``, ``expectile``, ``huber``,
-            ``quantile``) filled the room ``max_state_bytes`` gives it while
-            its one-pass fit was still more than a quarter of a standard
-            error from the batch fit of the same rows, as when the rows'
-            order tells of their targets. ``glm`` and ``expectile`` then
-            keep the room and freeze their oldest rows until the two agree;
-            ``huber`` and ``quantile`` end the refit there. Said once by a
-            ``ReadinessWarning``.
+            Targets whose adaptive refit (``glm``, ``expectile``) filled the
+            room ``max_state_bytes`` gives it while its one-pass fit was
+            still more than a quarter of a standard error from the batch fit
+            of the same rows, as where the rows' order tells of their
+            targets or the room holds few rows a coefficient. It then keeps
+            the room and freezes its oldest rows until the two agree (under
+            ``glm``'s inverse and power links it ends the refit there). Said
+            once by a ``ReadinessWarning``.
         ``labels_missing``, ``labels_dropped``, ``labels_outside_window``
             Under ``label_clock``: non-skipped rows with null ``label_clock``,
             held rows evicted by ``held_overflow="drop_oldest"`` or resets,
