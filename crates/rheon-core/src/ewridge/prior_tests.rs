@@ -73,12 +73,15 @@ fn unstd_oracle(
     bp: &[f64],
     tau: f64,
     inc_int: bool,
-) -> (Vec<f64>, Vec<f64>, f64, f64) {
+) -> (Vec<f64>, Vec<f64>, f64, f64, f64) {
     let kf = rows[0].0.len();
     let kc = kf + usize::from(fit_intercept);
     let mut w_tot = 0.0;
     let mut w2_tot = 0.0;
     let mut ps = 1.0;
+    // The rows' decayed mean weight, `Σλ^a w / Σλ^a` (PLAN 788): the
+    // sum-scale prior is `ridge` rows of it.
+    let mut rows_tot = 0.0;
     let mut s_sum = vec![0.0; kc * kc];
     let mut r_sum = vec![0.0; kc];
     for (x, y, w) in rows {
@@ -91,6 +94,7 @@ fn unstd_oracle(
         }
         w_tot = lam * w_tot + w;
         w2_tot = lam * lam * w2_tot + w * w;
+        rows_tot = lam * rows_tot + f64::from(*w > 0.0);
         ps *= lam;
         let mut z = Vec::with_capacity(kc);
         if fit_intercept {
@@ -108,7 +112,7 @@ fn unstd_oracle(
     let mut b = r_sum.clone();
     for i in 0..kc {
         let r_pen = if ridge_scale {
-            ps * ridge
+            ps * ridge * (w_tot / rows_tot)
         } else if fit_intercept && i == 0 {
             0.0
         } else {
@@ -131,7 +135,7 @@ fn unstd_oracle(
     let a_inv = crate::oracle::inverse(&a);
     let _ = kc;
     let n_kish = (w_tot * w_tot) / w2_tot;
-    (beta, a_inv, w_tot, n_kish)
+    (beta, a_inv, w_tot, n_kish, w_tot / rows_tot)
 }
 
 #[test]
@@ -169,7 +173,7 @@ fn unstandardized_matches_closed_form_oracle_all_modes() {
             }
             let m = m.solved_copy().unwrap_or(m);
             let got = &m.coefficients().unwrap()[0];
-            let (exp_beta, a_inv, w_tot, n_kish) = unstd_oracle(
+            let (exp_beta, a_inv, w_tot, n_kish, mw) = unstd_oracle(
                 &rows,
                 decay,
                 fit_intercept,
@@ -236,7 +240,7 @@ fn unstandardized_matches_closed_form_oracle_all_modes() {
             };
             for i in 0..kc {
                 let r_pen = if ridge_scale {
-                    ps * 0.25
+                    ps * 0.25 * mw
                 } else if fit_intercept && i == 0 {
                     0.0
                 } else {

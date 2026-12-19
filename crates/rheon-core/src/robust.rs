@@ -387,10 +387,12 @@ pub struct RobustCfg {
     pub feature_sets: Vec<(String, Vec<usize>)>,
     /// RLS's decaying prior on the sum scale in place of the ridge on the
     /// means, as [`crate::EwRidgeCfg::ridge_scale`]: each target solves
-    /// `(W_j S_j + p_j · ridge · I) β = W_j r_j` over its raw moments, `W_j`
-    /// the weight its sums hold (Huber's reweighted rows) and `p_j` the
+    /// `(W_j S_j + p_j · m_j · ridge · I) β = W_j r_j` over its raw moments,
+    /// `W_j` the weight its sums hold (Huber's reweighted rows), `p_j` the
     /// product of the decay factors they have aged by, so the prior fades as
-    /// the rows arrive and the intercept is penalized with the slopes. At
+    /// the rows arrive and the intercept is penalized with the slopes, and
+    /// `m_j` its rows' mean weight, so that the prior is `ridge` rows of the
+    /// stream's own size and a factor on every weight moves no fit. At
     /// `huber_delta = inf` that is `rls`'s fit, and `ewridge`'s under the
     /// same setting. Huber only, and refused beside `standardize` and two or
     /// more feature sets, as `ewridge`'s is (docs/PLAN.md task 272 (a)).
@@ -3777,10 +3779,23 @@ impl Robust {
         }
     }
 
+    /// Target `j`'s rows' mean weight `m = Σ λ^a w / Σ λ^a` over the rows of
+    /// weight above 0 it was present on (`wobs / nobs`, both decayed alike;
+    /// [`crate::own_size`]): the size of the sum-scale ridge's pseudo-row,
+    /// so that a factor on every weight moves no fit. Read from the weight
+    /// column, not the Huber weights, which are the loss's own. 1 to the bit
+    /// while every weight has been 0 or 1, where the two sums are the same
+    /// arithmetic; 1 before the target's first such row.
+    pub(crate) fn sum_unit(&self, j: usize) -> f64 {
+        let (w, n) = (self.wobs[j], self.nobs[j]);
+        let m = w / n;
+        if m.is_finite() && m > 0.0 { m } else { 1.0 }
+    }
+
     /// The solve under `ridge_scale` (`RobustCfg::ridge_scale`): RLS's
     /// system on the sum scale over the raw moments of the slots set `c`
-    /// keeps, the intercept's among them, `(W·E[z zᵀ] + p·ridge·I) β =
-    /// W·E[z·y]`, with `E[z·y] = c + m·ȳ` one step from what is kept, as
+    /// keeps, the intercept's among them, `(W·E[z zᵀ] + p·m·ridge·I) β =
+    /// W·E[z·y]` (`m` the rows' mean weight, [`Self::sum_unit`]), with `E[z·y] = c + m·ȳ` one step from what is kept, as
     /// [`Self::solve_through_origin`] forms it. `ewridge`'s `ridge_scale`
     /// solve, on this target's own sums. The data shares read `λ = p·ridge`
     /// plus the factor's jitter, as `ewridge`'s do; the intercept's is NaN.
@@ -3795,7 +3810,7 @@ impl Robust {
     ) -> Option<Solved> {
         let cov = &self.cov[j];
         let w = cov.n_eff();
-        let prior = cov.prior_scale() * self.cfg.ridge;
+        let prior = cov.prior_scale() * self.cfg.ridge * self.sum_unit(j);
         let off = usize::from(self.cfg.fit_intercept);
         let set = self.cfg.set_of(c);
         sc.keep.clear();

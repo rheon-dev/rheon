@@ -1426,6 +1426,28 @@ pub fn merge_ewridges(shards: &[&EwRidge]) -> Result<EwRidge, String> {
     }
     let mut out = EwRidge::from_merged_acc(first, merged_acc);
     out.set_residual_moments(wsig, sig2);
+    if cfg.ridge_scale {
+        // The rows' mean weight under the sum-scale prior: each shard's rows
+        // counted as its weight over its mean, `n = W / m`, pooled as
+        // `Σ W / Σ n` (undecayed shards). 1 to the bit where every shard's is.
+        let parts: Vec<Vec<(f64, f64)>> = shards.iter().map(|s| s.sum_unit_parts()).collect();
+        let units = (0..cfg.n_targets)
+            .map(|t| {
+                // Both sums exact: every order of the shards, the same bits.
+                let (mut w, mut n) = (Expansion::new(), Expansion::new());
+                for p in &parts {
+                    let (wt, mt) = p[t];
+                    if wt > 0.0 {
+                        w.add(wt);
+                        n.add(wt / mt);
+                    }
+                }
+                let m = w.value() / n.value();
+                if m.is_finite() && m > 0.0 { m } else { 1.0 }
+            })
+            .collect();
+        out.set_sum_units(units);
+    }
     Ok(out)
 }
 
@@ -1479,6 +1501,24 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     let k = cfg.k_total();
     let m = cfg.n_targets;
     let delta = cfg.delta;
+    // Each shard's prior was sized at its own rows' mean weight, `δ m_s`
+    // (undecayed); the merged one is sized at the pooled mean, `Σ W / Σ
+    // (W / m)`, the shards' rows counted as their weight over their mean
+    // (1 to the bit where every shard's is).
+    let units: Vec<(f64, f64)> = shards.iter().map(|s| s.prior_unit()).collect();
+    // Both sums exact, so every order of the shards pools to the same bits.
+    let pooled = {
+        let (mut w, mut n) = (Expansion::new(), Expansion::new());
+        for (s, &(mean, _)) in shards.iter().zip(&units) {
+            let ws = s.target_weights().first().copied().unwrap_or(0.0);
+            if ws > 0.0 {
+                w.add(ws);
+                n.add(ws / mean);
+            }
+        }
+        let m = w.value() / n.value();
+        if m.is_finite() && m > 0.0 { m } else { 1.0 }
+    };
 
     let mut w_exp = Expansion::new();
     let mut s2_exp = Expansion::new();
@@ -1500,7 +1540,7 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     for i in 0..k {
         for j in 0..=i {
             let mut acc = Expansion::new();
-            for &(r, _, _, _, _, _) in &infos {
+            for (&(r, _, _, _, _, _), &(_, sized)) in infos.iter().zip(&units) {
                 // (R^T R)_{i, j} = sum_{p <= min(i, j)} R_{p, i} * R_{p, j}
                 for p in 0..=j {
                     let r_pi = r[base(p) + i];
@@ -1508,11 +1548,11 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
                     exp_add_prod(&mut acc, r_pi, r_pj);
                 }
                 if i == j {
-                    acc.add(-delta);
+                    exp_add_prod(&mut acc, -delta, sized);
                 }
             }
             if i == j {
-                acc.add(delta);
+                exp_add_prod(&mut acc, delta, pooled);
             }
             let v = acc.value();
             a_full[i * k + j] = v;
@@ -1543,16 +1583,16 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
         let mut b = vec![0.0; k];
         for i in 0..k {
             let mut acc = Expansion::new();
-            for &(r, u, _, _, _, _) in &infos {
+            for (&(r, u, _, _, _, _), &(_, sized)) in infos.iter().zip(&units) {
                 for p in 0..=i {
                     exp_add_prod(&mut acc, r[base(p) + i], u[t][p]);
                 }
                 if let Some(pr) = prior_t {
-                    exp_add_prod(&mut acc, -delta, pr[i]);
+                    exp_add_prod(&mut acc, -delta * sized, pr[i]);
                 }
             }
             if let Some(pr) = prior_t {
-                exp_add_prod(&mut acc, delta, pr[i]);
+                exp_add_prod(&mut acc, delta * pooled, pr[i]);
             }
             b[i] = acc.value();
         }
@@ -1568,7 +1608,7 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     }
 
     let w_target: Vec<f64> = wt_exps.iter().map(Expansion::value).collect();
-    Ok(Rls::from_merged_info(
+    let mut out = Rls::from_merged_info(
         first,
         r_packed,
         u_merged,
@@ -1576,7 +1616,9 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
         w_target,
         s2_exp.value(),
         any_seen,
-    ))
+    );
+    out.set_prior_unit(pooled);
+    Ok(out)
 }
 
 /// Merge undecayed, unwindowed [`EwClass`] shards using exact [`Expansion`]

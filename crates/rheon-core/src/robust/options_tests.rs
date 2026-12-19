@@ -295,9 +295,19 @@ fn feature_sets_are_refused_where_they_mean_nothing() {
 /// intercept penalized. The identity `rls.rs` holds `ewridge` to, held here
 /// for the Huber form, on a stream whose second target is null on some
 /// rows: each target's sums learn its own rows and age over the rest, as
-/// `rls` does per target and `ewridge`'s `own_rows` Gram does.
+/// `rls` does per target and `ewridge`'s `own_rows` Gram does. Against
+/// `ewridge` to 1e-9 at every weight; against `rls` to 1e-9 at a constant
+/// weight, and at uneven weights within the lag of `rls`'s lazily sized
+/// prior, which `huber` and `ewridge` add at the solve (PLAN 788; 1.4e-3
+/// measured, held to 3e-3).
 #[test]
 fn the_sum_scale_huber_at_an_infinite_cut_is_rls() {
+    for (uneven, rls_bound) in [(false, 1e-9), (true, 3e-3)] {
+        the_sum_scale_huber_at_an_infinite_cut_is_rls_at(uneven, rls_bound);
+    }
+}
+
+fn the_sum_scale_huber_at_an_infinite_cut_is_rls_at(uneven: bool, rls_bound: f64) {
     let (k, hl, ridge) = (3usize, 40.0, 0.7);
     let mut hub = Robust::new(RobustCfg {
         loss: RobustLoss::Huber {
@@ -339,7 +349,12 @@ fn the_sum_scale_huber_at_an_infinite_cut_is_rls() {
         let y1 = (i % 7 != 3).then(|| 4.0 + 0.2 * x[2] + 0.01 * lcg(&mut s));
         let d = if i == 0 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
         // Two leading rows of weight 0 age the prior and teach nothing.
-        let w = if i < 2 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
+        let w = if i < 2 {
+            0.0
+        } else {
+            let r = lcg(&mut s);
+            if uneven { 0.5 + r.abs() } else { 0.6 }
+        };
         let y = [Some(y0), y1];
         let h = hub.step(&x, &y, d, w);
         let e = ew.step(&x, &y, d, w);
@@ -353,7 +368,10 @@ fn the_sum_scale_huber_at_an_infinite_cut_is_rls() {
         }
     }
     assert!(compared > 700, "{compared}");
-    assert!(worst_rls < 1e-9, "huber against rls: {worst_rls:e}");
+    assert!(
+        worst_rls < rls_bound,
+        "uneven {uneven}: huber against rls: {worst_rls:e}"
+    );
     assert!(worst_ew < 1e-9, "huber against ewridge: {worst_ew:e}");
 }
 
@@ -541,9 +559,17 @@ fn the_emitted_scale_is_refused_on_a_quantile_fit() {
 /// `huber_delta = inf`, solved on every row, the set `[1]` of three
 /// features is `rls` on the second feature, with the intercept, per
 /// target; the columns outside the set have a coefficient of 0
-/// (docs/PLAN.md task 272 (m)).
+/// (docs/PLAN.md task 272 (m)). To 1e-9 at a constant weight; at uneven
+/// weights within the lag of `rls`'s lazily sized prior (PLAN 788; 2.0e-3
+/// measured, held to 4e-3).
 #[test]
 fn a_feature_set_under_the_sum_scale_is_rls_on_its_columns() {
+    for (uneven, bound) in [(false, 1e-9), (true, 4e-3)] {
+        a_feature_set_under_the_sum_scale_is_rls_on_its_columns_at(uneven, bound);
+    }
+}
+
+fn a_feature_set_under_the_sum_scale_is_rls_on_its_columns_at(uneven: bool, bound: f64) {
     let (k, hl, ridge) = (3usize, 40.0, 0.7);
     let mut hub = Robust::new(RobustCfg {
         loss: RobustLoss::Huber {
@@ -579,7 +605,8 @@ fn a_feature_set_under_the_sum_scale_is_rls_on_its_columns() {
         let y0 = 1.5 * x[0] - x[1] + 0.3 + 0.05 * lcg(&mut s);
         let y1 = (i % 7 != 3).then(|| 4.0 + 0.2 * x[2] - 3.0 * x[1] + 0.01 * lcg(&mut s));
         let d = if i == 0 { 0.0 } else { 0.5 + lcg(&mut s).abs() };
-        let w = 0.5 + lcg(&mut s).abs();
+        let r = lcg(&mut s);
+        let w = if uneven { 0.5 + r.abs() } else { 0.6 };
         let y = [Some(y0), y1];
         let h = hub.step(&x, &y, d, w);
         for j in 0..2 {
@@ -591,7 +618,10 @@ fn a_feature_set_under_the_sum_scale_is_rls_on_its_columns() {
         }
     }
     assert!(compared > 500, "{compared}");
-    assert!(worst < 1e-9, "the set against rls on its column: {worst:e}");
+    assert!(
+        worst < bound,
+        "uneven {uneven}: the set against rls on its column: {worst:e}"
+    );
     for beta in hub.coefficients().unwrap() {
         assert_eq!((beta[1], beta[3]), (0.0, 0.0), "{beta:?}");
         assert!(beta[0] != 0.0 && beta[2] != 0.0, "{beta:?}");
