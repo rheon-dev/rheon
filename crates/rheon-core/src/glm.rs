@@ -1811,6 +1811,11 @@ struct Work {
     /// rules alone can read where those rules commit.
     #[cfg(test)]
     replay_off: bool,
+    /// The adaptive refit's replay read as refusing at every try
+    /// ([`Glm::adaptive_check`]), so a test can read where the decay's
+    /// plateau commits on its own.
+    #[cfg(test)]
+    replay_refused: bool,
 }
 
 /// An adaptive check as the tests read it: the buffer's rows, whether a

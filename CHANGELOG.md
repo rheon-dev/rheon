@@ -171,9 +171,17 @@ functions or window operators, outside the `Moves:` grammar.
   rows to 2,048), and a wide fit waits longer, as the replay reads every
   coefficient's gap jointly (106 coefficients: 2.8, 1.8, 0.90 and 0.29 at
   424 to 3,392 rows, so such a buffer reaches its room and slides). The
-  replay reads the last doubling, not the future: a stream whose order
-  turns only after a commit (a positive residual known 1,000 rows late) is
-  not caught, and ends where it did (`expectile(0.9)` 3.7 to 4.2 standard
+  replay holds nothing back at the decay's plateau, where the rows of the
+  last try keep at most 7.5% of their weight: the one pass since has all
+  but forgotten that try's fit, so the replay reads its own lag behind the
+  decayed batch fit, which no later commit changes. Without this an
+  exchangeable stream whose lag sat past the cut slid for its life at
+  about twice the one pass's cost a row (`expectile(0.9)` of 20 features
+  under a half-life of 160 rows read 0.40 to 0.69 at every doubling to
+  43,008 rows, of 60 under 800 rows 0.27 to 0.42 to 31,232); it now
+  commits at the first try on the plateau. The replay reads the last
+  doubling, not the future: a stream whose order turns only after a commit
+  (a positive residual known 1,000 rows late) is not caught, and ends where it did (`expectile(0.9)` 3.7 to 4.2 standard
   errors from the batch fit). A wide `glm` on rows in no order can reach
   its room unpassed and slide too (twenty coefficients on the oracle
   grids), where it ends nearer statsmodels' fit than before. The state's layout gains

@@ -131,7 +131,12 @@
 //! `σ²(X'X)⁻¹`); a factor on every weight moves `A` and `φ` alike, and so
 //! not `L`. The first check
 //! has none to read and does not commit, nor does a later one whose
-//! replay is past the cut. Its cost is the first checks on an ordinary
+//! replay is past the cut, unless it is at the decay's plateau: the rows of
+//! the last check have faded to 7.5% of their weight, so the one pass since
+//! has all but forgotten that check's fit, and its replay reads the one
+//! pass's own lag, which no later commit changes (twenty features under a
+//! half-life of 160 rows read 0.40 to 0.69 at every doubling and slid for
+//! the stream's life). Its cost is the first checks on an ordinary
 //! stream (at `τ = 0.99` on a stationary one, 1.25 at 1,024 rows, so a
 //! commit there moved to 2,048) and on a wide one, whose replay reads 106
 //! coefficients' gap jointly (2.8, 1.8, 0.90 and 0.29 at 424 to 3,392
@@ -2488,15 +2493,20 @@ impl Expectile {
             return (false, f64::INFINITY);
         };
         let fit = &self.work.fit;
+        // Under a decay, the rows of the last try faded to the plateau: the
+        // one pass since has all but forgotten that try's fit, so its replay
+        // reads the one pass's own lag, which no later commit changes
+        // ([`crate::refit_rule::plateaued`]).
+        let plateau = had_check && plateau_kept;
         // The leverages were read before the room filled: at the room only
-        // the replay decides.
+        // the replay and the plateau decide.
         let settled = if sliding {
             true
         } else {
             let Some(check) = leverage_check(fit, &got.beta, p, tau) else {
                 return (false, f64::INFINITY);
             };
-            check.settled(fit.n()) || (had_check && plateau_kept)
+            check.settled(fit.n()) || plateau
         };
         let replay = if had_check {
             replay_of(fit, &self.beta[j], &got.beta, p, tau)
@@ -2504,9 +2514,9 @@ impl Expectile {
             f64::INFINITY
         };
         #[cfg(test)]
-        let replayed = replay <= crate::refit_rule::REPLAY_CUT || self.work.replay_off;
+        let replayed = replay <= crate::refit_rule::REPLAY_CUT || plateau || self.work.replay_off;
         #[cfg(not(test))]
-        let replayed = replay <= crate::refit_rule::REPLAY_CUT;
+        let replayed = replay <= crate::refit_rule::REPLAY_CUT || plateau;
         let (s_sum, g, c) = sums_at(fit, &got.beta, p, tau);
         // The check's fit and sums, whether or not it commits.
         self.s[j] = s_sum;

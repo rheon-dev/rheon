@@ -855,6 +855,65 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     assert!(m_wide.refit[0].frozen > 0 && m_wide.fitted[0]);
 }
 
+/// PLAN 815's replay under a decay (`expectile-cost-815`): once the rows
+/// held at the last try have faded to the plateau, the one pass run since
+/// that try has all but forgotten the fit it started from, so its replay
+/// reads the one pass's own lag behind the decayed batch fit, which a later
+/// commit does not change: a commit's start fades as the last try's did.
+/// Twenty features at `τ = 0.9` under a half-life of 160 rows read 0.40 to
+/// 0.69 at every doubling to 43,008 rows on a stream like the budget case's
+/// (uniform features, the bench's generator) and slid for the stream's life
+/// at twice the one pass's cost a row; this file's stream slid the same
+/// way. The first try at
+/// the plateau commits, judged here by the plateau's own definition from
+/// the clock (the rows since the last try span at least `log2(1/0.075)`
+/// half-lives, at one clock unit a row), both before the room and while
+/// the buffer slides.
+#[test]
+fn a_try_at_the_decay_plateau_commits_whatever_its_replay_reads() {
+    let half_life = 160.0;
+    let plateau_rows = half_life * (1.0 / crate::refit_rule::DECAY_PLATEAU_KEPT).log2();
+    for (room, seed) in [(None, 1), (None, 2), (Some(400u64), 3)] {
+        let mut c = cfg(20, 0.9);
+        c.ridge = 1e-6;
+        c.adaptive_refit = true;
+        c.decay = Decay::Halflife(half_life);
+        if let Some(rows) = room {
+            c.max_state_bytes = Some(c.sums_bytes() + 8 * 22 * rows);
+        }
+        let mut m = Expectile::new(c).unwrap();
+        let (mut last_try, mut plateau_tries) = (0u32, 0);
+        for (i, (x, y)) in stream(20, 20_000, seed).iter().enumerate() {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+            let r = &m.refit[0];
+            let tried = if r.done { r.learned } else { r.tried };
+            if tried == last_try {
+                continue;
+            }
+            // A try ran on this row: at the plateau when the try before it
+            // had one and its rows have faded below the plateau's share.
+            let at_plateau = last_try > 0 && f64::from(tried - last_try) >= plateau_rows;
+            plateau_tries += usize::from(at_plateau);
+            assert!(
+                r.done || !at_plateau,
+                "room {room:?}, seed {seed}: the try at row {} on the plateau did not commit \
+                 (last try {last_try}, frozen {})",
+                i + 1,
+                r.frozen
+            );
+            if room.is_some() && at_plateau {
+                assert!(r.at_room, "seed {seed}: the small room's try slid first");
+            }
+            last_try = tried;
+            if r.done {
+                break;
+            }
+        }
+        assert_eq!(plateau_tries, 1, "room {room:?}, seed {seed}");
+        assert!(m.refit[0].done, "room {room:?}, seed {seed}");
+    }
+}
+
 /// Review 2026-12-05 THY-25 (1b), PLAN 636 and 683: under a ridge that
 /// holds most of each slope (1, at `τ = 0.9`) every row's leverage at the
 /// penalized fit is small, and a check that read it handed over at a

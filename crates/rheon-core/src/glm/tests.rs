@@ -930,3 +930,42 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     assert!(replays[1] > 10.0 && replays[2] < 1.0, "{replays:?}");
     assert!(m_wide.state_over_cap().is_none());
 }
+
+/// The replay under a decay (`expectile-cost-815`, beside PLAN 815): once
+/// the rows held at the last try have faded to the plateau, the recursion
+/// run since that try has all but forgotten the fit it started from, so its
+/// replay reads the recursion's own lag behind the decayed batch fit, which
+/// a later commit does not change. With the replay held refusing, the first
+/// try at the plateau commits, before the room and while the buffer slides;
+/// before, such a buffer slid for the stream's life.
+#[test]
+fn a_try_at_the_decay_plateau_commits_with_the_replay_refusing() {
+    for (cap, seed) in [(None, 1), (Some(2_000u64), 2)] {
+        let mut c = cfg(GlmFamily::Poisson, 2, 0);
+        c.adaptive_refit = true;
+        c.decay = Decay::Halflife(8.0);
+        c.max_state_bytes = cap;
+        let room = c.adaptive_cap_rows();
+        let mut m = Glm::new(c).unwrap();
+        m.work.replay_refused = true;
+        for (x, y) in stream(GlmFamily::Poisson, 3, 4_000, seed) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+            if m.refit[0].done {
+                break;
+            }
+        }
+        let r = &m.refit[0];
+        assert!(r.done, "cap {cap:?}: {:?}", m.work.checks.len());
+        let last = m.work.checks.last().expect("a try");
+        assert!(last.commit && last.plateau && last.replay.is_infinite());
+        // Every earlier try is off the plateau: the commit is the first on it.
+        let n = m.work.checks.len();
+        assert!(m.work.checks[..n - 1].iter().all(|c| !c.plateau));
+        assert_eq!(
+            r.at_room,
+            cap.is_some(),
+            "room {room}, learned {}",
+            r.learned
+        );
+    }
+}
