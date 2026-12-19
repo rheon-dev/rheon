@@ -18,7 +18,8 @@
 //! frozen continuation); each number within [`bound`] of `1 + |current|`
 //! of the current fixture's (measured 1.14e-7 and 3.89e-4, the second on
 //! the rows before the loaded blocks leave the window); and `weight_sum` to
-//! the bit of the current fixture's, which is 2.1.0's frozen continuation's
+//! the bit of the current fixture's on the writer's platform (within the
+//! fixtures' tolerance on another), which is 2.1.0's frozen continuation's
 //! without a window and, under one, the weight of the window cut at the
 //! row read (the fifty-seventh exception's rule).
 
@@ -59,7 +60,13 @@ pub(super) fn check(
         named(&again.state()) == saved,
         "{what}: saved, loaded, saved"
     );
-    let tol = if same_writer { 0.0 } else { TOL };
+    // To the bit only on the platform that wrote both fixtures: the
+    // continuation's last bits are its math library's.
+    let tol = if same_writer && f.writer == writer() {
+        0.0
+    } else {
+        TOL
+    };
     let (mut moved, mut leading, mut read) = (0.0f64, 0, false);
     for (i, ((row, frozen), now)) in f
         .rows()

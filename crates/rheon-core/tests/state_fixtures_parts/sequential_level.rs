@@ -18,7 +18,8 @@
 //! Each loads cleanly, falls back to `ac_h = 1` with debiased history variance
 //! for any in-progress monitoring period, re-saves bytes that load back the
 //! same (tier (a)), continues with `weight_sum` and `crit` bit-identical to
-//! its frozen continuation, and moves its reported sequential statistics by a
+//! its frozen continuation on the writer's platform (within the fixtures'
+//! tolerance on another), and moves its reported sequential statistics by a
 //! bounded amount. `v72/corrchange_sequential_clock_monitoring` is 2.1.0's
 //! own file of that case, saved mid-monitoring, kept since task 793 under
 //! the same rule and the `_clock` bound (it moves 6.58e-2 at most).
@@ -52,7 +53,13 @@ pub(super) fn check(
     );
     assert!(saved != current.bytes(), "{what}: now converts exactly");
 
-    let tol = if same_writer { 0.0 } else { TOL };
+    // To the bit only on the platform that wrote both fixtures: the
+    // continuation's last bits are its math library's.
+    let tol = if same_writer && f.writer == writer() {
+        0.0
+    } else {
+        TOL
+    };
     let mut moved = 0.0f64;
     for (i, ((row, frozen), now)) in f
         .rows()

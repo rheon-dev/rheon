@@ -13,7 +13,8 @@
 //! `fit_age` or `prior_clock`. Each loads cleanly, saves bytes that load back
 //! the same (tier (a)), continues with `weight_sum` bit-identical to the
 //! frozen and current fixtures, and matches the current schema-74 fixture's
-//! continuation predictions to the bit (moving from the frozen un-decayed
+//! continuation predictions to the bit, on the writer's platform (within
+//! the fixtures' tolerance on another; moving from the frozen un-decayed
 //! continuation by a bounded amount).
 
 use super::*;
@@ -39,7 +40,13 @@ pub(super) fn check(
     );
     assert!(saved != current.bytes(), "{what}: now converts exactly");
 
-    let tol = if same_writer { 0.0 } else { TOL };
+    // To the bit only on the platform that wrote both fixtures: the
+    // continuation's last bits are its math library's.
+    let tol = if same_writer && f.writer == writer() {
+        0.0
+    } else {
+        TOL
+    };
     let mut moved = 0.0f64;
     for (i, ((row, frozen), now)) in f
         .rows()
