@@ -357,6 +357,13 @@ class TestPerTargetMinPeriods:
                 features=["x0"],
                 **{k: v for k, v in common.items() if k != "half_life"},
             ),
+            # The wrapper holds the floor on its own weight per target.
+            "online_bagging_regressor": lambda: rp.spec.online_bagging_regressor(
+                "m",
+                features=["x0"],
+                base={"type": "hoeffding_tree_regressor"},
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
             # A regression with white-noise errors: `y1`'s slots are nine in
             # ten unobserved, which leave no lag to identify. No decay; the
             # bound loose: this checks the plumbing, not the accuracy, which

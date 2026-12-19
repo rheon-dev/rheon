@@ -2413,6 +2413,42 @@ CASES: list[Case] = [
             "method": "adwin",
         },
     ),
+    # Each wrapper under a group closed on a monotone column.
+    Case(
+        "online_bagging_classifier_close",
+        "online_bagging_classifier",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "base": {"type": "hoeffding_tree_classifier"},
+            "n_models": 3,
+        },
+    ),
+    Case(
+        "online_bagging_regressor_close",
+        "online_bagging_regressor",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "targets": ["y"],
+            "features": F3,
+            "base": {"type": "hoeffding_tree_regressor"},
+            "n_models": 3,
+        },
+    ),
+    Case(
+        "online_boosting_classifier_close",
+        "online_boosting_classifier",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "base": {"type": "hoeffding_tree_classifier"},
+            "n_models": 3,
+        },
+    ),
     Case(
         "amrules_close",
         "amrules",

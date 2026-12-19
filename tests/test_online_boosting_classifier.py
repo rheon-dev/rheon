@@ -15,7 +15,10 @@ through the bank:
 - the stream contracts: chunk invariance, null labels, zero-weight rows
   (hard rule 9), save and resume to the bit, one seed one ensemble;
 - ``online_boosting`` over a finished spec builds the builder's spec;
-- refusals.
+- refusals;
+- a 50-seed grid in the oracle ledger: the tail error of Oza and Russell's
+  boosting on the curved boundary, with river 0.26.1's
+  ``AdaBoostClassifier`` over the same tree beside it as a second opinion.
 """
 
 from __future__ import annotations
@@ -23,10 +26,12 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
+from river import ensemble, tree
 
+import ledger
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 FEATURES = ["x0", "x1"]
 CLASSES = ["down", "up"]
@@ -153,3 +158,41 @@ def test_refusals():
     for base, says in refused:
         with pytest.raises(ValueError, match=says):
             rp.ModelBank([_boost(base=base)]).fit_predict(df)
+
+
+# ---------------------------------------------------------------------------
+# The oracle ledger
+
+GRID_SEEDS = tuple(range(50))
+
+
+def _ours(seed: int) -> float:
+    df = _frame(5_000 + seed)
+    return _err(rp.ModelBank([_boost(seed=seed)]).fit_predict(df)["m"], df)
+
+
+def _rivers(seed: int) -> float:
+    df = _frame(5_000 + seed)
+    model = ensemble.AdaBoostClassifier(
+        tree.HoeffdingTreeClassifier(grace_period=50), n_models=10, seed=seed
+    )
+    errs = []
+    for i, row in enumerate(df.select(*FEATURES, "lab").iter_rows()):
+        x = dict(zip(FEATURES, row[:2], strict=True))
+        p = model.predict_one(x)
+        if i >= len(df) - 1_000:
+            errs.append(float(p != row[2]))
+        model.learn_one(x, row[2])
+    return float(np.mean(errs))
+
+
+ledger.guard("curve", lambda: [_ours(s) for s in GRID_SEEDS], oracles=["river"])
+
+
+@pytest.mark.oracle_grid(reason="50-seed grid: tail error on a curve, river AdaBoostClassifier")
+def test_curve_50_seed_grid():
+    ours = [_ours(s) for s in GRID_SEEDS]
+    ledger.record("curve", "tail_error", ours, ideal=0.0)
+    rivers = [_rivers(s) for s in GRID_SEEDS]
+    # Measured over 10 seeds: 0.035 against river's 0.055, lower on all 10.
+    assert np.mean(ours) < np.mean(rivers), (np.mean(ours), np.mean(rivers))

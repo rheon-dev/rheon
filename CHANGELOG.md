@@ -172,7 +172,7 @@ functions or window operators, outside the `Moves:` grammar.
   half-lives of 1,000 and 200 rows), within 0.001 where it changed every
   2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
   default `min_weight` is the base's, held by the wrapper; its copies hold
-  none. `window_size` on a wrapper is refused (PLAN 823). Each copy is its
+  none. `window_size` on a wrapper is refused (PLAN 824). Each copy is its
   kind's own saved form, under schema 76, not yet released. State: 64 bytes,
   the base once, per copy 8 bytes and its detector's 1,040, a classifier's
   lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by

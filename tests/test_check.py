@@ -924,7 +924,8 @@ def test_check_places_every_regression():
     reports itself; nor do the trees and forests (``krls``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``, ``sgt_regressor``,
     ``amrules``), which have no
-    coefficients to count rows against."""
+    coefficients to count rows against; nor ``online_bagging_regressor``,
+    which emits none whatever its base."""
     from test_model_registry import REGRESSIONS
 
     assert (
@@ -941,6 +942,7 @@ def test_check_places_every_regression():
             "sgt_regressor",
             "amrules",
             "arf_regressor",
+            "online_bagging_regressor",
             "sarima",
         }
         == _check._REGRESSIONS

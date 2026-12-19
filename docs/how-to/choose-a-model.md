@@ -92,7 +92,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `sgt_regressor` | the target is nonlinear and you want each split, and each step of a leaf, made by a test of the squared loss itself |
 | `amrules` | the target is nonlinear and you want the fit as readable rules, each a conjunction of thresholds with its own model |
 | `arf_regressor` | the target is nonlinear and its form changes abruptly, and you want a forest's average rather than one tree |
-| `online_bagging_regressor` | a regressor you already use should be steadier, or should follow a relation that moves: copies on Poisson resamples, each replaced on drift |
+| `online_bagging_regressor` | a regression model you already use should be steadier, or should follow a relation that moves: copies on Poisson resamples, each replaced on drift |
 
 ### Covariance, moments, volatility, and quantile models
 

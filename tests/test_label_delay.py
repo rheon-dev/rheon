@@ -1705,6 +1705,10 @@ DOUBLED: dict[str, dict] = {
     "amrules": {},
     "arf_classifier": {},
     "arf_regressor": {},
+    # Copies of a base, each stepping on the rows it learns.
+    "online_bagging_classifier": {},
+    "online_bagging_regressor": {},
+    "online_boosting_classifier": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},

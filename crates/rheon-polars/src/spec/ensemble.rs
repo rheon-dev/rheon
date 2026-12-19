@@ -396,17 +396,17 @@ fn word<'a>(
 ) -> Result<&'a str, String> {
     let w = set.unwrap_or(default);
     if words.contains(&w) {
-        Ok(w)
-    } else {
-        Err(format!(
-            "{who}: {key} must be one of {}, but it is {w:?}. Use one of those.",
-            words
-                .iter()
-                .map(|w| format!("{w:?}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))
+        return Ok(w);
     }
+    let quoted: Vec<String> = words.iter().map(|w| format!("{w:?}")).collect();
+    let list = match quoted.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    Err(format!(
+        "{who}: {key} must be {list}, but it is {w:?}. Use one of those words."
+    ))
 }
 
 /// The bagging method a wrapper's words name; `rules` are the leveraging

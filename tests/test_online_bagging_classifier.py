@@ -18,7 +18,10 @@ through the bank:
 - the stream contracts: chunk invariance, null labels, zero-weight rows
   (hard rule 9), save and resume to the bit, one seed one ensemble;
 - ``online_bagging`` over a finished spec builds the builder's spec;
-- refusals.
+- refusals;
+- a 50-seed grid in the oracle ledger: the tail error of ADWIN bagging
+  after the classes swap, with river 0.26.1's ``ADWINBaggingClassifier``
+  over the same tree beside it as a second opinion.
 """
 
 from __future__ import annotations
@@ -26,10 +29,12 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
+from river import ensemble, tree
 
+import ledger
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 N = 2_000
 TAIL = slice(1_300, None)
@@ -173,3 +178,41 @@ def test_refusals():
             rp.ModelBank([_bag(base=base)]).fit_predict(df)
     with pytest.raises(TypeError, match="window_size"):
         _bag(window_size=10.0)
+
+
+# ---------------------------------------------------------------------------
+# The oracle ledger
+
+GRID_SEEDS = tuple(range(50))
+
+
+def _ours(seed: int) -> float:
+    df = _frame(5_000 + seed)
+    return _err(rp.ModelBank([_bag(method="adwin", seed=seed)]).fit_predict(df)["m"], df)
+
+
+def _rivers(seed: int) -> float:
+    df = _frame(5_000 + seed)
+    model = ensemble.ADWINBaggingClassifier(
+        tree.HoeffdingTreeClassifier(grace_period=50), n_models=10, seed=seed
+    )
+    errs = []
+    for i, row in enumerate(df.select(*FEATURES, "lab").iter_rows()):
+        x = dict(zip(FEATURES, row[:4], strict=True))
+        p = model.predict_one(x)
+        if i >= TAIL.start:
+            errs.append(float(p != row[4]))
+        model.learn_one(x, row[4])
+    return float(np.mean(errs))
+
+
+ledger.guard("flip", lambda: [_ours(s) for s in GRID_SEEDS], oracles=["river"])
+
+
+@pytest.mark.oracle_grid(reason="50-seed grid: tail error after a swap, river ADWIN bagging")
+def test_flip_50_seed_grid():
+    ours = [_ours(s) for s in GRID_SEEDS]
+    ledger.record("flip", "tail_error_after_a_change", ours, ideal=0.0)
+    rivers = [_rivers(s) for s in GRID_SEEDS]
+    # Measured over 10 seeds: 0.048 against river's 0.550, lower on all 10.
+    assert np.mean(ours) < np.mean(rivers), (np.mean(ours), np.mean(rivers))

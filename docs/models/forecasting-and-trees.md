@@ -16,7 +16,7 @@ Twelve models forecast time series from their own past or fit nonlinear relation
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
-| [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regressor) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`); the trees refuse it | refused | a regressor you already use, steadier or following a relation that moves |
+| [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regression-model) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`); the trees refuse it | refused | a regression model you already use, steadier or following a relation that moves |
 
 ### `holt` — Holt's linear trend
 
@@ -945,15 +945,15 @@ blind  MAE after the flip: 0.191
 
 **Against river.** Over 10 seeds of 2,000 rows of two linear pieces whose sign flips halfway, tail MAE `0.19` against river 0.26.1's `0.61`, lower on all 10.
 
-### `online_bagging_regressor` — online bagging of a regressor
+### `online_bagging_regressor` — online bagging of a regression model
 
 *API:* [`rheon.spec.online_bagging_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_regressor) — *Rust:* [`ensemble/bagging.rs`](../../crates/rheon-core/src/ensemble/bagging.rs) — *Outputs:* [fields](../OUTPUTS.md#online_bagging_regressor)
 
-Online bagging (Oza and Russell, 2001) of a base regressor: `n_models` copies of the base, each learning every row a Poisson number of times, so that the copies differ as bootstrap resamples do; the prediction is their mean or median. Under `method="adwin"` each copy watches its absolute error with an ADWIN detector, and when one finds a rise, the copy with the highest error is replaced by a fresh copy of the base; `method="leveraging"` adds a heavier resample. `rheon.spec.online_bagging(spec)` builds the same spec from a base's finished spec.
+Online bagging (Oza and Russell, 2001) of a base regression model: `n_models` copies of the base, each learning every row a Poisson number of times, so that the copies differ as bootstrap resamples do; the prediction is their mean or median. Under `method="adwin"` each copy watches its absolute error with an ADWIN detector, and when one finds a rise, the copy with the highest error is replaced by a fresh copy of the base; `method="leveraging"` adds a heavier resample. `rheon.spec.online_bagging(spec)` builds the same spec from a base's finished spec.
 
 | property | specification |
 |---|---|
-| **Use when** | A regressor you already use should be steadier, or should follow a relation that moves; use [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) for a forest whose trees also split on random feature subsets. |
+| **Use when** | A regression model you already use should be steadier, or should follow a relation that moves; use [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) for a forest whose trees also split on random feature subsets. |
 | **Inputs & outputs** | `targets`, `features`, `base` → `pred_<t>`, `resid_<t>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
 | **The base** | A model table: `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `hoeffding_tree_regressor`, or `hat_regressor` with `bootstrap_sampling` off. A base that draws random numbers of its own would draw the same numbers in every copy, so it is refused. |
 | **Cost & state** | A row reads and steps each copy `k` times for its draw `k` and steps a detector a copy. The wrapper holds `64` bytes, the base once, per copy `8` bytes and its detector's `1,040`, and a weight a target; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
@@ -983,6 +983,7 @@ sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
 y = sign * np.where(x0 > 0.0, 2.0 + x1, -1.0 - x1) + 0.1 * rng.standard_normal(n)
 df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
 
+# One tree, and ten copies of it under ADWIN.
 kw = dict(targets=["y"], features=["x0", "x1"])
 tree = rp.spec.hoeffding_tree_regressor("tree", **kw)
 bag = rp.spec.online_bagging(rp.spec.hoeffding_tree_regressor("bag", **kw), method="adwin")

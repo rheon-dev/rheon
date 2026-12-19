@@ -14,7 +14,11 @@ through the bank:
 - the stream contracts: chunk invariance, zero-weight rows (hard rule 9),
   save and resume to the bit, one seed one ensemble;
 - ``online_bagging`` over a finished spec builds the builder's spec;
-- refusals.
+- refusals;
+- a 50-seed grid in the oracle ledger: the tail MAE of ADWIN bagging after
+  the sign flips, above the noise's own, with river 0.26.1's
+  ``BaggingRegressor`` over the same tree beside it as a second opinion
+  (river has no ADWIN bagging of regression models).
 """
 
 from __future__ import annotations
@@ -22,10 +26,12 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
+from river import ensemble, tree
 
+import ledger
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 N = 4_000
 TAIL = slice(3_000, None)
@@ -147,3 +153,49 @@ def test_refusals():
     for base, says in refused:
         with pytest.raises(ValueError, match=says):
             rp.ModelBank([_bag(base=base)]).fit_predict(df)
+
+
+# ---------------------------------------------------------------------------
+# The oracle ledger
+
+GRID_SEEDS = tuple(range(50))
+#: The noise's own MAE: ``0.1 * sqrt(2 / pi)``.
+NOISE_MAE = 0.1 * float(np.sqrt(2.0 / np.pi))
+
+
+def _ours(seed: int) -> float:
+    # The builder's tree, whose leaves are adaptive, as river's are.
+    base = rp.spec.hoeffding_tree_regressor(
+        "m", targets=["y"], features=["x0", "x1"], grace_period=50.0
+    )["model"]
+    out = rp.ModelBank([_bag(base=base, method="adwin", seed=seed)]).fit_predict(
+        _frame(5_000 + seed)
+    )
+    return _mae(out["m"])
+
+
+def _rivers(seed: int) -> float:
+    df = _frame(5_000 + seed)
+    model = ensemble.BaggingRegressor(
+        tree.HoeffdingTreeRegressor(grace_period=50), n_models=10, seed=seed
+    )
+    errs = []
+    for i, row in enumerate(df.select("x0", "x1", "y").iter_rows()):
+        x = {"x0": row[0], "x1": row[1]}
+        p = model.predict_one(x)
+        if i >= TAIL.start:
+            errs.append(abs(row[2] - p))
+        model.learn_one(x, row[2])
+    return float(np.mean(errs))
+
+
+ledger.guard("flip", lambda: [_ours(s) for s in GRID_SEEDS], oracles=["river"])
+
+
+@pytest.mark.oracle_grid(reason="50-seed grid: tail MAE after a flip, river BaggingRegressor")
+def test_flip_50_seed_grid():
+    ours = [_ours(s) for s in GRID_SEEDS]
+    ledger.record("flip", "tail_mae_above_the_noise", [v - NOISE_MAE for v in ours], ideal=0.0)
+    rivers = [_rivers(s) for s in GRID_SEEDS]
+    # Measured over 10 seeds: 0.223 against river's 0.311, lower on all 10.
+    assert np.mean(ours) < np.mean(rivers), (np.mean(ours), np.mean(rivers))

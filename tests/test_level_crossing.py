@@ -48,6 +48,11 @@ MODELS = [
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
+    # Copies of a decaying `ewridge`, whose half-life the spec's is.
+    (
+        "online_bagging_regressor",
+        {"base": {"type": "ewridge", "max_rows_between_solves": 1}, "n_models": 3},
+    ),
 ]
 IDS = [m for m, _ in MODELS]
 

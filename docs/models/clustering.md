@@ -777,7 +777,7 @@ A row of class $c$ and weight $w$, after its read, gives copy $i$ the error $e_i
 q_k = (1 - g)\,\frac{p_k^{\,b}}{\sum_c p_c^{\,b}} + \frac{g}{K}
 ```
 
-with temperatures $b$ from $1/4$ to $32$ and floors $g$ from $0$ to $1/2$, whose posterior returns a share to the uniform prior after each labelled row. Where the base decays nothing, the share falls as $1/(t + 1)$, and the calibration's log loss is at most $\ln 105 + \ln T$ above the best single map's over $T$ rows. Under a decay $\lambda_d$ a step, the share settles near $1 - \lambda_d$: the prior that the right map changes at the rate the decay declares. The class is decided on the pool, before the calibration, which keeps the order of the classes.
+with temperatures $b$ from $1/4$ to $32$ and floors $g$ from $0$ to $1/2$, whose posterior returns a share to the uniform prior after each labeled row. Where the base decays nothing, the share falls as $1/(t + 1)$, and the calibration's log loss is at most $\ln 105 + \ln T$ above the best single map's over $T$ rows. Under a decay $\lambda_d$ a step, the share tends to $1 - \lambda_d$: the prior that the right map changes at the rate the decay declares. The class is decided on the pool, before the calibration, which keeps the order of the classes.
 
 #### Example
 
@@ -861,6 +861,7 @@ x = rng.uniform(-1.0, 1.0, (n, 2))
 lab = np.where(np.sin(3.0 * x[:, 0]) > x[:, 1], "up", "down")
 df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "lab": lab})
 
+# One tree, and ten copies of it boosted.
 kw = dict(features=["x0", "x1"], label="lab", classes=["down", "up"])
 tree = rp.spec.hoeffding_tree_classifier("tree", **kw)
 boost = rp.spec.online_boosting(rp.spec.hoeffding_tree_classifier("boost", **kw))

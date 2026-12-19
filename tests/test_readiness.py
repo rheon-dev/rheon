@@ -367,6 +367,11 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
     kw |= {k: v for k, v in MINIMAL[name].items() if k != "half_life"}
     if name == "corrchange":
         kw["scalar"] = True  # its half-life parametrises the scalar form's standardiser
+    # A wrapper decays by its base: a decaying one, where its tree decays nothing.
+    if name == "online_bagging_regressor":
+        kw["base"] = {"type": "ewridge"}
+    elif name.startswith("online_"):
+        kw["base"] = {"type": "ew_class", "precision_prior": 1e-3}
 
     def build() -> dict:
         return getattr(rp.spec, name)("m", **{k: v for k, v in kw.items() if v is not None})
