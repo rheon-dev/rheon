@@ -646,6 +646,24 @@
 //! short of a precision the user has not asked for, and a served row leaves
 //! nothing behind (it is learned either way).
 //!
+//! **The offset** (`offset`, `exposure`; docs/PLAN.md task 803). A row may
+//! carry a known part of its linear predictor, `η = x̃'β + o`, `o` its offset
+//! plus the log of its exposure, handed in after its features. Every `η` above
+//! holds it: the prediction (known before the target, so out of sample), the
+//! step, the gate, the refit, whose buffered rows keep the offset and the
+//! exposure as given (no log in the state). Under the log link a row of mean
+//! `e^o μ` is, to the family's likelihood, a row of mean `μ` at another weight
+//! (the Tweedie's unit deviance has `d(c y, c μ) = c^(2−p) d(y, μ)`), so the
+//! level's sums take `y e^(−o)` at `w e^((2−p) o)`, their `Σ w²` the sum of `w`
+//! times that weight, and the rows' own `Σ w` beside them for the spread's
+//! degrees of freedom; the first Fisher pass is exact as before. Under any
+//! other link no one level holds rows of different offsets, and the target
+//! starts at once, as one without an intercept does, held by the gate. Under
+//! the inverse and power links the curvature's rescale by `β' G β` assumes
+//! `η = x̃'β` and is off. An exposure not above 0 has no log: the bank refuses
+//! it, and the model reads a row it is handed with one as a row with a
+//! feature it cannot read.
+//!
 //! **Rows that teach nothing.** A row of weight 0 decays `G` and learns
 //! nothing; a target
 //! that is absent or outside the family's support ([`crate::Family::takes`])
@@ -664,7 +682,7 @@
 //! size where it keeps them, else once a row has weighed other than 0 or 1,
 //! with no refit `k + 2` more a target while its level waits,
 //! and until each target's refit runs its buffer of `n_features + 2`
-//! numbers a row: `refit_rows` rows under a count, and under the adaptive
+//! numbers a row (one more each for an offset and an exposure): `refit_rows` rows under a count, and under the adaptive
 //! default up to `max_state_bytes` a group, 256 KB, all targets together.
 //! Bounded by the model's shape and the cap, never by the stream's length.
 //! A spec's `refit_budget` reserves that cap for each group as the bank
@@ -703,6 +721,8 @@ mod level;
 mod level_tests;
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod offset_tests;
 #[cfg(test)]
 mod ownership_tests;
 #[cfg(test)]
@@ -836,8 +856,20 @@ pub fn default_glm_adaptive_refit(
     fit_intercept: bool,
     cap: u64,
 ) -> bool {
+    default_glm_adaptive_refit_with(n_features, 0, n_targets, fit_intercept, cap)
+}
+
+/// [`default_glm_adaptive_refit`] for rows that carry `extras` values after
+/// their features (an offset, an exposure), which a buffered row keeps.
+pub fn default_glm_adaptive_refit_with(
+    n_features: usize,
+    extras: usize,
+    n_targets: usize,
+    fit_intercept: bool,
+    cap: u64,
+) -> bool {
     let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
-    adaptive_glm_refit_cap_rows(n_features, n_targets, cap) >= 2u32.saturating_mul(k)
+    adaptive_glm_refit_cap_rows(n_features + extras, n_targets, cap) >= 2u32.saturating_mul(k)
 }
 
 /// A fixed-count refit size held to [`GLM_GROUP_REFIT_CAP`], with no
@@ -958,6 +990,16 @@ pub struct GlmCfg {
     /// predictor the gate reads ([`crate::Extra::Glm`]). Absent when off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub emit_se_eta: bool,
+    /// Each row carries an offset after its features, added to the linear
+    /// predictor: `η = x̃'β + o` (the module docs, *The offset*). Absent
+    /// when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offset: bool,
+    /// Each row carries an exposure after its features (and after its
+    /// offset where there is one), above 0, whose log is added to the
+    /// linear predictor: `η = x̃'β + ln u`. Absent when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exposure: bool,
 }
 
 fn default_glm_max_se() -> f64 {
@@ -1013,6 +1055,72 @@ impl GlmCfg {
         self.n_features + usize::from(self.fit_intercept)
     }
 
+    /// Whether each row carries an offset, an exposure or both after its
+    /// features (the module docs, *The offset*).
+    #[inline]
+    pub fn has_offset(&self) -> bool {
+        self.offset || self.exposure
+    }
+
+    /// The values a row carries after its features: its offset, then its
+    /// exposure, each where the spec has one.
+    #[inline]
+    pub fn row_extras(&self) -> usize {
+        usize::from(self.offset) + usize::from(self.exposure)
+    }
+
+    /// The numbers a refit buffer keeps a row: its features, its target, its
+    /// weight decayed to now, and the values it carries after its features
+    /// as it carried them ([`Self::row_extras`]), so the buffer holds what
+    /// the row held and no logarithm.
+    #[inline]
+    pub fn buffer_width(&self) -> usize {
+        self.n_features + 2 + self.row_extras()
+    }
+
+    /// The offset `o` that the values after a row's features give (its
+    /// offset, plus the log of its exposure), added to its linear predictor:
+    /// 0 with neither. Not finite where an exposure is not above 0 or a
+    /// value is missing.
+    #[inline]
+    pub fn offset_of(&self, extras: &[f64]) -> f64 {
+        let mut o = 0.0;
+        let mut i = 0;
+        if self.offset {
+            o += extras.first().copied().unwrap_or(f64::NAN);
+            i = 1;
+        }
+        if self.exposure {
+            o += extras.get(i).copied().unwrap_or(f64::NAN).ln();
+        }
+        o
+    }
+
+    /// A row as the model is handed it split into its features and its
+    /// offset ([`Self::offset_of`]; 0 where the spec has none).
+    #[inline]
+    pub fn split_row<'a>(&self, x: &'a [f64]) -> (&'a [f64], f64) {
+        if self.has_offset() {
+            let (f, e) = x.split_at(self.n_features.min(x.len()));
+            (f, self.offset_of(e))
+        } else {
+            (x, 0.0)
+        }
+    }
+
+    /// The linear predictor of a refit buffer's row at `b`: `x̃'b`, plus
+    /// the row's offset where it carries one.
+    #[inline]
+    fn eta_buffered(&self, b: &[f64], row: &[f64]) -> f64 {
+        let nf = self.n_features;
+        let eta = dot_aug(b, &row[..nf], self.fit_intercept);
+        if self.has_offset() {
+            eta + self.offset_of(&row[nf + 2..])
+        } else {
+            eta
+        }
+    }
+
     /// Whether the first rows are refit, after a count, a span, or adaptively.
     pub fn refits(&self) -> bool {
         self.refit_rows > 0 || self.refit_clock.is_some() || self.adaptive_refit
@@ -1020,7 +1128,11 @@ impl GlmCfg {
 
     /// Maximum rows per target an adaptive refit may buffer within [`Self::cap`].
     pub fn adaptive_cap_rows(&self) -> u32 {
-        adaptive_glm_refit_cap_rows(self.n_features, self.n_targets, self.cap())
+        adaptive_glm_refit_cap_rows(
+            self.n_features + self.row_extras(),
+            self.n_targets,
+            self.cap(),
+        )
     }
 
     /// The bytes a group's refit buffers may hold: `max_state_bytes`, or
@@ -1035,7 +1147,7 @@ impl GlmCfg {
         8usize
             .saturating_mul(self.n_targets)
             .saturating_mul(self.refit_rows as usize)
-            .saturating_mul(self.n_features + 2)
+            .saturating_mul(self.buffer_width())
     }
 
     /// Whether one group's refit buffers fit [`GLM_GROUP_REFIT_CAP`]: the
@@ -1045,7 +1157,7 @@ impl GlmCfg {
         if self.refit_bytes() <= cap {
             return Ok(());
         }
-        let fits = cap / (8 * self.n_targets.max(1) * (self.n_features + 2));
+        let fits = cap / (8 * self.n_targets.max(1) * self.buffer_width());
         Err(format!(
             "glm: refit_rows = {} holds {} rows of {} numbers for each of {}, {} bytes \
                  a group, past the cap of {cap} bytes a group's refit may hold \
@@ -1053,7 +1165,7 @@ impl GlmCfg {
                  alone, or raise max_state_bytes.",
             self.refit_rows,
             self.refit_rows,
-            self.n_features + 2,
+            self.buffer_width(),
             crate::model::count(self.n_targets, "target"),
             self.refit_bytes(),
         ))
@@ -1769,7 +1881,7 @@ pub const DEFAULT_GLM_MAX_SE: f64 = 1.0;
 fn holds_positive(cfg: &GlmCfg, rows: &[f64], nf: usize) -> bool {
     cfg.family != GlmFamily::Tweedie
         || rows
-            .chunks_exact(nf + 2)
+            .chunks_exact(cfg.buffer_width())
             .any(|r| r[nf] > 0.0 && r[nf + 1] > 0.0)
 }
 
@@ -2002,20 +2114,23 @@ fn penalties_into(cfg: &GlmCfg, ridge: f64, mean_square: &[f64], pen: &mut Vec<f
 /// their decayed weights: the penalty of the refit's objective.
 fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
     let mut msq = vec![0.0; nf];
-    let sv: f64 = rows.chunks_exact(nf + 2).map(|r| r[nf + 1]).sum();
+    let sv: f64 = rows
+        .chunks_exact(cfg.buffer_width())
+        .map(|r| r[nf + 1])
+        .sum();
     if sv > 0.0 && sv.is_finite() {
         // Under `standardize` beside an intercept, the spread about the
         // rows' weighted mean: two passes, the mean first.
         let mut mean = vec![0.0; nf];
         if cfg.keeps_means() {
-            for row in rows.chunks_exact(nf + 2) {
+            for row in rows.chunks_exact(cfg.buffer_width()) {
                 let v = row[nf + 1] / sv;
                 for (m, x) in mean.iter_mut().zip(&row[..nf]) {
                     *m += v * x;
                 }
             }
         }
-        for row in rows.chunks_exact(nf + 2) {
+        for row in rows.chunks_exact(cfg.buffer_width()) {
             let v = row[nf + 1] / sv;
             for ((s, x), m) in msq.iter_mut().zip(&row[..nf]).zip(&mean) {
                 let d = x - m;
@@ -2029,7 +2144,7 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
         if cfg.keeps_means() {
             for (i, s) in msq.iter_mut().enumerate() {
                 let first = rows[i];
-                if rows.chunks_exact(nf + 2).all(|r| r[i] == first) {
+                if rows.chunks_exact(cfg.buffer_width()).all(|r| r[i] == first) {
                     *s = 0.0;
                 }
             }
@@ -2122,10 +2237,17 @@ impl Glm {
             own: 0.0,
             over: None,
             warned: false,
-            level: if !cfg.fit_intercept || !cfg.link.defined_at_zero() {
+            // Under an offset the rows' means differ by their offsets, which
+            // the log link alone folds into one level exactly (the module
+            // docs, *The offset*): under the logit the target starts at once,
+            // as one without an intercept does, held by the gate.
+            level: if !cfg.fit_intercept
+                || !cfg.link.defined_at_zero()
+                || (cfg.has_offset() && cfg.link != GlmLink::Log)
+            {
                 Vec::new()
             } else {
-                vec![Some(Level::new(k)); m]
+                vec![Some(Level::new(k, cfg.has_offset())); m]
             },
             schedule: cfg.scheduled().then(|| cadence::Schedule::new(m)),
             next: None,
@@ -2197,9 +2319,9 @@ impl Glm {
         }
         if self.cfg.adaptive_refit {
             let rows = self.cfg.adaptive_cap_rows() as usize;
-            return self.cfg.n_targets * 8 * rows * (self.cfg.n_features + 2);
+            return self.cfg.n_targets * 8 * rows * self.cfg.buffer_width();
         }
-        self.cfg.n_targets * 8 * self.cfg.refit_rows as usize * (self.cfg.n_features + 2)
+        self.cfg.n_targets * 8 * self.cfg.refit_rows as usize * self.cfg.buffer_width()
     }
 
     /// The bytes the refit buffers hold, with `extra` more rows: each row's
@@ -2210,7 +2332,7 @@ impl Glm {
             .refit
             .iter()
             .fold(0u64, |acc, r| acc.saturating_add(r.rows.len() as u64));
-        let add = (extra as u64).saturating_mul((self.cfg.n_features as u64).saturating_add(2));
+        let add = (extra as u64).saturating_mul(self.cfg.buffer_width() as u64);
         let stamps =
             (self.refit.len() as u64).saturating_mul(std::mem::size_of::<Option<Stamp>>() as u64);
         held.saturating_add(add)
@@ -2304,7 +2426,7 @@ impl Glm {
     /// row (a target in the family's support at a weight above 0; one whose
     /// sums would not stay finite teaches nothing), and where they then
     /// identify the level, the fit starts from it ([`Self::identify`]).
-    fn wait_row(&mut self, j: usize, lam: f64, weight: f64, teaching: Option<f64>) {
+    fn wait_row(&mut self, j: usize, lam: f64, weight: f64, teaching: Option<f64>, o: f64) {
         let k = self.cfg.k_total();
         let pending_refit = self.refit.get(j).is_some_and(|r| !r.done);
         let (se_cut, confidence) = if pending_refit {
@@ -2324,20 +2446,31 @@ impl Glm {
         let Some(t) = teaching else {
             return;
         };
+        // Under an offset the row joins at its rate, `y e^(−o)`, at the
+        // weight `w e^((2−p) o)`: under the log link a row of mean `e^o μ`
+        // is, to the family's likelihood, a row of mean `μ` at that weight
+        // (the module docs, *The offset*).
+        let (wt, t) = if lv.raw.is_some() {
+            let p = variance_power(&self.cfg.family());
+            (weight * ((2.0 - p) * o).exp(), t * (-o).exp())
+        } else {
+            (weight, t)
+        };
         work.g.clear();
         work.g.extend_from_slice(&gram[j]);
         work.s.clear();
         work.s.extend_from_slice(&lv.xy);
         let x = &work.x;
         for i in 0..k {
-            let cx = weight * x[i];
+            let cx = wt * x[i];
             for (m, xm) in x.iter().enumerate().take(i + 1) {
                 work.g[at(i, m)] += cx * xm;
             }
             work.s[i] += cx * t;
         }
-        let wy2 = lv.wy2 + weight * t * t;
-        let w2 = lv.w2 + weight * weight;
+        let wy2 = lv.wy2 + wt * t * t;
+        let w2 = lv.w2 + weight * wt;
+        let raw = lv.raw.map(|r| r + weight);
         if !(work.g.iter().chain(&work.s).all(|v| v.is_finite())
             && wy2.is_finite()
             && w2.is_finite())
@@ -2348,6 +2481,7 @@ impl Glm {
         std::mem::swap(&mut lv.xy, &mut work.s);
         lv.wy2 = wy2;
         lv.w2 = w2;
+        lv.raw = raw;
         if lv.identified(&self.cfg.family(), gram[j][0], se_cut, confidence) {
             self.identify(j);
         }
@@ -2360,7 +2494,7 @@ impl Glm {
     fn try_install_start_irls(&mut self, j: usize) -> bool {
         let k = self.cfg.k_total();
         let nf = self.cfg.n_features;
-        let row_w = nf + 2;
+        let row_w = self.cfg.buffer_width();
         let n_rows = self.refit[j].rows.len() / row_w;
         if n_rows < k {
             return false;
@@ -2378,7 +2512,7 @@ impl Glm {
         let mut clipped = false;
         for row in self.refit[j].rows.chunks_exact(row_w) {
             x[off..].copy_from_slice(&row[..nf]);
-            let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+            let eta = self.cfg.eta_buffered(&b, row);
             let Some(wk) = fam.working(eta, row[nf]) else {
                 clipped = true;
                 break;
@@ -2405,7 +2539,7 @@ impl Glm {
                 let mut edf = 0.0_f64;
                 for row in self.refit[j].rows.chunks_exact(row_w) {
                     x[off..].copy_from_slice(&row[..nf]);
-                    let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                    let eta = self.cfg.eta_buffered(&b, row);
                     let Some(wk) = fam.working(eta, row[nf]) else {
                         continue;
                     };
@@ -2509,7 +2643,7 @@ impl Glm {
         {
             let (sw, swy) = (g[0], lv.xy[0]);
             let pearson = (lv.wy2 - swy * ybar).max(0.0) / fam.variance(ybar);
-            let df = sw - lv.w2 / sw;
+            let df = lv.raw_or(sw) - lv.w2 / sw;
             if pearson.is_finite() && df.is_finite() && df > 0.0 {
                 let dev = df * deviance_at(fam.family, pearson / df);
                 d.copy_from_slice(&[dev, df, pearson, df]);
@@ -2580,20 +2714,46 @@ impl Glm {
         }
     }
 
+    /// A row whose offset the model cannot read (an exposure not above 0,
+    /// or a value missing) as a row with a feature that is not usable
+    /// ([`crate::model::refused_step`]): nothing reported, and the row
+    /// learned at weight 0 with every feature 0 and no offset, so the clock
+    /// moves as on any row the model is handed.
+    fn unread_row(&mut self, y: &[Option<f64>], d_clock: f64) -> Step {
+        let zero = self.no_offset_row();
+        let mut out = Step::default();
+        self.step_row_into(&zero, y, d_clock, 0.0, &mut out);
+        crate::model::reports_nothing(out)
+    }
+
+    /// [`Self::unread_row`]'s read, the model untouched.
+    fn unread_prediction(&self, d_clock: f64) -> Step {
+        crate::model::reports_nothing(self.predict(&self.no_offset_row(), d_clock))
+    }
+
+    /// A row of every feature 0 and an offset of 0 (an exposure of 1).
+    fn no_offset_row(&self) -> Vec<f64> {
+        let mut zero = vec![0.0; self.cfg.n_features + self.cfg.row_extras()];
+        if self.cfg.exposure {
+            *zero.last_mut().expect("an exposure's slot") = 1.0;
+        }
+        zero
+    }
+
     /// Target `j`'s mean at the fit as it stands, or NaN where the link
     /// gives none ([`predicted_mean`]) or its level waits.
-    fn mean_of(&self, j: usize, x: &[f64]) -> f64 {
+    fn mean_of(&self, j: usize, x: &[f64], o: f64) -> f64 {
         if self.waits(j) {
             return f64::NAN;
         }
-        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
         predicted_mean(&self.cfg.family(), eta).unwrap_or(f64::NAN)
     }
 
     /// Whether target `j`'s fit gives a mean at `x`: under the inverse and
     /// power links, `η > 0`.
-    fn beta_has_mean(&self, j: usize, x: &[f64]) -> bool {
-        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+    fn beta_has_mean(&self, j: usize, x: &[f64], o: f64) -> bool {
+        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
         self.cfg.family().mean(eta).is_some()
     }
 
@@ -2992,14 +3152,14 @@ impl Glm {
     /// departs from a feature of no spread ([`Self::departs_flat`]);
     /// `max(φ̃ ν/χ²_(ν, 0.05), φ̂_P) s²` where the dispersion is estimated
     /// ([`Self::dispersion_read`]); `s²` itself otherwise.
-    fn reading_of(&self, j: usize, x: &[f64], s2: f64) -> f64 {
-        self.reading_with(j, x, s2, self.dispersion_read(j))
+    fn reading_of(&self, j: usize, x: &[f64], o: f64, s2: f64) -> f64 {
+        self.reading_with(j, x, o, s2, self.dispersion_read(j))
     }
 
     /// [`Self::reading_of`] with target `j`'s [`Self::dispersion_read`]
     /// given, `dr`, so a learned row reads it once for its gate and its
     /// Pearson sums.
-    fn reading_with(&self, j: usize, x: &[f64], s2: f64, dr: Option<(f64, f64)>) -> f64 {
+    fn reading_with(&self, j: usize, x: &[f64], o: f64, s2: f64, dr: Option<(f64, f64)>) -> f64 {
         if self.departs_flat(j, x) {
             return f64::INFINITY;
         }
@@ -3008,7 +3168,7 @@ impl Glm {
             // event counts are small, plug-in `G₀₀ = Σ w W(μ̂)` overstates
             // precision whenever `μ̂` overestimates the true rate. Bound `G₀₀`
             // by the exact trigamma information from observed weighted events.
-            if !self.obs_events.is_empty() && self.has_mean(j, x) {
+            if !self.obs_events.is_empty() && self.has_mean(j, x, o) {
                 // In units of the mean row ([`Self::weight_unit`]), as `s²`.
                 let rho = self.decay_share_now(j) * self.weight_unit(j);
                 let e = self.obs_events[j];
@@ -3041,7 +3201,7 @@ impl Glm {
         // clip read the clip's misfit, not the family's spread (a Gamma
         // target of `1e14`, beyond `e^30`, read `φ̂ = 82`). It is read as at
         // `φ = 1`, as the Poisson's would be.
-        if !self.has_mean(j, x) {
+        if !self.has_mean(j, x, o) {
             return s2;
         }
         phi * s2
@@ -3055,8 +3215,8 @@ impl Glm {
     }
 
     /// Whether target `j`'s fit gives a prediction at `x` ([`predicted_mean`]).
-    fn has_mean(&self, j: usize, x: &[f64]) -> bool {
-        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+    fn has_mean(&self, j: usize, x: &[f64], o: f64) -> bool {
+        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
         predicted_mean(&self.cfg.family(), eta).is_some()
     }
 
@@ -3067,12 +3227,13 @@ impl Glm {
         &mut self,
         j: usize,
         x: &[f64],
+        o: f64,
         dr: Option<(f64, f64)>,
     ) -> (bool, Option<(f64, f64)>) {
         if self.waits(j) {
             return (false, None);
         }
-        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x) {
+        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
             return (false, None);
         }
         if !self.uses_se_gate() {
@@ -3083,7 +3244,7 @@ impl Glm {
         }
         match self.row_quad_and_rho_mut(j) {
             Some((_, s2)) => {
-                let r = self.reading_with(j, x, s2, dr);
+                let r = self.reading_with(j, x, o, s2, dr);
                 (r <= self.gate_cut(), Some((s2, r)))
             }
             None => (false, None),
@@ -3092,11 +3253,11 @@ impl Glm {
 
     /// Immutable version of [`Self::identified_at_mut`] for [`Self::predict`]
     /// and cap-rejected reads: bit-identical to [`Self::identified_at_mut`].
-    fn identified_at_ref(&self, j: usize, x: &[f64]) -> bool {
+    fn identified_at_ref(&self, j: usize, x: &[f64], o: f64) -> bool {
         if self.waits(j) {
             return false;
         }
-        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x) {
+        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
             return false;
         }
         if !self.uses_se_gate() {
@@ -3105,7 +3266,7 @@ impl Glm {
         if self.w_target[j] <= 0.0 {
             return false;
         }
-        self.reading_at_ref(j, x)
+        self.reading_at_ref(j, x, o)
             .is_some_and(|r| r <= self.gate_cut())
     }
 
@@ -3113,7 +3274,7 @@ impl Glm {
     /// an immutable read: `None` where the gate does not read the row (no
     /// gate, a level that waits, a pending cut step, no weight), NaN where no
     /// factor gives one.
-    fn reading_at_ref(&self, j: usize, x: &[f64]) -> Option<f64> {
+    fn reading_at_ref(&self, j: usize, x: &[f64], o: f64) -> Option<f64> {
         if !self.uses_se_gate()
             || self.waits(j)
             || self.fallback_withheld(j)
@@ -3125,7 +3286,7 @@ impl Glm {
         Some(crate::scratch::lend(&GLM_BUFS, |b| {
             fill_aug(x, self.cfg.fit_intercept, &mut b.x);
             match self.row_quad_and_rho_in(j, b) {
-                Some((_, s2)) => self.reading_of(j, x, s2),
+                Some((_, s2)) => self.reading_of(j, x, o, s2),
                 None => f64::NAN,
             }
         }))
@@ -3134,12 +3295,12 @@ impl Glm {
     /// Each target's `se_eta` at `x` beside its prediction `pred`: the square
     /// root of the gate's reading where the prediction is served under the
     /// gate, NaN elsewhere ([`crate::Extra::Glm`]).
-    fn se_eta_ref(&self, x: &[f64], pred: &[f64]) -> Option<crate::Extra> {
+    fn se_eta_ref(&self, x: &[f64], o: f64, pred: &[f64]) -> Option<crate::Extra> {
         self.cfg.emit_se_eta.then(|| crate::Extra::Glm {
             se_eta: pred
                 .iter()
                 .enumerate()
-                .map(|(j, p)| match self.reading_at_ref(j, x) {
+                .map(|(j, p)| match self.reading_at_ref(j, x, o) {
                     Some(r) if p.is_finite() => r.sqrt(),
                     _ => f64::NAN,
                 })
@@ -3217,7 +3378,12 @@ impl Glm {
         let m = self.cfg.n_targets;
         out.clear();
         out.resize(m, f64::INFINITY);
-        if x.len() != self.cfg.n_features || !crate::model::all_usable(x) {
+        if x.len() != self.cfg.n_features + self.cfg.row_extras() || !crate::model::all_usable(x) {
+            out.fill(f64::NAN);
+            return;
+        }
+        let (x, o) = self.cfg.split_row(x);
+        if !o.is_finite() {
             out.fill(f64::NAN);
             return;
         }
@@ -3236,7 +3402,7 @@ impl Glm {
                     *slot = f64::NAN;
                     continue;
                 }
-                let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+                let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
                 if predicted_mean(&fam, eta).is_none() {
                     *slot = f64::NAN;
                     continue;
@@ -3248,7 +3414,7 @@ impl Glm {
                 let Some((_, s2)) = self.row_quad_and_rho_in(j, b) else {
                     continue;
                 };
-                let passes = !se_gated || self.reading_of(j, x, s2) <= self.gate_cut();
+                let passes = !se_gated || self.reading_of(j, x, o, s2) <= self.gate_cut();
                 if !passes {
                     *slot = f64::NAN;
                     continue;
@@ -3287,7 +3453,8 @@ impl Glm {
     /// The gate's reading at `x` ([`Self::reading_of`]).
     #[cfg(test)]
     pub(super) fn linear_predictor_var(&self, j: usize, x: &[f64]) -> Option<f64> {
-        self.read_bracket(j, x).map(|s2| self.reading_of(j, x, s2))
+        self.read_bracket(j, x)
+            .map(|s2| self.reading_of(j, x, 0.0, s2))
     }
 
     /// Target `j`'s learned row: `G += c x̃x̃'` if the result and the score
@@ -3582,10 +3749,12 @@ impl Glm {
         // current curvature without distorting extrapolated or out-of-domain
         // rows where `pooled_rows` is `None`.
         let mut curv_scale = 1.0;
+        // Under an offset `β' G β` is not `Σ v_i W_i η_i²` (each `η_i` holds
+        // its row's offset too), so the past rows' curvature is not re-read.
         #[cfg(test)]
-        let rescale_curv = !work.stale_curvature;
+        let rescale_curv = !work.stale_curvature && !cfg.has_offset();
         #[cfg(not(test))]
-        let rescale_curv = true;
+        let rescale_curv = !cfg.has_offset();
         if rescale_curv && pooled_rows.is_some() && moved != 0.0 {
             let (q0, q1) = quad_packed_pair(&gram[j], &beta[j], &work.s);
             if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {
@@ -3786,14 +3955,14 @@ impl Glm {
             // The deviance's sum, `Σ v d(y, μ)`, where the gate reads it.
             let (tracked, mut deviance) = (self.tracks_dispersion(), 0.0_f64);
             let rows = &self.refit[j].rows;
-            let n_rows = rows.len() / (nf + 2);
+            let n_rows = rows.len() / (self.cfg.buffer_width());
             let x = &mut self.work.x;
-            for row in rows.chunks_exact(nf + 2) {
+            for row in rows.chunks_exact(self.cfg.buffer_width()) {
                 let v = row[nf + 1];
                 w_sum += v;
                 w2_sum += v * v;
                 x[off..].copy_from_slice(&row[..nf]);
-                let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                let eta = self.cfg.eta_buffered(&b, row);
                 let Some(wk) = fam.working(eta, row[nf]) else {
                     continue;
                 };
@@ -3835,10 +4004,10 @@ impl Glm {
             // (`ownership`). A leverage of 1 is owned outright.
             let influence = !fam.link.defined_at_zero();
             let (mut d_max, mut top) = (0.0_f64, None);
-            for (i_row, row) in rows.chunks_exact(nf + 2).enumerate() {
+            for (i_row, row) in rows.chunks_exact(self.cfg.buffer_width()).enumerate() {
                 let v = row[nf + 1];
                 x[off..].copy_from_slice(&row[..nf]);
-                let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                let eta = self.cfg.eta_buffered(&b, row);
                 let Some(wk) = fam.working(eta, row[nf]) else {
                     continue;
                 };
@@ -4010,9 +4179,9 @@ impl Glm {
                 let x = &mut self.work.x;
                 let (mut pearson, mut w_sum) = (0.0_f64, 0.0_f64);
                 let mut deviance = 0.0_f64;
-                for row in rows.chunks_exact(nf + 2) {
+                for row in rows.chunks_exact(self.cfg.buffer_width()) {
                     x[off..].copy_from_slice(&row[..nf]);
-                    let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                    let eta = self.cfg.eta_buffered(&b, row);
                     w_sum += row[nf + 1];
                     let Some(wk) = fam.working(eta, row[nf]) else {
                         continue;
@@ -4085,7 +4254,7 @@ fn deletion_move(
     let p1 = variance_power(&cfg.family()) - 1.0;
     d.resize(k, 0.0);
     d[0] = 1.0;
-    d[off..].copy_from_slice(&rows[i * (nf + 2)..][..nf]);
+    d[off..].copy_from_slice(&rows[i * (cfg.buffer_width())..][..nf]);
     for r in 0..k {
         let mut s = d[r];
         for m in 0..r {
@@ -4106,9 +4275,9 @@ fn deletion_move(
     if !d.iter().all(|v| v.is_finite()) {
         return f64::INFINITY;
     }
-    rows.chunks_exact(nf + 2)
+    rows.chunks_exact(cfg.buffer_width())
         .map(|row| {
-            let eta = dot_aug(b, &row[..nf], cfg.fit_intercept);
+            let eta = cfg.eta_buffered(b, row);
             dot_aug(d, &row[..nf], cfg.fit_intercept).abs() / (p1 * eta)
         })
         .fold(0.0, f64::max)
@@ -4455,8 +4624,8 @@ fn objective_with(
     b: &[f64],
 ) -> f64 {
     let mut f = 0.0;
-    for row in rows.chunks_exact(nf + 2) {
-        let eta = dot_aug(b, &row[..nf], cfg.fit_intercept);
+    for row in rows.chunks_exact(cfg.buffer_width()) {
+        let eta = cfg.eta_buffered(b, row);
         let Some((_, mu)) = fam.mean(eta) else {
             return f64::INFINITY;
         };
@@ -4484,8 +4653,8 @@ fn score_along(
         .zip(pen)
         .map(|((u, v), p)| p * u * v)
         .sum::<f64>();
-    for row in rows.chunks_exact(nf + 2) {
-        let eta = dot_aug(b, &row[..nf], cfg.fit_intercept);
+    for row in rows.chunks_exact(cfg.buffer_width()) {
+        let eta = cfg.eta_buffered(b, row);
         let wk = fam.working(eta, row[nf])?;
         if wk.eta != eta {
             continue;
@@ -4544,24 +4713,49 @@ fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bo
     let k = cfg.k_total();
     let off = usize::from(cfg.fit_intercept);
     let (mut sv, mut svy) = (0.0, 0.0);
-    for row in rows.chunks_exact(nf + 2) {
+    // Under an offset, `Σ v e^o` and `Σ v o` beside them: the start's level
+    // is the rows' at no offset (the module docs, *The offset*).
+    let (mut sve, mut svo) = (0.0, 0.0);
+    for row in rows.chunks_exact(cfg.buffer_width()) {
         sv += row[nf + 1];
         svy += row[nf + 1] * row[nf];
+        if cfg.has_offset() {
+            let o = cfg.offset_of(&row[nf + 2..]);
+            sve += row[nf + 1] * o.exp();
+            svo += row[nf + 1] * o;
+        }
     }
     let mut b = vec![0.0; k];
     if off == 1 && sv > 0.0 {
         // Held inside the clip of the log and logit links, where the
         // objective has a slope: past it the mean is flat in `η`.
         b[0] = match cfg.link {
+            // Under an offset the log link's start is the intercept-only
+            // Poisson fit's, `ln(Σ v y / Σ v e^o)`, the level of the rows'
+            // rates.
+            GlmLink::Log if cfg.has_offset() && sve > 0.0 && sve.is_finite() => fam
+                .start_eta(svy / sve)
+                .clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP),
             GlmLink::Log | GlmLink::Logit => fam
                 .start_eta(svy / sv)
                 .clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP),
-            GlmLink::Inverse | GlmLink::Power => fam.start_eta(svy / sv),
+            GlmLink::Inverse | GlmLink::Power => fam.start_eta(svy / sv) - svo / sv,
         };
     }
     let mut pen = buffer_penalties(cfg, rows, nf);
     let held = if cfg.fit_intercept { cfg.ridge } else { 0.0 };
     let mut f = objective_with(cfg, &fam, rows, nf, &pen, &b);
+    if !f.is_finite() && off == 1 && sv > 0.0 && cfg.has_offset() && !cfg.link.defined_at_zero() {
+        // Under the inverse and power links a mean needs `η > 0` on every
+        // row: the level of the targets' mean, shifted past the lowest
+        // offset, gives every row one.
+        let lowest = rows
+            .chunks_exact(cfg.buffer_width())
+            .map(|row| cfg.offset_of(&row[nf + 2..]))
+            .fold(f64::INFINITY, f64::min);
+        b[0] = fam.start_eta(svy / sv) - lowest;
+        f = objective_with(cfg, &fam, rows, nf, &pen, &b);
+    }
     if !f.is_finite() {
         return None;
     }
@@ -4579,9 +4773,9 @@ fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bo
         for ((g, bi), p) in grad.iter_mut().zip(&b).zip(&pen) {
             *g = -p * bi;
         }
-        for row in rows.chunks_exact(nf + 2) {
+        for row in rows.chunks_exact(cfg.buffer_width()) {
             x[off..].copy_from_slice(&row[..nf]);
-            let eta = dot_aug(&b, &row[..nf], cfg.fit_intercept);
+            let eta = cfg.eta_buffered(&b, row);
             let wk = fam.working(eta, row[nf])?;
             // A row the link clips has no slope or curvature in `F`, flat
             // in its `η` there: no score (`score_along`) and no weight, so
@@ -4828,6 +5022,15 @@ impl OnlineModel for Glm {
             *out = refused;
             return;
         }
+        // The values after the features: the row's offset. One the model
+        // cannot read (an exposure not above 0, which the bank refuses) is
+        // a row it cannot read: nothing reported, learned at weight 0.
+        let x_row = x;
+        let (x, o) = self.cfg.split_row(x_row);
+        if !o.is_finite() {
+            *out = self.unread_row(y, d_clock);
+            return;
+        }
         // A weight below 0, which a caller may hand the model directly
         // (the bank refuses one), is a weight of 0.
         let weight = weight.max(0.0);
@@ -4860,11 +5063,11 @@ impl OnlineModel for Glm {
             let mut not_id = false;
             for (j, p) in out.pred.iter_mut().enumerate() {
                 if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                    if !self.identified_at_ref(j, x) {
+                    if !self.identified_at_ref(j, x, o) {
                         *p = f64::NAN;
                         not_id = true;
                     } else {
-                        *p = self.mean_of(j, x);
+                        *p = self.mean_of(j, x, o);
                     }
                 }
             }
@@ -4872,7 +5075,7 @@ impl OnlineModel for Glm {
                 out.withhold(crate::Reason::NotIdentified);
             }
             out.n_eff = n_eff;
-            out.extra = self.se_eta_ref(x, &out.pred);
+            out.extra = self.se_eta_ref(x, o, &out.pred);
             return;
         }
         self.ensure_work();
@@ -4906,14 +5109,14 @@ impl OnlineModel for Glm {
             se_eta.resize(m, f64::NAN);
         }
         for (j, &yj) in y.iter().enumerate().take(m) {
-            let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+            let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
             let mean = fam.mean(eta).map(|(_, mu)| mu);
             let mut s2 = None;
             // The dispersion as the gate reads it, once for the row's gate and
             // its Pearson sums (`None` where it is not kept).
             let dr = self.dispersion_read(j);
             if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                let (served, read) = self.identified_at_mut(j, x, dr);
+                let (served, read) = self.identified_at_mut(j, x, o, dr);
                 s2 = read.map(|r| r.0);
                 let reading = read.map(|r| r.1);
                 if served {
@@ -4994,7 +5197,7 @@ impl OnlineModel for Glm {
             let mut refit_due = None;
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                 if decayed {
-                    for row in r.rows.chunks_exact_mut(nf + 2) {
+                    for row in r.rows.chunks_exact_mut(self.cfg.buffer_width()) {
                         row[nf + 1] *= lam;
                     }
                     if adaptive {
@@ -5005,6 +5208,7 @@ impl OnlineModel for Glm {
                     r.rows.extend_from_slice(x);
                     r.rows.push(t);
                     r.rows.push(weight);
+                    r.rows.extend_from_slice(&x_row[nf..]);
                     r.learned += 1;
                     let (due, adaptive_check) = if self.cfg.adaptive_refit {
                         let cap_rows = self.cfg.adaptive_cap_rows();
@@ -5037,7 +5241,7 @@ impl OnlineModel for Glm {
             let was_waiting = self.waits(j);
             if was_waiting {
                 out.pred[j] = f64::NAN;
-                self.wait_row(j, lam, weight, teaching);
+                self.wait_row(j, lam, weight, teaching, o);
             } else if self.on_cadence(j) {
                 // On a solve cadence the row is scored at the held fit and its
                 // step joins the block (the `cadence` module).
@@ -5057,7 +5261,7 @@ impl OnlineModel for Glm {
                     && self
                         .refit
                         .get(j)
-                        .is_none_or(|r| r.done || (r.tried > 0 && self.beta_has_mean(j, x)));
+                        .is_none_or(|r| r.done || (r.tried > 0 && self.beta_has_mean(j, x, o)));
                 // Under the inverse and power links a penalty's pull toward 0
                 // is a pull toward no mean (`η = 0`): their steps take the
                 // penalty as a pull to the fit before, so the fit is not
@@ -5068,7 +5272,7 @@ impl OnlineModel for Glm {
                     && fam.link.defined_at_zero()
                     && self.rescale(j)
                 {
-                    dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
+                    dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o
                 } else {
                     eta
                 };
@@ -5279,22 +5483,27 @@ impl OnlineModel for Glm {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
+        let x_row = x;
+        let (x, o) = self.cfg.split_row(x_row);
+        if !o.is_finite() {
+            return self.unread_prediction(d_clock);
+        }
         let mut withheld = crate::Reason::None;
         let pred = (0..self.cfg.n_targets)
             .map(|j| {
                 if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                    if !self.identified_at_ref(j, x) {
+                    if !self.identified_at_ref(j, x, o) {
                         withheld = crate::Reason::NotIdentified;
                         f64::NAN
                     } else {
-                        self.mean_of(j, x)
+                        self.mean_of(j, x, o)
                     }
                 } else {
                     f64::NAN
                 }
             })
             .collect::<Vec<f64>>();
-        let extra = self.se_eta_ref(x, &pred);
+        let extra = self.se_eta_ref(x, o, &pred);
         Step {
             withheld,
             target_n_eff: Vec::new(),
@@ -5335,7 +5544,7 @@ impl OnlineModel for Glm {
                 if tracked && m.dispersion.is_empty() {
                     m.dispersion = vec![0.0; DISPERSION_SUMS * n];
                 }
-                let width = m.cfg.n_features + 2;
+                let width = m.cfg.buffer_width();
                 let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
                     && (m.obs_events.is_empty()
                         || (m.tracks_obs_events() && m.obs_events.len() == n))
@@ -5365,17 +5574,19 @@ impl OnlineModel for Glm {
                     // Only a span's buffers can be stopped at the cap.
                     && (m.over.is_none() || m.cfg.refit_clock.is_some())
                     // A level waits only with an intercept under the log or
-                    // logit link, while its target has not yet completed a
-                    // refit, and the list is emptied once no target's does.
+                    // logit link (the log alone under an offset), while its
+                    // target has not yet completed a refit, and the list is
+                    // emptied once no target's does.
                     && (m.level.is_empty()
                         || (m.level.len() == n
                             && m.cfg.fit_intercept
                             && m.cfg.link.defined_at_zero()
+                            && (!m.cfg.has_offset() || m.cfg.link == GlmLink::Log)
                             && m.level.iter().any(Option::is_some)
                             && m.level.iter().enumerate().all(|(j, l)| match l {
                                 None => true,
                                 Some(lv) => {
-                                    lv.sound(k)
+                                    lv.sound(k, m.cfg.has_offset())
                                         && m.refit
                                             .get(j)
                                             .is_none_or(|r| !r.done || r.over_budget)
@@ -5412,9 +5623,13 @@ impl OnlineModel for Glm {
                         Some(sc) => m.cfg.scheduled() && sc.sound(n, k),
                     }
                     && m.refit.iter().all(|r| {
-                        r.rows
-                            .chunks_exact(width)
-                            .all(|row| non_neg(row[width - 1]))
+                        r.rows.chunks_exact(width).all(|row| {
+                            // The weight, then the row's offset and
+                            // exposure as it carried them: an exposure a
+                            // stream wrote is above 0.
+                            non_neg(row[m.cfg.n_features + 1])
+                                && (!m.cfg.exposure || row[width - 1] > 0.0)
+                        })
                     });
                 if !weights_ok {
                     return Err(crate::model::damaged(

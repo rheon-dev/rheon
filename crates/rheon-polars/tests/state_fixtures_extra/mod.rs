@@ -500,6 +500,20 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "an expectile buffer's first stamp",
             |p, v| p.contains(".Expectile.refit.") && p.contains(".first.") && !v.is_nil(),
         ),
+        // PLAN 803: a glm's offset and exposure, in its spec and in its
+        // model's flags.
+        ("bank_glm_offset", "a spec's offset", |p, v| {
+            p.ends_with(".model.offset") && v.as_str() == Some("x1")
+        }),
+        ("bank_glm_offset", "a spec's exposure", |p, v| {
+            p.ends_with(".model.exposure") && v.as_str() == Some("u")
+        }),
+        ("bank_glm_offset", "a model's offset flag", |p, v| {
+            p.ends_with(".cfg.offset") && v.as_bool() == Some(true)
+        }),
+        ("bank_glm_offset", "a model's exposure flag", |p, v| {
+            p.ends_with(".cfg.exposure") && v.as_bool() == Some(true)
+        }),
         // PLAN 508: each drift detector other than Page-Hinkley, under its
         // name, each holding what its kind keeps.
         ("bank_drift_kinds", "a CUSUM's sums", |p, v| {

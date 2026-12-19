@@ -906,6 +906,8 @@ fn glm_gamma_golden() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     })
     .unwrap();
     let mut got = probe(&mut m, &gamma_rows(), &[0], &[200, 400, 499]);

@@ -2361,6 +2361,8 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         dispersion_confidence,
         max_se,
         emit_se_eta,
+        offset,
+        exposure,
         ..
     } = &spec.model
     else {
@@ -2395,7 +2397,13 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
     let cap = eff_cap.unwrap_or(rheon_core::GLM_GROUP_REFIT_CAP as u64);
     let adaptive_refit = refit_rows.is_none()
         && refit_span.is_none()
-        && rheon_core::default_glm_adaptive_refit(spec.k(), spec.m(), spec.fit_intercept, cap);
+        && rheon_core::default_glm_adaptive_refit_with(
+            spec.k(),
+            spec.row_width() - spec.k(),
+            spec.m(),
+            spec.fit_intercept,
+            cap,
+        );
     let refit_rows = refit_rows.unwrap_or(0);
     budget_of_a_refit(
         spec,
@@ -2430,6 +2438,8 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
             .unwrap_or(rheon_core::DEFAULT_GLM_DISPERSION_CONFIDENCE),
         max_se: max_se.map_or(rheon_core::DEFAULT_GLM_MAX_SE, |n| n.0),
         emit_se_eta: *emit_se_eta,
+        offset: offset.is_some(),
+        exposure: exposure.is_some(),
     })
 }
 

@@ -112,6 +112,8 @@ fn base(family: GlmFamily, link: GlmLink) -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     }
 }
 

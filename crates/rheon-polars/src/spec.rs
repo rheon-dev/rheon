@@ -1809,6 +1809,15 @@ pub enum ModelKind {
         /// gate reads. Skipped when false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_se_eta: bool,
+        /// A column added to each row's linear predictor, `η = x̃'β + o`,
+        /// read as a feature is (a null skips the row). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<String>,
+        /// A column of exposures above 0 whose log is added to each row's
+        /// linear predictor, read as a feature is (a null skips the row; a
+        /// value not above 0 refuses the chunk). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exposure: Option<String>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row
@@ -3301,6 +3310,34 @@ impl Spec {
         self.features.len()
     }
 
+    /// The columns a row carries after its features, read as features are
+    /// and handed to the model after them: `glm`'s `offset`, then its
+    /// `exposure`, each where the spec names one. Empty for every other
+    /// model.
+    pub fn row_extra_columns(&self) -> Vec<&str> {
+        match &self.model {
+            ModelKind::Glm {
+                offset, exposure, ..
+            } => offset.iter().chain(exposure).map(String::as_str).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The values a model is handed a row: its features, then
+    /// [`Self::row_extra_columns`].
+    pub fn row_width(&self) -> usize {
+        self.features.len() + self.row_extra_columns().len()
+    }
+
+    /// The columns read into each row, in the order the model is handed
+    /// them: the features, then [`Self::row_extra_columns`].
+    pub fn row_columns(&self) -> impl Iterator<Item = &str> {
+        self.features
+            .iter()
+            .map(String::as_str)
+            .chain(self.row_extra_columns())
+    }
+
     pub fn m(&self) -> usize {
         self.targets.len()
     }
@@ -4335,11 +4372,11 @@ impl Spec {
         // A formula target's columns may be features (docs/PLAN.md task 104,
         // reviewed): a window over `mid` looking ahead is not the row's
         // `mid`, and `closed` decides whether the row's own value is in it.
-        let is_target = |f: &String| {
+        let is_target = |f: &str| {
             self.targets
                 .defs()
                 .iter()
-                .any(|t| t.value_column() == Some(f.as_str()))
+                .any(|t| t.value_column() == Some(f))
         };
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
@@ -4368,6 +4405,18 @@ impl Spec {
                      predict it from itself on the same row. Remove {leak:?} from features, or \
                      make its previous value a column with Polars' {shift} in the query before \
                      the bank, and use that as the feature."
+                ));
+            }
+            for leak in self
+                .row_extra_columns()
+                .into_iter()
+                .filter(|f| is_target(f))
+            {
+                no.refuse(format!(
+                    "spec {name:?}: {leak:?} is both {role} and an offset or exposure, so the \
+                     model would predict it from itself on the same row. Name another column, \
+                     or make its previous value a column with Polars' {shift} in the query \
+                     before the bank."
                 ));
             }
         }

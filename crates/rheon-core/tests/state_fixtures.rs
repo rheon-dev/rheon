@@ -5418,6 +5418,81 @@ fn glm_keeps_each_targets_scales() {
     }
 }
 
+/// `glm` under an offset (docs/PLAN.md task 803): `glm_offset` writes its
+/// offset and exposure flags and a refit buffer of `n_features + 4` numbers
+/// a row, its last two the offset and the exposure as given, the exposure
+/// above 0; `glm_offset_level` writes a waiting level with the rows' own
+/// weight `raw` beside its sums. A case with no offset writes neither flag
+/// and no `raw`.
+#[test]
+fn glm_keeps_its_offsets() {
+    if regenerating() {
+        return;
+    }
+    let named = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let flag = |v: &rmpv::Value, key: &str| {
+        at(v, &["model", "Glm", "cfg", key]).and_then(rmpv::Value::as_bool)
+    };
+    let v = named("glm_offset");
+    assert_eq!(
+        (flag(&v, "offset"), flag(&v, "exposure")),
+        (Some(true), Some(true))
+    );
+    let nf = at(&v, &["model", "Glm", "cfg", "n_features"])
+        .and_then(rmpv::Value::as_u64)
+        .unwrap() as usize;
+    let refit = at(&v, &["model", "Glm", "refit"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap();
+    assert_eq!(refit.len(), 2);
+    for r in refit {
+        let rows: Vec<f64> = at(r, &["rows"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap())
+            .collect();
+        assert!(!rows.is_empty());
+        assert_eq!(rows.len() % (nf + 4), 0, "{}", rows.len());
+        for row in rows.chunks_exact(nf + 4) {
+            assert!(row[nf + 3] > 0.0, "an exposure a stream writes: {row:?}");
+        }
+    }
+    let v = named("glm_offset_level");
+    assert_eq!(flag(&v, "offset"), Some(true));
+    let level = at(&v, &["model", "Glm", "level"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap();
+    let raws: Vec<f64> = level
+        .iter()
+        .filter_map(|l| at(l, &["raw"]).and_then(rmpv::Value::as_f64))
+        .collect();
+    assert!(
+        !raws.is_empty() && raws.iter().all(|r| *r > 0.0),
+        "{raws:?}"
+    );
+    for name in ["glm_level", "glm_cap", "glm_refit"] {
+        let v = named(name);
+        assert_eq!(
+            (flag(&v, "offset"), flag(&v, "exposure")),
+            (None, None),
+            "{name}"
+        );
+        let raws = at(&v, &["model", "Glm", "level"])
+            .and_then(rmpv::Value::as_array)
+            .map_or(0, |l| {
+                l.iter().filter(|l| at(l, &["raw"]).is_some()).count()
+            });
+        assert_eq!(raws, 0, "{name}");
+    }
+}
+
 /// `spectral` keeps each target's anchor under Lomb-Scargle with `detrend`
 /// (PLAN 639; review 2026-12-05, THY-27 (1)): `spectral_ls_level` and
 /// `spectral_window_level`, two series at levels of `1e6` and `2e6`, write

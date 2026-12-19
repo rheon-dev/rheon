@@ -741,6 +741,16 @@ CASES: list[Case] = [
             "targets": ["h"],
         },
     ),
+    # An offset and an exposure, each a column read as a feature is (the
+    # first feature's nulls skip their rows either way).
+    Case(
+        "glm_offset",
+        "glm",
+        {
+            **without(full(family="gamma", offset="e", exposure="t"), NOT_GLM),
+            "targets": ["h"],
+        },
+    ),
     Case(
         "expectile_span",
         "expectile",

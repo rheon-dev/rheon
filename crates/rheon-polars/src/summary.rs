@@ -388,7 +388,7 @@ pub struct DataSummary {
 impl DataSummary {
     /// Empty, laid out for `spec`'s columns.
     pub fn new(spec: &Spec) -> Self {
-        let n = spec.features.len() + spec.targets.len() + usize::from(spec.weight.is_some());
+        let n = spec.row_width() + spec.targets.len() + usize::from(spec.weight.is_some());
         Self {
             rows_fed: 0,
             rows_learned: 0,
@@ -405,9 +405,8 @@ impl DataSummary {
 
     /// The columns' names and roles in `columns` order, for `spec`.
     pub fn layout(spec: &Spec) -> Vec<(&str, Role)> {
-        spec.features
-            .iter()
-            .map(|c| (c.as_str(), Role::Feature))
+        spec.row_columns()
+            .map(|c| (c, Role::Feature))
             .chain(spec.targets.iter().map(|c| (c.as_str(), Role::Target)))
             .chain(spec.weight.iter().map(|c| (c.as_str(), Role::Weight)))
             .collect()
@@ -670,7 +669,7 @@ impl DataSummary {
                 spec.name
             ))
         };
-        let want = spec.features.len() + spec.targets.len() + usize::from(spec.weight.is_some());
+        let want = spec.row_width() + spec.targets.len() + usize::from(spec.weight.is_some());
         if self.columns.len() != want {
             return fail(&format!(
                 "{} columns where the spec has {want}",

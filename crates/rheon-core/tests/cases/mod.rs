@@ -1260,6 +1260,8 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        offset: false,
+        exposure: false,
     }
 }
 
@@ -3260,6 +3262,45 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Positive(2),
             40
+        ),
+        // An offset and an exposure (docs/PLAN.md task 803), the row's
+        // second and third values after its one feature, saved with each
+        // target's refit buffer half full: the buffer's rows keep both as
+        // given. A row whose exposure is not above 0 is a row the model
+        // cannot read.
+        case!(
+            "glm_offset",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                n_features: K - 1,
+                offset: true,
+                exposure: true,
+                ..glm_cfg(60)
+            })
+            .unwrap(),
+            K + 1,
+            Targets::Positive(2),
+            40
+        ),
+        // An offset with no refit: the levels' sums take each row at its
+        // rate, and keep the rows' own weight beside them.
+        case!(
+            "glm_offset_level",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                n_features: K - 1,
+                offset: true,
+                refit_rows: 0,
+                refit_clock: None,
+                max_step: 1.0,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::GammaDraw(2),
+            20
         ),
         case!(
             "holt",

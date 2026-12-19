@@ -143,6 +143,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`glm` takes an `offset` and an `exposure` (PLAN 803).** `offset="o"`
+  adds a column to each row's linear predictor, `eta = x'b + o`, its
+  coefficient held at 1; `exposure="u"` adds the log of a column of values
+  above 0, so under the log link a count over a time at risk or a
+  population is modelled as `u * exp(x'b)`. A count passed as a rate with
+  its exposure as the weight was read as one observation of that weight,
+  its standard errors about `sqrt(u)` too wide. Each is read as a feature
+  is: a null skips the row (all-null outputs, nothing learned, no clock
+  moved, counted in `rows_skipped`), and an exposure not above 0 refuses
+  the chunk naming its row. A row's prediction includes its own offset,
+  which is known before its target. Every link takes them: under the log
+  link the level a target waits for folds each row's offset into its
+  target and weight exactly (`y e^(-o)` at `w e^((2-p) o)`); under the
+  logit, inverse and power links a target with an offset starts at once,
+  as one without an intercept does, held by the standard-error gate. A
+  refit of every row is statsmodels' `GLM(offset=, exposure=,
+  var_weights=w * 0.5 ** (age / half_life))` to within 1e-11 of its
+  standard errors at no decay and under decay, for the Poisson, Gamma,
+  Tweedie and binomial families at their links, and the one-pass fit after
+  the default refit within 0.15. The state grows only in a refit buffer's
+  rows, one number a row for each of the two, and, with no refit, one
+  number a waiting target under the log link; a state saved without
+  either loads and goes on to the bit.
+
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
   evidence in the likelihood weighs `weight * 0.5 ** (age / half_life)`, on
   rows or on the clock, so the parameters follow a process that changes. The

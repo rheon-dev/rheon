@@ -33,6 +33,8 @@ def glm(
     max_se: float = 1.0,
     dispersion_confidence: float = 0.95,
     emit_se_eta: bool = False,
+    offset: str | None = None,
+    exposure: str | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Generalized linear model fitted online by iteratively reweighted least squares.
@@ -59,10 +61,11 @@ def glm(
     is ``R`` pseudo-rows of that same size. Multiplying every weight by a
     constant therefore moves no fit, no standard error and no gate.
     Two limits follow. A row that stands for ``w`` observations (a proportion
-    of ``w`` trials, a rate over exposure ``w``) is still read as one, so its
-    standard errors read about ``sqrt(u)`` too wide and the gate opens later.
-    And weights that vary with the features are read through the one number
-    ``u``: the error of a direction the heavy rows favor reads somewhat low.
+    of ``w`` trials) is still read as one, so its standard errors read about
+    ``sqrt(u)`` too wide and the gate opens later; a count over an exposure
+    goes in ``exposure``, not the weight, for that reason. And weights that
+    vary with the features are read through the one number ``u``: the error
+    of a direction the heavy rows favor reads somewhat low.
     ``min_weight`` counts each target's own valid rows.
 
     ``targets``
@@ -154,6 +157,22 @@ def glm(
         Emit ``se_eta_<t>`` containing the link-scale standard error
         ``sqrt(phi * s^2)`` evaluated by the ``max_se`` gate before learning.
         Defaults to ``False``. Refused when the ``max_se`` gate is inactive.
+    ``offset``
+        Column added to each row's linear predictor, ``eta = x_tilde' * beta +
+        offset``, with its coefficient held at 1: a known part of the row's
+        mean on the link's scale. Read as a feature is: a null skips the row
+        (all-null outputs, nothing learned, no clock moved). It is known before
+        the row's target, so the row's own prediction includes it. Taken under
+        the ``"log"``, ``"inverse"`` and ``"power"`` links. Defaults to ``None``.
+    ``exposure``
+        Column of exposures above ``0`` (time at risk, population, trials of a
+        rate) whose log is added to each row's linear predictor, so under the
+        ``"log"`` link the row's mean is ``exposure * exp(x_tilde' * beta)``.
+        Read as ``offset`` is, beside it if both are given; a value not above
+        ``0`` refuses the chunk. A rate passed as a target over an exposure
+        passed as ``weight`` is read as one observation of that weight, and its
+        standard errors read about ``sqrt(exposure)`` too wide; as an exposure
+        the count is read as a count. Defaults to ``None``.
     ``max_state_bytes``
         Maximum refit-buffer memory per group in bytes (default ``262_144``,
         256 KB; bounded by the bank's ``max_total_bytes``). Fixed ``refit_rows``
@@ -205,11 +224,12 @@ def glm(
     For each row and target, let ``x_tilde = [1, x]`` (or ``x`` without an
     intercept), ``w`` be row weight, ``lam = 0.5 ** (delta / half_life)``,
     ``V`` the family variance, ``g`` the link, and ``D`` the diagonal slope
-    penalty ``R * s_i`` (``0`` on the intercept):
+    penalty ``R * s_i`` (``0`` on the intercept), and ``o`` the row's
+    ``offset`` plus ``ln(exposure)`` (``0`` without either):
 
     .. code-block:: text
 
-        eta = x_tilde' * beta                      (clipped to +/-30 on log/logit)
+        eta = x_tilde' * beta + o                  (clipped to +/-30 on log/logit)
         mu  = g^(-1)(eta)                          out-of-sample prediction
         W   = 1 / (g'(mu)^2 * V(mu))               Fisher weight
         z   = eta + (y - mu) * g'(mu)              working value
@@ -330,4 +350,8 @@ def glm(
         model["dispersion_confidence"] = dispersion_confidence
     if emit_se_eta:
         model["emit_se_eta"] = True
+    if offset is not None:
+        model["offset"] = offset
+    if exposure is not None:
+        model["exposure"] = exposure
     return _common(name, model, targets=targets, features=features, **common)

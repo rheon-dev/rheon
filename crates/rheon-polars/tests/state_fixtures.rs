@@ -1205,6 +1205,49 @@ fn refit_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&refit_span_specs(), bytes, input)
 }
 
+/// The spec of `bank_glm_offset` (PLAN 803): a `glm` with an offset and an
+/// exposure, each a column read after its features, refitting each group's
+/// first rows over a span of the clock and holding its rows under an
+/// embargo: the spec's two keys, the refit buffers' rows with the offset
+/// and the exposure as given, and the held rows as wide.
+fn glm_offset_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "rates", "model": {"type": "glm", "refit_span": 60.0, "max_state_bytes": 200000, "offset": "x1", "exposure": "u"}, "targets": ["c"], "features": ["x0"], "clock": "t", "gap_cap": 10.0, "half_life": 80.0, "embargo": 3.0, "group": "g"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+/// `bank_refit_span`'s stream with an exposure `e^(x0)`.
+fn glm_offset_frame() -> DataFrame {
+    let mut df = refit_span_frame();
+    let u: Vec<f64> = df
+        .column("x0")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .map(f64::exp)
+        .collect();
+    df.with_column(Column::new("u".into(), u)).unwrap();
+    df
+}
+
+fn glm_offset_first() -> (Vec<u8>, DataFrame) {
+    let df = glm_offset_frame();
+    let mut bank = kept_bank(glm_offset_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, REFIT_SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(REFIT_SPLIT as i64, REFIT_N - REFIT_SPLIT),
+    )
+}
+
+fn glm_offset_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&glm_offset_specs(), bytes, input)
+}
+
 /// The specs of `bank_since_2_0` (review 2026-11-23, CI-5): the kinds and
 /// forms since 2.0 whose states no bank file held. `garch`, GJR with t
 /// innovations, grouped: `a` has started before the save (its fit, its
@@ -3411,6 +3454,11 @@ fn kinds() -> Vec<Kind> {
             name: "bank_refit_span",
             first: refit_span_first,
             run: refit_span_run,
+        },
+        Kind {
+            name: "bank_glm_offset",
+            first: glm_offset_first,
+            run: glm_offset_run,
         },
         Kind {
             name: "bank_bocpd_hazard",

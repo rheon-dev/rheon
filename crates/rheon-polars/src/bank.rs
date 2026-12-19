@@ -384,9 +384,10 @@ fn feature_cols(
     par_transpose: bool,
 ) -> PolarsResult<FeatureCols> {
     // Each column's buffer and validity, shared: nothing is copied here.
+    // The features, then the columns a row carries after them (`glm`'s
+    // offset and exposure), read as features are: a null skips the row.
     let cols = spec
-        .features
-        .iter()
+        .row_columns()
         .map(|c| chunk.feature(spec, c))
         .collect::<PolarsResult<Vec<FeatureCol>>>()?;
     Ok(FeatureCols::new(
@@ -395,6 +396,32 @@ fn feature_cols(
         layout.map(<[usize]>::to_vec),
         par && par_transpose,
     ))
+}
+
+/// A `glm`'s exposure column holding a value that is not above 0: the
+/// chunk is refused naming the row, as a target outside its family's
+/// support is, before any stream is touched. Its log is the row's offset,
+/// and none has one. A null (or a value the model cannot read, NaN or
+/// past the input bound) skips the row as a null feature does. A scoring
+/// call reads it the same way.
+fn refuse_exposure(chunk: &ArrowChunk, spec: &Spec) -> PolarsResult<()> {
+    let ModelKind::Glm {
+        exposure: Some(c), ..
+    } = &spec.model
+    else {
+        return Ok(());
+    };
+    let v = f64_values(chunk.f64(spec, "exposure", c)?);
+    if let Some(j) = v.iter().position(|&u| usable(u) && u <= 0.0) {
+        polars_bail!(ComputeError:
+            "spec {:?}: exposure column {:?} has the value {} at row {} (counting from 0), \
+             but an exposure must be above 0: its log is added to the row's linear \
+             predictor. Set it to null on rows the model should skip, or drop the rows of \
+             no exposure, which carry no information on a rate.",
+            spec.name, c, v[j], chunk.rows().at(j)
+        );
+    }
+    Ok(())
 }
 
 /// Whether a spec's transpose spreads over the pool ([`feature_rows`]):
@@ -506,7 +533,10 @@ fn extract(
     let optional = |name: &str| scoring && !chunk.has(name);
     let par =
         chunk.height() >= PAR_MIN_ROWS || chunk.height() * spec.features.len() >= PAR_MIN_CELLS;
-    let features = || feature_cols(chunk, spec, layout, par, par_transpose);
+    let features = || {
+        refuse_exposure(chunk, spec)?;
+        feature_cols(chunk, spec, layout, par, par_transpose)
+    };
     let targets = || -> PolarsResult<Vec<Vec<f64>>> {
         // A comparison's targets are residual fields of two other specs'
         // output, which the bank fills in once those have run

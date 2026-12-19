@@ -1748,6 +1748,8 @@ FREE_TEXT = {
     "params",
     "coef_prior",
     "prior_from",
+    "offset",
+    "exposure",
 }
 
 
