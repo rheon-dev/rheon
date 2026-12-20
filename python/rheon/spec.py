@@ -175,7 +175,8 @@ for guided examples.
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
-           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
+           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
+           ``dynamic_factor``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
@@ -991,6 +992,7 @@ from rheon._spec import (
     deco,
     dependence,
     dist_fit,
+    dynamic_factor,
     ew_class,
     ew_cov,
     ewm_moments,
@@ -1098,5 +1100,6 @@ __all__ = [
     "half_space_trees",
     "random_cut_forest",
     "sarima",
+    "dynamic_factor",
     "to_json",
 ]

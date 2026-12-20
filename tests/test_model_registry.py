@@ -164,6 +164,13 @@ MINIMAL: dict[str, dict[str, object]] = {
     "random_cut_forest": {"targets": None, "half_life": None},
     # No decay: its estimate weighs every row it has learned.
     "sarima": {"order": (1, 0, 0), "half_life": None},
+    # No decay: its estimate weighs every row it has learned, as sarima's.
+    "dynamic_factor": {
+        "targets": ["y", "x0", "x1"],
+        "features": None,
+        "factors": 1,
+        "half_life": None,
+    },
 }
 
 
