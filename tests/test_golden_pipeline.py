@@ -710,7 +710,8 @@ def specs() -> list[dict]:
         ),
         # Softmax regression: the start's batch fit and the full-information
         # recursion from it, under a decay on a clock. A room of 24 rows, so
-        # its start ends there inside the stream.
+        # its start reaches it inside the stream; row 60 is withheld by the
+        # gate on its contrast's standard error at the row.
         rp.spec.multinomial(
             "multinomial",
             features=["x0", "x1"],
@@ -1285,6 +1286,13 @@ def switched_signature() -> dict[str, float | str | None]:
 #: ``tests/reference_paths.py``'s ``sgd_ref``, ``pa_ref`` and
 #: ``rls_paths_ref``, and the scikit-learn oracles in ``tests/test_krls.py``
 #: hold each to its definition row by row.
+#: PLAN 807's review (2026-12-20, unreleased, so no exception) moved
+#: ``multinomial``: its ridge now ages with the rows, its step's length is
+#: exact on the row, its start slides at the room, and each row is served
+#: only where its class contrast's standard error at the row is within
+#: ``max_se``. Row 60 is withheld by that gate; row 119 moves by 5.3e-2.
+#: ``tests/test_second_opinion_multinomial.py`` holds the fit to statsmodels
+#: and scikit-learn.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -2533,13 +2541,13 @@ GOLDEN: dict[str, float | str | None] = {
     "knn_classifier.withheld_reason@119": None,
     "multinomial.class@119": "lo",
     "multinomial.class@25": None,
-    "multinomial.class@60": "lo",
-    "multinomial.p_hi@119": 0.24420576657314164,
+    "multinomial.class@60": None,
+    "multinomial.p_hi@119": 0.19075262873966486,
     "multinomial.p_hi@25": None,
-    "multinomial.p_hi@60": 0.04751276614423822,
-    "multinomial.p_lo@119": 0.7557942334268584,
+    "multinomial.p_hi@60": None,
+    "multinomial.p_lo@119": 0.8092473712603351,
     "multinomial.p_lo@25": None,
-    "multinomial.p_lo@60": 0.9524872338557618,
+    "multinomial.p_lo@60": None,
     "multinomial.settled_frac@119": 0.9084946440033984,
     "multinomial.settled_frac@25": 0.3627196863403689,
     "multinomial.settled_frac@60": 0.7026982212493198,
@@ -2548,7 +2556,7 @@ GOLDEN: dict[str, float | str | None] = {
     "multinomial.weight_sum@60": 16.326803180639075,
     "multinomial.withheld_reason@119": None,
     "multinomial.withheld_reason@25": "not_identified",
-    "multinomial.withheld_reason@60": None,
+    "multinomial.withheld_reason@60": "not_identified",
     "krls.pred_y0@25": None,
     "krls.pred_y0@60": None,
     "krls.pred_y0@119": -0.5083858011632655,

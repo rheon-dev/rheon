@@ -1885,8 +1885,9 @@ CASES: list[Case] = [
     ),
     # Softmax regression: three classes with their ridge and the per-target
     # weight, a start's room of 240 rows, so every group's start ends inside
-    # its rows whether or not they place its levels first; no intercept on
-    # the second stream set; and a group close.
+    # its rows whether or not they place its levels first, and a serving
+    # gate wider than the default; no intercept on the second stream set,
+    # with an offset a class; and a group close.
     Case(
         "multinomial",
         "multinomial",
@@ -1898,6 +1899,7 @@ CASES: list[Case] = [
             "ridge": 2.0,
             "emit_target_weight": True,
             "max_state_bytes": 8 * 6 * 240,
+            "max_se": 2.0,
         },
     ),
     Case(
@@ -1909,6 +1911,7 @@ CASES: list[Case] = [
             "label": "lab",
             "classes": ["down", "up"],
             "fit_intercept": False,
+            "offset": ["e", "w01"],
         },
     ),
     Case(
