@@ -177,7 +177,7 @@ for guided examples.
            ``audit``, ``hawkes``, ``garch``, ``dcc``, ``realized``, ``pca``,
            ``power_variation``, ``tdigest``, ``ddsketch``, ``ewm_moments``,
            ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``,
-           ``vector_ar``, ``dependence``, ``hoeffding_tree_classifier``,
+           ``knn_regressor``, ``knn_classifier``, ``vector_ar``, ``dependence``, ``hoeffding_tree_classifier``,
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
@@ -185,8 +185,6 @@ for guided examples.
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
-           ``knn_regressor``, ``knn_classifier``, ``bandit``, ``dist_fit``,
-           ``half_space_trees``, ``random_cut_forest``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
