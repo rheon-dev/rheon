@@ -120,7 +120,11 @@
 //! the start's guards are for (every stream's second row has one) and
 //! nothing is served, so it is not read there; read from the second
 //! buffered row instead, a dense stream at a half-life under 1.44 rows
-//! would start again on every other row and never try.
+//! would start again on every other row and never try. A stream whose
+//! history before each labelled row is always under one row (dense at a
+//! half-life under about 1.44 rows, or one label in ten at a half-life of
+//! 5) never holds one: it buffers, tries once, starts again on the next
+//! row, and serves nothing, its state bounded by its first try's rows.
 //!
 //! **The prior** keeps every fit's likelihood bounded and its maximum
 //! unique, whatever the rows: pseudo-rows at the learned rows' mean row
@@ -186,7 +190,12 @@
 //!   − b)/u ≤ 1/16` on the exact information `H` (a product with the rows,
 //!   no matrix), `u = Σv²/Σv` the weights' own size, so the first try
 //!   never commits. The ridge is whole (`a = 1`) until the commit, so the
-//!   recursion and the batch fit read the same objective;
+//!   recursion and the batch fit read the same objective: the recursion's
+//!   is `λ L_{t−1} + ℓ_t + ridge`, its last step's ridge aged with the
+//!   rows, so each step adds the ridge's gradient back at `1 − λ`. Ageing
+//!   the ridge in the recursion and not in the batch fit read the ridge's
+//!   fade as the recursion's error: 0.6 to 2.7 at twice the slopes and
+//!   half-lives of 100 and 300 rows, where it is 0.2 to 0.5;
 //! - or, in place of all three, the decay's plateau: the rows of the last
 //!   try faded to 7.5% of their weight, the fade spread over the rows since
 //!   (`refit_rule::plateaued`). More rows then add nothing: under a
@@ -274,6 +283,18 @@
 //! whose state has moved since (a row that aged it without a step, a state
 //! loaded from a file) forms the same matrix from the state, to the bit.
 //!
+//! *The share served.* A half-life of `h` rows holds about `1.44 h` rows'
+//! weight, and with few of them a coefficient the contrasts are placed
+//! only near the mean row. At 3 classes and 3 features (8 coefficients),
+//! the gate serves about 1% of rows at a half-life of 5 rows, 19% at 10,
+//! 57% at 20, 94% at 50 and 99% at 100. The rows withheld first are the
+//! ones far from the mean row, where the fit is often confident: their
+//! log-odds' error is large even where their probabilities are pinned near
+//! 0 or 1, as the gate reads log-odds. Measured against the true model,
+//! the rows withheld at half-lives of 10 and 20 rows were still the worse
+//! predicted (excess log loss 0.126 and 0.078 against 0.070 and 0.052 on
+//! the rows served). A larger `max_se` serves more of them.
+//!
 //! **The batch fit**: Newton's method on the penalized log-likelihood `Σ_i
 //! v_i ln p_{y_i} + π` (with `a = 1`), each direction `H⁻¹g` solved on the
 //! plane by conjugate gradients on the exact information (a product with
@@ -310,8 +331,9 @@
 //! weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
 //! bytes (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
 //! ten). Beside
-//! it the factor of `G + P` the gate reads, `f(f + 1)/2` numbers, kept
-//! between rows and counted with the buffer. Until the start commits, its
+//! it the factor of `G + P` the gate reads, `f(f + 1)/2` numbers, and the
+//! gate's solves, `3(C − 1)f`, kept between rows and counted with the
+//! buffer. Until the start commits, its
 //! buffer: `k + 3` numbers a row (`k + C + 3` with offsets) and, once it
 //! slides, the frozen sums, together within the room `max_state_bytes`
 //! gives it, 256 KiB a group by default, as `glm`'s refit buffer;
@@ -678,6 +700,11 @@ struct Hook {
     /// The weights' own size is held where it stands: a row of weight `ε`
     /// then moves the prior by `O(ε)`, as a row counted at its weight would.
     keep_unit: bool,
+    /// Each try at a doubling with a converged fit: its replay statistic
+    /// (before `replay_refused` reads it) and whether the plateau stood.
+    tries: Vec<(f64, bool)>,
+    /// Every step's factorization fails.
+    factor_fails: bool,
 }
 
 /// Multinomial (softmax) logistic regression fitted online (the module
@@ -885,11 +912,14 @@ impl Multinomial {
         8 * (s.rows.len() + s.frozen_info.len() + s.frozen_score.len()) as u64
     }
 
-    /// The bytes the factor the gate reads takes, kept between rows once a
-    /// fit is installed (the module docs, *The state*).
+    /// The bytes the factor the gate reads takes, with the gate's solves,
+    /// kept between rows once a fit is installed (the module docs, *The
+    /// state*).
     pub fn factor_bytes(&self) -> u64 {
         if self.start.installed {
-            8 * packed(self.cfg.n_frame()) as u64
+            // The factor, and the gate's three solves a contrast.
+            let f = self.cfg.n_frame();
+            8 * (packed(f) + 3 * (self.cfg.n_classes - 1) * f) as u64
         } else {
             0
         }
@@ -1005,7 +1035,16 @@ impl Multinomial {
         let prior = Prior {
             weight: Self::prior_rows(&self.cfg, unit),
             kappa: &w.kappa_old,
-            age: self.ridge_age,
+            // After the commit the ridge's age carries the decay since the
+            // last step; while the start waits it is held whole, and the
+            // last step's ridge is aged here as the rows are, so the step
+            // adds its gradient back at `1 − λ` (the module docs, *The
+            // start*).
+            age: if self.start.done {
+                self.ridge_age
+            } else {
+                keep
+            },
             mean,
             off,
             ridge: &w.ridge_old,
@@ -1076,14 +1115,20 @@ impl Multinomial {
         // sum to 0.
         w.l.clone_from(&self.info);
         prior.full_info_into(icpt, &self.params, kt, &mut w.s, &mut w.l);
-        self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
-        if !fit::factor_in_place(&mut w.l, f) {
+        #[cfg(test)]
+        let failed = w.hook.factor_fails;
+        #[cfg(not(test))]
+        let failed = false;
+        if failed || !fit::factor_in_place(&mut w.l, f) {
+            // No step: the prior's pull keeps the decay since the last
+            // step that was taken.
             w.read_ok = false;
             self.solve_failures += 1;
             return;
         }
+        self.pull = 0.0;
         w.read_ok = true;
         w.d.clear();
         w.d.resize(kt, 0.0);

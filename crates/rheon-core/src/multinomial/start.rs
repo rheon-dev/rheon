@@ -160,6 +160,8 @@ impl Multinomial {
         }
         if let Some((replay, rules)) = read {
             #[cfg(test)]
+            self.work.hook.tries.push((replay, plateau));
+            #[cfg(test)]
             let replay = if self.work.hook.replay_refused {
                 f64::INFINITY
             } else {

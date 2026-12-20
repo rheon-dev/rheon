@@ -370,6 +370,98 @@ fn the_ridge_ages_with_the_rows() {
     assert_eq!(m.ridge_age, 1.0);
 }
 
+/// The tries of a start under a half-life of `h` rows on rows drawn at
+/// slopes of `scale` from `seed`: each converged try's replay statistic and
+/// whether the plateau stood, and whether the start committed, within
+/// 4,000 rows.
+fn start_tries(h: f64, scale: f64, seed: u64, refused: bool) -> (Vec<(f64, bool)>, bool) {
+    let mut m = Multinomial::new(cfg3(h)).unwrap();
+    m.work.hook.replay_refused = refused;
+    let mut s = seed;
+    for _ in 0..4_000 {
+        if m.start.done {
+            break;
+        }
+        let (x, c) = draw(&mut s, scale, None);
+        learn(&mut m, &x, c, 1.0, 1.0);
+    }
+    (m.work.hook.tries.clone(), m.start.done)
+}
+
+/// Recheck N1 (2026-12-20): while the start waits, its recursion keeps the
+/// ridge whole, as each try's batch fit does, so the replay reads the
+/// recursion's own error. The decayed objective is `λ L_{t−1} + row +
+/// ridge`, and `L'_{t−1} = −ridge'` at the last step, so the step adds the
+/// ridge's gradient back at `1 − λ`. Taking the last step's ridge whole
+/// instead let it fade between tries: at twice the slopes and half-lives
+/// of 100 and 300 rows, the replay from the third try (192 rows) on read
+/// up to 2.19 over these 8 streams, growing with each try (1.71 at h = 300
+/// from the fourth); with the ridge whole it reads at most 0.60 from the
+/// fourth try on. The batch fit on the buffered rows is the
+/// oracle; the replay statistic is the recursion's distance from it in
+/// its own standard errors.
+#[test]
+fn the_start_waits_on_its_batch_fits_objective() {
+    let mut worst: f64 = 0.0;
+    for h in [100.0, 300.0] {
+        for seed in 0..4u64 {
+            let (tries, _) = start_tries(h, 2.0, 870 + seed, true);
+            assert!(tries.len() >= 5, "h {h} seed {seed}: {tries:?}");
+            for &(l, _) in &tries[3..] {
+                worst = worst.max(l);
+            }
+        }
+    }
+    assert!(worst <= 0.65, "{worst}");
+}
+
+/// Recheck N1, its consequence: at a half-life of 300 rows and twice the
+/// slopes the start commits on its replay, before the decay's plateau
+/// would end it, in 3 of these 4 streams (the fourth's replay passes where
+/// its leverage or level rules do not yet hold). With the ridge's fade read
+/// as the recursion's error, every one waited for the plateau.
+#[test]
+fn a_decayed_start_commits_on_its_replay() {
+    let mut by_replay = 0;
+    for seed in 0..4u64 {
+        let (tries, done) = start_tries(300.0, 2.0, 870 + seed, false);
+        assert!(done, "seed {seed}: {tries:?}");
+        let &(l, plateau) = tries.last().unwrap();
+        by_replay += usize::from(!plateau && l <= refit_rule::REPLAY_CUT);
+    }
+    assert!(by_replay >= 3, "{by_replay}");
+}
+
+/// Recheck section 6: a step whose factorization fails is no step, so the
+/// prior's pull keeps the decay since the last step taken, and the next
+/// step that succeeds adds the prior back over both rows.
+#[test]
+fn a_failed_step_keeps_the_prior_s_pull() {
+    let h = 50.0;
+    let lam = 0.5f64.powf(1.0 / h);
+    let mut m = Multinomial::new(cfg3(h)).unwrap();
+    let mut s = 31u64;
+    while !m.started() {
+        let (x, c) = draw(&mut s, 1.0, None);
+        learn(&mut m, &x, c, 1.0, 1.0);
+    }
+    for _ in 0..20 {
+        let (x, c) = draw(&mut s, 1.0, None);
+        learn(&mut m, &x, c, 1.0, 1.0);
+    }
+    assert_eq!(m.pull, 0.0);
+    let failures = m.solve_failures;
+    m.work.hook.factor_fails = true;
+    let (x, c) = draw(&mut s, 1.0, None);
+    learn(&mut m, &x, c, 1.0, 1.0);
+    assert_eq!(m.solve_failures, failures + 1);
+    assert_eq!(m.pull, 1.0 - lam, "the failed row's decay is kept");
+    m.work.hook.factor_fails = false;
+    let (x, c) = draw(&mut s, 1.0, None);
+    learn(&mut m, &x, c, 1.0, 1.0);
+    assert_eq!(m.pull, 0.0);
+}
+
 /// DESIGN 5 and 8: a declared class no row takes holds its probability at
 /// the mean row near the share its floor gives it, `κ/W` (within a factor
 /// of 3, at half-lives of 20 and 100 over 6,000 rows), every parameter

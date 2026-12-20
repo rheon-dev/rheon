@@ -1290,7 +1290,9 @@ def switched_signature() -> dict[str, float | str | None]:
 #: ``multinomial``: its ridge now ages with the rows, its step's length is
 #: exact on the row, its start slides at the room, and each row is served
 #: only where its class contrast's standard error at the row is within
-#: ``max_se``. Row 60 is withheld by that gate; row 119 moves by 5.3e-2.
+#: ``max_se``. Row 60 is withheld by that gate; row 119 moves by 5.3e-2,
+#: and by 2.1e-3 more once the start's recursion keeps the ridge whole, as
+#: its batch fits do (the recheck's N1).
 #: ``tests/test_second_opinion_multinomial.py`` holds the fit to statsmodels
 #: and scikit-learn.
 GOLDEN: dict[str, float | str | None] = {
@@ -2542,10 +2544,10 @@ GOLDEN: dict[str, float | str | None] = {
     "multinomial.class@119": "lo",
     "multinomial.class@25": None,
     "multinomial.class@60": None,
-    "multinomial.p_hi@119": 0.19075262873966486,
+    "multinomial.p_hi@119": 0.18868326337843755,
     "multinomial.p_hi@25": None,
     "multinomial.p_hi@60": None,
-    "multinomial.p_lo@119": 0.8092473712603351,
+    "multinomial.p_lo@119": 0.8113167366215626,
     "multinomial.p_lo@25": None,
     "multinomial.p_lo@60": None,
     "multinomial.settled_frac@119": 0.9084946440033984,

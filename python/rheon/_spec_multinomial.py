@@ -83,7 +83,12 @@ def multinomial(
         :func:`glm`'s (default ``1``): of each class contrast ``z_a - z_b``
         at the row and of each class's share, on the log-odds scale.
         ``float("inf")`` for no limit, though a class with no row is never
-        placed. Above ``0``.
+        placed. Above ``0``. A half-life of ``h`` rows holds about ``1.44 h``
+        rows' weight: at 3 classes and 3 features the default serves about
+        1% of rows at ``h = 5``, 19% at 10, 57% at 20, 94% at 50 and 99% at
+        100, withholding first the rows far from the mean row, whose
+        log-odds are least certain even where their probabilities are near
+        0 or 1. A larger ``max_se`` serves more of them.
 
     .. rubric:: Output
 
@@ -197,8 +202,8 @@ def multinomial(
 
     State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with
     offsets), ``k`` the number of coefficients a class has, ``n`` the
-    features and ``f = (C - 1) k``, plus the factor the gate reads, ``8 f
-    (f + 1) / 2`` bytes, and the start's buffer until it ends: on 20
+    features and ``f = (C - 1) k``, plus the factor the gate reads and its
+    solves, ``8 f (f + 1) / 2 + 24 (C - 1) f`` bytes, and the start's buffer until it ends: on 20
     features, 2.9 KB at two classes, 8.6 KB at three and 147 KB at ten,
     each beside its factor. A row costs
     ``f^3 / 6`` multiply-adds, the information's Cholesky factor, and the
