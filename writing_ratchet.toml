@@ -830,6 +830,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/bank/columns.rs"]
 
+[messages."crates/rheon-polars/src/bank/compare.rs"]
+
 [messages."crates/rheon-polars/src/bank/dependence.rs"]
 
 [messages."crates/rheon-polars/src/bank/drain.rs"]
@@ -1274,6 +1276,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/bank/closes.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/bank/columns.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/bank/compare.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/bank/dependence.rs#messages"]
 
