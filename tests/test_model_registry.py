@@ -184,6 +184,7 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
         "window_rows": 50,
     },
+    "multinomial": {"targets": None, "label": "y", "classes": ["a", "b"]},
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -244,6 +245,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "online_bagging_classifier",
     "online_boosting_classifier",
     "knn_classifier",
+    "multinomial",
     "seqtest",
     "marginal",
     "deco",
@@ -527,6 +529,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "online_boosting_classifier",
             "knn_regressor",
             "knn_classifier",
+            "multinomial",
             "bandit",
             "half_space_trees",
             "random_cut_forest",

@@ -1699,6 +1699,9 @@ DOUBLED: dict[str, dict] = {
     # The same rows in a window of rows, searched alike.
     "knn_regressor": {},
     "knn_classifier": {},
+    # Newton steps on the same rows in the same order, its start's batch
+    # fits on the same buffered rows.
+    "multinomial": {},
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},

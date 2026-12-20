@@ -1,0 +1,136 @@
+//! Core state fixture cases for softmax logistic regression (`multinomial`,
+//! PLAN 807), one for each form its layout takes: the start's buffer before
+//! any try (every prediction withheld), the buffer with a try's fit
+//! installed, its levels identified, and not committed, a start committed at
+//! its room, a start committed on its rules (no decay, past a thousand rows),
+//! and the fit without an intercept with the default floor's Kish sums.
+//! Every case runs on the cases' uneven weights, so the weights' own size is
+//! written. The label is the case's linear target plus a uniform draw formed
+//! from the row's features in arithmetic alone, cut into three classes.
+//! Kept apart from `cases/mod.rs` to hold that file under the repository's
+//! source-size cap.
+
+use super::*;
+
+/// A model fed the class of each row's first target.
+struct Classes<M>(M);
+
+/// The class of a latent `v`: `v` plus a draw in `[−1.5, 1.5)` from the
+/// row's features (exact arithmetic, the same bits on every platform), cut
+/// at `−0.3` and `0.9`.
+fn class(v: f64, x: &[f64]) -> f64 {
+    let u = (x[0] * 9973.0 + x[1] * 7919.0).abs().fract();
+    let latent = v + 3.0 * (u - 0.5);
+    f64::from(u8::from(latent > -0.3) + u8::from(latent > 0.9))
+}
+
+impl<M: OnlineModel> Run for Classes<M> {
+    fn step(&mut self, r: &Row) -> Out {
+        let y: Vec<Option<f64>> = r.y.iter().map(|v| v.map(|v| class(v, &r.x))).collect();
+        out_of(self.0.step(&r.x, &y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn restore_classes(s: &State) -> Result<Box<dyn Run>, String> {
+    Multinomial::restore(s)
+        .map(|m| Box::new(Classes(m)) as Box<dyn Run>)
+        .map_err(|e| e.to_string())
+}
+
+fn multinomial_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        n_features: K,
+        n_classes: 3,
+        decay: decay(),
+        ..MultinomialCfg::default()
+    }
+}
+
+/// A half-life of 200 rows: at the cases' own, 10, the rows' Kish count
+/// never reaches what places a level to a quarter of a standard error.
+fn identified_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        decay: Decay::Halflife(200.0),
+        ..multinomial_cfg()
+    }
+}
+
+/// A start's room of 24 rows, reached within the cases' 40.
+fn at_room_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        max_state_bytes: Some(8 * (K as u64 + 3) * 24),
+        ..multinomial_cfg()
+    }
+}
+
+/// No decay: the rules commit the start.
+fn ruled_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ..multinomial_cfg()
+    }
+}
+
+/// No intercept, a floor on the weight, and a room of 24 rows.
+fn no_intercept_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        fit_intercept: false,
+        min_weight: 3.0,
+        max_state_bytes: Some(8 * (K as u64 + 3) * 24),
+        ..multinomial_cfg()
+    }
+}
+
+fn case(name: &'static str, build: fn() -> Box<dyn Run>, before: usize) -> Case {
+    Case {
+        name,
+        variant: "Multinomial",
+        build,
+        restore: restore_classes,
+        n_features: K,
+        targets: Targets::Linear(1),
+        before,
+    }
+}
+
+pub(super) fn cases() -> Vec<Case> {
+    vec![
+        // Saved before the first try: the buffer alone, nothing installed.
+        case(
+            "multinomial_waiting",
+            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            10,
+        ),
+        // Saved past the try at 144 rows, whose rows place the three levels
+        // at this half-life, and before one commits.
+        case(
+            "multinomial",
+            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            200,
+        ),
+        case(
+            "multinomial_at_room",
+            || Box::new(Classes(Multinomial::new(at_room_cfg()).unwrap())),
+            40,
+        ),
+        // Committed on its rules at its try of 1,152 learned rows.
+        case(
+            "multinomial_ruled",
+            || Box::new(Classes(Multinomial::new(ruled_cfg()).unwrap())),
+            1_500,
+        ),
+        case(
+            "multinomial_no_intercept_kish",
+            || {
+                let mut m = Multinomial::new(no_intercept_cfg()).unwrap();
+                m.set_min_weight_kish(true);
+                Box::new(Classes(m))
+            },
+            40,
+        ),
+    ]
+}

@@ -299,6 +299,14 @@ pub const CELLS: &[Cell] = &[
     cell("ew_class.k", 4, 4, Pow(3), Pow(2)),
     cell("ew_class.k_diag", 4, 8, Pow(1), Pow(1)),
     cell("ew_class.history", 1000, 8, Const, Const),
+    // Softmax regression: a Newton step on the information over the
+    // `(C - 1)(k + 1)` coordinates of the classes past the first, and its
+    // Cholesky a row, O(f^3), the information O(f^2); nothing grows with the
+    // rows once its start has run. The classes' dimension counts the classes
+    // past the first, which is what `f` grows with.
+    cell("multinomial.k", 4, 8, Pow(3), Pow(2)),
+    cell("multinomial.classes", 2, 4, Pow(3), Pow(2)),
+    cell("multinomial.history", 1000, 8, Const, Const),
     // Hoeffding tree classifier: active leaf updates k*C Gaussian observers;
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_classifier.k", 4, 8, Pow(1), Pow(1)),
@@ -1463,6 +1471,20 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let mut s = fit(model, k, 1);
             s.as_object_mut().expect("an object").remove("min_weight");
             let c = ModelCase::new(s, Shape::Classes(classes)).block(200);
+            if dim == "history" { c.warm(n) } else { c }
+        }
+        ("multinomial", "k" | "classes" | "history") => {
+            let (classes, k) = match dim {
+                "classes" => (n + 1, 8),
+                "k" => (3, n),
+                _ => (3, 8),
+            };
+            let labels: Vec<String> = (0..classes).map(|c| c.to_string()).collect();
+            // A room of 1,500 rows, so the start has run inside the warm-up
+            // at every size and the block counts the recursion alone.
+            let cap = 8 * (k + 3) * 1_500;
+            let model = json!({"type": "multinomial", "classes": labels, "max_state_bytes": cap});
+            let c = ModelCase::new(fit(model, k, 1), Shape::Classes(classes)).block(200);
             if dim == "history" { c.warm(n) } else { c }
         }
         ("hoeffding_tree_classifier", "k" | "classes" | "history") => {

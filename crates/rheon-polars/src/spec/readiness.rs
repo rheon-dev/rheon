@@ -234,6 +234,10 @@ impl Spec {
                 "an ensemble pools its members' predictions rather than fitting a linear \
                  model with a Gram matrix"
             }
+            ModelKind::Multinomial(_) => {
+                "a softmax fit predicts the classes' probabilities, which are not a linear \
+                 model's prediction of a target"
+            }
             ModelKind::AmRules(_) => {
                 "a rule set partitions the feature space by conjunctions of thresholds rather \
                  than fitting a linear model with a Gram matrix"

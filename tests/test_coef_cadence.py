@@ -123,6 +123,7 @@ KINDS = [
     "gmm",
     "micro",
     "ew_class",
+    "multinomial",
     "hmm",
     "deco",
     "bandit",
@@ -172,6 +173,8 @@ def kind(name: str, h: float | str, **common) -> dict:
         "gmm": dict(features=two, n_components=1),
         "micro": dict(features=two, eps=0.3),
         "ew_class": dict(label="c", classes=["a", "b"], features=two, precision_prior=1.0),
+        # A room of 64 rows, so the start ends inside the stream.
+        "multinomial": dict(label="c", classes=["a", "b"], features=two, max_state_bytes=2_560),
         "hmm": dict(features=two, n_components=2, precision_prior=0.1),
         "deco": dict(features=two),
         "bandit": dict(features=two, arm="c", arms=["a", "b"], reward="y"),

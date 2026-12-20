@@ -394,6 +394,21 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     (
+        "multinomial",
+        "multinomial",
+        dict(
+            features=["x1", "x2"],
+            label="lab",
+            classes=["down", "up"],
+            group="g",
+            half_life=200.0,
+            coef_every=0,
+            emit_clocks=True,
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
         "knn_classifier",
         "knn_classifier",
         dict(

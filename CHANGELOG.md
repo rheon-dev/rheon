@@ -219,6 +219,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`multinomial`, softmax logistic regression** (PLAN 807). `rheon.spec.multinomial`
+  reads a `label` of `classes` (two or more) and writes `class`, each
+  `p_<label>`, and coefficients `<class>.intercept` and `<class>.<feature>`,
+  centered over the classes as scikit-learn's `LogisticRegression` reports
+  them. Each row takes one Newton step on the decayed log-likelihood, rows
+  weighed `w λ^age`, on the full Fisher information in the first class's
+  frame (`(C − 1)(k + 1)` coordinates), after a start that keeps its first
+  rows and fits them to convergence, tried at each doubling and handed over
+  where the data determine the fit (every row's leverage small, the prior's
+  share small, every class's share known to a quarter on the log-odds scale,
+  the one-pass fit within a quarter of a standard error of the batch fit) or
+  at the room `max_state_bytes` leaves; until then every prediction is
+  withheld as `not_identified`. A `ridge` prior of pseudo-rows at the
+  features' running means keeps the fit finite where a class is empty or
+  the classes separate. Against statsmodels' `MNLogit` at 5,000 rows the
+  fit is 0.11 (three classes) and 0.10 (five) of its standard errors away,
+  and a 10-seed grid at 2,000 and 20,000 rows reads at most 0.22; under a
+  half-life it is within 0.18 of a standard error of scikit-learn's
+  `LogisticRegression(sample_weight=)` at the decayed weights; river's
+  `SoftmaxRegression` predicts the same stream at a higher log-loss (1.291
+  nats against 1.227). The one-Gram bound the plan named (Böhning's,
+  `½(I − 11'/C) ⊗ Σxx'`) was measured and not taken: its gain is `2/C` of
+  Newton's and its fit stayed 8 to 65 standard errors from `MNLogit`'s; each
+  class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard
+  error that did not shrink from 5,000 to 40,000 rows. The full information
+  costs `8 f(f + 1)/2` bytes and `f³/6` multiply-adds a row, `f = (C − 1)(k +
+  1)`: on 20 features, 8 KB and 10.6 µs a row at three classes, 146 KB and
+  740 µs at ten (arm64), where a spec whose information is past
+  `max_state_bytes` is refused.
+
 - **Online bagging and boosting of a base model** (PLAN 618; Oza and Russell
   2001, Bifet et al. 2009 and 2010, de Barros et al. 2016).
   `rheon.spec.online_bagging_classifier`, `online_bagging_regressor` and

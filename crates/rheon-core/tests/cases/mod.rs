@@ -7222,6 +7222,7 @@ pub fn all() -> Vec<Case> {
     .chain(fm::cases())
     .chain(amrules::cases())
     .chain(dynamic_factor::cases())
+    .chain(multinomial::cases())
     .chain(arf::cases())
     .chain(ensemble::cases())
     .chain(knn::cases())
@@ -7859,6 +7860,7 @@ mod hat;
 mod hmm_switching;
 mod kish_floor;
 mod knn;
+mod multinomial;
 mod naive_bayes;
 mod rcov_auto;
 mod rv_bocpd_gmm;

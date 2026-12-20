@@ -573,6 +573,19 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             t.extend(spec.targets.iter().map(|s| format!("lag{l}_{s}")));
         }
         t
+    } else if let crate::ModelKind::Multinomial(m) = &spec.model {
+        // Each class's intercept and slopes in turn, `<class>.intercept`
+        // and `<class>.<feature>`, centred over the classes as
+        // scikit-learn's `LogisticRegression` states them:
+        // `Multinomial::coefficients`.
+        let mut t = Vec::new();
+        for c in &m.classes {
+            if spec.fit_intercept {
+                t.push(format!("{c}.intercept"));
+            }
+            t.extend(spec.features.iter().map(|f| format!("{c}.{f}")));
+        }
+        t
     } else if let crate::ModelKind::DynamicFactor(f) = &spec.model {
         // Each series' intercept, its loading on each factor, then its
         // idiosyncratic variance (`DynamicFactor::coefficients`).

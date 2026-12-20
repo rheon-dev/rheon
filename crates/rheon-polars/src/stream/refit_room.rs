@@ -14,6 +14,12 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
     let (j, slides) = match model {
         AnyModel::Glm(m) => (m.take_room_notice(), m.refit_slides()),
         AnyModel::Expectile(m) => (m.take_room_notice(), true),
+        AnyModel::Multinomial(m) => {
+            if m.take_room_notice().is_some() {
+                notified.raise(multinomial_room_notice(spec));
+            }
+            return;
+        }
         _ => return,
     };
     if let Some(j) = j {
@@ -44,5 +50,21 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
          max_state_bytes lets the refit hold more rows, a refit_span sets the clock span it \
          fits instead, and a half_life makes the target a fit that forgets, which the one-pass \
          fit follows."
+    )
+}
+
+/// `multinomial`'s words: its start committed at the room before the rows
+/// it held determined the fit, and what changes that.
+pub(super) fn multinomial_room_notice(spec: &Spec) -> String {
+    let name = spec.targets.first().map_or("", String::as_str);
+    format!(
+        "the label {name:?}'s fit of its first rows filled the room max_state_bytes gives it \
+         before those rows determined the fit: a class too rare in them to place its level to \
+         a quarter of a standard error on the log-odds scale, a few rows that decide the fit, \
+         or a fit made one row at a time that still differed from the batch fit of the same \
+         rows by more than a quarter of a standard error. It ends the wait there and goes on \
+         one row at a time from the batch fit of the rows it holds; the column refit_at_room \
+         of ModelBank.summary() counts it. A larger max_state_bytes lets it hold more rows, and \
+         classes that list only the classes the label takes leave no level on the prior alone."
     )
 }

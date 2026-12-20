@@ -721,6 +721,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "multinomial",
+        r#"{"type": "multinomial", "classes": ["a", "b"]}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "krls",
         r#"{"type": "krls", "max_atoms": 25, "emit_n_atoms": true}"#,
         r#""targets": ["y"], "features": ["x0", "x1"]"#,

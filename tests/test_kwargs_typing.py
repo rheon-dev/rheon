@@ -76,6 +76,7 @@ BUILDERS = [
     "online_boosting_classifier",
     "knn_regressor",
     "knn_classifier",
+    "multinomial",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

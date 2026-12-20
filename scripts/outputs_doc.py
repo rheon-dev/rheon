@@ -100,6 +100,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "online_bagging_classifier",
         "online_boosting_classifier",
         "knn_classifier",
+        "multinomial",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -883,6 +884,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         )
         for s in ("class", "p_<label>")
     },
+    **{
+        ("multinomial", s): (
+            "while withheld, as until the start installs a fit whose rows identify every "
+            "class's share (`not_identified`)"
+        )
+        for s in ("class", "p_<label>")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -1034,7 +1042,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`not_identified` is a `krls` stream while opening feature scales warm up (when `gamma` "
         "is unset), before the first learned row, or on an empty clock window, a "
         "`knn_regressor` radial basis system through neighbors at one point with no "
-        "smoothing, which has no single solution, a `garch` start "
+        "smoothing, which has no single solution, a `multinomial` start whose rows do not yet "
+        "know some class's share to a quarter on the log-odds scale, so it buffers more, "
+        "a `garch` start "
         "whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "

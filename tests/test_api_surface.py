@@ -429,6 +429,21 @@ def describe_api(cli: Path | None = None) -> str:
             "knn_classifier",
             dict(features=["x0", "x1"], label="y", classes=["a", "b"], window_rows=50),
         ),
+        (
+            "multinomial",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b", "c"], half_life=100.0),
+        ),
+        (
+            "multinomial without an intercept",
+            dict(
+                features=["x0"],
+                label="y",
+                classes=["a", "b"],
+                half_life=100.0,
+                ridge=2.0,
+                fit_intercept=False,
+            ),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",

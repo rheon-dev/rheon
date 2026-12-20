@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Twelve models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Thirteen models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -15,6 +15,7 @@ Twelve models assign each row to a cluster discovered from features alone or to 
 | [`sgt_classifier`](#sgt_classifier--stochastic-gradient-tree-classification) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear class boundaries split by a test of the log-loss itself |
 | [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | moving class boundaries, voted by a forest |
 | [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) | solve | $O(W k)$ window rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | class boundaries of any shape that move as fast as the window turns over |
+| [`multinomial`](#multinomial--softmax-logistic-regression) | step | $O(C^2 k^2)$ information, $O(C^3 k^3)$ its factor | decays the information and the start's rows | refused | class probabilities linear in the features on the log-odds scale, with coefficients to read |
 | [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use, steadier or following moving boundaries |
 | [`online_boosting_classifier`](#online_boosting_classifier--online-boosting-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use that underfits |
 
@@ -782,6 +783,41 @@ the first class in `classes` on a tie. A row with a null label takes its slot in
 #### Notes
 
 **Against scikit-learn.** Each row's probabilities match `KNeighborsClassifier` fitted on the window's rows, at three classes, to `1e-12` under either `weights`.
+
+### `multinomial` — softmax logistic regression
+
+*API:* [`rheon.spec.multinomial`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial) — *Rust:* [`multinomial.rs`](../../crates/rheon-core/src/multinomial.rs) — *Outputs:* [fields](../OUTPUTS.md#multinomial)
+
+Multinomial (softmax) logistic regression: each class's log-odds linear in the features, fitted one row at a time by a Newton step on the decayed log-likelihood, after a start fitted to convergence on its first rows.
+
+| property | specification |
+|---|---|
+| **Use when** | Class probabilities move with the features on the log-odds scale and you want the coefficients; use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes, or a tree or [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) for boundaries of any shape. |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, and `coef` named `<class>.intercept` and `<class>.<feature>`, centered over the classes as scikit-learn's `LogisticRegression` reports them. |
+| **Cost & state** | With $\tilde k$ coefficients a class and $f = (C - 1)\tilde k$: $8(f(f + 1)/2 + C \tilde k + 2k)$ bytes and $f^3/6$ multiply-adds a row, the information's Cholesky factor. On 20 features: 2.5 KB at two classes, 8 KB at three, 146 KB at ten. Until the start ends, its buffer of $k + 3$ numbers a row, up to `max_state_bytes` (256 KiB a group by default). |
+| **Decay & window** | `half_life` weighs each row by $w \lambda^{\text{age}}$; `window_size` is refused. |
+| **Warm-up & gates** | Default `min_weight=0`; every prediction withholds `not_identified` until the start installs a fit whose rows identify every class's share. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial), and output fields in [OUTPUTS.md](../OUTPUTS.md#multinomial). It takes `label` instead of `targets`. `ridge` sets the prior's strength: pseudo-rows spread evenly over the classes at the features' running means, and a ridge on each class's slopes in units of each feature's spread. It keeps the fit finite where a class is empty or the classes separate, and fades beside the rows' weight.
+
+#### The update
+
+With $\tilde x = (1, x)$, $p = \operatorname{softmax}(B \tilde x)$ before the row, and the coordinates $\theta_c = \beta_c - \beta_0$ of the classes after the first, a row of class $y$ and weight $w$ under decay $\lambda$ takes
+
+```math
+G \leftarrow \lambda G + w\,(\operatorname{diag} p_- - p_- p_-^\top) \otimes \tilde x \tilde x^\top, \qquad
+\theta \leftarrow \theta + (G + P)^{-1} g_-
+```
+
+where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p_c)\tilde x$ plus the prior's gradient, and $P$ the prior's information. The coefficients are then centered over the classes.
+
+#### Notes
+
+**The full information.** The recursion keeps the whole $(C - 1)\tilde k$-square information rather than a cheaper bound. A step whose gain is not the inverse information stays a fixed share of a standard error from the batch fit of the same rows however many rows come. Böhning's bound $\tfrac12(I - \mathbf{1}\mathbf{1}^\top/C)$, one Gram for every class, ended 8 to 65 standard errors from statsmodels' `MNLogit`. Each class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard error from 5,000 to 40,000 rows, where the full information's fell to 0.05.
+
+**The start.** The first rows are kept and fitted to convergence, then tried again at each doubling and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where every row's leverage is small, the prior holds little of any coefficient, every class's share is known to a quarter on the log-odds scale, and the recursion since the last try ran within a quarter of a standard error of the batch fit. At the room it hands over whatever the rules read (`refit_status`'s `at_room`).
+
+**No offset.** An offset shared by every class cancels in the softmax.
 
 ### `online_bagging_classifier` — online bagging of a classifier
 

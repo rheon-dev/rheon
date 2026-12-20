@@ -471,6 +471,12 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             "init_std must be finite and above 0",
         ),
         refused(
+            Multinomial::new(multinomial_cfg()).unwrap(),
+            "ridge",
+            0.0.into(),
+            "ridge must be a finite number above 0",
+        ),
+        refused(
             DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
             "factor_order",
             0.into(),
@@ -997,6 +1003,10 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "dynamic_factor",
             share(DynamicFactor::new(dynamic_factor_cfg()).unwrap()),
         ),
+        (
+            "multinomial",
+            share(Multinomial::new(multinomial_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1096,6 +1106,7 @@ const PROBED: &[(&str, &str)] = &[
     ("KnnClassifier", "knn_classifier"),
     ("Fm", "fm"),
     ("DynamicFactor", "dynamic_factor"),
+    ("Multinomial", "multinomial"),
 ];
 
 #[test]

@@ -307,6 +307,7 @@ pub enum ModelState {
     KnnClassifier(Box<crate::KnnClassifier>),
     Fm(Box<crate::Fm>),
     DynamicFactor(Box<crate::DynamicFactor>),
+    Multinomial(Box<crate::Multinomial>),
 }
 
 #[derive(Debug, Error)]
@@ -473,6 +474,7 @@ impl ModelState {
             ModelState::KnnClassifier(_) => "knn_classifier",
             ModelState::Fm(_) => "fm",
             ModelState::DynamicFactor(_) => "dynamic_factor",
+            ModelState::Multinomial(_) => "multinomial",
         }
     }
 }

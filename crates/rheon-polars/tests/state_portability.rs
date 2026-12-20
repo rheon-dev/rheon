@@ -172,6 +172,11 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["lab"], "features": ["x0"], "half_life": 50.0"#,
     ),
     (
+        "multinomial",
+        r#"{"type": "multinomial", "classes": ["a", "b"], "ridge": 2.0}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": 50.0"#,
+    ),
+    (
         "bandit",
         r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": 50.0"#,
