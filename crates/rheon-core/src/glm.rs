@@ -19,7 +19,9 @@
 //! ([`crate::Family::working`]); `w W (z − η) x̃` is the row's score, formed
 //! in closed form (`w (y − μ)` for the Poisson and the binomial). This is
 //! one Fisher-scoring step a row, each past row's curvature frozen at the
-//! fit that scored it.
+//! fit that scored it -- except under the log link of a family whose
+//! variance is a power of its mean, where it is re-read at the fit each
+//! step moves to (*The curvature at the fit*, below).
 //!
 //! **A solve schedule** (`solve_every`; docs/PLAN.md task 607) holds the
 //! coefficients between solves once a target's level is identified and its
@@ -333,6 +335,11 @@
 //! half-lives, short of that line, costs a transient: about 0.11 to 0.14
 //! excess log loss over the next 50 rows served, against 0.03 with the step
 //! held to 1.
+//!
+//! **The curvature at the fit.** Under the log link of a family whose
+//! variance is `μᵖ`, once the start is over, each learned row re-reads the
+//! past rows' curvature at the fit its step moves to, `G ← (1 + a)^(2−p)
+//! G'`, before the step is solved (the `curvature` module).
 //!
 //! **The exact row step under the inverse and power links** (docs/PLAN.md
 //! task 581). These links give a mean only where `η > 0`, and the Fisher
@@ -735,8 +742,11 @@ mod cadence;
 mod cadence_tests;
 #[cfg(test)]
 mod collapse_tests;
+mod curvature;
 #[cfg(test)]
 mod curvature_tests;
+#[cfg(test)]
+mod drift_tests;
 #[cfg(test)]
 mod first_rows_tests;
 #[cfg(test)]
@@ -1784,6 +1794,13 @@ struct Work {
     /// The targets started again since the model was made or restored
     /// ([`Glm::restarts`]).
     restarts: u64,
+    /// The penalty a row's step read before the curvature's re-read
+    /// divided it ([`Glm::learn`]), put back after the step.
+    pen_kept: Vec<f64>,
+    /// The re-read switched off, for the tests that hold a recursion
+    /// written without it to the bit.
+    #[cfg(test)]
+    frozen_curvature: bool,
     /// The guard switched off, for the tests that hold the rows it leaves
     /// alone to the Fisher step's bits.
     #[cfg(test)]
@@ -3656,6 +3673,7 @@ impl Glm {
         s: f64,
         target: Option<Target>,
         second: Option<SecondOrder>,
+        curv: Option<f64>,
     ) -> bool {
         let k = self.cfg.k_total();
         let ridge = self.ridge_row(j);
@@ -3689,6 +3707,12 @@ impl Glm {
         if !(work.g.iter().all(|v| v.is_finite()) && work.s.iter().all(|v| v.is_finite())) {
             return false;
         }
+        // The past curvature re-read at the step's fit, `G ← σ G'`, before
+        // the solve (`curvature`).
+        let sigma = curv.and_then(|e| curvature::scale(e, s, &work.g));
+        if let Some(sigma) = sigma {
+            work.g.iter_mut().for_each(|v| *v *= sigma);
+        }
         // With the term the solve's right side is `x̃` itself: the step is
         // `s'` times it, and `v` needs it.
         if second.is_some() {
@@ -3707,15 +3731,30 @@ impl Glm {
             &mut work.d,
         ) else {
             *solve_failures += 1;
+            if let Some(sigma) = sigma {
+                gram[j].iter_mut().for_each(|v| *v /= sigma);
+            }
             return true;
         };
+        // `σ` times the solve is the step at `G'` and `P/σ`.
+        if let Some(sigma) = sigma {
+            work.d.iter_mut().for_each(|v| *v *= sigma);
+        }
         let along: f64 = x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
         // `mult` multiplies the solved step: 1 where it is the score's own,
         // `s'` where it is `a'`; `qp` is `q' = x̃'a'`.
         let (mult, moved, qp, target) = match second {
             Some(so) => {
-                let p0 = if was_held { held } else { work.pen[0] };
+                let over = sigma.map(|s| work.soften(s));
+                let p0 = if was_held {
+                    held * over.unwrap_or(1.0)
+                } else {
+                    work.pen[0]
+                };
                 let v = row_variance(along, c, &work.d, &work.pen, p0, so.rho);
+                if over.is_some() {
+                    std::mem::swap(&mut work.pen, &mut work.pen_kept);
+                }
                 let half = 0.5 * so.mu2 * v;
                 let s2 = s - so.w * half;
                 // The exact step reads the same row: its target is `y −
@@ -5391,7 +5430,8 @@ impl OnlineModel for Glm {
                         p: log_power,
                     });
                     let second = self.second_order(j, &wk, weight, lam);
-                    self.learn(j, c, score, target, second);
+                    let curv = self.rereads(j);
+                    self.learn(j, c, score, target, second, curv);
                 }
             }
             if let Some(due) = refit_due {

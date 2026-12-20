@@ -402,6 +402,8 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
             // `exp2` on its config (on Windows an ulp away).
             let lam = std::hint::black_box(c.decay).factor(1.0);
             let mut m = Glm::new(c).unwrap().unlevelled();
+            // The Fisher step with each row's curvature where it put it.
+            m.work.frozen_curvature = true;
             if give_up {
                 m.refit_give_up();
             }
@@ -438,7 +440,8 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                         p: variance_power(&fam),
                     });
                     let second = e.second_order(0, &wk, 1.0, lam);
-                    e.learn(0, wk.w, wk.score, target, second);
+                    let curv = e.rereads(0);
+                    e.learn(0, wk.w, wk.score, target, second, curv);
                 }
                 let what = format!("{family:?} {link:?} refit {refit} {give_up} cap {cap} row {i}");
                 assert_eq!(got.to_bits(), want.to_bits(), "{what}");
@@ -730,7 +733,7 @@ fn fisher_path(c: &GlmCfg, rows: &[(Vec<f64>, f64)], start: &[f64]) -> Vec<f64> 
         m.w_sum = c.decay.factor(1.0) * m.w_sum + 1.0;
         m.work.x[1..].copy_from_slice(x);
         if let Some(wk) = fam.working(eta, *y) {
-            m.learn(0, wk.w, wk.score, None, None);
+            m.learn(0, wk.w, wk.score, None, None, None);
         }
     }
     m.beta[0].clone()

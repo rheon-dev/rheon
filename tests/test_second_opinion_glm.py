@@ -182,7 +182,8 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     variance at the row (``row_variance``, ``mu_second``): the second-order
     term.
     Under the log link the longhand takes the target guard too, its root
-    from scipy's ``brentq`` (``longhand`` below). The longhand and the bank
+    from scipy's ``brentq``, and the past rows' curvature re-read at each
+    step's fit (``longhand`` below, ``reread``). The longhand and the bank
     share no line of arithmetic; they agree to rounding along the whole
     path (measured 1e-14 relative over 300 rows), held at 1e-10."""
     k, n = 3, 300
@@ -226,7 +227,7 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     else:
         # The log link's target guard (below) scales a row's step that
         # would pass its own ``ln y``.
-        path = list(longhand(fam, X, y, guard=True)["path"])
+        path = list(longhand(fam, X, y, guard=True, reread=True)["path"])
     s = rp.spec.glm(
         "m",
         # The penalty these oracles write longhand: each feature's mean
@@ -734,6 +735,7 @@ def longhand(
     guard: bool,
     start: tuple[np.ndarray, np.ndarray] | None = None,
     level: bool = True,
+    reread: bool = False,
 ) -> dict:
     """The recursion with no cap, row by row: ``G += W x x'``, ``b += (G +
     P)⁻¹ W (z − η) x``, ``P`` the penalty ([`Penalty`]), ``W`` and ``z``
@@ -750,7 +752,12 @@ def longhand(
     ``Σ (XTOL + RTOL |u|) |d| / δ``. From every coefficient 0 the level
     waits first (``level_identified``), its rows moving no coefficient, and
     the fit starts from it (``level_start``) on the row that identifies it;
-    with ``level`` off, from every coefficient 0 at once."""
+    with ``level`` off, from every coefficient 0 at once. With ``reread``,
+    each row after the level's start re-reads the past rows' curvature at
+    the fit the step moves to: ``σ = (1 + a)^(2 − p)``, ``a`` the row's
+    score on the intercept over the corner of ``G' = G + W x x'``, the step
+    solved at ``G'`` and ``P/σ`` (its ``q`` and variance too), and ``G ←
+    σ G'``."""
     k = X.shape[1]
     b, G = (np.zeros(k), np.zeros((k, k))) if start is None else (start[0].copy(), start[1].copy())
     pen = Penalty(k)
@@ -776,13 +783,21 @@ def longhand(
         eta = float(np.clip(x @ b, -30.0, 30.0))
         mu = np.atleast_1d(fam.link.inverse(eta))
         W = float(fam.weights(mu)[0])
-        before = G + P_row
+        after = G + W * np.outer(x, x)
+        sigma = 1.0
+        power = 2.0 - variance_power(fam)
+        if reread and power != 0.0:
+            one = 1.0 + W * float((y[i] - mu[0]) * fam.link.deriv(mu)[0]) / after[0, 0]
+            if one > 0.0 and np.isfinite(one):
+                sigma = one**power
+        P_step = P_row / sigma
+        before = G + P_step
         m2 = mu_second(fam, float(mu[0]))
-        yi = float(y[i]) if m2 is None else y[i] - 0.5 * m2 * row_variance(before, P_row, x)
+        yi = float(y[i]) if m2 is None else y[i] - 0.5 * m2 * row_variance(before, P_step, x)
         dz = float((yi - mu[0]) * fam.link.deriv(mu)[0])
-        G = G + W * np.outer(x, x)
-        kappa = max(kappa, float(np.linalg.cond(G + P_row)))
-        d = np.linalg.solve(G + P_row, W * dz * x)
+        kappa = max(kappa, float(np.linalg.cond(after + P_step)))
+        d = np.linalg.solve(after + P_step, W * dz * x)
+        G = sigma * after
         delta = float(x @ d)
         past = yi > 0 and delta > 0 and eta + delta > np.log(yi)
         above += int(past)
@@ -841,7 +856,8 @@ def test_below_the_guard_the_tweedie_recursion_is_statsmodels_irls_step(power):
     ``test_the_recursion_is_the_familys_irls_step_row_by_row``, at Tweedie
     powers either side of 2 (zeros among the amounts below it, none above),
     its Fisher weight and working response from statsmodels' ``Tweedie``
-    family at that power, with no refit and no cap, on streams where no
+    family at that power, the curvature re-read at each step's fit, with
+    no refit and no cap, on streams where no
     row's step passes its own ``ln y``, so the target guard never fires
     (the longhand checks this on every row).
 
@@ -856,7 +872,7 @@ def test_below_the_guard_the_tweedie_recursion_is_statsmodels_irls_step(power):
     for seed in BELOW_GUARD[power]:
         X, y = tweedie_design(power, "log", n, seed)
         assert (power < 2) == bool(np.any(y == 0))
-        lh = longhand(fam, X, y, guard=True)
+        lh = longhand(fam, X, y, guard=True, reread=True)
         # Below a power of 2 every upward row takes the exact step (review
         # 584, M8-10), so the root's tolerance enters as above the guard.
         assert power < 2 or lh["fired"] == lh["above"], (seed, lh["fired"], lh["above"])
@@ -889,7 +905,7 @@ def test_above_the_guard_the_tweedie_recursion_lands_on_the_rows_root(power):
     fam = tweedie_family(power, "log")
     for seed in ABOVE_GUARD[power]:
         X, y = tweedie_design(power, "log", n, seed)
-        lh = longhand(fam, X, y, guard=True)
+        lh = longhand(fam, X, y, guard=True, reread=True)
         assert lh["fired"] >= 1, seed
         want = lh["path"]
         assert np.abs(want).max() < 10.0

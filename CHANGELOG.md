@@ -34,6 +34,47 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`glm` follows the decayed maximum-likelihood fit under a drifting
+  level** (PLAN 871). Under the log link of the Poisson, the Tweedie and
+  the inverse Gaussian, whose Fisher weight is a power of the mean, each
+  learned row now re-reads the past rows' curvature at the fit its step
+  moves to, before the step is solved: `G <- (1 + a)^(2 - p) G'`, `a = s /
+  G'[0, 0]` the row's score on the intercept over the corner of `G' =
+  lam G + c x x'` (the step's move of `eta` on the rows' Fisher-weighted
+  mean, exact since the intercept takes no penalty), and the step is the
+  Newton step from the fit before at `G'` and the penalty over that scale,
+  solved against the state's own `G + P` (`sigma` times its solution), so a
+  saved state continues to the bit.
+  For the Poisson `G[0, 0]` is then the decayed sum of the targets. Each
+  row's curvature kept at the fit that scored it put the one-pass level at
+  the information-weighted mean of the past log-levels, where the
+  maximum's is the log of the mean of their means: under a Poisson level
+  drifting by 1.5 over 6,000 rows, 0.9 to 1.0, 4.3 to 5.1 and 5.7 to 8.5
+  of statsmodels' standard errors (`GLM`, `freq_weights = 0.5 ** (age /
+  half_life)`) from the maximum at half-lives of 500, 1,500 and 5,000
+  rows; now 0.05, 0.15 to 0.18 and 0.32 to 0.46 (8 seeds, the farthest
+  coefficient). A Tweedie at 1.5: 0.25 to 2.5 before, 0.03 to 0.16 now. A
+  level stream is as near as before, 0.01 to 0.02. It is exact for a
+  moving level and first order for a moving slope (a slope drifting by 1
+  over four half-lives keeps about 2 standard errors where it kept 3.5,
+  and twelve half-lives after a break in a Poisson slope the fit sits
+  0.0017 from the decayed maximum in its farthest coefficient where it sat
+  0.0015),
+  and at short half-lives with few events, where the term it removes is
+  about 1e-4, it adds a little of the level's noise (an error to the truth
+  1% to 4% larger at a half-life of 30 rows). The Gamma, the binomial, the
+  negative binomial and every other link are unchanged. The Poisson gate's
+  bound on the intercept's information by the decayed events now holds at
+  its own small-count margin, `1 + rho / (2 sum lam^a w y)` times the
+  reading. Moves: `glm.*` under those families and link once a target's
+  start is over. What continues for a state saved by 2.2.0 or earlier: it
+  loads and re-saves as before; its weights, `weight_sum` and which rows
+  are withheld or served go on to the bit; its coefficients and `G` go on
+  under the new step from what it holds, `G` re-read from its
+  next learned row after the load (on the saved states we hold,
+  predictions within 0.04 of `1 + |frozen|` of the old continuation, 0.056
+  for one bank's residuals). Nothing restarts.
+
 - **A `hoeffding_tree_regressor` that leaves out `leaf_prediction` gets
   adaptive leaves on every surface.** The Python builder already wrote
   `"adaptive"`, but a command-line config, a raw spec table and a raw base
@@ -1503,6 +1544,18 @@ functions or window operators, outside the `Moves:` grammar.
   fading from a fit whose rows place it, the memory budget's stream serves
   95.8% of its rows' coefficients where it served 85.8%, so the field holds
   31.1 bytes a row where it held 28.7; a row's list is the same size.
+- **`glm`'s curvature re-read** (PLAN 871) costs a divide, a `pow`
+  beside the Poisson, `k(k+1)/2` multiplies on `G` and `k` on the step a
+  learned row under the log link of the Poisson, the Tweedie and the
+  inverse Gaussian (and `k + 1` on the penalty under the Poisson's
+  second-order term), and no second factorization: the row's solve is of
+  the state's own `G + P`, whose factor the next row's gate reads as
+  before. On 95,000 rows of a log-link fit with its refit run
+  (half-life 5,000, one thread, best of seven, runs interleaved with the
+  build before it on an arm64 Mac at loads of 6 to 20): the Poisson about
+  5% slower a row at five features and 1% to 3% at twenty, the Tweedie at
+  `p = 1.5` about 5% and 2% to 4%, the binomial the same; at twenty
+  features the difference is within the noise of a loaded machine.
 
 - **The adaptive refit's replay and slide** (PLAN 815) cost a quadratic
   form a try, and while a buffer slides, a refit of the rows held each

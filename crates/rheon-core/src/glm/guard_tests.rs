@@ -187,6 +187,8 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 let lam = c.decay.factor(1.0);
                 let rows = c_stream(family, p, 3, false);
                 let mut m = Glm::new(c.clone()).unwrap();
+                // The row's `G` as the oracle builds it, unscaled.
+                m.work.frozen_curvature = true;
                 for (x, y) in &rows[..40] {
                     m.step(x, &[Some(*y)], 1.0, 1.0);
                 }
@@ -441,12 +443,19 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
 /// penalty `R` times its feature's mean square, the intercept's none, the
 /// fit re-solved at each row's penalty): with no refit and no cap, and
 /// under the default spec with the outlier at row 250. A seed runs away only on a row the guard can act on, the refit no
-/// longer waiting.
+/// longer waiting. Re-measured 2026-12-20 with the past rows' curvature
+/// re-read at each step's fit before its solve (the `curvature` module),
+/// which moves the unguarded recursion: over 100 seeds no refit 2, 14, 0,
+/// 8, 14, 33, 53 became the figures below (the Tweedie at 1.2 and 1.5 run
+/// away more often unguarded: a runaway's upward rows scale `G` up by
+/// `(1 + a)^(2−p)`, so the next row's step sees less of the penalty), and
+/// under the default spec 23, 34, 26, 29, 28, 42, 43; the guarded step runs
+/// away on none, before and after.
 const ESSENTIAL_SEEDS: std::ops::Range<u64> = 0..8;
-const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 0, 0, 0, 4, 4];
-const MEASURED_DEFAULT_8: [usize; 7] = [3, 3, 2, 2, 3, 6, 3];
-const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 0, 8, 14, 33, 53];
-const MEASURED_DEFAULT_100: [usize; 7] = [23, 34, 26, 29, 28, 42, 43];
+const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 1, 0, 0, 3, 5];
+const MEASURED_DEFAULT_8: [usize; 7] = [4, 3, 3, 2, 3, 6, 3];
+const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 12, 14, 18, 33, 53];
+const MEASURED_DEFAULT_100: [usize; 7] = [24, 34, 30, 31, 27, 46, 46];
 
 fn hold_runaways(seeds: std::ops::Range<u64>, default: bool, measured: [usize; 7]) {
     let got = runaways(seeds, default);

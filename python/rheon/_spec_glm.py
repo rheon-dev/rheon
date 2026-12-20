@@ -264,6 +264,25 @@ def glm(
     ``lam * G`` to match curvature at the updated fit) so ``eta`` never crosses
     ``<= 0``.
 
+    Under the log link of the Poisson, the Tweedie and the inverse Gaussian,
+    once a target's start is over, each learned row re-reads the past rows'
+    curvature at the fit its step moves to, before the step is solved: every
+    row's ``W`` is ``mu^(2 - p)``, and the step moves ``eta`` on the rows'
+    Fisher-weighted mean by ``a = s / G'[0, 0]`` (``s`` the row's score, ``G'
+    = lam * G`` with the row in it), so ``G <- (1 + a)^(2 - p) * G'`` and the
+    step is taken at the penalty over that scale. For the Poisson ``G[0, 0]``
+    is then the decayed sum of the targets. The one-pass fit follows the
+    decayed maximum-likelihood fit (statsmodels' ``GLM`` with ``freq_weights =
+    0.5 ** (age / half_life)``) under a drifting level, where each row's
+    curvature kept at the fit that scored it put it several of that fit's
+    standard errors away at long half-lives. It is exact for a moving level
+    and first order for a moving slope, which keeps a gap of about two of
+    those standard errors under a slope that drifts by 1 over four
+    half-lives; at short half-lives and low counts, where the term it removes
+    is tiny, it adds a little of the level's noise. The Gamma's ``W`` does not
+    move with the mean, and the binomial's and the negative binomial's are no
+    power of it; theirs stay as each row set them.
+
     A target whose rows, aged to the row about to teach it, weigh less than one
     of their own and less than that row (after a long gap, or a long run of
     null targets) starts again on that row as a new stream starts, its refit

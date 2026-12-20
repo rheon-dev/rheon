@@ -150,7 +150,8 @@ fn stream(family: GlmFamily, n: usize, seed: u64) -> Vec<([f64; 2], f64)> {
 /// decay's share `λ Σ λ^{2a} w / Σ λ^a w` at the weights over their own
 /// size `Σ λ^{2a} w² / Σ λ^{2a} w`), `s' = w
 /// (y − μ) − ½ w μ'' v` (`μ''` = `μ`, `μ (1 − μ)(1 − 2μ)`), and `β' + s'
-/// a'` with `a'` by the LU -- and the model's coefficients are that to 1e-10
+/// a'` with `a'` by the LU, the Poisson's at the penalty over its
+/// curvature's re-read `σ` -- and the model's coefficients are that to 1e-10
 /// relative. With the term switched off they are not (its size is held
 /// above 1e-8 on some row), which is the other side.
 #[test]
@@ -189,6 +190,15 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
                 let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
                 let xt = [1.0, x[0], x[1]];
                 let wk = fam.working(dot_aug(&before, x, true), *y).unwrap();
+                // The Poisson's past curvature re-read at the step's fit:
+                // the step at the penalty over `σ = 1 + a`, `a` the row's
+                // score on the intercept over `G'₀₀` (the `curvature`
+                // module); the binomial's is no power of its mean.
+                let sigma = match family {
+                    GlmFamily::Poisson => 1.0 + w * wk.score / (g[0] + w * wk.w),
+                    _ => 1.0,
+                };
+                let pen: Vec<f64> = pen.iter().map(|p| p / sigma).collect();
                 let rho = lam * sq / sw;
                 let v = (rho * sandwich(&g, &pen, &xt)).min(ADAPTIVE_H_CUT);
                 let mu2 = match family {
@@ -367,6 +377,7 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
         let mut m = Glm::new(c).unwrap().unlevelled();
         m.work.first_order = true;
         m.work.no_cut_gate = true;
+        m.work.frozen_curvature = true;
         for (i, (x, y)) in stream(family, 400, 5).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
             let p = m.step(x, &[Some(*y)], 1.0, w).pred[0];

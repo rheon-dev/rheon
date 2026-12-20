@@ -519,7 +519,8 @@ fn a_returned_reservation_is_not_taken_again() {
 /// identified and the refit has run. Under each family and link, with
 /// the refit and without one, over a decayed stream from its first row with
 /// no gap, no row starts its target again, and the outputs are the
-/// recursion's own to the bit.
+/// recursion's own to the bit (the curvature's re-read off in both, so
+/// that the two are the code before either change).
 #[test]
 fn the_start_is_not_started_again() {
     for (family, link) in CASES {
@@ -532,6 +533,8 @@ fn the_start_is_not_started_again() {
             let rows = stream(&c, 3000, 9);
             let mut a = Glm::new(c.clone()).unwrap();
             let mut b = Glm::new(c).unwrap();
+            a.work.frozen_curvature = true;
+            b.work.frozen_curvature = true;
             b.work.no_restart = true;
             for (i, (x, y)) in rows.iter().enumerate() {
                 assert_eq!(

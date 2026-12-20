@@ -5156,6 +5156,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     within,
                     &hac_review::within(schema, f.name),
                     &own_size_788::within(schema, f.name),
+                    // Rule 5's ninety-first exception.
+                    &glm_reread::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.
@@ -5776,6 +5778,8 @@ mod factor_restarted;
 mod gate_form_kept;
 #[path = "state_fixtures_extra/glm_first_rows.rs"]
 mod glm_first_rows;
+#[path = "state_fixtures_extra/glm_reread.rs"]
+mod glm_reread;
 #[path = "state_fixtures_extra/hac_review.rs"]
 mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]

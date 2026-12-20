@@ -272,6 +272,7 @@ impl super::Glm {
             self.work.d = a;
             return;
         }
+        let curv = self.rereads(j);
         let g = &mut self.gram[j];
         for i in 0..k {
             let cx = c * xt[i];
@@ -279,9 +280,21 @@ impl super::Glm {
                 g[at(i, m)] += cx * xm;
             }
         }
+        // The past rows' curvature re-read at the fit the row's step moves
+        // to, a row at a time (the `curvature` module): `G ← σ G'` from the
+        // row's own score, and the block's steps `e ← σ e`, so the solve's
+        // `(G + P)⁻¹ e` is the block's Newton step at `G` over the product
+        // of the `σ`s and the penalty over it, as on the per-row path.
+        let sigma = curv.and_then(|e| super::curvature::scale(e, s, g));
+        if let Some(sigma) = sigma {
+            g.iter_mut().for_each(|v| *v *= sigma);
+        }
         if let Some(h) = self.schedule.as_mut().and_then(|s| s.held[j].as_mut()) {
             for (e, xi) in h.score.iter_mut().zip(xt) {
                 *e += step * xi;
+            }
+            if let Some(sigma) = sigma {
+                h.score.iter_mut().for_each(|v| *v *= sigma);
             }
             h.stale = true;
             h.info += c * q;

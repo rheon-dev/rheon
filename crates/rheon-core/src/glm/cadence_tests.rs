@@ -124,6 +124,8 @@ fn bare(c: GlmCfg) -> Glm {
     m.work.unguarded = true;
     m.work.first_order = true;
     m.work.no_share_solve = true;
+    // The longhand keeps each row's curvature where it put it.
+    m.work.frozen_curvature = true;
     m
 }
 
@@ -317,6 +319,9 @@ fn the_blocks_information_share_brings_a_solve() {
     let c = cadence(Some(f64::INFINITY), 1.0, Some(false));
     let fam = c.family();
     let mut m = Glm::new(c).unwrap().unlevelled();
+    // The share read against the frozen sums' own (the curvature's re-read
+    // moves `G` between solves).
+    m.work.frozen_curvature = true;
     let (mut system, mut info, mut solves) = (None::<Vec<f64>>, 0.0, 0);
     for (t, (x, y)) in data.iter().enumerate() {
         let before = m.beta[0].clone();
