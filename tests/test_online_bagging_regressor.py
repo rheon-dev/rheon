@@ -158,20 +158,21 @@ def test_a_base_of_one_fit_a_target_is_held_and_one_of_more_refused():
     # The wrapper reads a member's output ``t`` as target ``t``'s, and an
     # ``ewridge`` over a ridge grid or feature sets lays its fits out target
     # by target: its first target's second fit would be read as the second
-    # target. One ridge (as a list or not) and one feature set are held.
+    # target. One ridge (as a list or not) and one feature set are held. A
+    # raw table writes ``feature_sets`` as the pairs a spec saves.
     df = _frame(0, n=50)
-    two = {"targets": ["y", "z"]}
+    two = {"targets": ["y", "z"], "half_life": 50.0}
     held = [
         {"type": "ewridge", "ridge": 0.1},
         {"type": "ewridge", "ridge": [0.1]},
-        {"type": "ewridge", "feature_sets": {"all": ["x0", "x1"]}},
+        {"type": "ewridge", "feature_sets": [["all", ["x0", "x1"]]]},
     ]
     for base in held:
         out = rp.ModelBank([_bag(base=base, **two)]).fit_predict(df)
         assert out.height == df.height, base
     refused = [
         {"type": "ewridge", "ridge": [0.1, 1.0]},
-        {"type": "ewridge", "feature_sets": {"a": ["x0"], "b": ["x1"]}},
+        {"type": "ewridge", "feature_sets": [["a", ["x0"]], ["b", ["x1"]]]},
     ]
     for base in refused:
         with pytest.raises(ValueError, match="one prediction a target"):
