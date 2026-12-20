@@ -32,7 +32,7 @@ from scipy import optimize, stats
 
 from rheon import polars as rp
 
-TIER = "mixed"
+TIER = "essential"
 
 BETA = (0.8, 1.0, -0.6)
 SIGMA = 1.5
