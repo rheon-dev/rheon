@@ -91,6 +91,9 @@ pub struct Work {
     d: Vec<f64>,
     gd: Vec<f64>,
     gsu: Vec<f64>,
+    /// [`stable`]'s companion power and its square.
+    pub cm: Vec<f64>,
+    pub ct: Vec<f64>,
 }
 
 impl PartialEq for Work {
@@ -277,6 +280,37 @@ pub fn update(
     }
     let ln2pi = libm::log(2.0 * std::f64::consts::PI);
     Some(-0.5 * (n_obs as f64 * ln2pi + log_s2 + logdet_pff + logdet_s + quad - uq))
+}
+
+/// Whether the VAR `tr` is stable, every root of its companion `T_c`
+/// inside the unit circle: `T_c` squared until a power's Frobenius norm is
+/// below 1, which bounds the spectral radius below 1 (`ρ ≤ ‖T_c^k‖^{1/k}`).
+/// A power past `10¹⁵⁰`, or none below 1 by `T_c^{2^64}`, is not stable: a
+/// unit root's powers stay at 1 or grow as a polynomial. A row's online
+/// M-step reads it, so it is the cheap half of [`stationary`]'s doubling,
+/// `log₂` of the roots' distance from the circle squarings of `r p` square.
+pub fn stable(s: &Shape, tr: &[f64], mm: &mut Vec<f64>, t1: &mut Vec<f64>) -> bool {
+    let (r, rp) = (s.r, s.rp());
+    mm.clear();
+    mm.resize(rp * rp, 0.0);
+    for i in 0..r {
+        mm[i * rp..(i + 1) * rp].copy_from_slice(&tr[i * rp..(i + 1) * rp]);
+    }
+    for i in r..rp {
+        mm[i * rp + i - r] = 1.0;
+    }
+    for _ in 0..64 {
+        let norm2: f64 = mm.iter().map(|v| v * v).sum();
+        if !norm2.is_finite() || norm2 > 1e300 {
+            return false;
+        }
+        if norm2 < 1.0 {
+            return true;
+        }
+        lin::matmul(mm, mm, rp, rp, rp, t1);
+        std::mem::swap(mm, t1);
+    }
+    false
 }
 
 /// The stationary covariance of `α_t` under the VAR `tr` with identity

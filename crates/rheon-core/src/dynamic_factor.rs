@@ -292,7 +292,8 @@ impl DynamicFactorCfg {
             if !fit.shaped(&s) || prm.intercepts.len() != icpt {
                 no.refuse(format!(
                     "dynamic_factor: params must hold {} values, statsmodels' \
-                     DynamicFactor(...).param_names for these settings, but they do not.",
+                     DynamicFactor(...).param_names for these settings, but they do not. \
+                     Give one value a name, in that order.",
                     DynamicFactorParams::flat_len(s.n, s.r, s.p, s.intercept)
                 ));
             } else if !(finite(&fit.lam) && finite(&fit.mu) && finite(&fit.tr))
@@ -338,13 +339,13 @@ impl DynamicFactorCfg {
                     };
                     no.refuse(format!(
                         "dynamic_factor: the state of {} series, {} factors and order {} takes \
-                         {what} past {}. {}, or give fewer series, factors or lags, or a \
-                         shorter smooth_lag.",
+                         {what} past {}. Give fewer series, factors or lags or a shorter \
+                         smooth_lag, or {}.",
                         s.n,
                         s.r,
                         s.p,
                         crate::cap_words::cap_of(self.cap()),
-                        crate::cap_words::raise_at_least(need)
+                        crate::cap_words::raise_at_least_clause(need)
                     ));
                 }
             }
@@ -477,16 +478,17 @@ impl DynamicFactor {
         s.n + s.r + if self.ring.is_some() { s.r } else { 0 }
     }
 
-    /// The row's read: the predictions before the update, the filtered
-    /// factors after it, into `out` (the smoothed slots NaN), and the
-    /// updated pair in `work` (`a_new`, `p_new`); whether the update was
-    /// formed.
+    /// The row's read: the predictions before the update, each withheld
+    /// while its series' weight is under `floor`, the filtered factors after
+    /// it, withheld while the shared weight is, into `out` (the smoothed slots NaN), and the updated pair in
+    /// `work` (`a_new`, `p_new`); whether the update was formed.
     fn read(
         &self,
         y: &[f64],
         out: &mut [f64],
         work: &mut Work,
         upd: &mut (Vec<f64>, Vec<f64>),
+        floor: f64,
     ) -> bool {
         let s = self.shape();
         out.iter_mut().for_each(|v| *v = f64::NAN);
@@ -496,15 +498,33 @@ impl DynamicFactor {
         filter::predict(&s, &self.prm, &self.a, &self.p, work);
         filter::forecast(&s, &self.prm, &work.a_pred, &mut out[..s.n]);
         for i in 0..s.n {
-            if self.wt[i] < self.cfg.min_weight {
+            if self.wt[i] < floor {
                 out[i] = f64::NAN;
             }
         }
         let ok = filter::update(&s, &self.prm, y, work, &mut upd.0, &mut upd.1, false).is_some();
-        if ok {
+        // The factors are a read of the fit as the predictions are: held to
+        // the floor by the weight every series shares.
+        if ok && self.w >= floor {
             out[s.n..s.n + s.r].copy_from_slice(&upd.0[..s.r]);
         }
         ok
+    }
+
+    /// [`OnlineModel::predict_with`] at the floor `floor`.
+    fn read_at(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, floor: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict_with(self, x, y, d_clock) {
+            return refused;
+        }
+        let mut out = Step {
+            n_eff: self.w,
+            ..Step::default()
+        };
+        out.pred.resize(self.n_out(), f64::NAN);
+        let mut work = Work::default();
+        let mut upd = (Vec::new(), Vec::new());
+        self.read(&Self::targets(y), &mut out.pred, &mut work, &mut upd, floor);
+        out
     }
 
     fn targets(y: &[Option<f64>]) -> Vec<f64> {
@@ -576,7 +596,8 @@ impl OnlineModel for DynamicFactor {
         self.emitted = None;
         let mut work = std::mem::take(&mut self.work);
         let mut upd = (Vec::new(), Vec::new());
-        let formed = self.read(&ys, &mut out.pred, &mut work, &mut upd);
+        let formed = self.read(&ys, &mut out.pred, &mut work, &mut upd, self.cfg.min_weight);
+        let gated = self.w < self.cfg.min_weight;
         if weight == 0.0 {
             // Learn nothing: the clock's decay alone, the filter unmoved.
             self.age(lam);
@@ -633,13 +654,24 @@ impl OnlineModel for DynamicFactor {
             let at = s.n + s.r;
             self.emitted = r.back(&s, &self.a, &mut out.pred[at..at + s.r]);
             r.filtered();
+            if gated {
+                out.pred[at..at + s.r]
+                    .iter_mut()
+                    .for_each(|v| *v = f64::NAN);
+                self.emitted = None;
+            }
         }
         if self.cfg.params.is_none() {
             self.stats.add(&s, weight, &ys, &self.a, &self.p);
             let mut next = self.prm.clone();
+            // A step whose VAR is not stable is not taken: the factors
+            // would grow without bound under it, and the loadings shrink to
+            // match, until the filter overflows.
             if let Some(c) = self.stats.mstep(&s, &mut next) {
-                self.prm = next;
-                self.rotate(&s, &em::Rotation::new(&c, s.r));
+                if filter::stable(&s, &next.tr, &mut work.cm, &mut work.ct) {
+                    self.prm = next;
+                    self.rotate(&s, &em::Rotation::new(&c, s.r));
+                }
             }
         }
         self.work = work;
@@ -654,19 +686,30 @@ impl OnlineModel for DynamicFactor {
     /// row's own series, the filtered factors; the smoothed ones are a
     /// learned row's alone.
     fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {
-        if let Some(refused) = crate::model::refused_predict_with(self, x, y, d_clock) {
-            return refused;
-        }
-        let _ = d_clock;
-        let mut out = Step {
-            n_eff: self.w,
-            ..Step::default()
-        };
-        out.pred.resize(self.n_out(), f64::NAN);
-        let mut work = Work::default();
-        let mut upd = (Vec::new(), Vec::new());
-        self.read(&Self::targets(y), &mut out.pred, &mut work, &mut upd);
-        out
+        self.read_at(x, y, d_clock, self.cfg.min_weight)
+    }
+
+    /// The read at another floor: what a bank folds into its residual
+    /// statistics, so that `min_weight`, which withholds output only, moves
+    /// none of them.
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        self.read_at(x, y, d_clock, floor)
+    }
+
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        self.read_at(x, y, d_clock, floor)
     }
 
     /// A break: the filter returns to its stationary start and the

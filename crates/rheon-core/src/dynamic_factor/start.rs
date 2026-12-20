@@ -36,6 +36,23 @@
 //! the VAR) at the try's share of the level 0.001 spent over every try,
 //! `0.001 / (j (j + 1))` at the `j`-th, as `garch`'s start spends it.
 //!
+//! **The span.** A try is held `not_identified` before its fit while the
+//! buffer's standardized rows do not span every series (their weighted
+//! Gram not definite by the pivot rule): on fewer dimensions than series a
+//! factor model's likelihood grows without bound as a variance falls to 0
+//! (a Heywood case), and EM stops near 0 on a fit that is no estimate.
+//! Measured on 10 series and 2 factors, starts accepted that way at 5 rows
+//! left the one-step error 0.26 above the filter's at the true parameters
+//! at the 95th percentile of 50 seeds after 2,000 rows, and one seed's
+//! factors overflowed.
+//!
+//! **The bound.** A converged fit whose VAR is not stable is held
+//! `on_bound`, untested: the filter has no stationary start under it, the
+//! factors would grow without bound, and the online steps keep only stable
+//! ones. A series' variance at its floor (a Heywood case) is not held: it
+//! is common at the rows a start has (6 series on 2 factors put one there
+//! at 160 rows), and the online steps move it off the floor as rows come.
+//!
 //! **When.** The first try comes once Kish's count of the rows buffered
 //! passes the parameters one series' equation or the VAR fits (`max(q + 1,
 //! r p + 1)`), each later one once as many rows have come as had come by the
@@ -98,6 +115,7 @@ pub enum Held {
     Buffering,
     NotIdentified,
     NotConverged,
+    OnBound,
 }
 
 impl Held {
@@ -106,6 +124,7 @@ impl Held {
             Held::Buffering => Reason::WarmRows,
             Held::NotIdentified => Reason::NotIdentified,
             Held::NotConverged => Reason::NotConverged,
+            Held::OnBound => Reason::OnBound,
         }
     }
 }
@@ -218,6 +237,9 @@ fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
     let Some((means, sds)) = moments(s, rows, &omega) else {
         return Err(Held::NotIdentified);
     };
+    if !spans(s, rows, &omega, &means, &sds) {
+        return Err(Held::NotIdentified);
+    }
     let Some(mut prm) = pca_start(s, rows, &omega, &means, &sds) else {
         return Err(Held::NotIdentified);
     };
@@ -228,6 +250,11 @@ fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
         };
         let converged = (ll - prev).abs() <= EM_TOLERANCE * ll.abs().max(f64::MIN_POSITIVE);
         if converged {
+            // A VAR that is not stable: the filter has no stationary start
+            // under it, and the factors would grow without bound.
+            if !filter::stable(s, &prm.tr, &mut Vec::new(), &mut Vec::new()) {
+                return Err(Held::OnBound);
+            }
             let ll0 = null_loglik(s, rows, &omega, &means, &sds);
             let stat = 2.0 * (ll - ll0) * kish_scale;
             let (n, r, p_) = (s.n as f64, s.r as f64, s.p as f64);
@@ -438,6 +465,40 @@ pub fn smoother_gain(
 /// buffer's weighted correlation, a VAR on their scores, rescaled to
 /// identity innovations. `None` where the scores' VAR has no definite
 /// innovation covariance.
+/// Whether the buffer's standardized rows span every series: their
+/// weighted Gram, `Σ ω_t z_t z_tᵀ` with a series not observed at 0, is
+/// definite by the pivot rule. A factor model's likelihood has a maximum
+/// only then: on rows that span fewer dimensions than there are series it
+/// grows without bound as a variance falls to 0 (a Heywood case).
+fn spans(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> bool {
+    let (n, width) = (s.n, s.n + ROW_HEAD);
+    let mut g = vec![0.0; n * n];
+    let mut z = vec![0.0; n];
+    for (t, &w) in omega.iter().enumerate() {
+        if w == 0.0 {
+            continue;
+        }
+        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
+        for i in 0..n {
+            z[i] = if y[i].is_nan() {
+                0.0
+            } else {
+                (y[i] - means[i]) / sds[i]
+            };
+        }
+        for i in 0..n {
+            if z[i] == 0.0 {
+                continue;
+            }
+            for j in 0..=i {
+                g[i * n + j] += w * z[i] * z[j];
+            }
+        }
+    }
+    let mut l = Vec::new();
+    lin::chol(&g, n, &mut l)
+}
+
 fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> Option<Params> {
     let (n, r, width) = (s.n, s.r, s.n + ROW_HEAD);
     let b = omega.len();

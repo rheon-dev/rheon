@@ -34,6 +34,13 @@ fn dynamic_factor() {
     assert_eq!(m.n_features(), 0, "dynamic_factor reads no features");
     assert_eq!(m.n_outputs(), 5);
     let r = probe_noisy(m, 3, Some(&DynamicFactor::n_eff));
+    // And the noiseless line, rule 8's recursion on it too.
+    let line = probe_with(
+        DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
+        3,
+        Some(&DynamicFactor::n_eff),
+    );
+    assert!(line.roundtrips);
     assert_eq!(r.kind, "dynamic_factor");
     assert_eq!(r.n_targets, 3);
     assert_eq!(r.pred_len, 5);

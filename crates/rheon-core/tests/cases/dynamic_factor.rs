@@ -1,8 +1,9 @@
 //! Core state fixture cases for the dynamic factor model (`dynamic_factor`,
 //! PLAN 811): an estimate started on a realistic stream of four series of
 //! one correlation (a one-factor panel) with a smoother; its start on the
-//! first rows and after a try that did not converge; four independent series whose start the likelihood-ratio test
-//! withholds; given parameters of two factors at order 2 without an
+//! first rows, on rows that do not span the series, and on four
+//! independent series, withheld by its test, short of convergence and on a
+//! bound; given parameters of two factors at order 2 without an
 //! intercept; and an estimate under a decay without an intercept. Kept
 //! apart from `cases/mod.rs` to hold that file under the repository's
 //! source-size cap.
@@ -63,8 +64,9 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Correlated(4, false, true),
             2
         ),
-        // Saved while the start buffers, its first try short of
-        // convergence.
+        // Saved while the start buffers, its first try on four rows of four
+        // series, which span three dimensions about their means: held
+        // `not_identified` before its fit.
         case!(
             "dynamic_factor_buffering",
             "DynamicFactor",
@@ -107,6 +109,37 @@ pub(super) fn cases() -> Vec<Case> {
             0,
             Targets::Correlated(4, false, true),
             60
+        ),
+        // Four independent series at order 2: the start's first fits move
+        // past the iterations it allows, and it holds `not_converged`.
+        case!(
+            "dynamic_factor_not_converged",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factor_order: 2,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Separate(4),
+            40
+        ),
+        // Four series of one correlation at order 2, on 16 rows: the
+        // start's fit converges with its VAR's roots outside the unit
+        // circle, and it holds `on_bound`.
+        case!(
+            "dynamic_factor_boundary",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factor_order: 2,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(4, false, true),
+            16
         ),
         // Estimated under a half-life, without an intercept, at order 2.
         case!(
