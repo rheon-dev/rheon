@@ -353,10 +353,14 @@ functions or window operators, outside the `Moves:` grammar.
   mean of its trees (`aggregation`), weighted by `sum MSE - MSE_i` under
   `weighted_vote`. The trees take every split and leaf keyword of
   `hoeffding_tree_classifier` and `hoeffding_tree_regressor`; parameter
-  names are river's. After a change halfway through 2,000 rows, tail error
-  0.050 against river 0.26.1's 0.051 (classifier) and tail MAE 0.19
-  against its 0.61 (regressor), over 10 seeds; without detectors, 0.53 and
-  0.39. The state is bounded by `max_state_bytes` (default 256 KiB, split
+  names are river's. A classifier leaf past `max_share_to_split` skips the
+  attempt and tries again after its next grace period, as
+  `hoeffding_tree_classifier`'s does: a leaf that died there for good,
+  every pure leaf at its first attempt, left a region the boundary later
+  reached unable to split, and the 50-seed tail error below was 0.059.
+  After a change halfway through 2,000 rows, tail error 0.048 against river
+  0.26.1's 0.050 over 50 seeds (classifier) and tail MAE 0.19 against its
+  0.61 over 10 (regressor); without detectors, 0.31 and 0.39. The state is bounded by `max_state_bytes` (default 256 KiB, split
   over the targets and the trees): `1,040` (classifier) or `1,976`
   (regressor) bytes a detector, `20` a branch, `35 + 4m + 8C` or `51 + 4m`
   a leaf, and an active leaf's observers; at the cap the leaves of least
