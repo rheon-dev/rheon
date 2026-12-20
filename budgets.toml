@@ -5163,6 +5163,14 @@ reason = "PLAN 718's group closes and PLAN 777's drain, ready/age and flag-resta
 changelog = "The bank's group closes and drain checks"
 
 [[raised]]
+key = "memory.ordinal.coef"
+from = 28.711
+to = 31.111
+date = 2026-12-20
+reason = "PLAN 809's decaying prior and restart line: ordinal's coef is emitted on more rows of the workload (null on 4.2% of the 20,000 rows, was 14.2%; 62 rows withheld not_identified), so the list's values buffer holds about 2,000 more rows of 3 doubles; bytes per emitted row unchanged (8 offset + 24 values)"
+changelog = "`ordinal`'s `coef` is emitted on more rows"
+
+[[raised]]
 key = "instructions.sarima"
 from = 8427576
 to = 8640000
@@ -5181,7 +5189,7 @@ version = "2.2.0"
 reason = "+11.1% since 2.1.0 (11,092,258 -> 12,323,620, CI's Linux count at 130be13bc, run 50078742658): PLAN 718's group closes and PLAN 777's per-(spec, group) drain, ready/age and flag restarts, each raised with its CHANGELOG Performance entry; single-threaded counts are at or below d3b896513, so none of it is from exceptions 78-80"
 [memory.ordinal]
 class = { budget = 1.125 }
-coef = { budget = 28.711 }
+coef = { budget = 31.111 }
 known_clock = { budget = 8.0 }
 learned_clock = { budget = 8.125 }
 p_down = { budget = 8.125 }

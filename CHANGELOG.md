@@ -1236,6 +1236,11 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`ordinal`'s `coef` is emitted on more rows** (PLAN 809): with its prior
+  fading from a fit whose rows place it, the memory budget's stream serves
+  95.8% of its rows' coefficients where it served 85.8%, so the field holds
+  31.1 bytes a row where it held 28.7; a row's list is the same size.
+
 - **The adaptive refit's replay and slide** (PLAN 815) cost a quadratic
   form a try, and while a buffer slides, a refit of the rows held each
   quarter of its room: on the survival stream of the hazard-model how-to
