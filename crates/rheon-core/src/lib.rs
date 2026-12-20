@@ -100,6 +100,7 @@ mod deco;
 mod dependence;
 mod dist_fit;
 mod drift;
+pub mod dynamic_factor;
 mod encoded_len;
 pub mod ensemble;
 mod ewclass;
@@ -438,6 +439,7 @@ pub use power_variation::{
 pub use sqsum::kish_meets;
 pub use tree_drift::{AlternateCfg, DEFAULT_DRIFT_DELTA, DEFAULT_SWITCH_SIGNIFICANCE};
 // No spec reaches P²; the wheel's river comparison alone reads it.
+pub use dynamic_factor::{DynamicFactor, DynamicFactorCfg, DynamicFactorParams};
 #[doc(hidden)]
 pub use psquared::PSquared;
 pub use rcf::{RCF_DEFAULT_TREE_SIZE, RCF_DEFAULT_TREES, RandomCutForest, RandomCutForestCfg};

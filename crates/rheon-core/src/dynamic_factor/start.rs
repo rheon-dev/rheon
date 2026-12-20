@@ -1,0 +1,646 @@
+//! The start of [`super::DynamicFactor`] at estimated parameters: its first
+//! learned rows buffered and fitted by batch EM, the fit accepted only once
+//! it has converged and its likelihood-ratio test against the null of
+//! independent series passes.
+//!
+//! **Why a start.** Online EM from a start with no factors in it does not
+//! find them: zero loadings are a fixed point of EM, a start of small ones
+//! leaves its first rows' expectations, taken at those loadings, in the
+//! statistics for as long as no decay forgets them, and a factor whose
+//! loadings an early M-step read from too few rows collapses and stays
+//! collapsed. Measured on a numpy port at 10 and 20 series, 2 and 3
+//! factors, 20,000 rows and no decay: from small deterministic loadings the
+//! common component's error stayed at 0.6 and 2.9 of its own size (0.16
+//! and 0.20 at the true parameters), with one factor's loadings at 0; from a
+//! start fitted by batch EM on the first 300 rows, at 0.24 and 0.25.
+//!
+//! **The fit.** Each try starts from principal components (the leading `r`
+//! eigenvectors of the buffer's weighted correlation, by subspace
+//! iteration), a VAR(p) on their scores by least squares, and the scores
+//! rescaled to identity innovations, as statsmodels' `DynamicFactor` starts
+//! its likelihood; then EM, each E-step the Kalman filter and the
+//! Rauch-Tung-Striebel smoother over the buffer, each M-step
+//! [`super::em::Stats::mstep`] on the smoothed moments, until the weighted
+//! log-likelihood changes by less than `10⁻⁶` of itself
+//! (`DynamicFactorMQ.fit`'s tolerance and rule), within
+//! [`MAX_EM_ITERATIONS`] (its `maxiter`).
+//!
+//! **The test.** The fit is accepted when `2 (ℓ − ℓ₀) Σω/Σω²`, `ℓ₀` the
+//! independent normals' at each series' weighted mean and variance (weights
+//! at Kish's count, so their scale changes nothing), reaches `χ²` with `n r −
+//! r (r − 1)/2 + r² p` degrees of freedom (the loadings up to a rotation, and
+//! the VAR) at the try's share of the level 0.001 spent over every try,
+//! `0.001 / (j (j + 1))` at the `j`-th, as `garch`'s start spends it.
+//!
+//! **When.** The first try comes once Kish's count of the rows buffered
+//! passes the parameters one series' equation or the VAR fits (`max(q + 1,
+//! r p + 1)`), each later one once as many rows have come as had come by the
+//! last, each from its own principal components. The buffer holds what `max_state_bytes` leaves
+//! past the model's fixed part, the oldest row leaving as each new one comes.
+
+use std::collections::VecDeque;
+
+use serde::{Deserialize, Serialize};
+
+use super::em::{Stats, VARIANCE_FLOOR};
+use super::filter::{self, Params, Shape, Work};
+use super::lin;
+use crate::Reason;
+
+/// The EM iterations a try may take: statsmodels' `DynamicFactorMQ.fit`
+/// default `maxiter`.
+pub const MAX_EM_ITERATIONS: usize = 500;
+
+/// The relative change of the log-likelihood at which EM has converged:
+/// `DynamicFactorMQ.fit`'s default `tolerance`.
+pub const EM_TOLERANCE: f64 = 1e-6;
+
+/// The level the start's likelihood-ratio tests spend over all its tries.
+pub const START_LEVEL: f64 = 0.001;
+
+/// Numbers a buffered row takes besides its series: its weight, its clock
+/// step's decay and whether a break comes before it.
+pub const ROW_HEAD: usize = 3;
+
+/// The start's buffer and its schedule.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Start {
+    /// The rows, `[w, decay, break, y_0 … y_{n−1}]` each, oldest first; a
+    /// series not observed is NaN.
+    pub rows: VecDeque<f64>,
+    /// The decay of the clock since the last row buffered, of the rows of
+    /// weight 0 stepped since.
+    pub pending: f64,
+    /// A break comes before the next row buffered.
+    pub brk: bool,
+    /// Rows buffered, those the buffer has let go included.
+    pub seen: u64,
+    /// The row count of the next try; 0 until Kish's count first passes.
+    pub next_try: u64,
+    /// Tries made.
+    pub tries: u32,
+    /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing.
+    pub sw: f64,
+    pub sw2: f64,
+    /// Why the last try was not accepted ([`Reason::WarmRows`] before one).
+    pub held: Held,
+}
+
+/// Why the start withholds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    #[default]
+    Buffering,
+    NotIdentified,
+    NotConverged,
+}
+
+impl Held {
+    pub fn reason(self) -> Reason {
+        match self {
+            Held::Buffering => Reason::WarmRows,
+            Held::NotIdentified => Reason::NotIdentified,
+            Held::NotConverged => Reason::NotConverged,
+        }
+    }
+}
+
+/// An accepted start: the fit, the statistics of its last E-step, and the
+/// filter's pair after the buffer's last row.
+pub struct Accepted {
+    pub params: Params,
+    pub stats: Stats,
+    pub a: Vec<f64>,
+    pub p: Vec<f64>,
+}
+
+impl Start {
+    pub fn new() -> Self {
+        Self {
+            rows: VecDeque::new(),
+            pending: 1.0,
+            brk: false,
+            seen: 0,
+            next_try: 0,
+            tries: 0,
+            sw: 0.0,
+            sw2: 0.0,
+            held: Held::Buffering,
+        }
+    }
+
+    /// The rows the buffer holds.
+    pub fn len(&self, s: &Shape) -> usize {
+        self.rows.len() / (s.n + ROW_HEAD)
+    }
+
+    /// Buffer a learned row of weight `w > 0` whose clock step decays by
+    /// `lam`, the buffer at most `cap` rows; whether a try is due.
+    pub fn push(&mut self, s: &Shape, y: &[f64], w: f64, lam: f64, cap: usize) -> bool {
+        let f = lam * self.pending;
+        self.pending = 1.0;
+        while self.len(s) >= cap.max(1) {
+            self.rows.drain(..s.n + ROW_HEAD);
+        }
+        self.rows.push_back(w);
+        self.rows.push_back(f);
+        self.rows.push_back(if std::mem::take(&mut self.brk) {
+            1.0
+        } else {
+            0.0
+        });
+        self.rows.extend(y.iter().copied());
+        self.seen += 1;
+        self.sw = f * self.sw + w;
+        self.sw2 = f * f * self.sw2 + w * w;
+        if self.next_try == 0 {
+            self.sw2 > 0.0 && self.sw * self.sw / self.sw2 > min_kish(s)
+        } else {
+            self.seen >= self.next_try
+        }
+    }
+
+    /// Try the start on the buffer: the accepted fit, or why it is held.
+    pub fn attempt(&mut self, s: &Shape) -> Option<Accepted> {
+        self.tries += 1;
+        self.next_try = self.seen.saturating_mul(2);
+        let rows: Vec<f64> = self.rows.iter().copied().collect();
+        match fit(s, &rows, self.tries) {
+            Ok(acc) => Some(acc),
+            Err(held) => {
+                self.held = held;
+                None
+            }
+        }
+    }
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Kish's count past which the first try comes: the parameters of one
+/// series' equation (its loadings, intercept and variance) or of the VAR's
+/// equation, whichever is more.
+pub fn min_kish(s: &Shape) -> f64 {
+    (s.q + 1).max(s.rp() + 1) as f64
+}
+
+/// The fewest rows the buffer must hold for its first try.
+pub fn min_rows(s: &Shape) -> usize {
+    min_kish(s) as usize + 1
+}
+
+/// One try: PCA, EM to convergence, the test.
+fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
+    let width = s.n + ROW_HEAD;
+    let b = rows.len() / width;
+    // Each row's weight decayed to the last row: ω_t = w_t Π_{s>t} f_s.
+    let mut omega = vec![0.0; b];
+    let mut carry = 1.0;
+    for t in (0..b).rev() {
+        omega[t] = rows[t * width] * carry;
+        carry *= rows[t * width + 1];
+    }
+    let ksum: f64 = omega.iter().sum();
+    let ksq: f64 = omega.iter().map(|w| w * w).sum();
+    if !(ksum > 0.0 && ksq > 0.0) {
+        return Err(Held::Buffering);
+    }
+    let kish_scale = ksum / ksq;
+    let Some((means, sds)) = moments(s, rows, &omega) else {
+        return Err(Held::NotIdentified);
+    };
+    let Some(mut prm) = pca_start(s, rows, &omega, &means, &sds) else {
+        return Err(Held::NotIdentified);
+    };
+    let mut prev = f64::NEG_INFINITY;
+    for _ in 0..MAX_EM_ITERATIONS {
+        let Some((ll, stats, a, p)) = estep(s, &prm, rows, &omega) else {
+            return Err(Held::NotIdentified);
+        };
+        let converged = (ll - prev).abs() <= EM_TOLERANCE * ll.abs().max(f64::MIN_POSITIVE);
+        if converged {
+            let ll0 = null_loglik(s, rows, &omega, &means, &sds);
+            let stat = 2.0 * (ll - ll0) * kish_scale;
+            let (n, r, p_) = (s.n as f64, s.r as f64, s.p as f64);
+            let df = n * r - r * (r - 1.0) / 2.0 + r * r * p_;
+            let level = START_LEVEL / (f64::from(j) * (f64::from(j) + 1.0));
+            if stat > 0.0 && crate::special::chi2_sf(stat, df) <= level {
+                return Ok(Accepted {
+                    params: prm,
+                    stats,
+                    a,
+                    p,
+                });
+            }
+            return Err(Held::NotIdentified);
+        }
+        prev = ll;
+        let mut next = prm.clone();
+        if stats.mstep(s, &mut next).is_none() {
+            return Err(Held::NotIdentified);
+        }
+        prm = next;
+    }
+    Err(Held::NotConverged)
+}
+
+/// Each series' weighted mean (0 without an intercept) and standard
+/// deviation about it over the rows that observe it; `None` where a series
+/// has no such row or no spread.
+fn moments(s: &Shape, rows: &[f64], omega: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
+    let width = s.n + ROW_HEAD;
+    let (mut w, mut m1, mut m2) = (vec![0.0; s.n], vec![0.0; s.n], vec![0.0; s.n]);
+    for (t, &om) in omega.iter().enumerate() {
+        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
+        for i in 0..s.n {
+            if !y[i].is_nan() {
+                w[i] += om;
+                m1[i] += om * y[i];
+                m2[i] += om * y[i] * y[i];
+            }
+        }
+    }
+    let mut means = vec![0.0; s.n];
+    let mut sds = vec![0.0; s.n];
+    for i in 0..s.n {
+        if !(w[i] > 0.0) {
+            return None;
+        }
+        let mean = if s.intercept { m1[i] / w[i] } else { 0.0 };
+        let var = m2[i] / w[i] - mean * mean;
+        if !(var > 0.0) {
+            return None;
+        }
+        means[i] = mean;
+        sds[i] = var.sqrt();
+    }
+    Some((means, sds))
+}
+
+/// The null's weighted log-likelihood: each series independent and normal
+/// at its weighted mean and variance.
+fn null_loglik(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> f64 {
+    let width = s.n + ROW_HEAD;
+    let ln2pi = (2.0 * std::f64::consts::PI).ln();
+    let mut ll = 0.0;
+    for (t, &om) in omega.iter().enumerate() {
+        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
+        let mut row = 0.0;
+        for i in 0..s.n {
+            if !y[i].is_nan() {
+                let z = (y[i] - means[i]) / sds[i];
+                row += -0.5 * (ln2pi + 2.0 * sds[i].ln() + z * z);
+            }
+        }
+        ll += om * row;
+    }
+    ll
+}
+
+/// The E-step at `prm` over the buffer: the weighted log-likelihood, the
+/// statistics of the smoothed moments, and the filter's pair after the last
+/// row. `None` where an update or a smoothing gain cannot be formed.
+#[allow(clippy::type_complexity)]
+pub fn estep(
+    s: &Shape,
+    prm: &Params,
+    rows: &[f64],
+    omega: &[f64],
+) -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> {
+    let (m, width) = (s.m, s.n + ROW_HEAD);
+    let b = omega.len();
+    let p0 = filter::start_cov(s, &prm.tr);
+    let mut fa = vec![0.0; b * m];
+    let mut fp = vec![0.0; b * m * m];
+    let mut w = Work::default();
+    let (mut a, mut p) = (Vec::new(), Vec::new());
+    let mut ll = 0.0;
+    for t in 0..b {
+        let row = &rows[t * width..(t + 1) * width];
+        if t == 0 || row[2] != 0.0 {
+            w.a_pred.clear();
+            w.a_pred.resize(m, 0.0);
+            w.p_pred.clone_from(&p0);
+        } else {
+            filter::predict(
+                s,
+                prm,
+                &fa[(t - 1) * m..t * m],
+                &fp[(t - 1) * m * m..t * m * m],
+                &mut w,
+            );
+        }
+        let l = filter::update(s, prm, &row[ROW_HEAD..], &mut w, &mut a, &mut p)?;
+        if !l.is_finite() {
+            return None;
+        }
+        ll += omega[t] * l;
+        fa[t * m..(t + 1) * m].copy_from_slice(&a);
+        fp[t * m * m..(t + 1) * m * m].copy_from_slice(&p);
+    }
+    let mut stats = Stats::new(s);
+    let mut sa = fa[(b - 1) * m..].to_vec();
+    let mut sp = fp[(b - 1) * m * m..].to_vec();
+    stats.add(
+        s,
+        omega[b - 1],
+        &rows[(b - 1) * width + ROW_HEAD..],
+        &sa,
+        &sp,
+    );
+    let mut gain = Vec::new();
+    for t in (0..b.saturating_sub(1)).rev() {
+        let at = &fa[t * m..(t + 1) * m];
+        let pt = &fp[t * m * m..(t + 1) * m * m];
+        let linked = rows[(t + 1) * width + 2] == 0.0;
+        if linked && smoother_gain(s, prm, at, pt, &mut w, &mut gain) {
+            // m_t = a_t + J (m_{t+1} − a⁻),  V_t = P_t + J (V_{t+1} − P⁻) Jᵀ
+            let d: Vec<f64> = sa.iter().zip(&w.a_pred).map(|(x, y)| x - y).collect();
+            let mut nsa = at.to_vec();
+            for i in 0..m {
+                nsa[i] += (0..m).map(|k| gain[i * m + k] * d[k]).sum::<f64>();
+            }
+            let dp: Vec<f64> = sp.iter().zip(&w.p_pred).map(|(x, y)| x - y).collect();
+            let mut jd = Vec::new();
+            lin::matmul(&gain, &dp, m, m, m, &mut jd);
+            let mut jdj = Vec::new();
+            lin::matmul_t(&jd, &gain, m, m, m, &mut jdj);
+            let mut nsp: Vec<f64> = pt.iter().zip(&jdj).map(|(x, y)| x + y).collect();
+            lin::symmetrize(&mut nsp, m);
+            sa = nsa;
+            sp = nsp;
+        } else {
+            sa = at.to_vec();
+            sp = pt.to_vec();
+        }
+        stats.add(
+            s,
+            omega[t],
+            &rows[t * width + ROW_HEAD..(t + 1) * width],
+            &sa,
+            &sp,
+        );
+    }
+    Some((
+        ll,
+        stats,
+        fa[(b - 1) * m..].to_vec(),
+        fp[(b - 1) * m * m..].to_vec(),
+    ))
+}
+
+/// The Rauch-Tung-Striebel gain `J = P_t Tᵀ (P⁻_{t+1})⁻¹` from the filtered
+/// pair `a`, `p` into `gain` (`m x m`), the prediction left in `w`; `false`
+/// where `P⁻_{t+1}` has no Cholesky factor by the pivot rule.
+pub fn smoother_gain(
+    s: &Shape,
+    prm: &Params,
+    a: &[f64],
+    p: &[f64],
+    w: &mut Work,
+    gain: &mut Vec<f64>,
+) -> bool {
+    let m = s.m;
+    filter::predict(s, prm, a, p, w);
+    let mut l = Vec::new();
+    if !lin::chol(&w.p_pred, m, &mut l) {
+        return false;
+    }
+    // Jᵀ = (P⁻)⁻¹ T P, column by column; T P's columns are P Tᵀ's rows.
+    let mut tp = Vec::new();
+    let mut pt = vec![0.0; m * m];
+    // P Tᵀ: the transit of each row of P.
+    for i in 0..m {
+        filter::transit_mean(s, &prm.tr, &p[i * m..(i + 1) * m], &mut tp);
+        pt[i * m..(i + 1) * m].copy_from_slice(&tp);
+    }
+    gain.clear();
+    gain.resize(m * m, 0.0);
+    for i in 0..m {
+        // Row i of J solves P⁻ x = row i of P Tᵀ.
+        let mut row = pt[i * m..(i + 1) * m].to_vec();
+        lin::chol_solve(&l, m, &mut row);
+        gain[i * m..(i + 1) * m].copy_from_slice(&row);
+    }
+    true
+}
+
+/// The start's first parameters: the principal components of the
+/// buffer's weighted correlation, a VAR on their scores, rescaled to
+/// identity innovations. `None` where the scores' VAR has no definite
+/// innovation covariance.
+fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> Option<Params> {
+    let (n, r, width) = (s.n, s.r, s.n + ROW_HEAD);
+    let b = omega.len();
+    // Standardized rows, 0 where not observed.
+    let mut z = vec![0.0; b * n];
+    for t in 0..b {
+        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
+        for i in 0..n {
+            if !y[i].is_nan() {
+                z[t * n + i] = (y[i] - means[i]) / sds[i];
+            }
+        }
+    }
+    // Subspace iteration from a cosine basis, which no series' order makes
+    // orthogonal to the leading components but by measure zero.
+    let mut v = vec![0.0; n * r];
+    for i in 0..n {
+        for j in 0..r {
+            v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)
+                .cos()
+                + if i == j { 1.0 } else { 0.0 };
+        }
+    }
+    if !orthonormalize(&mut v, n, r) {
+        return None;
+    }
+    let mut zv = Vec::new();
+    for _ in 0..1000 {
+        lin::matmul(&z, &v, b, n, r, &mut zv);
+        let mut nv = vec![0.0; n * r];
+        for t in 0..b {
+            for i in 0..n {
+                let zi = omega[t] * z[t * n + i];
+                if zi == 0.0 {
+                    continue;
+                }
+                for j in 0..r {
+                    nv[i * r + j] += zi * zv[t * r + j];
+                }
+            }
+        }
+        if !orthonormalize(&mut nv, n, r) {
+            return None;
+        }
+        // The subspaces' distance: r − ‖Vᵀ V'‖².
+        let mut overlap = 0.0;
+        for a in 0..r {
+            for c in 0..r {
+                let d: f64 = (0..n).map(|i| v[i * r + a] * nv[i * r + c]).sum();
+                overlap += d * d;
+            }
+        }
+        v = nv;
+        if r as f64 - overlap <= 1e-14 {
+            break;
+        }
+    }
+    lin::matmul(&z, &v, b, n, r, &mut zv);
+    // The scores' VAR(p) by weighted least squares over the rows whose `p`
+    // lags are in the same run of rows (no break between).
+    let rp = s.rp();
+    let (mut sfx, mut sxx, mut sff) = (vec![0.0; r * rp], vec![0.0; rp * rp], vec![0.0; r * r]);
+    let mut wsum = 0.0;
+    let mut run = 0usize;
+    let mut x = vec![0.0; rp];
+    for t in 0..b {
+        run = if t == 0 || rows[t * width + 2] != 0.0 {
+            0
+        } else {
+            run + 1
+        };
+        if run < s.p {
+            continue;
+        }
+        for l in 0..s.p {
+            x[l * r..(l + 1) * r].copy_from_slice(&zv[(t - 1 - l) * r..(t - l) * r]);
+        }
+        let f = &zv[t * r..(t + 1) * r];
+        let om = omega[t];
+        wsum += om;
+        for i in 0..r {
+            for j in 0..rp {
+                sfx[i * rp + j] += om * f[i] * x[j];
+            }
+            for j in 0..r {
+                sff[i * r + j] += om * f[i] * f[j];
+            }
+        }
+        for i in 0..rp {
+            for j in 0..rp {
+                sxx[i * rp + j] += om * x[i] * x[j];
+            }
+        }
+    }
+    let mut af = vec![0.0; r * rp];
+    let mut lx = Vec::new();
+    let mut sigma = vec![0.0; r * r];
+    if wsum > 0.0 && lin::chol(&sxx, rp, &mut lx) {
+        for i in 0..r {
+            let row = &mut af[i * rp..(i + 1) * rp];
+            row.copy_from_slice(&sfx[i * rp..(i + 1) * rp]);
+            lin::chol_solve(&lx, rp, row);
+        }
+        for i in 0..r {
+            for j in 0..r {
+                let fit: f64 = (0..rp).map(|k| af[i * rp + k] * sfx[j * rp + k]).sum();
+                sigma[i * r + j] = (sff[i * r + j] - fit) / wsum;
+            }
+        }
+    } else {
+        // No VAR to read: the scores' own covariance, the factors white.
+        let tot: f64 = omega.iter().sum();
+        for t in 0..b {
+            for i in 0..r {
+                for j in 0..r {
+                    sigma[i * r + j] += omega[t] * zv[t * r + i] * zv[t * r + j] / tot;
+                }
+            }
+        }
+    }
+    lin::symmetrize(&mut sigma, r);
+    let mut c = Vec::new();
+    if !lin::chol(&sigma, r, &mut c) {
+        return None;
+    }
+    // f = C⁻¹ F: Λ = diag(sd) V C, A_l = C⁻¹ A_F,l C.
+    let mut vc = Vec::new();
+    lin::matmul(&v, &c, n, r, r, &mut vc);
+    let mut lam = vec![0.0; n * r];
+    for i in 0..n {
+        for j in 0..r {
+            lam[i * r + j] = sds[i] * vc[i * r + j];
+        }
+    }
+    let mut tr = vec![0.0; r * rp];
+    let mut blk = vec![0.0; r * r];
+    let mut tmp = Vec::new();
+    for l in 0..s.p {
+        for i in 0..r {
+            for j in 0..r {
+                blk[i * r + j] = af[i * rp + l * r + j];
+            }
+        }
+        lin::matmul(&blk, &c, r, r, r, &mut tmp);
+        // C⁻¹ (A C): solve the lower-triangular C column by column.
+        for j in 0..r {
+            for i in 0..r {
+                let mut val = tmp[i * r + j];
+                for k in 0..i {
+                    val -= c[i * r + k] * tmp[k * r + j];
+                }
+                tmp[i * r + j] = val / c[i * r + i];
+            }
+        }
+        for i in 0..r {
+            for j in 0..r {
+                tr[i * rp + l * r + j] = tmp[i * r + j];
+            }
+        }
+    }
+    // Each series' residual variance about its components.
+    let mut s2 = vec![0.0; n];
+    let mut ws = vec![0.0; n];
+    for t in 0..b {
+        for i in 0..n {
+            let yi = rows[t * width + ROW_HEAD + i];
+            if yi.is_nan() {
+                continue;
+            }
+            let fit: f64 = (0..r).map(|j| v[i * r + j] * zv[t * r + j]).sum();
+            let e = z[t * n + i] - fit;
+            s2[i] += omega[t] * e * e;
+            ws[i] += omega[t];
+        }
+    }
+    for i in 0..n {
+        let rel = (s2[i] / ws[i]).max(VARIANCE_FLOOR);
+        s2[i] = rel * sds[i] * sds[i];
+    }
+    Some(Params {
+        lam,
+        mu: means.to_vec(),
+        s2,
+        tr,
+    })
+}
+
+/// Modified Gram-Schmidt on the columns of `v` (`n x k`); `false` where a
+/// column has no length left.
+fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
+    for j in 0..k {
+        for c in 0..j {
+            let d: f64 = (0..n).map(|i| v[i * k + c] * v[i * k + j]).sum();
+            for i in 0..n {
+                v[i * k + j] -= d * v[i * k + c];
+            }
+        }
+        let norm = (0..n)
+            .map(|i| v[i * k + j] * v[i * k + j])
+            .sum::<f64>()
+            .sqrt();
+        if !(norm > 0.0) || !norm.is_finite() {
+            return false;
+        }
+        for i in 0..n {
+            v[i * k + j] /= norm;
+        }
+    }
+    true
+}
