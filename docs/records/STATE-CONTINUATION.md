@@ -2976,3 +2976,48 @@ holds it (`kept`, `tier_a`, `since`, called from
 and its frames check). The current sets `bank_hoeffding_tree`,
 `bank_pinned` and `bank_online_ensembles` were regenerated (schema 76,
 which no release carried).
+
+A ninety-first, **granted by the user** (2026-12-20, in chat, relayed by
+the coordinator; the question: "Do you grant a 91st rule-5 exception so the
+glm drift change can merge to main with the others, letting saved glm
+states from 2.2.0 move by up to 0.04 (0.056 for one bank case) instead of
+continuing exactly?"; the answer: "Yea"; PLAN 871,
+`.claude/coord/glm-gap/fable/RECHECK.md` part B). Under the log link of the
+Poisson, the Tweedie and the inverse Gaussian, whose Fisher weight is a
+power of the mean, `glm` re-reads the past rows' curvature at the fit each
+learned row's step moves to, once the target's start is over (its level
+found and its refit run or given up): `σ = (1 + a)^(2−p)`, `a = s/G'₀₀`
+the row's score on the intercept over the corner of `G' = λG + c x̃x̃'`,
+`G ← σG'` before the row's one factorization, the solve of the state's own
+`G + P` and the step `σ` times its solution (the Newton step at `G'` and
+`P/σ`). Each row's curvature kept at the fit that scored it put the
+one-pass level at the information-weighted mean of the past log-levels,
+where the decayed maximum-likelihood fit's is the log of the mean of their
+means, a second-order gap that does not shrink with the rows (5 to 8.5 of
+the maximum's standard errors at long half-lives under a drifting
+Poisson level; 0.15 to 0.46 re-read). A change of definition (tier (c));
+no field and no schema move. Which files: the kept `glm` states of 72 and
+75 and the kept banks with a `glm` spec under those families. What moves
+past its earlier check: rheon-core `v75/glm_standardized` 0.0404,
+`v75/glm_cadence_first_period` 0.0360 and `v75/glm_raw_ridge` 0.0331 of
+`1 + |frozen|` (every other kept `glm` case stays within the eighty-first's
+0.03); rheon-polars `v72/bank_refit_span` and `v75/bank_refit_span`, whose
+continuation was held to the bit, 58 and 59 values of the `counts` spec,
+at most 0.0318 of a prediction, 0.0561 of a residual and 0.0199 of a
+coefficient (macOS arm64). What continues to the bit: every state loads
+and re-saves bytes that load back the same (tier (a)); `n_eff` (the
+emitted `weight_sum`); which rows are withheld and which served, and their
+reasons; every other spec's output and every other field. What restarts:
+nothing; a kept state's `G` holds the curvature as each row put it and is
+re-read from its first learned row after the load on. The relaxation:
+`glm_own_size::moved_871` (`crates/rheon-core/tests/state_fixtures_parts/glm_own_size.rs`)
+holds the three core cases to 0.045, 0.040 and 0.037, and
+`glm_reread::within` (`crates/rheon-polars/tests/state_fixtures_extra/glm_reread.rs`)
+holds `bank_refit_span`'s `counts` predictions, residuals and coefficients
+to 0.035, 0.062 and 0.022, each the measured move with about a tenth more,
+both called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+The current sets `glm_standardized`, `glm_cadence`,
+`glm_cadence_first_period`, `glm_raw_ridge`, `glm_poisson`,
+`glm_null_target`, `bank_refit_span` and `bank_glm_offset` were
+regenerated (schema 76, which no release carried).

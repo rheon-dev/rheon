@@ -67,9 +67,13 @@ functions or window operators, outside the `Moves:` grammar.
   bound on the intercept's information by the decayed events now holds at
   its own small-count margin, `1 + rho / (2 sum lam^a w y)` times the
   reading. Moves: `glm.*` under those families and link once a target's
-  start is over. What continues for saved states: every state loads and
-  continues under the new step from what it holds, its `G` re-read from
-  its next learned row on; nothing restarts.
+  start is over. What continues for a state saved by 2.2.0 or earlier: it
+  loads and re-saves as before; its weights, `weight_sum` and which rows
+  are withheld or served go on to the bit; its coefficients and `G` go on
+  under the new step from what it holds, `G` re-read from its
+  next learned row after the load (on the saved states we hold,
+  predictions within 0.04 of `1 + |frozen|` of the old continuation, 0.056
+  for one bank's residuals). Nothing restarts.
 
 - **A `hoeffding_tree_regressor` that leaves out `leaf_prediction` gets
   adaptive leaves on every surface.** The Python builder already wrote
