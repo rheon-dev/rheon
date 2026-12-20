@@ -29,7 +29,7 @@ from scipy import optimize, stats
 import ledger
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _censored(
