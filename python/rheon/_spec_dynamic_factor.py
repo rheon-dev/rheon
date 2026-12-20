@@ -165,6 +165,7 @@ def dynamic_factor(
         for _ in range(rows):
             f = 0.6 * f + rng.standard_normal(r)
             ys.append(lam @ f + rng.normal(0, 0.5, n))
+        # The panel saved as parquet, one column a series.
         cols = {f"y{i}": np.array(ys)[:, i] for i in range(n)}
         pl.DataFrame(cols).write_parquet("panel.parquet")
 

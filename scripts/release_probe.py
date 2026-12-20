@@ -272,6 +272,8 @@ def _fullest() -> dict[str, dict]:
         "glm": simple | {"emit_specification", "emit_tails"},
         "expectile": simple | {"emit_calibration", "emit_breaks"},
         "holt": simple | {"emit_feature_health"},
+        # Its panel takes no features.
+        "dynamic_factor": simple | {"emit_feature_health"},
     }
     fit = dict(FIT, targets=["y", "z"])
     base = {
@@ -287,6 +289,15 @@ def _fullest() -> dict[str, dict]:
         "glm": dict(fit, targets=["hit"]),
         "expectile": dict(fit, expectile=0.8),
         "holt": dict(targets=["y"], group="g", half_life=25.0, **CLOCK),
+        "dynamic_factor": dict(
+            targets=["y", "z", "x1", "x2"],
+            factors=1,
+            factor_order=2,
+            smooth_lag=3,
+            group="g",
+            half_life=25.0,
+            **CLOCK,
+        ),
     }
     return {
         kind: {**kw, **{k: v for k, v in every.items() if k not in lacks[kind]}}

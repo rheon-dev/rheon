@@ -127,6 +127,7 @@ INTRODUCED = {
     "amrules": "2.3.0",
     "arf_classifier": "2.3.0",
     "arf_regressor": "2.3.0",
+    "dynamic_factor": "2.3.0",
 }
 
 #: The workload's specs that need a parameter newer than a release, by the
