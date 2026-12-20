@@ -59,6 +59,8 @@ fn every_state_kind_is_distinct_and_named() {
         "online_bagging_classifier",
         "online_bagging_regressor",
         "online_boosting_classifier",
+        "knn_regressor",
+        "knn_classifier",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -130,6 +132,8 @@ fn every_state_kind_is_distinct_and_named() {
         online_bagging_classifier_model().state(),
         online_bagging_regressor_model().state(),
         online_boosting_classifier_model().state(),
+        KnnRegressor::new(knn_regressor_cfg()).unwrap().state(),
+        KnnClassifier::new(knn_classifier_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -233,6 +237,8 @@ fn one_state_of_each_kind() -> Vec<State> {
         online_bagging_classifier_model().state(),
         online_bagging_regressor_model().state(),
         online_boosting_classifier_model().state(),
+        KnnRegressor::new(knn_regressor_cfg()).unwrap().state(),
+        KnnClassifier::new(knn_classifier_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -313,6 +319,8 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<BaggingClassifierModel>("online_bagging_classifier", &states);
     refuses_every_other_kind::<BaggingRegressorModel>("online_bagging_regressor", &states);
     refuses_every_other_kind::<BoostingClassifierModel>("online_boosting_classifier", &states);
+    refuses_every_other_kind::<KnnRegressor>("knn_regressor", &states);
+    refuses_every_other_kind::<KnnClassifier>("knn_classifier", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -465,4 +473,8 @@ fn every_model_hands_back_its_configuration() {
     let m = online_boosting_classifier_model();
     let c = m.cfg().clone();
     same(m, &c, BoostingClassifierModel::cfg);
+    let c = knn_regressor_cfg();
+    same(KnnRegressor::new(c.clone()).unwrap(), &c, KnnRegressor::cfg);
+    let c = knn_classifier_cfg();
+    same(KnnClassifier::new(c.clone()).unwrap(), &c, KnnClassifier::cfg);
 }

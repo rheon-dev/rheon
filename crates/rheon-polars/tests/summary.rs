@@ -1344,6 +1344,22 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             r#"["x0", "x1"]"#,
             false,
         ),
+        // A clock window part full under a decay, the RBF: its ring of
+        // rows and stamps, each target's weight and the decay's origin.
+        (
+            "knn_regressor",
+            r#"{"type": "knn_regressor", "window_size": 40, "n_neighbors": 6, "aggregation": "rbf", "smoothing": 0.01}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+        ),
+        (
+            "knn_classifier",
+            r#"{"type": "knn_classifier", "classes": ["up", "down"], "window_rows": 30, "weights": "distance"}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            false,
+        ),
         (
             "online_bagging_classifier",
             r#"{"type": "online_bagging_classifier", "classes": ["up", "down"], "base": {"type": "hoeffding_tree_classifier"}, "n_models": 3}"#,

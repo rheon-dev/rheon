@@ -145,6 +145,7 @@ fn with_duration(owner: &str, field: &str) -> Spec {
                 "ar" => r#", "lags": 2"#,
                 "vector_ar" => r#", "lags": 1"#,
                 "sarima" => r#", "order": [1, 0, 0]"#,
+                "knn_classifier" => r#", "classes": ["a", "b"]"#,
                 "spectral" if field != "periods" => r#", "periods": "1h""#,
                 _ => "",
             };

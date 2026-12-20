@@ -73,6 +73,8 @@ BUILDERS = [
     "online_bagging_classifier",
     "online_bagging_regressor",
     "online_boosting_classifier",
+    "knn_regressor",
+    "knn_classifier",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

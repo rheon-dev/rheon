@@ -82,10 +82,13 @@ impl Spec {
         let (param, window, shown) = match (self.model.fit_window_size(), &self.model) {
             (Some(w), _) => ("window_size", w.value(), w.to_string()),
             (None, ModelKind::Expectile { .. } | ModelKind::Isotonic { .. })
-            | (None, ModelKind::Krls(_)) => match self.memory_window() {
-                Some(w) => ("window_rows", w, crate::spec::num_label(w)),
-                None => return Ok(()),
-            },
+            | (None, ModelKind::Krls(_))
+            | (None, ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_)) => {
+                match self.memory_window() {
+                    Some(w) => ("window_rows", w, crate::spec::num_label(w)),
+                    None => return Ok(()),
+                }
+            }
             _ => return Ok(()),
         };
         let delay = embargo.value();

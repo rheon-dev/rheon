@@ -748,6 +748,14 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/kalman/smooth/span.rs"]
 
+[messages."crates/rheon-core/src/knn.rs"]
+
+[messages."crates/rheon-core/src/knn/classifier.rs"]
+
+[messages."crates/rheon-core/src/knn/rbf.rs"]
+
+[messages."crates/rheon-core/src/knn/regressor.rs"]
+
 [messages."crates/rheon-core/src/krls.rs"]
 
 [messages."crates/rheon-core/src/leaf_linear.rs"]
@@ -892,6 +900,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/kalman.rs"]
 
+[messages."crates/rheon-polars/src/spec/knn.rs"]
+
 [messages."crates/rheon-polars/src/spec/krls.rs"]
 
 [messages."crates/rheon-polars/src/spec/metrics.rs"]
@@ -979,6 +989,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_spec_hat.py"]
 
+[messages."python/rheon/_spec_knn.py"]
+
 [messages."python/rheon/_spec_power_variation.py"]
 
 [messages."python/rheon/_spec_sgt.py"]
@@ -1010,6 +1022,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [docstrings."python/rheon/_spec_ensemble.py"]
 
 [docstrings."python/rheon/_spec_hat.py"]
+
+[docstrings."python/rheon/_spec_knn.py"]
 
 [docstrings."python/rheon/_spec_sgt.py"]
 
@@ -1144,6 +1158,14 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/kalman/smooth.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/kalman/smooth/span.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/knn.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/knn/classifier.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/knn/rbf.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/knn/regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/krls.rs#messages"]
 
@@ -1281,6 +1303,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/kalman.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/knn.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/krls.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/metrics.rs#messages"]
@@ -1367,6 +1391,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_hat.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_hat.py#messages"]
+
+[vocabulary."python/rheon/_spec_knn.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_knn.py#messages"]
 
 [vocabulary."python/rheon/_spec_power_variation.py#messages"]
 

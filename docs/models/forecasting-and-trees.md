@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Twelve models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Twelve models forecast time series from their own past or fit nonlinear relationships with kernels, nearest neighbors, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -10,6 +10,7 @@ Twelve models forecast time series from their own past or fit nonlinear relation
 | [`sarima`](#sarima--seasonal-arima-estimated-online) | step | $O(n^2 + L k)$ per target, $O(n^3)$ step | refused (equal-weight RPE) | refused | seasonal differencing and moving-average terms (SARIMAX) |
 | [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | $O((d + k)^2)$ shared, scheduled solve | decays joint running sums | snapshot subtraction | coupled series needing VAR(p), Granger tests, or IRFs |
 | [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
+| [`knn_regressor`](#knn_regressor--nearest-neighbors-over-a-window) | solve | $O(W(k + T))$ rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | a local nonlinear estimate that follows the stream as fast as its window turns over |
 | [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | piecewise threshold splits and feature interactions |
 | [`amf_regressor`](#amf_regressor--aggregated-mondrian-forest-regression) | step | $O(T \cdot N k)$ nodes (default 64 MiB cap), $O(T \cdot \text{depth} \cdot k)$ | refused (accumulates every row alike) | refused | smooth or interacting nonlinear regression with no split test to tune |
 | [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression whose relationship changes abruptly |
@@ -464,6 +465,60 @@ With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·m�
 | `window_rows=100` | `k=5` | 12.6 | 46.6 KB |
 
 **Reference parity.** Across a 50-seed grid spanning all four kernels, varying weights, and both intercept settings, uncapped ALD matches `KernelRidge(alpha=ridge·m)` to `1.3e-15` and decayed ALD matches arrival-whitened `Ridge` to `8.7e-16`. Well-conditioned sliding windows match `KernelRidge` to `6.4e-16` (`fit_intercept=False`) and Nyström + `Ridge` to `2.3e-14` (`fit_intercept=True`). Capped ALD (`max_atoms=50`) stays within `1.7%` of offline `KernelRidge` held-out MSE at worst.
+
+### `knn_regressor` — nearest neighbors over a window
+
+*API:* [`rheon.spec.knn_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.knn_regressor) — *Rust:* [`knn/regressor.rs`](../../crates/rheon-core/src/knn/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#knn_regressor)
+
+k nearest neighbors regression over a window of learned rows: each target is the weighted mean of its `n_neighbors` nearest rows in the window, or the radial basis interpolant through them.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a local, nonlinear function of a few features and the relationship moves, so the estimate should follow the last `W` rows; use [`krls`](#krls--online-kernel-regression) for a smooth fit of every row, or a tree for sharp splits. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (no `coef`). |
+| **Cost & state** | A row scans the window, $O(W k)$, and selects each target's neighbors in $O(W)$; the RBF adds a dense solve of `n_neighbors` plus its polynomial terms. The state is the window's rows, $8(k + T + 1)$ bytes each, and a 32-byte stamp each under `window_size`, within `max_state_bytes` (256 KB by default). |
+| **Decay & window** | `window_rows` or `window_size` is required. A `half_life` multiplies each neighbor's weight by its decay; by default every row in the window weighs alike. |
+| **Warm-up & gates** | Default `min_weight=0`; a target with fewer than `n_neighbors` rows in the window withholds `below_warm_rows`, and an RBF system with no single solution `not_identified`. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.knn_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#knn_regressor). Its parameter names are scikit-learn's `KNeighborsRegressor`'s and, for the RBF, scipy's `RBFInterpolator`'s.
+
+#### The update
+
+For the row's features $x$, the window's learned rows $(x_i, y_i, w_i)$ of age $a_i$, and each feature's scale $s_j$, the window's own weighted standard deviation read at the row unless `scale` gives one:
+
+```math
+\begin{aligned}
+\omega_i &= w_i\, 2^{-a_i / h}, \qquad d_i = \Big(\sum_j \big((x_j - x_{ij}) / s_j\big)^2\Big)^{1/2} \\
+\text{pred}_t &= \frac{\sum_{i \in N_t} \omega_i v_i\, y_{it}}{\sum_{i \in N_t} \omega_i v_i}
+\end{aligned}
+```
+
+with $N_t$ the `n_neighbors` rows of least $d_i$ where target $t$ is present, ties to the row earlier in the window, and $v_i = 1$, or $1/d_i$ under `weights="distance"` (a neighbor at distance 0 then takes the whole estimate). `metric="manhattan"` sums $|x_j - x_{ij}| / s_j$ instead. Scaling by the window's own spread keeps a feature in large units from deciding the neighbors alone, and is read at each row, so it moves with the window.
+
+Under `aggregation="rbf"` the estimate is scipy's `RBFInterpolator(neighbors=n_neighbors)` on the scaled features: with $z = x / s$, $\varphi$ the kernel and $p_l$ the monomials up to `degree` of the neighbors' features centered on their midrange and divided by their half range,
+
+```math
+\begin{bmatrix} K + \mathop{\mathrm{diag}}\nolimits(\lambda) & P \\ P^\top & 0 \end{bmatrix} \begin{bmatrix} c \\ b \end{bmatrix} = \begin{bmatrix} y \\ 0 \end{bmatrix}, \qquad K_{ik} = \varphi(\epsilon \lVert z_i - z_k \rVert), \qquad \lambda_i = \text{smoothing} \cdot \bar\omega / \omega_i
+```
+
+and $\text{pred}_t = \sum_i c_i \varphi(\epsilon \lVert z - z_i \rVert) + \sum_l b_l p_l(z)$: a row of more weight is held closer.
+
+A row of weight 0, or whose targets are all null, is predicted without teaching anything; a row with some targets null takes its slot and is a neighbor only of the targets it has. Under `label_clock` a row learned late sits in the window at its own time.
+
+#### Notes
+
+**Against third-party libraries.** Each row's estimate matches scikit-learn's `KNeighborsRegressor` fitted on the window's rows to `4.5e-14` relative (uniform: to the bit), river 0.26.1's `KNNRegressor` over a `LazySearch` of the same rows, row for row, to `1.7e-15`, and scipy's `RBFInterpolator(neighbors=k)` over five kernels to `1.3e-12`.
+
+**Speed and state.** Measured on an Apple M4 Pro (arm64, the dev-wheel build, one target, ten features, load average under `5`, 2026-12-19):
+
+| settings | µs a row | state (KiB) |
+|---|---:|---:|
+| `window_rows=500`, 5 neighbors | 6.6 | 55.7 |
+| `window_rows=2000`, 5 neighbors | 25.4 | 214 |
+| `window_size` holding 2000 rows | 25.7 | 261 |
+| `window_rows=2000`, RBF through 16 neighbors | 31.5 | 214 |
+
+Each row scans the window, in proportion to its rows times its features: first for the window's scales (each feature's weighted mean and spread), then for the distances. Given `scale`, the first scan goes, and `window_rows=2000` takes 8.2 µs a row. State is the bank's saved bytes.
 
 ### `hoeffding_tree_regressor` — incremental regression tree
 

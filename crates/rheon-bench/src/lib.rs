@@ -168,6 +168,13 @@ pub const MODEL_CASES: &[&str] = &[
     // row's insert into the sorted rows, the pooling of its ties and a
     // whole pool-adjacent-violators pass over the window (task 573).
     "isotonic",
+    // Five features over a window of 500 rows under a decay, the five
+    // nearest by the window's own scales: a row's two scans of the window
+    // and the selection of its neighbors (PLAN 810).
+    "knn_regressor",
+    // The same search with the neighbor-only RBF: a thin-plate spline of
+    // degree 1 through 16 neighbors, a 22 x 22 dense solve a row.
+    "knn_regressor_rbf",
     // A VAR(2) of three series with a Granger test, solving every row: a
     // row's ring, the rank-one update of a 10 x 10 Gram, the fit's solve
     // and the read of the test from one Cholesky factor.
@@ -1023,6 +1030,20 @@ fn case_spec(id: &str) -> (Value, Shape) {
             let mut s = fit(
                 json!({"type": "isotonic", "window_rows": 200, "out_of_bounds": "clip"}),
                 1,
+            );
+            s.as_object_mut().expect("an object").remove("min_weight");
+            (s, Shape::Linear)
+        }
+        "knn_regressor" => {
+            let mut s = fit(json!({"type": "knn_regressor", "window_rows": 500}), 5);
+            s.as_object_mut().expect("an object").remove("min_weight");
+            (s, Shape::Linear)
+        }
+        "knn_regressor_rbf" => {
+            let mut s = fit(
+                json!({"type": "knn_regressor", "window_rows": 500, "n_neighbors": 16,
+                       "aggregation": "rbf", "smoothing": 0.01}),
+                5,
             );
             s.as_object_mut().expect("an object").remove("min_weight");
             (s, Shape::Linear)

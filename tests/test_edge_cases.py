@@ -35,6 +35,7 @@ _NO_SOLVE_SCHEDULE = {
     "amrules",
     "arf_regressor",
     "online_bagging_regressor",
+    "knn_regressor",
     "sarima",
 }
 
@@ -73,6 +74,7 @@ MODELS = [
         "online_bagging_regressor",
         {"base": {"type": "hoeffding_tree_regressor", "grace_period": 20.0}, "n_models": 3},
     ),
+    ("knn_regressor", {"window_rows": 40, "n_neighbors": 2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se. Its parameters given: these streams are a dozen rows
     # of a target with a level and no feature of ones, which an estimated

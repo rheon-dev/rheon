@@ -75,6 +75,7 @@ mod ensemble;
 mod gmm;
 mod hat;
 mod kind;
+mod knn;
 mod krls;
 mod moments;
 mod sgt;
@@ -97,6 +98,7 @@ pub use ensemble::{
 };
 pub use gmm::{GmmSpec, RegCovar};
 pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
+pub use knn::{KnnClassifierSpec, KnnRegressorSpec, knn_classifier_cfg, knn_regressor_cfg};
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
@@ -2539,6 +2541,14 @@ pub enum ModelKind {
     /// (`rheon_core::OnlineBoostingClassifier`).
     #[serde(rename = "online_boosting_classifier")]
     OnlineBoostingClassifier(OnlineBoostingClassifierSpec),
+    /// k nearest neighbors regression over a window
+    /// (`rheon_core::KnnRegressor`).
+    #[serde(rename = "knn_regressor")]
+    KnnRegressor(KnnRegressorSpec),
+    /// k nearest neighbors classification over a window
+    /// (`rheon_core::KnnClassifier`).
+    #[serde(rename = "knn_classifier")]
+    KnnClassifier(KnnClassifierSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.

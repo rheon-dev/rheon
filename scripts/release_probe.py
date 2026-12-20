@@ -933,6 +933,21 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    # Neighbors over a clock window under a decay, by inverse distance.
+    (
+        "knn_regressor",
+        "knn_regressor",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            weights="distance",
+            window_size=30.0,
+            group="g",
+            half_life=25.0,
+            **CLOCK,
+        ),
+        [],
+    ),
     (
         "online_bagging_regressor",
         "online_bagging_regressor",
@@ -959,6 +974,19 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             method="bole",
             n_models=3,
             emit_n_replaced=True,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "knn_classifier",
+        "knn_classifier",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            window_rows=40,
             group="g",
             **CLOCK,
         ),

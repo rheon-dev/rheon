@@ -100,14 +100,14 @@ def test_the_readme_min_weight_table_is_what_the_bank_resolves():
                 assert got == [want] * len(got) and got, (name, k, intercept, got, want)
                 checked += 1
     # 8 models by the first rule at 2 counts x 2 intercepts (`rls` and
-    # `kalman` left it for the noise gate's 0, PLAN 763), 38 others at
+    # `kalman` left it for the noise gate's 0, PLAN 763), 40 others at
     # 2 counts, `isotonic` at its one feature, and `holt`, `seqtest`,
     # `audit`, `hawkes`, `garch`, `dcc`, `realized`, `power_variation`,
     # `tdigest`, `ddsketch`, `spectral` and `dist_fit`,
     # which take no features (an audit's are its `columns`; a hawkes node's
     # events, a tdigest's or ddsketch's columns, a spectrum's series and the
     # others' returns are their targets), at one.
-    assert checked == 8 * 4 + 38 * 2 + 1 + 12
+    assert checked == 8 * 4 + 40 * 2 + 1 + 12
 
 
 def test_a_wrappers_min_weight_is_its_bases():
@@ -129,6 +129,7 @@ def test_a_wrappers_min_weight_is_its_bases():
         sgd = rp.spec.sgd("m", targets=["y"], features=features, half_life=50.0)
         got = resolved(rp.spec.online_bagging(sgd))["stream"]["min_weight"]
         assert got == [float(k + 1)], (k, got)
+    assert checked == 8 * 4 + 37 * 2 + 1 + 12
 
 
 def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():

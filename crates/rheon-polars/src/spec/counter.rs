@@ -70,6 +70,8 @@ impl Spec {
                     | ModelKind::Quantile { .. }
                     | ModelKind::Sgd { .. }
                     | ModelKind::Krls(_)
+                    | ModelKind::KnnRegressor(_)
+                    | ModelKind::KnnClassifier(_)
                     | ModelKind::CorrChange { .. }
                     | ModelKind::Hmm { .. }
                     | ModelKind::KMeans { .. }

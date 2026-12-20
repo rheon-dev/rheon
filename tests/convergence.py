@@ -851,6 +851,10 @@ NOT_REGISTERED: dict[str, str] = {
     "base, each on its own Poisson resample of the rows, so its limit is its base's, which "
     "registers its own convergence; the wrapper adds no estimate of its own, and its "
     "following a change is held in tests/test_online_bagging_regressor.py",
+    "knn_regressor": "it reads each row from its nearest rows in a window, a local "
+    "estimate with no coefficients, whereas the convergence harness tests linear designs "
+    "converging on their coefficients; its estimate is held to scikit-learn's "
+    "KNeighborsRegressor and river's KNNRegressor in tests/test_second_opinion_knn.py",
     "sarima": "its design is the target's own differenced past and its past "
     "innovations, which the harness's streams and oracles (`Stream.X`, the "
     "features' design) do not carry, and it takes no decay; its estimate is held "

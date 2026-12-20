@@ -1117,6 +1117,8 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         r#"{"type": "online_bagging_classifier", "classes": ["a", "b"], "base": {"type": "hoeffding_tree_classifier"}}"#,
         r#"{"type": "online_bagging_regressor", "base": {"type": "hoeffding_tree_regressor"}}"#,
         r#"{"type": "online_boosting_classifier", "classes": ["a", "b"], "base": {"type": "hoeffding_tree_classifier"}}"#,
+        r#"{"type": "knn_regressor", "window_rows": 20}"#,
+        r#"{"type": "knn_classifier", "classes": ["a", "b"], "window_rows": 20}"#,
         r#"{"type": "bandit", "arms": ["a", "b"]}"#,
         r#"{"type": "half_space_trees"}"#,
         r#"{"type": "random_cut_forest"}"#,

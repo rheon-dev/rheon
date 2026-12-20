@@ -650,11 +650,31 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             ),
         ),
         (
+            "knn_regressor",
+            each_target_weight_is_its_own_with(
+                KnnRegressor::new(knn_regressor_cfg()).unwrap(),
+                false,
+                HALF,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
             "online_boosting_classifier",
             each_target_weight_is_its_own_with(
                 online_boosting_classifier_model(),
                 false,
                 1.0,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
+            "knn_classifier",
+            each_target_weight_is_its_own_with(
+                KnnClassifier::new(knn_classifier_cfg()).unwrap(),
+                false,
+                HALF,
                 0,
                 |i, _, _, _| (i % 2) as f64,
             ),
@@ -805,6 +825,8 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(online_bagging_classifier_model()),
         keeping_kind(online_bagging_regressor_model()),
         keeping_kind(online_boosting_classifier_model()),
+        keeping_kind(KnnRegressor::new(knn_regressor_cfg()).unwrap()),
+        keeping_kind(KnnClassifier::new(knn_classifier_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

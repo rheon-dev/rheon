@@ -77,6 +77,7 @@ MODELS = [
         "online_bagging_regressor",
         {"base": {"type": "hoeffding_tree_regressor", "grace_period": 20.0}, "n_models": 3},
     ),
+    ("knn_regressor", {"window_rows": 40, "n_neighbors": 2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -1100,7 +1101,8 @@ def _moved(a: pl.DataFrame, b: pl.DataFrame) -> list[str]:
 
 #: A switch a model takes that moves nothing by design: `holt` fits a level
 #: and a trend, `isotonic` a curve, and `hoeffding_tree_regressor` a tree:
-#: none has an intercept for `fit_intercept` to act on. `sarima` has none
+#: none has an intercept for `fit_intercept` to act on, nor has
+#: `knn_regressor`, which averages its neighbors' targets. `sarima` has none
 #: either (it is `SARIMAX`'s `trend="n"`; a constant is a feature of ones),
 #: and `test_spec_validation.py` pins `fit_intercept` as inert on each. A
 #: numeric `session_gap` moves nothing on a tree with no decay
@@ -1125,6 +1127,7 @@ INERT = frozenset(
         ("arf_regressor", "session"),
         ("online_bagging_regressor", "no intercept"),
         ("online_bagging_regressor", "session"),
+        ("knn_regressor", "no intercept"),
     }
 )
 

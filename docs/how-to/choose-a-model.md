@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's fifty-nine models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's sixty-one models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its fifty-nine models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-one models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -30,7 +30,7 @@ flowchart TD
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
 
     FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
-    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor, amrules, arf_regressor, online_bagging_regressor"]
+    FT --> FT2["Nonlinear: krls, knn_regressor, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor, amrules, arf_regressor, online_bagging_regressor"]
 
     CM --> CM1["Moments & wide screening: ew_cov, pca, ewm_moments, marginal, deco, audit"]
     CM --> CM2["Ticks, cycles, dependence: rcov, spectral, dependence"]
@@ -39,7 +39,7 @@ flowchart TD
     VD --> VD2["Distributions & sketches: dist_fit, tdigest, ddsketch"]
 
     C --> C1["Unsupervised: kmeans, gmm, micro"]
-    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier, amf_classifier, hat_classifier, sgt_classifier, arf_classifier, online_bagging_classifier, online_boosting_classifier"]
+    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier, amf_classifier, hat_classifier, sgt_classifier, arf_classifier, online_bagging_classifier, online_boosting_classifier"], knn_classifier"]
 
     R --> R1["seqtest, corrchange, bocpd, hmm, hawkes"]
 
@@ -90,6 +90,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `amf_regressor` | the target is nonlinear and smooth, and you want the depth chosen by the data rather than a split test |
 | `hat_regressor` | the target is nonlinear and its relationship to the features changes abruptly, so a tree must replace its stale branches |
 | `sgt_regressor` | the target is nonlinear and you want each split, and each step of a leaf, made by a test of the squared loss itself |
+| `knn_regressor` | the target is a local nonlinear function of a few features and the estimate should follow the last rows of a window, by its nearest neighbors or an interpolant through them |
 | `amrules` | the target is nonlinear and you want the fit as readable rules, each a conjunction of thresholds with its own model |
 | `arf_regressor` | the target is nonlinear and its form changes abruptly, and you want a forest's average rather than one tree |
 | `online_bagging_regressor` | a regression model you already use should be steadier, or should follow a relation that moves: copies on Poisson resamples, each replaced on drift |
@@ -132,6 +133,7 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | `hat_classifier` | supervised classification whose class boundaries move over the stream, so a tree must replace its stale branches (reads `label=`) |
 | `sgt_classifier` | supervised classification where you want each split, and each step of a leaf, made by a test of the log-loss itself (reads `label=`) |
 | `arf_classifier` | supervised classification whose class boundaries move over the stream, voted by a forest of trees each replaced on drift (reads `label=`) |
+| `knn_classifier` | supervised classification by the nearest neighbors in a window, for boundaries of any shape that move as fast as the window turns over (reads `label=`) |
 | `online_bagging_classifier` | a classifier you already use should be steadier, or follow class boundaries that move: copies on Poisson resamples, each replaced on drift, the pool calibrated (reads `label=`) |
 | `online_boosting_classifier` | a classifier you already use underfits: copies that each learn the rows the earlier ones missed, the vote calibrated (reads `label=`) |
 | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |

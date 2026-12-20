@@ -520,6 +520,8 @@ const SURFACES: &[&[&str]] = &[
         "glm.",
         "expectile.",
         "isotonic.",
+        "knn_regressor.",
+        "knn_classifier.",
         "krls.",
         "hoeffding_tree_regressor.",
     ],

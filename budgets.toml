@@ -346,6 +346,14 @@ budget = 31558542
 what = "isotonic, one target on one feature over a window of 200 rows under a decay, read at the nearer end beyond them: AnyModel::step_into, a sorted insert and a whole pool-adjacent-violators pass over the window a row; its budget is CI's first count"
 budget = 9933256
 
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.knn_regressor]
+what = "knn_regressor, five features over a window of 500 rows under a decay, five neighbors at the window's own scales: AnyModel::step_into, into one kept Step, two scans of the window and a selection of the neighbors a row; its budget is CI's first count"
+
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.knn_regressor_rbf]
+what = "knn_regressor with aggregation rbf, five features over a window of 500 rows, a thin-plate spline of degree 1 through 16 neighbors: AnyModel::step_into, into one kept Step, the search and a 22 x 22 dense solve a row; its budget is CI's first count"
+
 [instructions.ddsketch]
 what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
 budget = 16966959

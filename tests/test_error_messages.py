@@ -651,6 +651,9 @@ BUILDERS = {
         classes=["a", "b"],
         base={"type": "hoeffding_tree_classifier"},
     ),
+    # The interpolant, so its degree and epsilon are swept too.
+    rp.spec.knn_regressor: dict(window_rows=50, aggregation="rbf"),
+    rp.spec.knn_classifier: dict(targets=None, label="y", classes=["a", "b"], window_rows=50),
     rp.spec.bandit: dict(targets=None, arm="arm", arms=["a", "b"], reward="y"),
     rp.spec.half_space_trees: dict(features=["x0", "y"], targets=None, half_life=None),
     rp.spec.random_cut_forest: dict(features=["x0", "y"], targets=None, half_life=None),
@@ -1504,9 +1507,10 @@ def test_an_int_past_the_rust_width_is_refused_by_name(builder):
         try:
             rp.ModelBank([spec])
         except ValueError as e:
-            assert ("expected u32" in str(e)) == (key in _spec._U32), (key, str(e))
+            u32 = _spec._is_u32(key, builder.__name__)
+            assert ("expected u32" in str(e)) == u32, (key, str(e))
         else:
-            assert key not in _spec._U32, f"{builder.__name__}.{key} took 2**32"
+            assert not _spec._is_u32(key, builder.__name__), f"{builder.__name__}.{key} took 2**32"
 
 
 def test_a_count_past_its_width_is_named_in_python():

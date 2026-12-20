@@ -284,6 +284,8 @@ NO_COEF = frozenset(
         "online_bagging_classifier",
         "online_bagging_regressor",
         "online_boosting_classifier",
+        "knn_classifier",
+        "knn_regressor",
         "half_space_trees",
         "random_cut_forest",
     }

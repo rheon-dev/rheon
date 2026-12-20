@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 59] = [
+    const FROZEN: [&str; 61] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2557,6 +2557,8 @@ fn the_variant_names_are_frozen() {
         "OnlineBaggingClassifier",
         "OnlineBaggingRegressor",
         "OnlineBoostingClassifier",
+        "KnnRegressor",
+        "KnnClassifier",
     ];
     assert_eq!(
         variants(),
@@ -2723,6 +2725,8 @@ mod gate_bound;
 mod hmm_switching;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
+#[path = "state_fixtures_parts/knn.rs"]
+mod knn;
 #[path = "state_fixtures_parts/own_size_forms.rs"]
 mod own_size_forms;
 #[path = "state_fixtures_parts/realized_bv.rs"]

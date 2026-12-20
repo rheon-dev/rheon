@@ -175,6 +175,14 @@ MINIMAL: dict[str, dict[str, object]] = {
         "base": {"type": "hoeffding_tree_classifier"},
         "n_models": 3,
     },
+    # A window is required: it bounds the rows searched.
+    "knn_regressor": {"window_rows": 50},
+    "knn_classifier": {
+        "targets": None,
+        "label": "y",
+        "classes": ["a", "b"],
+        "window_rows": 50,
+    },
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -223,6 +231,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "arf_classifier",
     "online_bagging_classifier",
     "online_boosting_classifier",
+    "knn_classifier",
     "seqtest",
     "marginal",
     "deco",
@@ -501,6 +510,8 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "online_bagging_classifier",
             "online_bagging_regressor",
             "online_boosting_classifier",
+            "knn_regressor",
+            "knn_classifier",
             "bandit",
             "half_space_trees",
             "random_cut_forest",
@@ -685,7 +696,12 @@ def _is_variant(spec) -> bool:
 
 
 #: Builders whose per-model file is named for the Rust kind, not the builder.
-PER_MODEL_FILE = {"huber": "robust", "quantile": "robust"}
+PER_MODEL_FILE = {
+    "huber": "robust",
+    "quantile": "robust",
+    "knn_regressor": "knn",
+    "knn_classifier": "knn",
+}
 
 
 def test_every_builder_has_a_per_model_test_file():

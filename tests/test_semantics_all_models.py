@@ -60,6 +60,8 @@ MODELS = [
             "base": {"type": "hoeffding_tree_regressor", "grace_period": 20.0},
         },
     ),
+    # Its neighbors in a window of rows; two, so a dozen rows reach them.
+    ("knn_regressor", {"window_rows": 40, "n_neighbors": 2}),
     # The features as exogenous regressors of an AR(1); no decay.
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
@@ -67,7 +69,7 @@ MODELS = [
 ]
 
 #: The regressions with no `coef`: `isotonic`'s fit is a curve, `krls`'s is in an RKHS,
-#: and trees partition features.
+#: trees partition features, and `knn_regressor` averages its neighbors.
 NO_COEF = frozenset(
     {
         "isotonic",
@@ -79,6 +81,7 @@ NO_COEF = frozenset(
         "amrules",
         "arf_regressor",
         "online_bagging_regressor",
+        "knn_regressor",
     }
 )
 

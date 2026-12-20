@@ -16,8 +16,8 @@ monotone isotonic calibration.
 Forecasting, kernels, and trees
 -------------------------------
 
-Predict targets from their own history or fit nonlinear curves and online tree
-ensembles.
+Predict targets from their own history, fit nonlinear curves and online tree
+ensembles, or read the nearest rows of a window.
 
 .. entries:: forecasting-trees
 
