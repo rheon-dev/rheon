@@ -69,10 +69,12 @@ fn ensemble_tree() -> HoeffdingTreeClassifier {
     .unwrap()
 }
 
+/// One ridge: a wrapper reads one output a target, and refuses a grid.
 fn ensemble_ewridge(decay: Decay) -> EwRidge {
     EwRidge::new(EwRidgeCfg {
         decay,
         min_weight: 0.0,
+        ridge: vec![1e-6],
         ..ewridge_cfg()
     })
     .unwrap()
