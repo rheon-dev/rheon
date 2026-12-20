@@ -1,67 +1,90 @@
 //! `glm`'s restart after a history of less than one row (docs/PLAN.md
 //! task 870).
 //!
-//! On a row that teaches a target whose start is over (its level
-//! identified, its refit run), after the row's prediction and before its
-//! decay, where the rows that taught the target, aged by the row's decay,
-//! weigh less than one of their own, `λ w_target < m` (`m` the rows'
-//! decayed mean weight, the ridge's [`crate::own_size`];
-//! [`crate::refit_rule::forgotten`]), the target starts again as
-//! [`Glm::new`] starts it -- `G`, `β`, its weights, the features'
-//! scales, its dispersion, its level waiting and its refit of the first rows
-//! armed again -- and learns the row as its first. The row's prediction is
-//! still the held fit's: it was made before the row's target was known. A
-//! fit that has kept less than one row of weight is a fit of nothing, and
-//! every reason the start guards its first rows holds again. Carried on, the
-//! recursion failed in three steps, each under the log, logit, probit and
-//! cloglog links: the features' spreads, read at the decayed weights, fell to
-//! `λ W (s + d²)` (1e-4 of themselves after 20 half-lives), so the slopes'
-//! penalty all but vanished; the re-solve at that penalty read the pull to
-//! the fits before, which is all `(G + P) β` holds once `λ G` has decayed, as
-//! the rows' information, multiplying the slopes by thousands; and the row,
-//! scored at that fit past the link's clip, took the unpenalized intercept by
-//! `1/(λ G₀₀)` with no guard, after which every row was scored at the clip,
-//! added no curvature, and moved the intercept further as `G` decayed. A
-//! committed refit has nothing to replace it, so no later row returned it:
-//! under a half-life of 200 rows, a gap of 20 half-lives left 7 of 10
-//! binomial streams and all 10 Gamma streams withholding every row for good,
-//! 50 half-lives all three families'; a stretch of 50 half-lives with the
-//! target null on the row clock, 12 of 12. Started again, every one serves
-//! as a new stream on the rows after the gap does. Below the line the
-//! recursion is sound as it stands (gaps of 6 to 8 half-lives, 1.1 to 4.5
-//! rows left, latched none), and it counts no rows and no gap: a long gap
-//! and a stretch of null targets are the same condition. During the start
-//! a history of less than one row is what its guards are for (every
-//! stream's second row has one: its first, decayed by the step), so the
-//! line is not read there; where a refit was given up past the budget, the
+//! On a row that teaches a target whose start has served a fit (its level
+//! identified, and its refit run or a check of it tried), after the row's
+//! prediction and before its decay, where the rows that taught the target,
+//! aged by the row's decay, weigh less than one of their own, `λ w_target <
+//! m` (`m` the rows' decayed mean weight, the ridge's [`crate::own_size`];
+//! [`crate::refit_rule::forgotten`]), and less than the row itself, `λ
+//! w_target < w`, the target starts again as [`Glm::new`] starts it --
+//! `G`, `β`, its weights, the features' scales, its dispersion, its level
+//! waiting and its refit of the first rows armed again -- and learns the
+//! row as its first. The row's prediction is still the held fit's: it was
+//! made before the row's target was known. A fit that has kept less than
+//! one row of weight is a fit of nothing, and every reason the start guards
+//! its first rows holds again.
+//!
+//! Carried on, the recursion failed in three steps, each under the log,
+//! logit, probit and cloglog links: the features' spreads, read at the
+//! decayed weights, fell to `λ W (s + d²)` (1e-4 of themselves after 20
+//! half-lives), so the slopes' penalty all but vanished; the re-solve at
+//! that penalty read the pull to the fits before, which is all `(G + P) β`
+//! holds once `λ G` has decayed, as the rows' information, multiplying the
+//! slopes by thousands; and the row, scored at that fit past the link's
+//! clip, took the unpenalized intercept by `1/(λ G₀₀)` with no guard, after
+//! which every row was scored at the clip, added no curvature, and moved
+//! the intercept further as `G` decayed. A committed refit has nothing to
+//! replace it, so no later row returned it: under a half-life of 200 rows,
+//! a gap of 20 half-lives left 7 of 10 binomial streams and all 10 Gamma
+//! streams withholding every row for good, 50 half-lives all three
+//! families'; a stretch of 50 half-lives with the target null on the row
+//! clock, 12 of 12. A refit still pending at the gap fails the same way,
+//! its installed fit stepped by the penalty's re-solve, which the start's
+//! cap of 1 does not hold: Poisson and Gamma streams of 100 to 1,200 rows
+//! served predictions of `5·10¹²` and `5·10⁸` against means under 1.
+//! Started again, every one serves as a new stream on the rows after the
+//! gap does, to the bit from the second row after it.
+//!
+//! Below the line the recursion is sound as it stands (gaps of 6 to 8
+//! half-lives, 1.1 to 4.5 rows left, latched none), and it counts no rows
+//! and no gap: a long gap and a stretch of null targets are the same
+//! condition. `m` is the rows' own mean weight, so a heavy row among unit
+//! weights does not trigger it. The second clause, the history lighter
+//! than the row, is what fails as `f = w / (λW + w)` goes to 1 -- the
+//! spreads collapse by `1 - f` and the re-solve amplifies by `1 / (1 - f)`
+//! -- and it is in the weights' units whatever `m` reads: a state saved
+//! before `m` was kept loads with `m = 1`, and beside weights of `10⁻⁴` the
+//! first clause alone read hundreds of rows as none and wiped them. A row
+//! too light to trigger it is learned as before, and the next row reads the
+//! line again. Before the first check of the refit a history of less than
+//! one row is what the start's guards are for (every stream's second row
+//! has one: its first, decayed by the step), so the line is not read there;
+//! a target started again has tried no check, which keeps it from starting
+//! again on the rows after. Where a refit was given up past the budget, the
 //! start is the level's alone, and a target with neither a level nor a
 //! refit has no start to return to. No field is added: the restart's buffer
-//! grows to `max_state_bytes` again as at the start. Where a spec returns
-//! each group's refit reservation to its `refit_budget` as the refits run,
-//! the reservation cannot be taken back on a row of one group's stream that
-//! no other group's admission sees, so a target starts again with its refit
-//! armed only while its group still holds the room (another of its refits
-//! still waits), and otherwise with its refit given up, as a group past the
+//! grows to `max_state_bytes` again as at the start.
+//!
+//! Where a spec returns each group's refit reservation to its
+//! `refit_budget` as the refits run, the reservation cannot be taken back
+//! on a row of one group's stream that no other group's admission sees, so
+//! a target of a spec with groups starts again with its refit armed only
+//! while its group still holds the room (another of its refits still
+//! waits), and otherwise with its refit given up, as a group past the
 //! budget starts: its rows held to the start's cap of 1 for good, its level
-//! waiting until its rows identify it.
+//! waiting until its rows identify it. A spec with no groups has one stream
+//! for its life and no other admission to see the room taken: its caller
+//! tells the model the reservation is not returned, and takes it back
+//! itself on the row's chunk.
 
 use super::*;
 
 impl Glm {
-    /// Whether target `j`, on a row that teaches it with decay `lam`, starts
-    /// again (the module docs): its start
-    /// is over ([`Glm::started`]), and the rows that taught it, aged by the
+    /// Whether target `j`, on a row of weight `weight` that teaches it with
+    /// decay `lam`, starts again (the module docs): its start has served a
+    /// fit ([`Glm::started`]), and the rows that taught it, aged by the
     /// row's decay, weigh less than one of their own
-    /// ([`crate::refit_rule::forgotten`]).
-    pub(super) fn forgets(&self, j: usize, lam: f64) -> bool {
+    /// ([`crate::refit_rule::forgotten`]) and less than the row itself.
+    pub(super) fn forgets(&self, j: usize, lam: f64, weight: f64) -> bool {
         #[cfg(test)]
         if self.work.no_restart {
             return false;
         }
-        crate::refit_rule::forgotten(
-            lam * self.w_target[j],
-            crate::own_size::of(&self.own_size, j),
-        ) && self.started(j)
+        let held = lam * self.w_target[j];
+        crate::refit_rule::forgotten(held, crate::own_size::of(&self.own_size, j))
+            && held < weight
+            && self.started(j)
             && !self.fresh(j)
     }
 
@@ -76,22 +99,28 @@ impl Glm {
             && self.refit.get(j).is_none_or(|r| r.learned == 0)
     }
 
-    /// Whether target `j`'s start is over: the guards its first rows run
-    /// under -- its level waiting for its rows, its refit of the first rows
-    /// pending and the step cap beside it -- have been lifted, so a fit of
-    /// less than one row would run unguarded. While they hold, a history of
-    /// less than one row is what the start is for (every stream's second row
-    /// has one: its first, decayed by the step), and they hold it. A refit
-    /// given up past the budget lifts nothing (its cap is for good), so
-    /// there the start is the level's alone; a target with neither a level
-    /// nor a refit has no start to return to.
+    /// Whether target `j`'s start has served a fit: its level is
+    /// identified, and its refit of the first rows has run or has tried a
+    /// check (a pending refit installs each check's fit and serves it, and
+    /// steps it with the penalty's re-solve, which the start's cap of 1 does
+    /// not hold). Before its first check, a history of less than one row is
+    /// what the start is for (every stream's second row has one: its first,
+    /// decayed by the step), and the start's guards hold it; reading the
+    /// line there would start every stream again on its second row. The
+    /// check is the hysteresis: a target started again has tried none, so
+    /// it is not started again before its rows reach the first check, which
+    /// a dense stream of a half-life above about one row always does. A
+    /// refit given up past the budget lifts nothing (its cap is for good),
+    /// so there the start is the level's alone; a target with neither a
+    /// level nor a refit has no start to return to.
     pub(super) fn started(&self, j: usize) -> bool {
         if self.waits(j) {
             return false;
         }
         let levels = waits_for_level(&self.cfg);
         match self.refit.get(j) {
-            Some(r) => r.done && (!r.over_budget || levels),
+            Some(r) if r.done => !r.over_budget || levels,
+            Some(r) => r.tried > 0,
             None => levels,
         }
     }

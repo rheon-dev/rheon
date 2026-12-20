@@ -265,9 +265,10 @@ def glm(
     ``<= 0``.
 
     A target whose rows, aged to the row about to teach it, weigh less than one
-    of their own (after a long gap, or a long run of null targets) starts
-    again on that row as a new stream starts, its refit armed again where its
-    budget allows; the row is still predicted from the fit it held.
+    of their own and less than that row (after a long gap, or a long run of
+    null targets) starts again on that row as a new stream starts, its refit
+    armed again where its budget allows, once its start has served a fit; the
+    row is still predicted from the fit it held.
 
     .. rubric:: Examples
 

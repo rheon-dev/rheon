@@ -239,3 +239,52 @@ def test_the_gap_row_alone_in_a_chunk_is_the_same_stream(refit_budget: float | N
     # at the end, by ``coef()``.
     assert pl.concat(outs).unnest("g").drop("coef").equals(one.unnest("g").drop("coef"))
     assert parts.coef().equals(whole.coef())
+
+
+@pytest.mark.parametrize(
+    ("family", "cut", "gap"),
+    [("poisson", 300, 20.0), ("poisson", 1200, 20.0), ("gamma", 300, 20.0), ("gamma", 100, 12.0)],
+)
+def test_a_refit_pending_at_the_gap_starts_again(family: str, cut: int, gap: float) -> None:
+    """A refit still pending at the gap, its installed fit served, starts
+    again too: carried across, the penalty's re-solve stepped the installed
+    fit, which the start's cap does not hold, and streams like these served
+    predictions of ``5e12`` and ``5e8`` against means under 1. Started
+    again, no served row is more than 3 off in ``eta``, and from the row
+    after the gap's every prediction is a new bank's fed the rows from the
+    gap's row on."""
+    for seed in range(3):
+        X, y = draw(family, "log", cut + 400, 40 + seed)
+        eta = -0.2 + X @ np.array([0.5, -0.3, 0.4])
+        t = np.arange(cut + 400, dtype=float)
+        t[cut:] += gap * H
+        df = frame(X, y, t)
+        b = bank(family, "log")
+        b.fit_predict(df[:cut])
+        p = b.fit_predict(df[cut:]).unnest("g")["pred_y"].to_numpy().astype(float)
+        off = np.abs(np.log(np.maximum(p[1:], 1e-300)) - eta[cut + 1 :])
+        assert not (np.isfinite(p[1:]) & (off > 3.0)).any(), f"seed {seed}"
+        new = bank(family, "log")
+        q = new.fit_predict(df[cut:]).unnest("g")["pred_y"].to_numpy().astype(float)
+        np.testing.assert_array_equal(p[1:], q[1:], err_msg=f"seed {seed}")
+
+
+def test_a_spec_with_no_groups_arms_its_refit_again() -> None:
+    """Under the default ``refit_budget``, which returns each group's
+    reservation as its refit runs, a spec with no groups has one stream for
+    its life, so a target it starts again arms its refit as under a budget
+    kept: from the row after the gap's, its predictions are a new bank's fed
+    the rows from the gap's row on, and the same as under
+    ``refit_budget=inf``."""
+    X, y = draw("poisson", "log", N, 6)
+    t = np.arange(N, dtype=float)
+    t[CUT:] += 20.0 * H
+    df = frame(X, y, t)
+    preds = []
+    for kw in ({}, {"refit_budget": float("inf")}):
+        b = bank("poisson", "log", **kw)
+        b.fit_predict(df[:CUT])
+        preds.append(b.fit_predict(df[CUT:]).unnest("g")["pred_y"].to_numpy().astype(float))
+    new = bank("poisson", "log").fit_predict(df[CUT:]).unnest("g")["pred_y"]
+    np.testing.assert_array_equal(preds[0][1:], new.to_numpy().astype(float)[1:])
+    np.testing.assert_array_equal(preds[0], preds[1])

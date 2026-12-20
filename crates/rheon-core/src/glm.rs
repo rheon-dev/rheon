@@ -5110,7 +5110,7 @@ impl OnlineModel for Glm {
                     .filter(|&j| {
                         y.get(j).copied().flatten().is_some_and(|t| fam.takes(t))
                             && self.refit.get(j).is_some_and(|r| {
-                                !r.done || (self.forgets(j, lam) && self.rearms(j))
+                                !r.done || (self.forgets(j, lam, weight) && self.rearms(j))
                             })
                     })
                     .count();
@@ -5198,7 +5198,7 @@ impl OnlineModel for Glm {
             // again here, after the row's prediction from the fit it held
             // and before the row's decay, and learns the row as its first
             // (the module docs, *A history of less than one row*).
-            let restarted = teaching.is_some() && self.forgets(j, lam);
+            let restarted = teaching.is_some() && self.forgets(j, lam, weight);
             let (eta, mean, dr) = if restarted {
                 self.restart(j);
                 let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;

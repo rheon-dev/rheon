@@ -544,3 +544,139 @@ fn the_start_is_not_started_again() {
         }
     }
 }
+
+/// **The line asks the history to weigh less than the row too.** A state
+/// whose weights' own size reads 1 beside weights of `10⁻⁴` -- as one saved
+/// before the size was kept loads -- holds about 290 rows that the first
+/// clause alone, `λ W < m`, read as none: the first row after the load
+/// wiped the fit. With the second, `λ W < w`, the fit continues, and a gap
+/// past the line still starts the target again, in the weights' own units.
+#[test]
+fn a_light_history_is_not_forgotten() {
+    for (family, link) in [
+        (GlmFamily::Poisson, GlmLink::Log),
+        (GlmFamily::Binomial, GlmLink::Logit),
+        (GlmFamily::Gamma, GlmLink::Log),
+    ] {
+        let c = spec(family, link, true);
+        let rows = stream(&c, 3100, 13);
+        let mut m = Glm::new(c.clone()).unwrap();
+        for (x, y) in &rows[..3000] {
+            m.step(x, &[Some(*y)], 1.0, 1e-4);
+        }
+        assert!(m.refit_status()[0].done, "{family:?}");
+        let what = format!("{family:?}");
+        let mut stripped = m.clone();
+        stripped.own_size = Vec::new();
+        let held = stripped.target_weights()[0];
+        assert!(held < 1.0, "{what}: {held}");
+        let (x, y) = &rows[3000];
+        stripped.step(x, &[Some(*y)], 1.0, 1e-4);
+        assert_eq!(stripped.restarts(), 0, "{what}");
+        assert!(stripped.target_weights()[0] > held, "{what}");
+        assert!(
+            stripped.coefficients()[0].iter().any(|&b| b != 0.0),
+            "{what}: the fit kept"
+        );
+        // Past the line in the weights' units, it still starts again.
+        let mut gap = m.clone();
+        gap.own_size = Vec::new();
+        gap.step(x, &[Some(*y)], 1.0 + 20.0 * H, 1e-4);
+        assert_eq!(gap.restarts(), 1, "{what}");
+    }
+}
+
+/// **A refit pending at the gap reads the line too.** A pending refit
+/// installs each check's fit and serves it, and steps it with the penalty's
+/// re-solve, which the start's cap of 1 does not hold: carried across a gap
+/// of 20 half-lives, Poisson and Gamma streams of 100 to 1,200 rows served
+/// predictions of `5·10¹²` and `5·10⁸` against means under 1 (the build
+/// before served them so). The gap here comes on the first row from the
+/// 100th that finds a check tried and the refit pending. Started again with its refit armed, the target
+/// is, from the row after the gap's, a new model fed the rows from the
+/// gap's row on, to the bit.
+#[test]
+fn a_pending_refit_reads_the_line() {
+    for (family, link) in [
+        (GlmFamily::Poisson, GlmLink::Log),
+        (GlmFamily::Gamma, GlmLink::Log),
+        (GlmFamily::Binomial, GlmLink::Logit),
+    ] {
+        for seed in 0..4 {
+            let c = spec(family, link, true);
+            let rows = stream(&c, 700, 20 + seed);
+            let what = format!("{family:?} {seed}");
+            let mut m = Glm::new(c.clone()).unwrap();
+            // The gap comes on the first row from the 100th that finds a
+            // check tried and the refit still pending.
+            let mut cut = None;
+            for (i, (x, y)) in rows.iter().enumerate() {
+                let r = &m.refit[0];
+                if i >= 100 && !r.done && r.tried > 0 {
+                    cut = Some(i);
+                    break;
+                }
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            let cut = cut.unwrap_or_else(|| panic!("{what}: no pending check"));
+            let (x0, y0) = &rows[cut];
+            let d = 1.0 + 20.0 * H;
+            m.step(x0, &[Some(*y0)], d, 1.0);
+            assert_eq!(m.restarts(), 1, "{what}");
+            let s = m.refit_status()[0];
+            assert_eq!((s.done, s.learned), (false, 1), "{what}");
+            let mut fresh = Glm::new(c.clone()).unwrap();
+            fresh.step(x0, &[Some(*y0)], d, 1.0);
+            for (i, (x, y)) in rows[cut + 1..].iter().enumerate() {
+                assert_eq!(
+                    bits(&mut m, x, *y, 1.0),
+                    bits(&mut fresh, x, *y, 1.0),
+                    "{what}, row {i} after the gap's"
+                );
+            }
+            assert_eq!(m.restarts(), 1, "{what}");
+        }
+    }
+}
+
+/// **The hysteresis holds the start.** A target started again has tried no
+/// check, so the line is not read again before its rows reach the first:
+/// on a dense stream from its first row no target starts again, at a
+/// half-life of 200 rows and at half-lives down to 1.1 rows, where the
+/// decayed count of rows in steady state, `1 / (1 − λ)`, keeps `λ W` above
+/// one row; nor where a Poisson target's events are rare (a mean of 0.02,
+/// one row of 16 events enough to identify a level), nor where a target
+/// comes one row in 20.
+#[test]
+fn the_hysteresis_holds_the_start() {
+    for half in [200.0, 3.0, 1.5, 1.1] {
+        for (family, link) in CASES {
+            let mut c = spec(family, link, true);
+            c.decay = Decay::Halflife(half);
+            let rows = stream(&c, 2000, 31);
+            let mut m = Glm::new(c).unwrap();
+            for (x, y) in &rows {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert_eq!(m.restarts(), 0, "{family:?} {link:?} at {half}");
+        }
+    }
+    let c = spec(GlmFamily::Poisson, GlmLink::Log, true);
+    let mut s = 0x0870_u64;
+    let mut m = Glm::new(c.clone()).unwrap();
+    for _ in 0..3000 {
+        let x = [normal(&mut s), normal(&mut s), normal(&mut s)];
+        let y = poisson_draw(&mut s, 0.02 * (0.3 * x[0]).exp());
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(m.restarts(), 0, "rare events");
+    let mut two = c;
+    two.n_targets = 2;
+    let rows = stream(&spec(GlmFamily::Poisson, GlmLink::Log, true), 3000, 32);
+    let mut m = Glm::new(two).unwrap();
+    for (i, (x, y)) in rows.iter().enumerate() {
+        let sparse = (i % 20 == 0).then_some(*y);
+        m.step(x, &[Some(*y), sparse], 1.0, 1.0);
+    }
+    assert_eq!(m.restarts(), 0, "a target one row in 20");
+}
