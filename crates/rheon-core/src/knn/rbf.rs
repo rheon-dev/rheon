@@ -60,10 +60,12 @@ impl RbfKernel {
             .into_iter()
             .find(|k| k.name() == s)
             .ok_or_else(|| {
+                let words = Self::ALL.map(|k| format!("\"{}\"", k.name()));
+                let (last, rest) = words.split_last().expect("eight kernels");
                 format!(
-                    "knn_regressor: kernel must be one of {}, but it is {s:?}. Use one of those \
-                 words.",
-                    Self::ALL.map(|k| format!("\"{}\"", k.name())).join(", ")
+                    "knn_regressor: kernel must be {} or {last}, but it is {s:?}. Use one of \
+                     those words.",
+                    rest.join(", ")
                 )
             })
     }
@@ -289,10 +291,10 @@ impl Work {
     /// domain.
     fn mono(&self, l: usize, p: usize, z: &[f64]) -> f64 {
         let mut v = 1.0;
-        for d in 0..p {
-            let e = self.powers[l * p + d];
+        let powers = &self.powers[l * p..(l + 1) * p];
+        for (d, (&zd, &e)) in z[..p].iter().zip(powers).enumerate() {
             if e > 0 {
-                v *= ((z[d] - self.shift[d]) / self.half[d]).powi(e as i32);
+                v *= ((zd - self.shift[d]) / self.half[d]).powi(e as i32);
             }
         }
         v
@@ -377,7 +379,8 @@ pub(crate) fn solve(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
                 (r, best) = (i, v);
             }
         }
-        if !(best > tol) {
+        // A NaN pivot is no pivot either.
+        if best.is_nan() || best <= tol {
             return false;
         }
         if r != c {

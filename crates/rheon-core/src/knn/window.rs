@@ -543,7 +543,7 @@ impl KnnWindow {
                     }
                     for q in 0..wd {
                         let var = ss[q] / sw;
-                        s.s.push(if held[q] || !(var > 0.0) {
+                        s.s.push(if held[q] || var.is_nan() || var <= 0.0 {
                             1.0
                         } else {
                             var.sqrt()

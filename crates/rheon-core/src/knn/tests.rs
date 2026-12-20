@@ -126,9 +126,12 @@ fn close(a: f64, b: f64, tol: f64) -> bool {
     (a.is_nan() && b.is_nan()) || (a - b).abs() <= tol * (1.0 + b.abs())
 }
 
+/// A row of a test stream: its features, targets, weight and clock.
+type StreamRow = (Vec<f64>, Vec<Option<f64>>, f64, f64);
+
 /// Rows of `p` features and `t` targets, a target absent now and then,
 /// weights in (0.5, 1.5), clock steps of 1 or 2.
-fn stream(n: usize, p: usize, t: usize, seed: u64) -> Vec<(Vec<f64>, Vec<Option<f64>>, f64, f64)> {
+fn stream(n: usize, p: usize, t: usize, seed: u64) -> Vec<StreamRow> {
     let mut s = seed;
     (0..n)
         .map(|i| {

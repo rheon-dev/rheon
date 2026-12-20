@@ -89,7 +89,7 @@ impl KnnClassifier {
     /// The row's label as a class index, `None` where absent or no class.
     fn label(&self, y: &[Option<f64>]) -> Option<usize> {
         let v = y.first().copied().flatten()?;
-        if !(v >= 0.0) || v.fract() != 0.0 || v >= self.cfg.n_classes as f64 {
+        if v.is_nan() || v < 0.0 || v.fract() != 0.0 || v >= self.cfg.n_classes as f64 {
             return None;
         }
         Some(v as usize)
