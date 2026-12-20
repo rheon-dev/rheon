@@ -151,6 +151,7 @@ mod normalized_conformal;
 /// `solve.rs` (docs/PLAN.md task 169).
 #[cfg(test)]
 mod oracle;
+mod ordinal;
 mod pa;
 pub mod philox;
 mod pieces;
@@ -432,6 +433,7 @@ pub use normalized_conformal::{
     DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NORMALIZED_CONFORMAL_ENTRY_BYTES,
     NORMALIZED_CONFORMAL_HEADER_BYTES, NormalizedConformal, NormalizedScore,
 };
+pub use ordinal::{DEFAULT_ORDINAL_RIDGE, Ordinal, OrdinalCfg, OrdinalLink};
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{
     DrawStream, LANE_AMF_CUT, LANE_ARF_POISSON, LANE_ARF_SUBSPACE, LANE_ENSEMBLE_DRAW,

@@ -1,0 +1,1141 @@
+//! Ordinal regression by a cumulative-link model fitted online: the class
+//! of a row among `C` ordered classes from its features, statsmodels'
+//! `OrderedModel` one row at a time.
+//!
+//! **The model.** With thresholds `θ_1 < … < θ_{C−1}`, slopes `β`, a row's
+//! features `x` and its offset `o` (0 without one), and a latent
+//! distribution `F` (`link`: logistic, normal, or the minimum extreme value
+//! `1 − exp(−e^u)`),
+//!
+//! ```text
+//! η = x'β + o
+//! P(y ≤ c | x) = F(θ_c − η),     θ_0 = −∞, θ_C = +∞
+//! p_c = F(θ_{c+1} − η) − F(θ_c − η)                 (classes counted from 0)
+//! ```
+//!
+//! There is no intercept: the thresholds are the levels. Each `p_c` is
+//! formed in logarithms from the tail it lies in (`ordinal/link.rs`), and
+//! the thresholds are stored as statsmodels stores them, the first plus the
+//! logarithms of the increments, `a_1 = θ_1`, `a_j = ln(θ_j − θ_{j−1})`, so
+//! no step can carry a threshold past the next.
+//!
+//! **The prediction** is each class's probability `p_c` and the most
+//! probable class (the first on a tie), read before the row is learned
+//! (out of sample by construction).
+//!
+//! **The recursion.** Fisher scoring one row at a time, as `glm`'s: each
+//! row's expected information enters a Gram `G` at the fit that scored it,
+//! in the thresholds `θ` (in which the log-likelihood is concave for every
+//! log-concave `F`, Pratt 1981) and the slopes, and the fit takes one
+//! Newton step a row. Row `t`, class `c`, weight `w`, decay `λ`:
+//!
+//! ```text
+//! A_c = f(θ_c − η)/p_c,  B_c = f(θ_{c+1} − η)/p_c          (0 at an infinite threshold)
+//! s = ∂ ln p_c:  ∂/∂θ_{c+1} = B_c,  ∂/∂θ_c = −A_c,  ∂/∂β = (A_c − B_c) x
+//! I = Σ_c p_c s_c s_c'                                      the row's expected information
+//! G_t = λ G_{t−1} + w I(φ_{t−1})
+//! Δ = (G_t + P_t)⁻¹ (w s + ∇π_t(φ_{t−1}) − (1 − ρ) ∇π_{t'}(φ_{t−1}))
+//! ```
+//!
+//! `P_t` and `π_t` the prior's information and log density (below) as the
+//! row leaves them, `π_{t'}` the prior at the last step, `ρ = 1 − Π λ` the
+//! decay since it (`1 − λ` where every row steps): the past rows' score,
+//! zero at the last step's fit, decays by `1 − ρ`, while the prior does
+//! not, so the step's gradient is the decayed objective's own. `Δ` is
+//! solved in `θ`, and each increment moves by the factor `exp((Δθ_{j} −
+//! Δθ_{j−1}) / (θ_j − θ_{j−1}))`, the additive move to first order, which
+//! a gap that would close shrinks rather than crosses. Without decay the
+//! fit tends to the penalized maximum likelihood fit of the rows; under a
+//! half-life, to that of the rows at their decayed weights.
+//!
+//! **The prior** keeps every fit's likelihood bounded and its maximum
+//! unique, whatever the rows: `R` pseudo-rows (`ridge`, of the weights'
+//! own size `m`, [`crate::own_size`]) at the learned rows' mean features
+//! and offset, each spread evenly over the classes, and a ridge `R m s_i
+//! β_i²/2` on each slope, `s_i` its feature's spread about its mean
+//! (decayed as the rows are; `10⁻⁶` of its mean square at least, so a
+//! feature constant over the rows is held, and 1 for one that is 0 on
+//! every row):
+//!
+//! ```text
+//! π(φ) = R m (1/C) Σ_c ln p_c(x̄, ō) − Σ_i R m s_i β_i²/2
+//! ```
+//!
+//! A class no row has taken gets the pseudo-rows' share of the
+//! probability rather than a threshold at infinity, and a slope that
+//! separates the classes is held by its ridge. It does not decay: under a
+//! half-life it stays `R` rows beside the decayed rows' weight. The prior
+//! sits at the rows' mean, not at 0, so its pull is free of the features'
+//! level.
+//!
+//! **The start** (statsmodels' batch fit on the first rows, then the
+//! recursion from it). The recursion from no fit runs away: a class far
+//! from the fit scores the next row at a large `|η|` and sticks. So the
+//! first learned rows are kept and fitted to convergence by the batch fit
+//! below, the way `glm`'s adaptive refit fits its own: tried at `max(2m,
+//! 16)` learned rows (`m = C − 1 + k`), then at each doubling, and last at
+//! the room `max_state_bytes` leaves (`refit_rule`'s module docs). A try
+//! commits -- its fit and the rows' information at it handed to the
+//! recursion, and the rows freed -- only where the data determine the fit,
+//! read from its information `H = G + P`:
+//!
+//! - every row's leverage `h_i = v_i Σ_c p_c s_c'H⁻¹s_c` at most 1/16, and
+//!   the rows 16 a degree of freedom (or the bulk's rule: at most one row
+//!   in 20 above 1/32), `refit_rule`'s `Leverage::settled`, and the prior
+//!   holding at most 1/16 of any coordinate the rows touch, `max_e
+//!   [H⁻¹P]_ee ≤ 1/16`, so that a slope the rows cannot tell from the
+//!   others (a feature constant or collinear over them) holds the start;
+//!   or, in place of both, under decay, the rows of the last try faded to
+//!   7.5% of their weight (`refit_rule::plateaued`);
+//! - every threshold's level identified by the rows alone, as `glm`'s
+//!   level is: the rows' weighted share `F̂_j` of the classes at or below
+//!   threshold `j` known on the log-odds scale to a quarter, `1/√(n F̂_j (1
+//!   − F̂_j)) ≤ 1/4`, `n = (Σv)²/Σv²` the rows' Kish count. A leverage is
+//!   an expectation over the classes, so a class the rows rarely take
+//!   leaves every leverage small while one more row in it would move its
+//!   threshold by a standard error; and a class no row has taken places
+//!   its threshold on the prior alone. Either holds the start;
+//! - and in every case the recursion run since the last try within a
+//!   quarter of a standard error of the try's batch fit (the replay,
+//!   `refit_rule::replay`, at the weights' own size `Σv²/Σv`), so the first
+//!   try never commits.
+//!
+//! A try that does not commit installs its fit and its information, so the
+//! rows to the next try are the recursion's from it. At the room the try
+//! commits whatever the rules read (`refit_status`'s `at_room`). Until a
+//! try commits every prediction is withheld as `not_identified`: the rows
+//! do not yet determine the fit. No count of rows enters any rule.
+//!
+//! **The batch fit**: Fisher scoring in `θ` on the penalized log-likelihood
+//! `Σ_i v_i ln p_{y_i} + π`, each step mapped as above and halved until the
+//! objective does not fall, from the last try's fit, or at the first try
+//! from `β = 0` and the thresholds at the classes' cumulative shares with
+//! the prior's pseudo-rows in them, `θ_c = F⁻¹(N_{≤c}/N) + ō`. It stops at
+//! a Newton decrement `g'H⁻¹g` below `10⁻²⁰` of the rows' weight, or where
+//! its step no longer moves it or raises its objective at a decrement
+//! below `10⁻¹⁰` of it (converged), or after 100 passes (not converged,
+//! counted in `solve_failures`, and tried again at the next doubling).
+//!
+//! **Decay** is `glm`'s: `G`, the weights and the buffered rows' weights
+//! age by `λ` on every row; the prior does not.
+//!
+//! **Rows that teach nothing.** A row of weight 0, a null label or a class
+//! outside the declared ones is predicted and learns nothing; it ages the
+//! state by its clock step, which at the bank a row of weight 0 does not
+//! take (hard rule 9). A row observed in a class whose probability is 0 in
+//! the doubles (a fit far past it) cannot be scored: it moves no fit, and
+//! enters only the weights and the prior's means.
+//!
+//! **The state**: `G` packed, `m(m + 1)/2` numbers, the parameters `m`,
+//! the features' and the offset's means and the features' spreads `2k +
+//! 1`, and a few weights: `8(m(m + 1)/2 + m + 2k + 1) + ~100` bytes, within
+//! the task's `8 (k + C − 1)²`. Until the start commits, its buffer: `k + 3`
+//! numbers a row (`k + 4` with an offset), up to the room `max_state_bytes`
+//! gives it, 256 KiB a group by default, as `glm`'s refit buffer. Bounded by the
+//! model's shape and the cap, never by the stream's length. There is no
+//! window: its sums would be each row's information at the fit that
+//! scored it, so a window needs its rows refit on every row.
+//!
+//! **Math library.** The platform's `exp`, `ln`, `ln_1p` and `exp_m1`; the
+//! probit's `Φ` is `crate::special`'s, a special function with no platform
+//! counterpart (`ordinal/link.rs`).
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
+use crate::refit_rule;
+use crate::{Decay, RefitStatus};
+
+mod fit;
+mod link;
+#[cfg(test)]
+mod tests;
+
+pub use link::OrdinalLink;
+
+use fit::{Cats, Prior, Problem, at};
+
+const KIND: &str = "ordinal";
+
+/// The default `ridge`: one pseudo-row.
+pub const DEFAULT_ORDINAL_RIDGE: f64 = 1.0;
+
+/// A feature's spread is read as at least this share of its mean square
+/// (the module docs, *The prior*).
+const SPREAD_FLOOR: f64 = 1e-6;
+
+/// The settings of an [`Ordinal`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrdinalCfg {
+    pub n_features: usize,
+    /// The ordered classes the label takes, as indices `0..n_classes`
+    /// (`>= 2`), lowest first.
+    pub n_classes: usize,
+    pub link: OrdinalLink,
+    pub decay: Decay,
+    /// `R`, the prior's pseudo-rows (the module docs): above 0.
+    pub ridge: f64,
+    pub min_weight: f64,
+    /// Each row carries an offset after its features, added to `η`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offset: bool,
+    /// The bytes the start's buffer may hold, 8 a number: `None` is 256
+    /// KiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_state_bytes: Option<u64>,
+}
+
+impl Default for OrdinalCfg {
+    fn default() -> Self {
+        Self {
+            n_features: 1,
+            n_classes: 3,
+            link: OrdinalLink::Logit,
+            decay: Decay::Halflife(f64::INFINITY),
+            ridge: DEFAULT_ORDINAL_RIDGE,
+            min_weight: 0.0,
+            offset: false,
+            max_state_bytes: None,
+        }
+    }
+}
+
+impl OrdinalCfg {
+    /// The thresholds, `C − 1`.
+    pub fn n_thresholds(&self) -> usize {
+        self.n_classes.saturating_sub(1)
+    }
+
+    /// The fit's coordinates, `m = C − 1 + k`.
+    pub fn n_params(&self) -> usize {
+        self.n_thresholds() + self.n_features
+    }
+
+    /// The numbers a buffered row keeps: its features, its offset, its
+    /// class, its weight and the decay product at its arrival.
+    pub fn buffer_width(&self) -> usize {
+        self.n_features + 3 + usize::from(self.offset)
+    }
+
+    /// The cap the state is held to.
+    pub fn cap(&self) -> u64 {
+        self.max_state_bytes
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
+    }
+
+    /// The rows the start's buffer has room for: the cap over a row's
+    /// bytes, 8 a number, as `glm`'s refit counts its buffer.
+    pub fn room_rows(&self) -> u32 {
+        u32::try_from(self.cap() / (8 * self.buffer_width() as u64)).unwrap_or(u32::MAX)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.n_classes < 2 {
+            return Err(format!(
+                "{KIND}: it needs at least 2 classes, but it has {}. List every class the \
+                 label column holds, lowest first.",
+                self.n_classes
+            ));
+        }
+        if self.n_features == 0 {
+            return Err(format!(
+                "{KIND}: it needs at least one feature, since the thresholds alone are a \
+                 model of the classes' shares with no regressor. Name a feature column."
+            ));
+        }
+        if !(self.ridge > 0.0 && self.ridge.is_finite()) {
+            return Err(format!(
+                "{KIND}: ridge must be a finite number above 0, but it is {}. It is the \
+                 prior's pseudo-rows, which keep every fit's likelihood bounded; the default \
+                 is {DEFAULT_ORDINAL_RIDGE}.",
+                self.ridge
+            ));
+        }
+        crate::model::check_min_weight(KIND, self.min_weight)?;
+        self.decay.check().map_err(|e| format!("{KIND}: {e}"))?;
+        let first = refit_rule::first_check(self.n_params(), u32::MAX);
+        if self.room_rows() < first {
+            let need = 8 * self.buffer_width() as u64 * u64::from(first);
+            return Err(format!(
+                "{KIND}: its start needs room for {first} rows of {} numbers, {need} bytes, past \
+                 its {}. Raise max_state_bytes to at least {need}, or use fewer features or \
+                 classes.",
+                self.buffer_width(),
+                crate::cap_words::cap_of(self.cap())
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The start's buffer and where it stands (the module docs, *The start*).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Start {
+    /// The buffered rows, each [`OrdinalCfg::buffer_width`] numbers.
+    rows: Vec<f64>,
+    /// The product of every row's decay since the buffer began: a row's
+    /// weight now is its weight times this over the product at its arrival.
+    decay: f64,
+    /// The learned rows at which the next try comes.
+    next: u32,
+    /// The rows of the last try, 0 before any.
+    tried: u32,
+    /// [`Self::decay`] at the last try.
+    decay_tried: f64,
+    /// A try installed its fit: the recursion runs from it.
+    installed: bool,
+    /// The start committed; the buffer is freed.
+    done: bool,
+    /// The passes of the last batch fit.
+    passes: u32,
+    /// It committed at the room, its rules unmet.
+    at_room: bool,
+}
+
+/// Scratch a row reuses, no part of a state.
+#[derive(Debug, Clone, Default)]
+struct Work {
+    theta: Vec<f64>,
+    cats: Cats,
+    g: Vec<f64>,
+    old: Vec<f64>,
+    h: Vec<f64>,
+    l: Vec<f64>,
+    d: Vec<f64>,
+    cand: Vec<f64>,
+    ridge: Vec<f64>,
+    ridge_old: Vec<f64>,
+}
+
+/// Ordinal (cumulative-link) regression fitted online (the module docs).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ordinal {
+    cfg: OrdinalCfg,
+    /// `[a_1 … a_{C−1}, β_1 … β_k]` (the module docs).
+    params: Vec<f64>,
+    /// `G`, packed lower in `(θ, β)`; all 0 until the start installs a fit.
+    gram: Vec<f64>,
+    /// The weight before the row, decayed: `n_eff`.
+    w_sum: f64,
+    /// The weight of the rows that carried a class.
+    w_label: f64,
+    /// `Σw²` of those rows, while the default floor reads Kish's size.
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
+    /// The weights' own size ([`crate::own_size`]); empty while it is 1.
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
+    /// The learned rows' mean features, then their mean offset.
+    mean: Vec<f64>,
+    /// The learned rows' feature spreads about their means.
+    spread: Vec<f64>,
+    /// `1 − Π λ` since the last step: the prior's share the step re-adds.
+    pull: f64,
+    start: Start,
+    solve_failures: u64,
+    #[serde(skip)]
+    work: Work,
+}
+
+impl PartialEq for Ordinal {
+    fn eq(&self, o: &Self) -> bool {
+        self.cfg == o.cfg
+            && self.params == o.params
+            && self.gram == o.gram
+            && self.w_sum == o.w_sum
+            && self.w_label == o.w_label
+            && self.kish == o.kish
+            && self.own_size == o.own_size
+            && self.mean == o.mean
+            && self.spread == o.spread
+            && self.pull == o.pull
+            && self.start == o.start
+            && self.solve_failures == o.solve_failures
+    }
+}
+
+/// A row as the model is handed it: its features and its offset.
+#[inline]
+fn split<'a>(cfg: &OrdinalCfg, x: &'a [f64]) -> (&'a [f64], f64) {
+    let k = cfg.n_features;
+    let o = if cfg.offset {
+        x.get(k).copied().unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    (&x[..k.min(x.len())], o)
+}
+
+impl Ordinal {
+    pub fn new(cfg: OrdinalCfg) -> Result<Self, String> {
+        cfg.validate()?;
+        let (q, k, m) = (cfg.n_thresholds(), cfg.n_features, cfg.n_params());
+        // The first threshold at 0, each increment 1: read by nothing
+        // before the first try replaces it.
+        let mut params = vec![0.0; m];
+        params[..q].fill(0.0);
+        let next = refit_rule::first_check(m, cfg.room_rows());
+        Ok(Self {
+            params,
+            gram: vec![0.0; m * (m + 1) / 2],
+            w_sum: 0.0,
+            w_label: 0.0,
+            kish: Default::default(),
+            own_size: Vec::new(),
+            mean: vec![0.0; k + 1],
+            spread: vec![0.0; k],
+            pull: 0.0,
+            start: Start {
+                rows: Vec::new(),
+                decay: 1.0,
+                next,
+                tried: 0,
+                decay_tried: 1.0,
+                installed: false,
+                done: false,
+                passes: 0,
+                at_room: false,
+            },
+            solve_failures: 0,
+            work: Work::default(),
+            cfg,
+        })
+    }
+
+    pub fn cfg(&self) -> &OrdinalCfg {
+        &self.cfg
+    }
+
+    pub fn n_eff(&self) -> f64 {
+        self.w_sum
+    }
+
+    /// The weight of the rows that carried a class.
+    pub fn labeled_weight(&self) -> f64 {
+        self.w_label
+    }
+
+    /// The thresholds `θ_1 … θ_{C−1}`.
+    pub fn thresholds(&self) -> Vec<f64> {
+        let mut t = Vec::new();
+        fit::thresholds_into(&self.params[..self.cfg.n_thresholds()], &mut t);
+        t
+    }
+
+    /// The slopes `β`.
+    pub fn slopes(&self) -> &[f64] {
+        &self.params[self.cfg.n_thresholds()..]
+    }
+
+    /// The stored parameters, statsmodels' form: `[a_1 … a_{C−1}, β]`.
+    pub fn params(&self) -> &[f64] {
+        &self.params
+    }
+
+    /// The one target's coefficients, `[β_1 … β_k, θ_1 … θ_{C−1}]`:
+    /// statsmodels' order, the thresholds themselves.
+    pub fn coefficients(&self) -> Vec<Vec<f64>> {
+        let mut row = self.slopes().to_vec();
+        row.extend(self.thresholds());
+        vec![row]
+    }
+
+    /// [`Self::coefficients`]' row written into `dst`: `false` where `j`
+    /// is not 0 or `dst` is not its length.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        if j != 0 || dst.len() != self.cfg.n_params() {
+            return false;
+        }
+        let q = self.cfg.n_thresholds();
+        let k = self.cfg.n_features;
+        dst[..k].copy_from_slice(self.slopes());
+        let mut t = 0.0;
+        for (j, &a) in self.params[..q].iter().enumerate() {
+            t = if j == 0 { a } else { t + a.exp() };
+            dst[k + j] = t;
+        }
+        true
+    }
+
+    /// Whether the start has committed: the rows determine the fit.
+    pub fn started(&self) -> bool {
+        self.start.done
+    }
+
+    /// The rows the start's buffer holds.
+    pub fn buffered(&self) -> u32 {
+        (self.start.rows.len() / self.cfg.buffer_width()) as u32
+    }
+
+    /// Batch fits that did not converge, and steps that were not finite.
+    pub fn solve_failures(&self) -> u64 {
+        self.solve_failures
+    }
+
+    /// How the start stands, as `glm`'s refit reports it.
+    pub fn refit_status(&self) -> Vec<RefitStatus> {
+        vec![RefitStatus {
+            learned: self.buffered(),
+            done: self.start.done,
+            passes: self.start.passes,
+            abandoned: false,
+            failed: false,
+            over_budget: false,
+            at_room: self.start.at_room,
+        }]
+    }
+
+    /// The bytes the start's buffer holds now, 8 a number.
+    pub fn buffer_bytes(&self) -> u64 {
+        8 * self.start.rows.len() as u64
+    }
+
+    /// The weights' own size.
+    fn unit(&self) -> f64 {
+        crate::own_size::of(&self.own_size, 0)
+    }
+
+    /// The ridge's diagonal `R m s_i` from the spreads, into `out`.
+    fn ridge_into(cfg: &OrdinalCfg, unit: f64, mean: &[f64], spread: &[f64], out: &mut Vec<f64>) {
+        out.clear();
+        for (&s, &mu) in spread.iter().zip(mean) {
+            let floor = SPREAD_FLOOR * (s + mu * mu);
+            let s = if s > floor {
+                s
+            } else if floor > 0.0 {
+                floor
+            } else {
+                1.0
+            };
+            out.push(cfg.ridge * unit * s);
+        }
+    }
+
+    /// The class probabilities and the most probable class at `x` into
+    /// `pred` from the fit as it stands, or NaN where it is withheld.
+    fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) {
+        let nc = self.cfg.n_classes;
+        pred.clear();
+        pred.resize(1 + nc, f64::NAN);
+        if !self.start.done || !self.kish.meets(0, self.w_label, floor) {
+            return;
+        }
+        let (xf, o) = split(&self.cfg, x);
+        let q = self.cfg.n_thresholds();
+        fit::thresholds_into(&self.params[..q], &mut w.theta);
+        let eta = xf
+            .iter()
+            .zip(&self.params[q..])
+            .fold(o, |s, (a, b)| s + a * b);
+        w.cats.eval(self.cfg.link, &w.theta, eta);
+        let mut best = 0;
+        for c in 0..nc {
+            pred[1 + c] = w.cats.p[c];
+            if w.cats.p[c] > w.cats.p[best] {
+                best = c;
+            }
+        }
+        pred[0] = best as f64;
+    }
+
+    /// The row's class index, `None` where absent or no class.
+    fn label(&self, y: &[Option<f64>]) -> Option<usize> {
+        let v = y.first().copied().flatten()?;
+        if v.is_nan() || v < 0.0 || v.fract() != 0.0 || v >= self.cfg.n_classes as f64 {
+            return None;
+        }
+        Some(v as usize)
+    }
+
+    /// The prior's gradient at the parameters as they stand, from the
+    /// moments `mean`, `spread` and size `unit`, into `out` at `scale`.
+    fn prior_grad(&mut self, unit: f64, old: bool, scale: f64) {
+        let q = self.cfg.n_thresholds();
+        let m = self.cfg.n_params();
+        let w = &mut self.work;
+        let (ridge, out) = if old {
+            (&mut w.ridge_old, &mut w.old)
+        } else {
+            (&mut w.ridge, &mut w.g)
+        };
+        Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, ridge);
+        out.clear();
+        out.resize(m, 0.0);
+        fit::thresholds_into(&self.params[..q], &mut w.theta);
+        let k = self.cfg.n_features;
+        let prior = Prior {
+            weight: self.cfg.ridge * unit,
+            mean: &self.mean[..k],
+            offset: self.mean[k],
+            ridge,
+        };
+        prior.grad_into(
+            self.cfg.link,
+            &w.theta,
+            &self.params[q..],
+            &mut w.cats,
+            scale,
+            out,
+        );
+    }
+
+    /// The moments after a learned row of weight `weight` over the labeled
+    /// weight `held` it decays: `f = w/(held + w)`, `μ += f d`, `s = (1 −
+    /// f)(s + f d²)`.
+    fn learn_moments(&mut self, x: &[f64], o: f64, held: f64, weight: f64) {
+        let f = weight / (held + weight);
+        let k = self.cfg.n_features;
+        for i in 0..k {
+            let d = x[i] - self.mean[i];
+            self.mean[i] += f * d;
+            self.spread[i] = (1.0 - f) * (self.spread[i] + f * d * d);
+        }
+        if self.cfg.offset {
+            self.mean[k] += f * (o - self.mean[k]);
+        }
+    }
+
+    /// One Newton step of the recursion on a learned row (the module docs),
+    /// `work.old` holding the prior's gradient at the last step's prior.
+    fn step_fit(&mut self, x: &[f64], o: f64, c: usize, weight: f64, unit: f64) {
+        let q = self.cfg.n_thresholds();
+        let m = self.cfg.n_params();
+        let link = self.cfg.link;
+        // The prior's gradient as the row leaves it, into `work.g`.
+        self.prior_grad(unit, false, 1.0);
+        let w = &mut self.work;
+        fit::thresholds_into(&self.params[..q], &mut w.theta);
+        let beta = &self.params[q..];
+        let eta = x.iter().zip(beta).fold(o, |s, (a, b)| s + a * b);
+        w.cats.eval(link, &w.theta, eta);
+        if !w.cats.scored(c) {
+            return;
+        }
+        fit::add_info(&w.cats, x, weight, &mut self.gram);
+        let keep = 1.0 - self.pull;
+        for (g, o) in w.g.iter_mut().zip(&w.old) {
+            *g -= keep * o;
+        }
+        let se = weight * w.cats.score_theta(c, weight, &mut w.g);
+        for (g, &xi) in w.g[q..].iter_mut().zip(x) {
+            *g += se * xi;
+        }
+        w.h.clone_from(&self.gram);
+        let k = self.cfg.n_features;
+        let prior = Prior {
+            weight: self.cfg.ridge * unit,
+            mean: &self.mean[..k],
+            offset: self.mean[k],
+            ridge: &w.ridge,
+        };
+        prior.info_into(link, &w.theta, beta, &mut w.cats, &mut w.h);
+        self.pull = 0.0;
+        if !fit::factor(&w.h, m, &mut w.l) {
+            self.solve_failures += 1;
+            return;
+        }
+        w.d.clone_from(&w.g);
+        fit::solve(&w.l, &mut w.d);
+        fit::apply_step(&self.params, &w.d, q, 1.0, &mut w.cand);
+        if w.cand.iter().all(|v| v.is_finite()) {
+            std::mem::swap(&mut self.params, &mut w.cand);
+        } else {
+            self.solve_failures += 1;
+        }
+    }
+
+    /// The buffered rows' weights now, `w · D_now / D_i`.
+    fn buffer_weights(&self) -> Vec<f64> {
+        let wd = self.cfg.buffer_width();
+        let now = self.start.decay;
+        self.start
+            .rows
+            .chunks_exact(wd)
+            .map(|r| r[wd - 2] * (now / r[wd - 1]))
+            .collect()
+    }
+
+    /// The first try's start: `β = 0` and the thresholds at the classes'
+    /// cumulative shares with the prior's pseudo-rows in them (the module
+    /// docs, *The batch fit*).
+    fn cold_start(&self, v: &[f64], unit: f64) -> Vec<f64> {
+        let (q, k, nc) = (
+            self.cfg.n_thresholds(),
+            self.cfg.n_features,
+            self.cfg.n_classes,
+        );
+        let wd = self.cfg.buffer_width();
+        let mut by_class = vec![0.0; nc];
+        for (r, &vi) in self.start.rows.chunks_exact(wd).zip(v) {
+            by_class[r[wd - 3] as usize] += vi;
+        }
+        let pseudo = self.cfg.ridge * unit;
+        let total = v.iter().sum::<f64>() + pseudo;
+        let mut params = vec![0.0; q + k];
+        let mut cum = 0.0;
+        let mut prev = 0.0;
+        for j in 0..q {
+            cum += by_class[j] + pseudo / nc as f64;
+            let t = self.cfg.link.quantile(cum / total) + self.mean[k];
+            params[j] = if j == 0 { t } else { (t - prev).ln() };
+            prev = t;
+        }
+        params
+    }
+
+    /// A try of the start at the buffer's rows (the module docs).
+    fn try_start(&mut self) {
+        let (q, k) = (self.cfg.n_thresholds(), self.cfg.n_features);
+        let link = self.cfg.link;
+        let n = self.buffered();
+        let room = self.cfg.room_rows();
+        let at_room = n >= room;
+        let v = self.buffer_weights();
+        let unit = self.unit();
+        let mut ridge = Vec::new();
+        Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut ridge);
+        let start = if self.start.installed {
+            self.params.clone()
+        } else {
+            self.cold_start(&v, unit)
+        };
+        let prob = Problem {
+            link,
+            q,
+            k,
+            offset: self.cfg.offset,
+            rows: &self.start.rows,
+            width: self.cfg.buffer_width(),
+            v: &v,
+            prior: Prior {
+                weight: self.cfg.ridge * unit,
+                mean: &self.mean[..k],
+                offset: self.mean[k],
+                ridge: &ridge,
+            },
+        };
+        let fitted = prob.fit(&start);
+        self.start.passes = fitted.passes;
+        if !fitted.converged {
+            self.solve_failures += 1;
+        }
+        let finite = fitted.params.iter().all(|p| p.is_finite())
+            && fitted.gram.iter().all(|g| g.is_finite());
+        if !finite || (!fitted.converged && !at_room) {
+            self.start.next = refit_rule::next_check(n, room).max(n + 1);
+            return;
+        }
+        let settled = self.start.installed && self.settled(&prob, &fitted);
+        let commit = at_room || settled;
+        drop(prob);
+        // Install the fit: the recursion runs from it.
+        self.params.clone_from(&fitted.params);
+        self.gram.clone_from(&fitted.gram);
+        self.pull = 0.0;
+        self.start.installed = true;
+        if commit {
+            self.start.at_room = at_room && !settled;
+            self.start.done = true;
+            self.start.rows = Vec::new();
+            self.start.decay = 1.0;
+            self.start.decay_tried = 1.0;
+        } else {
+            self.start.tried = n;
+            self.start.decay_tried = self.start.decay;
+            self.start.next = refit_rule::next_check(n, room).max(n + 1);
+        }
+    }
+
+    /// Whether a try's converged fit commits, short of the room: the
+    /// replay passes, every threshold's level is identified
+    /// ([`levels_identified`]), and the rules read the fit determined
+    /// ([`Self::settled_rules`]).
+    fn settled(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> bool {
+        self.replay(prob, fitted) <= refit_rule::REPLAY_CUT
+            && levels_identified(prob)
+            && self.settled_rules(prob, fitted)
+    }
+
+    /// The fit's information `H = G + P` at the batch fit, packed, and its
+    /// prior part `P`.
+    fn info_at(prob: &Problem<'_>, fitted: &fit::Fitted) -> (Vec<f64>, Vec<f64>) {
+        let m = prob.m();
+        let (mut theta, mut cats) = (Vec::new(), Cats::default());
+        fit::thresholds_into(&fitted.params[..prob.q], &mut theta);
+        let mut p = vec![0.0; m * (m + 1) / 2];
+        prob.prior.info_into(
+            prob.link,
+            &theta,
+            &fitted.params[prob.q..],
+            &mut cats,
+            &mut p,
+        );
+        let h: Vec<f64> = fitted.gram.iter().zip(&p).map(|(g, p)| g + p).collect();
+        (h, p)
+    }
+
+    /// The replay (the module docs): the recursion's fit `b_rec` against the
+    /// try's batch fit, in the batch fit's standard errors at the weights'
+    /// own size `Σv²/Σv`.
+    fn replay(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> f64 {
+        let (h, _) = Self::info_at(prob, fitted);
+        let q = prob.q;
+        let mut rec = Vec::new();
+        fit::thresholds_into(&self.params[..q], &mut rec);
+        rec.extend_from_slice(&self.params[q..]);
+        let mut b = Vec::new();
+        fit::thresholds_into(&fitted.params[..q], &mut b);
+        b.extend_from_slice(&fitted.params[q..]);
+        let (s1, s2) = prob
+            .v
+            .iter()
+            .fold((0.0, 0.0), |(a, b), &v| (a + v, b + v * v));
+        refit_rule::replay(&h, &[], &rec, &b, s2 / s1)
+    }
+
+    /// The leverage rules and the prior's share (the module docs), or the
+    /// decay's plateau.
+    fn settled_rules(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> bool {
+        if self.plateaued() {
+            return true;
+        }
+        let m = prob.m();
+        let (h, p) = Self::info_at(prob, fitted);
+        let mut l = Vec::new();
+        if !fit::factor(&h, m, &mut l) {
+            return false;
+        }
+        let Some(lev) = leverage(prob, &fitted.params, &l) else {
+            return false;
+        };
+        if !lev.settled(prob.n()) {
+            return false;
+        }
+        // The prior's share of each coordinate the rows touch.
+        let mut col = vec![0.0; m];
+        for e in (0..m).filter(|&e| fitted.gram[at(e, e)] > 0.0) {
+            for (i, c) in col.iter_mut().enumerate() {
+                *c = if i >= e { p[at(i, e)] } else { p[at(e, i)] };
+            }
+            fit::solve(&l, &mut col);
+            if !(col[e] <= refit_rule::H_CUT) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The decay's plateau since the last try (`refit_rule::plateaued`).
+    fn plateaued(&self) -> bool {
+        let tried = self.start.tried;
+        if tried == 0 {
+            return false;
+        }
+        let wd = self.cfg.buffer_width();
+        let mid = refit_rule::midway(tried) as usize;
+        let Some(row) = self.start.rows.chunks_exact(wd).nth(mid) else {
+            return false;
+        };
+        let now = self.start.decay;
+        refit_rule::plateaued(now / self.start.decay_tried, now / row[wd - 1])
+    }
+
+    /// Hold the buffer's decay product clear of the underflow: rescaled,
+    /// with every row's product at arrival, once it falls below `1e-150`.
+    fn renormalize(&mut self) {
+        let now = self.start.decay;
+        if now >= 1e-150 {
+            return;
+        }
+        let wd = self.cfg.buffer_width();
+        for r in self.start.rows.chunks_exact_mut(wd) {
+            r[wd - 1] = (r[wd - 1] / now).min(f64::MAX);
+        }
+        self.start.decay_tried = (self.start.decay_tried / now).min(f64::MAX);
+        self.start.decay = 1.0;
+    }
+
+    fn check_restored(&self) -> Result<(), StateError> {
+        let cfg = &self.cfg;
+        let (k, m, nc) = (cfg.n_features, cfg.n_params(), cfg.n_classes);
+        let wd = cfg.buffer_width();
+        let s = &self.start;
+        if self.params.len() != m
+            || self.gram.len() != m * (m + 1) / 2
+            || self.mean.len() != k + 1
+            || self.spread.len() != k
+            || !self.kish.fits(1)
+            || !crate::own_size::fits(&self.own_size, 1)
+            || s.rows.len() % wd != 0
+            || (s.done && !s.rows.is_empty())
+            || s.rows.len() / wd > cfg.room_rows() as usize
+        {
+            return Err(crate::model::damaged(
+                KIND,
+                "its running sums have the wrong shape",
+            ));
+        }
+        let finite = |v: &f64| v.is_finite();
+        let non_negative = |v: &f64| v.is_finite() && *v >= 0.0;
+        let row_ok = |r: &[f64]| {
+            let y = r[wd - 3];
+            r[..wd - 3].iter().all(finite)
+                && y >= 0.0
+                && y.fract() == 0.0
+                && y < nc as f64
+                && r[wd - 2] > 0.0
+                && r[wd - 2].is_finite()
+                && r[wd - 1] > 0.0
+        };
+        if !self.params.iter().all(finite)
+            || !self.gram.iter().all(finite)
+            || !self.mean.iter().all(finite)
+            || !self.spread.iter().all(non_negative)
+            || !non_negative(&self.w_sum)
+            || !non_negative(&self.w_label)
+            || !(0.0..=1.0).contains(&self.pull)
+            || !(s.decay > 0.0 && s.decay.is_finite())
+            || !(s.decay_tried > 0.0)
+            || !s.rows.chunks_exact(wd).all(row_ok)
+        {
+            return Err(crate::model::damaged(
+                KIND,
+                "its running sums hold a value no stream writes",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The standard error of a threshold's level on the log-odds scale at or
+/// under which the rows identify it: `glm`'s level rule, a quarter.
+const LEVEL_SE_CUT: f64 = 0.25;
+
+/// Whether the rows alone identify every threshold's level (the module
+/// docs): `n F̂_j (1 − F̂_j) ≥ 1/LEVEL_SE_CUT²` for each `j`, `F̂_j` the rows'
+/// weighted share of the classes at or below `j` and `n` their Kish count.
+fn levels_identified(prob: &Problem<'_>) -> bool {
+    let nc = prob.q + 1;
+    let mut by_class = vec![0.0; nc];
+    let (mut s1, mut s2) = (0.0, 0.0);
+    for i in 0..prob.n() {
+        let v = prob.v[i];
+        let (_, _, y) = prob.row(i, &[]);
+        by_class[y] += v;
+        s1 += v;
+        s2 += v * v;
+    }
+    if !(s1 > 0.0 && s2 > 0.0) {
+        return false;
+    }
+    let n = s1 * s1 / s2;
+    let need = 1.0 / (LEVEL_SE_CUT * LEVEL_SE_CUT);
+    let mut below = 0.0;
+    by_class[..prob.q].iter().all(|&w| {
+        below += w;
+        let f = below / s1;
+        n * f * (1.0 - f) >= need
+    })
+}
+
+/// Each buffered row's leverage `v_i Σ_c p_c |L⁻¹s_c|²` at the fit, `l`
+/// the factor of `H = G + P` (the module docs), read as `refit_rule`'s
+/// rules read a fit's.
+fn leverage(prob: &Problem<'_>, params: &[f64], l: &[f64]) -> Option<refit_rule::Leverage> {
+    let q = prob.q;
+    let (mut theta, mut cats, mut s) = (Vec::new(), Cats::default(), Vec::new());
+    fit::thresholds_into(&params[..q], &mut theta);
+    let beta = &params[q..];
+    let (mut h_max, mut edf, mut hi, mut s1, mut s2) = (0.0_f64, 0.0, 0usize, 0.0, 0.0);
+    for i in 0..prob.n() {
+        let v = prob.v[i];
+        s1 += v;
+        s2 += v * v;
+        if v <= 0.0 {
+            continue;
+        }
+        let (x, eta, _) = prob.row(i, beta);
+        cats.eval(prob.link, &theta, eta);
+        let mut h = 0.0;
+        for c in 0..=q {
+            if cats.p[c] > 0.0 {
+                fit::full_score(&cats, c, x, &mut s);
+                fit::forward(l, &mut s);
+                h += cats.p[c] * s.iter().map(|t| t * t).sum::<f64>();
+            }
+        }
+        let h = (v * h).min(1.0);
+        h_max = h_max.max(h);
+        edf += h;
+        if h > 0.5 * refit_rule::H_CUT {
+            hi += 1;
+        }
+    }
+    (s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {
+        h_max,
+        edf,
+        hi_count: hi,
+        n_kish: s1 * s1 / s2,
+    })
+}
+
+impl OnlineModel for Ordinal {
+    /// The start's wait: the rows do not yet determine the fit.
+    #[inline]
+    fn own_reason(&self) -> Reason {
+        if self.start.done {
+            Reason::None
+        } else {
+            Reason::NotIdentified
+        }
+    }
+
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.push(self.w_label);
+        true
+    }
+
+    fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &[self.w_label]);
+    }
+
+    fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&[self.w_label], out)
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        let lam = self.cfg.decay.factor(d_clock);
+        let n_eff = self.w_sum;
+        let mut work = std::mem::take(&mut self.work);
+        self.read(x, self.cfg.min_weight, &mut out.pred, &mut work);
+        self.work = work;
+        // Age the state by the row's clock step.
+        if lam != 1.0 {
+            for g in &mut self.gram {
+                *g *= lam;
+            }
+            self.pull = lam * self.pull + (1.0 - lam);
+            if !self.start.done {
+                self.start.decay *= lam;
+                self.renormalize();
+            }
+        }
+        let label = self.label(y);
+        if let Some(c) = label.filter(|_| weight > 0.0) {
+            let (xf, o) = split(&self.cfg, x);
+            let held = lam * self.w_label;
+            let steps = self.start.installed;
+            if steps {
+                // The prior at the last step, before the row moves it.
+                let unit_old = self.unit();
+                self.prior_grad(unit_old, true, 1.0);
+            }
+            let unit = crate::own_size::learn(&mut self.own_size, 1, 0, held, weight);
+            self.learn_moments(xf, o, held, weight);
+            if steps {
+                self.step_fit(xf, o, c, weight, unit);
+            }
+            if !self.start.done {
+                let s = &mut self.start;
+                s.rows.extend_from_slice(xf);
+                if self.cfg.offset {
+                    s.rows.push(o);
+                }
+                s.rows.extend_from_slice(&[c as f64, weight, s.decay]);
+                if self.buffered() >= self.start.next {
+                    self.try_start();
+                }
+            }
+        }
+        self.w_sum = lam * self.w_sum + weight;
+        let carried = label.is_some();
+        self.w_label = lam * self.w_label + if carried { weight } else { 0.0 };
+        if self.kish.is_on() {
+            self.kish.age(|_| carried, lam, weight);
+        }
+        out.n_eff = n_eff;
+        out.extra = None;
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = floor;
+        out
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
+        let mut pred = Vec::new();
+        self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default());
+        Step {
+            pred,
+            n_eff: self.w_sum,
+            ..Step::default()
+        }
+    }
+
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.buffer_bytes())
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::Ordinal(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::Ordinal(m) => {
+                let m = (**m).clone();
+                crate::model::check_cfg(KIND, m.cfg.validate())?;
+                m.check_restored()?;
+                Ok(m)
+            }
+            other => Err(StateError::WrongModel {
+                expected: KIND,
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        1
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        1 + self.cfg.n_classes
+    }
+}

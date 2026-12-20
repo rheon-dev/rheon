@@ -306,6 +306,7 @@ pub enum ModelState {
     KnnRegressor(Box<crate::KnnRegressor>),
     KnnClassifier(Box<crate::KnnClassifier>),
     Fm(Box<crate::Fm>),
+    Ordinal(Box<crate::Ordinal>),
 }
 
 #[derive(Debug, Error)]
@@ -471,6 +472,7 @@ impl ModelState {
             ModelState::KnnRegressor(_) => "knn_regressor",
             ModelState::KnnClassifier(_) => "knn_classifier",
             ModelState::Fm(_) => "fm",
+            ModelState::Ordinal(_) => "ordinal",
         }
     }
 }

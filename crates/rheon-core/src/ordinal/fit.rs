@@ -1,0 +1,511 @@
+//! The arithmetic of a cumulative-link row, and the penalized batch fit of
+//! a refit's buffer (`ordinal`'s module docs state both).
+//!
+//! Coordinates: the thresholds `θ_0 < … < θ_{q−1}` (`q = C − 1`), then the
+//! slopes `β_0 … β_{k−1}`; a Gram is packed lower, row by row, in these
+//! coordinates. The parameters are stored as statsmodels stores them, `a_0
+//! = θ_0` and `a_j = ln(θ_j − θ_{j−1})`, then `β`, so a threshold can never
+//! pass the next: a step solved in `θ` moves each increment by a factor
+//! `exp(Δ(θ_j − θ_{j−1}) / (θ_j − θ_{j−1}))` ([`apply_step`]), the first
+//! order of the additive move, which a gap that would close shrinks rather
+//! than crosses.
+
+use super::link::OrdinalLink;
+
+/// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
+#[inline]
+pub(crate) fn at(i: usize, j: usize) -> usize {
+    i * (i + 1) / 2 + j
+}
+
+/// The thresholds `θ` from the stored `a` (the module docs), into `out`.
+#[inline]
+pub(crate) fn thresholds_into(a: &[f64], out: &mut Vec<f64>) {
+    out.clear();
+    let mut t = 0.0;
+    for (j, &aj) in a.iter().enumerate() {
+        t = if j == 0 { aj } else { t + aj.exp() };
+        out.push(t);
+    }
+}
+
+/// One row's categories at a linear predictor `η`: each category's
+/// probability `p_c` and the two ratios its scores are made of, `A_c =
+/// f(θ_{c−1} − η)/p_c` (0 for the lowest) and `B_c = f(θ_c − η)/p_c` (0 for
+/// the highest), all formed in logarithms (`link`'s module docs).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Cats {
+    pub logp: Vec<f64>,
+    pub p: Vec<f64>,
+    pub a: Vec<f64>,
+    pub b: Vec<f64>,
+    lf: Vec<f64>,
+    ls: Vec<f64>,
+    ld: Vec<f64>,
+}
+
+impl Cats {
+    /// Fill the categories at thresholds `theta` and `eta`. A category
+    /// whose probability is 0 in the doubles (thresholds met, or a tail past
+    /// the underflow) reads `p = A = B = 0`: it carries no information, and
+    /// a row observed in it is one the model cannot score ([`Self::scored`]).
+    pub(crate) fn eval(&mut self, link: OrdinalLink, theta: &[f64], eta: f64) {
+        let q = theta.len();
+        let nc = q + 1;
+        self.lf.clear();
+        self.ls.clear();
+        self.ld.clear();
+        for &t in theta {
+            let (lf, ls, ld) = link.logs(t - eta);
+            self.lf.push(lf);
+            self.ls.push(ls);
+            self.ld.push(ld);
+        }
+        self.logp.clear();
+        self.p.clear();
+        self.a.clear();
+        self.b.clear();
+        for c in 0..nc {
+            let lp = if c == 0 {
+                self.lf[0]
+            } else if c == q {
+                self.ls[q - 1]
+            } else {
+                let (lo, hi) = (c - 1, c);
+                if theta[lo] - eta >= 0.0 {
+                    // Both in the upper tail: `S(a) − S(b)`.
+                    self.ls[lo] + (-(self.ls[hi] - self.ls[lo]).exp_m1()).ln()
+                } else if theta[hi] - eta <= 0.0 {
+                    // Both in the lower tail: `F(b) − F(a)`.
+                    self.lf[hi] + (-(self.lf[lo] - self.lf[hi]).exp_m1()).ln()
+                } else {
+                    // Astride: `1 − F(a) − S(b)`, each under a half.
+                    (1.0 - self.lf[lo].exp() - self.ls[hi].exp()).ln()
+                }
+            };
+            if lp.is_finite() {
+                let a = if c == 0 {
+                    0.0
+                } else {
+                    (self.ld[c - 1] - lp).exp()
+                };
+                let b = if c == q { 0.0 } else { (self.ld[c] - lp).exp() };
+                self.logp.push(lp);
+                self.p.push(lp.exp());
+                self.a.push(a);
+                self.b.push(b);
+            } else {
+                self.logp.push(f64::NEG_INFINITY);
+                self.p.push(0.0);
+                self.a.push(0.0);
+                self.b.push(0.0);
+            }
+        }
+    }
+
+    /// Whether a row observed in category `c` can be scored: its
+    /// probability a positive double and its ratios finite.
+    #[inline]
+    pub(crate) fn scored(&self, c: usize) -> bool {
+        self.logp[c].is_finite() && self.a[c].is_finite() && self.b[c].is_finite()
+    }
+
+    /// The score of category `c` on `(θ, η)`, added at `scale` into `g`'s
+    /// thresholds and returned for `η`: `∂ ln p_c/∂θ_c = B_c`, `∂ ln
+    /// p_c/∂θ_{c−1} = −A_c`, `∂ ln p_c/∂η = A_c − B_c`.
+    #[inline]
+    pub(crate) fn score_theta(&self, c: usize, scale: f64, g: &mut [f64]) -> f64 {
+        let q = self.p.len() - 1;
+        if c < q {
+            g[c] += scale * self.b[c];
+        }
+        if c > 0 {
+            g[c - 1] -= scale * self.a[c];
+        }
+        self.a[c] - self.b[c]
+    }
+}
+
+/// The expected information of one row on `(θ, η)` from its categories
+/// ([`Cats`]), added at weight `w` into the packed Gram `gram` of `q + k`
+/// coordinates, `η = x'β + o` mapping `η` onto the slopes:
+///
+/// ```text
+/// E_θθ[j, j]   = p_j B_j² + p_{j+1} A_{j+1}²
+/// E_θθ[j, j+1] = −p_{j+1} A_{j+1} B_{j+1}
+/// E_θη[j]      = p_j B_j (A_j − B_j) − p_{j+1} A_{j+1} (A_{j+1} − B_{j+1})
+/// E_ηη         = Σ_c p_c (A_c − B_c)²
+/// I            = [E_θθ, E_θη x'; x E_ηθ, E_ηη x x']
+/// ```
+pub(crate) fn add_info(cats: &Cats, x: &[f64], w: f64, gram: &mut [f64]) {
+    let q = cats.p.len() - 1;
+    let (p, a, b) = (&cats.p, &cats.a, &cats.b);
+    let mut e_hh = 0.0;
+    for c in 0..=q {
+        let d = a[c] - b[c];
+        e_hh += p[c] * d * d;
+    }
+    for j in 0..q {
+        gram[at(j, j)] += w * (p[j] * b[j] * b[j] + p[j + 1] * a[j + 1] * a[j + 1]);
+        if j + 1 < q {
+            gram[at(j + 1, j)] -= w * (p[j + 1] * a[j + 1] * b[j + 1]);
+        }
+        let e_th = p[j] * b[j] * (a[j] - b[j]) - p[j + 1] * a[j + 1] * (a[j + 1] - b[j + 1]);
+        let we = w * e_th;
+        for (i, &xi) in x.iter().enumerate() {
+            gram[at(q + i, j)] += we * xi;
+        }
+    }
+    let we = w * e_hh;
+    for (i, &xi) in x.iter().enumerate() {
+        let wx = we * xi;
+        let row = at(q + i, q);
+        for (l, &xl) in x[..=i].iter().enumerate() {
+            gram[row + l] += wx * xl;
+        }
+    }
+}
+
+/// Category `c`'s full score on `(θ, β)` at its row's features `x`, into
+/// `out` (`q + k`).
+pub(crate) fn full_score(cats: &Cats, c: usize, x: &[f64], out: &mut Vec<f64>) {
+    let q = cats.p.len() - 1;
+    out.clear();
+    out.resize(q + x.len(), 0.0);
+    let se = cats.score_theta(c, 1.0, out);
+    for (o, &xi) in out[q..].iter_mut().zip(x) {
+        *o = se * xi;
+    }
+}
+
+/// The prior every fit carries (`ordinal`'s module docs, *The prior*):
+/// `weight` pseudo-rows at the features' mean `mean` and the offsets' mean
+/// `offset`, spread evenly over the classes, and the slopes' ridge
+/// `ridge_i β_i²/2`.
+pub(crate) struct Prior<'a> {
+    pub weight: f64,
+    pub mean: &'a [f64],
+    pub offset: f64,
+    pub ridge: &'a [f64],
+}
+
+impl Prior<'_> {
+    fn eta(&self, beta: &[f64]) -> f64 {
+        self.mean
+            .iter()
+            .zip(beta)
+            .fold(self.offset, |s, (m, b)| s + m * b)
+    }
+
+    /// The prior's log density, up to a constant.
+    pub(crate) fn log(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+    ) -> f64 {
+        cats.eval(link, theta, self.eta(beta));
+        let nc = theta.len() + 1;
+        let mut s = 0.0;
+        for lp in &cats.logp {
+            s += lp;
+        }
+        let mut r = 0.0;
+        for (p, b) in self.ridge.iter().zip(beta) {
+            r += p * b * b;
+        }
+        self.weight * s / nc as f64 - 0.5 * r
+    }
+
+    /// The prior's gradient on `(θ, β)`, added at `scale` into `g`.
+    pub(crate) fn grad_into(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+        scale: f64,
+        g: &mut [f64],
+    ) {
+        if scale == 0.0 {
+            return;
+        }
+        let q = theta.len();
+        cats.eval(link, theta, self.eta(beta));
+        let each = scale * self.weight / (q + 1) as f64;
+        let mut se = 0.0;
+        for c in 0..=q {
+            se += cats.score_theta(c, each, g);
+        }
+        for ((gi, &mi), (&ri, &bi)) in g[q..]
+            .iter_mut()
+            .zip(self.mean)
+            .zip(self.ridge.iter().zip(beta))
+        {
+            *gi += each * se * mi - scale * ri * bi;
+        }
+    }
+
+    /// The prior's information, added into the packed `h`: its pseudo-rows'
+    /// expected information at the mean row, and the ridge's diagonal.
+    pub(crate) fn info_into(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+        h: &mut [f64],
+    ) {
+        let q = theta.len();
+        cats.eval(link, theta, self.eta(beta));
+        add_info(cats, self.mean, self.weight, h);
+        for (i, &r) in self.ridge.iter().enumerate() {
+            h[at(q + i, q + i)] += r;
+        }
+    }
+}
+
+/// `a + t·J⁻¹Δθ` (the module docs): the first threshold moved by `t Δθ_0`,
+/// each increment by the factor `exp(t (Δθ_j − Δθ_{j−1}) / e^{a_j})`, the
+/// slopes by `t Δβ`; into `out`.
+pub(crate) fn apply_step(params: &[f64], d: &[f64], q: usize, t: f64, out: &mut Vec<f64>) {
+    out.clear();
+    out.extend_from_slice(params);
+    if q > 0 {
+        out[0] += t * d[0];
+    }
+    for j in 1..q {
+        out[j] += t * (d[j] - d[j - 1]) / params[j].exp();
+    }
+    for (o, di) in out[q..].iter_mut().zip(&d[q..]) {
+        *o += t * di;
+    }
+}
+
+/// Cholesky factor of the packed `h` (`m` coordinates) into `l`, each
+/// pivot against its own diagonal (`expectile`'s floor): `false` where it
+/// has none.
+#[inline]
+pub(crate) fn factor(h: &[f64], m: usize, l: &mut Vec<f64>) -> bool {
+    crate::expectile::chol_factor_floor::<true>(h, m, l)
+}
+
+/// `L⁻¹ v` in place, `l` a packed lower factor.
+pub(crate) fn forward(l: &[f64], v: &mut [f64]) {
+    let m = v.len();
+    for i in 0..m {
+        let mut s = v[i];
+        for j in 0..i {
+            s -= l[at(i, j)] * v[j];
+        }
+        v[i] = s / l[at(i, i)];
+    }
+}
+
+/// `(L Lᵀ)⁻¹ v` in place.
+pub(crate) fn solve(l: &[f64], v: &mut [f64]) {
+    forward(l, v);
+    let m = v.len();
+    for i in (0..m).rev() {
+        let mut s = v[i];
+        for j in i + 1..m {
+            s -= l[at(j, i)] * v[j];
+        }
+        v[i] = s / l[at(i, i)];
+    }
+}
+
+/// The most passes a batch fit takes; one that takes them all is not
+/// converged, and is counted in the model's `solve_failures`.
+pub(crate) const FIT_PASSES: u32 = 100;
+
+/// The halvings a pass tries before its step is at the rounding.
+const HALVINGS: u32 = 40;
+
+/// The Newton decrement `g'H⁻¹g`, per unit of the fit's weight, at which a
+/// fit stops: below the rounding of a gradient summed over its rows
+/// (`1e-32` of their weight).
+const DECREMENT_STOP: f64 = 1e-20;
+
+/// The decrement per unit of weight at which a fit whose step no longer
+/// moves it, or no longer raises its objective, is converged: a standard
+/// error's `1e-5` in every direction.
+const DECREMENT_CONVERGED: f64 = 1e-10;
+
+/// A buffer's rows, each `[x (k), o (where offset), y, w, D]`, read at the
+/// decayed weights `v`, with the prior.
+pub(crate) struct Problem<'a> {
+    pub link: OrdinalLink,
+    pub q: usize,
+    pub k: usize,
+    pub offset: bool,
+    pub rows: &'a [f64],
+    pub width: usize,
+    pub v: &'a [f64],
+    pub prior: Prior<'a>,
+}
+
+/// What a batch fit found.
+#[derive(Debug, Clone)]
+pub(crate) struct Fitted {
+    pub params: Vec<f64>,
+    /// The rows' information at `params`, packed (the prior's not in it).
+    pub gram: Vec<f64>,
+    pub passes: u32,
+    pub converged: bool,
+}
+
+impl Problem<'_> {
+    pub(crate) fn m(&self) -> usize {
+        self.q + self.k
+    }
+
+    /// Row `i`'s features, linear predictor at `beta` and class.
+    #[inline]
+    pub(crate) fn row(&self, i: usize, beta: &[f64]) -> (&[f64], f64, usize) {
+        let r = &self.rows[i * self.width..(i + 1) * self.width];
+        let x = &r[..self.k];
+        let o = if self.offset { r[self.k] } else { 0.0 };
+        let y = r[self.k + usize::from(self.offset)] as usize;
+        let eta = x.iter().zip(beta).fold(o, |s, (a, b)| s + a * b);
+        (x, eta, y)
+    }
+
+    pub(crate) fn n(&self) -> usize {
+        self.v.len()
+    }
+
+    /// The penalized log-likelihood at `params`.
+    pub(crate) fn objective(&self, params: &[f64], theta: &mut Vec<f64>, cats: &mut Cats) -> f64 {
+        thresholds_into(&params[..self.q], theta);
+        let beta = &params[self.q..];
+        let mut s = 0.0;
+        for i in 0..self.n() {
+            if self.v[i] == 0.0 {
+                continue;
+            }
+            let (_, eta, y) = self.row(i, beta);
+            cats.eval(self.link, theta, eta);
+            if cats.scored(y) {
+                s += self.v[i] * cats.logp[y];
+            }
+        }
+        s + self.prior.log(self.link, theta, beta, cats)
+    }
+
+    /// The gradient (rows and prior) into `g` and the rows' information
+    /// into `gram`, at `params`. A row observed in a class of probability 0
+    /// in the doubles cannot be scored there and is passed over, in the
+    /// objective too ([`Cats::scored`]).
+    pub(crate) fn grad_info(
+        &self,
+        params: &[f64],
+        theta: &mut Vec<f64>,
+        cats: &mut Cats,
+        g: &mut Vec<f64>,
+        gram: &mut Vec<f64>,
+    ) {
+        let m = self.m();
+        g.clear();
+        g.resize(m, 0.0);
+        gram.clear();
+        gram.resize(m * (m + 1) / 2, 0.0);
+        thresholds_into(&params[..self.q], theta);
+        let beta = &params[self.q..];
+        for i in 0..self.n() {
+            let v = self.v[i];
+            if v == 0.0 {
+                continue;
+            }
+            let (x, eta, y) = self.row(i, beta);
+            cats.eval(self.link, theta, eta);
+            if !cats.scored(y) {
+                continue;
+            }
+            let se = v * cats.score_theta(y, v, g);
+            for (gi, &xi) in g[self.q..].iter_mut().zip(x) {
+                *gi += se * xi;
+            }
+            add_info(cats, x, v, gram);
+        }
+        self.prior.grad_into(self.link, theta, beta, cats, 1.0, g);
+    }
+
+    /// The penalized maximum likelihood fit from `start` by Fisher scoring
+    /// in `θ`, each step mapped to the stored parameters
+    /// ([`apply_step`]) and halved until the objective does not fall; it
+    /// stops at a Newton decrement below [`DECREMENT_STOP`] of the fit's
+    /// weight, and is converged there, or where its step no longer moves
+    /// it at a decrement below [`DECREMENT_CONVERGED`] of it.
+    pub(crate) fn fit(&self, start: &[f64]) -> Fitted {
+        let m = self.m();
+        let scale = self.v.iter().sum::<f64>() + self.prior.weight;
+        let (mut theta, mut cats) = (Vec::new(), Cats::default());
+        let (mut g, mut gram, mut h, mut l, mut d, mut cand) = (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut params = start.to_vec();
+        let mut converged = false;
+        let mut passes = 0;
+        while passes < FIT_PASSES {
+            passes += 1;
+            self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut gram);
+            h.clone_from(&gram);
+            self.prior
+                .info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
+            if !factor(&h, m, &mut l) {
+                break;
+            }
+            d.clone_from(&g);
+            solve(&l, &mut d);
+            let dec: f64 = g.iter().zip(&d).map(|(a, b)| a * b).sum();
+            if !dec.is_finite() {
+                break;
+            }
+            if dec <= DECREMENT_STOP * scale {
+                converged = true;
+                break;
+            }
+            let near = dec <= DECREMENT_CONVERGED * scale;
+            let l0 = self.objective(&params, &mut theta, &mut cats);
+            let mut t = 1.0;
+            let mut taken = false;
+            for _ in 0..HALVINGS {
+                apply_step(&params, &d, self.q, t, &mut cand);
+                if cand.iter().all(|v| v.is_finite()) {
+                    let l1 = self.objective(&cand, &mut theta, &mut cats);
+                    // Near the optimum a step that does not raise the
+                    // objective is at its rounding: the fit has stalled.
+                    if l1 > l0 || (l1 == l0 && !near) {
+                        taken = true;
+                        break;
+                    }
+                }
+                t *= 0.5;
+            }
+            if !taken {
+                converged = near;
+                break;
+            }
+            if cand == params {
+                converged = near;
+                break;
+            }
+            std::mem::swap(&mut params, &mut cand);
+        }
+        // The rows' information at the fit it stopped at.
+        self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut gram);
+        Fitted {
+            params,
+            gram,
+            passes,
+            converged,
+        }
+    }
+}

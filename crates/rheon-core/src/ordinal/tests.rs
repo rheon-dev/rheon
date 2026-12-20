@@ -1,0 +1,708 @@
+use super::*;
+use crate::oracle;
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(s: &mut u64) -> f64 {
+    let (u, v) = (lcg(s), lcg(s));
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// A latent-variable draw: `y* = x'β + o + ε`, `ε` of the link's
+/// distribution, the class the count of thresholds below `y*`.
+fn draw(s: &mut u64, link: OrdinalLink, beta: &[f64], theta: &[f64], x: &[f64], o: f64) -> usize {
+    let u = lcg(s);
+    let e = link.quantile(u);
+    let y = x.iter().zip(beta).fold(o, |a, (x, b)| a + x * b) + e;
+    theta.iter().filter(|&&t| t < y).count()
+}
+
+/// `n` rows of `k` normal features (feature `i` about `i/2`), offsets when
+/// `offset`.
+fn rows(
+    seed: u64,
+    n: usize,
+    link: OrdinalLink,
+    beta: &[f64],
+    theta: &[f64],
+    offset: bool,
+) -> Vec<(Vec<f64>, usize)> {
+    let mut s = seed;
+    (0..n)
+        .map(|_| {
+            let mut x: Vec<f64> = (0..beta.len())
+                .map(|i| 0.5 * i as f64 + normal(&mut s))
+                .collect();
+            let o = if offset { 0.3 * normal(&mut s) } else { 0.0 };
+            let y = draw(&mut s, link, beta, theta, &x, o);
+            if offset {
+                x.push(o);
+            }
+            (x, y)
+        })
+        .collect()
+}
+
+fn cfg(k: usize, c: usize, link: OrdinalLink) -> OrdinalCfg {
+    OrdinalCfg {
+        n_features: k,
+        n_classes: c,
+        link,
+        ..OrdinalCfg::default()
+    }
+}
+
+fn run(m: &mut Ordinal, data: &[(Vec<f64>, usize)]) -> Vec<Step> {
+    data.iter()
+        .map(|(x, y)| m.step(x, &[Some(*y as f64)], 1.0, 1.0))
+        .collect()
+}
+
+const LINKS: [OrdinalLink; 3] = [
+    OrdinalLink::Logit,
+    OrdinalLink::Probit,
+    OrdinalLink::Cloglog,
+];
+
+/// A packed lower triangle of `m` coordinates as a dense row-major matrix.
+fn dense(p: &[f64], m: usize) -> Vec<f64> {
+    let mut d = vec![0.0; m * m];
+    for i in 0..m {
+        for j in 0..=i {
+            d[i * m + j] = p[fit::at(i, j)];
+            d[j * m + i] = p[fit::at(i, j)];
+        }
+    }
+    d
+}
+
+/// Each category's probability, scores and information against their
+/// definitions: `p_c` a difference of `F` in plain arithmetic, the scores
+/// central differences of `ln p_c`, and the information `Σ_c p_c s_c s_c'`
+/// summed from the scores themselves.
+#[test]
+fn the_categories_are_the_definition() {
+    let theta = [-1.3, -0.2, 0.9, 2.4];
+    let x = [0.7, -1.1];
+    for link in LINKS {
+        for &eta in &[-2.0, -0.4, 0.0, 0.8, 3.1] {
+            let mut cats = Cats::default();
+            cats.eval(link, &theta, eta);
+            let cdf = |u: f64| link.logs(u).0.exp();
+            let mut sum = 0.0;
+            for c in 0..=theta.len() {
+                let lo = if c == 0 { 0.0 } else { cdf(theta[c - 1] - eta) };
+                let hi = if c == theta.len() {
+                    1.0
+                } else {
+                    cdf(theta[c] - eta)
+                };
+                assert!((cats.p[c] - (hi - lo)).abs() < 1e-14, "{link:?} {eta} {c}");
+                sum += cats.p[c];
+            }
+            assert!((sum - 1.0).abs() < 1e-14);
+            // Scores by central differences of `ln p_c` in each `θ_j` and `η`.
+            let h = 1e-6;
+            for c in 0..=theta.len() {
+                let mut g = vec![0.0; theta.len()];
+                let se = cats.score_theta(c, 1.0, &mut g);
+                let lp = |t: &[f64], e: f64| {
+                    let mut k = Cats::default();
+                    k.eval(link, t, e);
+                    k.logp[c]
+                };
+                let d_eta = (lp(&theta, eta + h) - lp(&theta, eta - h)) / (2.0 * h);
+                assert!(
+                    (d_eta - se).abs() < 1e-6,
+                    "{link:?} {eta} {c}: {d_eta} {se}"
+                );
+                for j in 0..theta.len() {
+                    let (mut up, mut dn) = (theta, theta);
+                    up[j] += h;
+                    dn[j] -= h;
+                    let d = (lp(&up, eta) - lp(&dn, eta)) / (2.0 * h);
+                    assert!((d - g[j]).abs() < 1e-6, "{link:?} {eta} {c} {j}");
+                }
+            }
+            // The information against the outer products of the full scores.
+            let m = theta.len() + x.len();
+            let mut gram = vec![0.0; m * (m + 1) / 2];
+            fit::add_info(&cats, &x, 2.5, &mut gram);
+            let mut s = Vec::new();
+            let mut want = vec![0.0; m * m];
+            for c in 0..=theta.len() {
+                fit::full_score(&cats, c, &x, &mut s);
+                for i in 0..m {
+                    for j in 0..m {
+                        want[i * m + j] += 2.5 * cats.p[c] * s[i] * s[j];
+                    }
+                }
+            }
+            let got = dense(&gram, m);
+            for (a, b) in got.iter().zip(&want) {
+                assert!((a - b).abs() < 1e-12 * (1.0 + b.abs()), "{link:?} {eta}");
+            }
+        }
+    }
+}
+
+/// A category far in either tail keeps its digits: its logarithm against
+/// the tail's own (a single threshold's `ln F` or `ln S`), where `1 − F`
+/// would be 0.
+#[test]
+fn a_far_category_keeps_its_digits() {
+    for link in LINKS {
+        let mut cats = Cats::default();
+        cats.eval(link, &[-1.0, 0.0], 40.0);
+        // The top class holds nearly all; the lowest is `F(−41)`.
+        assert_eq!(cats.logp[0], link.logs(-41.0).0, "{link:?}");
+        assert!(cats.logp[0].is_finite() || link == OrdinalLink::Cloglog);
+        assert!(cats.logp[1].is_finite(), "{link:?} {:?}", cats.logp);
+        if link != OrdinalLink::Cloglog {
+            assert!(cats.scored(1), "{link:?}");
+        }
+    }
+    // Two thresholds that meet leave a class of probability 0: not scored.
+    let mut cats = Cats::default();
+    cats.eval(OrdinalLink::Logit, &[0.5, 0.5], 0.0);
+    assert_eq!(cats.p[1], 0.0);
+    assert!(!cats.scored(1) && cats.scored(0) && cats.scored(2));
+}
+
+/// The stored thresholds are the first and the logs of the increments:
+/// any step keeps them ordered, and a step of 0 moves nothing.
+#[test]
+fn a_step_keeps_the_thresholds_ordered() {
+    let a = [0.3, (0.5f64).ln(), (2.0f64).ln(), 0.7];
+    let mut theta = Vec::new();
+    fit::thresholds_into(&a[..3], &mut theta);
+    assert_eq!(theta, vec![0.3, 0.8, 2.8]);
+    let mut out = Vec::new();
+    // A step that would carry the second threshold past the third.
+    fit::apply_step(&a, &[0.0, 5.0, 0.0, 1.0], 3, 1.0, &mut out);
+    fit::thresholds_into(&out[..3], &mut theta);
+    assert!(theta.windows(2).all(|w| w[0] < w[1]), "{theta:?}");
+    assert_eq!(out[3], 1.7);
+    // A small step is the additive one to first order.
+    fit::apply_step(&a, &[1e-7, 2e-7, -1e-7, 0.0], 3, 1.0, &mut out);
+    fit::thresholds_into(&out[..3], &mut theta);
+    for (t, want) in theta.iter().zip([0.3 + 1e-7, 0.8 + 2e-7, 2.8 - 1e-7]) {
+        assert!((t - want).abs() < 1e-12, "{t} {want}");
+    }
+    fit::apply_step(&a, &[0.0; 4], 3, 1.0, &mut out);
+    assert_eq!(out, a);
+}
+
+fn moments(data: &[(Vec<f64>, usize)], k: usize, offset: bool) -> (Vec<f64>, Vec<f64>) {
+    let n = data.len() as f64;
+    let mut mean = vec![0.0; k + 1];
+    for (x, _) in data {
+        for i in 0..k {
+            mean[i] += x[i] / n;
+        }
+        if offset {
+            mean[k] += x[k] / n;
+        }
+    }
+    let mut spread = vec![0.0; k];
+    for (x, _) in data {
+        for i in 0..k {
+            spread[i] += (x[i] - mean[i]).powi(2) / n;
+        }
+    }
+    (mean, spread)
+}
+
+/// The buffer of `data` at unit weights, as a refit holds it.
+fn buffer(data: &[(Vec<f64>, usize)], offset: bool) -> Vec<f64> {
+    let mut rows = Vec::new();
+    for (x, y) in data {
+        rows.extend_from_slice(x);
+        if !offset {
+            debug_assert!(!x.is_empty());
+        }
+        rows.extend_from_slice(&[*y as f64, 1.0, 1.0]);
+    }
+    rows
+}
+
+/// The batch fit at unit weights and the default prior, with its `H =
+/// G + P` dense.
+fn batch(
+    data: &[(Vec<f64>, usize)],
+    link: OrdinalLink,
+    k: usize,
+    nc: usize,
+    offset: bool,
+    start: &[f64],
+) -> (fit::Fitted, Vec<f64>) {
+    let (mean, spread) = moments(data, k, offset);
+    let c = OrdinalCfg {
+        offset,
+        ..cfg(k, nc, link)
+    };
+    let mut ridge = Vec::new();
+    Ordinal::ridge_into(&c, 1.0, &mean, &spread, &mut ridge);
+    let rows = buffer(data, offset);
+    let v = vec![1.0; data.len()];
+    let prob = Problem {
+        link,
+        q: nc - 1,
+        k,
+        offset,
+        rows: &rows,
+        width: c.buffer_width(),
+        v: &v,
+        prior: Prior {
+            weight: c.ridge,
+            mean: &mean[..k],
+            offset: mean[k],
+            ridge: &ridge,
+        },
+    };
+    let fitted = prob.fit(start);
+    let (h, _) = Ordinal::info_at(&prob, &fitted);
+    let m = nc - 1 + k;
+    (fitted, dense(&h, m))
+}
+
+/// The batch fit is the penalized optimum: the objective's gradient in
+/// the stored parameters, by central differences of the objective alone,
+/// is 0 at it to the differences' own error, and it converges from a
+/// start far from it.
+#[test]
+fn the_batch_fit_is_the_penalized_optimum() {
+    for link in LINKS {
+        let data = rows(11, 400, link, &[0.8, -0.4], &[-0.7, 0.6, 1.5], false);
+        let start = [0.0, 0.0, 0.0, 0.0, 0.0];
+        let (fitted, _) = batch(&data, link, 2, 4, false, &start);
+        assert!(fitted.converged, "{link:?} {}", fitted.passes);
+        let (mean, spread) = moments(&data, 2, false);
+        let c = cfg(2, 4, link);
+        let mut ridge = Vec::new();
+        Ordinal::ridge_into(&c, 1.0, &mean, &spread, &mut ridge);
+        let rows = buffer(&data, false);
+        let v = vec![1.0; data.len()];
+        let prob = Problem {
+            link,
+            q: 3,
+            k: 2,
+            offset: false,
+            rows: &rows,
+            width: c.buffer_width(),
+            v: &v,
+            prior: Prior {
+                weight: 1.0,
+                mean: &mean[..2],
+                offset: 0.0,
+                ridge: &ridge,
+            },
+        };
+        let (mut t, mut cats) = (Vec::new(), Cats::default());
+        let h = 1e-5;
+        for e in 0..5 {
+            let (mut up, mut dn) = (fitted.params.clone(), fitted.params.clone());
+            up[e] += h;
+            dn[e] -= h;
+            let d = (prob.objective(&up, &mut t, &mut cats)
+                - prob.objective(&dn, &mut t, &mut cats))
+                / (2.0 * h);
+            assert!(d.abs() < 1e-5, "{link:?} {e}: {d}");
+        }
+    }
+}
+
+/// The stream's fit at no decay is the batch fit of its rows: the
+/// recursion run on from the start's commit, within a tenth of the batch
+/// fit's standard error in every direction, and that fit within four
+/// standard errors of the truth.
+#[test]
+fn the_stream_finds_the_batch_fit_and_the_truth() {
+    let beta = [1.0, -0.5];
+    let theta = [-1.0, 0.5, 2.0];
+    for link in LINKS {
+        let data = rows(3, 4000, link, &beta, &theta, false);
+        let mut m = Ordinal::new(cfg(2, 4, link)).unwrap();
+        run(&mut m, &data);
+        assert!(m.started() && m.solve_failures() == 0, "{link:?}");
+        let (fitted, h) = batch(&data, link, 2, 4, false, m.params());
+        assert!(fitted.converged);
+        let mut b = Vec::new();
+        fit::thresholds_into(&fitted.params[..3], &mut b);
+        b.extend_from_slice(&fitted.params[3..]);
+        let mut rec = m.thresholds();
+        rec.extend_from_slice(m.slopes());
+        let gap: Vec<f64> = rec.iter().zip(&b).map(|(r, f)| r - f).collect();
+        let l = oracle::quad_form(&oracle::inverse(&oracle::inverse(&h)), &gap)
+            .max(0.0)
+            .sqrt();
+        assert!(l < 0.1, "{link:?}: {l} {rec:?} {b:?}");
+        let cov = oracle::inverse(&h);
+        let truth: Vec<f64> = theta.iter().chain(&beta).copied().collect();
+        for e in 0..5 {
+            let z = (b[e] - truth[e]) / cov[e * 5 + e].sqrt();
+            assert!(z.abs() < 4.0, "{link:?} {e}: {z}");
+        }
+    }
+}
+
+/// Before the start commits every prediction is withheld as not
+/// identified; after, each row's probabilities sum to 1 and its class is
+/// the most probable one.
+#[test]
+fn predictions_wait_for_the_start() {
+    let data = rows(
+        5,
+        1500,
+        OrdinalLink::Logit,
+        &[0.6, 0.9],
+        &[-0.5, 0.4],
+        false,
+    );
+    let mut m = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
+    let mut seen = false;
+    for (x, y) in &data {
+        let before = m.started();
+        assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
+        let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        let p = m.predict(x, 0.0);
+        if before {
+            seen = true;
+            assert!(s.pred.iter().all(|v| !v.is_nan()));
+            let sum: f64 = s.pred[1..].iter().sum();
+            assert!((sum - 1.0).abs() < 1e-14);
+            let best = (0..3).fold(0, |b, c| if s.pred[1 + c] > s.pred[1 + b] { c } else { b });
+            assert_eq!(s.pred[0], best as f64);
+        } else {
+            assert!(s.pred.iter().all(|v| v.is_nan()));
+        }
+        assert_eq!(p.pred.len(), 4);
+    }
+    assert!(seen);
+}
+
+/// The prediction is the step's, read before the row: `predict` on the
+/// state before a row gives the step's output bit for bit.
+#[test]
+fn ordinal_predict_is_the_step() {
+    let data = rows(8, 800, OrdinalLink::Probit, &[0.6, -0.3], &[0.0, 1.0], true);
+    let mut m = Ordinal::new(OrdinalCfg {
+        offset: true,
+        ..cfg(2, 3, OrdinalLink::Probit)
+    })
+    .unwrap();
+    for (x, y) in &data {
+        let p = m.predict(x, 1.0);
+        let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert_eq!(p.pred.len(), s.pred.len());
+        for (a, b) in p.pred.iter().zip(&s.pred) {
+            assert!(a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()));
+        }
+        assert_eq!(p.n_eff, s.n_eff);
+    }
+    assert!(m.started());
+}
+
+/// A row of weight 0, a null label and a class outside the declared ones
+/// each teach nothing: with no clock step, the state is the one the
+/// stream without them leaves, to the bit.
+#[test]
+fn rows_that_teach_nothing_leave_the_state() {
+    let data = rows(9, 600, OrdinalLink::Logit, &[0.6, -0.3], &[0.0, 1.0], false);
+    let c = OrdinalCfg {
+        decay: Decay::Halflife(200.0),
+        ..cfg(2, 3, OrdinalLink::Logit)
+    };
+    let mut a = Ordinal::new(c.clone()).unwrap();
+    let mut b = Ordinal::new(c).unwrap();
+    for (i, (x, y)) in data.iter().enumerate() {
+        a.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        b.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        if i % 7 == 0 {
+            b.step(x, &[Some(*y as f64)], 0.0, 0.0);
+            b.step(x, &[None], 0.0, 1.0);
+            b.step(x, &[Some(5.0)], 0.0, 1.0);
+            b.step(x, &[Some(0.5)], 0.0, 1.0);
+        }
+    }
+    assert!(a.started());
+    let (sa, sb) = (a.state(), b.state());
+    let (ModelState::Ordinal(ma), ModelState::Ordinal(mb)) = (&sa.model, &sb.model) else {
+        unreachable!()
+    };
+    assert_eq!(ma.params, mb.params);
+    assert_eq!(ma.gram, mb.gram);
+    assert_eq!(ma.w_label, mb.w_label);
+    assert_eq!(ma.mean, mb.mean);
+}
+
+/// Every weight scaled by a constant leaves the fit and its predictions:
+/// the prior scales with the weights' own size.
+#[test]
+fn the_weights_scale_out() {
+    let data = rows(
+        12,
+        1200,
+        OrdinalLink::Cloglog,
+        &[0.6, -0.3],
+        &[0.0, 1.0],
+        false,
+    );
+    let c = OrdinalCfg {
+        decay: Decay::Halflife(500.0),
+        ..cfg(2, 3, OrdinalLink::Cloglog)
+    };
+    let mut a = Ordinal::new(c.clone()).unwrap();
+    let mut b = Ordinal::new(c).unwrap();
+    let mut s = 4u64;
+    for (x, y) in &data {
+        let w = 0.5 + lcg(&mut s);
+        let pa = a.step(x, &[Some(*y as f64)], 1.0, w);
+        let pb = b.step(x, &[Some(*y as f64)], 1.0, 1000.0 * w);
+        for (u, v) in pa.pred.iter().zip(&pb.pred) {
+            assert!(
+                (u - v).abs() <= 1e-9 || (u.is_nan() && v.is_nan()),
+                "{u} {v}"
+            );
+        }
+    }
+    assert!(a.started());
+    for (u, v) in a.params().iter().zip(b.params()) {
+        assert!((u - v).abs() < 1e-9, "{u} {v}");
+    }
+}
+
+/// An offset is a known part of `η`: every offset moved by a constant
+/// moves every threshold by it and nothing else.
+#[test]
+fn an_offset_moves_the_thresholds() {
+    let data = rows(
+        13,
+        1500,
+        OrdinalLink::Logit,
+        &[0.8, -0.2],
+        &[-0.4, 0.9],
+        true,
+    );
+    let shifted: Vec<(Vec<f64>, usize)> = data
+        .iter()
+        .map(|(x, y)| {
+            let mut x = x.clone();
+            x[2] += 3.0;
+            (x, *y)
+        })
+        .collect();
+    let c = OrdinalCfg {
+        offset: true,
+        ..cfg(2, 3, OrdinalLink::Logit)
+    };
+    let mut a = Ordinal::new(c.clone()).unwrap();
+    let mut b = Ordinal::new(c).unwrap();
+    let (oa, ob) = (run(&mut a, &data), run(&mut b, &shifted));
+    for (u, v) in oa.iter().zip(&ob) {
+        for (p, q) in u.pred.iter().zip(&v.pred) {
+            assert!((p - q).abs() < 1e-9 || (p.is_nan() && q.is_nan()));
+        }
+    }
+    for (u, v) in a.thresholds().iter().zip(b.thresholds()) {
+        assert!((u + 3.0 - v).abs() < 1e-9, "{u} {v}");
+    }
+    for (u, v) in a.slopes().iter().zip(b.slopes()) {
+        assert!((u - v).abs() < 1e-9);
+    }
+}
+
+/// Under a half-life the fit follows a change of slope.
+#[test]
+fn a_half_life_follows_a_change() {
+    let theta = [-0.5, 0.5];
+    let mut data = rows(14, 3000, OrdinalLink::Logit, &[1.0, 0.0], &theta, false);
+    data.extend(rows(
+        15,
+        3000,
+        OrdinalLink::Logit,
+        &[-1.0, 0.0],
+        &theta,
+        false,
+    ));
+    let mut m = Ordinal::new(OrdinalCfg {
+        decay: Decay::Halflife(300.0),
+        ..cfg(2, 3, OrdinalLink::Logit)
+    })
+    .unwrap();
+    run(&mut m, &data);
+    assert!((m.slopes()[0] + 1.0).abs() < 0.3, "{:?}", m.slopes());
+    let mut n = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
+    run(&mut n, &data);
+    assert!(n.slopes()[0].abs() < 0.3, "{:?}", n.slopes());
+}
+
+/// A feature that separates the classes, and a class no row takes, leave
+/// a finite fit: the prior holds both.
+#[test]
+fn separation_and_an_empty_class_stay_finite() {
+    let mut s = 21u64;
+    let data: Vec<(Vec<f64>, usize)> = (0..2000)
+        .map(|_| {
+            let x = normal(&mut s);
+            (vec![x, normal(&mut s)], usize::from(x > 0.0) * 2)
+        })
+        .collect();
+    let mut m = Ordinal::new(OrdinalCfg {
+        max_state_bytes: Some(20_000),
+        ..cfg(2, 4, OrdinalLink::Logit)
+    })
+    .unwrap();
+    let out = run(&mut m, &data);
+    assert!(m.started() && m.refit_status()[0].at_room);
+    assert!(m.params().iter().all(|p| p.is_finite()));
+    let last = out.last().unwrap();
+    assert!(last.pred.iter().all(|p| p.is_finite()));
+    assert!(last.pred[4] > 0.0 && last.pred[2] > 0.0);
+}
+
+/// The start's buffer never passes the room the cap gives it; a start the
+/// rules never settle commits there, and says so.
+#[test]
+fn the_buffer_stays_in_its_room() {
+    // A class taken once in a thousand rows holds its threshold on the
+    // prior: the rules wait, and the room ends the wait.
+    let mut s = 31u64;
+    let data: Vec<(Vec<f64>, usize)> = (0..3000)
+        .map(|_| {
+            let x = normal(&mut s);
+            let u = lcg(&mut s);
+            let y = if u < 0.001 {
+                2
+            } else {
+                usize::from(u < 0.5 + 0.2 * x.tanh())
+            };
+            (vec![x], y)
+        })
+        .collect();
+    let c = OrdinalCfg {
+        max_state_bytes: Some(8 * 4 * 300),
+        ..cfg(1, 3, OrdinalLink::Logit)
+    };
+    assert_eq!(c.room_rows(), 300);
+    let mut m = Ordinal::new(c).unwrap();
+    for (x, y) in &data {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(m.buffered() <= 300 && m.buffer_bytes() <= 8 * 4 * 300);
+    }
+    assert!(m.started());
+    assert_eq!(m.buffered(), 0);
+    assert!(m.refit_status()[0].at_room, "{:?}", m.refit_status());
+}
+
+#[test]
+fn settings_out_of_range_are_refused() {
+    let ok = cfg(2, 3, OrdinalLink::Logit);
+    assert!(ok.validate().is_ok());
+    for (bad, word) in [
+        (
+            OrdinalCfg {
+                n_classes: 1,
+                ..ok.clone()
+            },
+            "at least 2 classes",
+        ),
+        (
+            OrdinalCfg {
+                n_features: 0,
+                ..ok.clone()
+            },
+            "at least one feature",
+        ),
+        (
+            OrdinalCfg {
+                ridge: 0.0,
+                ..ok.clone()
+            },
+            "ridge",
+        ),
+        (
+            OrdinalCfg {
+                ridge: f64::INFINITY,
+                ..ok.clone()
+            },
+            "ridge",
+        ),
+        (
+            OrdinalCfg {
+                min_weight: -1.0,
+                ..ok.clone()
+            },
+            "min_weight",
+        ),
+        (
+            OrdinalCfg {
+                decay: Decay::Halflife(0.0),
+                ..ok.clone()
+            },
+            "half_life",
+        ),
+        (
+            OrdinalCfg {
+                max_state_bytes: Some(100),
+                ..ok.clone()
+            },
+            "max_state_bytes",
+        ),
+    ] {
+        let e = Ordinal::new(bad).unwrap_err();
+        assert!(e.contains(word), "{e}");
+    }
+}
+
+/// A state round-trips, and continues to the bit; a state whose parts
+/// have the wrong shape or hold values no stream writes is refused.
+#[test]
+fn a_state_round_trips_and_a_damaged_one_is_refused() {
+    let data = rows(
+        17,
+        700,
+        OrdinalLink::Logit,
+        &[0.6, -0.3],
+        &[0.0, 1.0],
+        false,
+    );
+    let mut m = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
+    for at in [40usize, 699] {
+        let mut m2 = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
+        run(&mut m2, &data[..at]);
+        let bytes = rmp_serde::to_vec_named(&m2.state()).unwrap();
+        let mut r = Ordinal::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert_eq!(r, m2);
+        let (x, y) = &data[at];
+        let (a, b) = (
+            m2.step(x, &[Some(*y as f64)], 1.0, 1.0),
+            r.step(x, &[Some(*y as f64)], 1.0, 1.0),
+        );
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert_eq!(r, m2);
+    }
+    run(&mut m, &data[..100]);
+    let damage: [fn(&mut Ordinal); 6] = [
+        |m| m.params.pop().map(|_| ()).unwrap(),
+        |m| m.gram.push(0.0),
+        |m| m.spread[0] = -1.0,
+        |m| m.params[0] = f64::NAN,
+        |m| m.start.rows.push(1.0),
+        |m| {
+            let w = m.cfg.buffer_width();
+            m.start.rows[w - 3] = 7.0;
+        },
+    ];
+    for (i, d) in damage.iter().enumerate() {
+        let mut bad = m.clone();
+        d(&mut bad);
+        let e = Ordinal::restore(&bad.state()).unwrap_err();
+        assert!(e.to_string().contains("ordinal"), "{i}: {e}");
+    }
+}
