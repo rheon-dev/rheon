@@ -197,6 +197,10 @@ pub enum Extra {
     /// (`emit_n_dropped`). Never NaN: the count is the state's, known at
     /// every row.
     Counts { counts: Vec<f64> },
+    /// `tobit`: per target the censored mean `E[y | x]`, then per target
+    /// the chance of censoring, read before the row; NaN where the
+    /// prediction is withheld or the row's limits are not ordered.
+    Tobit { values: Vec<f64> },
 }
 
 /// The coefficients' sampling variances ([`OnlineModel::coef_variance`]),
@@ -307,6 +311,7 @@ pub enum ModelState {
     KnnClassifier(Box<crate::KnnClassifier>),
     Fm(Box<crate::Fm>),
     DynamicFactor(Box<crate::DynamicFactor>),
+    Tobit(Box<crate::Tobit>),
 }
 
 #[derive(Debug, Error)]
@@ -473,6 +478,7 @@ impl ModelState {
             ModelState::KnnClassifier(_) => "knn_classifier",
             ModelState::Fm(_) => "fm",
             ModelState::DynamicFactor(_) => "dynamic_factor",
+            ModelState::Tobit(_) => "tobit",
         }
     }
 }
@@ -930,7 +936,8 @@ pub(crate) fn reports_nothing(mut s: Step) -> Step {
         Some(Extra::Huber { scale }) => scale.fill(f64::NAN),
         Some(Extra::VectorAr { values })
         | Some(Extra::Kalman { values })
-        | Some(Extra::LeafInterval { values }) => values.fill(f64::NAN),
+        | Some(Extra::LeafInterval { values })
+        | Some(Extra::Tobit { values }) => values.fill(f64::NAN),
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),
         Some(Extra::Glm { se_eta }) => se_eta.fill(f64::NAN),
