@@ -81,6 +81,9 @@ LEFT_OUT = {
     "is read inside the fit, which is what it is for",
     "glm": "takes counts, never negative: its target cannot cross zero, and a "
     "negative one is refused by name",
+    "tobit": "censors its target at a limit, 0 by default: the side below it is "
+    "recorded as the limit, not as a value whose sign could be scored, and the mirror of a "
+    "lower limit is an upper one, another model",
     "hoeffding_tree_regressor": "does not decay past history, so a drifting level is averaged "
     "across the entire stream rather than tracked",
     "amf_regressor": "does not decay past history, so a drifting level is averaged "

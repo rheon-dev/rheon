@@ -9653,6 +9653,21 @@ dataset = ""
 ideal = 0.0
 n = 50
 
+[group."tobit.truth"]
+tests = [
+    "tests/test_tobit.py::test_truth_30_seed_grid",
+]
+oracles = { "scipy" = "1.18.1" }
+dataset = ""
+
+[case."tobit.truth.gap_to_scipy_in_se"]
+ideal = 0.0
+n = 30
+
+[case."tobit.truth.gap_to_truth_in_se"]
+ideal = 0.0
+n = 30
+
 # --- raises
 
 [[raised]]

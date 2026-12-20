@@ -1218,9 +1218,9 @@ impl AnyModel {
             AnyModel::Glm(m) => Some(m.coefficients()),
             // Absent until a target has a fit.
             AnyModel::Expectile(m) => m.has_fit().then(|| m.coefficients()),
-            // Each target's intercept, slopes and `σ`; NaN until its start
-            // takes a fit.
-            AnyModel::Tobit(m) => Some(m.coefficients()),
+            // Each target's intercept, slopes and `σ`: absent until a
+            // target has a fit, and NaN for a target still without one.
+            AnyModel::Tobit(m) => m.has_fit().then(|| m.coefficients()),
             AnyModel::Holt(m) => Some(m.coefficients()),
             // The centres, k rows of p; absent until seeded.
             AnyModel::KMeans(m) => m.coefficients(),

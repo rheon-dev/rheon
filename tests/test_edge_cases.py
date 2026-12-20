@@ -25,6 +25,7 @@ _NO_SOLVE_SCHEDULE = {
     "pa",
     "holt",
     "glm",
+    "tobit",
     "expectile",
     "ar",
     "isotonic",
@@ -56,6 +57,7 @@ MODELS = [
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01}),
     ("fm", {"n_factors": 3, "learning_rate": 0.02}),
+    ("tobit", {}),
     ("pa", {}),
     ("glm", {}),
     ("expectile", {"expectile": 0.8}),
@@ -201,10 +203,11 @@ class TestWeights:
             x0=np.linspace(1.0, 2.0, n),
             y0=np.linspace(2.0, 4.0, n),
         )
-        if model == "sarima":
+        if model in ("sarima", "tobit"):
             # A target its feature gives exactly has innovations of variance
             # 0, whose likelihood has no maximum: its start is withheld on
-            # every row (held in the sarima tests). A noisy one opens.
+            # every row (held in the sarima and tobit tests). A noisy one
+            # opens.
             base["y0"] = base["y0"] + 0.1 * np.random.default_rng(4).standard_normal(n)
         if model == "glm":
             # Isolate min_weight from glm's event-count level wait (GLF-04):

@@ -58,6 +58,7 @@ MODELS = [
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01, "clip_gradient": 1e3}),
     ("fm", {"n_factors": 3, "learning_rate": 0.02}),
+    ("tobit", {}),
     ("pa", {}),
     ("glm", {}),
     ("expectile", {"expectile": 0.8}),
@@ -203,11 +204,18 @@ def _given(
     settings(SETTINGS, max_examples=EXAMPLES[sign])(test)()
 
 
+#: The kinds whose target a one-sided stream leaves unsigned, beside the
+#: binary ones: ``tobit``'s default lower limit is 0, so an all-negative
+#: target is censored on every row, which identifies no fit (no row says
+#: where the latent mean is, only that it is below 0).
+UNSIGNED_TARGET = frozenset({"tobit"})
+
+
 def _signed_columns(model: str) -> tuple[str, ...]:
     """The columns a one-sided stream signs for ``model``: ``ftrl``'s target
-    is a label, ``y0 > 0``, so it signs its features only, and ``holt`` reads
-    its target alone."""
-    if model in BINARY:
+    is a label, ``y0 > 0``, so it signs its features only, as does
+    ``UNSIGNED_TARGET``'s, and ``holt`` reads its target alone."""
+    if model in BINARY or model in UNSIGNED_TARGET:
         return ("x0", "x1")
     if model == "holt":
         return ("y0",)
@@ -373,14 +381,16 @@ def warmed_streams(
 #: whose few warm rows can leave a fit whose mean at a far feature is past
 #: the log link's clip, withheld as ``outside_link_range`` (a stream whose
 #: fourth row's feature was 45 after three of 0 and 1 read ``eta`` -30.3
-#: once the second-order term scored its first rows). Their streams
+#: once the second-order term scored its first rows). And ``tobit``, whose
+#: start waits until its rows identify the likelihood and its Newton passes
+#: converge. Their streams
 #: are warmed until the first prediction, and some rows past it, rather than
 #: for a fixed count (`_warmed_until_scored`). So are ``ewridge``, ``ar``
 #: and ``vector_ar``, whose first solve waits until Kish's size of the rows
 #: learned reaches a row per coefficient: under decay, ``k`` rows read a hair
 #: under ``k``, so the fourth warm row of three coefficients is not yet
 #: fitted.
-WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar"})
+WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit"})
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5
@@ -409,7 +419,8 @@ def _warmed_until_scored(
     # Binary/count models sign features only (`_signed_columns`): shifting y0
     # by -1e3 would binarize every row to 0.0, leaving a Poisson rate
     # genuinely unidentified forever.
-    y0 = 0.5 * ((z0 + z1) if model in BINARY else (x0 + x1)) + rng.standard_normal(n)
+    unsigned = model in BINARY or model in UNSIGNED_TARGET
+    y0 = 0.5 * ((z0 + z1) if unsigned else (x0 + x1)) + rng.standard_normal(n)
     head = pl.DataFrame(
         {
             "g": ["g0"] * n,

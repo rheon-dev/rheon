@@ -261,6 +261,9 @@ impl Spec {
             // The start is the gate: nothing is reported before its fit has
             // converged and passed its test against independent series.
             ModelKind::DynamicFactor(_) => 0.0,
+            // The start is the gate: nothing is reported before its rows
+            // identify the likelihood and its Newton passes converge.
+            ModelKind::Tobit(_) => 0.0,
             // The start is the gate: it waits until its buffer identifies,
             // separates and settles its components, which no row count says.
             ModelKind::Gmm(_) => 0.0,

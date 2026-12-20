@@ -117,7 +117,7 @@ for guided examples.
 
     Models that track a weight per target (``ewridge``, ``lasso``, ``kalman``,
     ``huber``, ``quantile``, ``expectile``, ``glm``, ``holt``, ``ar``, ``sgd``,
-    ``pa``, ``ftrl``, ``fm``, ``rls``, ``garch``, ``realized``, ``power_variation``,
+    ``pa``, ``ftrl``, ``fm``, ``tobit``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
     ``sgt_regressor``, ``amrules``, ``arf_regressor``,
@@ -183,7 +183,7 @@ for guided examples.
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
-           ``dynamic_factor``
+           ``dynamic_factor``, ``tobit``
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
@@ -1054,6 +1054,7 @@ from rheon._spec import (
     spectral,
     tdigest,
     to_json,
+    tobit,
     vector_ar,
 )
 from rheon._spec_ensemble import online_bagging, online_boosting
@@ -1128,5 +1129,6 @@ __all__ = [
     "random_cut_forest",
     "sarima",
     "dynamic_factor",
+    "tobit",
     "to_json",
 ]

@@ -1082,6 +1082,7 @@ __all__ = [
     "random_cut_forest",
     "sarima",
     "dynamic_factor",
+    "tobit",
 ]
 
 
@@ -3561,6 +3562,7 @@ from rheon._spec_robust import huber, quantile  # noqa: E402
 from rheon._spec_sarima import sarima  # noqa: E402
 from rheon._spec_sgt import sgt_classifier, sgt_regressor  # noqa: E402
 from rheon._spec_tdigest import tdigest  # noqa: E402
+from rheon._spec_tobit import tobit  # noqa: E402
 from rheon._spec_tree import (  # noqa: E402
     hoeffding_tree_classifier,
     hoeffding_tree_regressor,

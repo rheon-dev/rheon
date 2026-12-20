@@ -231,6 +231,7 @@ impl ModelKind {
                 | ModelKind::VectorAr(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::Fm(_)
+                | ModelKind::Tobit(_)
         )
     }
 

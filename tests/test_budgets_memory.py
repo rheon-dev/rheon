@@ -173,6 +173,11 @@ EXCEPT = {
     # refuses the checks whose null says so.
     "glm": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_specification", "emit_tails"},
     "expectile": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_calibration", "emit_breaks"},
+    # Its prediction is the latent mean, which a censored target is not
+    # centred on: every check of a centred residual is refused.
+    "tobit": ONE_SLOT
+    | NOT_LEAST_SQUARES
+    | {"emit_calibration", "emit_breaks", "emit_specification", "emit_tails"},
     "holt": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_feature_health"},
     "ar": ONE_SLOT | (NOT_LEAST_SQUARES - {"emit_se_coef"}),
     # A curve, not coefficients: no `coef` and no cadence for it.
@@ -219,6 +224,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("pa", "pa", fullest("pa", **FIT), []),
     ("glm", "glm", fullest("glm", **dict(FIT, targets=["hit"])), []),
     ("expectile", "expectile", fullest("expectile", **FIT, expectile=0.8), []),
+    ("tobit", "tobit", fullest("tobit", **FIT, left=0.0, right=1.5), []),
     ("holt", "holt", fullest("holt", targets=["y"], group="g", half_life=25.0, **CLOCK), []),
     ("ar", "ar", fullest("ar", **FIT, lags=[1, 3]), []),
     # No decay: its feature health and its break test read a memory of

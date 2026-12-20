@@ -1739,6 +1739,7 @@ DOUBLED: dict[str, dict] = {
     "ftrl": {"standardize": False},
     "sgd": {"standardize": False},
     "fm": {},
+    "tobit": {},
     "pa": {"standardize": False},
     "sgd_huber": {"standardize": False},
 }
@@ -1902,13 +1903,14 @@ DIAGNOSTICS = dict(
     horizon_rows=0,
 )
 #: The mean's checks, which an expectile off the mean (the registry's is
-#: 0.8) refuses.
+#: 0.8) refuses, and a tobit, whose prediction is the latent mean a censored
+#: target is not centred on.
 OFF_MEAN = ("emit_calibration", "emit_breaks", "horizon_rows")
 
 
 def diagnostics(kind: str) -> dict:
     """`DIAGNOSTICS` as ``kind`` takes them."""
-    if kind == "expectile":
+    if kind in ("expectile", "tobit"):
         return {k: v for k, v in DIAGNOSTICS.items() if k not in OFF_MEAN}
     if not decays(VARIANT_OF.get(kind, (kind, {}))[0]):
         # Where nothing decays the break test's memory is the fit's, and both

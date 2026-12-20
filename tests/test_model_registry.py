@@ -51,6 +51,7 @@ MINIMAL: dict[str, dict[str, object]] = {
     "ew_cov": {"targets": None, "features": ["x0", "x1"]},
     "sgd": {"learning_rate": 0.01},
     "fm": {"n_factors": 3},
+    "tobit": {},
     "pa": {},
     "glm": {},
     "expectile": {"expectile": 0.8},
@@ -482,6 +483,10 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "ew_cov",
             "sgd",
             "fm",
+            # Its information is of Olsen's (gamma, theta), not of the
+            # reported (beta, sigma), and its leverages are the refit's own:
+            # no reading of the least-squares diagnostics applies (PLAN 812).
+            "tobit",
             "pa",
             "expectile",
             "holt",

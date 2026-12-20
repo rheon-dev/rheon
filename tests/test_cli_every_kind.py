@@ -239,6 +239,9 @@ NOT_GLM = (
     "specification_half_life",
 )
 NOT_OFF_MEAN = ("emit_calibration", "calibration_half_life", "emit_breaks", "breaks_half_life")
+#: A tobit predicts the latent mean, which a censored target is not centred
+#: on: it refuses both sets, and so has no reader of a horizon.
+NOT_TOBIT = (*NOT_GLM, *NOT_OFF_MEAN, "horizon_rows")
 
 
 def without(kw: dict[str, Any], drop: tuple[str, ...]) -> dict[str, Any]:
@@ -698,6 +701,20 @@ CASES: list[Case] = [
     ),
     Case("pa2", "pa", full2(mode="pa", max_state_bytes=512 * 1024)),
     Case("pa_average", "pa", full(mode="pa1", c=0.5, eps=0.1, average=True)),
+    Case(
+        "tobit",
+        "tobit",
+        without(full(**CLOSE, left=0.0, right=2.5, max_state_bytes=100_000), NOT_TOBIT),
+    ),
+    # Each row's limits and a known part of its mean from columns.
+    Case(
+        "tobit_columns",
+        "tobit",
+        without(
+            full2(left_column="e", right_column="h", offset="x2", features=["x0", "x1"]),
+            NOT_TOBIT,
+        ),
+    ),
     Case(
         "glm",
         "glm",

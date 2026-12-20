@@ -81,6 +81,17 @@ pub fn tobit_cfg(spec: &Spec, decay: Decay) -> Result<TobitCfg, String> {
 /// Spec-level validation for `tobit`: the model's own checks, under the
 /// first decay the spec's grid gives.
 pub(super) fn validate_tobit(spec: &Spec, no: &mut Refusals) {
+    // `coef` names the noise's scale `sigma` after the slopes, so a feature
+    // of that name would give two coefficients one name, as a feature named
+    // `intercept` would beside the fit's own constant.
+    if spec.features.iter().any(|f| f == "sigma") {
+        no.refuse(format!(
+            "spec {:?}: features lists \"sigma\", but tobit names the noise's standard \
+             deviation \"sigma\" in coef and the bank's tables, so two coefficients would \
+             share one name. Rename the column.",
+            spec.name
+        ));
+    }
     let decays = spec
         .decays()
         .unwrap_or_else(|_| vec![(String::new(), Decay::Halflife(f64::INFINITY))]);

@@ -100,6 +100,8 @@ KINDS: dict[str, Builder] = {
     # their magnitude.
     "glm": lambda **kw: rp.spec.glm("m", **kw),
     "expectile": lambda **kw: rp.spec.expectile("m", expectile=0.8, **kw),
+    # Censored below -1: a two-sided stream's lower rows.
+    "tobit": lambda **kw: rp.spec.tobit("m", left=-1.0, **kw),
     # The trend at the level's half-life: at its default, four times it, the
     # trend settles past the stream's end, and every diagnostic that waits
     # for the fit to settle (calibration, breaks, specification, tails)
@@ -217,11 +219,13 @@ TAKES: dict[str, frozenset[str]] = {
     "emit_selected": ALL - UNDECAYED,
     "emit_averaged": ALL - UNDECAYED,
     # The mean's checks refuse an expectile off the mean (here 0.8), and
-    # the checks of a constant, normal residual refuse a glm.
-    "emit_calibration": ALL - {"expectile"},
-    "emit_breaks": ALL - {"expectile"},
-    "emit_specification": ALL - {"glm"},
-    "emit_tails": ALL - {"glm"},
+    # the checks of a constant, normal residual refuse a glm. A tobit's
+    # prediction is the latent mean, which a censored target is not centred
+    # on: it refuses all four.
+    "emit_calibration": ALL - {"expectile", "tobit"},
+    "emit_breaks": ALL - {"expectile", "tobit"},
+    "emit_specification": ALL - {"glm", "tobit"},
+    "emit_tails": ALL - {"glm", "tobit"},
 }
 
 
@@ -427,7 +431,10 @@ def _everything(kind: str) -> dict[str, Any]:
             "feature_health_half_life": 30.0,
             "breaks_half_life": 30.0,
         }
-    return kw | dict(conformal_rate=0.3, resid_autocorr_lag=2, horizon_rows=3)
+    # A horizon only where a switch reads it: `tobit` refuses every one.
+    readers = ("emit_calibration", "emit_breaks", "emit_specification", "emit_robust_se")
+    horizon = dict(horizon_rows=3) if any(kw.get(r) for r in readers) else {}
+    return kw | dict(conformal_rate=0.3, resid_autocorr_lag=2) | horizon
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +537,7 @@ def run(kind: str, variant: str, kw: dict[str, Any], grid: bool = False) -> pl.D
 
 #: The field kinds a spec writes with no diagnostic on.
 FIT_FIELDS = ("weight_sum", "settled_frac", "withheld_reason", "coef", "support_coef")
-FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_")
+FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_", "censored_mean_", "p_censored_")
 #: The fields only the fit moves, which a gate must leave alone on every row.
 LEARNED = ("weight_sum", "settled_frac", "coef", "support_coef")
 

@@ -1165,6 +1165,16 @@
     common
   to_json:
     spec
+  tobit:
+    name
+    targets
+    features
+    left = None
+    right = None
+    left_column = None
+    right_column = None
+    offset = None
+    common
   vector_ar:
     name
     targets
@@ -2865,6 +2875,25 @@
     model.decay.Halflife = 50.0
     model.levels = [0.05, 0.25, 0.95]
     model.max_state_bytes = null
+    model.n_targets = 1
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
+  tobit(features=['x0'], half_life=50.0, targets=['y']):
+    model.decay.Halflife = 50.0
+    model.fit_intercept = true
+    model.left = 0.0
+    model.min_weight = 0.0
+    model.n_features = 1
     model.n_targets = 1
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
@@ -5176,6 +5205,7 @@
   sgt_regressor: the shared columns only
   spectral: the shared columns only
   tdigest: the shared columns only
+  tobit: the shared columns only
   vector_ar: the shared columns only
   ew_cov with pca:
     spec: String
@@ -5629,6 +5659,7 @@
     sgt_regressor: delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size
     tdigest: compression, max_state_bytes, quantiles
+    tobit: left, left_column, max_state_bytes, offset, right, right_column
     vector_ar: causality, causality_kind, closed, lags, max_rows_between_snapshots, max_rows_between_solves, max_state_bytes, ridge, select, snapshot_every, solve_every, window_budget, window_size
 
 [cli flags]  # `rheon --help`: a flag added, renamed or removed, or one that starts or stops taking a value, is a diff here

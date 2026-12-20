@@ -58,10 +58,12 @@
 //! `1e-16` of the rows' weight -- and where the rows identify it: the
 //! information has a Cholesky factor with every pivot at least `1e-12` of
 //! its own diagonal, the share of each coefficient's information that the
-//! ones before it do not explain. Where it does not converge the target
-//! withholds named `not_converged` (every row censored on one side: no
-//! maximum), and where the information has no factor `not_identified`
-//! (fewer rows than `k + 2`, a feature constant over them). No row count
+//! ones before it do not explain. Where the start's information has no
+//! factor the target withholds named `not_identified` (fewer rows than
+//! `k + 2`, a feature constant over them, or every row censored at one
+//! fixed limit, where `θL` is not told from the intercept); where the
+//! passes run to where it has none, or to their cap, `not_converged` (exact
+//! rows on a line: `σ → 0`, no maximum). No row count
 //! gates it: the fit is tried at every learned row from `k + 2` until the
 //! first is taken or `max(2(k + 2), 16)` rows are held, then at each
 //! doubling of the rows, the places that bound the tries' cost.
@@ -596,23 +598,26 @@ impl Tobit {
     }
 
     /// Row `j` of [`Self::coefficients`] into `dst`: `false`, and `dst`
-    /// untouched, where there is no row `j` or it is not `dst`'s length.
+    /// untouched, where there is no row `j`, it is not `dst`'s length, or
+    /// the target has no fit yet (the bank writes a null `coef`).
     pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
         let np = self.cfg.n_params();
-        if j >= self.cfg.n_targets || dst.len() != np {
+        if j >= self.cfg.n_targets || dst.len() != np || self.psi[j].is_empty() {
             return false;
         }
         let psi = &self.psi[j];
-        if psi.is_empty() {
-            dst.fill(f64::NAN);
-            return true;
-        }
         let sigma = 1.0 / psi[np - 1];
         for (d, g) in dst.iter_mut().zip(&psi[..np - 1]) {
             *d = g * sigma;
         }
         dst[np - 1] = sigma;
         true
+    }
+
+    /// Whether any target has a fit: before one, there are no coefficients
+    /// to report.
+    pub fn has_fit(&self) -> bool {
+        self.psi.iter().any(|p| !p.is_empty())
     }
 
     /// Per target `ψ = (γ, θ)` as the state holds it (empty without a fit).

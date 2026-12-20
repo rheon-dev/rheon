@@ -271,6 +271,9 @@ def _fullest() -> dict[str, dict]:
         # expectile off the mean (0.8 here) the mean's.
         "glm": simple | {"emit_specification", "emit_tails"},
         "expectile": simple | {"emit_calibration", "emit_breaks"},
+        # Its prediction is the latent mean, which a censored target is not
+        # centred on: every check of a centred residual is refused.
+        "tobit": simple | {"emit_calibration", "emit_breaks", "emit_specification", "emit_tails"},
         "holt": simple | {"emit_feature_health"},
         # Its panel takes no features.
         "dynamic_factor": simple | {"emit_feature_health"},
@@ -288,6 +291,7 @@ def _fullest() -> dict[str, dict]:
         "pa": fit,
         "glm": dict(fit, targets=["hit"]),
         "expectile": dict(fit, expectile=0.8),
+        "tobit": dict(fit, left=0.0, right=1.5),
         "holt": dict(targets=["y"], group="g", half_life=25.0, **CLOCK),
         "dynamic_factor": dict(
             targets=["y", "z", "x1", "x2"],
@@ -464,6 +468,14 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("glm", "glm", dict(FIT, targets=["hit"], refit_rows=40), []),
     # A Tweedie amount with no refit, every row held to the step cap.
     ("glm_tweedie_cap", "glm", dict(FIT, targets=["hit"], family="tweedie", refit_rows=0), []),
+    # Censored at 0 and 1.5, and at a limit column with an offset.
+    ("tobit", "tobit", dict(FIT, left=0.0, right=1.5), []),
+    (
+        "tobit_columns",
+        "tobit",
+        dict(FIT, left_column="x2", right=2.5, offset="x0", features=["x1"]),
+        [],
+    ),
     # An upper expectile, its refit filled on its 40th learned row of a group.
     ("expectile", "expectile", dict(FIT, expectile=0.8, refit_rows=40), []),
     ("holt", "holt", dict(targets=["y"], group="g", half_life=25.0, **CLOCK), []),

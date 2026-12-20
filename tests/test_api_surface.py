@@ -1938,6 +1938,8 @@ FREE_TEXT = {
     "prior_from",
     "offset",
     "exposure",
+    "left_column",
+    "right_column",
 }
 
 
