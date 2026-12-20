@@ -89,12 +89,16 @@ class TestEveryJobIsBounded:
     #: wheel alone took 1h43m and the suites were cut at 60 minutes, 75-85%
     #: done, and in run 47336142302 the newest NumPy and Polars suites ran past
     #: 2 hours on slow runners; a release is dispatched by hand, a few times a year.
+    #: The cpu-paths legs: the SDE legs crept from 24-46 minutes on 2026-11-21
+    #: to 80-120, and five were cancelled at 120 mid-test in run 50532743740.
     LONGER_WHILE_PUBLIC = {
         ("ci.yml", "test"): 355,
         ("release.yml", "build"): 240,
         ("release.yml", "next-polars"): 240,
         ("release.yml", "floor-polars"): 240,
         ("release.yml", "next-numpy"): 240,
+        ("cpu-paths.yml", "sde"): 240,
+        ("cpu-paths.yml", "oracles"): 240,
     }
 
     @pytest.mark.parametrize("name", sorted(ALL))

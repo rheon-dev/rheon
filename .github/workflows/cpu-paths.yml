@@ -54,7 +54,7 @@ jobs:
     # slowest where it emulates AVX-512 on a host without it. The release
     # build of rheon-core's tests took 4.5 minutes there, and a runner has
     # four cores.
-    timeout-minutes: 120
+    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
       contents: read
     strategy:
@@ -197,7 +197,7 @@ jobs:
     # following each worker, at SDE's slowdown of the host's own
     # instructions (it emulates none a Haswell has on any host in the pool),
     # so about 50 in the two that leg now runs, after about 35 of set-up.
-    timeout-minutes: 120
+    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
       contents: read
     strategy:
