@@ -185,7 +185,8 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
 /// The end of a bracket far in a tail nearer 0 is read with the one-sided
 /// row's stable curvature: a bracket `[z, z + 1]` far above the fit has the
 /// curvature of the row known only to be above `z`, 1 to the rounding
-/// where `r² − e r` would cancel (it gave 6,367 at `e = 1e5`).
+/// where `r² − e r` would cancel (the old form gave 1.0156 at `e = 1e7` and
+/// 0 at `1e8`, where the one-sided row gives 1).
 #[test]
 fn a_far_brackets_near_end_has_the_one_sided_rows_curvature() {
     for e in [40.0, 1e3, 1e5, 1e7, 1e9] {
