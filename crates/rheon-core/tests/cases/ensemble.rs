@@ -6,7 +6,9 @@
 //! clock, a state after a replacement, boosting's order permuted with its
 //! vote sums non-zero, and the calibration on and off. The members are
 //! held at `min_weight` 0 and the wrapper holds the floor, as a spec builds
-//! them. Kept apart from `cases/mod.rs` to hold that file under the
+//! them; a closed-form member also takes the warm-up form a spec gives it
+//! (the bound form), on which its first solve, not `min_weight`, waits.
+//! Kept apart from `cases/mod.rs` to hold that file under the
 //! repository's source-size cap.
 
 use super::*;
@@ -207,18 +209,29 @@ pub(super) fn cases() -> Vec<Case> {
         },
         // Two targets over a decaying `ewridge` on a clock with gaps, the
         // median, ADWIN; saved after a row of weight 0, so each member holds
-        // a step carried to its next update.
+        // a step carried to its next update. The member is built as a spec
+        // builds a wrapper's base (`build_one_for`): the bound form, whose
+        // first solve waits for a row a coefficient by Kish's size whatever
+        // `min_weight` is, with `min_weight` 0 on the output alone, and one
+        // ridge, since the wrapper reads one output a target. Under the
+        // in-sample form a `min_weight` of 0 also let a member solve on its
+        // first row: a near-singular read that carried one ulp of the
+        // platform's `exp2` some 1e5-fold into the detectors' sums.
         Case {
             name: "online_bagging_regressor",
             variant: "OnlineBaggingRegressor",
             build: || {
-                let base = EnsembleBase::EwRidge(Box::new(
-                    EwRidge::new(EwRidgeCfg {
-                        min_weight: 0.0,
-                        ..ewridge_cfg()
-                    })
-                    .unwrap(),
-                ));
+                let mut member = EwRidge::new(EwRidgeCfg {
+                    min_weight: 0.0,
+                    ridge: vec![1e-6],
+                    ..ewridge_cfg()
+                })
+                .unwrap();
+                OnlineModel::set_first_period_by_share(&mut member, true);
+                member.set_inflation_form(InflationForm::Bound);
+                member.set_target_min_weight(vec![0.0, 0.0]).unwrap();
+                member.set_min_weight_output_only(true);
+                let base = EnsembleBase::EwRidge(Box::new(member));
                 Box::new(Model(
                     BaggingRegressorModel::over(
                         OnlineBaggingRegressorCfg {

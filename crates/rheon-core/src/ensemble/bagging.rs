@@ -1003,15 +1003,25 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
                  model configured with n_features of 1 or more."
             ));
         }
-        if template.member_n_targets() != cfg.n_targets
-            || template.member_n_outputs() < cfg.n_targets
-        {
+        if template.member_n_targets() != cfg.n_targets {
             return Err(format!(
                 "{OWNER}: base model must have {} targets, but it has {}. Set the base model's \
                  n_targets to {}.",
                 cfg.n_targets,
                 template.member_n_targets(),
                 cfg.n_targets,
+            ));
+        }
+        // A member's prediction for target `t` is read as its output `t`, so
+        // a base with several fits a target (a ridge grid, feature sets),
+        // laid out target by target, would be read off the wrong fit.
+        if template.member_n_outputs() != cfg.n_targets {
+            return Err(format!(
+                "{OWNER}: base model must emit one output a target ({}), but it emits {}: it \
+                 fits more than one model a target, and the wrapper reads one prediction a \
+                 target. Give the base one ridge and at most one feature set.",
+                cfg.n_targets,
+                template.member_n_outputs(),
             ));
         }
 
@@ -1206,7 +1216,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         }
         if self.template.member_n_features() == 0
             || self.template.member_n_targets() != self.cfg.n_targets
-            || self.template.member_n_outputs() < self.cfg.n_targets
+            || self.template.member_n_outputs() != self.cfg.n_targets
         {
             return false;
         }
@@ -1719,6 +1729,67 @@ mod tests {
         }
         assert!(bag_ht.state_bytes() <= bag_ht.reserved_bytes());
         assert!(bag_ht.reserved_bytes() <= bag_ht.cfg().cap());
+    }
+
+    /// The wrapper reads a member's `pred[t]` as target `t`'s, so a base
+    /// that emits more than one output a target -- an `ewridge` over a
+    /// ridge grid lays its slots out as `target * n_ridges + ridge` -- would
+    /// have its target 1 read off target 0's second ridge and scored
+    /// against `y[1]`. Such a base is refused, from either side of one
+    /// output a target: one ridge is taken, two are not, for one target as
+    /// for two, and a state holding one is unsound.
+    #[test]
+    fn a_base_of_more_than_one_output_a_target_is_refused() {
+        let ew = |n_targets: usize, ridge: Vec<f64>| {
+            EwRidge::new(EwRidgeCfg {
+                n_features: 2,
+                n_targets,
+                fit_intercept: true,
+                decay: Decay::Halflife(20.0),
+                ridge,
+                feature_sets: vec![],
+                standardize: false,
+                ridge_scale: false,
+                coef_prior: None,
+                session_shrink: None,
+                long_half_life: None,
+                min_weight: 0.0,
+                solve_every: 0.0,
+                solve_share: None,
+                max_rows_between_solves: 1,
+                gram_block_rows: 0,
+                target_gaps: TargetGaps::OwnRows,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+                constraints: None,
+                evidence: None,
+                constraint: None,
+                prior_weight: None,
+                prior_include_intercept: true,
+            })
+            .unwrap()
+        };
+        let cfg = |n_targets: usize| OnlineBaggingRegressorCfg {
+            n_targets,
+            n_models: 3,
+            seed: 9,
+            ..Default::default()
+        };
+        for nt in [1, 2] {
+            let one = OnlineBaggingRegressor::new(cfg(nt), ew(nt, vec![0.1]));
+            assert!(one.is_ok(), "{nt} target(s), one ridge: {:?}", one.err());
+            let grid = OnlineBaggingRegressor::new(cfg(nt), ew(nt, vec![0.1, 1.0]));
+            let e = grid.err().expect("a ridge grid is refused");
+            assert!(
+                e.contains("one output a target") && e.contains(&format!("emits {}", 2 * nt)),
+                "{e}"
+            );
+        }
+        let mut held = OnlineBaggingRegressor::new(cfg(2), ew(2, vec![0.1])).unwrap();
+        assert!(held.sound());
+        held.template = ew(2, vec![0.1, 1.0]);
+        assert!(!held.sound());
     }
 
     #[test]

@@ -379,6 +379,28 @@ impl Spec {
                 }
             ));
         }
+        // A regressor reads a member's output `t` as target `t`'s prediction,
+        // so a base that fits several models a target -- an `ewridge` over a
+        // ridge grid or feature sets, laid out target by target -- would be
+        // read off the wrong fit.
+        if classes.is_none()
+            && let ModelKind::EwRidge {
+                ridge,
+                feature_sets,
+                ..
+            } = &base
+        {
+            let ridges = ridge.as_ref().map_or(1, |r| r.to_vec().len());
+            let sets = feature_sets.as_ref().map_or(1, |f| f.len().max(1));
+            if ridges * sets > 1 {
+                return Err(format!(
+                    "spec {name:?}: {owner}: base fits {} models a target ({ridges} ridge(s) \
+                     and {sets} feature set(s)), and the wrapper reads one prediction a \
+                     target. Give base one ridge and at most one feature set.",
+                    ridges * sets
+                ));
+            }
+        }
         let mut spec = self.clone();
         spec.model = base;
         spec.min_weight = Some(FloatOrList::Float(Num(0.0)));

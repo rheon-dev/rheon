@@ -238,7 +238,9 @@ functions or window operators, outside the `Moves:` grammar.
   bases are `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `ew_class`, the
   Hoeffding trees, and the adaptive trees with `bootstrap_sampling` off: a
   base that draws numbers of its own would draw the same in every copy, and
-  is refused. The spec's decay is the base's, and the wrapper's own sums (its
+  is refused, as is an `ewridge` base over more than one ridge or feature
+  set, whose fits a target would be read as other targets' predictions. The
+  spec's decay is the base's, and the wrapper's own sums (its
   weights, boosting's right and wrong weights, the lean's and the
   calibration's sums) take the same factor every row, so `weight_sum` is the
   base's own to the bit, whatever the copies draw. On a decaying base the

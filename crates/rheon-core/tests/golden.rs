@@ -2478,6 +2478,22 @@ fn online_boosting_classifier_golden() {
     );
 }
 
+/// An `ewridge` member as a spec builds a wrapper's base: the bound form,
+/// whose first solve waits for a row a coefficient by Kish's size, and
+/// `min_weight` on the output alone, which the wrapper holds. Under the
+/// in-sample form a `min_weight` of 0 would let a member solve on its first
+/// row, a near-singular read that carries a platform's last bit of `exp2`
+/// far into its prediction.
+fn spec_built_member(cfg: EwRidgeCfg) -> EwRidge {
+    let n_targets = cfg.n_targets;
+    let mut m = EwRidge::new(cfg).unwrap();
+    OnlineModel::set_first_period_by_share(&mut m, true);
+    m.set_inflation_form(InflationForm::Bound);
+    m.set_target_min_weight(vec![0.0; n_targets]).unwrap();
+    m.set_min_weight_output_only(true);
+    m
+}
+
 /// `online_bagging_regressor` over two targets whose sign turns halfway,
 /// with missing targets and rows of weight 0: Oza and Russell's bagging of
 /// a decaying `ewridge`, the median; then leveraging bagging of trees.
@@ -2516,15 +2532,12 @@ fn online_bagging_regressor_golden() {
             decay: Decay::Halflife(50.0),
             ..Default::default()
         },
-        EnsembleBase::EwRidge(Box::new(
-            EwRidge::new(EwRidgeCfg {
-                n_targets: 2,
-                decay: Decay::Halflife(50.0),
-                min_weight: 0.0,
-                ..ewridge_cfg(true, 1e-3)
-            })
-            .unwrap(),
-        )),
+        EnsembleBase::EwRidge(Box::new(spec_built_member(EwRidgeCfg {
+            n_targets: 2,
+            decay: Decay::Halflife(50.0),
+            min_weight: 0.0,
+            ..ewridge_cfg(true, 1e-3)
+        }))),
     )
     .unwrap();
     let mut got = run(&mut m);
