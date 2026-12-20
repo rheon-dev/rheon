@@ -264,6 +264,11 @@ def glm(
     ``lam * G`` to match curvature at the updated fit) so ``eta`` never crosses
     ``<= 0``.
 
+    A target whose rows, aged to the row about to teach it, weigh less than one
+    of their own (after a long gap, or a long run of null targets) starts
+    again on that row as a new stream starts, its refit armed again where its
+    budget allows; the row is still predicted from the fit it held.
+
     .. rubric:: Examples
 
     Fit a Poisson regression with true log-mean ``0.5 + 0.3 * x`` without decay:
