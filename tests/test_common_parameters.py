@@ -106,10 +106,6 @@ VARIANTS["sarima"] = ("sarima", {"max_se": 1e3, "order": (1, 1, 0)})
 # These streams hold no two clusters, which two components never separate, so
 # the mixture would never start: one component starts inside the first rows.
 VARIANTS["gmm"] = ("gmm", {"n_components": 1})
-# Its start waits until the decayed rows know each class's share to a quarter
-# on the log-odds scale, which this stream's long clock steps (and a half-life
-# of 10) never give: a room of 48 rows ends the wait inside the stream.
-VARIANTS["multinomial"] = ("multinomial", {"max_state_bytes": 8 * 5 * 48})
 
 KINDS = tuple(VARIANTS)
 ESSENTIAL = ("ewridge", "ew_cov", "kmeans")
@@ -515,18 +511,10 @@ def test_lam_is_the_half_life_it_stands_for(variant: str, seed: int):
     assert_same(a, b, rtol=LAM_RTOL, skip=SPELLING, label=f"{variant}: lam vs half_life")
 
 
-#: The kinds whose start at a half-life of 10 ends only at the room
-#: ``max_state_bytes`` leaves, which a grid's instances share alike: the
-#: lone spec is given one instance's share. ``multinomial``'s waits on each
-#: class's share known to a quarter on the log-odds scale, which needs a
-#: Kish size of 64 rows at an even split, where a half-life of 10 keeps 29.
-GRID_LONE: dict[str, dict[str, Any]] = {"multinomial": {"max_state_bytes": 8 * 5 * 24}}
-
-
 @pytest.mark.parametrize("variant", _params(DECAYING))
 def test_a_grid_instance_is_the_lone_spec(variant: str):
     grid = run(variant, half_life=[HALF_LIFE, 10.0])
-    lone = run(variant, half_life=10.0, **GRID_LONE.get(variant, {}))
+    lone = run(variant, half_life=10.0)
     suffix = "@h10"
     cols = [c for c in grid[0].columns if c.endswith(suffix)]
     assert cols, grid[0].columns

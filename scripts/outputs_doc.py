@@ -886,8 +886,9 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     },
     **{
         ("multinomial", s): (
-            "while withheld, as until the start installs a fit whose rows identify every "
-            "class's share (`not_identified`)"
+            "while withheld, as until the start's first batch fit, and where the learned rows "
+            "do not place every class's share, or a class contrast at the row, to `max_se` "
+            "(`not_identified`)"
         )
         for s in ("class", "p_<label>")
     },

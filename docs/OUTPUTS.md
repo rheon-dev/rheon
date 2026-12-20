@@ -1083,9 +1083,9 @@ The fields of `rp.spec.multinomial("m", features=["x0"], half_life=50.0, label="
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `class` | `enum` | the most likely class label | while withheld, as until the start installs a fit whose rows identify every class's share (`not_identified`) | its row |
-| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, as until the start installs a fit whose rows identify every class's share (`not_identified`) | its row |
-| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, as until the start installs a fit whose rows identify every class's share (`not_identified`) | its row |
+| `class` | `enum` | the most likely class label | while withheld, as until the start's first batch fit, and where the learned rows do not place every class's share, or a class contrast at the row, to `max_se` (`not_identified`) | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, as until the start's first batch fit, and where the learned rows do not place every class's share, or a class contrast at the row, to `max_se` (`not_identified`) | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, as until the start's first batch fit, and where the learned rows do not place every class's share, or a class contrast at the row, to `max_se` (`not_identified`) | its row |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |

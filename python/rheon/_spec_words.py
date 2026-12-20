@@ -247,6 +247,8 @@ _INF_OK: dict[str, frozenset[str]] = {
     "holt": frozenset({"trend_half_life", "seasonal_half_life", "damping_half_life"}),
     # No cap on a row's step; no bound on the refit buffers.
     "glm": frozenset({"max_step", "refit_budget", "max_se"}),
+    # The serving gate at `inf` is off: every fit the start installed is served.
+    "multinomial": frozenset({"max_se"}),
     # No bound on the refit buffers.
     "expectile": frozenset({"refit_budget"}),
     # No bound on the bins' memory (docs/PLAN.md task 131).

@@ -306,9 +306,10 @@
 //!
 //! **The state**: the information, `f(f + 1)/2` numbers for `f = (C − 1)
 //! k̃`, the coefficients and the fit the gate reads `P` at, `2 C k̃`, the
-//! features' moments and the offsets' means `2k + C`, the class weights
-//! `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + 2C) + ~150` bytes
-//! (20 features: 3 KB at two classes, 9 KB at three, 150 KB at ten). Beside
+//! features' moments `2k` (and the offsets' means, `C` more), the class
+//! weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
+//! bytes (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
+//! ten). Beside
 //! it the factor of `G + P` the gate reads, `f(f + 1)/2` numbers, kept
 //! between rows and counted with the buffer. Until the start commits, its
 //! buffer: `k + 3` numbers a row (`k + C + 3` with offsets) and, once it

@@ -5,7 +5,9 @@ and against statsmodels' ``MNLogit`` and scikit-learn's ``LogisticRegression``
 in ``tests/test_second_opinion_multinomial.py``. Here:
 
 - the fields: ``class`` an ``Enum`` of the classes, the probabilities
-  summing to 1, withheld as ``not_identified`` until the start has run;
+  summing to 1, withheld as ``not_identified`` until the start's first
+  batch fit and where the gate reads the row unplaced;
+- the offsets, one column a class;
 - the stream contracts: chunk invariance, save and resume to the bit, a
   null label and a label outside the classes, zero-weight rows (hard rule 9);
 - the coefficients' names and their centring;
@@ -51,10 +53,12 @@ def test_the_fields():
     assert np.allclose(p.to_series().to_numpy(), 1.0, atol=1e-12)
     withheld = out.filter(pl.col("p_red").is_null())
     started = out.filter(pl.col("p_red").is_not_null())
-    # The start waits for its rows to determine the fit, then never again.
+    # Withheld until the first batch fit, then on each row the gate reads
+    # unplaced: on these rows, after the first rows, almost none.
     assert withheld.height > 0 and started.height > 0
     assert set(withheld["withheld_reason"].to_list()) == {"not_identified"}
-    assert out["p_red"].is_null().arg_min() == withheld.height
+    first = out["p_red"].is_null().arg_min()
+    assert first > 0 and out["p_red"][first:].is_null().sum() < 0.01 * (out.height - first)
     # The class is the most probable one.
     probs = np.stack([started[f"p_{c}"].to_numpy() for c in CLASSES], axis=1)
     assert (started["class"].to_physical().to_numpy() == probs.argmax(axis=1)).all()
@@ -139,6 +143,10 @@ def test_no_intercept_drops_each_class_intercept():
         ({"classes": ["a"]}, "at least 2"),
         ({"ridge": 0.0}, "ridge"),
         ({"max_state_bytes": 64}, "max_state_bytes"),
+        ({"max_se": 0.0}, "max_se"),
+        ({"offset": ["o0", "o1"]}, "offset"),
+        ({"offset": ["o0", "o0", "o1"]}, "offset"),
+        ({"offset": ["x0", "o1", "o2"]}, "offset"),
     ],
 )
 def test_refusals(kw, words):
@@ -150,3 +158,74 @@ def test_refusals(kw, words):
 def test_targets_are_refused():
     with pytest.raises(TypeError, match="label"):
         rp.spec.multinomial("m", features=["x0"], label="y", classes=CLASSES, targets=["y"])
+
+
+def test_an_offset_is_a_known_utility():
+    """An offset a class enters each class's score with its coefficient held
+    at 1: rows drawn with one are fitted to the coefficients they were drawn
+    with when it is named, and away from them when it is not. An offset the
+    same for every class moves no probability."""
+    rng = np.random.default_rng(12)
+    n = 8_000
+    x0 = rng.standard_normal(n)
+    o = np.column_stack([np.zeros(n), 1.5 * rng.standard_normal(n), 1.5 * rng.standard_normal(n)])
+    z = np.array([0.0, 0.3, -0.4]) + np.outer(x0, [0.0, 0.7, -0.5]) + o
+    p = np.exp(z - z.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    k = (rng.random(n)[:, None] > p.cumsum(axis=1)).sum(axis=1)
+    df = pl.DataFrame(
+        {"x0": x0, "o0": o[:, 0], "o1": o[:, 1], "o2": o[:, 2], "y": np.array(CLASSES)[k]}
+    )
+
+    def fit(**kw) -> np.ndarray:
+        spec = rp.spec.multinomial(
+            "m", features=["x0"], label="y", classes=CLASSES, half_life=float("inf"), **kw
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit(df)
+        b = np.array(bank.coef()["coef"].to_list()).reshape(3, 2)
+        return b[1:] - b[0]
+
+    want = np.array([[0.3, 0.7], [-0.4, -0.5]])
+    assert np.abs(fit(offset=["o0", "o1", "o2"]) - want).max() < 0.1
+    assert np.abs(fit() - want).max() > 0.1
+    common = df.with_columns(pl.col("o1").alias("c0"), pl.col("o1").alias("c1"))
+    spec = rp.spec.multinomial(
+        "m", features=["x0"], label="y", classes=CLASSES, half_life=float("inf")
+    )
+    shared = rp.spec.multinomial(
+        "m",
+        features=["x0"],
+        label="y",
+        classes=CLASSES,
+        half_life=float("inf"),
+        offset=["c0", "c1", "o1"],
+    )
+    a = rp.ModelBank([spec]).fit_predict(common).unnest("m")
+    b = rp.ModelBank([shared]).fit_predict(common).unnest("m")
+    both = a["p_red"].is_not_null() & b["p_red"].is_not_null()
+    assert both.sum() > 0.9 * n
+    assert np.allclose(a.filter(both)["p_red"], b.filter(both)["p_red"], atol=1e-9)
+
+
+def test_a_null_offset_skips_the_row():
+    """A row with a null offset reports nothing, learns nothing and moves no
+    clock: the other rows' outputs are those of the stream without it, and
+    it is counted in ``rows_skipped``."""
+    df = _rows(800).with_columns(
+        pl.lit(0.0).alias("o0"),
+        pl.col("x0").alias("o1"),
+        pl.lit(0.0).alias("o2"),
+        t=pl.int_range(pl.len()).cast(pl.Float64),
+    )
+    spec = _spec(offset=["o0", "o1", "o2"], half_life=100.0, clock="t", gap_cap=5.0)
+    holed = df.with_columns(
+        pl.when(pl.int_range(pl.len()) == 400).then(None).otherwise(pl.col("o1")).alias("o1")
+    )
+    full = rp.ModelBank([spec])
+    out = full.fit_predict(holed).select(pl.col("m").struct.unnest()).drop("coef")
+    alone = rp.ModelBank([spec]).fit_predict(df.filter(pl.int_range(pl.len()) != 400))
+    assert out.row(400) == tuple(None for _ in out.columns)
+    kept = out.filter(pl.int_range(pl.len()) != 400)
+    assert kept.equals(alone.select(pl.col("m").struct.unnest()).drop("coef"), null_equal=True)
+    assert full.summary()["rows_skipped"].to_list() == [1]

@@ -794,30 +794,34 @@ Multinomial (softmax) logistic regression: each class's log-odds linear in the f
 |---|---|
 | **Use when** | Class probabilities move with the features on the log-odds scale and you want the coefficients; use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes, or a tree or [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) for boundaries of any shape. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, and `coef` named `<class>.intercept` and `<class>.<feature>`, centered over the classes as scikit-learn's `LogisticRegression` reports them. |
-| **Cost & state** | With $\tilde k$ coefficients a class and $f = (C - 1)\tilde k$: $8(f(f + 1)/2 + C \tilde k + 2k)$ bytes and $f^3/6$ multiply-adds a row, the information's Cholesky factor. On 20 features: 2.5 KB at two classes, 8 KB at three, 146 KB at ten. Until the start ends, its buffer of $k + 3$ numbers a row, up to `max_state_bytes` (256 KiB a group by default). |
+| **Cost & state** | With $\tilde k$ coefficients a class and $f = (C - 1)\tilde k$: $8(f(f + 1)/2 + 2C\tilde k + 2k + C)$ bytes ($C$ more with offsets), the factor the gate reads beside it ($8f(f + 1)/2$), and $f^3/6$ multiply-adds a row, the information's Cholesky factor. On 20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at ten, each beside its factor. Until the start ends, its buffer of $k + 3$ numbers a row ($k + C + 3$ with offsets), up to `max_state_bytes` (256 KiB a group by default), which bounds the information too. |
 | **Decay & window** | `half_life` weighs each row by $w \lambda^{\text{age}}$; `window_size` is refused. |
-| **Warm-up & gates** | Default `min_weight=0`; every prediction withholds `not_identified` until the start installs a fit whose rows identify every class's share. |
+| **Warm-up & gates** | Default `min_weight=0`; every prediction withholds `not_identified` until the start's first batch fit, then on each row where the learned rows do not place every class's share, or a class contrast at the row, to `max_se` (default 1, `glm`'s gate). |
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial), and output fields in [OUTPUTS.md](../OUTPUTS.md#multinomial). It takes `label` instead of `targets`. `ridge` sets the prior's strength: pseudo-rows spread evenly over the classes at the features' running means, and a ridge on each class's slopes in units of each feature's spread. It keeps the fit finite where a class is empty or the classes separate, and fades beside the rows' weight.
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial), and output fields in [OUTPUTS.md](../OUTPUTS.md#multinomial). It takes `label` instead of `targets`, and `offset`, one column a class, as a known part of each class's score.
 
 #### The update
 
-With $\tilde x = (1, x)$, $p = \mathop{\mathrm{softmax}}\nolimits(B \tilde x)$ before the row, and the coordinates $\theta_c = \beta_c - \beta_0$ of the classes after the first, a row of class $y$ and weight $w$ under decay $\lambda$ takes
+With $\tilde x = (1, x)$, $z_c = \beta_c^\top \tilde x + o_c$, $p = \mathop{\mathrm{softmax}}\nolimits(z)$ before the row, and the coordinates $\theta_c = \beta_c - \beta_0$ of the classes after the first, a row of class $y$ and weight $w$ under decay $\lambda$ takes
 
 ```math
 G \leftarrow \lambda G + w\,(\mathop{\mathrm{diag}}\nolimits p_- - p_- p_-^\top) \otimes \tilde x \tilde x^\top, \qquad
-\theta \leftarrow \theta + (G + P)^{-1} g_-
+\theta \leftarrow \theta + t\,(G + P)^{-1} g_-
 ```
 
-where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p_c)\tilde x$ plus the prior's gradient, and $P$ the prior's information. The coefficients are then centered over the classes.
+where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p_c)\tilde x$ plus the move of the prior's gradient, $P$ the prior's information, and $t \in (0, 1]$ the scale along the step at which the row's log-likelihood and the prior's pseudo-rows, read exactly, beside the past rows' quadratic, stop rising. The coefficients are then centered over the classes.
 
 #### Notes
 
+**The prior.** `ridge` is $R$, in rows of the weights' own size $m$. Each class is topped up to $R/C$ rows of its own at the features' mean, $\kappa_c = \max(Rm/C - m_c, 0)$ with $m_c$ the class's decayed weight: a class the rows hold gets none, and one no row has taken holds its share at what the top-up gives it rather than at zero. A ridge of $R m s_i$ on each class's slope $i$, $s_i$ the feature's spread, holds the slopes; it ages with the rows once the start has ended. Under a half-life both parts fade where the classes are present, and the fit is the decayed likelihood's own maximum. A prior that did not fade stayed $R$ rows beside the $h/\ln 2$ a half-life $h$ holds: at half-lives of 100 and 300 rows it held the fit 0.5 and 0.3 of a standard error from that maximum.
+
 **The full information.** The recursion keeps the whole $(C - 1)\tilde k$-square information rather than a cheaper bound. A step whose gain is not the inverse information stays a fixed share of a standard error from the batch fit of the same rows however many rows come. Böhning's bound $\tfrac12(I - \mathbf{1}\mathbf{1}^\top/C)$, one Gram for every class, ended 8 to 65 standard errors from statsmodels' `MNLogit`. Each class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard error from 5,000 to 40,000 rows, where the full information's fell to 0.05.
 
-**The start.** The first rows are kept and fitted to convergence, then tried again at each doubling and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where the data determine it. Every row's leverage is small, and the prior holds little of any coefficient. Every class's share is known to a quarter on the log-odds scale. The recursion since the last try ran within a quarter of a standard error of the batch fit. At the room it hands over whatever the rules read (`refit_status`'s `at_room`).
+**The start.** The first rows are kept and fitted to convergence, then tried again at each doubling and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where the data determine it. Every row's leverage is small, and the prior holds little of any coefficient. Every class's share is known to a quarter on the log-odds scale. The recursion since the last try ran within a quarter of a standard error of the batch fit. Under a half-life the start also ends once the rows of its last try have faded to 7.5% of their weight. At the room with the replay not passed it keeps the room: its oldest rows are frozen into the quadratic their log-likelihood has at the batch fit of their time (`refit_status`'s `at_room`). None of this decides what is served; the gate does.
 
-**No offset.** An offset shared by every class cancels in the softmax.
+**Serving.** A row is served where the learned rows place every class's share to `max_se` on the log-odds scale and every contrast $z_a - z_b$ at the row has a standard error at most `max_se`, read from $(G + P)^{-1}$ as `glm` reads its index's. A class listed that no row takes withholds every row until one does.
+
+**A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does, and that row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
 
 ### `online_bagging_classifier` — online bagging of a classifier
 

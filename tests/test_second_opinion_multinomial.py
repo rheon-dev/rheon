@@ -17,10 +17,11 @@ curvature, the one-pass fit near the batch fit). Here the bank's fit is held to 
   fit of the same model one row at a time, on the same stream: the bank's
   out-of-sample log-loss is no worse than river's.
 
-The gaps left are the prior's (a pseudo-row at the features' mean and a
-ridge of one row's worth on each slope, which fade as the rows grow) and the
-one-pass fit's against the batch fit of the same rows, each shrinking with
-the rows.
+The gaps left are the prior's (a ridge of one row's worth on each slope,
+which fades as the rows grow, and ages with them under a half-life; the
+pseudo-rows a class gets only while it holds less than its share of a row)
+and the one-pass fit's against the batch fit of the same rows, each
+shrinking with the rows.
 """
 
 from __future__ import annotations
@@ -181,6 +182,68 @@ def test_under_a_half_life_the_fit_is_the_decayed_likelihood(c):
     assert np.max(np.abs(sk - f.params.reshape(sk.shape)) / se) < 1e-3
     gap = float(np.max(np.abs(got - sk) / se))
     assert gap <= 0.3, gap
+
+
+@pytest.mark.parametrize("h", [100.0, 300.0])
+def test_short_half_lives_follow_the_decayed_likelihood(h):
+    """Half-lives of 100 and 300 rows, at the true slopes and at twice them:
+    the one-pass fit against scikit-learn's unpenalized fit at the decayed
+    weights, in the standard errors of the same likelihood written from the
+    definition, at the stream's end (12 half-lives and more). The prior
+    fades where every class is present, so the fit is the decayed
+    likelihood's: a prior that stayed ``R`` rows beside the ``h / ln 2`` a
+    half-life holds left the slopes at 0.75 to 0.96 of its maximum's and
+    0.5 to 1.9 standard errors from it. Measured, mean (worst) over four
+    seeds: at 100 rows 0.09 (0.14), slopes doubled 0.25 (0.36); at 300
+    rows 0.12 (0.15), doubled 0.14 (0.21). Held at 0.6 and 0.4."""
+    n = int(16 * h)
+    gaps = []
+    for scale in (1.0, 2.0):
+        for seed in range(4):
+            X, y, _ = design(3, n, 10 + seed)
+            if scale != 1.0:
+                z = BETA[3][:, 0] + X @ (scale * BETA[3][:, 1:]).T
+                p = np.exp(z - logsumexp(z, axis=1, keepdims=True))
+                rng = np.random.default_rng([808, seed, n])
+                y = (rng.random(n)[:, None] > p.cumsum(axis=1)).sum(axis=1)
+            got = against_first(online(X, y, 3, half_life=h))
+            v = 0.5 ** ((n - 1 - np.arange(n)) / h)
+            sk = sklearn_fit(X, y, v)
+            f = decayed_fit(X, y, v, 3, sk.ravel())
+            se = f.bse.reshape(sk.shape)
+            gaps.append(float(np.max(np.abs(got - sk) / se)))
+    worst = {100.0: 0.6, 300.0: 0.4}[h]
+    assert max(gaps) <= worst, gaps
+
+
+def test_a_strong_signal_and_a_wide_fit_are_mnlogits():
+    """Slopes three times the grid's (classes far apart, probabilities near
+    0 and 1), and 20 features at the default cap (whose buffer holds 1,424
+    rows of 23 numbers, 34 a coefficient, so the start slides): with no
+    decay, 20,000 rows, statsmodels' ``MNLogit`` on the same rows. Measured
+    0.38 standard errors on the strong signal, the one pass's second-order
+    bias (each row scored at the fit before it, its curvature frozen), held
+    at 0.6; 0.13 on the wide fit, held at 0.2."""
+    c, n = 3, 20_000
+    X, _, _ = design(c, n, 5)
+    z = BETA[c][:, 0] + X @ (3.0 * BETA[c][:, 1:]).T
+    p = np.exp(z - logsumexp(z, axis=1, keepdims=True))
+    y = (np.random.default_rng(809).random(n)[:, None] > p.cumsum(axis=1)).sum(axis=1)
+    got = against_first(online(X, y, c))
+    f = mnlogit(X, y)
+    strong = float(np.max(np.abs(got - f.params.T) / f.bse.T))
+    rng = np.random.default_rng(810)
+    k = 20
+    Xw = rng.standard_normal((n, k))
+    bw = rng.normal(scale=0.3, size=(c, k + 1))
+    bw[0] = 0.0
+    zw = bw[:, 0] + Xw @ bw[:, 1:].T
+    pw = np.exp(zw - logsumexp(zw, axis=1, keepdims=True))
+    yw = (rng.random(n)[:, None] > pw.cumsum(axis=1)).sum(axis=1)
+    gotw = against_first(online(Xw, yw, c))
+    fw = mnlogit(Xw, yw)
+    wide = float(np.max(np.abs(gotw - fw.params.T) / fw.bse.T))
+    assert strong <= 0.6 and wide <= 0.2, (strong, wide)
 
 
 def test_river_is_no_better_one_row_at_a_time():

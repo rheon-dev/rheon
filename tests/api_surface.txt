@@ -920,6 +920,8 @@
     label
     classes
     ridge = None
+    offset = None
+    max_se = 1.0
     common
   online_bagging:
     spec
@@ -5654,7 +5656,7 @@
     lasso: closed, l1_ratio, max_iter, max_rows_between_snapshots, max_rows_between_solves, penalties, positive, select_half_life, snapshot_every, solve_every, target_gaps, tol, window_budget, window_size
     marginal: bin_budget, bin_edges, bin_huber_delta, bin_refit_rows, bin_refit_span, bin_rule, bin_stat, bin_warm_rows, bin_warm_span, bins, closed, cross_lags, feature_moments, lags, max_rows_between_snapshots, refit_budget, serial_rule, shards, snapshot_every, window_budget, window_lags, window_size
     micro: beta_mu, eps, macro_link, max_clusters, max_rows_between_prunes, prune_every, scale_floor, standardize
-    multinomial: classes, max_state_bytes, ridge
+    multinomial: classes, max_se, max_state_bytes, offset, ridge
     online_bagging_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed

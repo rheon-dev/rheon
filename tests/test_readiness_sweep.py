@@ -120,12 +120,6 @@ EXTRA: dict[str, dict[str, Any]] = {
     # a looser precision closes the scale warm-up in a couple of rows while still
     # exercising automatic standardization under every gate.
     "krls": {"scale_precision": 2.0},
-    # `multinomial`'s start waits until its rows place every class's level;
-    # at a half-life of 40 rows they never do, so it would withhold every
-    # row. A room of 32 rows (two features, 40 bytes a held row) ends the
-    # start there, on the batch fit of the rows it holds, while the weight
-    # is under 30 and the settled fraction under a half, so both gates show.
-    "multinomial": {"max_state_bytes": 1_280},
     # `dynamic_factor`'s start is accepted at row 32, a weight of 32 without a
     # decay: past a floor of 30. At a half-life of 50 rows it is 26 there and
     # its `settled_frac` 0.35, so both gates withhold rows past the start.
