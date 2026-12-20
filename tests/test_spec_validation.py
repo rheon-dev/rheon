@@ -865,7 +865,8 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
         "knn_regressor",
         "sarima",
     }
-    assert len(inert) == 46, sorted(inert)
+    # `ordinal`'s thresholds are its intercepts: it has none other to drop.
+    assert len(inert) == 47, sorted(inert)
 
     def run(name, flag):
         spec = {**_build(name), "fit_intercept": flag}
