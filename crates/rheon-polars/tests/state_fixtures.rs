@@ -3582,8 +3582,8 @@ fn kinds() -> Vec<Kind> {
         },
         Kind {
             name: "bank_dynamic_factor",
-            first: dynamic_factor_first,
-            run: dynamic_factor_run,
+            first: dynamic_factor::first,
+            run: dynamic_factor::run,
         },
         Kind {
             name: "with_windows_tick",
@@ -4136,56 +4136,6 @@ fn hmm_bocpd_ext_first() -> (Vec<u8>, DataFrame) {
 
 fn hmm_bocpd_ext_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&hmm_bocpd_ext_specs(), bytes, input)
-}
-
-/// `dynamic_factor` (PLAN 811) on a clock: given parameters with a smoother,
-/// whose ring holds each slot's clock, and an estimate under a half-life.
-fn dynamic_factor_specs() -> Vec<Spec> {
-    [
-        r#"{"name": "dfm_given", "model": {"type": "dynamic_factor", "factors": 1, "smooth_lag": 3, "params": [0.8, -0.5, 0.4, 0.1, -0.2, 0.0, 0.3, 0.4, 0.5, 0.6]}, "targets": ["y", "x0", "x1"], "features": [], "clock": "t", "gap_cap": 50.0, "weight": "w"}"#,
-        r#"{"name": "dfm_estimated", "model": {"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}, "targets": ["y", "x0", "x1"], "features": [], "clock": "t", "gap_cap": 50.0, "half_life": 40.0}"#,
-    ]
-    .iter()
-    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
-    .collect()
-}
-
-fn dynamic_factor_first() -> (Vec<u8>, DataFrame) {
-    let df = frame();
-    let mut bank = kept_bank(dynamic_factor_specs()).unwrap();
-    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
-    (
-        bank.save_bytes().unwrap(),
-        df.slice(SPLIT as i64, N - SPLIT),
-    )
-}
-
-fn dynamic_factor_run(bytes: &[u8], input: &DataFrame) -> Ran {
-    bank_run_of(&dynamic_factor_specs(), bytes, input)
-}
-
-/// The saved `dynamic_factor` bank holds the smoother's slots with their
-/// clocks, and the estimate's statistics past its start.
-#[test]
-fn the_dynamic_factor_bank_holds_each_form_when_saved() {
-    let (bytes, _) = dynamic_factor_first();
-    let v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
-    let mut all = Vec::new();
-    leaves(&v, "", &mut all);
-    let ours = |p: &str| p.contains(".DynamicFactor.");
-    assert!(
-        all.iter().any(|(p, v)| ours(p)
-            && p.contains(".ring.slots.")
-            && p.ends_with(".F64")
-            && v.as_f64().is_some()),
-        "no smoother slot holds its clock"
-    );
-    assert!(
-        all.iter().any(|(p, v)| ours(p)
-            && p.contains(".stats.")
-            && v.as_f64().is_some_and(|x| x.is_finite() && x != 0.0)),
-        "no estimate's statistics past its start"
-    );
 }
 
 /// The spec of `bank_smoothed`: `kalman`'s fixed-lag smoother with its
@@ -5809,6 +5759,8 @@ mod cross_carry;
 mod cross_left_rank;
 #[path = "state_fixtures_extra/cut_at_read.rs"]
 mod cut_at_read;
+#[path = "state_fixtures_extra/dynamic_factor.rs"]
+mod dynamic_factor;
 #[path = "state_fixtures_extra/envelope.rs"]
 mod envelope;
 #[path = "state_fixtures_extra/mod.rs"]
