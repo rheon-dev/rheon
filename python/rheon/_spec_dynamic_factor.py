@@ -142,7 +142,8 @@ def dynamic_factor(
 
     .. code-block:: text
 
-        S   ← d S + w E[z zᵀ],  z = [1, α_t];  V_i ← d V_i + w;  Y_i ← d Y_i + w y_i E[f_t];  Q_i ← d Q_i + w y_i²
+        S   ← d S + w E[z zᵀ],  z = [1, α_t];  V_i ← d V_i + w
+        Y_i ← d Y_i + w y_i E[f_t];  Q_i ← d Q_i + w y_i²
         μ_i = the series' weighted mean,  Λ_i = (ρ_i S_ff)⁻¹ (Y_i − μ_i ρ_i S_f),  ρ_i = V_i / V
         σ²_i = Q_i / V_i − μ_i² − Λ_i · (Y_i − μ_i ρ_i S_f) / V_i
         A = S_fx S_xx⁻¹,  Q = (S_ff − A S_fxᵀ) / V,  then rotated to Q = I

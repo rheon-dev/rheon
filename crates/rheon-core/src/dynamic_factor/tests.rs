@@ -261,8 +261,8 @@ fn the_collapsed_filter_is_the_textbook_filter() {
             let lc = filter::update(&s, &fit, y, &mut w, &mut au.0, &mut au.1, true).unwrap();
             close(lc, ll, 1e-11, "log-likelihood");
             let out = model.step(&[], &as_opt(y), 1.0, 1.0);
-            for i in 0..n {
-                close(out.pred[i], pred[i], 1e-11, "prediction");
+            for (got, want) in out.pred[..n].iter().zip(&pred) {
+                close(*got, *want, 1e-11, "prediction");
             }
             for j in 0..r {
                 close(out.pred[n + j], d.a[j], 1e-10, "filtered factor");
@@ -426,7 +426,7 @@ fn the_start_waits_on_independent_series_and_takes_common_factors() {
     assert!(
         reasons.contains(&Reason::NotIdentified),
         "{:?}",
-        &reasons[reasons.len() - 1]
+        reasons[reasons.len() - 1]
     );
     // With factors: accepted, and the common component near the true one.
     let prm = given(n, r, p, true, 8);

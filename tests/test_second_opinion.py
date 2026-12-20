@@ -5408,7 +5408,11 @@ def test_dynamic_factor_at_given_params_is_statsmodels_filter_and_smoother():
     model = lambda y: DynamicFactor(y, k_factors=2, factor_order=1, exog=np.ones((len(y), 1)))  # noqa: E731
     res = model(ys).filter(params)
     spec = rp.spec.dynamic_factor("d", targets=cols, factors=2, params=list(params), smooth_lag=3)
-    out = rp.ModelBank([spec], threads=1).fit_predict(pl.DataFrame(dict(zip(cols, ys.T)))).unnest("d")
+    out = (
+        rp.ModelBank([spec], threads=1)
+        .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
+        .unnest("d")
+    )
     pred = out.select(f"pred_{c}" for c in cols).to_numpy()
     assert np.max(np.abs(pred - res.forecasts.T)) < 1e-12
     factors = out.select("factor0", "factor1").to_numpy()
@@ -5427,14 +5431,18 @@ def test_dynamic_factor_estimated_predicts_as_statsmodels_dfmq_fit():
     fitted to all of them (measured 0.36%), and within 1.5% of the filter at
     the true parameters (0.35%). The factors are identified only up to a
     rotation, so the comparison is of predictions, ``Λ f``, not loadings."""
-    from statsmodels.tsa.statespace.dynamic_factor import DynamicFactor
     import pandas as pd
+    from statsmodels.tsa.statespace.dynamic_factor import DynamicFactor
     from statsmodels.tsa.statespace.dynamic_factor_mq import DynamicFactorMQ
 
     ys, params = _factor_panel(10, 2, 3000, 2)
     cols = [f"y{i}" for i in range(10)]
     spec = rp.spec.dynamic_factor("d", targets=cols, factors=2)
-    out = rp.ModelBank([spec], threads=1).fit_predict(pl.DataFrame(dict(zip(cols, ys.T)))).unnest("d")
+    out = (
+        rp.ModelBank([spec], threads=1)
+        .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
+        .unnest("d")
+    )
     pred = out.select(f"pred_{c}" for c in cols).to_numpy()
     mq = DynamicFactorMQ(pd.DataFrame(ys), factors=2, factor_orders=1, idiosyncratic_ar1=False)
     fitted = np.asarray(mq.fit(disp=False).predict())

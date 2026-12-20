@@ -235,7 +235,9 @@ def test_panel_50_seed_grid():
         truth = DynamicFactor(
             ys, k_factors=GRID_R, factor_order=1, exog=np.ones((GRID_ROWS, 1))
         ).filter(params)
-        mse = lambda p: float(np.nanmean((ys[-GRID_TAIL:] - p[-GRID_TAIL:]) ** 2))  # noqa: E731
-        excess.append(mse(_grid_ours(seed)) / mse(truth.forecasts.T) - 1.0)
+        tail = ys[-GRID_TAIL:]
+        ours = float(np.nanmean((tail - _grid_ours(seed)[-GRID_TAIL:]) ** 2))
+        best = float(np.nanmean((tail - truth.forecasts.T[-GRID_TAIL:]) ** 2))
+        excess.append(ours / best - 1.0)
     ledger.record("panel", "excess_mse_over_the_truth", excess, ideal=0.0)
     assert np.mean(excess) < 0.01, np.mean(excess)

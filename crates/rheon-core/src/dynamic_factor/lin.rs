@@ -9,6 +9,12 @@
 /// library's rule, as `vector_ar`'s identification reads its Gram).
 pub const PIVOT_FLOOR: f64 = 1e-10;
 
+/// `a > b`, false where either is NaN: the guards here read a NaN as a
+/// failed check, so each is written `!gt(..)`.
+pub fn gt(a: f64, b: f64) -> bool {
+    a > b
+}
+
 /// The lower Cholesky factor of the symmetric `k x k` matrix `a`
 /// (row-major, lower triangle read), written over `l`; `false` where a
 /// pivot is not a positive number above [`PIVOT_FLOOR`] of its diagonal.
@@ -21,7 +27,7 @@ pub fn chol(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
             d -= l[j * k + t] * l[j * k + t];
         }
         let diag = a[j * k + j];
-        if !(d > PIVOT_FLOOR * diag.abs()) || !d.is_finite() {
+        if !gt(d, PIVOT_FLOOR * diag.abs()) || !d.is_finite() {
             return false;
         }
         let s = d.sqrt();

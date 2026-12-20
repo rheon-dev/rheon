@@ -299,12 +299,12 @@ fn moments(s: &Shape, rows: &[f64], omega: &[f64]) -> Option<(Vec<f64>, Vec<f64>
     let mut means = vec![0.0; s.n];
     let mut sds = vec![0.0; s.n];
     for i in 0..s.n {
-        if !(w[i] > 0.0) {
+        if !lin::gt(w[i], 0.0) {
             return None;
         }
         let mean = if s.intercept { m1[i] / w[i] } else { 0.0 };
         let var = m2[i] / w[i] - mean * mean;
-        if !(var > 0.0) {
+        if !lin::gt(var, 0.0) {
             return None;
         }
         means[i] = mean;
@@ -700,7 +700,7 @@ fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
             .map(|i| v[i * k + j] * v[i * k + j])
             .sum::<f64>()
             .sqrt();
-        if !(norm > 0.0) || !norm.is_finite() {
+        if !lin::gt(norm, 0.0) || !norm.is_finite() {
             return false;
         }
         for i in 0..n {

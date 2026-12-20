@@ -113,8 +113,8 @@ impl Ring {
         let mut mean = a.to_vec();
         let mut next = vec![0.0; m];
         for slot in self.slots.iter().rev() {
-            for i in 0..m {
-                next[i] = slot.c[i] + (0..m).map(|k| slot.j[i * m + k] * mean[k]).sum::<f64>();
+            for (i, nx) in next.iter_mut().enumerate() {
+                *nx = slot.c[i] + (0..m).map(|k| slot.j[i * m + k] * mean[k]).sum::<f64>();
             }
             std::mem::swap(&mut mean, &mut next);
         }

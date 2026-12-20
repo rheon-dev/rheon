@@ -497,9 +497,9 @@ impl DynamicFactor {
         }
         filter::predict(&s, &self.prm, &self.a, &self.p, work);
         filter::forecast(&s, &self.prm, &work.a_pred, &mut out[..s.n]);
-        for i in 0..s.n {
-            if self.wt[i] < floor {
-                out[i] = f64::NAN;
+        for (o, wt) in out[..s.n].iter_mut().zip(&self.wt) {
+            if *wt < floor {
+                *o = f64::NAN;
             }
         }
         let ok = filter::update(&s, &self.prm, y, work, &mut upd.0, &mut upd.1, false).is_some();
@@ -667,11 +667,11 @@ impl OnlineModel for DynamicFactor {
             // A step whose VAR is not stable is not taken: the factors
             // would grow without bound under it, and the loadings shrink to
             // match, until the filter overflows.
-            if let Some(c) = self.stats.mstep(&s, &mut next) {
-                if filter::stable(&s, &next.tr, &mut work.cm, &mut work.ct) {
-                    self.prm = next;
-                    self.rotate(&s, &em::Rotation::new(&c, s.r));
-                }
+            if let Some(c) = self.stats.mstep(&s, &mut next)
+                && filter::stable(&s, &next.tr, &mut work.cm, &mut work.ct)
+            {
+                self.prm = next;
+                self.rotate(&s, &em::Rotation::new(&c, s.r));
             }
         }
         self.work = work;

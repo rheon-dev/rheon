@@ -144,7 +144,7 @@ impl Stats {
         let (n, r, m, q, rp) = (s.n, s.r, s.m, s.q, s.rp());
         let k = m + 1;
         let v = self.aa[0];
-        if !(v > 0.0) {
+        if !lin::gt(v, 0.0) {
             return None;
         }
         // G = S_ff, the factors' second moments about 0.
@@ -172,9 +172,8 @@ impl Stats {
         let mut tr = vec![0.0; r * rp];
         for i in 0..r {
             let row = &mut tr[i * rp..(i + 1) * rp];
-            for j in 0..rp {
-                row[j] = self.aa[(1 + i) * k + 1 + r + j];
-            }
+            let at = (1 + i) * k + 1 + r;
+            row.copy_from_slice(&self.aa[at..at + rp]);
             lin::chol_solve(&lx, rp, row);
         }
         // Q = (S_ff − A S_fxᵀ) / V.
@@ -199,7 +198,7 @@ impl Stats {
         let mut coef = vec![0.0; r];
         for i in 0..n {
             let vi = self.vi[i];
-            if !(vi > 0.0) {
+            if !lin::gt(vi, 0.0) {
                 continue;
             }
             let yz = &self.yz[i * q..(i + 1) * q];

@@ -202,10 +202,9 @@ pub fn update(
     w.u.clear();
     w.u.resize(r, 0.0);
     let (mut n_obs, mut log_s2, mut quad) = (0usize, 0.0, 0.0);
-    for i in 0..n {
-        let yi = y[i];
+    for (i, &yi) in y.iter().enumerate().take(n) {
         let s2 = prm.s2[i];
-        if yi.is_nan() || !(s2 > 0.0) {
+        if yi.is_nan() || !lin::gt(s2, 0.0) {
             continue;
         }
         let lam = &prm.lam[i * r..(i + 1) * r];
@@ -218,8 +217,8 @@ pub fn update(
         for j in 0..r {
             let lj = lam[j] / s2;
             w.u[j] += lj * v;
-            for k in 0..r {
-                w.c[j * r + k] += lj * lam[k];
+            for (c, l) in w.c[j * r..(j + 1) * r].iter_mut().zip(lam) {
+                *c += lj * l;
             }
         }
     }
