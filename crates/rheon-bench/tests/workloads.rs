@@ -166,7 +166,7 @@ fn every_silent_case_reaches_its_path() {
 
 /// A case whose warm-up ends by a condition on its refit counts the path
 /// its name says from the block's first row to its last: the committed one
-/// pass (`expectile_k20`, `glm_k20`, `multinomial`'s start) or the slide (`expectile_k20_slide`),
+/// pass (`expectile_k20`, `glm_k20`, `tobit_k20`, `multinomial`'s start) or the slide (`expectile_k20_slide`),
 /// never a commit inside the block. The setup asserts the start; this
 /// holds the end too.
 #[test]
@@ -181,6 +181,7 @@ fn every_refit_case_counts_one_side_of_its_commit() {
         cases,
         [
             "glm_k20",
+            "tobit_k20",
             "expectile_k20",
             "expectile_k20_slide",
             "multinomial"

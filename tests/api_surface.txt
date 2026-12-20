@@ -2,6 +2,7 @@
 
 [rheon]  # a function with its signature, keyword names and defaults included
   ArrowStruct  # unstable
+  BracketTarget
   ColumnNotFoundError
   FormulaTarget
   OutputColumnNotFoundError
@@ -18,7 +19,7 @@
   native_version()
   schema_version()
   spec
-  target(column: 'str', *, name: 'str | None' = None) -> 'Target'
+  target(column: 'str | None' = None, *, name: 'str | None' = None, lower_bound: 'str | None' = None, upper_bound: 'str | None' = None) -> 'Target | BracketTarget'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
   schema_version = 76
 
@@ -1174,6 +1175,16 @@
     common
   to_json:
     spec
+  tobit:
+    name
+    targets
+    features
+    left = None
+    right = None
+    left_column = None
+    right_column = None
+    offset = None
+    common
   vector_ar:
     name
     targets
@@ -2905,6 +2916,25 @@
     stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
+  tobit(features=['x0'], half_life=50.0, targets=['y']):
+    model.decay.Halflife = 50.0
+    model.fit_intercept = true
+    model.left = 0.0
+    model.min_weight = 0.0
+    model.n_features = 1
+    model.n_targets = 1
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = 1.41421356237
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
   vector_ar(features=['x0'], half_life=50.0, lags=1, targets=['y']):
     model.causality = []
     model.causality_kind = "f"
@@ -3290,7 +3320,7 @@
     spec: String
     group: String
     column: String
-    role: Enum[feature, target, weight]
+    role: Enum[feature, target, weight, lower_bound, upper_bound]
     count: Int64
     unusable_count: Int64
     mean: Float64
@@ -4874,6 +4904,28 @@
     settled_frac: f64
     withheld_reason: cat
     coef: list[f64]
+  tobit minimal:
+    pred_y: f64
+    resid_y: f64
+    pred_z: f64
+    resid_z: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+    latent_mean_y: f64
+    latent_mean_z: f64
+    p_censored_y: f64
+    p_censored_z: f64
+  tobit columns:
+    pred_y: f64
+    resid_y: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+    latent_mean_y: f64
+    p_censored_y: f64
   fm field-aware:
     pred_y: f64
     resid_y: f64
@@ -5221,6 +5273,7 @@
   sgt_regressor: the shared columns only
   spectral: the shared columns only
   tdigest: the shared columns only
+  tobit: the shared columns only
   vector_ar: the shared columns only
   ew_cov with pca:
     spec: String
@@ -5675,6 +5728,7 @@
     sgt_regressor: delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size
     tdigest: compression, max_state_bytes, quantiles
+    tobit: left, left_column, max_state_bytes, offset, right, right_column
     vector_ar: causality, causality_kind, closed, lags, max_rows_between_snapshots, max_rows_between_solves, max_state_bytes, ridge, select, snapshot_every, solve_every, window_budget, window_size
 
 [cli flags]  # `rheon --help`: a flag added, renamed or removed, or one that starts or stops taking a value, is a diff here

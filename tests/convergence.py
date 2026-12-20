@@ -809,6 +809,12 @@ PENDING: dict[str, str] = {}
 
 #: Models (or losses) that predict a target and have no registration, and why.
 NOT_REGISTERED: dict[str, str] = {
+    "tobit": "no third-party library fits a Tobit, so its oracle is the Amemiya "
+    "likelihood written in tests/test_tobit.py and maximised by scipy, which holds it "
+    "within 0.05 of a standard error at no decay and under decay, and across a 30-seed "
+    "grid in the oracle ledger (`tobit.truth`); its lag behind the decayed maximum "
+    "under drift, class 5's reading, is measured there and open as PLAN 850, which "
+    "registers it here with its grids and bounds",
     "fm:squared": "its loss is not convex in the latents, so no batch fit is the answer "
     "it converges to: it is held row for row to river's FMRegressor from the same "
     "draws in tests/test_second_opinion.py, and tests/test_fm.py holds what it learns",

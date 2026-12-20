@@ -1601,6 +1601,9 @@ impl Spec {
             ModelKind::Multinomial(m) => {
                 crate::spec::multinomial::validate_multinomial(self, m, no);
             }
+            ModelKind::Tobit(_) => {
+                crate::spec::tobit::validate_tobit(self, no);
+            }
             ModelKind::DynamicFactor(_) => {
                 // A row learned late steps the factors' VAR a row late: its
                 // filter and its predictions would read different rows.

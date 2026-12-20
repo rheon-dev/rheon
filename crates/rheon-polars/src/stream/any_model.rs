@@ -69,6 +69,7 @@ pub enum AnyModel {
     RandomCutForest(Box<rheon_core::RandomCutForest>),
     Sarima(Box<rheon_core::Sarima>),
     DynamicFactor(Box<rheon_core::DynamicFactor>),
+    Tobit(Box<rheon_core::Tobit>),
 }
 
 /// A flush's shards, run on whichever pool the caller is in: the bank's
@@ -192,6 +193,7 @@ macro_rules! dispatch {
             AnyModel::RandomCutForest($m) => $body,
             AnyModel::Sarima($m) => $body,
             AnyModel::DynamicFactor($m) => $body,
+            AnyModel::Tobit($m) => $body,
         }
     };
 }
@@ -391,6 +393,7 @@ impl AnyModel {
             AnyModel::Glm(m) => m.refit_status(),
             AnyModel::Multinomial(m) => m.refit_status(),
             AnyModel::Expectile(m) => m.refit_status(),
+            AnyModel::Tobit(m) => m.refit_status(),
             _ => Vec::new(),
         }
     }
@@ -1066,6 +1069,15 @@ impl AnyModel {
         }
     }
 
+    /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
+    /// for `check()`; `None` for every other model.
+    pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {
+        match self {
+            AnyModel::Tobit(m) => Some(m.row_kinds().to_vec()),
+            _ => None,
+        }
+    }
+
     pub fn solve_failures(&self) -> u64 {
         match self {
             AnyModel::EwRidge(m) => m.solve_failures,
@@ -1077,6 +1089,7 @@ impl AnyModel {
             AnyModel::Glm(m) => m.solve_failures(),
             AnyModel::Multinomial(m) => m.solve_failures(),
             AnyModel::Expectile(m) => m.solve_failures(),
+            AnyModel::Tobit(m) => m.solve_failures(),
             AnyModel::KMeans(m) => m.solve_failures,
             AnyModel::Sgd(m) => m.solve_failures(),
             AnyModel::Marginal(m) => m.solve_failures(),
@@ -1192,6 +1205,7 @@ impl AnyModel {
             AnyModel::Fm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Tobit(m) => m.coefficient_row_into(j, dst),
             _ => copy(
                 self.coefficients().as_ref().and_then(|rows| rows.get(j)),
                 dst,
@@ -1217,6 +1231,9 @@ impl AnyModel {
             AnyModel::Glm(m) => Some(m.coefficients()),
             // Absent until a target has a fit.
             AnyModel::Expectile(m) => m.has_fit().then(|| m.coefficients()),
+            // Each target's intercept, slopes and `σ`: absent until a
+            // target has a fit, and NaN for a target still without one.
+            AnyModel::Tobit(m) => m.has_fit().then(|| m.coefficients()),
             AnyModel::Holt(m) => Some(m.coefficients()),
             // The centres, k rows of p; absent until seeded.
             AnyModel::KMeans(m) => m.coefficients(),

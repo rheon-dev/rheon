@@ -1083,6 +1083,7 @@ __all__ = [
     "random_cut_forest",
     "sarima",
     "dynamic_factor",
+    "tobit",
 ]
 
 
@@ -1138,6 +1139,34 @@ class FormulaTarget(TypedDict):
     formula: list[Any]
 
 
+class BracketTarget(TypedDict):
+    """TypedDict of a value known only to lie between two columns' values.
+
+    Returned by :func:`rheon.target` given ``lower_bound`` and
+    ``upper_bound``, and read only by :func:`rheon.spec.tobit` (interval
+    regression, Stata's ``intreg``, R's ``Surv(type = "interval2")``).
+    ``name`` suffixes the target's output fields, and is required, since no
+    one column names it. ``lower_bound`` and ``upper_bound`` are the columns
+    of the two ends: equal ends are the value itself, and a null, NaN or
+    infinite end is open on its side.
+
+    .. rubric:: Examples
+
+    .. code-block:: python
+
+        income: rp.BracketTarget = {"name": "income", "lower_bound": "lo", "upper_bound": "hi"}
+        print(income == rp.target(lower_bound="lo", upper_bound="hi", name="income"))
+
+    .. code-block:: text
+
+        True
+    """
+
+    name: str
+    lower_bound: str
+    upper_bound: str
+
+
 #: What a builder's ``targets`` takes: column names, with
 #: :func:`rheon.target` tables and window expressions
 #: (:mod:`rheon.polars.ops`, looking ahead) among them, in a list or a tuple.
@@ -1149,9 +1178,9 @@ class FormulaTarget(TypedDict):
 #: ``rheon._duration._Expr``, so the builders' annotations resolve without
 #: Polars.
 if TYPE_CHECKING:
-    TargetList = Sequence[str | Target | FormulaTarget | pl.Expr]
+    TargetList = Sequence[str | Target | FormulaTarget | BracketTarget | pl.Expr]
 else:
-    TargetList = Sequence[str | Target | FormulaTarget | _Expr]
+    TargetList = Sequence[str | Target | FormulaTarget | BracketTarget | _Expr]
 
 #: The keys of task 107a's relative target, removed in task 201: a target
 #: table naming one is refused by name, with :data:`_RELATIVE_REMOVED`.
@@ -1172,26 +1201,29 @@ _RELATIVE_REMOVED = (
 )
 
 
-def target_name(t: str | Target | FormulaTarget) -> str:
+def target_name(t: str | Target | FormulaTarget | BracketTarget) -> str:
     """The name a target's output fields carry: a string target's own, a
     table's ``name``, or its ``column`` when it gives none."""
     if isinstance(t, str):
         return t
-    if "formula" in t:
+    if "formula" in t or "lower_bound" in t:
         return typing.cast(FormulaTarget, t)["name"]
     return t.get("name", t["column"])
 
 
-def target_columns(t: str | Target | FormulaTarget) -> list[str]:
+def target_columns(t: str | Target | FormulaTarget | BracketTarget) -> list[str]:
     """The columns a target reads: a string target's own; a table's
-    ``column``; a formula's columns. What a plan must keep for the bank
-    (review 2026-09-26, D1/F1)."""
+    ``column``; a formula's columns; a bracket's two ends. What a plan must
+    keep for the bank (review 2026-09-26, D1/F1)."""
     if isinstance(t, str):
         return [t]
     if "formula" in t:
         from rheon.polars import _formula
 
         return _formula.columns(typing.cast(FormulaTarget, t)["formula"])
+    if "lower_bound" in t:
+        b = typing.cast(BracketTarget, t)
+        return [b["lower_bound"], b["upper_bound"]]
     return [t["column"]]
 
 
@@ -1257,38 +1289,69 @@ def formula_target(who: str, expr: pl.Expr) -> Target | FormulaTarget:
     return {"name": name, "formula": tree}
 
 
+@typing.overload
+def target(column: str, *, name: str | None = None) -> Target: ...
+
+
+@typing.overload
+def target(*, lower_bound: str, upper_bound: str, name: str) -> BracketTarget: ...
+
+
 @removed_keywords("rheon.target", _RELATIVE_KEYS, _RELATIVE_REMOVED)
-def target(column: str, *, name: str | None = None) -> Target:
-    """Map a target column to a custom output field name.
+def target(
+    column: str | None = None,
+    *,
+    name: str | None = None,
+    lower_bound: str | None = None,
+    upper_bound: str | None = None,
+) -> Target | BracketTarget:
+    """Map a target column to a custom output field name, or name a bracket.
 
     Use ``target`` in a spec's ``targets`` list when output fields should use
     a different name than the raw column. For targets computed from same-row
     columns, add a column with Polars ``with_columns`` before the bank; for
     targets computed from future rows, pass a forward-looking window
-    expression from :mod:`rheon.polars.ops`.
+    expression from :mod:`rheon.polars.ops`. For a value known only to lie
+    between two columns' values (an income band, a reading between two
+    inspections), pass ``lower_bound`` and ``upper_bound`` in place of
+    ``column``; only :func:`rheon.spec.tobit` reads such a target.
 
     .. rubric:: Parameters
 
     ``column``
         Input column name to learn. A column named as a target cannot also
-        appear in ``features``.
+        appear in ``features``. Give it, or ``lower_bound`` and
+        ``upper_bound``, never both.
     ``name``
         Suffix for this target's output fields (for example,
         ``rp.target("p", name="price")`` writes ``pred_price`` and
-        ``resid_price``). Default ``None`` uses ``column`` directly.
+        ``resid_price``). Default ``None`` uses ``column`` directly; required
+        beside ``lower_bound`` and ``upper_bound``.
+    ``lower_bound``
+        The column of the lowest value the target may take on each row: a
+        null, NaN or infinite value leaves it open below. Default ``None``.
+    ``upper_bound``
+        The column of the highest value the target may take on each row: a
+        null, NaN or infinite value leaves it open above. Equal ends are the
+        value itself, and a row whose lower end is above its upper end
+        teaches nothing. Default ``None``.
 
     .. rubric:: Returns
 
     A :class:`Target` dictionary ``{"column": column, "name": name}``,
-    omitting ``"name"`` when ``name`` is ``None``.
+    omitting ``"name"`` when ``name`` is ``None``; or, given the two ends, a
+    :class:`BracketTarget` ``{"name": name, "lower_bound": lower_bound,
+    "upper_bound": upper_bound}``.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``column`` or ``name`` is not a ``str``, or an unsupported
-        ``relative_to`` / ``relative`` keyword is passed.
+        ``column``, ``name``, ``lower_bound`` or ``upper_bound`` is not a
+        ``str``; ``column`` beside the ends, or neither; one end without the
+        other; the ends without ``name``; or an unsupported ``relative_to``
+        / ``relative`` keyword is passed.
     ``ValueError``
-        ``column`` or ``name`` is an empty string.
+        ``column``, ``name`` or an end is an empty string.
 
     .. rubric:: Examples
 
@@ -1298,27 +1361,35 @@ def target(column: str, *, name: str | None = None) -> Target:
             "m", targets=[rp.target("y", name="price")], features=["x0"], half_life=50.0
         )
         print(rp.target("y", name="price"), rp.spec.output_fields(spec)[:2])
+        print(rp.target(lower_bound="lo", upper_bound="hi", name="income"))
 
     .. code-block:: text
 
         {'column': 'y', 'name': 'price'} ['pred_price', 'resid_price']
+        {'name': 'income', 'lower_bound': 'lo', 'upper_bound': 'hi'}
 
     .. rubric:: See also
 
     - :mod:`rheon.polars.ops` — window operators for forward-looking formula targets.
+    - :func:`rheon.spec.tobit` — the model that reads a bracket.
 
     .. rubric:: Notes
 
     ``pl.col("p").alias("price")`` in ``targets`` is equivalent to
     ``rp.target("p", name="price")``, as is the TOML table
-    ``{ column = "p", name = "price" }``. When defining return targets, prefer
-    a log ratio (``(pl.col("p") / pl.col("mid")).log()``) or difference
-    centered near zero so ``hit_rate`` evaluates sign accuracy meaningfully.
+    ``{ column = "p", name = "price" }``; a bracket's TOML table is
+    ``{ name = "income", lower_bound = "lo", upper_bound = "hi" }``. When
+    defining return targets, prefer a log ratio (``(pl.col("p") /
+    pl.col("mid")).log()``) or difference centered near zero so ``hit_rate``
+    evaluates sign accuracy meaningfully.
     """
+    if lower_bound is not None or upper_bound is not None:
+        return _bracket(column, name, lower_bound, upper_bound)
     if not isinstance(column, str):
+        got = "none is given" if column is None else f"it is {_got(column)}"
         raise TypeError(
-            f"rheon.target: column must be a str, but it is {_got(column)}. "
-            "Pass the name of the target's column."
+            f"rheon.target: column must be a str, but {got}. Pass the name of the target's "
+            "column, or lower_bound and upper_bound for a value known to lie between two."
         )
     if not column:
         raise ValueError(
@@ -1339,6 +1410,38 @@ def target(column: str, *, name: str | None = None) -> Target:
             )
         out["name"] = name
     return out
+
+
+def _bracket(
+    column: str | None, name: str | None, lower_bound: str | None, upper_bound: str | None
+) -> BracketTarget:
+    """:func:`target` given an end: the bracket's table, its arguments
+    checked."""
+    who = "rheon.target"
+    if column is not None:
+        raise TypeError(
+            f"{who}: column was given beside lower_bound and upper_bound, but a target is one "
+            "column's value or a value known to lie between two columns' values. Pass column, "
+            "or the two ends."
+        )
+    if lower_bound is None or upper_bound is None:
+        raise TypeError(
+            f"{who}: a bracket names both lower_bound and upper_bound, each a column, but one "
+            "is missing. Pass both, and leave an end open with a null in its column."
+        )
+    if name is None:
+        raise TypeError(
+            f"{who}: a bracket needs a name, which its output fields carry (pred_<name> and "
+            "the rest), since no one column names it. Pass name."
+        )
+    for key, value in (("lower_bound", lower_bound), ("upper_bound", upper_bound), ("name", name)):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"{who}: {key} must be a str, but it is {_got(value)}. Pass a column name."
+            )
+        if not value:
+            raise ValueError(f"{who}: {key} must not be empty. Pass a column name.")
+    return {"name": name, "lower_bound": lower_bound, "upper_bound": upper_bound}
 
 
 def _common(
@@ -1451,10 +1554,19 @@ def _common(
     group_idle: float | Duration | None = None,
     group_close_on: str | None = None,
 ) -> dict[str, Any]:
-    written: list[str | Target | FormulaTarget] = [
+    for t in targets:
+        # Every tuple is a list by here (`_checked`).
+        if isinstance(t, (list, tuple)):
+            raise TypeError(
+                f"spec {quoted(name)}: a target is a column name or a table, not a pair "
+                f"({_shown(str(list(t)))}), which has no name for its output fields. For a "
+                "value known to lie between two columns, pass "
+                'rheon.target(lower_bound="...", upper_bound="...", name="...").'
+            )
+    written: list[str | Target | FormulaTarget | BracketTarget] = [
         formula_target(f"spec {quoted(name)}", t)
         if _is_expr(t)
-        else typing.cast("str | Target | FormulaTarget", t)
+        else typing.cast("str | Target | FormulaTarget | BracketTarget", t)
         for t in targets
     ]
     spec = {
@@ -3563,6 +3675,7 @@ from rheon._spec_robust import huber, quantile  # noqa: E402
 from rheon._spec_sarima import sarima  # noqa: E402
 from rheon._spec_sgt import sgt_classifier, sgt_regressor  # noqa: E402
 from rheon._spec_tdigest import tdigest  # noqa: E402
+from rheon._spec_tobit import tobit  # noqa: E402
 from rheon._spec_tree import (  # noqa: E402
     hoeffding_tree_classifier,
     hoeffding_tree_regressor,

@@ -100,6 +100,8 @@ KINDS: dict[str, Builder] = {
     # their magnitude.
     "glm": lambda **kw: rp.spec.glm("m", **kw),
     "expectile": lambda **kw: rp.spec.expectile("m", expectile=0.8, **kw),
+    # Censored below -1: a two-sided stream's lower rows.
+    "tobit": lambda **kw: rp.spec.tobit("m", left=-1.0, **kw),
     # The trend at the level's half-life: at its default, four times it, the
     # trend settles past the stream's end, and every diagnostic that waits
     # for the fit to settle (calibration, breaks, specification, tails)
@@ -195,14 +197,15 @@ UNDECAYED = frozenset(k for k in KINDS if k in REGRESSIONS and not decays(k))
 #: refusals; docs/DIAGNOSTICS.md, "What each costs, and which models take it").
 LEVERAGE = frozenset({"ewridge", "rls", "kalman"})
 LEAST_SQUARES = frozenset({"ewridge", "rls"})
-#: And `glm`, `ar`, and `vector_ar`, gated on their fits' own noise statistic.
-NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "glm", "ar", "vector_ar"})
+#: And `glm`, `ar`, `vector_ar` and `tobit`, gated on their fits' own noise
+#: statistic.
+NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "glm", "ar", "vector_ar", "tobit"})
 ALL = frozenset(KINDS)
 WITH_FEATURES = ALL - NO_FEATURES
 
 #: Each switch's kinds. A knob is taken where its switch is.
 TAKES: dict[str, frozenset[str]] = {
-    "emit_error_inflation": LEVERAGE | {"glm"},
+    "emit_error_inflation": LEVERAGE | {"glm", "tobit"},
     # And `ar`, whose fits are ewridge's, and `vector_ar`, statsmodels'.
     "emit_se_coef": LEVERAGE | {"ar", "vector_ar"},
     "emit_influence": LEVERAGE,
@@ -217,11 +220,13 @@ TAKES: dict[str, frozenset[str]] = {
     "emit_selected": ALL - UNDECAYED,
     "emit_averaged": ALL - UNDECAYED,
     # The mean's checks refuse an expectile off the mean (here 0.8), and
-    # the checks of a constant, normal residual refuse a glm.
-    "emit_calibration": ALL - {"expectile"},
-    "emit_breaks": ALL - {"expectile"},
-    "emit_specification": ALL - {"glm"},
-    "emit_tails": ALL - {"glm"},
+    # the checks of a constant, normal residual refuse a glm. A tobit's
+    # residual about the censored mean is a point mass at the limit beside a
+    # cut normal: it refuses all four.
+    "emit_calibration": ALL - {"expectile", "tobit"},
+    "emit_breaks": ALL - {"expectile", "tobit"},
+    "emit_specification": ALL - {"glm", "tobit"},
+    "emit_tails": ALL - {"glm", "tobit"},
 }
 
 
@@ -427,7 +432,10 @@ def _everything(kind: str) -> dict[str, Any]:
             "feature_health_half_life": 30.0,
             "breaks_half_life": 30.0,
         }
-    return kw | dict(conformal_rate=0.3, resid_autocorr_lag=2, horizon_rows=3)
+    # A horizon only where a switch reads it: `tobit` refuses every one.
+    readers = ("emit_calibration", "emit_breaks", "emit_specification", "emit_robust_se")
+    horizon = dict(horizon_rows=3) if any(kw.get(r) for r in readers) else {}
+    return kw | dict(conformal_rate=0.3, resid_autocorr_lag=2) | horizon
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +538,7 @@ def run(kind: str, variant: str, kw: dict[str, Any], grid: bool = False) -> pl.D
 
 #: The field kinds a spec writes with no diagnostic on.
 FIT_FIELDS = ("weight_sum", "settled_frac", "withheld_reason", "coef", "support_coef")
-FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_")
+FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_", "latent_mean_", "p_censored_")
 #: The fields only the fit moves, which a gate must leave alone on every row.
 LEARNED = ("weight_sum", "settled_frac", "coef", "support_coef")
 

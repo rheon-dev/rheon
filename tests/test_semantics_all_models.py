@@ -33,6 +33,7 @@ MODELS = [
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01}),
     ("fm", {"n_factors": 3, "learning_rate": 0.02}),
+    ("tobit", {}),
     ("pa", {}),
     ("glm", {}),
     ("expectile", {"expectile": 0.8}),
@@ -137,8 +138,9 @@ def decays(model: str) -> bool:
 #: The kinds that read a noisy target where the others read the line: an
 #: estimated `sarima` on a target its features give exactly has innovations
 #: of variance 0, whose likelihood has no maximum, so its start is withheld
-#: on every row (held in its own tests); with noise it opens.
-NOISY_TARGET = {"sarima": 0.3}
+#: on every row (held in its own tests); with noise it opens. So does
+#: ``tobit``, whose noise ``sigma`` would be 0 on exact rows: no maximum.
+NOISY_TARGET = {"sarima": 0.3, "tobit": 0.3}
 
 
 def frame(n=40, seed=0, binary=False, noise=0.0, model=None):
@@ -179,7 +181,7 @@ HOLD_BACK = {"ar": 1, "vector_ar": 1}
 #: a 3-coefficient fit. Where a test counts the rows a ``min_weight`` holds,
 #: it switches off that extra wait (``GIVEN``), while the ``withheld_reason``
 #: check on ``below_min_weight`` still runs on the default spec.
-START_WAIT = {"sarima", "glm"}
+START_WAIT = {"sarima", "glm", "tobit"}
 #: ``sarima`` at given parameters, statsmodels' order for two features: the
 #: features' coefficients, ``phi``, then ``sigma2``; ``glm`` unstandardized
 #: so ``min_weight`` is its only wait.
@@ -194,14 +196,17 @@ GIVEN = {
 #: in-sample warm-up, whose first solve waits on ``min_weight`` alone: the
 #: bound's waits too until Kish's size of the rows learned reaches a row per
 #: coefficient, and under decay three rows read a hair under three.
-NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman"})
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman", "tobit"})
 #: The noise gate off, as `NOISE_GATED` says.
 OFF = {"max_error_inflation": float("inf"), "error_inflation_form": "in_sample"}
 
 
 def off(model: str) -> dict:
     """`OFF` in `model`'s words: ``kalman``'s form before the bound is
-    ``"per_row"``."""
+    ``"per_row"``, and ``tobit`` has one form, so takes no
+    ``error_inflation_form``."""
+    if model == "tobit":
+        return {"max_error_inflation": float("inf")}
     return {**OFF, "error_inflation_form": "per_row"} if model == "kalman" else OFF
 
 
@@ -248,6 +253,12 @@ class TestNullPolicy:
         `ftrl.rs` document (`standardize` is their default)."""
         if model in ("kalman", "sgd", "pa", "ftrl"):
             extra = {**extra, "standardize": False}
+        if model == "tobit":
+            # About half these rows are at the limit, so by row 21 the exact
+            # rows' Kish count is near the `2q + 1` its noise gate opens at,
+            # and the row is withheld there: the gate off, the row has a
+            # prediction to compare.
+            extra = {**extra, **off(model)}
         # `sarima` at estimated parameters: a null target is a slot whose
         # features are known (SARIMAX's endog NaN beside its exog), a
         # zero-weight row a slot the next row's step skips, its features
@@ -330,7 +341,10 @@ class TestWarmup:
         rows for three coefficients leave no residual degrees of freedom, so
         it withholds row 13 on its own account (`above_max_error_inflation`).
         `sarima` runs at given parameters (`GIVEN`): its estimated start
-        waits on its own condition."""
+        waits on its own condition. `tobit` has no given form, and its start
+        needs more rows than its four parameters before its likelihood has
+        a maximum: the gate's verdict is read from `withheld_reason`, which
+        names the start's own wait from row 13 on."""
         df = frame(binary=model in BINARY, model=model)
         y = df["y0"].to_list()
         y[:10] = [None] * 10
@@ -341,6 +355,12 @@ class TestWarmup:
         neff = slot(out, "weight_sum", model)
         first = next((i for i, p in enumerate(preds) if p is not None), None)
         want = 13 + HOLD_BACK.get(model, 0)
+        if model in START_WAIT and model not in GIVEN:
+            why = slot(out, "withheld_reason", model)
+            below = [r == "below_min_weight" for r in why]
+            assert below == [i < want for i in range(len(why))], f"{model}: {why}"
+            assert first is not None and first >= want, f"{model}: first prediction on {first}"
+            return
         assert first == want, f"{model}: first prediction on row {first}"
         assert neff[first] > 12.0, "weight_sum counts every row, the null-target ones too"
 

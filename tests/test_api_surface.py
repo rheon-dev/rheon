@@ -521,6 +521,18 @@ def describe_api(cli: Path | None = None) -> str:
         ),
         ("krls minimal", dict(targets=["y"], features=["x0", "x1"])),
         ("fm minimal", dict(targets=["y", "z"], features=["x0", "x1"], half_life=100.0)),
+        ("tobit minimal", dict(targets=["y", "z"], features=["x0", "x1"], half_life=100.0)),
+        (
+            "tobit columns",
+            dict(
+                targets=["y"],
+                features=["x0"],
+                left_column="x1",
+                right=3.0,
+                offset="w",
+                half_life=100.0,
+            ),
+        ),
         (
             "fm field-aware",
             dict(
@@ -1953,6 +1965,8 @@ FREE_TEXT = {
     "prior_from",
     "offset",
     "exposure",
+    "left_column",
+    "right_column",
 }
 
 

@@ -474,3 +474,35 @@ pub(super) fn withhold_kalman_target(
         }
     }
 }
+
+/// `tobit`'s `sigma` and `zscore` for the row `ri`: per target its fit's
+/// `σ` and its exact target's standardized residual, read from its extras
+/// (latent means, chances of censoring, `σ`, residuals; `m` each), shown
+/// only beside a served prediction.
+#[inline(never)]
+pub(super) fn tobit_sigma(
+    values: &[f64],
+    pred: &[f64],
+    (sigma, z): (&mut [f64], &mut [f64]),
+    n_rows: usize,
+    ri: usize,
+) {
+    let m = pred.len();
+    if values.len() != 4 * m {
+        return;
+    }
+    for (slot, p) in pred.iter().enumerate() {
+        let at = slot * n_rows + ri;
+        let shown = p.is_finite();
+        sigma[at] = if shown {
+            values[2 * m + slot]
+        } else {
+            f64::NAN
+        };
+        z[at] = if shown {
+            values[3 * m + slot]
+        } else {
+            f64::NAN
+        };
+    }
+}

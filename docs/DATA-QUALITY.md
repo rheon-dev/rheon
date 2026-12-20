@@ -28,7 +28,8 @@ Use this index to look up any finding code or see whether detecting a problem re
 |---|---|---|
 | [How the checks work](#how-the-checks-work) | [`not_checked`](#not_checked) | no |
 | [Null values](#null-values) | [`missing`](#missing), [`few_learned`](#few_learned), [`nothing_learned`](#nothing_learned) | optional (models report roles; `audit` reports raw columns) |
-| [Sentinel values](#sentinel-values) | [`sentinel`](#sentinel) | yes |
+| [Sentinel values](#sentinel-values) | [`sentinel`](#sentinel), [`past_limit`](#past_limit) | `sentinel` only |
+| [Censored and bracketed targets](#censored-and-bracketed-targets) | [`crossed_bracket`](#crossed_bracket), [`row_kinds`](#row_kinds), [`no_exact_rows`](#no_exact_rows) | no |
 | [Constant and frozen features](#constant-and-frozen-features) | [`constant`](#constant), [`frozen`](#frozen), [`low_support`](#low_support), [`solve_failures`](#solve_failures) | `frozen` only |
 | [A level far above its spread, and scales apart](#a-level-far-above-its-spread-and-scales-apart) | [`level_over_spread`](#level_over_spread), [`scales_apart`](#scales_apart), [`ridge_shrinks`](#ridge_shrinks) | no |
 | [Duplicated and collinear features](#duplicated-and-collinear-features) | [`duplicate`](#duplicate), [`collinear`](#collinear) | `duplicate` only (`pairs=True`) |
@@ -249,7 +250,33 @@ findings after the fix: 0
 
 The audit detects `-999` on 4.6% of usable rows in `x1`, along with the resulting extreme tail (`937` robust standard deviations from the median). The ridge spec emits no warning of its own because `-999` is a valid finite float. Left untouched, `x1`'s slope collapses to `0.000` (versus the true `0.5`) and out-of-sample R² over the final 10,000 rows drops to `0.442`. Converting `-999` to null lets the bank skip those 5% of rows cleanly, restoring the slope to `0.480` and R² to `0.549` (near the theoretical ceiling of `0.556`). Because the skipped rows occur at random, the estimated slopes remain unbiased ([Null values](#null-values)).
 
+<a id="past_limit"></a>
+
+A censored regression meets the same trap from the other side. `tobit` reads a target at or past its limit as censored there. A target that runs strictly past a fixed `left` or `right`, as one that goes negative under the default left limit of 0, has each such row cut to the limit, its own value lost, without an error.
+
+| code | severity | fires when |
+|---|---|---|
+| `past_limit` | warning | a `tobit` target's smallest value lies strictly below its fixed `left`, or its largest strictly above its fixed `right` (a value at the limit is the censored row the model expects; limits read from a column are not checked); for a bracket, its `upper_bound` column below `left` or its `lower_bound` column above `right`, a bracket wholly past the limit |
+
 **What to do.** Map sentinels to null before the bank using `pl.when(pl.col("x1") == -999).then(None).otherwise(pl.col("x1"))`, and normalize `NaN` with `pl.col("x1").fill_nan(None)` so Polars' null operations handle them consistently. If a frequent repeated value is genuine (such as a rate that legitimately sits at zero), keep it and consider adding a binary indicator column for that regime.
+
+## Censored and bracketed targets
+
+<a id="crossed_bracket"></a>
+<a id="row_kinds"></a>
+<a id="no_exact_rows"></a>
+
+`tobit` reads each row of a target as one of four kinds: exact, at or past its lower limit, at or past its upper one, or, for a bracket (`rp.target(lower_bound=..., upper_bound=..., name=...)`), between the bracket's two ends. A bracket open on one side is the second or third kind: at or below its upper end (or the lower limit), or at or above its lower end (or the upper limit). A bracket's `lower_bound` and `upper_bound` columns are listed by `describe()` under roles of their own: an end is null wherever the bracket is open on that side, so the null and constant checks of a target do not apply to them. A bracket whose lower end is above its upper end says the value lies in an empty set, so the row teaches nothing.
+
+The noise gate (`max_error_inflation`) bounds the fit's error by the count of exact rows, the rows that pin `sigma` under fixed limits. A stream of brackets alone has none, so under the default gate it serves no prediction, though its fit is sound.
+
+| code | severity | fires when |
+|---|---|---|
+| `crossed_bracket` | warning | a bracket's `lower_bound` is above its `upper_bound` on any row (two swapped columns are the usual cause) |
+| `row_kinds` | info | always for `tobit`: the share of the rows read for each target that were exact, at each limit, and between a bracket's ends |
+| `no_exact_rows` | warning | a `tobit` target was read from rows none of which was exact, while `max_error_inflation` is finite |
+
+**What to do.** Swap the two columns of a crossed bracket, or null its ends on rows whose record is not to be trusted. For a stream with no exact row, set `max_error_inflation=float("inf")` to serve every fit.
 
 ## Constant and frozen features
 

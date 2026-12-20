@@ -216,7 +216,9 @@ def test_a_word_from_a_fixed_set_is_an_enum():
     for spec, field in ((cls, "class"), (sel, "selected_y")):
         idx = rp.spec.output_index(spec)
         assert idx.filter(field=field)["dtype"].item() == "enum"
-    assert bank.describe().schema["role"] == pl.Enum(["feature", "target", "weight"])
+    assert bank.describe().schema["role"] == pl.Enum(
+        ["feature", "target", "weight", "lower_bound", "upper_bound"]
+    )
     assert bank.closed_groups(drop=False).schema["rcov_kind"] == pl.Enum(
         ["plain", "kernel", "preavg"]
     )

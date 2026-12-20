@@ -1126,6 +1126,7 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         r#"{"type": "random_cut_forest"}"#,
         r#"{"type": "sarima", "order": [1, 0, 0]}"#,
         r#"{"type": "dynamic_factor", "factors": 1}"#,
+        r#"{"type": "tobit", "left": 0.0}"#,
     ];
     let mut seen = Vec::new();
     for model in kinds {

@@ -126,6 +126,10 @@ what = "glm, Poisson, 20 features, ridge 1, the block after the default adaptive
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 budget = 72847844
+
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.tobit_k20]
+what = "tobit, censored below at 0, 20 features, half-life 1000, the block after the start and its refits have committed (the setup asserts it): AnyModel::step_into, into one kept Step"
 [instructions.expectile_k20]
 what = "expectile at 0.9, 20 features, half-life 1000, the block after the default adaptive refit has committed, at least 2,000 rows in (the setup asserts it): AnyModel::step_into, into one kept Step"
 
@@ -3048,6 +3052,53 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+
+[memory.tobit]
+"abs_resid_q0.1_y" = { budget = 8.125 }
+"abs_resid_q0.1_z" = { budget = 8.125 }
+"abs_resid_q0.9_y" = { budget = 8.125 }
+"abs_resid_q0.9_z" = { budget = 8.125 }
+autocorr_y = { budget = 8.125 }
+autocorr_z = { budget = 8.125 }
+latent_mean_y = { budget = 8.125 }
+latent_mean_z = { budget = 8.125 }
+coef = { budget = 85.28 }
+coverage_y = { budget = 8.125 }
+coverage_z = { budget = 8.125 }
+drift_y = { budget = 0.25 }
+drift_z = { budget = 0.25 }
+hi_y = { budget = 8.125 }
+hi_z = { budget = 8.125 }
+hit_rate_y = { budget = 8.125 }
+hit_rate_z = { budget = 8.125 }
+ic_y = { budget = 8.125 }
+ic_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
+learned_clock = { budget = 8.125 }
+lo_y = { budget = 8.125 }
+lo_z = { budget = 8.125 }
+mean_shift_x0 = { budget = 8.125 }
+mean_shift_x1 = { budget = 8.125 }
+mean_shift_x2 = { budget = 8.125 }
+p_censored_y = { budget = 8.125 }
+p_censored_z = { budget = 8.125 }
+pred_y = { budget = 8.125 }
+pred_z = { budget = 8.125 }
+r2_y = { budget = 8.125 }
+r2_z = { budget = 8.125 }
+resid_y = { budget = 8.125 }
+resid_z = { budget = 8.125 }
+scored_clock = { budget = 8.125 }
+settled_frac = { budget = 8.125 }
+sigma_y = { budget = 8.125 }
+sigma_z = { budget = 8.125 }
+spread_ratio_x0 = { budget = 8.125 }
+spread_ratio_x1 = { budget = 8.125 }
+spread_ratio_x2 = { budget = 8.125 }
+weight_sum = { budget = 8.125 }
+withheld_reason = { budget = 4.125 }
+zscore_y = { budget = 8.125 }
+zscore_z = { budget = 8.125 }
 
 # --- raises and sign-offs -------------------------------------------------------
 

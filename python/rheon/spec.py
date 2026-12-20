@@ -117,7 +117,7 @@ for guided examples.
 
     Models that track a weight per target (``ewridge``, ``lasso``, ``kalman``,
     ``huber``, ``quantile``, ``expectile``, ``glm``, ``holt``, ``ar``, ``sgd``,
-    ``pa``, ``ftrl``, ``fm``, ``rls``, ``garch``, ``realized``, ``power_variation``,
+    ``pa``, ``ftrl``, ``fm``, ``tobit``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
     ``sgt_regressor``, ``amrules``, ``arf_regressor``,
@@ -183,7 +183,7 @@ for guided examples.
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
-           ``dynamic_factor``, ``multinomial``
+           ``dynamic_factor``, ``multinomial``, ``tobit``
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
@@ -266,7 +266,7 @@ for guided examples.
     residual folding because the prior stabilizes early solves.
 ``emit_error_inflation``
     Write ``error_inflation_<slot>`` per row in ``ewridge``, ``rls``,
-    ``kalman``, and ``glm``, giving the row-specific error-inflation factor
+    ``kalman``, ``glm``, and ``tobit``, giving the row-specific error-inflation factor
     ``sqrt(1 + h(x))``. Defaults to ``False`` because each row requires an extra
     triangular solve or quadratic form. Refused on ``lasso``.
 ``coef_every``, ``max_rows_between_coefs``
@@ -1055,6 +1055,7 @@ from rheon._spec import (
     spectral,
     tdigest,
     to_json,
+    tobit,
     vector_ar,
 )
 from rheon._spec_ensemble import online_bagging, online_boosting
@@ -1130,5 +1131,6 @@ __all__ = [
     "sarima",
     "dynamic_factor",
     "multinomial",
+    "tobit",
     "to_json",
 ]

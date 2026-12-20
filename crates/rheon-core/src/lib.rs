@@ -200,6 +200,7 @@ mod tdigest_model;
 /// sizes, held within what a Windows runner can commit.
 #[cfg(test)]
 mod test_pool;
+mod tobit;
 mod tree_columns;
 mod tree_drift;
 mod vector_ar;
@@ -510,6 +511,7 @@ pub use streampca::{
 pub use tails::Tails;
 pub use tdigest::TDigest;
 pub use tdigest_model::{TDIGEST_COMPRESSION, TDigestModel, TDigestModelCfg, level_identified};
+pub use tobit::{Bracket, Tobit, TobitCfg, bracket, bracket_point};
 pub use vector_ar::{
     CausalityKind, VectorAr, VectorArCfg, VectorArFit, VectorArSelect, VectorArTable, VectorArTest,
 };

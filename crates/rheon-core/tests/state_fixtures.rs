@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 64] = [
+    const FROZEN: [&str; 65] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2562,6 +2562,7 @@ fn the_variant_names_are_frozen() {
         "Fm",
         "DynamicFactor",
         "Multinomial",
+        "Tobit",
     ];
     assert_eq!(
         variants(),
@@ -2754,6 +2755,8 @@ mod spectral_counts;
 mod spectral_level_kept;
 #[path = "state_fixtures_parts/tied_pooled.rs"]
 mod tied_pooled;
+#[path = "state_fixtures_parts/tobit.rs"]
+mod tobit_forms;
 #[path = "state_fixtures_parts/wired_ensembles.rs"]
 mod wired_ensembles;
 #[path = "state_fixtures_parts/wired_trees.rs"]

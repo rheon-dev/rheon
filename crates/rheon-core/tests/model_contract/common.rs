@@ -21,6 +21,7 @@ fn contract_source() -> String {
         include_str!("fm.rs"),
         include_str!("dynamic_factor.rs"),
         include_str!("multinomial.rs"),
+        include_str!("tobit.rs"),
     ]
     .join("\n")
 }

@@ -3586,6 +3586,11 @@ fn kinds() -> Vec<Kind> {
             run: dynamic_factor::run,
         },
         Kind {
+            name: "bank_tobit",
+            first: tobit::first,
+            run: tobit::run,
+        },
+        Kind {
             name: "with_windows_tick",
             first: windows_tick_first,
             run: windows_tick_run,
@@ -5805,6 +5810,8 @@ mod prior_at_read;
 mod quantile_center;
 #[path = "state_fixtures_extra/refit_fixed_kept.rs"]
 mod refit_fixed_kept;
+#[path = "state_fixtures_extra/tobit.rs"]
+mod tobit;
 use moved_since::moved_since;
 #[path = "state_fixtures_extra/forms_frozen.rs"]
 mod forms_frozen;

@@ -1,0 +1,177 @@
+//! `tobit`'s start: when it takes a fit, when it commits, and what it does
+//! at the room.
+
+use super::tests::{cfg, lcg, normal, stream};
+use super::*;
+
+/// The first fit is taken at the first row whose buffer identifies and
+/// fits it (no earlier than `k + 2` rows); before it, nothing is predicted.
+/// The first try never commits, and a commit comes at a doubling.
+#[test]
+fn the_start_takes_its_first_fit_as_soon_as_the_rows_identify_it() {
+    let rows = stream(2, 3000, 41, Some(0.0), None);
+    let mut m = Tobit::new(cfg(2, Some(0.0), None)).unwrap();
+    let mut first = None;
+    for (i, (x, y)) in rows.iter().enumerate() {
+        let s = m.step(x, &[Some(*y)], 1.0, 1.0);
+        if first.is_none() && m.started(0) {
+            first = Some(i + 1);
+        }
+        if first.is_none() {
+            assert!(s.pred[0].is_nan());
+        }
+    }
+    let first = first.unwrap();
+    assert!((4..=16).contains(&first), "{first}");
+    assert!(m.start[0].done);
+    let tried = &m.tried;
+    assert!(tried[0].rows >= 4 && !tried[0].commit);
+    let commit = tried.iter().find(|t| t.commit).unwrap();
+    assert!(commit.replay <= 0.25);
+    // Every try past the first row-by-row run is at a doubling of 16.
+    for t in tried.iter().filter(|t| t.rows > 16) {
+        assert!(t.rows.is_power_of_two(), "{t:?}");
+    }
+    let st = m.refit_status();
+    assert!(st[0].done && st[0].passes > 0 && !st[0].at_room);
+}
+
+/// A stream whose exact rows lie on a line has no maximum (`σ → 0`): it
+/// waits named `not_converged`, at the room drops its oldest rows, named
+/// `above_max_state_bytes`, and once noisy rows come takes a fit.
+#[test]
+fn a_stream_with_no_maximum_waits_and_drops_at_its_room() {
+    let c = TobitCfg {
+        max_state_bytes: Some(8_000),
+        ..cfg(1, Some(-1.0), None)
+    };
+    let mut m = Tobit::new(c).unwrap();
+    let mut s = 43u64;
+    for i in 0..30 {
+        let x = normal(&mut s);
+        m.step(&[x], &[Some(3.0 + 0.5 * x)], 1.0, 1.0);
+        if i >= 4 {
+            assert_eq!(m.own_reason(), Reason::NotConverged, "{i}");
+        }
+    }
+    let room = m.cfg.room_rows();
+    for _ in 0..room {
+        let x = normal(&mut s);
+        m.step(&[x], &[Some(3.0 + 0.5 * x)], 1.0, 1.0);
+    }
+    assert_eq!(m.own_reason(), Reason::AboveMaxStateBytes);
+    assert!(m.start[0].dropped > 0);
+    assert!(m.state_bytes() <= m.cfg.cap());
+    // The gate's exact count is of the rows still held: the dropped ones
+    // are no longer there to read a fit from.
+    let w = m.cfg.design().width();
+    let held: f64 = m.start[0]
+        .rows
+        .chunks_exact(w)
+        .filter(|r| r[w - 2] == fit::EXACT)
+        .map(|r| r[w - 1])
+        .sum();
+    assert!(
+        (m.exact_w[0] - held).abs() <= 1e-9 * held,
+        "{} {held}",
+        m.exact_w[0]
+    );
+    let held2: f64 = m.start[0]
+        .rows
+        .chunks_exact(w)
+        .filter(|r| r[w - 2] == fit::EXACT)
+        .map(|r| r[w - 1] * r[w - 1])
+        .sum();
+    assert!((m.exact_w2[0] - held2).abs() <= 1e-9 * held2);
+    for (x, y) in stream(1, 200, 45, Some(-1.0), None) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+    assert_eq!(m.own_reason(), Reason::None);
+}
+
+/// A feature constant over the first rows leaves the slope unidentified:
+/// the target waits named `not_identified` until the feature moves.
+#[test]
+fn a_constant_feature_waits_until_it_moves() {
+    let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+    let mut s = 47u64;
+    for _ in 0..20 {
+        m.step(&[1.0], &[Some(1.0 + normal(&mut s))], 1.0, 1.0);
+    }
+    assert_eq!(m.own_reason(), Reason::NotIdentified);
+    for (x, y) in stream(1, 100, 49, Some(0.0), None) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+}
+
+/// A stream whose rows come in an order that tells of their targets -- the
+/// censored rows first -- keeps its replay above the cut: under a tight cap
+/// the buffer reaches its room, is said once, slides, and holds its cap;
+/// the frozen rows stand for themselves, so the fit once committed is near
+/// the batch fit of every row.
+#[test]
+fn an_ordered_stream_slides_at_its_room() {
+    let c = TobitCfg {
+        max_state_bytes: Some(12_000),
+        ..cfg(1, Some(0.0), None)
+    };
+    let mut m = Tobit::new(c).unwrap();
+    let mut rows = stream(1, 3000, 51, Some(0.0), None);
+    // Drift the feature's spread slowly, so later rows teach more.
+    let mut s = 53u64;
+    for (i, (x, _)) in rows.iter_mut().enumerate() {
+        x[0] *= 0.2 + 2.0 * (i as f64 / 3000.0) + 0.01 * lcg(&mut s);
+    }
+    let mut notices = 0;
+    for (x, y) in &rows {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        notices += usize::from(m.take_room_notice().is_some());
+        assert!(m.state_bytes() <= m.cfg.cap());
+    }
+    let st = &m.start[0];
+    if st.at_room {
+        assert_eq!(notices, 1);
+        assert!(st.frozen > 0 || st.done);
+    }
+    assert!(m.started(0));
+}
+
+/// Under decay a target whose replay does not pass commits once the rows
+/// of its last try have faded to the plateau.
+#[test]
+fn a_decayed_start_commits_at_its_plateau() {
+    let c = TobitCfg {
+        decay: Decay::Halflife(20.0),
+        ..cfg(1, Some(0.0), None)
+    };
+    let mut m = Tobit::new(c).unwrap();
+    for (x, y) in stream(1, 2000, 55, Some(0.0), None) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.start[0].done);
+    assert!(m.state_bytes() < 2_000);
+}
+
+/// A null target, and a row of weight 0, age the buffer and add no row.
+#[test]
+fn a_null_target_adds_no_row() {
+    let mut m = Tobit::new(TobitCfg {
+        n_targets: 2,
+        decay: Decay::Halflife(10.0),
+        ..cfg(1, Some(0.0), None)
+    })
+    .unwrap();
+    let rows = stream(1, 10, 57, Some(0.0), None);
+    for (x, y) in &rows {
+        m.step(x, &[Some(*y), None], 1.0, 1.0);
+    }
+    assert_eq!(m.start[1].rows.len(), 0);
+    assert_eq!(m.start[0].held(4), 10);
+    assert_eq!(m.w_target[1], 0.0);
+    let w0 = m.start[0].rows[3];
+    m.step(&[0.0], &[Some(1.0), Some(1.0)], 10.0, 0.0);
+    assert_eq!(m.start[0].held(4), 10);
+    assert_eq!(m.start[0].rows[3], 0.5 * w0);
+}

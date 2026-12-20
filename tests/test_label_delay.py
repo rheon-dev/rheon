@@ -1337,8 +1337,10 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: `isotonic`'s fit is identified at the row's feature or not, and `glm`'s
 #: linear-predictor SE gate (`s²(x) ≤ 1`, PLAN 693) checks the row's features
 #: under `standardize=True` beside an intercept; `multinomial`'s gate reads
-#: each class contrast's standard error at the row's features.
-REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial"})
+#: each class contrast's standard error at the row's features; `tobit`'s noise
+#: gate reads the row's own estimation variance, `u a'I⁻¹a` at its features
+#: (PLAN 812).
+REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial", "tobit"})
 #: The floor the shift test gives a kind whose row-reading gate binds only
 #: past a floor met by the weight: under the default, read on Kish's size
 #: (PLAN 753), `glm`'s first rows are still below it on the stream here
@@ -1743,6 +1745,7 @@ DOUBLED: dict[str, dict] = {
     "ftrl": {"standardize": False},
     "sgd": {"standardize": False},
     "fm": {},
+    "tobit": {},
     "pa": {"standardize": False},
     "sgd_huber": {"standardize": False},
 }
@@ -1906,13 +1909,14 @@ DIAGNOSTICS = dict(
     horizon_rows=0,
 )
 #: The mean's checks, which an expectile off the mean (the registry's is
-#: 0.8) refuses.
+#: 0.8) refuses, and a tobit, whose residual about the censored mean is a
+#: point mass at the limit beside a cut normal.
 OFF_MEAN = ("emit_calibration", "emit_breaks", "horizon_rows")
 
 
 def diagnostics(kind: str) -> dict:
     """`DIAGNOSTICS` as ``kind`` takes them."""
-    if kind == "expectile":
+    if kind in ("expectile", "tobit"):
         return {k: v for k, v in DIAGNOSTICS.items() if k not in OFF_MEAN}
     if not decays(VARIANT_OF.get(kind, (kind, {}))[0]):
         # Where nothing decays the break test's memory is the fit's, and both

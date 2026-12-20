@@ -81,6 +81,7 @@ const KINDS: &[&str] = &[
     r#"{"type": "random_cut_forest"}"#,
     r#"{"type": "sarima", "order": [1, 0, 0]}"#,
     r#"{"type": "dynamic_factor", "factors": 1}"#,
+    r#"{"type": "tobit", "left": 0.0}"#,
 ];
 
 /// The spec of `model` with the further top-level keys `extra`: two
@@ -2142,6 +2143,35 @@ fn a_bank_of_grown_forests_is_held_to_its_total() {
         .set_max_total_bytes(Some(loaded as f64 - 1.0))
         .unwrap();
     assert!(short.fit_predict(&ten(6000, 100)).is_err());
+}
+
+/// Ten groups of `tobit` whose every row is at the left limit: no fit is
+/// identified, so each start buffers its rows toward its room, and the
+/// bank's total counts the buffers as they fill. The chunk after they hold
+/// 240 KB is refused under `max_total_bytes` of 100 KB, the bank as it was
+/// (the first build counted a group at its fixed bytes, 500, and learned
+/// on past the total; PLAN 812's review, D4).
+#[test]
+fn a_bank_of_tobit_starts_is_held_to_its_total() {
+    let model = r#"{"type": "tobit", "left": 0.0}"#;
+    let s = spec(model, r#""clock": "t", "gap_cap": 1e9, "group": "g", "#).unwrap();
+    let ten = |from: usize, n: usize| {
+        let mut f = kind_frame(model, from, n);
+        let g: Vec<String> = (from..from + n).map(|i| format!("k{}", i % 10)).collect();
+        f.replace("g", Series::new("g".into(), g).into()).unwrap();
+        f.replace("y", Series::new("y".into(), vec![-1.0; n]).into())
+            .unwrap();
+        f
+    };
+    let mut bank = Bank::new(vec![s]).unwrap();
+    bank.set_max_total_bytes(Some(1e5)).unwrap();
+    bank.fit_predict(&ten(0, 6000)).unwrap();
+    let held = bank.total_bytes();
+    assert!(held > 200_000, "{held}");
+    let before = bank.save_bytes().unwrap();
+    let e = bank.fit_predict(&ten(6000, 100)).unwrap_err().to_string();
+    assert!(e.contains("above max_total_bytes of 100000"), "{e}");
+    assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
 }
 
 /// A formula target's window core holds the rows its look-ahead has not

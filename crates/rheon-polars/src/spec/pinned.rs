@@ -1503,7 +1503,10 @@ impl Spec {
             ModelKind::EwRidge { .. }
             | ModelKind::Ar { .. }
             | ModelKind::VectorAr(_)
-            | ModelKind::Hawkes { .. } => era.num("max_error_inflation", 2f64.sqrt()),
+            | ModelKind::Hawkes { .. }
+            // `tobit`'s fit carries its own estimate of the noise, as a
+            // least-squares fit's does.
+            | ModelKind::Tobit(_) => era.num("max_error_inflation", 2f64.sqrt()),
             // `rls` and a linear-Gaussian `kalman` read the bound on their
             // own Kish size: on now, off through 2.2.0.
             ModelKind::Rls { .. } | ModelKind::Kalman { .. } if self.takes_inflation_form() => {

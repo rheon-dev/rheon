@@ -835,6 +835,25 @@ impl PyModelBank {
             .collect())
     }
 
+    /// Per spec, `(group_key_or_None, kinds)`: `tobit`'s rows per target by
+    /// kind (exact, lower limit, upper limit, between a bracket's ends,
+    /// crossed brackets), `None` for every other model, for `check()`.
+    #[allow(clippy::type_complexity)]
+    fn row_kinds(
+        slf: &Bound<'_, Self>,
+    ) -> PyResult<Vec<Vec<(Option<String>, Option<Vec<[u64; 5]>>)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("row_kinds"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
+        Ok(this
+            .inner
+            .row_kinds()
+            .into_iter()
+            .map(|per_spec| per_spec.into_iter().map(|(k, n)| (k.0, n)).collect())
+            .collect())
+    }
+
     /// Per spec, `(group_key_or_None, held_rows)` waiting for delayed labels.
     #[allow(clippy::type_complexity)]
     fn held_counts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {

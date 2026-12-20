@@ -614,6 +614,16 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
         t.extend((1..=sq).map(|i| format!("ma.S.L{}", s * i)));
         t.push("sigma2".to_string());
         t
+    } else if matches!(spec.model, crate::ModelKind::Tobit(_)) {
+        // The latent mean's intercept and slopes, then the latent noise's
+        // standard deviation (`Tobit::coefficients`).
+        let mut t = Vec::with_capacity(spec.features.len() + 2);
+        if spec.fit_intercept {
+            t.push("intercept".to_string());
+        }
+        t.extend(spec.features.iter().cloned());
+        t.push("sigma".to_string());
+        t
     } else if let crate::ModelKind::Ar { lags, .. } = &spec.model {
         // The constant, each lag, then the features: `Ar::coefficients`.
         let mut t = Vec::with_capacity(spec.features.len() + 1);
@@ -2708,6 +2718,21 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 );
             }
         }
+        // `tobit`'s latent mean, then its chance of censoring, per target,
+        // in the extras buffer: shown only beside a served prediction.
+        if matches!(&spec.model, crate::ModelKind::Tobit(_)) {
+            let w = extra_width(spec);
+            for (off, name) in [(0, "latent_mean"), (m, "p_censored")] {
+                for (t_i, t) in spec.targets.iter().enumerate() {
+                    fields.push(
+                        FieldMeta::new(format!("{name}_{t}{suffix}"), name)
+                            .decay(suffix, d)
+                            .target(t)
+                            .src(Source::LamSelected(mi * w + off + t_i)),
+                    );
+                }
+            }
+        }
         if let crate::ModelKind::Kalman {
             emit_loglik,
             emit_mahal,
@@ -2894,6 +2919,7 @@ pub fn extra_width(spec: &Spec) -> usize {
         crate::ModelKind::Glm {
             emit_se_eta: true, ..
         } => spec.m(),
+        crate::ModelKind::Tobit(_) => 2 * spec.m(),
         crate::ModelKind::HoeffdingTreeRegressor(t) => {
             2 * spec.m() * t.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
         }

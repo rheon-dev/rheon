@@ -380,6 +380,12 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#"{"type": "fm", "n_factors": 3, "learning_rate": 0.02, "seed": 7}"#,
         r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
+    // `tobit`'s start, its fit and its information.
+    (
+        "tobit",
+        r#"{"type": "tobit", "left": 0.0}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": 50.0"#,
+    ),
     (
         "fm_ffm_adagrad",
         r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "fields": ["a", "b"], "loss": "logistic"}"#,

@@ -551,12 +551,13 @@ fn extract(
             return Ok(Vec::new());
         }
         let defs = spec.targets.defs();
-        map_maybe_par(defs, par, |t| {
+        let mut cols = map_maybe_par::<_, _, PolarsResult<Vec<Vec<f64>>>>(defs, par, |t| {
             let c = t.column.as_str();
             // A formula target is not known at its row: the bank's window
             // core resolves it later (docs/PLAN.md task 104), so here it is
-            // null on every row. A scoring call may leave a target out.
-            if t.is_formula() || optional(c) {
+            // null on every row. A scoring call may leave a target out. A
+            // bracket's slot is filled from its ends below.
+            if t.is_formula() || t.is_bracket() || optional(c) {
                 Ok(vec![f64::NAN; chunk.height()])
             } else if let Some(classes) = spec.model.classes() {
                 label_column(chunk, spec, "label", "classes", c, classes, layout)
@@ -636,7 +637,11 @@ fn extract(
                 }
                 Ok(v)
             }
-        })
+        })?;
+        if spec.targets.any_bracket() {
+            brackets::fill(chunk, spec, layout, &optional, &mut cols)?;
+        }
+        Ok(cols)
     };
     let clock = || -> PolarsResult<Option<Arc<ClockCol>>> {
         match shared.clock.get(&(part, spec.clock.clone())) {
@@ -1455,6 +1460,7 @@ mod closes;
 mod spans;
 pub(crate) use closes::{CloseBound, OrdClock};
 use spans::{check_monotone, segments, starts};
+mod brackets;
 mod drain;
 mod drop_before;
 mod inline;
@@ -2747,6 +2753,15 @@ impl Bank {
     /// out: the denominator of a failure rate.
     pub fn solve_attempts(&self) -> Vec<Vec<(GroupKey, Option<u64>)>> {
         self.per_group(Stream::solve_attempts)
+    }
+
+    /// `tobit`'s rows per target by kind, per spec and group
+    /// ([`Stream::row_kinds`]): exact, at the lower limit, at the upper,
+    /// between a bracket's ends, and crossed brackets. `None` for every
+    /// other model.
+    #[allow(clippy::type_complexity)]
+    pub fn row_kinds(&self) -> Vec<Vec<(GroupKey, Option<Vec<[u64; 5]>>)>> {
+        self.per_group(Stream::row_kinds)
     }
 
     /// Rows currently waiting for their labels per group (`embargo`,

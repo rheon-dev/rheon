@@ -111,6 +111,7 @@ impl ModelKind {
         "fm",
         "dynamic_factor",
         "multinomial",
+        "tobit",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -174,6 +175,7 @@ impl ModelKind {
             ModelKind::Fm(_) => "fm",
             ModelKind::DynamicFactor(_) => "dynamic_factor",
             ModelKind::Multinomial(_) => "multinomial",
+            ModelKind::Tobit(_) => "tobit",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -231,6 +233,7 @@ impl ModelKind {
                 | ModelKind::VectorAr(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::Fm(_)
+                | ModelKind::Tobit(_)
         )
     }
 

@@ -188,7 +188,7 @@ every = rp.spec.ewridge(
     emit_tails=True,              # skew_y, kurtosis_y, jarque_bera_y
     emit_influence=True,          # influence_y (ewridge, rls, kalman)
     emit_feature_health=True,     # spread_ratio_<f>, mean_shift_<f> for x0 and x1
-    emit_error_inflation=True,    # error_inflation_y (ewridge, rls, kalman, glm)
+    emit_error_inflation=True,    # error_inflation_y (ewridge, rls, kalman, glm, tobit)
     emit_se_coef=True,            # se_coef alongside coef (ewridge, rls, kalman)
     emit_robust_se=True,          # se_coef_hc0, se_coef_hac alongside coef
     robust_se_lags=10,            #   Newey-West lags (default: twice horizon)
@@ -225,14 +225,14 @@ se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_c
 | `emit_se_coef` | 10 ns | 19 ns | `k²` (on `coef` rows only) | `ewridge`, `rls`, `kalman` |
 | `emit_calibration` | 20 ns | 26 ns | constant | all linear models |
 | `emit_feature_health` | 31 ns | 75 ns | `k` | linear models with features |
-| `emit_error_inflation` | 125 ns | 334 ns | `k²` (triangular solve) | `ewridge`, `rls`, `kalman`, `glm` |
+| `emit_error_inflation` | 125 ns | 334 ns | `k²` (triangular solve) | `ewridge`, `rls`, `kalman`, `glm`, `tobit` |
 | `emit_influence` | 145 ns | 349 ns | `k²` (same triangular solve) | `ewridge`, `rls`, `kalman` |
 | `emit_tails` | 157 ns | 355 ns | `k²` (same triangular solve) | all linear models |
 | `emit_robust_se` (10 lags) | 350 ns | 3,266 ns | `L × k²` for `L` lags | `ewridge`, `rls`, `huber` (Huber norm), `quantile` |
 | `emit_specification` | 737 ns | 1,898 ns | `k²` plus lags | all linear models |
 | `emit_breaks` | 903 ns | 4,567 ns | `k²` (twin fits + Wald distance) | all linear models |
 
-The linear models are those in [Regression models](models/regression.md) and [Forecasting, kernels, and trees](models/forecasting-and-trees.md): `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `fm`, `glm`, `expectile`, `holt`, and `ar`, then `vector_ar`, `isotonic`, `krls`, `knn_regressor`, `sarima`, `hoeffding_tree_regressor`, `amf_regressor`, `hat_regressor`, `sgt_regressor`, `amrules`, `arf_regressor`, `online_bagging_regressor`, and `dynamic_factor`. All of them accept the residual switches. Every model in that group except `holt` and `dynamic_factor` (and `ar` when given no features) accepts `emit_feature_health`. Unsupported models refuse any disallowed switch by name and list the models that accept it.
+The linear models are those in [Regression models](models/regression.md) and [Forecasting, kernels, and trees](models/forecasting-and-trees.md): `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `fm`, `glm`, `tobit`, `expectile`, `holt`, and `ar`, then `vector_ar`, `isotonic`, `krls`, `knn_regressor`, `sarima`, `hoeffding_tree_regressor`, `amf_regressor`, `hat_regressor`, `sgt_regressor`, `amrules`, `arf_regressor`, `online_bagging_regressor`, and `dynamic_factor`. All of them accept the residual switches, but `tobit` refuses the tests of a constant, normal residual (`emit_calibration`, `emit_breaks`, `emit_specification`, `emit_tails`, `emit_white`, `emit_arch_lm`). Its residual about the censored mean is a point mass at a limit beside a cut normal, whose spread and shape move with the chance of censoring. Every model in that group except `holt` and `dynamic_factor` (and `ar` when given no features) accepts `emit_feature_health`. Unsupported models refuse any disallowed switch by name and list the models that accept it.
 
 **`glm` and `expectile` refuse switches whose statistical null is violated by design.** A `glm`'s residual variance scales with its mean and follows a non-Gaussian family distribution. Even on an exact Poisson fit, Breusch-Pagan and Jarque-Bera reject on every row and constant-variance RESET rejects on 25% of rows, so `glm` refuses `emit_specification` and `emit_tails`. Likewise, an `expectile` at any level other than `0.5` does not target the conditional mean, leaving nonzero mean residuals. Tested at `0.9` on unit Gaussian noise, Mincer-Zarnowitz Wald and CUSUM reject on every row, so `expectile` off `0.5` refuses `emit_calibration` and `emit_breaks`.
 
@@ -731,7 +731,7 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 | collapsed quantile bucket (`ddsketch` or `hoeffding_tree_regressor` quantile query landing inside a collapsed tail or center bucket) | `level_collapsed` |
 | unclosed or empty look-ahead window (formula-target row whose look-ahead window has not closed or held no valid rows) | `inherited_label_window` |
 
-Reasons are checked and reported in this precedence order. `max_error_inflation` defaults to `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, and `hawkes` (off elsewhere). `emit_error_inflation` outputs each row's own `error_inflation_<t>`, which grows whenever a row projects onto an under-explored feature direction.
+Reasons are checked and reported in this precedence order. `max_error_inflation` defaults to `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `tobit`, `rls`, and linear-Gaussian `kalman` (off elsewhere). `emit_error_inflation` outputs each row's own `error_inflation_<t>`, which grows whenever a row projects onto an under-explored feature direction.
 
 **Unreachable `min_weight` triggers a `ReadinessWarning`.** Under exponential decay, accumulated weight approaches a steady-state ceiling where each new row only offsets prior decay. For weight-`w` rows spaced `d` clock units apart, that ceiling equals `w / (1 − 2^(−d / half_life))` — roughly `7.7` for unit weights one clock unit apart at `half_life=5`. Because denser or heavier future rows can lift the ceiling, warnings project from rows seen so far rather than guaranteeing permanence. If a target stops arriving on rows (all nulls), its weight decays toward `0`: comparing target weight against overall `weight_sum` identifies whether rows have stopped carrying that target. Once the model reaches 95% of steady state and the gate still withholds every row for one additional half-life, the bank emits a `ReadinessWarning` naming the gate and affected target:
 

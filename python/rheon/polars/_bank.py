@@ -2621,13 +2621,14 @@ class ModelBank:
         .. rubric:: Returns
 
         ``DataFrame`` with one row per ``(spec, group, input column)`` ordered
-        by spec, :meth:`groups`, then features, targets, and weight:
+        by spec, :meth:`groups`, then features, targets, a bracket's ends,
+        and weight:
 
         ``spec``, ``group``
             Spec name and group key as in :meth:`groups`.
         ``column``, ``role``
-            Column name and role (``"feature"``, ``"target"``, or
-            ``"weight"``).
+            Column name and role (``"feature"``, ``"target"``, ``"weight"``,
+            or a bracket's ``"lower_bound"`` and ``"upper_bound"``).
         ``count``, ``unusable_count``
             Usable values (finite and within ``1e100`` in magnitude) and
             unusable values (Polars null, NaN, infinite, or out of bound).
@@ -2637,7 +2638,8 @@ class ModelBank:
 
         ``ew_class`` ``label`` columns report counts only; two-spec
         ``seqtest`` specs summarize ``|resid_b| - |resid_a|`` as their target;
-        formula targets count values only as held rows mature and release.
+        formula targets count values only as held rows mature and release; a
+        ``tobit`` bracket's own row counts the rows whose ends meet, its value.
 
         .. rubric:: Raises
 
@@ -3752,6 +3754,23 @@ class ModelBank:
              - info
              - NumPy is absent so Gram checks (``collinear`` and ``leakage``)
                could not run
+           * - ``past_limit``
+             - warning
+             - a ``tobit`` target lies strictly past a fixed ``left`` or
+               ``right`` limit, so each such row is read as censored there
+           * - ``crossed_bracket``
+             - warning
+             - a ``tobit`` bracket's ``lower_bound`` is above its
+               ``upper_bound`` on some rows, which teach nothing
+           * - ``row_kinds``
+             - info
+             - the share of a ``tobit`` target's rows read as exact, at or
+               past each limit, and between a bracket's two ends
+           * - ``no_exact_rows``
+             - warning
+             - a ``tobit`` target had no exact row under a finite
+               ``max_error_inflation``, whose gate counts exact rows, so it
+               serves no prediction
 
         Additional codes checked on :func:`rheon.spec.audit` specs (where
         ``missing`` is ``info``/``error`` and ``constant`` is ``warning``):

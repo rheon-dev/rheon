@@ -462,7 +462,10 @@ mod generated {
             | (
                 Some(Extra::LeafInterval { values: u }),
                 Some(Extra::LeafInterval { values: v }),
-            ) => same_slice(u, v),
+            )
+            | (Some(Extra::Tobit { values: u }), Some(Extra::Tobit { values: v })) => {
+                same_slice(u, v)
+            }
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
             (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v }))
             | (Some(Extra::Counts { counts: u }), Some(Extra::Counts { counts: v })) => {
@@ -1243,6 +1246,13 @@ mod generated {
         fn fm(rows in stream(2, false), split in 0usize..60, ffm in proptest::bool::ANY) {
             let cfg = if ffm { fm_ffm_cfg() } else { fm_cfg() };
             contract(|| Fm::new(cfg.clone()).unwrap(), &rows, split)?;
+        }
+
+        /// `tobit`, left censored, or censored at two limits.
+        #[test]
+        fn tobit(rows in stream(2, false), split in 0usize..60, two in proptest::bool::ANY) {
+            let cfg = if two { tobit_two_cfg() } else { tobit_cfg() };
+            contract(|| Tobit::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
         /// `pa` and `sgd` standardize by default since docs/PLAN.md task 195

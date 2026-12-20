@@ -84,6 +84,7 @@ BUILDERS = [
     "marginal",
     "dependence",
     "dynamic_factor",
+    "tobit",
 ]
 
 

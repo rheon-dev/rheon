@@ -20,6 +20,7 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
             }
             return;
         }
+        AnyModel::Tobit(m) => (m.take_room_notice(), true),
         _ => return,
     };
     if let Some(j) = j {
@@ -40,6 +41,12 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
         "Under this link it cannot freeze rows, so it ends the refit there and goes on one row \
          at a time from the batch fit of the rows it holds"
     };
+    // `tobit`'s start has no span of its own to fit instead.
+    let span = if matches!(spec.model, ModelKind::Tobit(_)) {
+        ""
+    } else {
+        " a refit_span sets the clock span it fits instead,"
+    };
     format!(
         "target {name:?}'s refit of its first rows filled the room max_state_bytes gives it \
          while the fit made one row at a time still differed from the batch fit of the same \
@@ -47,9 +54,8 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
          their targets (a label known later for one outcome than another), or where the room \
          holds few rows for each coefficient. {now}; the \
          column refit_at_room of ModelBank.summary() counts such targets. A larger \
-         max_state_bytes lets the refit hold more rows, a refit_span sets the clock span it \
-         fits instead, and a half_life makes the target a fit that forgets, which the one-pass \
-         fit follows."
+         max_state_bytes lets the refit hold more rows,{span} and a half_life makes the target \
+         a fit that forgets, which the one-pass fit follows."
     )
 }
 

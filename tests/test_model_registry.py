@@ -51,6 +51,7 @@ MINIMAL: dict[str, dict[str, object]] = {
     "ew_cov": {"targets": None, "features": ["x0", "x1"]},
     "sgd": {"learning_rate": 0.01},
     "fm": {"n_factors": 3},
+    "tobit": {},
     "pa": {},
     "glm": {},
     "expectile": {"expectile": 0.8},
@@ -477,6 +478,13 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     # Per-row leverage on the working response (`sqrt(1 + W(eta) rho q)`) and
     # stream-average `sqrt(1 + edf / n_kish)` in `summary()` (PLAN 693).
     "glm": {"max_error_inflation", "emit_error_inflation"},
+    # Its noise gate, `sqrt(1 + max(q / (n_e - q - 1), u a'I^-1 a))` over the
+    # exact rows' Kish count and its sums' information. Its information is of
+    # Olsen's (gamma, theta), not of the reported (beta, sigma), and its
+    # leverages are the refit's own: no reading of the least-squares
+    # diagnostics applies (PLAN 812); `emit_error_inflation` writes the
+    # gate's row form.
+    "tobit": {"max_error_inflation", "emit_error_inflation"},
     **{
         name: set()
         for name in (

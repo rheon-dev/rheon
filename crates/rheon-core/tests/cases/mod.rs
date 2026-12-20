@@ -60,6 +60,7 @@ fn out_of(s: Step) -> Out {
         Some(Extra::VectorAr { values }) => values,
         Some(Extra::Kalman { values }) => values,
         Some(Extra::LeafInterval { values }) => values,
+        Some(Extra::Tobit { values }) => values,
         Some(Extra::Krls { n_atoms }) => vec![n_atoms],
         Some(Extra::EwRidge { pred_std }) => pred_std,
         Some(Extra::Counts { counts }) => counts,
@@ -7220,6 +7221,7 @@ pub fn all() -> Vec<Case> {
     .chain(hat::cases())
     .chain(sgt::cases())
     .chain(fm::cases())
+    .chain(tobit::cases())
     .chain(amrules::cases())
     .chain(dynamic_factor::cases())
     .chain(multinomial::cases())
@@ -7868,4 +7870,5 @@ mod sgt;
 mod shrink_diag;
 mod smooth_span;
 mod spectral_owed;
+mod tobit;
 mod window_flat;

@@ -83,6 +83,7 @@ mod moments;
 mod multinomial;
 mod sgt;
 mod spectral_spec;
+mod tobit;
 mod tree;
 mod vector_ar;
 pub(crate) mod warmup_rules;
@@ -110,6 +111,7 @@ pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moment
 pub use multinomial::{MultinomialSpec, multinomial_cfg};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
 pub use spectral_spec::{PvSpecTerm, SpectralSpec};
+pub use tobit::{TobitSpec, tobit_cfg};
 pub use tree::{
     HoeffdingTreeClassifierSpec, HoeffdingTreeRegressorSpec, hoeffding_tree_classifier_cfg,
     hoeffding_tree_regressor_cfg,
@@ -2569,6 +2571,11 @@ pub enum ModelKind {
     /// (`rheon_core::Multinomial`).
     #[serde(rename = "multinomial")]
     Multinomial(MultinomialSpec),
+    /// Censored regression (`rheon_core::Tobit`): each target a normal
+    /// latent value seen through fixed limits or limit columns, fitted by
+    /// Newton's method on the likelihood in Olsen's parametrisation.
+    #[serde(rename = "tobit")]
+    Tobit(TobitSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -4202,12 +4209,9 @@ impl Spec {
         // A formula target's columns may be features (docs/PLAN.md task 104,
         // reviewed): a window over `mid` looking ahead is not the row's
         // `mid`, and `closed` decides whether the row's own value is in it.
-        let is_target = |f: &str| {
-            self.targets
-                .defs()
-                .iter()
-                .any(|t| t.value_column() == Some(f))
-        };
+        // A bracket's two ends are its target's columns (docs/PLAN.md task
+        // 853).
+        let is_target = |f: &str| self.targets.defs().iter().any(|t| t.reads_at_row(f));
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
             // 29); the glossary keeps the word for that name alone.
@@ -4303,6 +4307,19 @@ impl Spec {
                     self.model.kind_name()
                 ));
             }
+        }
+        // A bracket (docs/PLAN.md task 853) is a value known only to lie
+        // between two columns' values, which only a censored likelihood
+        // reads.
+        if self.targets.any_bracket() && !matches!(self.model, ModelKind::Tobit(_)) {
+            let t = self.targets.defs().iter().find(|t| t.is_bracket());
+            no.refuse(format!(
+                "spec {name:?}: target {:?} is a bracket (lower_bound and upper_bound), which \
+                 only tobit reads: its likelihood is of a value known to lie between them, and \
+                 {} fits a value. Use tobit, or name one column as the target.",
+                t.map_or("", |t| t.name.as_str()),
+                self.model.kind_name()
+            ));
         }
         // A formula target is resolved by the bank's window core, which
         // needs the stream's clock and runs the spec's clock policy
@@ -4421,8 +4438,8 @@ impl Spec {
             if !self.has_error_inflation() {
                 no.refuse(format!(
                     "spec {name:?}: max_error_inflation needs a model that tracks how uncertain \
-                     each prediction is, as ewridge, rls, kalman, lasso, glm, ar, vector_ar and \
-                     hawkes do, but {} does not: {}. Leave out max_error_inflation, and use min_weight to withhold the first \
+                     each prediction is, as ewridge, rls, kalman, lasso, glm, ar, vector_ar, \
+                     hawkes and tobit do, but {} does not: {}. Leave out max_error_inflation, and use min_weight to withhold the first \
                      predictions.",
                     self.model.kind_name(),
                     self.no_noise_statistic()

@@ -113,7 +113,7 @@ impl Spec {
     /// linear in the past targets whose estimation variance is known --
     /// `ewridge`, `rls` and linear-Gaussian `kalman` -- plus `glm` (from its
     /// Fisher information), `lasso` (from its active count), `ar`,
-    /// `vector_ar`, and `hawkes` (docs/PLAN.md task 116). The others are left
+    /// `vector_ar`, `hawkes` and `tobit` (docs/PLAN.md task 116). The others are left
     /// to `min_weight`, and `max_error_inflation` is refused for them, with
     /// the reason [`Self::no_noise_statistic`] gives.
     pub fn has_error_inflation(&self) -> bool {
@@ -130,7 +130,10 @@ impl Spec {
             | ModelKind::VectorAr(_)
             // `hawkes`: its parameters a node over the count of the node's
             // events (`rheon_core::Hawkes::events_kish`).
-            | ModelKind::Hawkes { .. } => true,
+            | ModelKind::Hawkes { .. }
+            // `tobit`: its sums' information at the fit, and the exact
+            // rows' count, which alone carry `σ`.
+            | ModelKind::Tobit(_) => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,
         }
@@ -139,12 +142,14 @@ impl Spec {
     /// Whether this spec's model reads the statistic for one row's
     /// features ([`rheon_core::OnlineModel::row_error_inflation_into`]),
     /// the field `emit_error_inflation` writes: `ewridge`, `rls`, and `glm`
-    /// from the factor their fit keeps, and linear-Gaussian `kalman` from its
-    /// `P`. Not `lasso`, which keeps no factor.
+    /// from the factor their fit keeps, `tobit` from its sums' information
+    /// (its gate's row form, the latent mean's estimation variance over
+    /// `σ²`), and linear-Gaussian `kalman` from its `P`. Not `lasso`, which
+    /// keeps no factor.
     pub fn has_row_error_inflation(&self) -> bool {
         match self.model {
             ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
-            ModelKind::Rls { .. } | ModelKind::Glm { .. } => true,
+            ModelKind::Rls { .. } | ModelKind::Glm { .. } | ModelKind::Tobit(_) => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,
         }
@@ -261,6 +266,12 @@ impl Spec {
             ModelKind::Lasso { .. } => {
                 "it keeps no inverse of its Gram to read one row's leverage from"
             }
+            ModelKind::Tobit(_) => {
+                "its information is of its scaled parameters (the slopes over sigma, and one \
+                 over sigma), with each censored row's term expanded at the fit, so no \
+                 least-squares leverage of a row on its target holds; emit_error_inflation \
+                 reads the estimation variance of a row's latent mean"
+            }
             ModelKind::Huber { .. } | ModelKind::Quantile { .. } => {
                 "a robust fit is not linear in its targets, so a least-squares leverage does \
                  not hold for it"
@@ -363,6 +374,33 @@ impl Spec {
                          fits exactly, and the test rejects on every row: {what}. Leave \
                          out {key}, or fit expectile 0.5, the mean.",
                         num_label(tau)
+                    ));
+                }
+            }
+        }
+        // A Tobit's `pred` is the censored mean, so `y - pred` is centered,
+        // but its variance and shape move with the chance of censoring (a
+        // point mass at the limit beside a truncated normal), so every check
+        // of a constant, normal residual rejects on a stream the model fits
+        // exactly (PLAN 812).
+        if matches!(self.model, ModelKind::Tobit(_)) {
+            for (on, key) in [
+                (self.emit_calibration, "emit_calibration"),
+                (self.emit_breaks, "emit_breaks"),
+                (self.emit_specification, "emit_specification"),
+                (self.emit_tails, "emit_tails"),
+                (self.emit_white, "emit_white"),
+                (self.emit_arch_lm, "emit_arch_lm"),
+            ] {
+                if on {
+                    no.refuse(format!(
+                        "spec {name:?}: {key} tests residuals of a constant variance and a \
+                         normal shape, but a tobit's target is seen through its limits: its \
+                         residual about the censored mean is a point mass at the limit beside a \
+                         cut normal, whose variance and shape move with the chance of \
+                         censoring, so the test rejects on every row of a stream the model fits \
+                         exactly. Leave out {key}; zscore is the exact rows' standardized \
+                         residual about the latent mean."
                     ));
                 }
             }

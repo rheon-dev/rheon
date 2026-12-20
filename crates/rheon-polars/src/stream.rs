@@ -750,6 +750,13 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// The rows per target by kind where the model counts them
+    /// ([`AnyModel::row_kinds`]): the first instance's, since every
+    /// instance reads the same rows.
+    pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {
+        self.models.first().and_then(|(_, m)| m.row_kinds())
+    }
+
     /// The solves `solve_failures` is drawn from, summed over the
     /// instances, where the model counts them ([`AnyModel::solve_attempts`]).
     pub fn solve_attempts(&self) -> Option<u64> {
@@ -1558,7 +1565,7 @@ impl Stream {
         // (task 176): every row a stream holds has one.
         // Under a column `coef_prior` a row carries its own prior after its
         // features (task 626).
-        let (nf, nt) = (spec.row_width(), spec.targets.len());
+        let (nf, nt) = (spec.row_width(), spec.targets.values_len());
         let width = nf + spec.held_prior_width();
         if p.pending
             .iter()
@@ -4949,6 +4956,19 @@ fn run_instance(
                     inst.o_sigma[at] = s;
                     inst.o_resid_z[at] = z;
                 }
+                // `tobit`'s are its fit's own: `σ` before the row, and an
+                // exact target's `(y − μ)/σ` about the latent mean, which a
+                // censored target has none of; the spread of `resid` about
+                // the censored mean is neither (`run_parts::tobit_sigma`).
+                if let Some(rheon_core::Extra::Tobit { values }) = &step.extra {
+                    run_parts::tobit_sigma(
+                        values,
+                        &step.pred,
+                        (&mut *inst.o_sigma, &mut *inst.o_resid_z),
+                        n_rows,
+                        ri,
+                    );
+                }
             }
             // A step that reports fewer slots than the buffers hold leaves
             // the rest null: the buffers are not filled with NaN before a
@@ -5296,6 +5316,17 @@ fn run_instance(
                 | Some(rheon_core::Extra::Glm { se_eta: v }) => {
                     for (slot, &s) in v.iter().enumerate() {
                         let shown = step.pred.get(slot).is_some_and(|p| p.is_finite());
+                        inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };
+                    }
+                }
+                Some(rheon_core::Extra::Tobit { values: v }) => {
+                    // Per target the latent mean, then per target the
+                    // chance of censoring: shown only beside the target's
+                    // prediction. Its `σ` and standardized residual after
+                    // them are `sigma` and `zscore` (above).
+                    let m = step.pred.len().max(1);
+                    for (slot, &s) in v.iter().take(2 * m).enumerate() {
+                        let shown = step.pred.get(slot % m).is_some_and(|p| p.is_finite());
                         inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };
                     }
                 }

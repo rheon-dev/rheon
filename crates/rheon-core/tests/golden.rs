@@ -595,6 +595,32 @@ fn fm_ffm_logistic_golden() {
     );
 }
 
+/// `tobit` censored at 0 and 1.5 (about a third of the rows on each side
+/// of the band), under a half-life of 20: each signature row's censored
+/// mean (`pred`), latent mean, chance of censoring and `σ`.
+#[test]
+fn tobit_golden() {
+    let mut m = Tobit::new(TobitCfg {
+        n_features: 2,
+        decay: Decay::Halflife(20.0),
+        left: Some(0.0),
+        right: Some(1.5),
+        ..TobitCfg::default()
+    })
+    .unwrap();
+    let mut out = Vec::new();
+    for (i, (x, y, d, w)) in stream().into_iter().enumerate() {
+        let step = m.step(&x, &y, d, w);
+        if matches!(i, 20 | 45 | 59) {
+            let Some(Extra::Tobit { values }) = step.extra else {
+                panic!("tobit reports its latent mean")
+            };
+            out.extend([step.pred[0], values[0], values[1], values[2]]);
+        }
+    }
+    check("tobit", &out, GOLDEN_TOBIT);
+}
+
 #[test]
 fn pa_golden() {
     let mut m = Pa::new(PaCfg {
@@ -4337,6 +4363,20 @@ const GOLDEN_MULTINOMIAL: &[f64] = &[
     0.27078307187878514,
     f64::NAN,
     0.1425432479123855,
+];
+const GOLDEN_TOBIT: &[f64] = &[
+    0.1515462881515997,
+    0.15124075898164702,
+    0.01291699136884633,
+    0.06786057862325068,
+    1.5,
+    2.1763148947950057,
+    1.0,
+    0.0492475511816066,
+    0.005883428929581998,
+    -0.04808982441001455,
+    0.8075333546892288,
+    0.05534930108421014,
 ];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];

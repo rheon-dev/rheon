@@ -257,8 +257,10 @@ class TestPerTargetMinPeriods:
     # of the two together identifies. `dynamic_factor` keeps a weight a
     # target (`more_models.rs`, `each_target_weight_is_its_own`), but here
     # its two series are one series without noise, a variance of 0 its
-    # start cannot fit, so neither target is ever served.
-    @pytest.mark.parametrize("kind", sorted(REGRESSIONS - {"vector_ar", "dynamic_factor"}))
+    # start cannot fit, so neither target is ever served. So is `tobit`'s
+    # (`more_models.rs`), whose noise of 0 on these exact lines is a
+    # likelihood with no maximum, its start withheld as `not_converged`.
+    @pytest.mark.parametrize("kind", sorted(REGRESSIONS - {"vector_ar", "dynamic_factor", "tobit"}))
     def test_a_sparse_target_warms_up_on_its_own_weight(self, kind, late):
         """Each target's threshold is checked against that target's own weight
         -- the rows it was present on -- and it was checked against the shared

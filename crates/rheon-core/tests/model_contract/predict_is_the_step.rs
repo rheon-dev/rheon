@@ -22,7 +22,8 @@ fn same_step(kind: &str, i: usize, p: &Step, s: &Step) {
     match (&p.extra, &s.extra) {
         (Some(Extra::VectorAr { values: u }), Some(Extra::VectorAr { values: v }))
         | (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v }))
-        | (Some(Extra::LeafInterval { values: u }), Some(Extra::LeafInterval { values: v })) => {
+        | (Some(Extra::LeafInterval { values: u }), Some(Extra::LeafInterval { values: v }))
+        | (Some(Extra::Tobit { values: u }), Some(Extra::Tobit { values: v })) => {
             let bits = |w: &[f64]| w.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(u), bits(v), "{kind}: extra at row {i}");
         }

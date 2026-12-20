@@ -28,7 +28,7 @@ use rheon_core::{
     OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
     OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RbfCfg,
     RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
-    SgtRegressorCfg, SplitCriterion, WindowClosed,
+    SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -110,6 +110,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "StreamPcaCfg",
     "SwitchingCfg",
     "TDigestModelCfg",
+    "TobitCfg",
     "VectorArCfg",
 ];
 
@@ -145,6 +146,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "RbfCfg",
     "SgtClassifierCfg",
     "SgtRegressorCfg",
+    "TobitCfg",
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -682,6 +684,18 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(fm.max_state_bytes, None);
     Fm::new(fm.clone()).unwrap();
     roundtrip_named(&fm, "FmCfg::default()");
+
+    // TobitCfg: left censored at 0, as R's `AER::tobit` defaults.
+    let tobit = TobitCfg::default();
+    assert_eq!((tobit.n_features, tobit.n_targets), (1, 1));
+    assert!(tobit.fit_intercept);
+    assert_eq!(tobit.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!((tobit.left, tobit.right), (Some(0.0), None));
+    assert!(!tobit.left_column && !tobit.right_column && !tobit.offset);
+    assert_eq!(tobit.min_weight, 0.0);
+    assert_eq!(tobit.max_state_bytes, None);
+    Tobit::new(tobit.clone()).unwrap();
+    roundtrip_named(&tobit, "TobitCfg::default()");
 
     // OnlineBaggingClassifierCfg
     let obc = OnlineBaggingClassifierCfg::default();

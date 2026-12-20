@@ -1080,7 +1080,7 @@ fn ar_reads_its_system_in_place() {
 
 /// The models since 2.0 (review 2026-11-23, CI-5: no case here held them),
 /// each through `step_into` and `step` as the cheap models above are:
-/// `glm`, `expectile`'s one pass and `hawkes` allocate nothing a row into a
+/// `glm`, `tobit`, `expectile`'s one pass and `hawkes` allocate nothing a row into a
 /// kept buffer, `garch` nothing but a refit's rare working space (0.001 a
 /// row here, under `warm_rows = 500` and the default refit cadence), and
 /// `step` one more, its `pred`. `expectile`'s window refits its rows
@@ -1094,11 +1094,14 @@ fn ar_reads_its_system_in_place() {
 /// target's own, its start's, which FIGARCH's start, dropping the rows past
 /// its work, moves off the shared weight: through `step` that vector is
 /// the `Step`'s on the 0.513 of this case's rows where they differ (review
-/// 584, CC5), and into a kept buffer, nothing.
+/// 584, CC5), and into a kept buffer, nothing. `tobit`'s `step` makes one
+/// more, the vector of its censored means and probabilities (PLAN 812),
+/// which a kept `Step` keeps.
 #[test]
 fn the_models_since_2_0_step_into_a_kept_buffer() {
     for (id, into_bound, own) in [
         ("glm_k20", 0.0, 0.0),
+        ("tobit_k20", 0.0, 1.0),
         ("expectile_k20", 0.0, 0.0),
         ("hawkes", 0.0, 0.0),
         ("garch", 0.002, 0.0),
