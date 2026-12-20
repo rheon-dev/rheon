@@ -615,7 +615,7 @@ plain    classed right after the turn: 0.402
 
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no alternate is grown; the tree goes on learning its class counts and detectors. Loading a saved tree under a smaller `max_state_bytes` sheds observers, then alternates, to fit; a tree whose structure alone is larger is refused.
 
-**Against river.** Over 12 seeds of 6,000 rows whose class boundary turns over halfway, tail accuracy `0.9991` against river 0.26.1's `0.9988`. On the core's stationary stream of four features with 5% noise, accuracy `0.894` and log-loss `0.401` against river's `0.889` and `0.490` (10 seeds).
+**Against river.** Over 12 seeds of 6,000 rows whose class boundary turns over halfway, tail accuracy `0.9990` against river 0.26.1's `0.9988`. On the core's stationary stream of four features with 5% noise, accuracy `0.894` and log-loss `0.401` against river's `0.889` and `0.490` (10 seeds).
 
 ### `sgt_classifier` — stochastic gradient tree classification
 
@@ -712,7 +712,7 @@ Each tree $i$ grows as [`hoeffding_tree_classifier`](#hoeffding_tree_classifier-
 p(c) = \frac{\sum_i a_i\, p_i(c)}{\sum_i a_i}
 ```
 
-with $a_i = 1$ without `weighted_vote`. A detector cut to a lower error is a tree converging, so it replaces nothing. On a stationary 3-class stream in 4 features (5 runs of 20,000 rows, 10 trees), river's rule of acting on a cut either way replaced 41 trees and erred `0.084`, against `0.075` without detectors. Acting on a rise alone, as the authors' own implementation does, replaced none.
+with $a_i = 1$ without `weighted_vote`. A detector cut to a lower error is a tree converging, so it replaces nothing. On a stationary 3-class stream in 4 features uniform on $[-1, 1]$, the class set by $x_0 > x_1$ and $x_0 + x_1 > 0$ (5 runs of 20,000 rows, 10 trees), river's rule of acting on a cut either way replaced 79 trees and erred `0.055`, against `0.0475` without detectors. Acting on a rise alone, as the authors' own implementation does, replaced none and erred `0.048`.
 
 #### Example
 
@@ -743,7 +743,7 @@ for name in ("forest", "tree"):
 ```
 
 ```text
-forest classed right after the turn: 0.976
+forest classed right after the turn: 0.981
 tree   classed right after the turn: 0.945
 ```
 

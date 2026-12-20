@@ -71,7 +71,8 @@ pub struct HatClassifierCfg {
     pub n_splits: usize,
     /// Minimum weight fraction on each side of a candidate split in `[0, 0.5)` (default `0.01`).
     pub min_branch_fraction: f64,
-    /// Deactivate a leaf once its majority class share exceeds this in `(0, 1]` (default `0.99`).
+    /// Skip a split attempt while the leaf's majority class share exceeds this, in `(0, 1]`
+    /// (default `0.99`); the leaf stays eligible and tries again after its next grace period.
     pub max_share_to_split: f64,
     /// Include the null split (merit `0.0`) as a pre-pruning competitor (default `true`).
     pub merit_preprune: bool,
@@ -1324,16 +1325,16 @@ impl HatClassifier {
         if tot <= 0.0 || (leaf.depth as usize) >= self.cfg.effective_max_depth() {
             return;
         }
-        let max_c = leaf.max_count();
-        if max_c / tot > self.cfg.max_share_to_split {
-            let lf = &mut self.leaves[li];
-            lf.active = false;
-            lf.capped = false;
-            lf.drop_obs();
-            return;
-        }
         let obs_classes = leaf.counts.iter().filter(|&&c| c > 0.0).count();
         if obs_classes < 2 {
+            return;
+        }
+        // A share past `max_share_to_split` skips this attempt and keeps the
+        // leaf eligible, as the Hoeffding tree's does: a share at one attempt
+        // says nothing of the rows to come. Deactivated for good, and tested
+        // before purity, every pure leaf died at its first attempt, so a
+        // region the boundary later reached could never split.
+        if leaf.max_count() / tot > self.cfg.max_share_to_split {
             return;
         }
         let Some(obs_all) = leaf.obs.as_deref() else {
@@ -1809,6 +1810,50 @@ fn sum_slice(xs: &[f64]) -> f64 {
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
+
+    /// A leaf whose majority share is past `max_share_to_split` (pure, or one
+    /// row of another class in 400) skips its attempts and stays active, so
+    /// it splits once the other class arrives in part of its region, as
+    /// `hoeffding_tree_classifier`'s and `arf_classifier`'s do. The tree once
+    /// deactivated it for good at its first attempt, a pure leaf included.
+    #[test]
+    fn a_leaf_past_the_share_stays_eligible_and_splits_later() {
+        for rare in [false, true] {
+            let mut m = HatClassifier::new(HatClassifierCfg {
+                n_features: 1,
+                grace_period: 20.0,
+                delta: 0.01,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut s = 0x005e_ed0f_7a11_u64;
+            let mut next_x = || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 11) as f64) / ((1u64 << 53) as f64) * 2.0 - 1.0
+            };
+            for i in 0..400 {
+                let x = [next_x()];
+                let c = f64::from(u8::from(rare && i == 7));
+                m.step(&x, &[Some(c)], 1.0, 1.0);
+            }
+            assert!(m.branches.is_empty(), "rare={rare}: split a near-pure leaf");
+            assert!(
+                m.leaves[0].active && m.leaves[0].obs.is_some(),
+                "rare={rare}: a leaf past the share was deactivated"
+            );
+            for _ in 0..400 {
+                let x = [next_x()];
+                let c = f64::from(u8::from(x[0] > 0.5));
+                m.step(&x, &[Some(c)], 1.0, 1.0);
+            }
+            assert!(
+                !m.branches.is_empty(),
+                "rare={rare}: the leaf never split once the other class came"
+            );
+        }
+    }
 
     #[test]
     fn predict_matches_step_and_zero_weight_is_bit_identical() {

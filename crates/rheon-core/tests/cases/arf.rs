@@ -125,7 +125,9 @@ pub(super) fn cases() -> Vec<Case> {
             restore: restore_clf,
             n_features: K,
             targets: Targets::Class(3),
-            before: 1080,
+            // Saved while some members hold a background tree and some do
+            // not (rows 832 to 1069 of this stream).
+            before: 1040,
         },
         // Two classes under Hellinger, the majority leaf, an unweighted
         // vote, a subspace share, no warning detector and a state cap the

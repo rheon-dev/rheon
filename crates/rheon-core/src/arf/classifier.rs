@@ -91,7 +91,8 @@ pub struct ArfClassifierCfg {
     pub n_splits: usize,
     /// Minimum weight fraction on each side of a candidate split in `[0, 0.5)` (default `0.01`).
     pub min_branch_fraction: f64,
-    /// Deactivate a leaf once its majority class share exceeds this in `(0, 1]` (default `0.99`).
+    /// Skip a split attempt while the leaf's majority class share exceeds this, in `(0, 1]`
+    /// (default `0.99`); the leaf stays eligible and tries again after its next grace period.
     pub max_share_to_split: f64,
     /// Include the null split (merit `0.0`) as a pre-pruning competitor (default `true`).
     pub merit_preprune: bool,
@@ -1063,16 +1064,17 @@ impl ArfClfTree {
         if tot <= 0.0 || (leaf.depth as usize) >= cfg.effective_max_depth() {
             return;
         }
-        let max_c = leaf.max_count();
-        if max_c / tot > cfg.max_share_to_split {
-            let lf = &mut self.leaves[li];
-            lf.active = false;
-            lf.capped = false;
-            lf.drop_obs();
-            return;
-        }
         let obs_classes = leaf.counts.iter().filter(|&&c| c > 0.0).count();
         if obs_classes < 2 {
+            return;
+        }
+        // A share past `max_share_to_split` skips this attempt and keeps the
+        // leaf eligible, as the single Hoeffding tree's does: a share at one
+        // attempt says nothing of the rows to come. Deactivated for good, and
+        // tested before purity, every pure leaf died at its first attempt, so
+        // a region the boundary later reached could never split (tail error
+        // 0.059 against river's 0.048 on the flip grid).
+        if leaf.max_count() / tot > cfg.max_share_to_split {
             return;
         }
         let Some(obs_all) = leaf.obs.as_deref() else {
@@ -2205,6 +2207,67 @@ mod tests {
         let r2 = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
         assert!(r2.pred.iter().all(|v| v.is_nan()));
         assert_eq!(restored, before);
+    }
+
+    /// A leaf whose majority share is past `max_share_to_split` (pure, or one
+    /// row of another class in 400) skips its attempts and stays active, so
+    /// it splits once the other class arrives in part of its region. The
+    /// tree once deactivated it for good at its first attempt, a pure leaf
+    /// included, and the forest's tail error after a change was 0.059
+    /// against river's 0.048 on `tests/test_arf_classifier.py`'s flip grid.
+    #[test]
+    fn a_leaf_past_the_share_stays_eligible_and_splits_later() {
+        let cfg = ArfClassifierCfg {
+            n_features: 1,
+            n_models: 1,
+            max_features: ArfMaxFeatures::All,
+            grace_period: 20.0,
+            ..Default::default()
+        };
+        let stream = cfg.draw_stream();
+        let cap = cfg.per_member_budget();
+        for rare in [false, true] {
+            let mut seq = 0u64;
+            let mut tree = ArfClfTree::new(&cfg, stream, 0, &mut seq);
+            let mut s = 0x005e_ed0f_7a11_u64;
+            let mut next_x = || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 11) as f64) / ((1u64 << 53) as f64) * 2.0 - 1.0
+            };
+            for i in 0..400 {
+                let x = [next_x()];
+                let c = usize::from(rare && i == 7);
+                tree.learn(&x, c, 1.0, 1.0, cap, &cfg, stream, 0, &mut seq);
+            }
+            assert!(
+                tree.branches.is_empty(),
+                "rare={rare}: split a near-pure leaf"
+            );
+            assert!(
+                tree.leaves[0].active && tree.leaves[0].obs.is_some(),
+                "rare={rare}: a leaf past the share was deactivated"
+            );
+            for _ in 0..400 {
+                let x = [next_x()];
+                tree.learn(
+                    &x,
+                    usize::from(x[0] > 0.5),
+                    1.0,
+                    1.0,
+                    cap,
+                    &cfg,
+                    stream,
+                    0,
+                    &mut seq,
+                );
+            }
+            assert!(
+                !tree.branches.is_empty(),
+                "rare={rare}: the leaf never split once the other class came"
+            );
+        }
     }
 
     #[test]

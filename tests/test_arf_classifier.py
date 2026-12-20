@@ -6,7 +6,8 @@ votes and the detectors against river 0.26.1's ``ARFClassifier``, the cap
 and its shrink). Here:
 
 - after the classes swap, the detectors replace the stale trees, and a
-  forest without them stays on the old concept;
+  forest without them stays far behind, its trees growing only below the
+  old concept's splits;
 - on a stationary stream the detectors replace no tree, to the bit: a
   detector acts only on a rise in a tree's error, never on the fall of a
   tree learning;
@@ -68,8 +69,10 @@ def test_the_detectors_follow_a_change():
         df = _frame(s)
         on.append(_err(rp.ModelBank([_clf(seed=s)]).fit_predict(df)["m"], df))
         off.append(_err(rp.ModelBank([_clf(seed=s, **OFF)]).fit_predict(df)["m"], df))
-    # Measured over 10 seeds: 0.050 against 0.53 without detectors.
-    assert np.mean(on) < 0.15 and np.mean(off) > 0.35, (on, off)
+    # Measured over 10 seeds: 0.043 against 0.31 without detectors. While a
+    # leaf past `max_share_to_split` died for good (PLAN 615 as first built),
+    # the forest without detectors sat at 0.53.
+    assert np.mean(on) < 0.15 and np.mean(off) > 0.2, (on, off)
 
 
 def test_a_stationary_stream_replaces_no_tree():
@@ -175,5 +178,7 @@ def test_flip_50_seed_grid():
     ours = [_ours(s) for s in GRID_SEEDS]
     ledger.record("flip", "tail_error_after_a_change", ours, ideal=0.0)
     rivers = [_rivers(s) for s in GRID_SEEDS]
-    # Measured over 10 seeds: 0.050 against river's 0.051.
+    # Measured over 50 seeds: 0.048 against river's 0.050 on darwin-arm64
+    # (0.059 while a leaf past `max_share_to_split` died for good, PLAN 615
+    # as first built).
     assert np.mean(ours) <= np.mean(rivers) + 0.01, (np.mean(ours), np.mean(rivers))
