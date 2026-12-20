@@ -3,6 +3,10 @@
 //! 1)`), each solved through its own Cholesky factor with the library's
 //! relative pivot rule. A file of its own so the model's arithmetic reads
 //! as the equations do.
+//!
+//! The log-determinant takes its logarithms from the pure-Rust `libm`
+//! crate: the start's likelihood-ratio test reads it, a comparison at the
+//! rounding that decides a discrete outcome.
 
 /// The relative pivot floor every definite solve here reads a system by:
 /// a pivot at or under this share of its diagonal entry is no pivot (the

@@ -4,8 +4,9 @@
 //! independent series passes.
 //!
 //! Its logarithms are the pure-Rust `libm` crate's, as the filter's
-//! density's are (`filter.rs`): EM's stop and the test's level are
-//! comparisons at the rounding that decide whether a start is accepted.
+//! density's are (`filter.rs`): EM's stopping rule and the test's level are
+//! comparisons at the rounding that decide a discrete outcome, whether a
+//! start is accepted.
 //!
 //! **Why a start.** Online EM from a start with no factors in it does not
 //! find them: zero loadings are a fixed point of EM, a start of small ones

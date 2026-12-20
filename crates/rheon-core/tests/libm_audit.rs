@@ -323,6 +323,24 @@ const AUDIT: &[Entry] = &[
         note: "calibrates detector thresholds and KSWIN window sizes from false_alarm_rate once at construction, never per row",
     },
     Entry {
+        path: "rheon-core/src/dynamic_factor/filter.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "the start's EM stopping rule and likelihood-ratio test read the log-density",
+    },
+    Entry {
+        path: "rheon-core/src/dynamic_factor/lin.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "the log-determinant in the start's likelihood-ratio test",
+    },
+    Entry {
+        path: "rheon-core/src/dynamic_factor/start.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "the start's independent-series null in its likelihood-ratio test",
+    },
+    Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
