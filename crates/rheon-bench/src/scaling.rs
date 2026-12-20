@@ -1480,12 +1480,20 @@ fn model_case(id: &str, n: usize) -> ModelCase {
                 _ => (3, 8),
             };
             let labels: Vec<String> = (0..classes).map(|c| c.to_string()).collect();
-            // A room of 1,500 rows, so the start has run inside the warm-up
-            // at every size and the block counts the recursion alone.
+            // A room of 1,500 rows. These classes are separated, so the
+            // replay rarely passes and the start slides at the room until
+            // the decay's plateau ends it, several half-lives after its last
+            // try (5,500 to 10,500 rows on such streams): a warm-up of
+            // 20,000 rows holds that at every size, so the block counts the
+            // recursion alone.
             let cap = 8 * (k + 3) * 1_500;
             let model = json!({"type": "multinomial", "classes": labels, "max_state_bytes": cap});
             let c = ModelCase::new(fit(model, k, 1), Shape::Classes(classes)).block(200);
-            if dim == "history" { c.warm(n) } else { c }
+            if dim == "history" {
+                c.warm(n)
+            } else {
+                c.warm(20_000)
+            }
         }
         ("hoeffding_tree_classifier", "k" | "classes" | "history") => {
             let (classes, k, grace, cap) = match dim {
