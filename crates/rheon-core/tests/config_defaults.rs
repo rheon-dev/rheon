@@ -28,8 +28,7 @@ use rheon_core::{
     OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
     OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, Ordinal,
     OrdinalCfg, OrdinalLink, RbfCfg, RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier,
-    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg,
-    WindowClosed,
+    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
