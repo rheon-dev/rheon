@@ -324,7 +324,7 @@ Additional resources: [CHEATSHEET.md](docs/CHEATSHEET.md), [TROUBLESHOOTING.md](
 
 ## Models
 
-rheon includes fifty-six models organized into seven families, each answering a different kind of question about a stream. Shared parameters (clock, grouping, and warm-up gates) behave identically across every model ([What every spec takes](docs/MODELS.md#what-every-spec-takes)). For a detailed decision guide, see [Choose a model](docs/how-to/choose-a-model.md):
+rheon includes fifty-seven models organized into seven families, each answering a different kind of question about a stream. Shared parameters (clock, grouping, and warm-up gates) behave identically across every model ([What every spec takes](docs/MODELS.md#what-every-spec-takes)). For a detailed decision guide, see [Choose a model](docs/how-to/choose-a-model.md):
 
 | family | question & starting point | models |
 |---|---|---|

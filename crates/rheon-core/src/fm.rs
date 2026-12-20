@@ -737,13 +737,13 @@ impl OnlineModel for Fm {
         let n_eff = self.w_sum;
         out.pred.clear();
         out.pred.resize(m, f64::NAN);
-        for j in 0..m {
+        for (j, &yj) in y.iter().enumerate().take(m) {
             let r = raw_score(&self.cfg, &self.beta[j], &self.latent[j], x, &mut self.sbuf);
             let p = self.link(r);
             if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 out.pred[j] = p;
             }
-            let Some(yj) = y[j].filter(|v| v.is_finite()) else {
+            let Some(yj) = yj.filter(|v| v.is_finite()) else {
                 continue;
             };
             if weight <= 0.0 {

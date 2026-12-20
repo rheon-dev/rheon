@@ -247,6 +247,8 @@ LEDGER_EXEMPT: dict[str, str] = {
     "hawkes": "the fit is held to tick's to rounding; its statistical cases are seeds",
     "power_variation": "the realized measures are closed forms held to rounding",
     "seqtest": "no library computes it; the longhand is the definition",
+    "fm": "river's FMRegressor, FMClassifier and field-aware forms, started from the same "
+    "draws, agree row for row to rounding (1e-13)",
 }
 #: Kinds whose oracle is statistical, so a bound has room, and that have no
 #: 50-seed twin in `test_second_opinion_grids.py` yet (review X5-9). Only

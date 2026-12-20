@@ -809,6 +809,12 @@ PENDING: dict[str, str] = {}
 
 #: Models (or losses) that predict a target and have no registration, and why.
 NOT_REGISTERED: dict[str, str] = {
+    "fm:squared": "its loss is not convex in the latents, so no batch fit is the answer "
+    "it converges to: it is held row for row to river's FMRegressor from the same "
+    "draws in tests/test_second_opinion.py, and tests/test_fm.py holds what it learns",
+    "fm:logistic": "its loss is not convex in the latents, so no batch fit is the answer "
+    "it converges to: it is held row for row to river's FMClassifier from the same "
+    "draws in tests/test_second_opinion.py, and tests/test_fm.py holds what it learns",
     "isotonic": "it converges to scikit-learn's IsotonicRegression on the rows it holds, "
     "which it computes exactly (the same pool-adjacent-violators, to the bit or within "
     "its rounding), held row by row in tests/test_isotonic.py; the harness's streams "

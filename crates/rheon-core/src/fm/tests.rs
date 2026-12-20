@@ -122,7 +122,7 @@ fn the_step_is_the_losss_gradient() {
             let read = |i: usize, g: usize| {
                 c.fields
                     .as_ref()
-                    .map_or(true, |f| (0..4).any(|j| j != i && f[j] as usize == g))
+                    .is_none_or(|f| (0..4).any(|j| j != i && f[j] as usize == g))
             };
             let mut pen = 0.5 * 0.3 * m.beta[0][1..].iter().map(|b| b * b).sum::<f64>();
             for i in 0..4 {
