@@ -2,6 +2,7 @@
 
 [rheon]  # a function with its signature, keyword names and defaults included
   ArrowStruct  # unstable
+  BracketTarget
   ColumnNotFoundError
   FormulaTarget
   OutputColumnNotFoundError
@@ -18,7 +19,7 @@
   native_version()
   schema_version()
   spec
-  target(column: 'str', *, name: 'str | None' = None) -> 'Target'
+  target(column: 'str | None' = None, *, name: 'str | None' = None, lower_bound: 'str | None' = None, upper_bound: 'str | None' = None) -> 'Target | BracketTarget'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
   schema_version = 76
 
@@ -3292,7 +3293,7 @@
     spec: String
     group: String
     column: String
-    role: Enum[feature, target, weight]
+    role: Enum[feature, target, weight, lower_bound, upper_bound]
     count: Int64
     unusable_count: Int64
     mean: Float64
