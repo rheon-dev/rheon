@@ -881,12 +881,19 @@ pub(crate) fn exact_scale(
     // The rest of `H`'s curvature, never below 0: `ψ` stays concave.
     let h0 = (gd - w * row_info - ko).max(0.0);
     let rest = gd - w * along(cats, y, q, deta, d) - k0;
-    // `ψ'(t)`, `−∞` where the row's class, or a class the top-up holds at
-    // the mean row, has no probability there (a gap closed past it): the
-    // root lies before.
+    // `ψ'(t)`, `−∞` where the thresholds are not strictly increasing (a
+    // gap closed past 0), or where the row's class, or a class the top-up
+    // holds at the mean row, has no probability: the root lies before, so
+    // a gap shrinks by at most `e⁻¹` a row ([`apply_step`]'s barrier). A
+    // class present but rare holds no pseudo-row, its past rows only a
+    // quadratic in `G`, and a step taken whole past its gap's 0 closed it
+    // in the doubles, after which no step was finite.
     let mut slope = |t: f64| {
         th.clear();
         th.extend(theta.iter().zip(d).map(|(a, b)| a + t * b));
+        if th.windows(2).any(|p| p[0] >= p[1]) {
+            return f64::NEG_INFINITY;
+        }
         c.eval(link, th, eta + t * deta);
         if !c.scored(y) {
             return f64::NEG_INFINITY;

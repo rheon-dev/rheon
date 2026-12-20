@@ -192,7 +192,9 @@ def ordinal(
     decayed by a clock gap or a stretch of null labels, weigh less than one
     row of their own and less than the row about to be learned, the fit
     starts again as a new stream does; that row's prediction is the held
-    fit's. A start
+    fit's. So does a fit that gives a listed class no probability at the
+    features' mean in floating point, which no row can move (the
+    ``"cloglog"`` upper tail at half-lives of a few rows). A start
     that fills ``max_state_bytes`` before its replay passes keeps the room:
     its oldest rows are frozen as the quadratic their log-likelihood has at
     the batch fit of their time, and freed, until a later try's replay

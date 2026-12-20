@@ -94,9 +94,9 @@ Rows failing identification (or all-zero starts) withhold with `not_identified`.
 Under `half_life` (or `lam`), each learned row's evidence decays with its age, `w · 0.5^(age / half_life)`, so the parameters follow a process that changes rather than the average of the whole stream. The one-pass recursion above keeps its form with the weight it divides by decayed, and the same gain `a_t` drives every running mean (the mean square, variance targeting's centering and slope, the inputs' `x̄`, EGARCH's news bins, and the mean of `z⁴`):
 
 ```math
-egin{aligned}
+\begin{aligned}
 d_t &= 0.5^{\,\mathrm{age}_t / \mathrm{half\_life}}, \qquad W_t = d_t W_{t-1} + w_t, \qquad V_t = d_t^2 V_{t-1} + w_t^2 \
-n_t &= W_t^2 / V_t && (	ext{Kish's count, about } 2.885 \cdot \mathrm{half\_life} 	ext{ rows at unit weights}) \
+n_t &= W_t^2 / V_t && (\text{Kish's count, about } 2.885 \cdot \mathrm{half\_life} \text{ rows at unit weights}) \
 a_t &= w_t / W_t
 \end{aligned}
 ```

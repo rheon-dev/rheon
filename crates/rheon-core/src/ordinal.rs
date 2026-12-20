@@ -87,7 +87,15 @@
 //! the bit, wherever `ψ'(1) ≥ 0`, and otherwise the root of `ψ'`
 //! (`ordinal/fit.rs`'s `exact_scale`). It is the batch fit's halving rule
 //! in one dimension: no step lowers the part of the objective it can
-//! evaluate.
+//! evaluate. `ψ'` reads `−∞` where the thresholds at `φ + tΔ` are not
+//! strictly increasing, so the root lies before a gap would close and a
+//! gap shrinks by at most `e⁻¹` a row: a class present but rare holds no
+//! pseudo-row and only a quadratic in `G`, and a step taken whole past its
+//! gap's 0 closed it in the doubles (cloglog, a half-life of 50 rows, upper
+//! classes of 1.8% and 1.0%: every stream of six), after which no step was
+//! finite. A gap can still sink to about `10⁻¹³`, where the solve's factor
+//! refuses `H` (its pivot under `10⁻¹²` of its diagonal) and the row is a
+//! failed step, counted, until rows open it again.
 //!
 //! **The prior** keeps every fit's likelihood bounded and its maximum
 //! unique, whatever the rows, and fades from a fit whose rows place it. It
@@ -176,9 +184,13 @@
 //! - and the recursion run since the last try within a quarter of a
 //!   standard error of the try's batch fit (the replay,
 //!   `refit_rule::replay`, at the weights' own size `Σv²/Σv`), so the first
-//!   try never commits. The ridge's age stays 1 through the start, as its
-//!   batch fits hold it, so the replay does not read the ridge's fading as
-//!   a disagreement; it ages from the commit;
+//!   try never commits. The ridge is whole in the start's recursion, as in
+//!   its batch fits: the last step's ridge enters the gradient at the
+//!   decay since it, as the rows' gradient that balanced it has decayed and
+//!   the ridge has not, so the replay does not read a fading ridge as a
+//!   disagreement (it did, and a start of strong slopes under a half-life
+//!   of 600 rows ran to its room and said, falsely, that the fits differ);
+//!   it ages from the commit;
 //! - or, in place of all three, the decay's plateau: the rows of the last
 //!   try faded to 7.5% of their weight, the fade spread over the rows since
 //!   (`refit_rule::plateaued`). More rows then add nothing: under a
@@ -325,7 +337,21 @@
 //! first try on, when a fit can be served: before it, the start's buffer is
 //! what guards the first rows, and from it no restart can repeat until the
 //! next first try, `max(2m, 16)` rows on. The start is a model's own, so a
-//! restart always arms it again.
+//! restart always arms it again; the room's latch stays, the room counted
+//! and said once in the stream's life. A pending start whose buffer its
+//! decay has emptied (a gap past about 1,000 half-lives) starts again so.
+//!
+//! **A fit no row can move** starts again the same way, counted as a
+//! failed solve: one that gives a listed class no probability at the
+//! prior's own mean row, in the doubles (its thresholds not strictly
+//! increasing, or a class unscored at `x̄`), read from the state on each
+//! row that teaches an installed fit. Under the cloglog `ln p` of an upper
+//! class is `−e^u`, not finite past `u = 709`; a fit out there scores no
+//! contrary row, and a row whose class is unscored is skipped, so no row
+//! moves it. It is reached where a few rows of weight throw the fit far
+//! (half-lives of 3 and 5 rows: 8,219 failed steps of 12,000 on one
+//! stream). A far row on a healthy fit does not trip it, the mean row being
+//! scored still.
 //!
 //! **Rows that teach nothing.** A row of weight 0, a null label or a class
 //! outside the declared ones is predicted and learns nothing; it ages the
@@ -361,6 +387,8 @@ mod fit;
 mod link;
 #[cfg(test)]
 mod prior_tests;
+#[cfg(test)]
+mod recheck_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
@@ -1082,6 +1110,15 @@ impl Ordinal {
             (&mut w.ridge, &mut w.kappa, &mut w.g)
         };
         let keep = if old { 1.0 - self.pull } else { 1.0 };
+        // The ridge's age: whole in every batch fit of the start, so the
+        // last step's ridge enters at the decay since it, as the rows'
+        // gradient that balanced it has decayed and the ridge has not; from
+        // the commit it ages with the rows, both read at its age.
+        let age = if old && !self.start.done {
+            keep
+        } else {
+            self.ridge_age
+        };
         Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, ridge);
         Self::kappa_into(&self.cfg, unit, &self.class_w, keep, kappa);
         out.clear();
@@ -1094,7 +1131,7 @@ impl Ordinal {
             mean: &self.mean[..k],
             offset: self.mean[k],
             ridge,
-            age: self.ridge_age,
+            age,
         };
         prior.grad_into(
             self.cfg.link,
@@ -1221,6 +1258,32 @@ impl Ordinal {
             && !self.fresh()
     }
 
+    /// Whether the fit gives a listed class no probability at the prior's
+    /// own mean row, in the doubles: its thresholds not strictly increasing,
+    /// or a class unscored at `x̄` (the module docs, *A fit no row can
+    /// move*). A fit out there scores no contrary row, and a row whose
+    /// class is unscored is skipped, so no row can move it. Read from the
+    /// state alone; a far row on a healthy fit does not trip it, the mean
+    /// row being scored still.
+    fn dead(&mut self) -> bool {
+        let (q, k) = (self.cfg.n_thresholds(), self.cfg.n_features);
+        let w = &mut self.work;
+        fit::thresholds_into(&self.params[..q], &mut w.theta);
+        if w.theta.iter().any(|v| !v.is_finite()) || w.theta.windows(2).any(|p| p[0] >= p[1]) {
+            return true;
+        }
+        // `η̄` as the prior reads it ([`Prior::eta`]).
+        let eta = self.mean[..k]
+            .iter()
+            .zip(&self.params[q..])
+            .fold(self.mean[k], |s, (m, b)| s + m * b);
+        if !eta.is_finite() {
+            return true;
+        }
+        w.cats.eval(self.cfg.link, &w.theta, eta);
+        !(0..=q).all(|c| w.cats.scored(c))
+    }
+
     /// Whether the fit is as [`Ordinal::new`] left it, as far as a row can
     /// tell: no labeled weight, no curvature and no row learned.
     fn fresh(&self) -> bool {
@@ -1231,8 +1294,8 @@ impl Ordinal {
     /// of less than one row*): the parameters, `G`, the labeled and class
     /// weights and their squares, the rows' own size, the moments, the
     /// prior's top-up (every class empty, so all of it) and its ridge's age,
-    /// and the start's buffer armed again. The shared weight `n_eff` and the
-    /// counts go on.
+    /// and the start's buffer armed again. The shared weight `n_eff`, the
+    /// counts and the room's latch go on.
     fn restart(&mut self) {
         let fresh = Self::new(self.cfg.clone()).expect("a validated cfg");
         self.params = fresh.params;
@@ -1250,7 +1313,11 @@ impl Ordinal {
         self.pull = 0.0;
         self.ridge_age = 1.0;
         self.step_at = Vec::new();
+        // The room's latch stays: the room was reached in the stream's
+        // life, and is counted and said once.
+        let at_room = self.start.at_room;
         self.start = Start::new();
+        self.start.at_room = at_room;
         self.class_notice = false;
         self.work.read_ok = false;
     }
@@ -1637,11 +1704,10 @@ impl Ordinal {
         self.start.decay_mid = (self.start.decay_mid / now).min(f64::MAX);
         self.start.decay = 1.0;
         if self.start.rows.is_empty() {
-            // Every row forgotten, the frozen ones with them: the start
-            // begins again from no fit. The room's latch stays.
-            let at_room = self.start.at_room;
-            self.start = Start::new();
-            self.start.at_room = at_room;
+            // Every row forgotten, the frozen ones with them: the fit starts
+            // again as a new stream does, the class weights and the fit
+            // with the rows. The room's latch stays.
+            self.restart();
         }
     }
 
@@ -1885,6 +1951,10 @@ impl OnlineModel for Ordinal {
         if let Some(c) = label.filter(|_| weight > 0.0) {
             let (xf, o) = split(&self.cfg, x);
             if self.forgets(lam, weight) {
+                self.restart();
+            } else if self.start.installed && self.dead() {
+                // A fit no row can move, counted as a failed solve.
+                self.solve_failures += 1;
                 self.restart();
             }
             let held = lam * self.w_label;

@@ -409,6 +409,15 @@ functions or window operators, outside the `Moves:` grammar.
   new stream does, that row predicted by the held fit (a strong cloglog
   fit carried across a gap of 20 half-lives ran its slopes to 1e14 on one
   stream in six); a stream short of that line is unchanged to the bit.
+  A fit that gives a listed class no probability at the mean row in the
+  doubles starts again too, counted as a failed solve (under the cloglog
+  at half-lives of 3 to 5 rows a fit ran to where no row could move it).
+  No row's step closes a threshold gap: the exact step stops short of the
+  crossing, so a gap shrinks by at most `e` a row (a 1% class under the
+  cloglog at a half-life of 50 rows lost its gap in one step, and the
+  dead fit was served at a log loss of `inf`). The start's recursion keeps
+  the ridge whole between its batch fits, as they do, so a start of strong
+  slopes no longer ran to its room with a false notice.
   Its start holds the first rows and fits them in a batch at each
   doubling, and ends once they determine the fit (every threshold placed
   to a quarter of a standard error, no row's leverage or the prior's share

@@ -477,11 +477,10 @@ fn rows_that_teach_nothing_leave_the_state() {
 }
 
 /// Every weight scaled by a constant leaves the fit and its predictions:
-/// the prior scales with the weights' own size. To the batch fit's stop,
-/// not the bit: a fit whose step no longer moves its objective stops at a
-/// decrement below `10⁻¹⁰` of the rows' weight, where the two scalings'
-/// rounding parts by 6e-9 in a probability here, between the install that
-/// first reports and the commit, and by 1.2e-9 in a parameter at the end.
+/// the prior scales with the weights' own size. By a power of two, to the
+/// bit; by 1,000, to the rounding, which the recursion carries: 6e-9 in a
+/// probability here, between the install that first reports and the
+/// commit, and 2.7e-8 in a parameter of 0.011 at the end.
 #[test]
 fn the_weights_scale_out() {
     let data = rows(
@@ -497,11 +496,19 @@ fn the_weights_scale_out() {
         ..cfg(2, 3, OrdinalLink::Cloglog)
     };
     let mut a = Ordinal::new(c.clone()).unwrap();
-    let mut b = Ordinal::new(c).unwrap();
+    let mut b = Ordinal::new(c.clone()).unwrap();
+    let mut two = Ordinal::new(c).unwrap();
     let mut s = 4u64;
     for (x, y) in &data {
         let w = 0.5 + lcg(&mut s);
         let pa = a.step(x, &[Some(*y as f64)], 1.0, w);
+        let p2 = two.step(x, &[Some(*y as f64)], 1.0, 1024.0 * w);
+        for (u, v) in pa.pred.iter().zip(&p2.pred).take(4) {
+            assert!(
+                u.to_bits() == v.to_bits() || (u.is_nan() && v.is_nan()),
+                "{u} {v}"
+            );
+        }
         let pb = b.step(x, &[Some(*y as f64)], 1.0, 1000.0 * w);
         for (u, v) in pa.pred.iter().zip(&pb.pred) {
             assert!(
@@ -512,7 +519,7 @@ fn the_weights_scale_out() {
     }
     assert!(a.started());
     for (u, v) in a.params().iter().zip(b.params()) {
-        assert!((u - v).abs() < 1e-8, "{u} {v}");
+        assert!((u - v).abs() < 1e-7, "{u} {v}");
     }
 }
 
