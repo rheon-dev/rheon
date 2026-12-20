@@ -176,6 +176,7 @@ FAMILIES: tuple[Family, ...] = (
                 "sgt_classifier",
                 "arf_classifier",
                 "knn_classifier",
+                "multinomial",
                 "online_bagging_classifier",
                 "online_boosting_classifier",
                 "online_boosting",

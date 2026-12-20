@@ -528,6 +528,46 @@ fn fm_golden_cfg() -> FmCfg {
 /// `fm` on the busier paths: the plain machine under inverse scaling with
 /// both ridges, and the field-aware one under AdaGrad with the logistic loss
 /// (its label the target's sign).
+/// `multinomial` of the stream's target cut at 0 and 1 into three classes:
+/// with an intercept under a half-life of 20 and no gate (`max_se` of
+/// `inf`, so the fit is read where its levels place), and without one, with
+/// no decay and the default gate, each with a start's room of 20 rows, so it
+/// commits within the stream; each class's probability at the three rows.
+#[test]
+fn multinomial_golden() {
+    let rows: Vec<Row> = stream()
+        .into_iter()
+        .map(|(x, y, d, w)| {
+            let c = y[0].map(|v| f64::from(u8::from(v > 0.0) + u8::from(v > 1.0)));
+            (x, [c], d, w)
+        })
+        .collect();
+    let mut got = Vec::new();
+    for (fit_intercept, decay, max_se) in [
+        (true, Decay::Halflife(20.0), f64::INFINITY),
+        (
+            false,
+            Decay::Halflife(f64::INFINITY),
+            DEFAULT_MULTINOMIAL_MAX_SE,
+        ),
+    ] {
+        for pick in 1..4 {
+            let mut m = Multinomial::new(MultinomialCfg {
+                n_features: 2,
+                n_classes: 3,
+                fit_intercept,
+                decay,
+                max_se,
+                max_state_bytes: Some(8 * 5 * 20),
+                ..MultinomialCfg::default()
+            })
+            .unwrap();
+            got.extend(signature_on(&mut m, pick, rows.clone()));
+        }
+    }
+    check("multinomial", &got, GOLDEN_MULTINOMIAL);
+}
+
 #[test]
 fn fm_golden() {
     let mut m = Fm::new(fm_golden_cfg()).unwrap();
@@ -4278,6 +4318,26 @@ fn random_cut_forest_shingle_golden() {
 }
 
 // --- generated; see the module docs ---
+const GOLDEN_MULTINOMIAL: &[f64] = &[
+    0.43323738372696363,
+    0.0006990682061775856,
+    0.5647275753159399,
+    0.27881221045738197,
+    0.021875776301304686,
+    0.3743215513901127,
+    0.28795040581565434,
+    0.9774251554925177,
+    0.06095087329394747,
+    0.27974222966696183,
+    f64::NAN,
+    0.5893462701217336,
+    0.4494746984542531,
+    f64::NAN,
+    0.2681104819658808,
+    0.27078307187878514,
+    f64::NAN,
+    0.1425432479123855,
+];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];
 const GOLDEN_AMF_CLASSIFIER: &[f64] = &[

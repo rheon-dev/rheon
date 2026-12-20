@@ -1033,6 +1033,21 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    (
+        "multinomial",
+        "multinomial",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            group="g",
+            half_life=200.0,
+            # A room of 32 rows, so each group's start ends inside its rows.
+            max_state_bytes=1_280,
+            **CLOCK,
+        ),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

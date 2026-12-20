@@ -14,6 +14,12 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
     let (j, slides) = match model {
         AnyModel::Glm(m) => (m.take_room_notice(), m.refit_slides()),
         AnyModel::Expectile(m) => (m.take_room_notice(), true),
+        AnyModel::Multinomial(m) => {
+            if m.take_room_notice().is_some() {
+                notified.raise(multinomial_room_notice(spec));
+            }
+            return;
+        }
         _ => return,
     };
     if let Some(j) = j {
@@ -44,5 +50,23 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
          max_state_bytes lets the refit hold more rows, a refit_span sets the clock span it \
          fits instead, and a half_life makes the target a fit that forgets, which the one-pass \
          fit follows."
+    )
+}
+
+/// `multinomial`'s words: its start's buffer filled its room while the
+/// fit made one row at a time still differed from the batch fit of the
+/// same rows, and what it does from there.
+pub(super) fn multinomial_room_notice(spec: &Spec) -> String {
+    let name = spec.targets.first().map_or("", String::as_str);
+    format!(
+        "the label {name:?}'s fit of its first rows filled the room max_state_bytes gives it \
+         while the fit made one row at a time still differed from the batch fit of the same \
+         rows by more than a quarter of a standard error: as where the order of the rows tells \
+         of their classes, or where the room holds few rows for each coefficient. It keeps the \
+         room and freezes its oldest rows at the batch fit of their time until the two agree, \
+         or, under a half_life, until the rows of its last try have faded to 7.5% of their \
+         weight; where the room cannot hold the frozen rows' sums, it ends the wait there and \
+         goes on one row at a time from the batch fit of the rows it holds. The column \
+         refit_at_room of ModelBank.summary() counts it."
     )
 }

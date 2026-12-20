@@ -914,6 +914,15 @@
     standardize = True
     scale_floor = None
     common
+  multinomial:
+    name
+    features
+    label
+    classes
+    ridge = None
+    offset = None
+    max_se = 1.0
+    common
   online_bagging:
     spec
     method = 'oza'
@@ -2438,6 +2447,24 @@
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
+  multinomial(classes=['a', 'b'], features=['x0'], half_life=50.0, label='y'):
+    model.decay.Halflife = 50.0
+    model.min_weight = 0.0
+    model.n_classes = 2
+    model.n_features = 1
+    model.ridge = 1.0
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -4576,6 +4603,23 @@
     weight_sum: f64
     settled_frac: f64
     withheld_reason: cat
+  multinomial minimal:
+    class: enum
+    p_a: f64
+    p_b: f64
+    p_c: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+  multinomial without an intercept:
+    class: enum
+    p_a: f64
+    p_b: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
   seqtest minimal:
     log_e_pos_y: f64
     log_e_neg_y: f64
@@ -5136,6 +5180,7 @@
     pair_beta: List[Float64]
     pair_t_stat: List[Float64]
   micro: the shared columns only
+  multinomial: the shared columns only
   online_bagging_classifier: the shared columns only
   online_bagging_regressor: the shared columns only
   online_boosting_classifier: the shared columns only
@@ -5611,6 +5656,7 @@
     lasso: closed, l1_ratio, max_iter, max_rows_between_snapshots, max_rows_between_solves, penalties, positive, select_half_life, snapshot_every, solve_every, target_gaps, tol, window_budget, window_size
     marginal: bin_budget, bin_edges, bin_huber_delta, bin_refit_rows, bin_refit_span, bin_rule, bin_stat, bin_warm_rows, bin_warm_span, bins, closed, cross_lags, feature_moments, lags, max_rows_between_snapshots, refit_budget, serial_rule, shards, snapshot_every, window_budget, window_lags, window_size
     micro: beta_mu, eps, macro_link, max_clusters, max_rows_between_prunes, prune_every, scale_floor, standardize
+    multinomial: classes, max_se, max_state_bytes, offset, ridge
     online_bagging_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed

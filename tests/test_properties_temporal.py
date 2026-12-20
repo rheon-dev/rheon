@@ -1049,6 +1049,7 @@ N_EFF_RATES = frozenset({"hawkes"})
 N_EFF_ARGS: dict[str, dict] = {
     "ew_class": {"label": "lab"},
     "knn_classifier": {"label": "lab"},
+    "multinomial": {"label": "lab"},
     "bandit": {"arm": "lab"},
     "corrchange": {"scalar": True},
     "kalman": {"coef_half_life": float("inf")},

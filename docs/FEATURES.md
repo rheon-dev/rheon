@@ -5,7 +5,7 @@ This index lists every public feature of rheon in one scannable reference. Each 
 
 | section | what it covers |
 |---|---|
-| [Models](#models) | all sixty-three models a spec can build |
+| [Models](#models) | all sixty-four models a spec can build |
 | [Running a bank](#running-a-bank) | running a bank in a Polars query, in a Python loop, or via Arrow |
 | [Saving, loading and serving](#saving-loading-and-serving) | saving and resuming state, bank-wide byte caps, JSON export, and Rust hand-off |
 | [Reading a bank](#reading-a-bank) | inspecting fits, diagnostics, Grams, broken-bank status, and output field names |
@@ -70,6 +70,7 @@ Each model is built by a function in `rheon.spec`, taking the spec name as its f
 | [`rheon.spec.sgt_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_classifier) | Stochastic gradient tree classification that splits by a test of the log-loss, within a per-group byte cap | [entry](models/clustering.md#sgt_classifier--stochastic-gradient-tree-classification) |
 | [`rheon.spec.arf_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.arf_classifier) | Adaptive random forest classification, each tree replaced when its drift detector finds its error has risen, within a per-group byte cap | [entry](models/clustering.md#arf_classifier--adaptive-random-forest-classification) |
 | [`rheon.spec.knn_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.knn_classifier) | k nearest neighbors classification over a row or clock window, each class's share of the neighbors' weight | [entry](models/clustering.md#knn_classifier--nearest-neighbors-over-a-window) |
+| [`rheon.spec.multinomial`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial) | Multinomial (softmax) logistic regression, one Newton step a row on the decayed information, coefficients centered over the classes | [entry](models/clustering.md#multinomial--softmax-logistic-regression) |
 | [`rheon.spec.online_bagging_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_classifier) | online bagging of a base classifier (Oza and Russell's, ADWIN or leveraging bagging), its pooled probabilities calibrated; `rheon.spec.online_bagging` wraps a finished spec | [entry](models/clustering.md#online_bagging_classifier--online-bagging-of-a-classifier) |
 | [`rheon.spec.online_boosting_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_boosting_classifier) | online boosting of a base classifier (Oza and Russell's, ADWIN or BOLE), its vote calibrated; `rheon.spec.online_boosting` wraps a finished spec | [entry](models/clustering.md#online_boosting_classifier--online-boosting-of-a-classifier) |
 | [`rheon.spec.online_bagging`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging) | an `online_bagging_classifier` or `online_bagging_regressor` spec from a finished spec, its columns and stream settings kept | [entry](models/clustering.md#online_bagging_classifier--online-bagging-of-a-classifier) |

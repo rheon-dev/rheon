@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 63] = [
+    const FROZEN: [&str; 64] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2561,6 +2561,7 @@ fn the_variant_names_are_frozen() {
         "KnnClassifier",
         "Fm",
         "DynamicFactor",
+        "Multinomial",
     ];
     assert_eq!(
         variants(),
@@ -2706,6 +2707,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/multinomial.rs"]
+mod multinomial;
 #[path = "state_fixtures_parts/naive_bayes.rs"]
 mod naive_bayes;
 #[path = "state_fixtures_parts/own_size_788.rs"]

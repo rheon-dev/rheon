@@ -24,11 +24,11 @@ use rheon_core::{
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
     KnnAggregation, KnnCfg, KnnClassifier, KnnClassifierCfg, KnnMetric, KnnRegressor,
     KnnRegressorCfg, KnnWeights, Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind,
-    LeafPrediction, LeafQuantileCfg, LearningRate, NbPrior, OnClockReset, OnlineBaggingClassifier,
-    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
-    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RbfCfg, RbfKernel, RegLeafPrediction,
-    SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion,
-    WindowClosed,
+    LeafPrediction, LeafQuantileCfg, LearningRate, Multinomial, MultinomialCfg, NbPrior,
+    OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
+    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RbfCfg,
+    RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
+    SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -88,6 +88,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "LeafQuantileCfg",
     "MarginalCfg",
     "MicroCfg",
+    "MultinomialCfg",
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
@@ -137,6 +138,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "KswinCfg",
     "LeafLinearCfg",
     "LeafQuantileCfg",
+    "MultinomialCfg",
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
@@ -649,6 +651,17 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.max_state_bytes, None);
     SgtRegressor::new(sgtr.clone()).unwrap();
     roundtrip_named(&sgtr, "SgtRegressorCfg::default()");
+
+    // MultinomialCfg
+    let mn = MultinomialCfg::default();
+    assert_eq!((mn.n_features, mn.n_classes), (1, 3));
+    assert!(mn.fit_intercept);
+    assert_eq!(mn.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!(mn.ridge, 1.0);
+    assert_eq!(mn.min_weight, 0.0);
+    assert_eq!(mn.max_state_bytes, None);
+    Multinomial::new(mn.clone()).unwrap();
+    roundtrip_named(&mn, "MultinomialCfg::default()");
 
     // FmCfg
     let fm = FmCfg::default();

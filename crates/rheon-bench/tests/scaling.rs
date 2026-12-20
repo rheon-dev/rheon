@@ -543,6 +543,7 @@ const SURFACES: &[&[&str]] = &[
         "gmm.",
         "micro.",
         "ew_class.",
+        "multinomial.",
         "hoeffding_tree_classifier.",
         "amf_classifier.",
         "amf_regressor.",

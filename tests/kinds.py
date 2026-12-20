@@ -18,5 +18,6 @@ CLASSIFIERS = frozenset(
         "online_bagging_classifier",
         "online_boosting_classifier",
         "knn_classifier",
+        "multinomial",
     }
 )

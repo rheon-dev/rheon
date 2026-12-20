@@ -64,6 +64,7 @@ pub enum AnyModel {
     AmRules(Box<rheon_core::AmRules>),
     Bandit(Box<rheon_core::Bandit>),
     Fm(Box<rheon_core::Fm>),
+    Multinomial(Box<rheon_core::Multinomial>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
     Sarima(Box<rheon_core::Sarima>),
@@ -186,6 +187,7 @@ macro_rules! dispatch {
             AnyModel::AmRules($m) => $body,
             AnyModel::Bandit($m) => $body,
             AnyModel::Fm($m) => $body,
+            AnyModel::Multinomial($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
             AnyModel::Sarima($m) => $body,
@@ -387,6 +389,7 @@ impl AnyModel {
             AnyModel::Sgd(m) => m.refit_status(),
             AnyModel::Marginal(m) => m.refit_status(),
             AnyModel::Glm(m) => m.refit_status(),
+            AnyModel::Multinomial(m) => m.refit_status(),
             AnyModel::Expectile(m) => m.refit_status(),
             _ => Vec::new(),
         }
@@ -1072,6 +1075,7 @@ impl AnyModel {
             AnyModel::Hmm(m) => m.solve_failures,
             AnyModel::Bocpd(m) => m.solve_failures,
             AnyModel::Glm(m) => m.solve_failures(),
+            AnyModel::Multinomial(m) => m.solve_failures(),
             AnyModel::Expectile(m) => m.solve_failures(),
             AnyModel::KMeans(m) => m.solve_failures,
             AnyModel::Sgd(m) => m.solve_failures(),
@@ -1297,6 +1301,9 @@ impl AnyModel {
             AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::Fm(m) => Some(m.coefficients()),
+            // Each class's intercept and slopes, centred over the classes;
+            // absent until the fit is reported, as no fit is read before.
+            AnyModel::Multinomial(m) => m.reports().then(|| m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number
             // for a target whose start is not accepted yet, and absent, as

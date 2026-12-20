@@ -110,6 +110,7 @@ impl ModelKind {
         "knn_classifier",
         "fm",
         "dynamic_factor",
+        "multinomial",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -172,6 +173,7 @@ impl ModelKind {
             ModelKind::OnlineBoostingClassifier(_) => "online_boosting_classifier",
             ModelKind::Fm(_) => "fm",
             ModelKind::DynamicFactor(_) => "dynamic_factor",
+            ModelKind::Multinomial(_) => "multinomial",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -740,6 +742,7 @@ impl ModelKind {
             ModelKind::OnlineBoostingClassifier(t) => Some(&t.classes),
             ModelKind::SgtClassifier(t) => Some(&t.classes),
             ModelKind::KnnClassifier(t) => Some(&t.classes),
+            ModelKind::Multinomial(m) => Some(&m.classes),
             _ => None,
         }
     }

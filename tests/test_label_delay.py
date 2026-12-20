@@ -1336,8 +1336,9 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: The kinds whose `withheld_reason` reads the row as well as the state:
 #: `isotonic`'s fit is identified at the row's feature or not, and `glm`'s
 #: linear-predictor SE gate (`s²(x) ≤ 1`, PLAN 693) checks the row's features
-#: under `standardize=True` beside an intercept.
-REASON_READS_THE_ROW = frozenset({"isotonic", "glm"})
+#: under `standardize=True` beside an intercept; `multinomial`'s gate reads
+#: each class contrast's standard error at the row's features.
+REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial"})
 #: The floor the shift test gives a kind whose row-reading gate binds only
 #: past a floor met by the weight: under the default, read on Kish's size
 #: (PLAN 753), `glm`'s first rows are still below it on the stream here
@@ -1699,6 +1700,9 @@ DOUBLED: dict[str, dict] = {
     # The same rows in a window of rows, searched alike.
     "knn_regressor": {},
     "knn_classifier": {},
+    # Newton steps on the same rows in the same order, its start's batch
+    # fits on the same buffered rows.
+    "multinomial": {},
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},

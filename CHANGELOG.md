@@ -219,6 +219,47 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`multinomial`, softmax logistic regression** (PLAN 807).
+  `rheon.spec.multinomial` reads a `label` of `classes` (two or more) and
+  writes `class`, each `p_<label>`, and coefficients `<class>.intercept` and
+  `<class>.<feature>`, centered over the classes as scikit-learn's
+  `LogisticRegression` reports them. Each row takes one Newton step on the
+  decayed log-likelihood, rows weighed `w λ^age`, on the full Fisher
+  information in the first class's frame (`(C − 1)(k + 1)` coordinates), its
+  length set so that the step is exact on the row and the prior. A start keeps
+  the first rows and fits them to convergence at each doubling; it hands over
+  where the data determine the fit (every row's leverage small, the prior's
+  share small, every class's level placed, the one-pass replay within a
+  quarter of a standard error of the batch fit), or at the decay's plateau;
+  at the room `max_state_bytes` leaves, it freezes its oldest rows into
+  sums and slides on. Each row is served only where its contrasts'
+  standard errors at the row are within `max_se` (default 1, as `glm`'s),
+  withheld `not_identified` otherwise, as is every row while a declared
+  class has no weight. `offset=[...]`, one column a class, enters each
+  class's score with its coefficient held at 1. The `ridge` prior is a floor
+  on each class's weight (pseudo-rows at the features' means for a class
+  short of its share) and a ridge on the slopes that ages with the rows
+  under a half-life, as `glm`'s penalty, so the fit is the decayed
+  likelihood's. Where a gap leaves less than one row's weight of history
+  (`λ w_label` below both the row's own weight and a row's mean weight), the
+  fit restarts from the row as its first; the row's prediction is still the
+  held fit's. Against statsmodels' `MNLogit` at 5,000 rows the fit is 0.11
+  (three classes) and 0.10 (five) of its standard errors away; at 20,000
+  rows, 0.38 with slopes three times as large (the one pass's second-order
+  bias) and 0.13 at 20 features; under half-lives of 100 and 300 rows it is 0.09 to 0.25 of a
+  standard error (mean of four seeds) from scikit-learn's
+  `LogisticRegression(sample_weight=)` at the decayed weights; river's
+  `SoftmaxRegression` predicts the same stream at a higher log-loss (1.291
+  nats against 1.227). The one-Gram bound (Böhning's, `½(I − 11'/C) ⊗
+  Σxx'`) was measured and not taken: its gain is `2/C` of Newton's and its
+  fit stayed 8 to 65 standard errors from `MNLogit`'s; each class's diagonal
+  block alone held a mean gap of 0.12 to 0.18 of a standard error that did
+  not shrink from 5,000 to 40,000 rows. The full information costs `8 f(f +
+  1)/2` bytes, the same again for the factor the serving gate reads, and
+  `f³/6` multiply-adds a row, `f = (C − 1)(k + 1)`: on 20 features, 8.6 KB
+  and 12.5 µs a row at three classes, 147 KB and 736 µs at ten (arm64), where
+  a spec whose information is past `max_state_bytes` is refused.
+
 - **Online bagging and boosting of a base model** (PLAN 618; Oza and Russell
   2001, Bifet et al. 2009 and 2010, de Barros et al. 2016).
   `rheon.spec.online_bagging_classifier`, `online_bagging_regressor` and

@@ -1227,6 +1227,17 @@ mod generated {
             contract(|| Pa::new(pa_cfg()).unwrap(), &rows, split)?;
         }
 
+        /// `multinomial`, two classes with an intercept or three without.
+        #[test]
+        fn multinomial(rows in stream(1, true), split in 0usize..60, three in proptest::bool::ANY) {
+            let cfg = if three {
+                MultinomialCfg { n_classes: 3, ..multinomial_no_intercept_cfg() }
+            } else {
+                multinomial_cfg()
+            };
+            contract(|| Multinomial::new(cfg.clone()).unwrap(), &rows, split)?;
+        }
+
         /// `fm`, plain, or field-aware under AdaGrad.
         #[test]
         fn fm(rows in stream(2, false), split in 0usize..60, ffm in proptest::bool::ANY) {

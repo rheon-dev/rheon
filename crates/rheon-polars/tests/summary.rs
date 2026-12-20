@@ -1368,6 +1368,13 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             false,
         ),
         (
+            "multinomial",
+            r#"{"type": "multinomial", "classes": ["down", "up"]}"#,
+            r#"["lbl"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+        ),
+        (
             "online_bagging_classifier",
             r#"{"type": "online_bagging_classifier", "classes": ["up", "down"], "base": {"type": "hoeffding_tree_classifier"}, "n_models": 3}"#,
             r#"["lbl"]"#,

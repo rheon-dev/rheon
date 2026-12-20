@@ -299,6 +299,14 @@ pub const CELLS: &[Cell] = &[
     cell("ew_class.k", 4, 4, Pow(3), Pow(2)),
     cell("ew_class.k_diag", 4, 8, Pow(1), Pow(1)),
     cell("ew_class.history", 1000, 8, Const, Const),
+    // Softmax regression: a Newton step on the information over the
+    // `(C - 1)(k + 1)` coordinates of the classes past the first, and its
+    // Cholesky a row, O(f^3), the information O(f^2); nothing grows with the
+    // rows once its start has run. The classes' dimension counts the classes
+    // past the first, which is what `f` grows with.
+    cell("multinomial.k", 4, 8, Pow(3), Pow(2)),
+    cell("multinomial.classes", 2, 4, Pow(3), Pow(2)),
+    cell("multinomial.history", 1000, 8, Const, Const),
     // Hoeffding tree classifier: active leaf updates k*C Gaussian observers;
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_classifier.k", 4, 8, Pow(1), Pow(1)),
@@ -1464,6 +1472,28 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             s.as_object_mut().expect("an object").remove("min_weight");
             let c = ModelCase::new(s, Shape::Classes(classes)).block(200);
             if dim == "history" { c.warm(n) } else { c }
+        }
+        ("multinomial", "k" | "classes" | "history") => {
+            let (classes, k) = match dim {
+                "classes" => (n + 1, 8),
+                "k" => (3, n),
+                _ => (3, 8),
+            };
+            let labels: Vec<String> = (0..classes).map(|c| c.to_string()).collect();
+            // A room of 1,500 rows. These classes are separated, so the
+            // replay rarely passes and the start slides at the room until
+            // the decay's plateau ends it, several half-lives after its last
+            // try (5,500 to 10,500 rows on such streams): a warm-up of
+            // 20,000 rows holds that at every size, so the block counts the
+            // recursion alone.
+            let cap = 8 * (k + 3) * 1_500;
+            let model = json!({"type": "multinomial", "classes": labels, "max_state_bytes": cap});
+            let c = ModelCase::new(fit(model, k, 1), Shape::Classes(classes)).block(200);
+            if dim == "history" {
+                c.warm(n)
+            } else {
+                c.warm(20_000)
+            }
         }
         ("hoeffding_tree_classifier", "k" | "classes" | "history") => {
             let (classes, k, grace, cap) = match dim {

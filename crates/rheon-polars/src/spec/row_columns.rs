@@ -8,13 +8,14 @@ use super::{ModelKind, Spec};
 impl Spec {
     /// The columns a row carries after its features, read as features are
     /// and handed to the model after them: `glm`'s `offset`, then its
-    /// `exposure`, each where the spec names one. Empty for every other
-    /// model.
+    /// `exposure`, each where the spec names one; `multinomial`'s offsets,
+    /// one a class. Empty for every other model.
     pub fn row_extra_columns(&self) -> Vec<&str> {
         match &self.model {
             ModelKind::Glm {
                 offset, exposure, ..
             } => offset.iter().chain(exposure).map(String::as_str).collect(),
+            ModelKind::Multinomial(m) => m.offset.iter().flatten().map(String::as_str).collect(),
             _ => Vec::new(),
         }
     }

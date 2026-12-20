@@ -132,6 +132,7 @@ INTRODUCED = {
     "online_boosting_classifier": "2.3.0",
     "knn_regressor": "2.3.0",
     "knn_classifier": "2.3.0",
+    "multinomial": "2.3.0",
     "fm": "2.3.0",
     "dynamic_factor": "2.3.0",
 }

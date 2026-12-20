@@ -656,6 +656,7 @@ BUILDERS = {
     # The interpolant, so its degree and epsilon are swept too.
     rp.spec.knn_regressor: dict(window_rows=50, aggregation="rbf"),
     rp.spec.knn_classifier: dict(targets=None, label="y", classes=["a", "b"], window_rows=50),
+    rp.spec.multinomial: dict(targets=None, label="y", classes=["a", "b"]),
     rp.spec.bandit: dict(targets=None, arm="arm", arms=["a", "b"], reward="y"),
     rp.spec.half_space_trees: dict(features=["x0", "y"], targets=None, half_life=None),
     rp.spec.random_cut_forest: dict(features=["x0", "y"], targets=None, half_life=None),

@@ -128,6 +128,10 @@ pub const MODEL_CASES: &[&str] = &[
     // Bernoulli naive Bayes on the same rows (PLAN 808): each class's means
     // of the row's indicators, and a score of logs of counts.
     "ew_class_bernoulli",
+    // Softmax regression of the three labels (PLAN 807): a Newton step a
+    // row on each class's block, three Cholesky factors of 21 coordinates,
+    // warmed until its start has run.
+    "multinomial",
     "deco",
     "hmm",
     "rcov",
@@ -1219,6 +1223,17 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s.as_object_mut().expect("an object").remove("min_weight");
             (s, Shape::Labelled)
         }
+        // The labelled rows' classes are separated (a shift of 2 on a third
+        // of the features against noise within 1), so the serving gate at its
+        // default withholds every row; a `max_se` past any standard error the
+        // rows reach still runs the gate's solves on each row and serves it.
+        "multinomial" => (
+            fit(
+                json!({"type": "multinomial", "classes": ["0", "1", "2"], "max_se": 1e6}),
+                20,
+            ),
+            Shape::Labelled,
+        ),
         "deco" | "ew_cov_lags" => {
             let model = if id == "deco" {
                 json!({"type": "deco"})
@@ -1326,7 +1341,7 @@ pub const WARM_LIMIT: usize = 8 * WARM_ROWS;
 /// How a model case's warm-up ends.
 pub fn warm_of(id: &str) -> Warm {
     match id {
-        "glm_k20" | "expectile_k20" => Warm::Committed,
+        "glm_k20" | "expectile_k20" | "multinomial" => Warm::Committed,
         "expectile_k20_slide" => Warm::Sliding,
         _ => Warm::Rows,
     }
