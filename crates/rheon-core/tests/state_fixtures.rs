@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 56] = [
+    const FROZEN: [&str; 57] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2554,6 +2554,7 @@ fn the_variant_names_are_frozen() {
         "AmRules",
         "ArfClassifier",
         "ArfRegressor",
+        "DynamicFactor",
     ];
     assert_eq!(
         variants(),
@@ -2710,6 +2711,8 @@ mod ridge_binding;
 #[path = "state_fixtures_parts/sequential_level.rs"]
 mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
+#[path = "state_fixtures_parts/dynamic_factor.rs"]
+mod dynamic_factor_forms;
 #[path = "state_fixtures_parts/forms_written.rs"]
 mod forms_written;
 #[path = "state_fixtures_parts/ftrl_aged.rs"]

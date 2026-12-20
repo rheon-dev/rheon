@@ -3,6 +3,10 @@
 //! it has converged and its likelihood-ratio test against the null of
 //! independent series passes.
 //!
+//! Its logarithms are the pure-Rust `libm` crate's, as the filter's
+//! density's are (`filter.rs`): EM's stop and the test's level are
+//! comparisons at the rounding that decide whether a start is accepted.
+//!
 //! **Why a start.** Online EM from a start with no factors in it does not
 //! find them: zero loadings are a fixed point of EM, a start of small ones
 //! leaves its first rows' expectations, taken at those loadings, in the
@@ -286,7 +290,7 @@ fn moments(s: &Shape, rows: &[f64], omega: &[f64]) -> Option<(Vec<f64>, Vec<f64>
 /// at its weighted mean and variance.
 fn null_loglik(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> f64 {
     let width = s.n + ROW_HEAD;
-    let ln2pi = (2.0 * std::f64::consts::PI).ln();
+    let ln2pi = libm::log(2.0 * std::f64::consts::PI);
     let mut ll = 0.0;
     for (t, &om) in omega.iter().enumerate() {
         let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
@@ -294,7 +298,7 @@ fn null_loglik(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64
         for i in 0..s.n {
             if !y[i].is_nan() {
                 let z = (y[i] - means[i]) / sds[i];
-                row += -0.5 * (ln2pi + 2.0 * sds[i].ln() + z * z);
+                row += -0.5 * (ln2pi + 2.0 * libm::log(sds[i]) + z * z);
             }
         }
         ll += om * row;
@@ -335,7 +339,7 @@ pub fn estep(
                 &mut w,
             );
         }
-        let l = filter::update(s, prm, &row[ROW_HEAD..], &mut w, &mut a, &mut p)?;
+        let l = filter::update(s, prm, &row[ROW_HEAD..], &mut w, &mut a, &mut p, true)?;
         if !l.is_finite() {
             return None;
         }

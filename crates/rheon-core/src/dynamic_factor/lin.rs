@@ -39,7 +39,7 @@ pub fn chol(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
 
 /// `log det` of the matrix whose Cholesky factor is `l`.
 pub fn chol_logdet(l: &[f64], k: usize) -> f64 {
-    (0..k).map(|j| l[j * k + j].ln()).sum::<f64>() * 2.0
+    (0..k).map(|j| libm::log(l[j * k + j])).sum::<f64>() * 2.0
 }
 
 /// Solve `L Lᵀ x = b` in place.

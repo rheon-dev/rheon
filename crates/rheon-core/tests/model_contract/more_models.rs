@@ -629,6 +629,13 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             ),
         ),
         (
+            "dynamic_factor",
+            each_target_weight_is_its_own(
+                DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
+                false,
+            ),
+        ),
+        (
             "dist_fit",
             each_target_weight_is_its_own(
                 DistFit::new(DistFitCfg {
@@ -771,6 +778,7 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(AmRules::new(amrules_cfg()).unwrap()),
         keeping_kind(ArfClassifier::new(arf_classifier_cfg()).unwrap()),
         keeping_kind(ArfRegressor::new(arf_regressor_cfg()).unwrap()),
+        keeping_kind(DynamicFactor::new(dynamic_factor_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

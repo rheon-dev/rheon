@@ -50,28 +50,26 @@ pub fn dynamic_factor_cfg(spec: &Spec, decay: Decay) -> Result<DynamicFactorCfg,
     let params = match &d.params {
         None => None,
         Some(flat) => Some(
-            DynamicFactorParams::from_flat(flat, n, r, p, spec.fit_intercept).ok_or_else(
-                || {
-                    format!(
-                        "dynamic_factor: params must hold {} values, statsmodels' \
+            DynamicFactorParams::from_flat(flat, n, r, p, spec.fit_intercept).ok_or_else(|| {
+                format!(
+                    "dynamic_factor: params must hold {} values, statsmodels' \
                          DynamicFactor(...).param_names for {n} series, {r} factors and order \
                          {p}{} (the loadings, {}the variances, then the factors' VAR), but it \
                          holds {}. Give the fitted model's .params.",
-                        DynamicFactorParams::flat_len(n, r, p, spec.fit_intercept),
-                        if spec.fit_intercept {
-                            " with a constant exog"
-                        } else {
-                            ""
-                        },
-                        if spec.fit_intercept {
-                            "the constant's betas, "
-                        } else {
-                            ""
-                        },
-                        flat.len()
-                    )
-                },
-            )?,
+                    DynamicFactorParams::flat_len(n, r, p, spec.fit_intercept),
+                    if spec.fit_intercept {
+                        " with a constant exog"
+                    } else {
+                        ""
+                    },
+                    if spec.fit_intercept {
+                        "the constant's betas, "
+                    } else {
+                        ""
+                    },
+                    flat.len()
+                )
+            })?,
         ),
     };
     let cfg = DynamicFactorCfg {

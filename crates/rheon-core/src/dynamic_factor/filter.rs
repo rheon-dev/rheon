@@ -11,6 +11,14 @@
 //! η_t`, the rest shifted down one block) and the factors' innovation
 //! covariance is the identity (statsmodels' `DynamicFactor` identifies the
 //! factors the same way).
+//!
+//! The row's log-density, which only the start reads, takes its logarithms
+//! from the pure-Rust `libm` crate: the start's EM stops where the
+//! log-likelihood moves by under a fraction of itself and accepts on a
+//! likelihood-ratio test, comparisons at the rounding that decide a discrete
+//! outcome, so a last-bit difference between platforms' `ln` could stop EM
+//! an iteration apart or flip a test at its level. The online rows form no
+//! density and call no logarithm.
 
 use super::lin;
 
@@ -156,8 +164,9 @@ pub fn forecast(s: &Shape, prm: &Params, a_pred: &[f64], out: &mut [f64]) {
 
 /// The measurement update of the predicted pair in `w` by the observed
 /// series of `y` (NaN where a series is not observed), written into `a` and
-/// `p`; the row's Gaussian log-density of the observed series given the
-/// rows before, `None` where the update could not be formed (a covariance
+/// `p`; with `density`, the row's Gaussian log-density of the observed
+/// series given the rows before (0 without), `None` where the update could
+/// not be formed (a covariance
 /// not definite), when the state is left at the prediction. With no series
 /// observed the state is the prediction and the density 0.
 ///
@@ -178,6 +187,7 @@ pub fn update(
     w: &mut Work,
     a: &mut Vec<f64>,
     p: &mut Vec<f64>,
+    density: bool,
 ) -> Option<f64> {
     let (n, r, m) = (s.n, s.r, s.m);
     a.clear();
@@ -198,7 +208,9 @@ pub fn update(
         let lam = &prm.lam[i * r..(i + 1) * r];
         let v = yi - prm.mu[i] - lam.iter().zip(&w.a_pred).map(|(l, f)| l * f).sum::<f64>();
         n_obs += 1;
-        log_s2 += s2.ln();
+        if density {
+            log_s2 += libm::log(s2);
+        }
         quad += v * v / s2;
         for j in 0..r {
             let lj = lam[j] / s2;
@@ -218,14 +230,22 @@ pub fn update(
     if !lin::chol(&pff, r, &mut w.l) {
         return None;
     }
-    let logdet_pff = lin::chol_logdet(&w.l, r);
+    let logdet_pff = if density {
+        lin::chol_logdet(&w.l, r)
+    } else {
+        0.0
+    };
     lin::chol_inverse(&w.l, r, &mut w.pinv);
     w.s.clear();
     w.s.extend(w.pinv.iter().zip(&w.c).map(|(a, b)| a + b));
     if !lin::chol(&w.s, r, &mut w.l) {
         return None;
     }
-    let logdet_s = lin::chol_logdet(&w.l, r);
+    let logdet_s = if density {
+        lin::chol_logdet(&w.l, r)
+    } else {
+        0.0
+    };
     lin::chol_inverse(&w.l, r, &mut w.sinv);
     // G = P⁻_{·f} P⁻_ff⁻¹, m x r.
     let mut pcol = vec![0.0; m * r];
@@ -252,7 +272,10 @@ pub fn update(
         }
     }
     lin::symmetrize(p, m);
-    let ln2pi = (2.0 * std::f64::consts::PI).ln();
+    if !density {
+        return Some(0.0);
+    }
+    let ln2pi = libm::log(2.0 * std::f64::consts::PI);
     Some(-0.5 * (n_obs as f64 * ln2pi + log_s2 + logdet_pff + logdet_s + quad - uq))
 }
 

@@ -16,6 +16,7 @@ fn contract_source() -> String {
         include_str!("recovery_since_2_0.rs"),
         include_str!("kish_floor.rs"),
         include_str!("wired_trees.rs"),
+        include_str!("dynamic_factor.rs"),
     ]
     .join("\n")
 }
@@ -293,6 +294,7 @@ const KEEPS_LAGS: &[&str] = &[
     "sarima",
     "realized",
     "power_variation",
+    "dynamic_factor",
 ];
 
 /// The model that counts a value that is not usable rather than refusing

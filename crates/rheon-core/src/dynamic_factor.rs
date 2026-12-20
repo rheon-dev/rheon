@@ -500,7 +500,7 @@ impl DynamicFactor {
                 out[i] = f64::NAN;
             }
         }
-        let ok = filter::update(&s, &self.prm, y, work, &mut upd.0, &mut upd.1).is_some();
+        let ok = filter::update(&s, &self.prm, y, work, &mut upd.0, &mut upd.1, false).is_some();
         if ok {
             out[s.n..s.n + s.r].copy_from_slice(&upd.0[..s.r]);
         }

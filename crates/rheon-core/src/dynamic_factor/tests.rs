@@ -258,7 +258,7 @@ fn the_collapsed_filter_is_the_textbook_filter() {
         for y in &ys {
             let (d, pred, ll) = dense_step(&s, &fit, &a, &pm, y);
             filter::predict(&s, &fit, &a, &pm, &mut w);
-            let lc = filter::update(&s, &fit, y, &mut w, &mut au.0, &mut au.1).unwrap();
+            let lc = filter::update(&s, &fit, y, &mut w, &mut au.0, &mut au.1, true).unwrap();
             close(lc, ll, 1e-11, "log-likelihood");
             let out = model.step(&[], &as_opt(y), 1.0, 1.0);
             for i in 0..n {
