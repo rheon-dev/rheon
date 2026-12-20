@@ -121,17 +121,6 @@ EXTRA: dict[str, dict[str, Any]] = {
     # a looser precision closes the scale warm-up in a couple of rows while still
     # exercising automatic standardization under every gate.
     "krls": {"scale_precision": 2.0},
-    # `ordinal` serves once its start reads the rows as determining the fit:
-    # every row's leverage at most 1/16 (or one row in 20 past half that),
-    # or, under a half-life, the rows of its last try faded to 7.5% of their
-    # weight, when the settled fraction is past every gate's. At a half-life
-    # of 40 the leverage rule fails on the rows' Kish count of about 115, and
-    # the fade comes at the try at 512 rows, past these 300. At 400, on
-    # classes of a moderate signal (see `_frame`), the rows determine the fit
-    # at the try at 256, where the settled fraction is 0.36; its weights at a
-    # tenth of the others' hold the weight under 30 there too, so both gates
-    # show.
-    "ordinal": {"half_life": 400.0},
 }
 #: The kinds that write no row of their own: they report through the state
 #: (``marginal``'s table, ``rcov``'s closed blocks).
@@ -258,12 +247,7 @@ def _frame(kind: str) -> pl.DataFrame:
             ret[i] = e
         df, w = df.with_columns(y=ret), 0.12 * w
     if kind == "ordinal":
-        # Classes of a logistic latent at half the target's slopes (these
-        # rows' near-separated target leaves the start no finite threshold
-        # to place, and a strong signal puts the leverage on the few rows at
-        # the boundary), and the weights at a tenth (a weight is relative
-        # evidence to `ordinal` too).
-        df, w = ordinal_labels(df, scale=0.5), 0.1 * w
+        df = ordinal_labels(df)
     # `rcov` weighs a row 0 or 1: a return or none.
     return df.with_columns(w=w, w01=(w > 0).astype(float), t=np.cumsum(steps))
 

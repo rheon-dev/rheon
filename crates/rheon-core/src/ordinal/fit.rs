@@ -190,7 +190,7 @@ pub(crate) struct Prior<'a> {
 }
 
 impl Prior<'_> {
-    fn eta(&self, beta: &[f64]) -> f64 {
+    pub(crate) fn eta(&self, beta: &[f64]) -> f64 {
         self.mean
             .iter()
             .zip(beta)
@@ -318,6 +318,11 @@ pub(crate) fn forward(l: &[f64], v: &mut [f64]) {
 /// `(L Lᵀ)⁻¹ v` in place.
 pub(crate) fn solve(l: &[f64], v: &mut [f64]) {
     forward(l, v);
+    backward(l, v);
+}
+
+/// `L⁻ᵀ v` in place, `l` a packed lower factor.
+pub(crate) fn backward(l: &[f64], v: &mut [f64]) {
     let m = v.len();
     for i in (0..m).rev() {
         let mut s = v[i];
@@ -599,64 +604,111 @@ impl Problem<'_> {
     }
 }
 
+/// `s_k'Δ` for category `k` of `c`: the move of `ln p_k` along `Δ`, whose
+/// thresholds are `d[..q]` and whose linear index moves by `deta`.
+#[inline]
+pub(crate) fn along(c: &Cats, k: usize, q: usize, deta: f64, d: &[f64]) -> f64 {
+    let mut v = (c.a[k] - c.b[k]) * deta;
+    if k < q {
+        v += c.b[k] * d[k];
+    }
+    if k > 0 {
+        v -= c.a[k] * d[k - 1];
+    }
+    v
+}
+
+impl Prior<'_> {
+    /// The prior's slope along `Δ` at `(θ, β) + t Δ`, `θ_t` in `th`:
+    /// `π'(t) = (R m / C) Σ_c s_c(x̄)'Δ − Σ_i P_i (β_i + t Δβ_i) Δβ_i`,
+    /// `−∞` where a class has no probability at the mean row there (`ln p_c`
+    /// is `−∞`: the root lies before). `eta0` and `deta` the mean row's
+    /// index at `t = 0` and its move along `Δ`, `rb` and `rd` the ridge's
+    /// `Σ P_i β_i Δβ_i` and `Σ P_i Δβ_i²`.
+    #[allow(clippy::too_many_arguments)]
+    fn slope_at(
+        &self,
+        link: OrdinalLink,
+        th: &[f64],
+        t: f64,
+        eta0: f64,
+        deta: f64,
+        (rb, rd): (f64, f64),
+        d: &[f64],
+        c: &mut Cats,
+    ) -> f64 {
+        let q = th.len();
+        c.eval(link, th, eta0 + t * deta);
+        let mut s = 0.0;
+        for k in 0..=q {
+            if !c.scored(k) {
+                return f64::NEG_INFINITY;
+            }
+            s += along(c, k, q, deta, d);
+        }
+        self.weight / (q + 1) as f64 * s - (rb + t * rd)
+    }
+}
+
 /// The exact step's scale along the Fisher direction `Δ` (`ordinal`'s
 /// module docs, *The exact row step*): the `t` in `(0, 1]` that maximizes
-/// the row's own log-likelihood beside the quadratic that stands for the
-/// rest of the objective,
+/// the row's own log-likelihood and the prior, each read exactly, beside
+/// the quadratic that stands for the past rows,
 ///
 /// ```text
-/// ψ(t) = w ln p_y(φ + tΔ) − ½ t² Δ'H₀Δ + t (g − w s)'Δ,     H₀ = G_t + P − w I
+/// ψ(t) = w ln p_y(φ + tΔ) + π(φ + tΔ) − ½ t² Δ'λGΔ + t (g − w s − ∇π)'Δ
 /// ```
 ///
-/// `cats` the row's categories at `φ` (`θ`, `η`), `g` the step's whole
-/// gradient (the row's weighted score `w s` in it), `w` the row's weight
-/// and `y` its class. `ψ` is concave (each `ln p_c` is in `(θ, η)` for a
-/// log-concave `F`, Pratt 1981), and `ψ'(0) = g'Δ > 0`, so `t` is 1 where
-/// `ψ'(1) ≥ 0`, which is the Fisher step to the bit, and otherwise the root
-/// of `ψ'` in `(0, 1)`, found by regula falsi (the Illinois form) within
-/// its bracket.
+/// `cats` the row's categories at `φ` (`θ`, `η`, `β`), `g` the step's whole
+/// gradient (the row's weighted score `w s` and the prior's `∇π` in it),
+/// `past` the past rows' `Δ'λGΔ`, `w` the row's weight and `y` its class.
+/// `ψ` is concave (each `ln p_c` is in `(θ, η)` for a log-concave `F`,
+/// Pratt 1981, and the ridge is a negative quadratic), and `ψ'(0) = g'Δ >
+/// 0`, so `t` is 1 where `ψ'(1) ≥ 0`, which is the Fisher step to the bit,
+/// and otherwise the root of `ψ'` in `(0, 1)`, found by regula falsi (the
+/// Illinois form) within its bracket.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn exact_scale(
     link: OrdinalLink,
     cats: &Cats,
     theta: &[f64],
+    beta: &[f64],
     eta: f64,
     x: &[f64],
     d: &[f64],
     g: &[f64],
+    past: f64,
     w: f64,
     y: usize,
-    scratch: &mut (Vec<f64>, Cats),
+    prior: &Prior<'_>,
+    scratch: &mut (Vec<f64>, Cats, Cats),
 ) -> f64 {
     let q = theta.len();
     let deta: f64 = x.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
-    // `s_c'Δ` for each class at `φ`.
-    let along = |c: &Cats, k: usize| {
-        let mut v = (c.a[k] - c.b[k]) * deta;
-        if k < q {
-            v += c.b[k] * d[k];
-        }
-        if k > 0 {
-            v -= c.a[k] * d[k - 1];
-        }
-        v
-    };
     let gd: f64 = g.iter().zip(d).map(|(a, b)| a * b).sum();
     if !(gd > 0.0 && gd.is_finite()) {
         return 1.0;
     }
-    let mut info = 0.0;
-    for k in 0..=q {
-        if cats.p[k] > 0.0 {
-            let v = along(cats, k);
-            info += cats.p[k] * v * v;
-        }
+    let (th, c, cp) = scratch;
+    let eta_p = prior.eta(beta);
+    let deta_p: f64 = prior.mean.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
+    let ridge = prior
+        .ridge
+        .iter()
+        .zip(beta.iter().zip(&d[q..]))
+        .fold((0.0, 0.0), |(rb, rd), (r, (b, di))| {
+            (rb + r * b * di, rd + r * di * di)
+        });
+    let pi0 = prior.slope_at(link, theta, 0.0, eta_p, deta_p, ridge, d, cp);
+    if !pi0.is_finite() {
+        return 1.0;
     }
-    let h0 = gd - w * info;
-    let rest = gd - w * along(cats, y);
-    let (th, c) = scratch;
-    // `ψ'(t)`, `−∞` where the row's class has no probability there (a gap
-    // closed past it): the root lies before.
+    // The past rows' curvature, never below 0: `ψ` stays concave.
+    let h0 = if past > 0.0 { past } else { 0.0 };
+    let rest = gd - w * along(cats, y, q, deta, d) - pi0;
+    // `ψ'(t)`, `−∞` where the row's class, or a class at the prior's mean
+    // row, has no probability there (a gap closed past it): the root lies
+    // before.
     let mut slope = |t: f64| {
         th.clear();
         th.extend(theta.iter().zip(d).map(|(a, b)| a + t * b));
@@ -664,7 +716,8 @@ pub(crate) fn exact_scale(
         if !c.scored(y) {
             return f64::NEG_INFINITY;
         }
-        w * along(c, y) - t * h0 + rest
+        let pi = prior.slope_at(link, th, t, eta_p, deta_p, ridge, d, cp);
+        w * along(c, y, q, deta, d) + pi - t * h0 + rest
     };
     let f1 = slope(1.0);
     if f1 >= 0.0 || f1.is_nan() {

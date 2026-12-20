@@ -70,15 +70,6 @@ impl OrdinalLink {
         }
     }
 
-    /// Whether a row's score can grow without bound as its class lies
-    /// further in a tail: the probit's Mills ratio grows as `|u|`, the
-    /// cloglog's upper tail's `e^u`; the logit's is at most 1. A row under
-    /// such a link takes the exact step (`ordinal`'s module docs).
-    #[inline]
-    pub(crate) fn score_unbounded(self) -> bool {
-        !matches!(self, Self::Logit)
-    }
-
     /// `(ln F(u), ln S(u), ln f(u))` at `u`; at `u = ±∞` the limits.
     #[inline]
     pub(crate) fn logs(self, u: f64) -> (f64, f64, f64) {

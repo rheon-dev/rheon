@@ -24,8 +24,8 @@ Against ``OrderedModel`` the gap adds the prior's pull (0.17 to 0.23 SE at
 2,000 rows of the cloglog stream, 0.07 at 20,000, falling as ``1/sqrt(n)``)
 to the one-pass fit's. The latter is the second-order bias of scoring each
 row at an uncertain fit with its curvature frozen, toward 0 and growing
-with the signal: a mean of 0.09, 0.11 and 0.09 SE at 2,000 rows (logit,
-probit, cloglog), and 0.19 for the cloglog with the slopes doubled.
+with the signal: a mean of 0.10, 0.11 and 0.09 SE at 2,000 rows (logit,
+probit, cloglog), and 0.18 for the cloglog with the slopes doubled.
 """
 
 from __future__ import annotations
@@ -227,7 +227,7 @@ def gap_to_ordered_model(link: str, n: int, seed: int) -> float:
 @pytest.mark.parametrize("link", sorted(DISTR))
 def test_no_decay_is_ordered_models_fit(link):
     """5,000 rows, 6 parameters: measured 0.09 (logit), 0.14 (probit) and
-    0.17 (cloglog) SE, the prior's pull and the one pass together, held at
+    0.19 (cloglog) SE, the prior's pull and the one pass together, held at
     0.35."""
     gap = gap_to_ordered_model(link, 5_000, 0)
     assert gap <= 0.35, gap
@@ -238,8 +238,8 @@ def test_no_decay_is_ordered_models_fit(link):
 def test_under_a_half_life_the_fit_is_the_decayed_likelihood(link, half_life):
     """6,000 rows of uneven weight: the decayed weights ``w_r 0.5^(age_r /
     h)`` in a likelihood written from the definition, with the prior.
-    Measured at half-lives of 100, 300 and 2,000 rows: 0.16, 0.17 and 0.18
-    (logit), 0.11, 0.08 and 0.05 (probit), 0.14, 0.08 and 0.06 (cloglog)
+    Measured at half-lives of 100, 300 and 2,000 rows: 0.21, 0.18 and 0.21
+    (logit), 0.11, 0.08 and 0.05 (probit), 0.21, 0.10 and 0.08 (cloglog)
     SE, held at 0.30."""
     gap = decay_gap(link, half_life)
     assert gap <= 0.30, gap
@@ -251,7 +251,7 @@ def test_under_a_half_life_the_fit_is_the_decayed_likelihood(link, half_life):
 # 0.05, or tighter where an earlier bound held.
 #
 # Against `OrderedModel`, the prior's pull and the one pass together:
-# worst 0.43 and 0.24 SE (cloglog, 2,000 and 20,000 rows), 0.22 and 0.20
+# worst 0.32 and 0.25 SE (cloglog, 2,000 and 20,000 rows), 0.25 and 0.20
 # (logit), 0.39 and 0.17 (probit).
 GRID_TOL = {
     ("cloglog", 2_000): 0.65,
@@ -279,11 +279,11 @@ def test_the_grid_against_ordered_model(link, n):
 
 
 # Against the penalized batch fit of the same rows, the one pass alone: the
-# plain stream at 2,000 and 20,000 rows (worst 0.19 and 0.17 SE logit, 0.32
-# and 0.14 probit, 0.24 and 0.17 cloglog); its slopes doubled at 8,000 rows
-# (0.16 logit, 0.35 probit, 0.48 cloglog), where the one pass's
+# plain stream at 2,000 and 20,000 rows (worst 0.22 and 0.18 SE logit, 0.31
+# and 0.14 probit, 0.14 and 0.19 cloglog); its slopes doubled at 8,000 rows
+# (0.19 logit, 0.35 probit, 0.46 cloglog), where the one pass's
 # second-order bias grows with the signal; and 30 features at the default
-# `max_state_bytes`, whose start slides at its room (0.24 and 0.26 at 5,000
+# `max_state_bytes`, whose start slides at its room (0.24 and 0.27 at 5,000
 # and 20,000 rows).
 PENALIZED_TOL = {
     ("cloglog", 2_000, 1.0, 3): 0.40,

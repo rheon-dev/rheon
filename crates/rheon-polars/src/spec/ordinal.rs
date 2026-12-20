@@ -30,9 +30,9 @@ pub struct OrdinalSpec {
     /// most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The largest standard error of a threshold's level, on the log-odds
-    /// scale of its cumulative share, at which a row is served: above 0,
-    /// `"inf"` no limit; absent is 1. Skipped when absent.
+    /// The largest standard error at which a row is served, `glm`'s: of
+    /// each cut value at the row and of each class's share and threshold's
+    /// level; above 0, `"inf"` no limit; absent is 1. Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_se: Option<Num>,
 }

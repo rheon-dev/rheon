@@ -875,8 +875,8 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     },
     **{
         ("ordinal", s): (
-            "while withheld, as until the rows the start holds place every threshold's level "
-            "(`not_identified`)"
+            "while withheld, as before the start's first batch fit or where the rows do not "
+            "place every class, threshold and cut value at the row (`not_identified`)"
         )
         for s in ("class", "p_<label>", "coef")
     },
@@ -1036,8 +1036,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "
         "whose decayed evidence no longer localizes its parameters (its steps go on), a "
         "`hawkes` fit its events do "
-        "not identify, an `ordinal` fit whose start's rows do not yet place every threshold's "
-        "level to a quarter of a standard error, a `kalman` under the `inverse` or `power` "
+        "not identify, an `ordinal` fit before its start's first batch fit, or at a row where "
+        "its rows do not place a class's share, a threshold's level or a cut value at the row "
+        "to `max_se`, a `kalman` under the `inverse` or `power` "
         "link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "

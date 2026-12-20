@@ -559,9 +559,9 @@ fn fm_ffm_logistic_golden() {
 /// the logit and the complementary log-log (whose rows take the exact
 /// step) under a half-life of 20, each with a start's room of 20 rows, so
 /// it slides at 20 rows and commits on its replay at the try at 32; each
-/// class's probability at the three rows, the first before anything is
-/// served. (The probit's replay does not pass at 32 rows on this stream,
-/// and it is served nowhere in it.)
+/// class's probability at the three rows, the first served from the first
+/// try's fit and the second withheld as not identified by the gate. (The
+/// probit's replay does not pass at 32 rows on this stream.)
 #[test]
 fn ordinal_golden() {
     let rows: Vec<Row> = stream()
@@ -4249,24 +4249,24 @@ fn random_cut_forest_shingle_golden() {
 
 // --- generated; see the module docs ---
 const GOLDEN_ORDINAL: &[f64] = &[
+    0.40931231585600747,
     f64::NAN,
-    0.01765100174453052,
-    0.472021467051735,
+    0.48686911508051584,
+    0.3142614146097296,
     f64::NAN,
-    0.04087133778611427,
-    0.4329036965901505,
+    0.4111846369952404,
+    0.2764262695342629,
     f64::NAN,
-    0.9414776604693552,
-    0.09507483635811456,
+    0.10194624792424384,
+    0.41887489465405503,
     f64::NAN,
-    0.0209739094851583,
-    0.5246740867381013,
+    0.5261071404309583,
+    0.4298331397604479,
     f64::NAN,
-    0.03295812110569212,
-    0.4635707210245417,
+    0.463293768344387,
+    0.1512919655854971,
     f64::NAN,
-    0.9460679694091496,
-    0.011755192237356927,
+    0.0105990912246547,
 ];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];

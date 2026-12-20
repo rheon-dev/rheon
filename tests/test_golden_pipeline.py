@@ -711,7 +711,8 @@ def specs() -> list[dict]:
         # Ordered classes by a cumulative link: the start's batch fit and
         # the Fisher recursion from it, under a decay on a clock. A room of
         # 24 rows, so its start slides there inside the stream; it serves
-        # from row 70, so of the rows read here only the last carries numbers.
+        # from row 34 on the rows its gate passes, and of the rows read here
+        # only the last carries numbers.
         rp.spec.ordinal(
             "ordinal",
             features=["x0", "x1"],
@@ -2525,10 +2526,10 @@ GOLDEN: dict[str, float | str | None] = {
     "ordinal.class@119": "lo",
     "ordinal.p_lo@25": None,
     "ordinal.p_lo@60": None,
-    "ordinal.p_lo@119": 0.7829420567196065,
+    "ordinal.p_lo@119": 0.7829277858314265,
     "ordinal.p_hi@25": None,
     "ordinal.p_hi@60": None,
-    "ordinal.p_hi@119": 0.2170579432803935,
+    "ordinal.p_hi@119": 0.21707221416857345,
     "ordinal.weight_sum@25": 8.953083478778202,
     "ordinal.weight_sum@60": 16.326803180639075,
     "ordinal.weight_sum@119": 22.11607130171625,

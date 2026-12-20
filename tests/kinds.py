@@ -26,12 +26,11 @@ CLASSIFIERS = frozenset(
 )
 
 
-def ordinal_labels(df: pl.DataFrame, seed: int = 809, scale: float = 1.0) -> pl.DataFrame:
+def ordinal_labels(df: pl.DataFrame, seed: int = 809) -> pl.DataFrame:
     """``df`` with ``y`` the classes ``a`` and ``b`` of a logistic latent in
     ``x0`` and ``x1``, for ``ordinal``: the classes the sweeps cut from their
-    target are near separated, and a near-separated class's threshold rests
-    on the few rows at the boundary, so ``ordinal``'s start rightly waits on
-    them past these short streams."""
+    target are near separated, and a separated class has no finite
+    threshold, so ``ordinal`` rightly withholds what its rows cannot place."""
     noise = np.random.default_rng(seed).logistic(size=df.height)
-    latent = scale * (2.0 * df["x0"].to_numpy() - df["x1"].to_numpy()) + noise
+    latent = 2.0 * df["x0"].to_numpy() - df["x1"].to_numpy() + noise
     return df.with_columns(y=pl.Series(np.where(latent > 0.0, "a", "b")))

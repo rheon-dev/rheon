@@ -144,12 +144,14 @@ def test_refusals(kw, words):
         rp.spec.ordinal("m", features=["x0"], label="y", **kw)
 
 
-def test_max_se_cuts_the_levels():
-    """``max_se`` is the largest standard error of a threshold's level at
-    which a row is served: at 1 (the default, unwritten) the same as left
-    out, at ``inf`` every row from the start's end, and a tighter one than
-    the rows' decayed counts reach withholds every row. At a half-life of
-    60 rows the counts place each level to between 0.15 and 0.2."""
+def test_max_se_cuts_what_is_served():
+    """``max_se`` is the largest standard error at which a row is served,
+    of each cut value at the row and of each class's share and threshold's
+    level: at 1 (the default, unwritten) the same as left out, at ``inf``
+    every row from the start's first batch fit, a tighter one a subset of a
+    looser one's rows, and one tighter than the rows' decayed counts reach
+    withholds every row. At a half-life of 60 rows the counts place each
+    level to between 0.15 and 0.2."""
     df = _rows(n=1_500)
 
     def served(**kw) -> np.ndarray:
@@ -159,9 +161,10 @@ def test_max_se_cuts_the_levels():
     assert "max_se" not in _spec(max_se=1.0)["model"]
     assert _spec(max_se=float("inf"))["model"]["max_se"] == float("inf")
     default, loose = served(), served(max_se=float("inf"))
+    half, tight = served(max_se=0.5), served(max_se=0.3)
     assert (served(max_se=1.0) == default).all()
-    assert (default <= loose).all() and default.sum() > 0
-    assert (served(max_se=0.2) == default).all()
+    assert (tight <= half).all() and (half <= default).all() and (default <= loose).all()
+    assert 0 < tight.sum() < default.sum()
     assert not served(max_se=0.15).any()
 
 

@@ -68,8 +68,10 @@ def ordinal(
         finite where a class is empty or the classes separate. It does not
         decay: without a half-life it fades beside the rows' weight, and
         under one it stays ``R`` rows beside the decayed weight, which holds
-        the slopes a little short of the decayed likelihood's own maximum
-        (2.8% under the logit at a half-life of 100 rows, 0.9% at 300).
+        the slopes short of the decayed likelihood's own maximum: 4.8% under
+        the logit at a half-life of 100 rows and 1.8% at 300, 8.9% and 3.4%
+        under the cloglog, and more as the signal grows (26% and 12.5% under
+        the cloglog with the slopes doubled).
     ``offset``
         Column added to each row's linear index, ``eta = x' beta +
         offset``, with its coefficient held at ``1``: a known shift of the
@@ -85,10 +87,12 @@ def ordinal(
         one-pass fit never comes within a quarter of a standard error of
         the batch fit, for the stream's life.
     ``max_se``
-        The largest standard error of a threshold's level, on the log-odds
-        scale of its cumulative share, at which a row is served (default
-        ``1``, as :func:`glm`'s; ``float("inf")`` for no limit, though a
-        threshold with no row on one side is never placed). Above ``0``.
+        The largest standard error at which a row is served, as
+        :func:`glm`'s (default ``1``): of each cut value ``theta_j - eta`` at
+        the row, on the latent scale, and of each class's share and each
+        threshold's level, on the log-odds scale. ``float("inf")`` for no
+        limit, though a class or threshold with no row on one side is never
+        placed. Above ``0``.
 
     .. rubric:: Output
 
@@ -111,11 +115,10 @@ def ordinal(
         The rows' weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`). Every field but
-        ``weight_sum`` is withheld as ``not_identified`` until the rows
-        determine the fit, and then on each row whose learned rows do not
-        place every threshold's level to ``max_se``: a class listed that no
-        row takes, first or last in ``classes``, withholds every row until
-        one does.
+        ``weight_sum`` is withheld as ``not_identified`` until the start's
+        first batch fit, and then on each row the gate withholds (see the
+        update equation): a class listed that no row takes withholds every
+        row until one does, and a warning names it once the start ends.
 
     .. rubric:: Raises
 
@@ -161,11 +164,12 @@ def ordinal(
 
     A gap between thresholds that the step opens moves by the step itself,
     and one it closes shrinks by ``exp(step / gap)``, so the thresholds stay
-    ordered. Under ``"probit"`` and ``"cloglog"`` a row's score grows
-    without bound as its class lies further in a tail, and ``t`` in
-    ``(0, 1]`` is the scale along the step that maximizes the row's own
-    log-likelihood beside the rest of the objective's quadratic: ``1``
-    wherever the full step does not overshoot. Under ``"logit"`` ``t = 1``.
+    ordered. ``t`` in ``(0, 1]`` is the scale along the step that maximizes
+    the row's own log-likelihood and the prior, each read exactly, beside
+    the past rows' quadratic: ``1`` wherever the full step does not
+    overshoot. A row's score grows without bound as its class lies further
+    in a tail under ``"probit"`` and ``"cloglog"``, and so does the prior's
+    after a clock gap that forgets the rows.
 
     The start holds its first rows and fits them in a batch (Fisher scoring
     with step halving) at each doubling of their count. It ends once the
@@ -175,14 +179,17 @@ def ordinal(
     one-row-at-a-time fit replayed over the same rows lies within a quarter
     of a standard error of the batch fit. Under a half-life it ends too
     where the rows of its last try have faded to 7.5% of their weight, as
-    more rows then add nothing. Every field but ``weight_sum`` is withheld
-    as ``not_identified`` until a batch fit's rows determine the fit (all
-    but the replay) or the start ends; from then the one-row-at-a-time fit
-    is served on each row whose learned rows, decayed, place every
-    threshold's level to ``max_se`` (``1/(m1 - 1/2) + 1/(m0 - 1/2) <=
-    max_se**2``, ``m1`` and ``m0`` the effective counts of rows below and
-    above the threshold, as :func:`glm`'s binomial reads its level), so a
-    clock gap that forgets the rows withholds until rows return. A start
+    more rows then add nothing. These rules end the start; they do not
+    decide what is served. Every field but ``weight_sum`` is withheld as
+    ``not_identified`` until the first batch fit; from then the fit is
+    served on each row that :func:`glm`'s gate passes: the learned rows,
+    decayed, place every class's share and every threshold's level to
+    ``max_se`` (``1/(m - 1/2) + 1/(M - m - 1/2) <= max_se**2``, ``m`` the
+    effective count of rows in the class, or at or below the threshold,
+    and ``M`` all of them), and every cut value ``theta_j - eta`` at the
+    row has a standard error at most ``max_se``, read from ``(G + P)^{-1}``
+    as :func:`glm` reads its linear predictor's. A clock gap that forgets
+    the rows withholds until rows return. A start
     that fills ``max_state_bytes`` before its replay passes keeps the room:
     its oldest rows are frozen as the quadratic their log-likelihood has at
     the batch fit of their time, and freed, until a later try's replay

@@ -386,15 +386,21 @@ functions or window operators, outside the `Moves:` grammar.
   thresholds are kept as the first and the logs of the gaps, so no step
   crosses them; a step that opens a gap moves it by the step itself, one
   that closes it shrinks it by `exp(step / gap)`. The fit is one
-  Fisher-scoring step a row on the decayed information, taken whole under
-  the logit and, under the probit and cloglog, whose score has no bound,
-  scaled to the maximum of the row's own log-likelihood beside the
-  objective's quadratic along it, so one far row cannot throw the fit. A
+  Fisher-scoring step a row on the decayed information, scaled to the
+  maximum along it of the row's own log-likelihood and the prior, each
+  read exactly, beside the past rows' quadratic: the probit's and the
+  cloglog's scores have no bound, and after a clock gap that forgets the
+  rows the prior's gradient re-enters whole against almost no
+  information, so neither one far row nor the prior after a gap can throw
+  the fit (a cloglog stream broke for good after a gap of 10 half-lives
+  before the prior was read exactly). A
   prior of `ridge` pseudo-rows of the weights' own size at the features'
   mean, spread over the classes, and a ridge of one row's worth on each
   slope keeps it finite where a class is empty or the classes separate; it
-  does not decay, which holds the slopes 2.8% (logit) to 5.1% (cloglog)
-  short of the decayed likelihood's maximum at a half-life of 100 rows.
+  does not decay, which holds the slopes 4.8% (logit) and 8.9% (cloglog)
+  short of the decayed likelihood's maximum at a half-life of 100 rows,
+  1.8% and 3.4% at 300, and the cloglog's 26% and 12.5% with its slopes
+  doubled.
   Its start holds the first rows and fits them in a batch at each
   doubling, and ends once they determine the fit (every threshold placed
   to a quarter of a standard error, no row's leverage or the prior's share
@@ -404,12 +410,15 @@ functions or window operators, outside the `Moves:` grammar.
   that fills `max_state_bytes` first keeps the room, freezing its oldest
   rows as the quadratic of their log-likelihood at the batch fit of their
   time, says so once, and counts in `summary()`'s `refit_at_room`. Every
-  field but `weight_sum` is withheld as `not_identified` until a try's
-  rows determine the fit but for the replay, or the start ends; from then
-  a row is served where the classes' decayed weights place every
+  field but `weight_sum` is withheld as `not_identified` until the start's
+  first batch fit; from then a row is served where `glm`'s gate passes:
+  the classes' decayed weights place every class's share and every
   threshold's level to `max_se` (default 1, `glm`'s binomial level rule),
-  so a clock gap that forgets the rows withholds until rows return, and a
-  first or last class no row takes withholds every row. Held to
+  and every cut value at the row has a standard error at most `max_se`,
+  read from `(G + P)^-1` as `glm` reads its linear predictor's. A clock
+  gap that forgets the rows withholds until rows return, and a class no
+  row takes, wherever it lies, withholds every row, named once in a
+  warning when the start ends. Held to
   statsmodels' `OrderedModel` at no decay and to a `GenericLikelihoodModel`
   of the decayed, weighted likelihood with the prior, both written from
   their definitions, at half-lives of 100, 300 and 2,000 rows and with
@@ -417,18 +426,19 @@ functions or window operators, outside the `Moves:` grammar.
   The gap to `OrderedModel` is the prior's pull (0.17 to 0.23 SE at 2,000
   cloglog rows, falling as `1/sqrt(n)`) and the one-pass fit's
   second-order bias toward 0 (a mean of 0.09 to 0.11 SE at 2,000 rows,
-  0.19 for the cloglog with the slopes doubled, worst 0.48), which `glm`
+  0.18 for the cloglog with the slopes doubled, worst 0.46), which `glm`
   corrects for the Poisson and the binomial and this model does not yet. The state is a packed
   Gram of `8m(m + 1)/2` bytes for `m = k + C - 1`, vectors of `m` and `k`
   and the `C` classes' weights, about 6.9 KB a group in the bank on 20
   features and three classes, as a binomial `glm`'s; the start's buffer
   holds `8(k + 3)` bytes a row within `max_state_bytes`, and a sliding
   start `8m(m + 3)/2` bytes of sums within it. A row costs O(m^3), about
-  2.3 us on those 20 features (dev build), beside the binomial `glm`'s
-  3.8. `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState`
+  3.6 us on those 20 features (dev build, timed together under load),
+  beside the binomial `glm`'s 3.9; the serving gate reads the last step's
+  factor, about 0.5 us of it. `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState`
   variant `Ordinal` is frozen in fixtures of every form (the start waiting
-  and serving, sliding at its room, ended at its room, ended on its
-  rules, and probit with an offset and the Kish floor).
+  with its fit installed, sliding at its room, ended at its room, ended on
+  its rules, and probit with an offset and the Kish floor).
 
 - **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a

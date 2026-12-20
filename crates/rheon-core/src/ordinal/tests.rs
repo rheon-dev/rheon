@@ -365,8 +365,9 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
 }
 
 /// Before a try installs a fit whose rows identify the levels every
-/// prediction is withheld as not identified; after, each row's
-/// probabilities sum to 1 and its class is the most probable one.
+/// prediction is withheld as not identified; after, a row the gate withholds
+/// says so, and a row served has probabilities that sum to 1 and its class
+/// the most probable one.
 #[test]
 fn predictions_wait_for_the_start() {
     let data = rows(
@@ -384,7 +385,10 @@ fn predictions_wait_for_the_start() {
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
-        if before {
+        if before && s.pred[0].is_nan() {
+            assert!(s.pred.iter().all(|v| v.is_nan()));
+            assert_eq!(s.withheld, Reason::NotIdentified);
+        } else if before {
             seen = true;
             assert!(s.pred.iter().all(|v| !v.is_nan()));
             let sum: f64 = s.pred[1..].iter().sum();
@@ -782,4 +786,35 @@ pub(super) fn se_gap(m: &Ordinal, fitted: &fit::Fitted, h: &[f64]) -> f64 {
     oracle::quad_form(&oracle::inverse(&oracle::inverse(h)), &gap)
         .max(0.0)
         .sqrt()
+}
+
+/// The gate reads the factor the last step formed while no state has moved
+/// since, and that factor is the one the state gives, to the bit: a read
+/// from a state loaded from a file decides as the stream did.
+#[test]
+fn the_gates_factor_is_the_states() {
+    for (link, decay) in [
+        (OrdinalLink::Logit, Decay::Halflife(f64::INFINITY)),
+        (OrdinalLink::Cloglog, Decay::Halflife(40.0)),
+    ] {
+        let data = rows(7, 600, link, &[0.6, 0.9], &[-0.5, 0.4], false);
+        let mut m = Ordinal::new(OrdinalCfg {
+            decay,
+            ..cfg(2, 3, link)
+        })
+        .unwrap();
+        let mut checked = 0;
+        for (x, y) in &data {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+            if !m.work.read_ok {
+                continue;
+            }
+            let mut fresh = Work::default();
+            assert!(m.gate_passes(x, &mut fresh) == m.gate_passes(x, &mut m.work.clone()));
+            let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&fresh.read_l), bits(&m.work.read_l), "{link:?}");
+            checked += 1;
+        }
+        assert!(checked > 500, "{link:?}: {checked}");
+    }
 }

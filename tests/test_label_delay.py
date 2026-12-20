@@ -1176,15 +1176,6 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
     """Two features, a target with a level shift halfway, uneven weights;
     the target binary for `ftrl`, a label for `ew_class` and a count for `glm`. ``steps`` puts a
     clock ``t`` under it (the first step is the first row's clock)."""
-    if kind == "ordinal":
-        # It serves once its start reads the rows as determining the fit:
-        # every row's leverage at most 1/16 (or one row in 20 past half
-        # that), or, under a half-life, the rows of its last try faded to
-        # 7.5%. On these strongly separated rows the leverage rule waits
-        # past 256 rows, and at a half-life of 50 the fade comes at the try
-        # at 512: a stream long enough to reach it, where the caller gives
-        # no clock of its own length.
-        n = max(n, 1_200) if steps is None else n
     rng = np.random.default_rng(seed)
     x0, x1 = rng.standard_normal(n), rng.standard_normal(n)
     y = (
@@ -1348,8 +1339,9 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: The kinds whose `withheld_reason` reads the row as well as the state:
 #: `isotonic`'s fit is identified at the row's feature or not, and `glm`'s
 #: linear-predictor SE gate (`s²(x) ≤ 1`, PLAN 693) checks the row's features
-#: under `standardize=True` beside an intercept.
-REASON_READS_THE_ROW = frozenset({"isotonic", "glm"})
+#: under `standardize=True` beside an intercept; `ordinal`'s gate reads each
+#: cut value's SE at the row the same way.
+REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "ordinal"})
 #: The floor the shift test gives a kind whose row-reading gate binds only
 #: past a floor met by the weight: under the default, read on Kish's size
 #: (PLAN 753), `glm`'s first rows are still below it on the stream here

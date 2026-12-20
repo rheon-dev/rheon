@@ -91,24 +91,38 @@ fn a_short_half_life_keeps_its_thresholds() {
                 .copied()
                 .filter(|v| !v.is_nan())
                 .collect();
-            // At a half-life of 5 rows the rows hold about 14 rows of
-            // weight, and a class of a fifth of them sometimes fewer than
-            // the level rule asks: those rows are withheld.
-            assert!(late.len() > 3_000, "{h} {seed}: {} served", late.len());
+            // At a half-life of 5 rows the rows hold about 7 rows of
+            // weight for 6 parameters: the gate withholds the rows whose
+            // cut values they do not place (some 9 in 10), as `glm`'s does.
+            let want = if h > 5.0 { 3_000 } else { 300 };
+            assert!(late.len() > want, "{h} {seed}: {} served", late.len());
             assert!(mean(&late) < 1.4, "{h} {seed}: {}", mean(&late));
         }
     }
 }
 
-/// D1. A clock gap of many half-lives after the start has committed: the
-/// fit recovers once the rows return. Before the fix 5 streams in 6 broke
-/// at 12 half-lives and more.
+/// D1 and N1. A clock gap of many half-lives after the start has
+/// committed: the fit recovers once the rows return, under every link.
+/// Before the additive opening step 5 logit streams in 6 broke at 12
+/// half-lives and more; before the prior was read exactly along the step,
+/// cloglog's first row after the gap took a Fisher step the prior's
+/// quadratic asked for, which the prior itself puts at `−∞`, and 2 streams
+/// in 6 broke for good from 10 half-lives.
 #[test]
 fn a_long_gap_does_not_break_the_fit() {
-    for gap in [10.0, 20.0, 50.0] {
-        for seed in 0..6 {
-            let data = design(300 + seed, 6_000, OrdinalLink::Logit, &BETA, &CUTS);
-            let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(200.0));
+    let links = [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ];
+    for (link, gap, seed) in links
+        .into_iter()
+        .flat_map(|l| [8.0, 10.0, 20.0, 50.0].map(|g| (l, g)))
+        .flat_map(|(l, g)| (0..6).map(move |s| (l, g, s)))
+    {
+        {
+            let data = design(300 + seed, 6_000, link, &BETA, &CUTS);
+            let mut m = model(3, 4, link, Decay::Halflife(200.0));
             let ll = losses(
                 &mut m,
                 &data,
@@ -116,14 +130,16 @@ fn a_long_gap_does_not_break_the_fit() {
             );
             assert!(
                 m.params().iter().all(|p| p.is_finite() && p.abs() < 50.0),
-                "{gap} {seed}"
+                "{link:?} {gap} {seed}: {:?}",
+                m.params()
             );
             let late: Vec<f64> = ll[4_000..]
                 .iter()
                 .copied()
                 .filter(|v| !v.is_nan())
                 .collect();
-            assert!(mean(&late) < 1.3, "{gap} {seed}: {}", mean(&late));
+            assert!(late.len() > 1_900, "{link:?} {gap} {seed}: {}", late.len());
+            assert!(mean(&late) < 1.3, "{link:?} {gap} {seed}: {}", mean(&late));
         }
     }
 }
@@ -230,10 +246,10 @@ fn a_wide_fit_waits_for_its_slopes() {
     }
 }
 
-/// D5. Once served, a stationary stream stays served: the serving rule is a
-/// latch, read on the decayed class weights each row. A top class of 6% to
-/// 9% under a half-life of 100 was served, withheld again for 512 to 1,024
-/// rows, then served again.
+/// D5. Once served, a stationary stream stays served: the gate is read each
+/// row, and on these rows it passes on all but a handful. A top class of 6%
+/// to 9% under a half-life of 100 was served, withheld again for 512 to
+/// 1,024 rows by a level rule read at the commit's cut, then served again.
 #[test]
 fn serving_does_not_flicker() {
     for top in [2.6, 2.8, 3.0, 3.2] {
@@ -249,8 +265,61 @@ fn serving_does_not_flicker() {
             let mut m = model(2, 4, OrdinalLink::Logit, Decay::Halflife(100.0));
             let ll = losses(&mut m, &data, |_| 1.0);
             let first = ll.iter().position(|v| !v.is_nan()).unwrap();
-            assert!(ll[first..].iter().all(|v| !v.is_nan()), "{top} {seed}");
+            let (mut run, mut longest) = (0, 0);
+            for v in &ll[first..] {
+                run = if v.is_nan() { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            assert!(first < 200, "{top} {seed}: first served at {first}");
+            assert!(
+                longest < 10,
+                "{top} {seed}: {longest} rows withheld in a run"
+            );
         }
+    }
+}
+
+/// N2. The gate is `glm`'s, read at the row: a fit of 6 parameters the rows
+/// place is served from its first batch fit, under any half-life its rows'
+/// weight carries (it waited behind the leverage rules until 256 to 1,024
+/// rows, at a log loss no better than the one it withheld), and 63
+/// parameters on 29 rows of weight are never served (the plateau served
+/// them for the stream's life at three to ten times the class shares' log
+/// loss).
+#[test]
+fn the_gate_serves_what_the_rows_place() {
+    for h in [f64::INFINITY, 300.0, 100.0, 50.0, 20.0] {
+        for seed in 0..3 {
+            let data = design(500 + seed, 3_000, OrdinalLink::Logit, &BETA, &CUTS);
+            let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(h));
+            let ll = losses(&mut m, &data, |_| 1.0);
+            let first = ll.iter().position(|v| !v.is_nan()).unwrap();
+            let served = ll[first..].iter().filter(|v| !v.is_nan()).count();
+            assert!(first < 64, "{h} {seed}: first served at {first}");
+            assert!(
+                served as f64 > 0.95 * (3_000 - first) as f64,
+                "{h} {seed}: {served} served"
+            );
+        }
+    }
+    let k = 60;
+    for h in [20.0, 50.0] {
+        let mut s = 8094u64;
+        let beta: Vec<f64> = (0..k)
+            .map(|_| normal(&mut s) * 1.2 / (k as f64).sqrt())
+            .collect();
+        let data: Vec<(Vec<f64>, usize)> = (0..6_000)
+            .map(|_| {
+                let x: Vec<f64> = (0..k).map(|_| normal(&mut s)).collect();
+                let y = x.iter().zip(&beta).map(|(a, b)| a * b).sum::<f64>()
+                    + OrdinalLink::Logit.quantile(lcg(&mut s));
+                (x, CUTS.iter().filter(|&&t| t < y).count())
+            })
+            .collect();
+        let mut m = model(k, 4, OrdinalLink::Logit, Decay::Halflife(h));
+        let ll = losses(&mut m, &data, |_| 1.0);
+        assert!(ll.iter().all(|v| v.is_nan()), "{h}: served");
+        assert!(m.started(), "{h}");
     }
 }
 
@@ -278,21 +347,59 @@ fn a_gap_that_forgets_withholds() {
     assert!(!ll[2_999].is_nan(), "never served again");
 }
 
-/// A class listed that no row takes: its threshold sits on the prior alone,
-/// and every prediction is withheld, as `glm`'s binomial with no event is.
+/// A class listed that no row takes, first, middle or last: its share is
+/// on the prior alone, and every prediction is withheld, as `glm`'s
+/// binomial with no event is. Where the start ends with it so, the bank is
+/// told once which class, to name the remedy. A middle class was served at
+/// the prior's share (0.0001) on 2,488 rows of 3,000.
 #[test]
 fn a_class_never_taken_withholds() {
-    let data: Vec<(Vec<f64>, usize)> = design(9, 8_000, OrdinalLink::Logit, &BETA, &CUTS)
-        .into_iter()
-        .map(|(x, y)| (x, y.min(2)))
-        .collect();
-    let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(f64::INFINITY));
-    let ll = losses(&mut m, &data, |_| 1.0);
-    assert!(ll.iter().all(|v| v.is_nan()));
-    assert_eq!(m.own_reason(), Reason::NotIdentified);
+    for (empty, h) in [
+        (3, f64::INFINITY),
+        (0, 100.0),
+        (1, 100.0),
+        (2, f64::INFINITY),
+    ] {
+        let data: Vec<(Vec<f64>, usize)> = design(9, 8_000, OrdinalLink::Logit, &BETA, &CUTS)
+            .into_iter()
+            .map(|(x, y)| (x, if y == empty { (y + 1) % 4 } else { y }))
+            .collect();
+        let mut m = Ordinal::new(OrdinalCfg {
+            n_features: 3,
+            n_classes: 4,
+            decay: Decay::Halflife(h),
+            max_state_bytes: Some(8 * 6 * 2_000),
+            ..OrdinalCfg::default()
+        })
+        .unwrap();
+        let ll = losses(&mut m, &data, |_| 1.0);
+        assert!(ll.iter().all(|v| v.is_nan()), "{empty}");
+        assert_eq!(m.own_reason(), Reason::NotIdentified, "{empty}");
+        assert!(m.started(), "{empty}");
+        assert_eq!(m.take_class_notice(), Some(empty), "{empty}");
+        assert_eq!(m.take_class_notice(), None, "{empty}: said once");
+    }
 }
 
-/// `max_se` is the level rule's cut: a looser cut serves no later.
+/// A middle class that stops occurring under a half-life: once its decayed
+/// share no longer places it, the rows are withheld, as where it is the
+/// last class; no notice, since rows took it.
+#[test]
+fn a_class_that_stops_withholds() {
+    let data: Vec<(Vec<f64>, usize)> = design(10, 4_000, OrdinalLink::Logit, &BETA, &CUTS)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| (x, if i >= 1_500 && y == 1 { 2 } else { y }))
+        .collect();
+    let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(50.0));
+    let ll = losses(&mut m, &data, |_| 1.0);
+    assert!(ll[1_000..1_500].iter().all(|v| !v.is_nan()));
+    assert!(ll[2_500..].iter().all(|v| v.is_nan()));
+    assert_eq!(m.take_class_notice(), None);
+}
+
+/// `max_se` cuts what is served, the levels and the cut values alike: a
+/// looser cut serves no later.
 #[test]
 fn max_se_cuts_the_levels() {
     let data = design(13, 2_000, OrdinalLink::Logit, &BETA, &CUTS);

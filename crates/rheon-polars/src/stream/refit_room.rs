@@ -18,6 +18,9 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
             if m.take_room_notice().is_some() {
                 notified.raise(ordinal_room_notice(spec));
             }
+            if let Some(c) = m.take_class_notice() {
+                notified.raise(ordinal_class_notice(spec, c));
+            }
             return;
         }
         _ => return,
@@ -68,5 +71,21 @@ pub(super) fn ordinal_room_notice(spec: &Spec) -> String {
          of their weight; the column refit_at_room of ModelBank.summary() counts it. A larger \
          max_state_bytes lets it hold more rows, and a half_life makes it a fit that forgets, \
          which the one-pass fit follows."
+    )
+}
+
+/// `ordinal`'s words where its start ended with a class no row has taken:
+/// every row is withheld while none does, and the remedy.
+pub(super) fn ordinal_class_notice(spec: &Spec, class: usize) -> String {
+    let name = spec.targets.first().map_or("", String::as_str);
+    let label = match &spec.model {
+        ModelKind::Ordinal(o) => o.classes.get(class).map_or("", String::as_str),
+        _ => "",
+    };
+    format!(
+        "the label {name:?} has taken no row of the class {label:?} by the time its other \
+         classes and its slopes are fitted: the class's share is not identified, so every row \
+         is withheld as not_identified until rows of it arrive. If the label never takes it, \
+         drop {label:?} from classes."
     )
 }

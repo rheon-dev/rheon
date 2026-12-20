@@ -1,8 +1,8 @@
 //! The forms of `ordinal`'s layout (PLAN 809), each frozen non-empty by some
-//! fixture: the start's buffer with a try's fit installed and served, and
-//! not yet committed; a buffer sliding at its room, its frozen sums written;
+//! fixture: the start's buffer with a try's fit installed, and not yet
+//! committed; a buffer sliding at its room, its frozen sums written;
 //! a start committed after it slid and one committed on its rules (the
-//! buffer freed); the class weights the level rule reads, the offset's
+//! buffer freed); the class weights and their decayed sums the gate reads, the offset's
 //! mean, the Kish sums the default floor keeps, and the weights' own size. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
@@ -47,11 +47,14 @@ fn the_ordinal_forms_are_written() {
         );
         assert!(part(name, &["class_w"]) > 0, "{name}: the class weights");
         assert!(part(name, &["class_w2"]) > 0, "{name}: their squares");
+        assert!(part(name, &["w_d2"]) > 0, "{name}: their decay squared");
+        assert!(
+            part(name, &["step_at"]) > 0,
+            "{name}: the fit the gate reads its information at"
+        );
     }
-    // Installed, not committed: the buffer and the try's place in it, and
-    // its rows placing every level, so the fit is reported.
+    // Installed, not committed: the buffer and the try's place in it.
     assert!(flag("ordinal", &["start", "installed"]));
-    assert!(flag("ordinal", &["start", "serving"]));
     assert!(!flag("ordinal", &["start", "done"]));
     assert!(part("ordinal", &["start", "learned"]) > 0);
     assert!(part("ordinal", &["start", "decay_mid"]) > 0);

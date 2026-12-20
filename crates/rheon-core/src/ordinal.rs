@@ -49,28 +49,39 @@
 //! e^(δ/g)`, grew a gap of 0.01 asked to open by 0.5 to `0.01 e^50`: under
 //! a half-life of 10 rows, or after a clock gap of 10 half-lives, the
 //! thresholds went to `inf` and never returned. Without decay the fit tends
-//! to the penalized maximum likelihood fit of the rows; under a half-life,
-//! to that of the rows at their decayed weights.
+//! to the penalized maximum likelihood fit of rows the model can produce
+//! (a row it gives a probability near 0 is taken once, at the exact step
+//! below, and never scored again, where the batch fit rescores it at every
+//! pass); under a half-life, to that of the rows at their decayed weights.
 //!
-//! **The exact row step** (probit and cloglog). A row's score grows without
-//! bound as its class lies further in a tail under these links -- the
-//! probit's Mills ratio as `|u|`, the cloglog's top class as `e^(θ − η)`,
-//! where its expected information is all but 0 -- so the Fisher step can
-//! overshoot without bound: one cloglog row 3 standard deviations down the
-//! linear index, in the top class, sent a threshold to 51,927, and at 3.5
-//! to `inf`. As `glm`'s exact step under the log link, the row instead
+//! **The exact row step.** A row's score grows without bound as its class
+//! lies further in a tail under the probit and the cloglog -- the probit's
+//! Mills ratio as `|u|`, the cloglog's top class as `e^(θ − η)`, where its
+//! expected information is all but 0 -- so the Fisher step can overshoot
+//! without bound: one cloglog row 3 standard deviations down the linear
+//! index, in the top class, sent a threshold to 51,927, and at 3.5 to
+//! `inf`. The prior's pseudo-rows (below) are scored the same way, at the
+//! mean row, and after a clock gap that forgets the rows their gradient
+//! re-enters nearly whole against almost no information: a cloglog fit
+//! whose mean row gave the top classes `2·10⁻⁷` and `8·10⁻²²` took a Fisher
+//! step to slopes of `(−37, 21, −30)` and three equal thresholds, and was
+//! served broken for the rest of the stream (2 streams in 6 from a gap of
+//! 10 half-lives). So, as `glm`'s exact step under the log link, every row
 //! takes the step along the Fisher direction `Δ` scaled by the `t` in `(0,
-//! 1]` that maximizes its own log-likelihood beside the quadratic that
-//! stands for the rest of the objective,
+//! 1]` that maximizes what the step knows exactly, the row's own
+//! log-likelihood and the prior, beside the quadratic that stands for the
+//! past rows,
 //!
 //! ```text
-//! ψ(t) = w ln p_y(φ + tΔ) − ½ t² Δ'H₀Δ + t (g − w s)'Δ,     H₀ = λG + P
+//! ψ(t) = w ln p_y(φ + tΔ) + π_t(φ + tΔ) − ½ t² Δ'λG_{t−1}Δ − t (1 − ρ) ∇π_{t'}'Δ
 //! ```
 //!
-//! concave in `t` (`ln p_y` is in `(θ, η)`), with `ψ'(0) = g'Δ > 0`: `t =
-//! 1`, the Fisher step to the bit, wherever `ψ'(1) ≥ 0`, and otherwise the
-//! root of `ψ'` (`ordinal/fit.rs`'s `exact_scale`). The logit's score is at
-//! most 1 in size, and its Fisher step is taken whole.
+//! concave in `t` (each `ln p_c` is in `(θ, η)`, and the ridge is a
+//! negative quadratic), with `ψ'(0) = g'Δ > 0`: `t = 1`, the Fisher step to
+//! the bit, wherever `ψ'(1) ≥ 0`, and otherwise the root of `ψ'`
+//! (`ordinal/fit.rs`'s `exact_scale`). It is the batch fit's halving rule
+//! in one dimension: no step lowers the part of the objective it can
+//! evaluate.
 //!
 //! **The prior** keeps every fit's likelihood bounded and its maximum
 //! unique, whatever the rows: `R` pseudo-rows (`ridge`, of the weights'
@@ -89,10 +100,12 @@
 //! probability rather than a threshold at infinity, and a slope that
 //! separates the classes is held by its ridge. It does not decay: under a
 //! half-life it stays `R` rows beside the decayed rows' weight, so it does
-//! not fade as the rows come (at a half-life of 100 rows it held the
-//! logit's slopes 2.8% and the cloglog's 5.1% short of the decayed
-//! likelihood's own maximum). It is what holds an empty class's threshold
-//! under a short half-life. The prior sits at the rows' mean, not at 0, so
+//! not fade as the rows come. At half-lives of 100 and 300 rows it held the
+//! logit's slopes 4.8% and 1.8% short of the decayed likelihood's own
+//! maximum, and the cloglog's 8.9% and 3.4%; its pull grows with the
+//! signal, most under the cloglog, whose pseudo-row in a class the fit
+//! holds near impossible at the mean row scores `e^(θ − η̄)/C`: with the
+//! slopes doubled, 26% and 12.5% short. Without decay it fades as `1/√n`. The prior sits at the rows' mean, not at 0, so
 //! its pull is free of the features' level.
 //!
 //! **The start** (statsmodels' batch fit on the first rows, then the
@@ -104,8 +117,9 @@
 //! buffer fills the room `max_state_bytes` gives it (`refit_rule`'s module
 //! docs). A try at a doubling installs its converged fit and the rows'
 //! information at it, so the rows to the next try are the recursion's from
-//! it, and commits -- the buffer freed -- where the data determine the fit,
-//! read from its information `H = G + P`:
+//! it, and commits -- the buffer freed, the one pass on its own from then
+//! -- where the data determine the fit, read from its information `H = G +
+//! P`:
 //!
 //! - every row's leverage `h_i = v_i Σ_c p_c s_c'H⁻¹s_c` at most 1/16, and
 //!   the rows 16 a degree of freedom (or the bulk's rule: at most one row
@@ -165,36 +179,66 @@
 //! forgets the oldest rows as a slide frees them, so the buffer never
 //! passes its room.
 //!
-//! **Serving** is split from the commit, as `glm`'s is. Every prediction is
-//! withheld as `not_identified` until a try at a doubling reads its rows
-//! determine the fit (the leverage rules and the prior's share above;
-//! everything but the replay, which is about the one pass, not the fit),
-//! or reads the decay's plateau, or the start commits; that is latched.
-//! From then a row is served wherever the learned rows place every
-//! threshold's level to `max_se` (1 by default, `glm`'s), read each row on
-//! the decayed class weights: with `w_j` the weight of the classes at or
-//! below threshold `j`, `W` all of it and `Σw²` the weights' squares, the
-//! effective counts `m₁ = w_j W/Σw²` and `m₀ = (W − w_j) W/Σw²` below and
-//! above it, `glm`'s binomial level rule
+//! **Serving** is split from the commit, and is `glm`'s gate, read at each
+//! row. A row is served where a batch fit has been installed, the learned
+//! rows place every class's share and every threshold's level to `max_se`
+//! (1 by default, `glm`'s), and every cut value at the row is placed to
+//! `max_se`; it is withheld as `not_identified` otherwise, and still
+//! learned. The leverage rules, the prior's share, the replay and the
+//! plateau are rules for the commit, about the one pass and the buffer, and
+//! do not decide what is served: as serving rules they withheld a fit of 6
+//! parameters until 256 to 1,024 rows that `glm` serves from row 8, at a
+//! log loss no better than the one they withheld, and the plateau served
+//! 63 parameters on 29 rows of weight for the stream's life, at three to
+//! ten times the class shares' log loss.
+//!
+//! *The levels*, read each row on the decayed class weights: with `w_c`
+//! the weight of class `c`, `w_j` that of the classes at or below threshold
+//! `j`, `W` all of it and `Σw²` the weights' squares, the effective counts
+//! `m = w W/Σw²` and `M = W²/Σw²` give each binomial, every class's own and
+//! every threshold's cumulative one, `glm`'s binomial level rule
 //!
 //! ```text
-//! 1/(m₁ − ½) + 1/(m₀ − ½) ≤ max_se²,       m₁, m₀ > ½
+//! 1/(m − ½) + 1/(M − m − ½) ≤ max_se²,       m, M − m > ½
 //! ```
 //!
 //! (the exact, trigamma, variance of the log-odds of the share), which no
-//! single row on one side meets. A gap that forgets the rows withholds
-//! until they return, as every model's own gate does; a decay that scales
-//! every weight alike moves no count, so a stationary stream once served
-//! stays served (a top class of 6% to 9% under a half-life of 100 rows was
-//! served, withheld for 512 to 1,024 rows, and served again when the rule
-//! was read only at the tries). Served on the levels alone, 60 features
-//! were served at 126 rows, a fit of 63 parameters whose first doubling of
-//! predictions read a log loss of 1.494 against the running class shares'
-//! 1.388. A class listed that no row takes leaves the first or last
-//! threshold with no row on one side, and every prediction is withheld for
-//! as long as none does, as `glm`'s binomial with no event is: its
-//! probability would be the prior's alone. A middle class no row takes
-//! places both its thresholds and is served at the prior's share.
+//! single row on one side meets. For the first and last class the two
+//! forms are one; for a middle class neither implies the other. A class
+//! listed that no row takes is not identified wherever it lies, its share
+//! the prior's alone (a gap `a_c` with no row in the class has its maximum
+//! at `−∞`, the log-odds of a binomial with no event), and every
+//! prediction is withheld for as long as none does, as `glm`'s binomial
+//! with no event is; a middle class was served at the prior's share of
+//! `10⁻⁴` when only the cumulative form was read. Where the start commits
+//! with such a class the bank says once which, and that a label that never
+//! takes it should not list it.
+//!
+//! *The cut values.* Each `θ_j − η` at the row has the gradient `a_j =
+//! (e_j, −x)` in `(θ, β)`, and its error is read as `glm` reads its linear
+//! predictor's, from the fit's information `H = G + P` at the fit,
+//!
+//! ```text
+//! s_j² = u (r q_j + (1 − r) b_j'P b_j),    b_j = H⁻¹a_j,  q_j = a_j'b_j
+//! r = d/W,  u = Σw²/d,                      d = Σ λ^(2 age) w
+//! ```
+//!
+//! the penalized fit's error averaged over the prior the penalty states:
+//! under decay the scores' covariance is `r G` (`glm`'s `ρ`) and the prior
+//! adds its squared bias whole, at the weights over their own size `u`, so
+//! no factor on every weight moves it (`u = r = 1` without decay at weights
+//! of 1). A
+//! row that departs from a feature of no spread over the learned rows is
+//! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale. `H`
+//! is read as the last step formed it, `P` at the fit before that step (as
+//! `glm`'s gate reads its last step's factor), so the gate costs `C`
+//! triangular solves a read, two more each under decay, and no factor of
+//! its own; a read whose state has moved since (a row that aged it without
+//! a step, a state loaded from a file) forms the same matrix from the
+//! state, to the bit. Factored at every read, it doubled a row's cost. A gap that
+//! forgets the rows withholds until they return; a decay that scales every
+//! weight alike moves neither a count nor an error, so a stationary stream
+//! once served stays served, but for a row far out on its features.
 //!
 //! **The batch fit**: Fisher scoring in `θ` on the penalized log-likelihood
 //! `Σ_i v_i ln p_{y_i} + π`, each step mapped as above and halved until the
@@ -207,8 +251,8 @@
 //! counted in `solve_failures`, and tried again at the next doubling).
 //!
 //! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
-//! squares' sum by `λ²`), the buffered rows' weights and a slide's frozen
-//! sums age by `λ` on every row; the prior does not.
+//! squares' sum and `d` by `λ²`), the buffered rows' weights and a slide's
+//! frozen sums age by `λ` on every row; the prior does not.
 //!
 //! **Rows that teach nothing.** A row of weight 0, a null label or a class
 //! outside the declared ones is predicted and learns nothing; it ages the
@@ -219,8 +263,8 @@
 //!
 //! **The state**: `G` packed, `m(m + 1)/2` numbers, the parameters `m`,
 //! the features' and the offset's means and the features' spreads `2k +
-//! 1`, the class weights `C` and their squares' sum, and a few weights:
-//! `8(m(m + 1)/2 + m + 2k + C + 2) + ~100` bytes. Until the start commits,
+//! 1`, the class weights `C`, their squares' sum and `d`, and a few
+//! weights: `8(m(m + 1)/2 + m + 2k + C + 3) + ~100` bytes. Until the start commits,
 //! its buffer: `k + 3` numbers a row (`k + 4` with an offset) and, once it
 //! slides, the frozen sums `m(m + 3)/2`, together within the room
 //! `max_state_bytes` gives it, 256 KiB a group by default, as `glm`'s refit
@@ -278,9 +322,10 @@ pub struct OrdinalCfg {
     /// KiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The largest standard error of a threshold's level, on the log-odds
-    /// scale of its cumulative share, at which the fit is served (the
-    /// module docs, *Serving*): above 0, `inf` no limit;
+    /// The largest standard error at which a row is served, `glm`'s (the
+    /// module docs, *Serving*): of each cut value at the row, on the latent
+    /// scale, and of each class's share and threshold's level, on the
+    /// log-odds scale; above 0, `inf` no limit;
     /// [`DEFAULT_ORDINAL_MAX_SE`] by default, absent from the file at it.
     #[serde(
         default = "default_ordinal_max_se",
@@ -371,9 +416,9 @@ impl OrdinalCfg {
         if self.max_se.is_nan() || self.max_se <= 0.0 {
             return Err(format!(
                 "{KIND}: max_se must be above 0, but it is {}. Set it to the largest standard \
-                 error, on the log-odds scale, at which the rows place a threshold's level for \
-                 a prediction to be served, such as the default {DEFAULT_ORDINAL_MAX_SE}, or to \
-                 inf for no limit.",
+                 error at which the rows place each cut value at the row, each class's share \
+                 and each threshold's level for a prediction to be served, such as the default \
+                 {DEFAULT_ORDINAL_MAX_SE}, or to inf for no limit.",
                 self.max_se
             ));
         }
@@ -420,11 +465,6 @@ struct Start {
     decay_mid: f64,
     /// A try installed its fit: the recursion runs from it.
     installed: bool,
-    /// A try's rows determined its fit (the leverage rules and the prior's
-    /// share), the decay reached its plateau, or the start committed: the
-    /// fit is served wherever the level rule holds (the module docs,
-    /// *Serving*). A latch.
-    serving: bool,
     /// The last try at a doubling read its replay passed, or the plateau:
     /// a try at the room between doublings commits on it.
     replayed: bool,
@@ -458,7 +498,6 @@ impl Start {
             decay_tried: 1.0,
             decay_mid: 1.0,
             installed: false,
-            serving: false,
             replayed: false,
             done: false,
             passes: 0,
@@ -493,7 +532,13 @@ struct Work {
     cand: Vec<f64>,
     ridge: Vec<f64>,
     ridge_old: Vec<f64>,
-    exact: (Vec<f64>, Cats),
+    exact: (Vec<f64>, Cats, Cats),
+    /// The factor of the gate's `H = G + P` at [`Ordinal::step_at`], which
+    /// the last step formed, while `read_ok` holds: no state has moved
+    /// since. Otherwise the gate forms it from the state, to the bit the
+    /// same.
+    read_l: Vec<f64>,
+    read_ok: bool,
     #[cfg(test)]
     hook: Hook,
 }
@@ -527,6 +572,11 @@ pub struct Ordinal {
     class_w: Vec<f64>,
     /// `Σw²` of the learned rows, decayed by `λ²`.
     class_w2: f64,
+    /// `Σw` of the learned rows, each weight's decay squared (`d ← λ² d +
+    /// w`): the gate's decay share `ρ = d/W` and the weights' own size `u =
+    /// Σw²/d` (the module docs, *Serving*). The learned weight itself to
+    /// the bit without decay.
+    w_d2: f64,
     /// `Σw²` of those rows, while the default floor reads Kish's size.
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
@@ -539,6 +589,13 @@ pub struct Ordinal {
     spread: Vec<f64>,
     /// `1 − Π λ` since the last step: the prior's share the step re-adds.
     pull: f64,
+    /// The fit, stored form, at which the last step read the prior's
+    /// information `P` (the fit before it), or the installed batch fit:
+    /// the gate reads `H = G + P` there, the matrix that step factored, so
+    /// it costs a read no factor of its own (the module docs, *Serving*).
+    /// Empty before any fit is installed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    step_at: Vec<f64>,
     start: Start,
     solve_failures: u64,
     /// The start committed at its room, its rules unmet, and the bank has
@@ -546,6 +603,11 @@ pub struct Ordinal {
     /// latch is [`RefitStatus::at_room`].
     #[serde(skip)]
     room_notice: bool,
+    /// The start committed with a class no learned row has taken, and the
+    /// bank has not yet said so ([`Ordinal::take_class_notice`]). Never
+    /// state.
+    #[serde(skip)]
+    class_notice: bool,
     #[serde(skip)]
     work: Work,
 }
@@ -559,11 +621,13 @@ impl PartialEq for Ordinal {
             && self.w_label == o.w_label
             && self.class_w == o.class_w
             && self.class_w2 == o.class_w2
+            && self.w_d2 == o.w_d2
             && self.kish == o.kish
             && self.own_size == o.own_size
             && self.mean == o.mean
             && self.spread == o.spread
             && self.pull == o.pull
+            && self.step_at == o.step_at
             && self.start == o.start
             && self.solve_failures == o.solve_failures
     }
@@ -596,14 +660,17 @@ impl Ordinal {
             w_label: 0.0,
             class_w: vec![0.0; cfg.n_classes],
             class_w2: 0.0,
+            w_d2: 0.0,
             kish: Default::default(),
             own_size: Vec::new(),
             mean: vec![0.0; k + 1],
             spread: vec![0.0; k],
             pull: 0.0,
+            step_at: Vec::new(),
             start: Start::new(),
             solve_failures: 0,
             room_notice: false,
+            class_notice: false,
             work: Work::default(),
             cfg,
         })
@@ -669,12 +736,23 @@ impl Ordinal {
         self.start.done
     }
 
-    /// Whether the fit is served (the module docs, *Serving*): a try's rows
-    /// determined its fit, the decay reached its plateau, or the start
-    /// committed, and the learned rows place every threshold's level to
-    /// `max_se`.
+    /// Whether the fit may be served at some row (the module docs,
+    /// *Serving*): a batch fit is installed, and the learned rows place
+    /// every class's share and every threshold's level to `max_se`. A row
+    /// is served where, beside this, every cut value's standard error at it
+    /// is at most `max_se` ([`Ordinal::gate_passes`]).
     pub fn reports(&self) -> bool {
-        self.start.serving && levels_placed(&self.class_w, self.class_w2, self.cfg.max_se)
+        self.start.installed && levels_placed(&self.class_w, self.class_w2, self.cfg.max_se)
+    }
+
+    /// `Some(c)`, the first class no learned row has taken, where the start
+    /// committed with it so, once: said by the bank as a notice naming the
+    /// remedy. Every row is withheld while no row takes it.
+    pub fn take_class_notice(&mut self) -> Option<usize> {
+        if !std::mem::take(&mut self.class_notice) {
+            return None;
+        }
+        self.class_w.iter().position(|&w| w == 0.0)
     }
 
     /// The rows the start's buffer holds now.
@@ -730,6 +808,13 @@ impl Ordinal {
         crate::own_size::of(&self.own_size, 0)
     }
 
+    /// The prior's weight in rows of the stream, `R m` (the module docs,
+    /// *The prior*): its pseudo-rows' and its ridge's, read here alone.
+    #[inline]
+    fn prior_rows(cfg: &OrdinalCfg, unit: f64) -> f64 {
+        cfg.ridge * unit
+    }
+
     /// The ridge's diagonal `R m s_i` from the spreads, into `out`.
     fn ridge_into(cfg: &OrdinalCfg, unit: f64, mean: &[f64], spread: &[f64], out: &mut Vec<f64>) {
         out.clear();
@@ -742,20 +827,24 @@ impl Ordinal {
             } else {
                 1.0
             };
-            out.push(cfg.ridge * unit * s);
+            out.push(Self::prior_rows(cfg, unit) * s);
         }
     }
 
     /// The class probabilities and the most probable class at `x` into
-    /// `pred` from the fit as it stands, or NaN where it is withheld.
-    fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) {
+    /// `pred` from the fit as it stands, or NaN where it is withheld:
+    /// `false` where the gate withheld it ([`Ordinal::gate_passes`]).
+    fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) -> bool {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
         if !self.reports() || !self.kish.meets(0, self.w_label, floor) {
-            return;
+            return true;
         }
         let (xf, o) = split(&self.cfg, x);
+        if !self.gate_passes(xf, w) {
+            return false;
+        }
         let q = self.cfg.n_thresholds();
         fit::thresholds_into(&self.params[..q], &mut w.theta);
         let eta = xf
@@ -771,6 +860,114 @@ impl Ordinal {
             }
         }
         pred[0] = best as f64;
+        true
+    }
+
+    /// `glm`'s gate at the row (the module docs, *Serving*): every cut
+    /// value `θ_j − x'β`'s standard error at `x`, read from the fit's
+    /// information `H = G + P` (`P` at [`Ordinal::step_at`], the matrix the
+    /// last step factored) as `glm` reads its linear predictor's,
+    ///
+    /// ```text
+    /// s_j² = u (r q_j + (1 − r) b_j'P b_j),   b_j = H⁻¹a_j,  q_j = a_j'b_j,  a_j = (e_j, −x)
+    /// ```
+    ///
+    /// with `r = d/W` and `u = Σw²/d` (`d` the learned weights with their
+    /// decay squared), is at most `max_se`; and `x` does not depart from a
+    /// feature of no spread over the learned rows, whose slope has no
+    /// scale (its ridge `R m s_i` is 0 in the limit, so such a row reads
+    /// `∞`).
+    fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
+        let cut = self.cfg.max_se;
+        if cut == f64::INFINITY {
+            return true;
+        }
+        let (q, k, m) = (
+            self.cfg.n_thresholds(),
+            self.cfg.n_features,
+            self.cfg.n_params(),
+        );
+        if self
+            .spread
+            .iter()
+            .zip(&self.mean)
+            .zip(xf)
+            .any(|((s, mu), x)| *s == 0.0 && x != mu)
+        {
+            return false;
+        }
+        let total: f64 = self.class_w.iter().sum();
+        let (d, sq) = (self.w_d2, self.class_w2);
+        if !(total > 0.0 && d > 0.0 && sq > 0.0) {
+            return false;
+        }
+        let rho = (d / total).min(1.0);
+        let u = sq / d;
+        let unit = self.unit();
+        let link = self.cfg.link;
+        Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut w.ridge);
+        let at = if self.step_at.is_empty() {
+            &self.params
+        } else {
+            &self.step_at
+        };
+        fit::thresholds_into(&at[..q], &mut w.theta);
+        let beta = &at[q..];
+        let prior = Prior {
+            weight: Self::prior_rows(&self.cfg, unit),
+            mean: &self.mean[..k],
+            offset: self.mean[k],
+            ridge: &w.ridge,
+        };
+        if !w.read_ok {
+            w.h.clone_from(&self.gram);
+            prior.info_into(link, &w.theta, beta, &mut w.cats, &mut w.h);
+            if !fit::factor(&w.h, m, &mut w.read_l) {
+                return false;
+            }
+            w.read_ok = true;
+        }
+        let need = cut * cut;
+        // `L⁻¹(0, −x)`, shared by every threshold's `a_j`.
+        w.d.clear();
+        w.d.resize(q, 0.0);
+        w.d.extend(xf.iter().map(|v| -v));
+        fit::forward(&w.read_l, &mut w.d);
+        if rho < 1.0 {
+            // The mean row's categories, for `b'Pb`.
+            w.cats.eval(link, &w.theta, prior.eta(beta));
+        }
+        for j in 0..q {
+            w.g.clear();
+            w.g.resize(m, 0.0);
+            w.g[j] = 1.0;
+            fit::forward(&w.read_l, &mut w.g);
+            for (a, b) in w.g.iter_mut().zip(&w.d) {
+                *a += b;
+            }
+            let qj: f64 = w.g.iter().map(|v| v * v).sum();
+            let s2 = if rho >= 1.0 {
+                qj
+            } else {
+                fit::backward(&w.read_l, &mut w.g);
+                let b = &w.g;
+                let deta: f64 = prior.mean.iter().zip(&b[q..]).map(|(a, c)| a * c).sum();
+                let rows: f64 = (0..=q)
+                    .filter(|&c| w.cats.p[c] > 0.0)
+                    .map(|c| {
+                        let v = fit::along(&w.cats, c, q, deta, b);
+                        w.cats.p[c] * v * v
+                    })
+                    .sum();
+                let ridge: f64 = w.ridge.iter().zip(&b[q..]).map(|(r, c)| r * c * c).sum();
+                rho * qj + (1.0 - rho) * (prior.weight * rows + ridge)
+            };
+            let read = u * s2;
+            if read.is_nan() || read > need {
+                return false;
+            }
+        }
+        true
     }
 
     /// The row's class index, `None` where absent or no class.
@@ -799,7 +996,7 @@ impl Ordinal {
         fit::thresholds_into(&self.params[..q], &mut w.theta);
         let k = self.cfg.n_features;
         let prior = Prior {
-            weight: self.cfg.ridge * unit,
+            weight: Self::prior_rows(&self.cfg, unit),
             mean: &self.mean[..k],
             offset: self.mean[k],
             ridge,
@@ -858,39 +1055,51 @@ impl Ordinal {
         w.h.clone_from(&self.gram);
         let k = self.cfg.n_features;
         let prior = Prior {
-            weight: self.cfg.ridge * unit,
+            weight: Self::prior_rows(&self.cfg, unit),
             mean: &self.mean[..k],
             offset: self.mean[k],
             ridge: &w.ridge,
         };
         prior.info_into(link, &w.theta, beta, &mut w.cats, &mut w.h);
         self.pull = 0.0;
+        // The gate reads `H` where this step read it.
+        self.step_at.clone_from(&self.params);
         if !fit::factor(&w.h, m, &mut w.l) {
             self.solve_failures += 1;
             return;
         }
+        w.read_l.clone_from(&w.l);
+        w.read_ok = true;
         w.d.clone_from(&w.g);
         fit::solve(&w.l, &mut w.d);
-        // The exact step where the row's score is unbounded (the module
-        // docs, *The exact row step*): the prior's information read above
-        // left its own categories in `cats`.
-        let t = if link.score_unbounded() {
-            w.cats.eval(link, &w.theta, eta);
-            fit::exact_scale(
-                link,
-                &w.cats,
-                &w.theta,
-                eta,
-                x,
-                &w.d,
-                &w.g,
-                weight,
-                c,
-                &mut w.exact,
-            )
-        } else {
-            1.0
-        };
+        // The exact step (the module docs, *The exact row step*): the row
+        // and the prior read exactly along `Δ`, the past rows `λG` (`G` less
+        // the row's own information) as a quadratic.
+        w.cats.eval(link, &w.theta, eta);
+        let deta: f64 = x.iter().zip(&w.d[q..]).map(|(a, b)| a * b).sum();
+        let row: f64 = (0..=q)
+            .filter(|&c| w.cats.p[c] > 0.0)
+            .map(|c| {
+                let v = fit::along(&w.cats, c, q, deta, &w.d);
+                w.cats.p[c] * v * v
+            })
+            .sum();
+        let past = fit::quad(&self.gram, &w.d) - weight * row;
+        let t = fit::exact_scale(
+            link,
+            &w.cats,
+            &w.theta,
+            beta,
+            eta,
+            x,
+            &w.d,
+            &w.g,
+            past,
+            weight,
+            c,
+            &prior,
+            &mut w.exact,
+        );
         fit::apply_step(&self.params, &w.d, q, t, &mut w.cand);
         if w.cand.iter().all(|v| v.is_finite()) {
             std::mem::swap(&mut self.params, &mut w.cand);
@@ -924,7 +1133,7 @@ impl Ordinal {
         for (r, &vi) in self.start.rows.chunks_exact(wd).zip(v) {
             by_class[r[wd - 3] as usize] += vi;
         }
-        let pseudo = self.cfg.ridge * unit;
+        let pseudo = Self::prior_rows(&self.cfg, unit);
         let total = v.iter().sum::<f64>() + pseudo;
         let mut params = vec![0.0; q + k];
         let mut cum = 0.0;
@@ -962,7 +1171,7 @@ impl Ordinal {
             width: self.cfg.buffer_width(),
             v: &v,
             prior: Prior {
-                weight: self.cfg.ridge * unit,
+                weight: Self::prior_rows(&self.cfg, unit),
                 mean: &self.mean[..k],
                 offset: self.mean[k],
                 ridge: &ridge,
@@ -1043,7 +1252,6 @@ impl Ordinal {
                         || (rules && levels_placed(&self.class_w, self.class_w2, LEVEL_SE_CUT))));
             self.start.replayed = passed || plateau;
             self.install(&fitted);
-            self.start.serving |= rules || plateau;
         }
         let mut keep_recursion = false;
         if !commit && room {
@@ -1077,8 +1285,10 @@ impl Ordinal {
             if !keep_recursion {
                 self.install(&fitted);
             }
-            self.start.serving = true;
             self.start.done = true;
+            // A class no learned row has taken when the rows have
+            // determined the rest: said once (the module docs, *Serving*).
+            self.class_notice = self.class_w.contains(&0.0);
             self.start.free();
         }
     }
@@ -1088,6 +1298,8 @@ impl Ordinal {
     fn install(&mut self, fitted: &fit::Fitted) {
         self.params.clone_from(&fitted.params);
         self.gram.clone_from(&fitted.gram);
+        self.step_at.clone_from(&fitted.params);
+        self.work.read_ok = false;
         self.pull = 0.0;
         self.start.installed = true;
     }
@@ -1324,6 +1536,9 @@ impl Ordinal {
             || s.decay_mid <= 0.0
             || !self.class_w.iter().all(non_negative)
             || !non_negative(&self.class_w2)
+            || !non_negative(&self.w_d2)
+            || !(self.step_at.is_empty() || self.step_at.len() == m)
+            || !self.step_at.iter().all(finite)
             || !s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
             || !s.rows.chunks_exact(wd).all(row_ok)
         {
@@ -1341,23 +1556,23 @@ impl Ordinal {
 /// rule, a quarter.
 const LEVEL_SE_CUT: f64 = 0.25;
 
-/// Whether the learned rows place every threshold's level to `cut` (the
-/// module docs, *Serving*), `glm`'s binomial level rule at each threshold:
-/// with `w_j` the weight of the classes at or below threshold `j`, `W` all
-/// of it and `w2` the weights' squares, the effective counts below and
-/// above, `m₁ = w_j W/w2` and `m₀ = (W − w_j) W/w2`, give the log-odds of
-/// the share an exact (trigamma) variance of about
+/// Whether the learned rows place every class's share and every
+/// threshold's level to `cut` (the module docs, *Serving*), `glm`'s
+/// binomial level rule on each class's own binomial and each threshold's
+/// cumulative one: with `w` the weight in the class, or in the classes at
+/// or below the threshold, `W` all of it and `w2` the weights' squares, the
+/// effective counts `m = w W/w2` and `M = W²/w2` give the log-odds of the
+/// share an exact (trigamma) variance of about
 ///
 /// ```text
-/// 1/(m₁ − ½) + 1/(m₀ − ½) ≤ cut²
+/// 1/(m − ½) + 1/(M − m − ½) ≤ cut²
 /// ```
 ///
-/// so a threshold with no row on one side, or a single event, is never
-/// placed. A class listed that no row takes leaves the threshold past it
-/// without a row on its far side when it is the first or the last, and the
-/// fit is withheld for as long as no row takes it: its probability would be
-/// the prior's alone (`glm`'s binomial with no event is not identified for
-/// its life).
+/// so a class or a threshold with no row on one side, or a single event,
+/// is never placed: a class listed that no row takes, first, middle or
+/// last, withholds the fit for as long as no row takes it, its share the
+/// prior's alone (`glm`'s binomial with no event is not identified for its
+/// life).
 fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
     let total: f64 = class_w.iter().sum();
     if !(total > 0.0 && total.is_finite() && w2 > 0.0) {
@@ -1365,6 +1580,16 @@ fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
     }
     let scale = total / w2;
     let need = cut * cut;
+    let all = total * scale;
+    // Each class's own binomial: a middle class no row takes is not
+    // identified either, whatever the thresholds' cumulative shares say.
+    let classes = class_w.iter().all(|&w| {
+        let (m1, m0) = (w * scale, (all - w * scale).max(0.0));
+        m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need
+    });
+    if !classes {
+        return false;
+    }
     let mut below = 0.0;
     let mut above = total;
     class_w[..class_w.len() - 1].iter().all(|&w| {
@@ -1464,10 +1689,14 @@ impl OnlineModel for Ordinal {
         let lam = self.cfg.decay.factor(d_clock);
         let n_eff = self.w_sum;
         let mut work = std::mem::take(&mut self.work);
-        self.read(x, self.cfg.min_weight, &mut out.pred, &mut work);
+        let gated = !self.read(x, self.cfg.min_weight, &mut out.pred, &mut work);
         self.work = work;
+        if gated {
+            out.withhold(Reason::NotIdentified);
+        }
         // Age the state by the row's clock step.
         if lam != 1.0 {
+            self.work.read_ok = false;
             for g in &mut self.gram {
                 *g *= lam;
             }
@@ -1476,6 +1705,7 @@ impl OnlineModel for Ordinal {
                 *c *= lam;
             }
             self.class_w2 *= lam * lam;
+            self.w_d2 *= lam * lam;
             if !self.start.done {
                 let s = &mut self.start;
                 s.decay *= lam;
@@ -1490,6 +1720,7 @@ impl OnlineModel for Ordinal {
             let (xf, o) = split(&self.cfg, x);
             let held = lam * self.w_label;
             let steps = self.start.installed;
+            self.work.read_ok = false;
             if steps {
                 // The prior at the last step, before the row moves it.
                 let unit_old = self.unit();
@@ -1502,6 +1733,7 @@ impl OnlineModel for Ordinal {
             }
             self.class_w[c] += weight;
             self.class_w2 += weight * weight;
+            self.w_d2 += weight;
             if !self.start.done {
                 let m = self.cfg.n_params();
                 let s = &mut self.start;
@@ -1557,12 +1789,16 @@ impl OnlineModel for Ordinal {
             return refused;
         }
         let mut pred = Vec::new();
-        self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default());
-        Step {
+        let gated = !self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default());
+        let mut out = Step {
             pred,
             n_eff: self.w_sum,
             ..Step::default()
+        };
+        if gated {
+            out.withhold(Reason::NotIdentified);
         }
+        out
     }
 
     fn grown_bytes(&self) -> Option<u64> {

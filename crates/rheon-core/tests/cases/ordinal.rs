@@ -1,6 +1,6 @@
 //! Core state fixture cases for the cumulative-link model (`ordinal`, PLAN
 //! 809), one for each form its layout takes: the start's buffer with a
-//! try's fit installed and served, and not committed; a start sliding at its
+//! try's fit installed, and not committed; a start sliding at its
 //! room, its frozen sums written; a start committed after it slid, the
 //! room's latch set; a start committed on its rules (no decay, a few
 //! hundred rows, the complementary log-log); and the probit with an offset
@@ -50,10 +50,9 @@ fn ordinal_cfg() -> OrdinalCfg {
     }
 }
 
-/// No decay, and a fourth class the label never takes: the try at 512
-/// rows determines the fit and latches its serving, while the threshold
-/// below the empty class is never placed, so the start does not commit
-/// (and the level rule withholds every prediction).
+/// No decay, and a fourth class the label never takes: each try installs
+/// its fit, while the empty class is never placed, so the start does not
+/// commit (and the level rule withholds every prediction).
 fn served_cfg() -> OrdinalCfg {
     OrdinalCfg {
         n_classes: 4,
