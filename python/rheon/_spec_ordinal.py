@@ -188,7 +188,7 @@ def ordinal(
     effective count of rows in the class, or at or below the threshold,
     and ``M`` all of them), and every cut value ``theta_j - eta`` at the
     row has a standard error at most ``max_se``, read from ``(G + P)^{-1}``
-    as :func:`glm` reads its linear predictor's. A clock gap that forgets
+    as :func:`glm` reads its index's, ``x'beta + o``. A clock gap that forgets
     the rows withholds until rows return. A start
     that fills ``max_state_bytes`` before its replay passes keeps the room:
     its oldest rows are frozen as the quadratic their log-likelihood has at

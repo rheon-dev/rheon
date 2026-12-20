@@ -866,7 +866,7 @@ impl Ordinal {
     /// `glm`'s gate at the row (the module docs, *Serving*): every cut
     /// value `θ_j − x'β`'s standard error at `x`, read from the fit's
     /// information `H = G + P` (`P` at [`Ordinal::step_at`], the matrix the
-    /// last step factored) as `glm` reads its linear predictor's,
+    /// last step factored) as `glm` reads its index's,
     ///
     /// ```text
     /// s_j² = u (r q_j + (1 − r) b_j'P b_j),   b_j = H⁻¹a_j,  q_j = a_j'b_j,  a_j = (e_j, −x)
