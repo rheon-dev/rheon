@@ -802,10 +802,10 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-With $\tilde x = (1, x)$, $p = \operatorname{softmax}(B \tilde x)$ before the row, and the coordinates $\theta_c = \beta_c - \beta_0$ of the classes after the first, a row of class $y$ and weight $w$ under decay $\lambda$ takes
+With $\tilde x = (1, x)$, $p = \mathop{\mathrm{softmax}}\nolimits(B \tilde x)$ before the row, and the coordinates $\theta_c = \beta_c - \beta_0$ of the classes after the first, a row of class $y$ and weight $w$ under decay $\lambda$ takes
 
 ```math
-G \leftarrow \lambda G + w\,(\operatorname{diag} p_- - p_- p_-^\top) \otimes \tilde x \tilde x^\top, \qquad
+G \leftarrow \lambda G + w\,(\mathop{\mathrm{diag}}\nolimits p_- - p_- p_-^\top) \otimes \tilde x \tilde x^\top, \qquad
 \theta \leftarrow \theta + (G + P)^{-1} g_-
 ```
 
@@ -815,7 +815,7 @@ where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p
 
 **The full information.** The recursion keeps the whole $(C - 1)\tilde k$-square information rather than a cheaper bound. A step whose gain is not the inverse information stays a fixed share of a standard error from the batch fit of the same rows however many rows come. Böhning's bound $\tfrac12(I - \mathbf{1}\mathbf{1}^\top/C)$, one Gram for every class, ended 8 to 65 standard errors from statsmodels' `MNLogit`. Each class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard error from 5,000 to 40,000 rows, where the full information's fell to 0.05.
 
-**The start.** The first rows are kept and fitted to convergence, then tried again at each doubling and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where every row's leverage is small, the prior holds little of any coefficient, every class's share is known to a quarter on the log-odds scale, and the recursion since the last try ran within a quarter of a standard error of the batch fit. At the room it hands over whatever the rules read (`refit_status`'s `at_room`).
+**The start.** The first rows are kept and fitted to convergence, then tried again at each doubling and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where the data determine it. Every row's leverage is small, and the prior holds little of any coefficient. Every class's share is known to a quarter on the log-odds scale. The recursion since the last try ran within a quarter of a standard error of the batch fit. At the room it hands over whatever the rules read (`refit_status`'s `at_room`).
 
 **No offset.** An offset shared by every class cancels in the softmax.
 
