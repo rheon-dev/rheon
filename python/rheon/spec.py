@@ -26,8 +26,9 @@ for guided examples.
     ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone.
     ``bandit`` takes ``features``, ``reward``, and ``arm``; ``ew_class``,
     ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
-    ``sgt_classifier``, and ``arf_classifier`` take ``features`` and ``label``;
-    and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
+    ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``, and
+    ``online_boosting_classifier`` take ``features`` and ``label``; and
+    ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
     ``spectral``, and ``dist_fit`` take no features and read their targets
     alone.
@@ -116,10 +117,12 @@ for guided examples.
     ``pa``, ``ftrl``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
-    ``sgt_regressor``, ``amrules``, ``arf_regressor``, plus ``ew_class``,
+    ``sgt_regressor``, ``amrules``, ``arf_regressor``,
+    ``online_bagging_regressor``, plus ``ew_class``,
     ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
-    ``sgt_classifier``, and ``arf_classifier`` on their labeled rows,
-    and ``marginal`` per target) check each target against its own decayed
+    ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``, and
+    ``online_boosting_classifier`` on their labeled rows, and ``marginal`` per
+    target) check each target against its own decayed
     weight (or window weight under a hard window). ``rls`` learns only from rows
     where all targets are non-null, so its targets share equal weights. All
     other models check the shared ``weight_sum``, and the emitted ``weight_sum``
@@ -176,6 +179,9 @@ for guided examples.
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
+       * - the base's own, which the wrapper holds (its members hold none)
+         - ``online_bagging_classifier``, ``online_bagging_regressor``,
+           ``online_boosting_classifier``
 
 ``emit_target_weight``
     Write ``weight_sum_<target>`` per instance beside ``weight_sum``, showing
@@ -1016,6 +1022,9 @@ from rheon._spec import (
     lasso,
     marginal,
     micro,
+    online_bagging_classifier,
+    online_bagging_regressor,
+    online_boosting_classifier,
     output_fields,
     output_index,
     pa,
@@ -1036,6 +1045,7 @@ from rheon._spec import (
     to_json,
     vector_ar,
 )
+from rheon._spec_ensemble import online_bagging, online_boosting
 
 __all__ = [
     "ar",
@@ -1094,6 +1104,11 @@ __all__ = [
     "amrules",
     "arf_classifier",
     "arf_regressor",
+    "online_bagging_classifier",
+    "online_bagging_regressor",
+    "online_boosting_classifier",
+    "online_bagging",
+    "online_boosting",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

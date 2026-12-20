@@ -300,6 +300,9 @@ pub enum ModelState {
     AmRules(Box<crate::AmRules>),
     ArfClassifier(Box<crate::ArfClassifier>),
     ArfRegressor(Box<crate::ArfRegressor>),
+    OnlineBaggingClassifier(Box<crate::BaggingClassifierModel>),
+    OnlineBaggingRegressor(Box<crate::BaggingRegressorModel>),
+    OnlineBoostingClassifier(Box<crate::BoostingClassifierModel>),
 }
 
 #[derive(Debug, Error)]
@@ -459,6 +462,9 @@ impl ModelState {
             ModelState::AmRules(_) => "amrules",
             ModelState::ArfClassifier(_) => "arf_classifier",
             ModelState::ArfRegressor(_) => "arf_regressor",
+            ModelState::OnlineBaggingClassifier(_) => "online_bagging_classifier",
+            ModelState::OnlineBaggingRegressor(_) => "online_bagging_regressor",
+            ModelState::OnlineBoostingClassifier(_) => "online_boosting_classifier",
         }
     }
 }

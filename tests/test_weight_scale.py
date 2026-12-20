@@ -67,6 +67,10 @@ EXCEPTIONS = {
         "default leaf_prediction='adaptive' uses the perceptron leaf whose step scales "
         "with weight, as hoeffding_tree_regressor's does"
     ),
+    "online_bagging_regressor": (
+        "a tree base without leaf_prediction grows adaptive leaves, whose perceptron step "
+        "scales with the row's weight, as hoeffding_tree_regressor's does"
+    ),
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }

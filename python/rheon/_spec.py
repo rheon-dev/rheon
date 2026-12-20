@@ -1052,6 +1052,9 @@ __all__ = [
     "amrules",
     "arf_classifier",
     "arf_regressor",
+    "online_bagging_classifier",
+    "online_bagging_regressor",
+    "online_boosting_classifier",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -3509,6 +3512,11 @@ from rheon._spec_ddsketch import ddsketch  # noqa: E402
 from rheon._spec_deco import deco  # noqa: E402
 from rheon._spec_dependence import dependence  # noqa: E402
 from rheon._spec_dist import dist_fit  # noqa: E402
+from rheon._spec_ensemble import (  # noqa: E402
+    online_bagging_classifier,
+    online_bagging_regressor,
+    online_boosting_classifier,
+)
 from rheon._spec_expectile import expectile  # noqa: E402
 from rheon._spec_garch import garch  # noqa: E402
 from rheon._spec_glm import glm  # noqa: E402

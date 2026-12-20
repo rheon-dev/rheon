@@ -34,6 +34,31 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A `hoeffding_tree_regressor` that leaves out `leaf_prediction` gets
+  adaptive leaves on every surface.** The Python builder already wrote
+  `"adaptive"`, but a command-line config, a raw spec table and a raw base
+  table inside a wrapper (`online_bagging_regressor`) left it to the Rust
+  default, `"mean"`: the same model read two ways by the surface it came
+  from. All four now agree, and a test holds every tree builder's defaults
+  to what a table without the key resolves. A mean leaf predicts the
+  average of the rows that reached it, so a leaf that spans a slope or a
+  sign change carries its whole spread; an adaptive leaf serves whichever
+  of its mean and its linear model has the smaller running error. Over 20
+  seeds of 4,000 rows (two features, the tail's last 1,000 rows), a raw
+  tree's absolute error fell from 0.176 to 0.099 on a stationary piecewise
+  stream, and from 1.570 to 0.371 on one whose slope flips mid-stream; an
+  ADWIN bag over that raw base fell from 0.139 to 0.100 and from 0.792 to
+  0.199. Give `leaf_prediction = "mean"` for the old leaves; the builder
+  now writes the word it is given, `"mean"` included. What
+  continues for saved states: everything, to the bit. A saved tree
+  writes no `leaf_prediction` for mean leaves and reads a missing one as
+  `"mean"`, so a state keeps the leaves it was saved with; a bank saved by
+  2.2.0 or earlier pins `"mean"` for each tree spec that left the key out,
+  so a group met after the load grows the leaves its existing groups
+  have. A table the Python builder wrote resolves as before, and so moves
+  nothing; a raw table or a config that left the key out moves its tree's
+  outputs, on a new bank only.
+
 - **`rls` and a linear-Gaussian `kalman` withhold a fit read from too few
   rows by default, as `ewridge` does.** Both served from a row a
   coefficient (the default `min_weight`) with their noise gate off, so the
@@ -185,6 +210,41 @@ functions or window operators, outside the `Moves:` grammar.
   before. Moves: `glm.*`, `expectile.*`.
 
 ### Added
+
+- **Online bagging and boosting of a base model** (PLAN 618; Oza and Russell
+  2001, Bifet et al. 2009 and 2010, de Barros et al. 2016).
+  `rheon.spec.online_bagging_classifier`, `online_bagging_regressor` and
+  `online_boosting_classifier` hold `n_models` copies of a base given as a
+  model table, `base={"type": "hoeffding_tree_classifier", ...}`, and
+  `rheon.spec.online_bagging(spec)` and `online_boosting(spec)` build the same
+  spec from a base's finished spec. Bagging resamples each row for each copy
+  by a Poisson draw (`method="oza"`), adds an ADWIN detector a copy that
+  replaces the worst on a rise in its error (`"adwin"`), or both with a
+  heavier resample and five draw rules (`"leveraging"`, its
+  `leveraging_rule`); boosting chains the copies on the rows the earlier ones
+  missed (`"oza"`, `"adwin"`, `"bole"`), a copy whose weighted error reaches
+  `error_bound` voting nothing.
+  A classifier's pool is calibrated by a Bayes mixture over 105
+  power-and-floor maps (`calibration`, on by default), and a pool of trees
+  that read two forecasts leans between them by a least-squares weight. The
+  bases are `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `ew_class`, the
+  Hoeffding trees, and the adaptive trees with `bootstrap_sampling` off: a
+  base that draws numbers of its own would draw the same in every copy, and
+  is refused. The spec's decay is the base's, and the wrapper's own sums (its
+  weights, boosting's right and wrong weights, the lean's and the
+  calibration's sums) take the same factor every row, so `weight_sum` is the
+  base's own to the bit, whatever the copies draw. On a decaying base the
+  calibration's share returned to its prior settles at about `1 - lam` a
+  step: on a 3-class stream over `ew_class` (8 seeds), 0.004 and 0.007
+  lower log loss a row where the label noise changed every 400 rows (at
+  half-lives of 1,000 and 200 rows), within 0.001 where it changed every
+  2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
+  default `min_weight` is the base's, held by the wrapper; its copies hold
+  none. `window_size` on a wrapper is refused (PLAN 824). Each copy is its
+  kind's own saved form, under schema 76, not yet released. State: 64 bytes,
+  the base once, per copy 8 bytes and its detector's 1,040, a classifier's
+  lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
+  default) split among the copies.
 
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
   `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`

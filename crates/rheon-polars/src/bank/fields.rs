@@ -364,6 +364,9 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::HatRegressor(_)
             | crate::ModelKind::ArfClassifier(_)
             | crate::ModelKind::ArfRegressor(_)
+            | crate::ModelKind::OnlineBaggingClassifier(_)
+            | crate::ModelKind::OnlineBaggingRegressor(_)
+            | crate::ModelKind::OnlineBoostingClassifier(_)
             | crate::ModelKind::SgtClassifier(_)
             | crate::ModelKind::SgtRegressor(_)
             | crate::ModelKind::AmRules(_)
@@ -2806,6 +2809,15 @@ fn counts_field(spec: &Spec) -> Option<(&'static str, bool)> {
         crate::ModelKind::ArfRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
         crate::ModelKind::HatRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
         crate::ModelKind::AmRules(t) if t.emit_n_dropped => Some(("n_dropped", true)),
+        crate::ModelKind::OnlineBaggingClassifier(t) if t.emit_n_replaced => {
+            Some(("n_replaced", false))
+        }
+        crate::ModelKind::OnlineBaggingRegressor(t) if t.emit_n_replaced => {
+            Some(("n_replaced", false))
+        }
+        crate::ModelKind::OnlineBoostingClassifier(t) if t.emit_n_replaced => {
+            Some(("n_replaced", false))
+        }
         _ => None,
     }
 }

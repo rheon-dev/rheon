@@ -3706,6 +3706,11 @@ fn kinds() -> Vec<Kind> {
             run: tree_leaves::run,
         },
         Kind {
+            name: "bank_online_ensembles",
+            first: online_ensembles_first,
+            run: online_ensembles_run,
+        },
+        Kind {
             name: "bank_robust_se_types",
             first: robust_se_types_first,
             run: robust_se_types_run,
@@ -3872,6 +3877,40 @@ fn hoeffding_tree_first() -> (Vec<u8>, DataFrame) {
 
 fn hoeffding_tree_run(bytes: &[u8], input: &DataFrame) -> Ran {
     let mut bank = Bank::load_bytes(bytes, Some(&hoeffding_tree_specs()))?;
+    let again = bank.save_bytes()?;
+    let cols = bank.fit_predict(input).map_err(|e| e.to_string())?;
+    let out = DataFrame::new(input.height(), cols).map_err(|e| e.to_string())?;
+    Ok((again, vec![("fit_predict".into(), out)]))
+}
+
+/// The specs of `bank_online_ensembles` (schema 76, before any release;
+/// PLAN 618): leveraging bagging of a decaying `ew_class`, calibrated; ADWIN
+/// bagging of regression trees with its replacements counted; and BOLE over
+/// classification trees, each copy its kind's own saved form.
+fn online_ensembles_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "bag_clf", "model": {"type": "online_bagging_classifier", "classes": ["a", "b", "c"], "base": {"type": "ew_class", "precision_prior": 0.001}, "method": "leveraging", "n_models": 3, "seed": 5}, "targets": ["lab"], "features": ["x0", "x1"], "group": "g", "weight": "w", "half_life": 30.0}"#,
+        r#"{"name": "bag_reg", "model": {"type": "online_bagging_regressor", "base": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16}, "method": "adwin", "n_models": 3, "seed": 5, "emit_n_replaced": true}, "targets": ["y"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
+        r#"{"name": "boost", "model": {"type": "online_boosting_classifier", "classes": ["a", "b", "c"], "base": {"type": "hoeffding_tree_classifier", "grace_period": 15.0, "delta": 0.01}, "method": "bole", "n_models": 3, "seed": 5}, "targets": ["lab"], "features": ["x0", "x1"], "group": "g", "weight": "w"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+fn online_ensembles_first() -> (Vec<u8>, DataFrame) {
+    let df = hoeffding_tree_frame();
+    let split = 180usize;
+    let mut bank = kept_bank(online_ensembles_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, split)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(split as i64, df.height() - split),
+    )
+}
+
+fn online_ensembles_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    let mut bank = Bank::load_bytes(bytes, Some(&online_ensembles_specs()))?;
     let again = bank.save_bytes()?;
     let cols = bank.fit_predict(input).map_err(|e| e.to_string())?;
     let out = DataFrame::new(input.height(), cols).map_err(|e| e.to_string())?;
@@ -4919,6 +4958,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if gate_form_kept::kept(schema, f) {
                 // The eighty-second, as the seventy-seventh.
                 gate_form_kept::tier_a(&kind, &again, current, f, &what);
+            } else if leaf_prediction_kept::kept(schema, f) {
+                // The ninetieth, as the eighty-second.
+                leaf_prediction_kept::tier_a(&kind, &again, current, f, &what);
             } else if cross_left_rank::kept(schema, f.name) {
                 cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
@@ -5047,7 +5089,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     got.clone()
                 } else {
                     let now = refit_fixed_kept::since(schema, f.name, from_ipc(now), got);
-                    gate_form_kept::since(schema, f, now, got)
+                    let now = gate_form_kept::since(schema, f, now, got);
+                    leaf_prediction_kept::since(schema, f, now, got)
                 };
                 let want = moved_since(&kept_frame, &since);
                 let want = hst_reference_weight::since(schema, f.name, want, &from_ipc(now));
@@ -5733,6 +5776,8 @@ mod kept_as_stored;
 mod kish_floor;
 #[path = "state_fixtures_extra/label_window_bits.rs"]
 mod label_window_bits;
+#[path = "state_fixtures_extra/leaf_prediction_kept.rs"]
+mod leaf_prediction_kept;
 #[path = "state_fixtures_extra/like_weight.rs"]
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]

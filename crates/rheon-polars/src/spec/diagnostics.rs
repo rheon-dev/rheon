@@ -98,6 +98,9 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => t.max_state_bytes,
             ModelKind::ArfClassifier(t) => t.max_state_bytes,
             ModelKind::ArfRegressor(t) => t.max_state_bytes,
+            ModelKind::OnlineBaggingClassifier(t) => t.max_state_bytes,
+            ModelKind::OnlineBaggingRegressor(t) => t.max_state_bytes,
+            ModelKind::OnlineBoostingClassifier(t) => t.max_state_bytes,
             ModelKind::SgtClassifier(t) => t.max_state_bytes,
             ModelKind::SgtRegressor(t) => t.max_state_bytes,
             ModelKind::AmRules(t) => t.max_state_bytes,
@@ -195,6 +198,9 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::OnlineBaggingClassifier(t) => Some(&mut t.max_state_bytes),
+            ModelKind::OnlineBaggingRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::OnlineBoostingClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
@@ -244,6 +250,9 @@ impl ModelKind {
                 | ModelKind::HatRegressor(_)
                 | ModelKind::ArfClassifier(_)
                 | ModelKind::ArfRegressor(_)
+                | ModelKind::OnlineBaggingClassifier(_)
+                | ModelKind::OnlineBaggingRegressor(_)
+                | ModelKind::OnlineBoostingClassifier(_)
                 | ModelKind::SgtClassifier(_)
                 | ModelKind::SgtRegressor(_)
                 | ModelKind::AmRules(_)

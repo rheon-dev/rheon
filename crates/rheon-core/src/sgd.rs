@@ -4145,8 +4145,14 @@ impl OnlineModel for Sgd {
         self.warned = true;
     }
 
+    /// Under `loss = "huber"` alone: its MAD sketches and refit buffers are
+    /// the state the data sizes. Under any other loss the settings fix the
+    /// state and refuse a cap, so one handed down (an ensemble splits its
+    /// own among its members) is not written, as the trait's rule has it.
     fn set_state_cap(&mut self, cap: Option<u64>) {
-        self.cfg.max_state_bytes = cap;
+        if matches!(self.cfg.loss, SgdLoss::Huber { .. }) {
+            self.cfg.max_state_bytes = cap;
+        }
     }
 
     /// The MAD's sketches under `loss = "huber"`, whose buckets the

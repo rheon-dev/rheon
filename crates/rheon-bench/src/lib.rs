@@ -1089,9 +1089,12 @@ fn case_spec(id: &str) -> (Value, Shape) {
             (s, Shape::Labelled)
         }
         "hoeffding_tree_regressor" => {
+            // Mean leaves, given: the case its budget was set on, from
+            // before a spec without the key read adaptive leaves.
             let model = json!({
                 "type": "hoeffding_tree_regressor",
                 "grace_period": 200.0,
+                "leaf_prediction": "mean",
             });
             let mut s = fit(model, 8);
             let obj = s.as_object_mut().expect("an object");

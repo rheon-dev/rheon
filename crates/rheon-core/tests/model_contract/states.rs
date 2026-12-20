@@ -56,6 +56,9 @@ fn every_state_kind_is_distinct_and_named() {
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "online_bagging_classifier",
+        "online_bagging_regressor",
+        "online_boosting_classifier",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -124,6 +127,9 @@ fn every_state_kind_is_distinct_and_named() {
         AmRules::new(amrules_cfg()).unwrap().state(),
         ArfClassifier::new(arf_classifier_cfg()).unwrap().state(),
         ArfRegressor::new(arf_regressor_cfg()).unwrap().state(),
+        online_bagging_classifier_model().state(),
+        online_bagging_regressor_model().state(),
+        online_boosting_classifier_model().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -224,6 +230,9 @@ fn one_state_of_each_kind() -> Vec<State> {
         AmRules::new(amrules_cfg()).unwrap().state(),
         ArfClassifier::new(arf_classifier_cfg()).unwrap().state(),
         ArfRegressor::new(arf_regressor_cfg()).unwrap().state(),
+        online_bagging_classifier_model().state(),
+        online_bagging_regressor_model().state(),
+        online_boosting_classifier_model().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -301,6 +310,9 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<AmRules>("amrules", &states);
     refuses_every_other_kind::<ArfClassifier>("arf_classifier", &states);
     refuses_every_other_kind::<ArfRegressor>("arf_regressor", &states);
+    refuses_every_other_kind::<BaggingClassifierModel>("online_bagging_classifier", &states);
+    refuses_every_other_kind::<BaggingRegressorModel>("online_bagging_regressor", &states);
+    refuses_every_other_kind::<BoostingClassifierModel>("online_boosting_classifier", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -444,4 +456,13 @@ fn every_model_hands_back_its_configuration() {
     same(ArfClassifier::new(c.clone()).unwrap(), &c, ArfClassifier::cfg);
     let c = arf_regressor_cfg();
     same(ArfRegressor::new(c.clone()).unwrap(), &c, ArfRegressor::cfg);
+    let m = online_bagging_classifier_model();
+    let c = m.cfg().clone();
+    same(m, &c, BaggingClassifierModel::cfg);
+    let m = online_bagging_regressor_model();
+    let c = m.cfg().clone();
+    same(m, &c, BaggingRegressorModel::cfg);
+    let m = online_boosting_classifier_model();
+    let c = m.cfg().clone();
+    same(m, &c, BoostingClassifierModel::cfg);
 }

@@ -12,6 +12,7 @@ pub(super) fn case() -> Case {
             Box::new(Model::<HoeffdingTreeRegressor>(
                 HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
                     radius: None,
+                    leaf_prediction: rheon_core::RegLeafPrediction::Mean,
                     ..hoeffding_tree_regressor_cfg(None)
                 })
                 .unwrap(),

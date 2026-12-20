@@ -80,17 +80,21 @@ use crate::{
 };
 
 pub mod bagging;
+mod base;
 pub mod boosting;
 mod pool_calibrator;
+mod wired;
 
 pub use bagging::{
     OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
     OnlineBaggingRegressorCfg,
 };
+pub use base::EnsembleBase;
 pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
 pub use pool_calibrator::{
     CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
 };
+pub use wired::{BaggingClassifierModel, BaggingRegressorModel, BoostingClassifierModel, Wired};
 
 /// Default ensemble size (number of base learners).
 pub const DEFAULT_ENSEMBLE_N_MODELS: usize = 10;
@@ -678,7 +682,8 @@ pub const ENSEMBLE_POOL_LEAN_BYTES: u64 = 16;
 /// A = sum w <b_bar - s_bar, e_y - s_bar>      B = sum w |b_bar - s_bar|^2
 /// ```
 ///
-/// over the stream's labelled rows of weight `w > 0` so far, each forecast
+/// over the stream's labelled rows of weight `w > 0` so far, each term
+/// decayed by the base's factor as the wrapper's weights are, each forecast
 /// read before its row is learned (`e_y` the row's class as a one-hot
 /// vector): the least-squares lean through the origin of `e_y - s_bar` on
 /// `b_bar - s_bar`. It is the leader on a quadratic loss, so the emitted
@@ -732,6 +737,19 @@ impl PoolLean {
         let (s, b) = pools.split_at(nc);
         let a = self.lean();
         out.extend((0..nc).map(|c| s[c] + a * (b[c] - s[c])));
+    }
+
+    /// Age the sums by the base's decay factor `f` for a step of the
+    /// stream's clock: the lean is a discounted leader, its evidence the
+    /// rows the members' fits are read from. Only a base that reads two
+    /// forecasts feeds it, and those decay nothing today, so `f = 1` and
+    /// every bit stays as it was.
+    #[inline]
+    pub(crate) fn age(&mut self, f: f64) {
+        if f != 1.0 {
+            self.cov *= f;
+            self.var *= f;
+        }
     }
 
     /// Add a row of class `y` and weight `w` to the sums, its pools (`s`
@@ -927,7 +945,8 @@ pub(crate) fn extract_clf_probs(step: &Step, n_classes: usize, probs: &mut [f64]
 }
 
 /// Validate shared ensemble parameters (`n_models`, `adwin_max_width`,
-/// `adwin_max_buckets`, `min_weight`, `max_state_bytes`).
+/// `adwin_max_buckets`, `min_weight`, `max_state_bytes`); the decay is
+/// [`validate_ensemble_decay`]'s.
 pub(crate) fn validate_shared_ensemble_cfg(
     owner: &str,
     n_models: usize,
@@ -966,6 +985,13 @@ pub(crate) fn validate_shared_ensemble_cfg(
         ));
     }
     no.take(crate::check_max_state_bytes(owner, max_state_bytes));
+}
+
+/// Validate a wrapper's decay, its base's (one horizon).
+pub(crate) fn validate_ensemble_decay(owner: &str, decay: crate::Decay, no: &mut crate::Refusals) {
+    if let Err(e) = decay.check() {
+        no.refuse(format!("{owner}: {e}"));
+    }
 }
 
 /// Validate a classifier template against `n_classes`.

@@ -737,7 +737,9 @@ def hoeffding_tree_regressor(
         "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
         "merit_preprune": None if merit_preprune else False,
         "max_depth": max_depth,
-        "leaf_prediction": None if leaf_prediction == "mean" else leaf_prediction,
+        # Written always: a table without the key reads adaptive leaves, and
+        # one saved before that default moved reads mean ones.
+        "leaf_prediction": leaf_prediction,
         "leaf_model": None if leaf_model == "perceptron" else leaf_model,
         "leaf_learning_rate": None if leaf_learning_rate == 0.01 else leaf_learning_rate,
         "leaf_l2": None if leaf_l2 == 0.0 else leaf_l2,

@@ -73,6 +73,10 @@ MODELS = [
     ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amrules", {"n_min": 20.0, "delta": 1e-2}),
     ("arf_regressor", {"n_models": 3, "grace_period": 20.0}),
+    (
+        "online_bagging_regressor",
+        {"base": {"type": "hoeffding_tree_regressor", "grace_period": 20.0}, "n_models": 3},
+    ),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -449,6 +453,7 @@ def build(model, extra, **kw):
         "sgt_regressor",
         "amrules",
         "arf_regressor",
+        "online_bagging_regressor",
     ):
         opts.pop("half_life", None)
     return getattr(rp.spec, model)("m", **opts)
@@ -1118,6 +1123,8 @@ INERT = frozenset(
         ("amrules", "session"),
         ("arf_regressor", "no intercept"),
         ("arf_regressor", "session"),
+        ("online_bagging_regressor", "no intercept"),
+        ("online_bagging_regressor", "session"),
     }
 )
 
@@ -1565,6 +1572,8 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
         "gmm",
         "hat_classifier",
         "hoeffding_tree_classifier",
+        "online_bagging_classifier",
+        "online_boosting_classifier",
         "pca",
         "random_cut_forest",
         "rcov",

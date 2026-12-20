@@ -679,6 +679,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/ensemble/boosting.rs"]
 
+[messages."crates/rheon-core/src/ensemble/wired.rs"]
+
 [messages."crates/rheon-core/src/ewclass/naive_bayes.rs"]
 
 [messages."crates/rheon-core/src/ewm_moments.rs"]
@@ -873,6 +875,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/drift.rs"]
 
+[messages."crates/rheon-polars/src/spec/ensemble.rs"]
+
 [messages."crates/rheon-polars/src/spec/feature_ks.rs"]
 "remedy" = 1
 
@@ -969,6 +973,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_spec_dependence.py"]
 
+[messages."python/rheon/_spec_ensemble.py"]
+
 [messages."python/rheon/_spec_fields.py"]
 
 [messages."python/rheon/_spec_hat.py"]
@@ -1000,6 +1006,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [docstrings."python/rheon/_spec_amrules.py"]
 
 [docstrings."python/rheon/_spec_arf.py"]
+
+[docstrings."python/rheon/_spec_ensemble.py"]
 
 [docstrings."python/rheon/_spec_hat.py"]
 
@@ -1068,6 +1076,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/ensemble/bagging.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ensemble/boosting.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/ensemble/wired.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ewclass/naive_bayes.rs#messages"]
 
@@ -1255,6 +1265,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/drift.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/ensemble.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/feature_ks.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/group_close.rs#messages"]
@@ -1345,6 +1357,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_cluster.py#messages"]
 
 [vocabulary."python/rheon/_spec_dependence.py#messages"]
+
+[vocabulary."python/rheon/_spec_ensemble.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_ensemble.py#messages"]
 
 [vocabulary."python/rheon/_spec_fields.py#messages"]
 

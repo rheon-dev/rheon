@@ -298,11 +298,11 @@ fn lev_bag_at_a_looser_delta_is_rivers() {
 }
 
 /// A row of weight 0 is read and teaches the pool's lean nothing (hard rule
-/// 9); a step's read is the read `predict` gives; and a state saved without
-/// the lean's sums (before they existed) loads with no evidence, so it reads
-/// the pooled shares (`a = 0`) until the stream leans it.
+/// 9); a step's read is the read `predict` gives; and a state without the
+/// lean's sums is refused: every state a wrapper writes holds them (PLAN
+/// 618: no release wrote one without them, so they carry no default).
 #[test]
-fn a_zero_weight_row_teaches_the_lean_nothing_and_an_old_state_starts_at_the_shares() {
+fn a_zero_weight_row_teaches_the_lean_nothing_and_a_state_without_it_is_refused() {
     for name in ["oza_bag", "bole"] {
         let mut rng = SplitMix64(618_001);
         let mut m = Wrapper::new(name, 0, 1e-4);
@@ -357,25 +357,17 @@ fn a_zero_weight_row_teaches_the_lean_nothing_and_an_old_state_starts_at_the_sha
         assert_eq!(entries.len(), n - 1, "{name}");
         let mut old = Vec::new();
         rmpv::encode::write_value(&mut old, &v).unwrap();
-        let (mut s, mut b) = (Vec::new(), Vec::new());
-        match &m {
+        let refused = match &m {
             Wrapper::Bag(_) => {
-                let r: OnlineBaggingClassifier<HoeffdingTreeClassifier> =
-                    rmp_serde::from_slice(&old).unwrap();
-                let r = r.validate_restored().unwrap();
-                assert_eq!(r.pool_lean(), 0.0);
-                assert!(r.pooled_forecasts_into(&x, 1.0, &mut s, &mut b));
-                assert_eq!(r.predict(&x, 1.0).pred[1..], s[..], "{name}");
+                rmp_serde::from_slice::<OnlineBaggingClassifier<HoeffdingTreeClassifier>>(&old)
+                    .is_err()
             }
             Wrapper::Boost(_) => {
-                let r: OnlineBoostingClassifier<HoeffdingTreeClassifier> =
-                    rmp_serde::from_slice(&old).unwrap();
-                let r = r.validate_restored().unwrap();
-                assert_eq!(r.pool_lean(), 0.0);
-                assert!(r.pooled_forecasts_into(&x, 1.0, &mut s, &mut b));
-                assert_eq!(r.predict(&x, 1.0).pred[1..], s[..], "{name}");
+                rmp_serde::from_slice::<OnlineBoostingClassifier<HoeffdingTreeClassifier>>(&old)
+                    .is_err()
             }
-        }
+        };
+        assert!(refused, "{name}: a state without pool_lean loaded");
     }
 }
 

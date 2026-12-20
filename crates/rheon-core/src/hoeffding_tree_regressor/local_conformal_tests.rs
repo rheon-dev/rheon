@@ -496,6 +496,7 @@ fn config_refusals_and_byte_cap_accounting() {
         leaf_interval: vec![0.9],
         leaf_interval_kind: LeafIntervalKind::Conformal,
         leaf_conformal_window_rows: Some(20),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..Default::default()
     };
     base.validate().unwrap();
@@ -506,6 +507,7 @@ fn config_refusals_and_byte_cap_accounting() {
     assert_eq!(
         HoeffdingTreeRegressorCfg {
             leaf_conformal_window_rows: None,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
             ..base.clone()
         }
         .effective_leaf_conformal_window_rows(),
@@ -516,12 +518,14 @@ fn config_refusals_and_byte_cap_accounting() {
     let need = base.min_state_bytes();
     HoeffdingTreeRegressorCfg {
         max_state_bytes: Some(need),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..base.clone()
     }
     .validate()
     .unwrap();
     let e = HoeffdingTreeRegressorCfg {
         max_state_bytes: Some(need - 1),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..base.clone()
     }
     .validate()
@@ -535,6 +539,7 @@ fn config_refusals_and_byte_cap_accounting() {
                 leaf_interval: vec![],
                 leaf_interval_kind: LeafIntervalKind::Conformal,
                 leaf_conformal_window_rows: None,
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "leaf_interval is not set",
@@ -544,6 +549,7 @@ fn config_refusals_and_byte_cap_accounting() {
                 leaf_interval: vec![],
                 leaf_interval_kind: LeafIntervalKind::Quantile,
                 leaf_conformal_window_rows: Some(20),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "leaf_interval is not set",
@@ -554,6 +560,7 @@ fn config_refusals_and_byte_cap_accounting() {
                 leaf_interval_kind: LeafIntervalKind::Quantile,
                 leaf_quantiles: Some(LeafQuantileCfg::default()),
                 leaf_conformal_window_rows: Some(20),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "applies only when leaf_interval_kind is \"conformal\"",
@@ -561,6 +568,7 @@ fn config_refusals_and_byte_cap_accounting() {
         (
             HoeffdingTreeRegressorCfg {
                 leaf_quantiles: Some(LeafQuantileCfg::default()),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "leaf_quantiles applies only when leaf_interval_kind is \"quantile\"",
@@ -568,6 +576,7 @@ fn config_refusals_and_byte_cap_accounting() {
         (
             HoeffdingTreeRegressorCfg {
                 leaf_conformal_window_rows: Some(0),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "must be at least 1",
@@ -576,6 +585,7 @@ fn config_refusals_and_byte_cap_accounting() {
             HoeffdingTreeRegressorCfg {
                 leaf_interval: vec![0.9],
                 leaf_conformal_window_rows: Some(8),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "too short to identify coverage 0.9",
@@ -584,6 +594,7 @@ fn config_refusals_and_byte_cap_accounting() {
             HoeffdingTreeRegressorCfg {
                 leaf_interval: vec![0.95],
                 leaf_conformal_window_rows: Some(18),
+                leaf_prediction: crate::RegLeafPrediction::Mean,
                 ..base.clone()
             },
             "Raise leaf_conformal_window_rows to at least 19",
@@ -604,6 +615,7 @@ fn config_refusals_and_byte_cap_accounting() {
     HoeffdingTreeRegressorCfg {
         leaf_interval: vec![0.95],
         leaf_conformal_window_rows: Some(19),
+        leaf_prediction: crate::RegLeafPrediction::Mean,
         ..base
     }
     .validate()

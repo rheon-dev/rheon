@@ -471,6 +471,11 @@ pub(crate) fn over_state_cap_message(
             | ModelKind::SgtClassifier(_)
             | ModelKind::SgtRegressor(_) => ("its tree".to_string(), "Set max_depth"),
             ModelKind::AmRules(_) => ("its rules".to_string(), "Set max_rules"),
+            ModelKind::OnlineBaggingClassifier(_)
+            | ModelKind::OnlineBaggingRegressor(_)
+            | ModelKind::OnlineBoostingClassifier(_) => {
+                ("its members".to_string(), "Reduce n_models")
+            }
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

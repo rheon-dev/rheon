@@ -349,7 +349,8 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htr.max_depth, None);
     assert_eq!(htr.min_weight, 0.0);
     assert_eq!(htr.max_state_bytes, None);
-    assert_eq!(htr.leaf_prediction, RegLeafPrediction::Mean);
+    // Adaptive leaves, as the Python builder writes (the user, 2026-12-19).
+    assert_eq!(htr.leaf_prediction, RegLeafPrediction::Adaptive);
     assert_eq!(htr.leaf_model, LeafLinearCfg::default());
     assert_eq!(htr.leaf_quantiles, None);
     assert!(htr.leaf_interval.is_empty());
@@ -357,6 +358,16 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htr.leaf_conformal_window_rows, None);
     HoeffdingTreeRegressor::new(htr.clone()).unwrap();
     roundtrip_named(&htr, "HoeffdingTreeRegressorCfg::default()");
+    // A saved state omits `leaf_prediction` when its leaves are means, so a
+    // missing field keeps meaning `Mean` on load, whatever the default a new
+    // config takes (hard rule 5, tier (a)).
+    let mut mean = htr.clone();
+    mean.leaf_prediction = RegLeafPrediction::Mean;
+    let bytes = rmp_serde::to_vec_named(&mean).unwrap();
+    let text = format!("{:?}", rmpv::decode::read_value(&mut &bytes[..]).unwrap());
+    assert!(!text.contains("leaf_prediction"), "{text}");
+    let back: HoeffdingTreeRegressorCfg = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(back.leaf_prediction, RegLeafPrediction::Mean);
 
     // LeafLinearCfg
     let ll = LeafLinearCfg::default();

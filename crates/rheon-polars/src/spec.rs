@@ -71,6 +71,7 @@ mod arf;
 mod bandit;
 mod decay_defaults;
 mod dependence;
+mod ensemble;
 mod gmm;
 mod hat;
 mod kind;
@@ -90,6 +91,10 @@ pub use anomaly::{
 pub use arf::{ArfClassifierSpec, ArfRegressorSpec, arf_classifier_cfg, arf_regressor_cfg};
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
+pub use ensemble::{
+    OnlineBaggingClassifierSpec, OnlineBaggingRegressorSpec, OnlineBoostingClassifierSpec,
+    online_bagging_classifier_cfg, online_bagging_regressor_cfg, online_boosting_classifier_cfg,
+};
 pub use gmm::{GmmSpec, RegCovar};
 pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
 pub use krls::{KrlsSpec, krls_cfg};
@@ -2523,6 +2528,17 @@ pub enum ModelKind {
     /// `rheon_core::ArfRegressor`.
     #[serde(rename = "arf_regressor")]
     ArfRegressor(ArfRegressorSpec),
+    /// Online bagging over a base classifier
+    /// (`rheon_core::OnlineBaggingClassifier`).
+    #[serde(rename = "online_bagging_classifier")]
+    OnlineBaggingClassifier(OnlineBaggingClassifierSpec),
+    /// Online bagging over a base regressor (`rheon_core::OnlineBaggingRegressor`).
+    #[serde(rename = "online_bagging_regressor")]
+    OnlineBaggingRegressor(OnlineBaggingRegressorSpec),
+    /// Online boosting over a base classifier
+    /// (`rheon_core::OnlineBoostingClassifier`).
+    #[serde(rename = "online_boosting_classifier")]
+    OnlineBoostingClassifier(OnlineBoostingClassifierSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -3403,6 +3419,11 @@ impl Spec {
     /// it has learned alike (or forgets by a rule of its own), whatever
     /// `half_life` or `lam` hold.
     pub fn decays_nothing(&self) -> bool {
+        // A wrapper decays as its base does: its own sums by the base's
+        // factor.
+        if let Some(base) = self.base_spec() {
+            return base.is_ok_and(|b| b.decays_nothing());
+        }
         match &self.model {
             ModelKind::SeqTest { .. }
             | ModelKind::Rcov { .. }

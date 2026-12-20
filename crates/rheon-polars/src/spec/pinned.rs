@@ -18,7 +18,7 @@
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
 //! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
-//! `hoeffding_tree_regressor`'s `radius`, and
+//! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, and
 //! `hoeffding_tree_classifier`'s `split_test`),
 //! and choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
@@ -498,10 +498,17 @@ pub struct Pinned {
     /// given this one at its load ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refit_rule: Option<String>,
+    /// `hoeffding_tree_regressor`'s leaves where the spec gives no
+    /// `leaf_prediction`: `"adaptive"` (as the Python builder writes it);
+    /// 2.1.0 and 2.2.0 read `"mean"`. Schema 76's: a state of 74 or 75
+    /// holds every other pin and is given this one at its load
+    /// ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_prediction: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 37] = [
+pub const PINNED_KEYS: [&str; 38] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -539,6 +546,7 @@ pub const PINNED_KEYS: [&str; 37] = [
     "radius",
     "iv_floor",
     "refit_rule",
+    "leaf_prediction",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -657,6 +665,12 @@ macro_rules! plain_keys {
         $m!(radius, ex_radius, put_radius, d_radius);
         $m!(iv_floor, ex_iv_floor, put_iv_floor, d_iv_floor);
         $m!(refit_rule, ex_none, put_none, d_refit_rule);
+        $m!(
+            leaf_prediction,
+            ex_leaf_prediction,
+            put_leaf_prediction,
+            d_leaf_prediction
+        );
     };
 }
 
@@ -865,6 +879,12 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_gate_form(Era::Released);
             }
         }
+        // Nor `hoeffding_tree_regressor`'s leaves, which were means.
+        if schema < LEAF_PREDICTION_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_leaf_prediction(Era::Released);
+            }
+        }
         return;
     }
     for s in specs {
@@ -908,6 +928,13 @@ pub(crate) const GATE_FORM_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= GATE_FORM_PINNED_FROM_SCHEMA);
 
+/// The schema from which a saved `hoeffding_tree_regressor` spec holds its
+/// `leaf_prediction` pin: 74 and 75 (2.2.0) read mean leaves where the spec
+/// gave none.
+pub(crate) const LEAF_PREDICTION_PINNED_FROM_SCHEMA: u32 = 76;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= LEAF_PREDICTION_PINNED_FROM_SCHEMA);
+
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
 impl Spec {
@@ -941,6 +968,17 @@ impl Spec {
             && let Some(v) = self.d_error_inflation_form(era)
         {
             self.pinned.get_or_insert_default().error_inflation_form = Some(v);
+        }
+    }
+
+    /// Pin `leaf_prediction` at `era`'s value on a `hoeffding_tree_regressor`
+    /// spec that leaves it out and holds no pin of it.
+    pub(crate) fn pin_leaf_prediction(&mut self, era: Era) {
+        if self.ex_leaf_prediction().is_none()
+            && self.pins().is_none_or(|p| p.leaf_prediction.is_none())
+            && let Some(v) = self.d_leaf_prediction(era)
+        {
+            self.pinned.get_or_insert_default().leaf_prediction = Some(v);
         }
     }
 
@@ -1368,6 +1406,19 @@ impl Spec {
         match &self.model {
             ModelKind::HoeffdingTreeClassifier(t) => t.split_test.clone(),
             _ => None,
+        }
+    }
+
+    fn ex_leaf_prediction(&self) -> Option<String> {
+        match &self.model {
+            ModelKind::HoeffdingTreeRegressor(t) => t.leaf_prediction.clone(),
+            _ => None,
+        }
+    }
+
+    fn put_leaf_prediction(&mut self, v: String) {
+        if let ModelKind::HoeffdingTreeRegressor(t) = &mut self.model {
+            t.leaf_prediction = Some(v);
         }
     }
 
@@ -1900,6 +1951,16 @@ impl Spec {
         }
     }
 
+    fn d_leaf_prediction(&self, era: Era) -> Option<String> {
+        matches!(self.model, ModelKind::HoeffdingTreeRegressor(_)).then(|| match era {
+            Era::Current => rheon_core::HoeffdingTreeRegressorCfg::default()
+                .leaf_prediction
+                .name()
+                .into(),
+            Era::Released => "mean".into(),
+        })
+    }
+
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
             Num(match era {
@@ -2189,6 +2250,22 @@ impl Spec {
             .unwrap_or("class_means")
     }
 
+    /// `hoeffding_tree_regressor`'s leaves: given, pinned, or the code's
+    /// default (`"adaptive"`; 2.1.0 and 2.2.0 read `"mean"`).
+    pub(crate) fn tree_leaf_prediction_or_default(&self) -> String {
+        if let Some(w) = self.ex_leaf_prediction() {
+            return w;
+        }
+        self.pins()
+            .and_then(|p| p.leaf_prediction.clone())
+            .unwrap_or_else(|| {
+                rheon_core::HoeffdingTreeRegressorCfg::default()
+                    .leaf_prediction
+                    .name()
+                    .into()
+            })
+    }
+
     /// `sgd`'s power: given, pinned, or resolved from the decay
     /// (`1.0` under the decay-matched default, else `0.5`).
     pub(crate) fn sgd_power_or_default(&self) -> f64 {
@@ -2340,7 +2417,8 @@ mod tests {
     /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
     /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
     /// - `max_error_inflation`: `rls` and linear-Gaussian `kalman` from `inf` to `√2`, on the bound (PLAN 763).
-    const MOVED: [&str; 26] = [
+    /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
+    const MOVED: [&str; 27] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2351,6 +2429,7 @@ mod tests {
         "hac_kernel",
         "iv_floor",
         "l2",
+        "leaf_prediction",
         "learning_rate",
         "limits",
         "max_error_inflation",
@@ -2386,7 +2465,7 @@ m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"ident
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
 o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"power":0.5}
 p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
-q: {"max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
+q: {"leaf_prediction":"mean","max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
 "#;
@@ -2460,6 +2539,7 @@ s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","rid
             radius: Some(RadiusPin::Auto),
             iv_floor: Some(IvFloorPin::Pilot),
             refit_rule: Some(String::new()),
+            leaf_prediction: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

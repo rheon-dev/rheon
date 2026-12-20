@@ -221,6 +221,12 @@ impl Spec {
                 "a forest of decision trees pools its trees' leaves rather than fitting a linear \
                  model with a Gram matrix"
             }
+            ModelKind::OnlineBaggingClassifier(_)
+            | ModelKind::OnlineBaggingRegressor(_)
+            | ModelKind::OnlineBoostingClassifier(_) => {
+                "an ensemble pools its members' predictions rather than fitting a linear \
+                 model with a Gram matrix"
+            }
             ModelKind::AmRules(_) => {
                 "a rule set partitions the feature space by conjunctions of thresholds rather \
                  than fitting a linear model with a Gram matrix"

@@ -2944,3 +2944,31 @@ sets were regenerated with a `glm_slide` case. `tests/test_released_state.py`
 holds it (`REPLAYED`, checked by `_own_size`; `full_glm` by its `OWN_SIZE`
 entry, whose floor and break checks leave a row of `OWN_SIZE_GATES` to
 `_own_size`).
+
+A ninetieth, granted by the user 2026-12-19 ("Exception granted"; the
+user's decision of the same day, "Adaptive everywhere", moves the default,
+and this grants the relaxation of the frozen check below). A `hoeffding_tree_regressor` spec that leaves out
+`leaf_prediction` now reads adaptive leaves on every surface (the command
+line, a raw spec table, a raw base table), as the Python builder always
+wrote; before schema 76 it read mean leaves. Which files: a released bank
+(2.1.0 or 2.2.0) with such a spec, among the frozen sets
+`v75/bank_hoeffding_tree` (and `v72/bank_hoeffding_tree`, already held by
+the w2 seeding's exception, which compares it with no current bytes). The
+model's own state is untouched: a tree with mean leaves writes no
+`leaf_prediction` and reads a missing one as mean (the field's serde
+default stays `Mean`; only the default a new config takes moved), so every
+released tree state, alone or in a bank, keeps its leaves (tier (a)). A
+bank's spec is pinned at its load to `leaf_prediction = "mean"`
+(`pin_released`, from schema 76 on as `LEAF_PREDICTION_PINNED_FROM_SCHEMA`),
+so a group met after the load grows the leaves its existing groups have.
+What continues: everything, to the bit; the kept state loads, re-saves
+bytes that load back the same, holds `"mean"` in each such spec's pins, and
+goes on to the bit of its frozen continuation. What restarts: nothing. The
+relaxation: such a kept state does not save the current fixture's bytes of
+the same case, which was built with adaptive leaves.
+`crates/rheon-polars/tests/state_fixtures_extra/leaf_prediction_kept.rs`
+holds it (`kept`, `tier_a`, `since`, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+and its frames check). The current sets `bank_hoeffding_tree`,
+`bank_pinned` and `bank_online_ensembles` were regenerated (schema 76,
+which no release carried).

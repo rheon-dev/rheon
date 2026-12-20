@@ -1578,6 +1578,11 @@ impl Spec {
             ModelKind::ArfRegressor(_) => {
                 crate::spec::arf::validate_arf_regressor(self, decay_key, no);
             }
+            ModelKind::OnlineBaggingClassifier(_)
+            | ModelKind::OnlineBaggingRegressor(_)
+            | ModelKind::OnlineBoostingClassifier(_) => {
+                crate::spec::ensemble::validate_wrapper(self, no);
+            }
             ModelKind::SgtClassifier(t) => {
                 crate::spec::sgt::validate_sgt_classifier(self, t, decay_key, no);
             }

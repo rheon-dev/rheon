@@ -1028,6 +1028,16 @@ N_EFF_ARGS: dict[str, dict] = {
     "spectral": {"periods": ["8s", "3s"]},
     # A slot of the clock, which a temporal clock needs as a duration.
     "sarima": {"spacing": "1d"},
+    # A decaying base, whose factor the wrapper's own sums take.
+    "online_bagging_classifier": {
+        "label": "lab",
+        "base": {"type": "ew_class", "precision_prior": 1e-3},
+    },
+    "online_bagging_regressor": {"base": {"type": "ewridge"}},
+    "online_boosting_classifier": {
+        "label": "lab",
+        "base": {"type": "ew_class", "precision_prior": 1e-3},
+    },
 }
 
 #: Every kind -- each emits ``weight_sum`` -- with what it needs besides a

@@ -379,6 +379,14 @@ class TestOutputSchemaStability:
         ("amrules", {"features": ["x0", "x1"], "half_life": None}),
         ("arf_regressor", {"features": ["x0", "x1"], "half_life": None}),
         (
+            "online_bagging_regressor",
+            {
+                "features": ["x0", "x1"],
+                "half_life": None,
+                "base": {"type": "hoeffding_tree_regressor"},
+            },
+        ),
+        (
             "sarima",
             {"features": ["x0", "x1"], "order": (1, 0, 0), "half_life": None, "max_se": 1e3},
         ),

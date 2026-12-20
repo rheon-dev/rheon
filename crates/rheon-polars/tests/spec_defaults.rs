@@ -541,6 +541,36 @@ fn core_default_configs_align_with_resolved_spec_defaults() {
     assert_eq!(ev_cfg, EvidenceCfg::default());
 }
 
+/// A config that leaves `leaf_prediction` out gets the adaptive leaves the
+/// Python builder writes and the docs name the default (the user,
+/// 2026-12-19: "Adaptive everywhere"). It got mean leaves, so a TOML config,
+/// and a raw table as a wrapper's base, fit a different tree from the same
+/// spec built in Python.
+#[test]
+fn a_tree_regression_config_without_leaf_prediction_gets_adaptive_leaves() {
+    // A tree takes no half-life, so the spec is written out whole.
+    let tree = |model: &str| {
+        resolved(&format!(
+            "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\", \"x1\"]\n\n[model]\n\
+             type = \"hoeffding_tree_regressor\"\n{model}"
+        ))
+    };
+    let r = tree("");
+    assert_eq!(r["model"]["leaf_prediction"], "adaptive", "{r}");
+    let cfg: rheon_core::HoeffdingTreeRegressorCfg =
+        serde_json::from_value(r["model"].clone()).unwrap();
+    assert_eq!(cfg.leaf_prediction, rheon_core::RegLeafPrediction::Adaptive);
+    assert_eq!(
+        rheon_core::HoeffdingTreeRegressorCfg::default().leaf_prediction,
+        rheon_core::RegLeafPrediction::Adaptive
+    );
+    // A word given is kept.
+    let mean = tree("leaf_prediction = \"mean\"");
+    let cfg: rheon_core::HoeffdingTreeRegressorCfg =
+        serde_json::from_value(mean["model"].clone()).unwrap();
+    assert_eq!(cfg.leaf_prediction, rheon_core::RegLeafPrediction::Mean);
+}
+
 /// Review 2026-12-11, GAP2-01: `resolved_defaults` must succeed for every
 /// model kind with every optional bound combination (none / one-sided lo /
 /// one-sided hi / mixed / both / sum alone / simplex) and every infinite

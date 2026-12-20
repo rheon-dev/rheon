@@ -851,6 +851,7 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
     # `holt` fits a level and a trend, `isotonic` a curve, and trees and forests partition features:
     # none has a linear intercept. `sarima` is `SARIMAX`'s `trend="n"`, a constant
     # being a feature of ones. `bandit` fits a per-arm linear model with an intercept.
+    # The online wrappers take their base's, here a tree's.
     inert = (frozenset(MINIMAL) - REGRESSIONS - {"bandit"}) | {
         "holt",
         "isotonic",
@@ -860,9 +861,10 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
         "sgt_regressor",
         "amrules",
         "arf_regressor",
+        "online_bagging_regressor",
         "sarima",
     }
-    assert len(inert) == 41, sorted(inert)
+    assert len(inert) == 44, sorted(inert)
 
     def run(name, flag):
         spec = {**_build(name), "fit_intercept": flag}

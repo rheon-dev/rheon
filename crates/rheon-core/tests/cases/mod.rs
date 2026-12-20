@@ -7221,6 +7221,7 @@ pub fn all() -> Vec<Case> {
     .chain(sgt::cases())
     .chain(amrules::cases())
     .chain(arf::cases())
+    .chain(ensemble::cases())
     .chain(hmm_switching::cases())
     .collect()
 }
@@ -7344,6 +7345,7 @@ fn hoeffding_tree_regressor_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeRe
         max_depth: None,
         min_weight: 2.0,
         max_state_bytes,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     }
 }
@@ -7845,6 +7847,7 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 mod amrules;
 mod arf;
 mod corrchange_clock;
+mod ensemble;
 mod ewm_moments_cfgs;
 mod gate_bound;
 mod hat;

@@ -15,5 +15,7 @@ CLASSIFIERS = frozenset(
         "hat_classifier",
         "sgt_classifier",
         "arf_classifier",
+        "online_bagging_classifier",
+        "online_boosting_classifier",
     }
 )

@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Nine models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Eleven models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -14,6 +14,8 @@ Nine models assign each row to a cluster discovered from features alone or to a 
 | [`hat_classifier`](#hat_classifier--hoeffding-adaptive-tree-classification) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | class boundaries that move over the stream |
 | [`sgt_classifier`](#sgt_classifier--stochastic-gradient-tree-classification) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear class boundaries split by a test of the log-loss itself |
 | [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | moving class boundaries, voted by a forest |
+| [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use, steadier or following moving boundaries |
+| [`online_boosting_classifier`](#online_boosting_classifier--online-boosting-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use that underfits |
 
 ### `kmeans` — exponentially weighted k-means
 
@@ -749,6 +751,136 @@ tree   classed right after the turn: 0.945
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no background tree is started; the trees go on learning their class counts and detectors. Loading a saved forest under a smaller `max_state_bytes` sheds observers to fit; a forest whose structure alone is larger is refused.
 
 **Against river.** Over 10 seeds of 2,000 rows whose classes swap halfway, tail error `0.050` against river 0.26.1's `0.051`.
+
+### `online_bagging_classifier` — online bagging of a classifier
+
+*API:* [`rheon.spec.online_bagging_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_classifier) — *Rust:* [`ensemble/bagging.rs`](../../crates/rheon-core/src/ensemble/bagging.rs) — *Outputs:* [fields](../OUTPUTS.md#online_bagging_classifier)
+
+Online bagging (Oza and Russell, 2001) of a base classifier: `n_models` copies of the base, each learning every row a Poisson number of times, so that the copies differ as bootstrap resamples do. The emitted probabilities are the copies' mean, calibrated. Under `method="adwin"` (Bifet et al., 2009) each copy watches its own error with an ADWIN detector, and when one finds a rise, the copy with the highest error is replaced by a fresh copy of the base. `method="leveraging"` (Bifet et al., 2010) adds detectors and a heavier resample. `rheon.spec.online_bagging(spec)` builds the same spec from a base's finished spec.
+
+| property | specification |
+|---|---|
+| **Use when** | A classifier you already use should be steadier, or should follow class boundaries that move; use [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) for a forest whose trees also split on random feature subsets, or [`online_boosting_classifier`](#online_boosting_classifier--online-boosting-of-a-classifier) when the base underfits. |
+| **Inputs & outputs** | `features`, `label`, `classes`, `base` → `class`, `p_<label>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
+| **The base** | A model table, `{"type": "hoeffding_tree_classifier", "grace_period": 50}`: `ew_class`, `hoeffding_tree_classifier`, `hat_classifier` (with `bootstrap_sampling` off), or on two classes `sgd` or `ftrl` under the logistic loss. A base that draws random numbers of its own would draw the same numbers in every copy, so it is refused. |
+| **Cost & state** | A row reads and steps each copy `k` times for its draw `k`, steps a detector a copy, and reads the calibration's 105 maps once a class. The wrapper holds `64` bytes, the base once as the copy a replacement starts from, per copy `8` bytes and its detector's `1,040`, the lean `16` and the calibration `864`; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
+| **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on its own weight; the copies hold none. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_bagging_classifier). Its parameter names are river's `ensemble.BaggingClassifier`'s, `ADWINBaggingClassifier`'s and `LeveragingBaggingClassifier`'s.
+
+#### The update
+
+A row of class $c$ and weight $w$, after its read, gives copy $i$ the error $e_i = 1$ if its pre-row class differs from $c$, else $0$, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value` (`1`, or `6` under leveraging bagging, whose `leveraging_rule` sets other draws). The pool is the mean of the copies' probabilities, and the emitted forecast maps it through a Bayes mixture over a grid of 105 maps
+
+```math
+q_k = (1 - g)\,\frac{p_k^{\,b}}{\sum_c p_c^{\,b}} + \frac{g}{K}
+```
+
+with temperatures $b$ from $1/4$ to $32$ and floors $g$ from $0$ to $1/2$, whose posterior returns a share to the uniform prior after each labeled row. Where the base decays nothing, the share falls as $1/(t + 1)$, and the calibration's log loss is at most $\ln 105 + \ln T$ above the best single map's over $T$ rows. Under a decay $\lambda_d$ a step, the share tends to $1 - \lambda_d$: the prior that the right map changes at the rate the decay declares. The class is decided on the pool, before the calibration, which keeps the order of the classes.
+
+#### Example
+
+**Bag a tree under ADWIN, and follow a boundary that turns over halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Class "pos" where x0 + x1 is above 0, until the boundary turns over halfway;
+# x2 and x3 are noise.
+rng = np.random.default_rng(7)
+n = 6_000
+x = rng.uniform(-1.0, 1.0, (n, 4))
+flip = np.arange(n) >= n // 2
+lab = np.where((x[:, 0] + x[:, 1] > 0) ^ flip, "pos", "neg")
+df = pl.DataFrame({f"x{j}": x[:, j] for j in range(4)} | {"lab": lab})
+
+# One tree, and ten copies of it under ADWIN.
+kw = dict(features=["x0", "x1", "x2", "x3"], label="lab", classes=["neg", "pos"])
+tree = rp.spec.hoeffding_tree_classifier("tree", **kw)
+bag = rp.spec.online_bagging(rp.spec.hoeffding_tree_classifier("bag", **kw), method="adwin")
+out = rp.ModelBank([tree, bag]).fit_predict(df).tail(1_000)
+for name in ("tree", "bag"):
+    right = (out[name].struct.field("class").cast(pl.String) == out["lab"]).mean()
+    print(f"{name:4} classed right after the turn: {right:.3f}")
+```
+
+```text
+tree classed right after the turn: 0.966
+bag  classed right after the turn: 0.976
+```
+
+#### Notes
+
+**At the cap.** The copies give up what they can to fit their share (a tree's leaf observers), and a copy whose structure alone is larger than its share is refused at the start, naming the `n_models` that would fit. Loading a saved ensemble under a smaller `max_state_bytes` sheds what each copy can.
+
+**Against river.** Over 50 streams of 2,000 rows, the log loss of the bag, the ADWIN bag and leveraging bagging over Hoeffding trees is river 0.26.1's within three paired standard errors, where both read the same leaves.
+
+### `online_boosting_classifier` — online boosting of a classifier
+
+*API:* [`rheon.spec.online_boosting_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_boosting_classifier) — *Rust:* [`ensemble/boosting.rs`](../../crates/rheon-core/src/ensemble/boosting.rs) — *Outputs:* [fields](../OUTPUTS.md#online_boosting_classifier)
+
+Online boosting (Oza and Russell, 2001) of a base classifier: `n_models` copies of the base in a chain. Each row passes down the chain with a weight that grows where the copies before missed it, so each copy learns the rows the earlier ones got wrong. The copies vote by their accuracy, and the vote is calibrated as [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s pool is. `method="adwin"` replaces the worst copy when a detector finds a rise in its error. `method="bole"` (de Barros et al., 2016) is boosting-like online learning ensembles: a looser error bound, and copies taken in a random order each row. `rheon.spec.online_boosting(spec)` builds the same spec from a classifier's finished spec.
+
+| property | specification |
+|---|---|
+| **Use when** | A classifier you already use underfits: one tree too shallow for a curved boundary, or a linear classifier on a boundary that is not; use [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier) to steady a base that overfits. |
+| **Inputs & outputs** | `features`, `label`, `classes`, `base` → `class`, `p_<label>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
+| **The base** | As [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s. |
+| **Cost & state** | A row reads each copy, steps each `k` times for its draw `k` and, under a detector, steps one a copy; the copies' right and wrong weights are `16` bytes a copy. State as [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s. |
+| **Decay & window** | The spec's `half_life` or `lam` is the base's; the wrapper's sums, the copies' right and wrong weights among them, take the same factor, so a copy's error rate is read over the rows its fit is. Refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper; the copies hold none. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_boosting_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_boosting_classifier). Its parameter names are river's `ensemble.AdaBoostClassifier`'s and `BOLEClassifier`'s.
+
+#### The update
+
+A row of class $c$ and weight $w$ starts down the chain at $\lambda = 1$. Copy $i$ learns the row at weight $w$, $k_i \sim \text{Poisson}(\lambda)$ times, and then reads it: if right, its right weight $C_i$ gains $\lambda w$ and $\lambda \leftarrow \lambda (C_i + E_i) / (2 C_i)$; if wrong, its wrong weight $E_i$ gains $\lambda w$ and $\lambda \leftarrow \lambda (C_i + E_i) / (2 E_i)$. With $e_i = E_i / (C_i + E_i)$, copy $i$ votes
+
+```math
+v_i = \ln\frac{1 - e_i}{e_i} + \ln(K - 1)
+```
+
+for $K$ classes, and not at all at $e_i \ge$ `error_bound`. The pool is the vote-weighted mean of the copies' probabilities, then calibrated.
+
+#### Example
+
+**Boost a tree on a curved boundary.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Class "up" above a sine curve.
+rng = np.random.default_rng(11)
+n = 6_000
+x = rng.uniform(-1.0, 1.0, (n, 2))
+lab = np.where(np.sin(3.0 * x[:, 0]) > x[:, 1], "up", "down")
+df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "lab": lab})
+
+# One tree, and ten copies of it boosted.
+kw = dict(features=["x0", "x1"], label="lab", classes=["down", "up"])
+tree = rp.spec.hoeffding_tree_classifier("tree", **kw)
+boost = rp.spec.online_boosting(rp.spec.hoeffding_tree_classifier("boost", **kw))
+out = rp.ModelBank([tree, boost]).fit_predict(df).tail(1_000)
+for name in ("tree", "boost"):
+    right = (out[name].struct.field("class").cast(pl.String) == out["lab"]).mean()
+    print(f"{name:5} classed right: {right:.3f}")
+```
+
+```text
+tree  classed right: 0.945
+boost classed right: 0.974
+```
+
+#### Notes
+
+**At the cap.** As [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s.
+
+**Against river.** Over 50 streams of 2,000 rows, the log loss of Oza and Russell's boosting and of BOLE over Hoeffding trees is river 0.26.1's within three paired standard errors, where both read the same leaves and treat a copy worse than chance alike.
 
 ## Where to go next
 

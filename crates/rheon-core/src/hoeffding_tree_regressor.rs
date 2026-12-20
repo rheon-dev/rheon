@@ -94,6 +94,8 @@ const REG_LEAF_BYTES: u64 = 51;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
+/// Whether `leaf_prediction` is the form a saved config leaves out: `Mean`,
+/// which a missing field reads as (not the default a new config takes).
 fn is_default_leaf_pred(p: &RegLeafPrediction) -> bool {
     *p == RegLeafPrediction::Mean
 }
@@ -136,7 +138,10 @@ pub struct HoeffdingTreeRegressorCfg {
     pub min_weight: f64,
     /// Per-group packed state cap in bytes (`None` = 256 KB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
-    /// Leaf prediction mode (`Mean` default, `Model`, or `Adaptive`).
+    /// Leaf prediction mode: `Adaptive` (a new config's default), `Model`
+    /// or `Mean`. A saved config omits `Mean`, and a missing field reads as
+    /// `Mean`: that meaning is the file's, so it stays when the default a
+    /// new config takes moves (hard rule 5, tier (a)).
     #[serde(default, skip_serializing_if = "is_default_leaf_pred")]
     pub leaf_prediction: RegLeafPrediction,
     /// Online linear leaf settings (used when `leaf_prediction != Mean`).
@@ -177,7 +182,7 @@ impl Default for HoeffdingTreeRegressorCfg {
             max_depth: None,
             min_weight: 0.0,
             max_state_bytes: None,
-            leaf_prediction: RegLeafPrediction::Mean,
+            leaf_prediction: RegLeafPrediction::Adaptive,
             leaf_model: LeafLinearCfg::default(),
             leaf_quantiles: None,
             leaf_interval: Vec::new(),

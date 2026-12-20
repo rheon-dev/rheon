@@ -358,10 +358,9 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         ));
     };
     let d = HoeffdingTreeRegressorCfg::default();
-    let leaf_prediction = match t.leaf_prediction.as_deref() {
-        None => d.leaf_prediction,
-        Some(w) => RegLeafPrediction::parse(w)?,
-    };
+    // Given, pinned (a bank saved before the default moved keeps its mean
+    // leaves), or the code's.
+    let leaf_prediction = RegLeafPrediction::parse(&spec.tree_leaf_prediction_or_default())?;
     let dm = LeafLinearCfg::default();
     let leaf_model = LeafLinearCfg {
         kind: match t.leaf_model.as_deref() {

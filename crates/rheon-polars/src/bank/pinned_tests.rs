@@ -949,7 +949,7 @@ fn schema_72_hoeffding_tree_regressor_keeps_released_radius_on_load() {
         r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     let htr_210 = spec(
-        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.25}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.25, "leaf_prediction": "mean"}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     // Scale features down by 1e-3 so adaptive and fixed radius=0.25 diverge sharply.
     let scaled_rows = |from: usize, n: usize| -> DataFrame {
@@ -965,8 +965,9 @@ fn schema_72_hoeffding_tree_regressor_keeps_released_radius_on_load() {
     let bytes_210 = b210.save_bytes().unwrap();
     let went_on_210 = fit(&mut b210, &scaled_rows(SAVED_AT, MORE));
 
-    // Strip pins, set version=72, and drop explicit `radius` from the saved spec
-    // so it matches a 2.1.0 file saved with default `radius`.
+    // Strip pins, set version=72, and drop explicit `radius` and
+    // `leaf_prediction` (2.1.0's mean leaves) from the saved spec so it
+    // matches a 2.1.0 file saved with both left to the default.
     let old_htr = {
         let mut v = rmpv::decode::read_value(&mut &as_schema_72(&bytes_210)[..]).unwrap();
         let rmpv::Value::Map(m) = &mut v else {
@@ -983,7 +984,9 @@ fn schema_72_hoeffding_tree_regressor_keeps_released_radius_on_load() {
                 for (sk, sv) in sm.iter_mut() {
                     if sk.as_str() == Some("model") {
                         let rmpv::Value::Map(mm) = sv else { panic!() };
-                        mm.retain(|(mk, _)| mk.as_str() != Some("radius"));
+                        mm.retain(|(mk, _)| {
+                            !matches!(mk.as_str(), Some("radius" | "leaf_prediction"))
+                        });
                     }
                 }
             }

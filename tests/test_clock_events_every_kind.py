@@ -113,6 +113,8 @@ OTHER_KINDS = sorted(
         "hat_classifier",
         "sgt_classifier",
         "arf_classifier",
+        "online_bagging_classifier",
+        "online_boosting_classifier",
         "bandit",
         "half_space_trees",
         "random_cut_forest",
@@ -448,6 +450,9 @@ STEP_BLIND: frozenset[str] = frozenset(
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "online_bagging_classifier",
+        "online_bagging_regressor",
+        "online_boosting_classifier",
         "half_space_trees",
         "random_cut_forest",
     }
@@ -600,6 +605,9 @@ GROUP_SEEDED = frozenset(
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "online_bagging_classifier",
+        "online_bagging_regressor",
+        "online_boosting_classifier",
     }
 )
 #: The fields each group-seeded kind's draws decide, by their prefixes: the
@@ -616,6 +624,11 @@ DRAWN = {
     "amrules": ("pred_", "resid_"),
     "arf_classifier": ("class", "p_"),
     "arf_regressor": ("pred_", "resid_"),
+    # A wrapper withholds until a member has read a row, which its draws
+    # decide.
+    "online_bagging_classifier": ("class", "p_", "withheld_reason"),
+    "online_bagging_regressor": ("pred_", "resid_", "withheld_reason"),
+    "online_boosting_classifier": ("class", "p_", "withheld_reason"),
 }
 
 

@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Eleven models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Twelve models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -16,6 +16,7 @@ Eleven models forecast time series from their own past or fit nonlinear relation
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
+| [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regression-model) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`); the trees refuse it | refused | a regression model you already use, steadier or following a relation that moves |
 
 ### `holt` — Holt's linear trend
 
@@ -943,6 +944,63 @@ blind  MAE after the flip: 0.191
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no background tree is started; the trees go on learning their leaf sums, leaf models and detectors. Loading a saved forest under a smaller `max_state_bytes` sheds observers to fit; a forest whose structure alone is larger is refused.
 
 **Against river.** Over 10 seeds of 2,000 rows of two linear pieces whose sign flips halfway, tail MAE `0.19` against river 0.26.1's `0.61`, lower on all 10.
+
+### `online_bagging_regressor` — online bagging of a regression model
+
+*API:* [`rheon.spec.online_bagging_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_regressor) — *Rust:* [`ensemble/bagging.rs`](../../crates/rheon-core/src/ensemble/bagging.rs) — *Outputs:* [fields](../OUTPUTS.md#online_bagging_regressor)
+
+Online bagging (Oza and Russell, 2001) of a base regression model: `n_models` copies of the base, each learning every row a Poisson number of times, so that the copies differ as bootstrap resamples do; the prediction is their mean or median. Under `method="adwin"` each copy watches its absolute error with an ADWIN detector, and when one finds a rise, the copy with the highest error is replaced by a fresh copy of the base; `method="leveraging"` adds a heavier resample. `rheon.spec.online_bagging(spec)` builds the same spec from a base's finished spec.
+
+| property | specification |
+|---|---|
+| **Use when** | A regression model you already use should be steadier, or should follow a relation that moves; use [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) for a forest whose trees also split on random feature subsets. |
+| **Inputs & outputs** | `targets`, `features`, `base` → `pred_<t>`, `resid_<t>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
+| **The base** | A model table: `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `hoeffding_tree_regressor`, or `hat_regressor` with `bootstrap_sampling` off. A base that draws random numbers of its own would draw the same numbers in every copy, so it is refused. |
+| **Cost & state** | A row reads and steps each copy `k` times for its draw `k` and steps a detector a copy. The wrapper holds `64` bytes, the base once, per copy `8` bytes and its detector's `1,040`, and a weight a target; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
+| **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on each target's own weight; the copies hold none. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_bagging_regressor). Its parameter names are river's `ensemble.BaggingRegressor`'s.
+
+#### The update
+
+A row of targets $y$ and weight $w$, after its read, gives copy $i$ the error $e_i$, the mean over the targets of $|y_t - \hat y_{i,t}|$ from its pre-row prediction, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the mean (`aggregation="mean"`, the default) or median of the copies' predictions, over the copies that read.
+
+#### Example
+
+**Bag a tree under ADWIN, and follow a relationship whose sign flips halfway.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Two linear pieces split at x0 = 0, their sign flipped halfway.
+rng = np.random.default_rng(5)
+n = 6_000
+x0, x1 = rng.uniform(-2.0, 2.0, (2, n))
+sign = np.where(np.arange(n) < n // 2, 1.0, -1.0)
+y = sign * np.where(x0 > 0.0, 2.0 + x1, -1.0 - x1) + 0.1 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+# One tree, and ten copies of it under ADWIN.
+kw = dict(targets=["y"], features=["x0", "x1"])
+tree = rp.spec.hoeffding_tree_regressor("tree", **kw)
+bag = rp.spec.online_bagging(rp.spec.hoeffding_tree_regressor("bag", **kw), method="adwin")
+out = rp.ModelBank([tree, bag]).fit_predict(df).tail(1_000)
+for name in ("tree", "bag"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:4} MAE after the flip: {mae:.3f}")
+```
+
+```text
+tree MAE after the flip: 0.282
+bag  MAE after the flip: 0.151
+```
+
+#### Notes
+
+**At the cap.** The copies give up what they can to fit their share, and a copy whose structure alone is larger than its share is refused at the start. Loading a saved ensemble under a smaller `max_state_bytes` sheds what each copy can.
 
 ## Where to go next
 

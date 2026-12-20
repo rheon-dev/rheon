@@ -634,6 +634,23 @@ BUILDERS = {
     rp.spec.amrules: dict(half_life=None),
     rp.spec.arf_classifier: dict(targets=None, half_life=None, label="y", classes=["a", "b"]),
     rp.spec.arf_regressor: dict(half_life=None),
+    rp.spec.online_bagging_classifier: dict(
+        targets=None,
+        half_life=None,
+        label="y",
+        classes=["a", "b"],
+        base={"type": "hoeffding_tree_classifier"},
+    ),
+    rp.spec.online_bagging_regressor: dict(
+        half_life=None, base={"type": "hoeffding_tree_regressor"}
+    ),
+    rp.spec.online_boosting_classifier: dict(
+        targets=None,
+        half_life=None,
+        label="y",
+        classes=["a", "b"],
+        base={"type": "hoeffding_tree_classifier"},
+    ),
     rp.spec.bandit: dict(targets=None, arm="arm", arms=["a", "b"], reward="y"),
     rp.spec.half_space_trees: dict(features=["x0", "y"], targets=None, half_life=None),
     rp.spec.random_cut_forest: dict(features=["x0", "y"], targets=None, half_life=None),

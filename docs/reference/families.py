@@ -118,6 +118,8 @@ FAMILIES: tuple[Family, ...] = (
                 "sgt_regressor",
                 "amrules",
                 "arf_regressor",
+                "online_bagging_regressor",
+                "online_bagging",
             )
         ),
     ),
@@ -170,6 +172,9 @@ FAMILIES: tuple[Family, ...] = (
                 "hat_classifier",
                 "sgt_classifier",
                 "arf_classifier",
+                "online_bagging_classifier",
+                "online_boosting_classifier",
+                "online_boosting",
             )
         ),
     ),

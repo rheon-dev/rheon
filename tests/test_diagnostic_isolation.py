@@ -157,6 +157,13 @@ KINDS: dict[str, Builder] = {
         n_models=3,
         grace_period=20.0,
     ),
+    # Copies of a tree, as the registry's entry: no decay, no coefficients.
+    "online_bagging_regressor": lambda **kw: rp.spec.online_bagging_regressor(
+        "m",
+        **{k: v for k, v in kw.items() if k not in ("coef_every", "half_life")},
+        base={"type": "hoeffding_tree_regressor", "grace_period": 20.0},
+        n_models=3,
+    ),
     # One lag of every target beside the features.
     "vector_ar": lambda **kw: rp.spec.vector_ar("m", lags=1, **kw),
     # The features as regressors of an AR(1). The bound loose: this checks

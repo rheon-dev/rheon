@@ -9609,6 +9609,39 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."online_bagging_classifier.flip"]
+tests = [
+    "tests/test_online_bagging_classifier.py::test_flip_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."online_bagging_regressor.flip"]
+tests = [
+    "tests/test_online_bagging_regressor.py::test_flip_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."online_boosting_classifier.curve"]
+tests = [
+    "tests/test_online_boosting_classifier.py::test_curve_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."online_bagging_classifier.flip.tail_error_after_a_change"]
+ideal = 0.0
+n = 50
+
+[case."online_bagging_regressor.flip.tail_mae_above_the_noise"]
+ideal = 0.0
+n = 50
+
+[case."online_boosting_classifier.curve.tail_error"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

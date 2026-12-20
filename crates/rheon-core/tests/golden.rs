@@ -1698,6 +1698,7 @@ fn hoeffding_tree_regressor_golden() {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        leaf_prediction: rheon_core::RegLeafPrediction::Mean,
         ..Default::default()
     })
     .unwrap();
@@ -2155,6 +2156,218 @@ fn arf_regressor_golden() {
         assert!(m.n_drifts_detected() > 0, "the turn should be detected");
     }
     check_bits("arf_regressor", &got, GOLDEN_ARF_REGRESSOR);
+}
+
+/// A 3-class stream for the online wrappers' goldens: the classes turn
+/// halfway, every 29th label is missing, every 13th row weighs 0, and the
+/// weights cycle 0.5, 1, 1.5, so the calibration reads a likelihood to a
+/// power below 1. The pooled read is pinned at four rows.
+fn ensemble_classes<M: OnlineModel>(m: &mut M) -> Vec<f64> {
+    let mut got = Vec::new();
+    let mut s = 20261219u64;
+    for i in 0..600 {
+        let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+        let c = f64::from(u8::from(x[0] > x[1])) + f64::from(u8::from(x[0] + x[1] > 0.0));
+        let c = if i < 300 { c } else { (c + 1.0) % 3.0 };
+        let y = [(i % 29 != 5).then_some(c)];
+        let w = if i % 13 == 4 {
+            0.0
+        } else {
+            0.5 + 0.5 * (i % 3) as f64
+        };
+        let d = if i % 17 == 9 { 3.0 } else { 1.0 };
+        let step = m.step(&x, &y, d, w);
+        if [40, 250, 420, 599].contains(&i) {
+            got.extend(&step.pred);
+            got.push(step.n_eff);
+        }
+    }
+    got
+}
+
+fn ensemble_ew_class(h: f64) -> EnsembleBase {
+    EnsembleBase::EwClass(Box::new(
+        EwClass::new(EwClassCfg {
+            n_features: 2,
+            n_classes: 3,
+            decay: Decay::Halflife(h),
+            min_weight: 0.0,
+            covariance: Covariance::Diagonal,
+            precision_prior: 0.1,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            shrinkage: None,
+        })
+        .unwrap(),
+    ))
+}
+
+fn ensemble_tree_classifier() -> EnsembleBase {
+    EnsembleBase::HoeffdingTreeClassifier(Box::new(
+        HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 2,
+            n_classes: 3,
+            grace_period: 20.0,
+            min_weight: 0.0,
+            ..Default::default()
+        })
+        .unwrap(),
+    ))
+}
+
+/// `online_bagging_classifier`: leveraging bagging's `me` rule over a
+/// decaying `ew_class`, calibrated; then ADWIN bagging over trees, the
+/// calibration off.
+#[test]
+fn online_bagging_classifier_golden() {
+    let mut m = BaggingClassifierModel::over(
+        OnlineBaggingClassifierCfg {
+            n_classes: 3,
+            n_models: 4,
+            method: BaggingMethod::Leveraging(LeveragingRule::Me),
+            lambda_value: 3.0,
+            seed: 7,
+            decay: Decay::Halflife(50.0),
+            ..Default::default()
+        },
+        ensemble_ew_class(50.0),
+    )
+    .unwrap();
+    let mut got = ensemble_classes(&mut m);
+    let mut m = BaggingClassifierModel::over(
+        OnlineBaggingClassifierCfg {
+            n_classes: 3,
+            n_models: 4,
+            method: BaggingMethod::Adwin,
+            seed: 7,
+            calibration: false,
+            ..Default::default()
+        },
+        ensemble_tree_classifier(),
+    )
+    .unwrap();
+    got.extend(ensemble_classes(&mut m));
+    assert!(m.n_drifts_detected() > 0, "the turn should be detected");
+    check(
+        "online_bagging_classifier",
+        &got,
+        GOLDEN_ONLINE_BAGGING_CLASSIFIER,
+    );
+}
+
+/// `online_boosting_classifier`: BOLE over trees, calibrated; then Oza and
+/// Russell's boosting over a decaying `ew_class`.
+#[test]
+fn online_boosting_classifier_golden() {
+    let mut m = BoostingClassifierModel::over(
+        OnlineBoostingClassifierCfg {
+            n_classes: 3,
+            n_models: 4,
+            method: BoostingMethod::Bole,
+            seed: 7,
+            ..Default::default()
+        },
+        ensemble_tree_classifier(),
+    )
+    .unwrap();
+    let mut got = ensemble_classes(&mut m);
+    let mut m = BoostingClassifierModel::over(
+        OnlineBoostingClassifierCfg {
+            n_classes: 3,
+            n_models: 4,
+            seed: 7,
+            decay: Decay::Halflife(50.0),
+            ..Default::default()
+        },
+        ensemble_ew_class(50.0),
+    )
+    .unwrap();
+    got.extend(ensemble_classes(&mut m));
+    check(
+        "online_boosting_classifier",
+        &got,
+        GOLDEN_ONLINE_BOOSTING_CLASSIFIER,
+    );
+}
+
+/// `online_bagging_regressor` over two targets whose sign turns halfway,
+/// with missing targets and rows of weight 0: Oza and Russell's bagging of
+/// a decaying `ewridge`, the median; then leveraging bagging of trees.
+#[test]
+fn online_bagging_regressor_golden() {
+    let run = |m: &mut BaggingRegressorModel| {
+        let mut got = Vec::new();
+        let mut s = 20261219u64;
+        for i in 0..600 {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            let sign = if i < 300 { 1.0 } else { -1.0 };
+            let y = [
+                (i % 23 != 5).then_some(sign * (2.0 * x[0] - x[1]) + 0.1 * lcg(&mut s)),
+                (i % 31 != 7).then_some(x[0] * x[1] + 0.1 * lcg(&mut s)),
+            ];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let d = if i % 17 == 9 { 3.0 } else { 1.0 };
+            let step = m.step(&x, &y, d, w);
+            if [40, 250, 420, 599].contains(&i) {
+                got.extend(&step.pred);
+                got.push(step.n_eff);
+            }
+        }
+        got
+    };
+    let mut m = BaggingRegressorModel::over(
+        OnlineBaggingRegressorCfg {
+            n_targets: 2,
+            n_models: 4,
+            aggregation: EnsembleAggregation::Median,
+            seed: 7,
+            decay: Decay::Halflife(50.0),
+            ..Default::default()
+        },
+        EnsembleBase::EwRidge(Box::new(
+            EwRidge::new(EwRidgeCfg {
+                n_targets: 2,
+                decay: Decay::Halflife(50.0),
+                min_weight: 0.0,
+                ..ewridge_cfg(true, 1e-3)
+            })
+            .unwrap(),
+        )),
+    )
+    .unwrap();
+    let mut got = run(&mut m);
+    let mut m = BaggingRegressorModel::over(
+        OnlineBaggingRegressorCfg {
+            n_targets: 2,
+            n_models: 4,
+            method: BaggingMethod::Leveraging(LeveragingRule::Bag),
+            seed: 7,
+            ..Default::default()
+        },
+        EnsembleBase::HoeffdingTreeRegressor(Box::new(
+            HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                n_features: 2,
+                n_targets: 2,
+                grace_period: 20.0,
+                min_weight: 0.0,
+                leaf_prediction: rheon_core::RegLeafPrediction::Mean,
+                ..Default::default()
+            })
+            .unwrap(),
+        )),
+    )
+    .unwrap();
+    got.extend(run(&mut m));
+    check(
+        "online_bagging_regressor",
+        &got,
+        GOLDEN_ONLINE_BAGGING_REGRESSOR,
+    );
 }
 
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
@@ -6959,4 +7172,117 @@ const GOLDEN_ARF_REGRESSOR: &[f64] = &[
     -0.860458885829955,
     1.3533953902921343,
     0.8860243575341578,
+];
+
+const GOLDEN_ONLINE_BAGGING_CLASSIFIER: &[f64] = &[
+    2.0,
+    0.047778621411370806,
+    0.245050881851349,
+    0.7071704967372802,
+    27.822436505247715,
+    0.0,
+    0.4981034843280012,
+    0.47920159237747556,
+    0.02269492329452338,
+    58.56454895353706,
+    1.0,
+    0.027613300806552898,
+    0.8941416398115808,
+    0.078245059381866,
+    59.839424615229525,
+    0.0,
+    0.9186500038520106,
+    0.012485308417387531,
+    0.0688646877306019,
+    60.54491400876392,
+    1.0,
+    0.01094263128978118,
+    0.5265346385032567,
+    0.46252273020696233,
+    36.5,
+    1.0,
+    0.2635087112047175,
+    0.7179832943107759,
+    0.01850799448450656,
+    230.5,
+    1.0,
+    0.2986124597630831,
+    0.38577803128524,
+    0.3156095089516769,
+    387.5,
+    0.0,
+    0.7797224191647336,
+    0.03238583094189455,
+    0.18789174989337187,
+    552.5,
+];
+
+const GOLDEN_ONLINE_BOOSTING_CLASSIFIER: &[f64] = &[
+    2.0,
+    0.07718297528041523,
+    0.20850812510580397,
+    0.7143088996137809,
+    36.5,
+    1.0,
+    0.34726813791166133,
+    0.6404411709945553,
+    0.012290691093782724,
+    230.5,
+    1.0,
+    0.1685437496981349,
+    0.6442307323327698,
+    0.18722551796909495,
+    387.5,
+    0.0,
+    0.8616004443281742,
+    0.014620989692117692,
+    0.12377856597970807,
+    552.5,
+    2.0,
+    0.0497075675606315,
+    0.3894516257358178,
+    0.5608408067035505,
+    27.822436505247715,
+    1.0,
+    0.3117077336230966,
+    0.6595576883019505,
+    0.028734578074953318,
+    58.56454895353706,
+    1.0,
+    0.021083659396714343,
+    0.9371808302076782,
+    0.04173551039560795,
+    59.839424615229525,
+    0.0,
+    0.9451641031610419,
+    0.011354209318543662,
+    0.043481687520414765,
+    60.54491400876392,
+];
+
+const GOLDEN_ONLINE_BAGGING_REGRESSOR: &[f64] = &[
+    -0.6590198140515563,
+    0.1820982583840676,
+    27.822436505247715,
+    0.9099158416571813,
+    -0.0020413872582361985,
+    58.56454895353706,
+    0.8667805082272451,
+    -0.10636327542437243,
+    59.839424615229525,
+    -0.7993832909683107,
+    -0.06970252398434369,
+    60.54491400876392,
+    0.34983572509771843,
+    -0.022055522117276447,
+    36.5,
+    -0.33226570608113276,
+    -0.026594222130513316,
+    230.5,
+    -0.32394947259931883,
+    -0.003940933053944774,
+    387.5,
+    -0.41847595327355386,
+    -0.0031933420952328173,
+    552.5,
 ];

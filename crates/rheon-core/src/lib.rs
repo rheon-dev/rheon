@@ -297,14 +297,15 @@ pub use drift::{
     page_hinkley_threshold, page_hinkley_wald_exponent,
 };
 pub use ensemble::{
-    BaggingMethod, BoostingMethod, CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES,
+    BaggingClassifierModel, BaggingMethod, BaggingRegressorModel, BoostingClassifierModel,
+    BoostingMethod, CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES,
     DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_BOOST_MEMBER_META_BYTES,
     ENSEMBLE_HEADER_BYTES, ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES,
-    EnsembleAggregation, EnsembleMember, LeveragingRule, MIN_ENSEMBLE_ADWIN_MAX_WIDTH,
-    OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
-    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg,
-    OnlineModelMember, PoolCalibrator, PoolLean,
+    EnsembleAggregation, EnsembleBase, EnsembleMember, LeveragingRule,
+    MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
+    OnlineBoostingClassifierCfg, OnlineModelMember, PoolCalibrator, PoolLean, Wired,
 };
 pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts, Likelihood, NaiveBayes};
 pub use ewcov::{
