@@ -19,7 +19,7 @@ exact spec you built.
 | family | models |
 |---|---|
 | [Regression models](models/regression.md) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`expectile`](#expectile) · [`sgd`](#sgd) · [`fm`](#fm) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`isotonic`](#isotonic) |
-| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`knn_regressor`](#knn_regressor) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`amf_regressor`](#amf_regressor) · [`hat_regressor`](#hat_regressor) · [`sgt_regressor`](#sgt_regressor) · [`amrules`](#amrules) · [`arf_regressor`](#arf_regressor) · [`online_bagging_regressor`](#online_bagging_regressor) · [`dynamic_factor`](#dynamic_factor) |
+| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`knn_regressor`](#knn_regressor) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`amf_regressor`](#amf_regressor) · [`hat_regressor`](#hat_regressor) · [`sgt_regressor`](#sgt_regressor) · [`amrules`](#amrules) · [`arf_regressor`](#arf_regressor) · [`dynamic_factor`](#dynamic_factor) · [`online_bagging_regressor`](#online_bagging_regressor) |
 | [Covariance, moments, and dependence](models/covariance-and-moments.md) | [`ew_cov`](#ew_cov) · [`pca`](#pca) · [`ewm_moments`](#ewm_moments) · [`marginal`](#marginal) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`spectral`](#spectral) · [`dependence`](#dependence) |
 | [Volatility, distributions, and sketches](models/volatility-and-distributions.md) | [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`dist_fit`](#dist_fit) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) |
 | [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) · [`amf_classifier`](#amf_classifier) · [`hat_classifier`](#hat_classifier) · [`sgt_classifier`](#sgt_classifier) · [`arf_classifier`](#arf_classifier) · [`online_bagging_classifier`](#online_bagging_classifier) · [`online_boosting_classifier`](#online_boosting_classifier) · [`knn_classifier`](#knn_classifier) |
@@ -591,24 +591,6 @@ Under `emit_n_replaced=True`, it also writes:
 |---|---|---|---|---|
 | `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`) on a drift before this row | never | its row |
 
-## `online_bagging_regressor`
-
-The fields of `rp.spec.online_bagging_regressor("m", targets=["y"], features=["x0"], base={"type": "hoeffding_tree_regressor"}, n_models=3)`:
-
-| field | dtype | what it holds | also null | known at |
-|---|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
-
-Under `emit_n_replaced=True`, it also writes:
-
-| field | dtype | what it holds | also null | known at |
-|---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
-
 ## `dynamic_factor`
 
 The fields of `rp.spec.dynamic_factor("m", targets=["y", "x0", "x1"], factors=1)`:
@@ -633,6 +615,24 @@ Under `smooth_lag=5`, it also writes:
 |---|---|---|---|---|
 | `smoothed_factor0` | `f64` | the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, given every row up to this one | while withheld, until `smooth_lag` learned rows have followed the start or a break, on rows of weight 0, and during `predict` | the row's known time |
 | `smoothed_for` | `clock` | the clock of the row `smoothed_factor<j>` describes, in the clock column's own type; with no clock, the row's index in its group | where `smoothed_factor<j>` is | the row's known time |
+
+## `online_bagging_regressor`
+
+The fields of `rp.spec.online_bagging_regressor("m", targets=["y"], features=["x0"], base={"type": "hoeffding_tree_regressor"}, n_models=3)`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+Under `emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `ew_cov`
 
