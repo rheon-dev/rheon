@@ -182,7 +182,10 @@
 //! concave (`ln P` of a log-concave density over an interval whose ends are
 //! linear in `ψ`), so it joins `G̃` its information and `h` its `s + I ψᵢ`,
 //! as a censored row's does. With `b → ∞` it is the row at `L`, and with
-//! `a → −∞` the row at `U`. The buffer then keeps `t₂` beside `t` in every
+//! `a → −∞` the row at `U`. A bracket narrow beside the noise is the exact
+//! row at its midpoint (its mass is `φ(m) d (1 + O(d²))`, `d` its width and
+//! `m` its midpoint in standard deviations), and is read so, since by its
+//! ends its information cancels ([`fit::read_bracket`]). The buffer then keeps `t₂` beside `t` in every
 //! row. `pred` and `P(censored)` are of the limits alone, which are known
 //! before the target; the bracket is not.
 //!
@@ -1096,7 +1099,7 @@ impl Tobit {
             return;
         };
         let (w1, w2) = self.work.w.split_at_mut(np);
-        d.tilde(f, t, w1);
+        d.tilde(f, r.at(t, t2), w1);
         if r.two {
             d.tilde(f, t2, &mut w2[..np]);
         }

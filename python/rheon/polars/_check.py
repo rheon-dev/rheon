@@ -490,6 +490,15 @@ def _past_limit(spec: dict[str, Any], g: str | None, r: dict[str, Any], add: Any
 
 #: ``tobit``'s row kinds in the order its counts give them.
 _ROW_KINDS = ("exact", "at the lower limit", "at the upper limit", "between a bracket's ends")
+# A bracket open on one side says the value is at or below its upper end
+# (or above its lower end), where a limit may also be the end: the
+# plain target's "at the limit" would misname it.
+_BRACKET_KINDS = (
+    "exact",
+    "at or below its upper end or the lower limit",
+    "at or above its lower end or the upper limit",
+    "between its two ends",
+)
 
 
 def _tobit_rows(
@@ -502,10 +511,15 @@ def _tobit_rows(
         return
     from rheon._spec import target_name
 
-    names = [target_name(t) for t in spec.get("targets") or []]
+    targets = spec.get("targets") or []
+    names = [target_name(t) for t in targets]
+    said = [
+        _BRACKET_KINDS if isinstance(t, dict) and "lower_bound" in t else _ROW_KINDS
+        for t in targets
+    ]
     gate = spec.get("max_error_inflation")
     gate_on = gate is None or math.isfinite(float(gate))
-    for name, k in zip(names, kinds, strict=False):
+    for name, k, words in zip(names, kinds, said, strict=False):
         read = sum(k[:4])
         if k[4]:
             share = k[4] / (read + k[4])
@@ -523,7 +537,7 @@ def _tobit_rows(
         if read == 0:
             continue
         shares = ", ".join(
-            f"{n / read:.1%} {what}" for n, what in zip(k[:4], _ROW_KINDS, strict=True) if n
+            f"{n / read:.1%} {what}" for n, what in zip(k[:4], words, strict=True) if n
         )
         add(
             "info",

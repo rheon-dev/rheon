@@ -322,7 +322,10 @@ def test_check_reads_the_bracket_columns_and_counts_each_kind():
     assert crossed["value"] == pytest.approx(30 / 1_500)
     kinds = found.filter(code="row_kinds").row(0, named=True)
     assert kinds["severity"] == "info" and kinds["value"] == 0.0
-    assert "between a bracket's ends" in kinds["message"]
+    # A bracket open below is not "at the lower limit": there is none.
+    assert "between its two ends" in kinds["message"]
+    assert "at or below its upper end or the lower limit" in kinds["message"]
+    assert "at the lower limit" not in kinds["message"]
     assert found.filter(code="no_exact_rows").height == 1
     assert found.filter(pl.col("code").is_in(["missing", "constant"])).is_empty()
     served = rp.ModelBank([{**spec, "max_error_inflation": float("inf")}])
@@ -342,3 +345,109 @@ def test_eval_scores_a_bracket_where_its_ends_meet():
     assert got["n"][0] == resid.drop_nulls().len() > 0
     mse = (resid.drop_nulls() ** 2).mean()
     assert got["mse"][0] == pytest.approx(mse, rel=1e-12)
+
+
+_PROBES = [
+    (5.0, 3.0),
+    (-1.0, -4.0),
+    (3.0, 3.0),
+    (-1.0, -1.0),
+    (1.0, 1.0),
+    (1e101, 1e101),
+    (-1e101, -1e101),
+    (np.inf, np.inf),
+    (None, None),
+    (-3.0, None),
+    (None, 2.0),
+    (None, -1.0),
+    (3.0, None),
+    (0.0, 2.0),
+    (-1.0, 3.0),
+    (1.0, 1.5),
+    (2.5, 3.0),
+    (-2.0, -1.0),
+    (np.nan, 1.0),
+    (0.5, 1e101),
+    (-1e101, 0.5),
+    (2.0, 4.0),
+    (-4.0, 0.0),
+    (1.0, 2.0),
+]
+
+
+@pytest.mark.parametrize("limits", ["fixed", "columns", "left alone"])
+def test_eval_reads_every_kind_of_bracket_as_the_bank_does(limits):
+    """``rp.eval``'s value of a bracket is null exactly where the bank
+    writes no ``resid``, and elsewhere is the value the bank's ``resid``
+    was taken from, to the bit: crossed brackets (also past a limit),
+    equal ends inside and past the limits and past 1e100 in magnitude,
+    open ends, ends on and past each limit, under ``left = 0`` and ``right
+    = 2`` given fixed or as columns, and under ``left = 0`` alone."""
+    base = _brackets(600, 12).with_columns(lo=pl.col("lo"), hi=pl.col("hi").cast(pl.Float64))
+    probe = pl.DataFrame(
+        {
+            "x0": np.zeros(len(_PROBES)),
+            "x1": np.zeros(len(_PROBES)),
+            "lo": pl.Series([p[0] for p in _PROBES], dtype=pl.Float64),
+            "hi": pl.Series([p[1] for p in _PROBES], dtype=pl.Float64),
+            "y": np.zeros(len(_PROBES)),
+            "one": np.ones(len(_PROBES)),
+        }
+    )
+    df = pl.concat([base, probe, base.head(5)]).with_columns(L=pl.lit(0.0), U=pl.lit(2.0))
+    kw = {
+        "fixed": {"left": 0.0, "right": 2.0},
+        "columns": {"left_column": "L", "right_column": "U"},
+        "left alone": {"left": 0.0},
+    }[limits]
+    spec = _spec(**kw)
+    out = rp.ModelBank([spec], threads=1).fit_predict(df)
+    got = out.select(
+        v=rp.eval._bracket_value(pl.col("lo"), pl.col("hi"), spec["model"]),
+        pred=pl.col("m").struct.field("pred_y"),
+        resid=pl.col("m").struct.field("resid_y"),
+    )
+    rows = got.slice(600, len(_PROBES))
+    assert rows["pred"].null_count() == 0
+    assert rows["v"].is_null().to_list() == rows["resid"].is_null().to_list(), _PROBES
+    scored = got.filter(pl.col("resid").is_not_null())
+    assert (scored["v"] - scored["pred"]).to_list() == scored["resid"].to_list()
+
+
+def _fit_and_failures(df: pl.DataFrame) -> tuple[np.ndarray, int]:
+    """The last ``coef`` of :func:`_spec` on ``df`` and its solve failures."""
+    spec = _spec(coef_every=1)
+    bank = rp.ModelBank([spec], threads=1)
+    out = bank.fit_predict(df).unnest(spec["name"])
+    coef = out["coef"].drop_nulls()
+    fit = np.array(coef[-1].to_list()) if len(coef) else np.full(4, np.nan)
+    return fit, sum(n for _, n in bank._native.solve_failures()[0])
+
+
+@pytest.mark.parametrize("half_width", [1e-6, 1e-9, 1e-13])
+@pytest.mark.parametrize("share", ["every row", "30%", "1 in 100"])
+def test_a_narrow_bracket_is_the_exact_row_at_its_midpoint(half_width, share):
+    """A bracket narrow beside the noise, ``[y - h, y + h]``, is the exact
+    row ``y``: its mass is ``phi(m) d (1 + O(d^2))``, ``d`` its width and
+    ``m`` its midpoint in standard deviations, so its likelihood, score and
+    information tend to the exact row's. Read by its two ends, its
+    information is a difference of terms of order ``1/d^2`` that cancels:
+    at ``h = 1e-9 sigma``, one such row in a hundred left ``sigma`` at 0.59
+    against 1, served, and a stream of them alone never started. Read at
+    its midpoint, the fit is the exact stream's, within 1e-3 of a standard
+    error, with no more solve failures."""
+    df = _brackets(4_000, 31, exact=1.0)
+    y = df["y"].to_numpy()
+    exact_fit, exact_failures = _fit_and_failures(df.with_columns(lo=pl.lit(y), hi=pl.lit(y)))
+    rows = np.arange(len(y))
+    narrow = {
+        "every row": np.ones(len(y), bool),
+        "30%": np.random.default_rng(32).random(len(y)) < 0.3,
+        "1 in 100": rows % 100 == 50,
+    }[share]
+    h = np.where(narrow, half_width * SIGMA, 0.0)
+    fit, failures = _fit_and_failures(df.with_columns(lo=pl.lit(y - h), hi=pl.lit(y + h)))
+    x = np.column_stack([np.ones(len(y)), df["x0"].to_numpy(), df["x1"].to_numpy()])
+    _, se = _mle(x, y, y)
+    assert np.abs((fit - exact_fit) / se).max() < 1e-3, (fit, exact_fit)
+    assert failures == exact_failures

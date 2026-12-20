@@ -68,6 +68,148 @@ fn a_brackets_score_and_information_are_its_likelihoods_derivatives() {
     }
 }
 
+/// The score and information a reading gives along `ψ` at features `x`
+/// and ends `[t, t₂]`, built as each caller builds them: at the midpoint
+/// for a narrow bracket, with the exact row's `1/θ` and `1/θ²` on `θ`.
+fn score_and_info(d: &Design, x: &[f64], psi: &[f64], t: f64, t2: f64) -> (Vec<f64>, Vec<f64>) {
+    let np = d.np();
+    let theta = psi[d.p()];
+    let r = fit::read_bracket(d.zg(x, psi), theta, t, t2).unwrap();
+    let (mut w, mut w2) = (vec![0.0; np], vec![0.0; np]);
+    d.tilde(x, r.at(t, t2), &mut w);
+    d.tilde(x, t2, &mut w2);
+    let (mut g, mut info) = (vec![0.0; np], vec![0.0; np * np]);
+    for i in 0..np {
+        g[i] = r.g * w[i];
+        for m in 0..np {
+            info[i * np + m] = r.c * w[i] * w[m];
+        }
+        if r.two {
+            g[i] += r.g2 * w2[i];
+            for m in 0..np {
+                info[i * np + m] += r.c2 * w2[i] * w2[m] + r.c12 * (w[i] * w2[m] + w2[i] * w[m]);
+            }
+        }
+    }
+    if r.exact {
+        g[np - 1] += 1.0 / theta;
+        info[np * np - 1] += 1.0 / (theta * theta);
+    }
+    (g, info)
+}
+
+/// A bracket narrow beside the noise is the exact row at its midpoint: at
+/// `d √max(1, |m|)` under the cut (`d` its width, `m` its midpoint, in
+/// standard deviations) it is read so, its `ℓ` the exact row's plus `ln(t₂
+/// − t) − ½ ln 2π`, its score and information the exact row's at the
+/// midpoint and the differences of its `ℓ`; just above the cut, read by its
+/// two ends, it gives the same score and information to the cut's own
+/// error. Below `d` of about `1e-8` the two-end form cancels to nothing,
+/// and a stream of such rows never started.
+#[test]
+fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
+    let d = Design {
+        nf: 2,
+        icpt: true,
+        two: true,
+    };
+    let x = [0.7, -1.3];
+    let theta = 1.1;
+    for m in [-30.0, -3.0, -0.4, 0.0, 0.9, 5.0, 60.0] {
+        let scale = f64::max(1.0, f64::abs(m)).sqrt();
+        for (half, mid_side) in [(0.9e-4, true), (1e-9, true), (1e-12, true), (1.1e-4, false)] {
+            // `d = 2 θ h`, so `d √max(1, |m|) = 2 half`.
+            let h = half / (theta * scale);
+            let (t, t2) = (2.0 - h, 2.0 + h);
+            let mut psi = vec![0.0, 0.3, -0.2, theta];
+            psi[0] = theta * 2.0 - d.zg(&x, &psi) + psi[0] - m;
+            let r = fit::read_bracket(d.zg(&x, &psi), theta, t, t2).unwrap();
+            assert_eq!(r.mid, mid_side, "{m} {half}");
+            assert_eq!(r.exact, mid_side);
+            let (g, info) = score_and_info(&d, &x, &psi, t, t2);
+            // The exact row at the midpoint.
+            let tm = 0.5 * (t + t2);
+            let e = fit::read_row(d.zg(&x, &psi), theta, tm, fit::EXACT).unwrap();
+            let mut w = vec![0.0; 4];
+            d.tilde(&x, tm, &mut w);
+            for i in 0..4 {
+                let gi = e.g * w[i] + if i == 3 { 1.0 / theta } else { 0.0 };
+                // Just above the cut the two forms differ by the midpoint
+                // form's own error, about `(d max(1, |m|))²/12`, 6e-7 at
+                // `|m| = 60`, and the two-end form's cancellation, `ε/d²`.
+                let tol = if mid_side { 1e-12 } else { 2e-6 };
+                assert!(
+                    (g[i] - gi).abs() <= tol * (1.0 + gi.abs()),
+                    "{m} {half} {i}: {} {gi}",
+                    g[i]
+                );
+                for k in 0..4 {
+                    let ik = e.c * w[i] * w[k]
+                        + if i == 3 && k == 3 {
+                            1.0 / (theta * theta)
+                        } else {
+                            0.0
+                        };
+                    let got = info[i * 4 + k];
+                    assert!(
+                        (got - ik).abs() <= tol * (1.0 + ik.abs()),
+                        "{m} {half} {i} {k}: {got} {ik}"
+                    );
+                }
+            }
+            if mid_side {
+                let want = e.ll + (t2 - t).ln() - 0.918_938_533_204_672_8;
+                assert!(
+                    (r.ll - want).abs() <= 1e-12 * (1.0 + want.abs()),
+                    "{m} {half}"
+                );
+                // The score is the differences of `ℓ` (a step that keeps the row narrow).
+                let ll = |q: &[f64]| fit::read_bracket(d.zg(&x, q), q[3], t, t2).unwrap().ll;
+                for i in 0..4 {
+                    let step = 1e-6;
+                    let (mut a, mut b) = (psi.clone(), psi.clone());
+                    a[i] += step;
+                    b[i] -= step;
+                    let fd = (ll(&a) - ll(&b)) / (2.0 * step);
+                    assert!(
+                        (fd - g[i]).abs() < 1e-5 * (1.0 + fd.abs()),
+                        "{m} {half} {i}: {fd} {}",
+                        g[i]
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The end of a bracket far in a tail nearer 0 is read with the one-sided
+/// row's stable curvature: a bracket `[z, z + 1]` far above the fit has the
+/// curvature of the row known only to be above `z`, 1 to the rounding
+/// where `r² − e r` would cancel (it gave 6,367 at `e = 1e5`).
+#[test]
+fn a_far_brackets_near_end_has_the_one_sided_rows_curvature() {
+    for e in [40.0, 1e3, 1e5, 1e7, 1e9] {
+        for sign in [1.0, -1.0] {
+            let (a, b) = if sign > 0.0 {
+                (e, e + 1.0)
+            } else {
+                (-e - 1.0, -e)
+            };
+            let r = fit::read_bracket(0.0, 1.0, a, b).unwrap();
+            let (near, one) = if sign > 0.0 {
+                (r.c, fit::read_row(0.0, 1.0, a, fit::RIGHT).unwrap().c)
+            } else {
+                (r.c2, fit::read_row(0.0, 1.0, b, fit::LEFT).unwrap().c)
+            };
+            assert!((near - one).abs() <= 1e-9 * one, "{sign} {e}: {near} {one}");
+            // Past `1e8` the one-sided row's own curvature rounds to 0.
+            if e < 1e8 {
+                assert!((one - 1.0).abs() < 0.02, "{e}: {one}");
+            }
+        }
+    }
+}
+
 /// What a bracket says, held to the row's limits: an open end is `None`,
 /// an end at or past a limit is open there, and ends that meet are a
 /// value.

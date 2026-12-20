@@ -544,31 +544,39 @@ def _target_value(
 
 
 def _bracket_value(lo: pl.Expr, hi: pl.Expr, model: Any) -> pl.Expr:
-    """A bracket's value as the bank reads it: its ends where they are equal;
-    else where they meet once each is clamped into the spec's limits (an
-    open end, null or not finite, taking the limit on its side); else
-    null."""
+    """A bracket's value as the bank reads it: null where both ends are
+    open (null, not finite, or past 1e100 in magnitude, as the bank reads
+    any input) or the lower is above the upper; its ends where they are
+    equal; else where they meet once each is clamped into the spec's limits
+    (an open end taking the limit on its side); else null. A row whose
+    limit column is not a usable number has none."""
     model = model or {}
+
+    def usable(e: pl.Expr) -> pl.Expr:
+        return e.is_finite() & (e.abs() <= 1e100)
 
     def limit(key: str) -> pl.Expr | None:
         if model.get(f"{key}_column") is not None:
-            return pl.col(model[f"{key}_column"])
+            return pl.col(model[f"{key}_column"]).cast(pl.Float64)
         return None if model.get(key) is None else pl.lit(float(model[key]))
 
-    def end(e: pl.Expr) -> pl.Expr:
-        return pl.when(e.is_finite()).then(e)
-
     left, right = limit("left"), limit("right")
-    a, b = end(lo), end(hi)
-    a_c = a if left is None else pl.max_horizontal(a, left)
-    b_c = b if right is None else pl.min_horizontal(b, right)
-    a_c = a_c if right is None else pl.min_horizontal(a_c, right)
-    b_c = b_c if left is None else pl.max_horizontal(b_c, left)
-    if left is not None:
-        a_c = pl.when(a.is_null()).then(left).otherwise(a_c)
-    if right is not None:
-        b_c = pl.when(b.is_null()).then(right).otherwise(b_c)
-    return pl.when(a == b).then(a).when(a_c == b_c).then(a_c)
+    a = pl.when(usable(lo)).then(lo)
+    b = pl.when(usable(hi)).then(hi)
+
+    def held(e: pl.Expr, fill: pl.Expr | None) -> pl.Expr:
+        if left is not None:
+            e = pl.when(e < left).then(left).otherwise(e)
+        if right is not None:
+            e = pl.when(e > right).then(right).otherwise(e)
+        return e if fill is None else e.fill_null(fill)
+
+    a_c, b_c = held(a, left), held(b, right)
+    bad_limit = pl.lit(False)
+    for lim in (left, right):
+        if lim is not None:
+            bad_limit = bad_limit | lim.is_null() | ~lim.is_finite()
+    return pl.when(bad_limit | (a > b)).then(None).when(a == b).then(a).when(a_c == b_c).then(a_c)
 
 
 def _target_of(who: str, slot: str, df: pl.DataFrame, targets: Sequence[str] | None) -> str:

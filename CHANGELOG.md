@@ -506,6 +506,11 @@ functions or window operators, outside the `Moves:` grammar.
   open, so `[y, y]` is the plain target `y` to the bit. A finite bracket's
   row adds `ln(Φ(θb − z'γ) − Φ(θa − z'γ))`, concave, its rank-two
   information joining the same sums; a crossed bracket teaches nothing.
+  A bracket narrow beside the noise is read as the exact row at its
+  midpoint, which it tends to (read by its ends its information cancelled:
+  at a half-width of `1e-9 σ`, one such row in a hundred left `σ` at 0.59
+  against 1), and the end of a far bracket nearer the fit takes the
+  one-sided row's stable curvature.
   `resid` is written where the ends meet, `zscore` on such a row between
   the limits, and with no limit `pred` is the latent mean and
   `p_censored` 0. The default `left = 0` applies only when every target is

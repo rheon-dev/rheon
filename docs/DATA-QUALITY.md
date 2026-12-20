@@ -266,7 +266,7 @@ A censored regression meets the same trap from the other side. `tobit` reads a t
 <a id="row_kinds"></a>
 <a id="no_exact_rows"></a>
 
-`tobit` reads each row of a target as one of four kinds: exact, at or past its lower limit, at or past its upper one, or, for a bracket (`rp.target(lower_bound=..., upper_bound=..., name=...)`), between the bracket's two ends. A bracket's `lower_bound` and `upper_bound` columns are listed by `describe()` under roles of their own: an end is null wherever the bracket is open on that side, so the null and constant checks of a target do not apply to them. A bracket whose lower end is above its upper end says the value lies in an empty set, so the row teaches nothing.
+`tobit` reads each row of a target as one of four kinds: exact, at or past its lower limit, at or past its upper one, or, for a bracket (`rp.target(lower_bound=..., upper_bound=..., name=...)`), between the bracket's two ends. A bracket open on one side is the second or third kind: at or below its upper end (or the lower limit), or at or above its lower end (or the upper limit). A bracket's `lower_bound` and `upper_bound` columns are listed by `describe()` under roles of their own: an end is null wherever the bracket is open on that side, so the null and constant checks of a target do not apply to them. A bracket whose lower end is above its upper end says the value lies in an empty set, so the row teaches nothing.
 
 The noise gate (`max_error_inflation`) bounds the fit's error by the count of exact rows, the rows that pin `sigma` under fixed limits. A stream of brackets alone has none, so under the default gate it serves no prediction, though its fit is sound.
 
