@@ -279,6 +279,7 @@ _REGRESSIONS = frozenset(
         "expectile",
         "ftrl",
         "sgd",
+        "fm",
         "pa",
         "rls",
         "glm",

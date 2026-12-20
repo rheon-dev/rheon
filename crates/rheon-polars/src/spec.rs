@@ -72,6 +72,7 @@ mod bandit;
 mod decay_defaults;
 mod dependence;
 mod ensemble;
+mod fm;
 mod gmm;
 mod hat;
 mod kind;
@@ -96,6 +97,7 @@ pub use ensemble::{
     OnlineBaggingClassifierSpec, OnlineBaggingRegressorSpec, OnlineBoostingClassifierSpec,
     online_bagging_classifier_cfg, online_bagging_regressor_cfg, online_boosting_classifier_cfg,
 };
+pub use fm::{FmSpec, fm_cfg};
 pub use gmm::{GmmSpec, RegCovar};
 pub use hat::{HatClassifierSpec, HatRegressorSpec, hat_classifier_cfg, hat_regressor_cfg};
 pub use knn::{KnnClassifierSpec, KnnRegressorSpec, knn_classifier_cfg, knn_regressor_cfg};
@@ -2549,6 +2551,9 @@ pub enum ModelKind {
     /// (`rheon_core::KnnClassifier`).
     #[serde(rename = "knn_classifier")]
     KnnClassifier(KnnClassifierSpec),
+    /// Factorization machine, plain or field-aware (`rheon_core::Fm`).
+    #[serde(rename = "fm")]
+    Fm(FmSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -4246,6 +4251,10 @@ impl Spec {
                     "fits a probability to a 0/1 target under loss=\"logistic\"",
                     ", and name a 0/1 column in targets, or set loss=\"squared\"",
                 )),
+                ModelKind::Fm(f) if f.loss.as_deref() == Some("logistic") => Some((
+                    "fits a probability to a 0/1 target under loss=\"logistic\"",
+                    ", and name a 0/1 column in targets, or set loss=\"squared\"",
+                )),
                 ModelKind::Sgd { loss, .. } if loss.as_deref() == Some("poisson") => Some((
                     "fits a log rate to a count under loss=\"poisson\"",
                     ", and name a column of counts in targets, or set loss=\"squared\"",
@@ -4411,6 +4420,10 @@ impl Spec {
                 ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
                     "a gradient fit keeps no second moments of the features to read a covariance \
                      from"
+                }
+                ModelKind::Fm(_) => {
+                    "a factorization machine is fitted by gradient steps and keeps no second \
+                     moments of the features to read a covariance from"
                 }
                 ModelKind::Sarima { .. } => {
                     "its recursion keeps its parameters' information in the coordinates it \

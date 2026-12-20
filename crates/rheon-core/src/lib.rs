@@ -111,6 +111,7 @@ mod ewridge;
 pub mod exact;
 mod expectile;
 mod family;
+mod fm;
 mod ftrl;
 mod gaps;
 mod garch;
@@ -329,6 +330,7 @@ pub use expectile::{
     default_expectile_refit_rows,
 };
 pub use family::{ETA_CLIP, Family, FamilyMath, GlmFamily, GlmLink, LibmMath, StdMath, Working};
+pub use fm::{Fm, FmCfg, FmLoss};
 pub use ftrl::{DEFAULT_FTRL_MAX_STEP, Ftrl, FtrlCfg, FtrlLoss};
 pub use gaps::{GramPart, TargetGaps};
 pub use garch::{
@@ -433,8 +435,8 @@ pub use normalized_conformal::{
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{
     DrawStream, LANE_AMF_CUT, LANE_ARF_POISSON, LANE_ARF_SUBSPACE, LANE_ENSEMBLE_DRAW,
-    LANE_HAT_BOOTSTRAP, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM, LANE_RCF_CUT,
-    LaneReader,
+    LANE_FM_LATENT, LANE_HAT_BOOTSTRAP, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM,
+    LANE_RCF_CUT, LaneReader,
 };
 pub use pieces::Sequential;
 pub use power_variation::{

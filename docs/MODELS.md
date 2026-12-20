@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Models
 
-This page indexes all sixty-one models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
+This page indexes all sixty-two models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
 
 **All model equations share one notation.** A symbol in this table keeps the same meaning in every entry listed under *used by*. Each model entry defines any extra symbols right beside its own equations:
 
@@ -19,7 +19,7 @@ Without a `clock` column, each row advances the clock by one unit. Models store 
 
 ## The models at a glance
 
-rheon's sixty-one models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
+rheon's sixty-two models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
 
 | model | learns by | what it is |
 |---|---|---|
@@ -34,6 +34,7 @@ rheon's sixty-one models fall into seven families, each answering a different qu
 | [`sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) · [entry](models/regression.md#sgd--stochastic-gradient-descent) | step | stochastic gradient descent supporting squared, Huber, quantile, ε-insensitive, Poisson, and logistic losses |
 | [`pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa) · [entry](models/regression.md#pa--passive-aggressive-regression) | step | passive-aggressive regression with closed-form per-row steps and no learning rate to tune |
 | [`ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) · [entry](models/regression.md#ftrl--online-logistic-regression) | step | FTRL-proximal regression (logistic by default) with an L1 penalty that drives weak coefficients to exact zero |
+| [`fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) · [entry](models/regression.md#fm--factorization-machines) | step | factorization machine, plain or field-aware: a linear fit plus a weight for every pair of features from their latent vectors, by one gradient step a row |
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | online Poisson, Gamma, binomial (logit, probit, complementary log-log), Tweedie, negative binomial and inverse Gaussian regression via per-row Newton steps on the likelihood for counts, positive amounts, proportions, and zero-inflated totals |
 | [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](models/regression.md#isotonic--a-monotone-function-of-one-feature) | solve | monotone isotonic regression of each target on one feature maintained by local pool-adjacent-violators repair; matches scikit-learn's `IsotonicRegression` on identical rows (scikit-learn pools values within `1e-15`, whereas this model pools equal values only) |
 | **[Forecasting, kernels, and trees](models/forecasting-and-trees.md)** | | forecast a target from its own past or fit nonlinear curves and threshold splits |
@@ -244,7 +245,7 @@ The default depends on the model:
 
 | default | models |
 |---|---|
-| one per unknown: the features, and the intercept when there is one | `lasso`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm` |
+| one per unknown: the features, and the intercept when there is one | `lasso`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm`, `fm` |
 | the feature count plus one (1 for `holt`) | `ew_cov`, `ew_class`, `kmeans`, `micro`, `holt` |
 | 3 | `marginal`, `deco` |
 | 1 | `bocpd` |

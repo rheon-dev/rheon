@@ -1735,6 +1735,7 @@ DOUBLED: dict[str, dict] = {
     # With the scaler off; on, `NOT_DOUBLED` says why not.
     "ftrl": {"standardize": False},
     "sgd": {"standardize": False},
+    "fm": {},
     "pa": {"standardize": False},
     "sgd_huber": {"standardize": False},
 }

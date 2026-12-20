@@ -110,6 +110,12 @@ budget = 3039273
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
 budget = 32560979
 
+[instructions.fm]
+what = "fm, 20 features, 8 factors, squared loss, learning rate 0.01: AnyModel::step_into, into one kept Step"
+
+[instructions.fm_ffm_adagrad]
+what = "fm, 20 features in 4 fields of 5, 8 factors, squared loss, AdaGrad at learning rate 0.05: AnyModel::step_into, into one kept Step"
+
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
 budget = 2171070

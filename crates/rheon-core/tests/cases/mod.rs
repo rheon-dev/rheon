@@ -7219,6 +7219,7 @@ pub fn all() -> Vec<Case> {
     .chain(spectral_owed::cases())
     .chain(hat::cases())
     .chain(sgt::cases())
+    .chain(fm::cases())
     .chain(amrules::cases())
     .chain(arf::cases())
     .chain(ensemble::cases())
@@ -7850,6 +7851,7 @@ mod arf;
 mod corrchange_clock;
 mod ensemble;
 mod ewm_moments_cfgs;
+mod fm;
 mod gate_bound;
 mod hat;
 mod hmm_switching;

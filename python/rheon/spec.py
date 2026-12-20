@@ -117,7 +117,7 @@ for guided examples.
 
     Models that track a weight per target (``ewridge``, ``lasso``, ``kalman``,
     ``huber``, ``quantile``, ``expectile``, ``glm``, ``holt``, ``ar``, ``sgd``,
-    ``pa``, ``ftrl``, ``rls``, ``garch``, ``realized``, ``power_variation``,
+    ``pa``, ``ftrl``, ``fm``, ``rls``, ``garch``, ``realized``, ``power_variation``,
     ``tdigest``, ``ddsketch``, ``spectral``, ``isotonic``,
     ``hoeffding_tree_regressor``, ``amf_regressor``, ``hat_regressor``,
     ``sgt_regressor``, ``amrules``, ``arf_regressor``,
@@ -165,7 +165,7 @@ for guided examples.
        * - one per unknown: the features, and the intercept when there is
            one
          - ``lasso``, ``huber``, ``quantile``, ``expectile``, ``sgd``,
-           ``pa``, ``ftrl``, ``glm``
+           ``pa``, ``ftrl``, ``glm``, ``fm``
        * - the feature count plus one (1 for ``holt``)
          - ``ew_cov``, ``ew_class``, ``kmeans``, ``micro``, ``holt``
        * - 3
@@ -714,8 +714,8 @@ suffixes. Diagnostic switches add:
    * - ``emit_metrics``
      - ``ic_<slot>``, ``r2_<slot>``, ``hit_rate_<slot>`` (and optional scores)
      - Out-of-sample EW correlation, R² against the running mean, and sign hit
-       rate (excluding exact-zero targets or predictions). On logistic ``sgd``
-       or ``ftrl``, emits point-biserial correlation, Brier skill score, and
+       rate (excluding exact-zero targets or predictions). On logistic ``sgd``,
+       ``fm`` or ``ftrl``, emits point-biserial correlation, Brier skill score, and
        0.5-threshold accuracy; on Poisson ``sgd``, ``hit_rate`` is null.
 
        Pass a list of names to select any subset of ``"ic"``, ``"r2"``,
@@ -822,7 +822,7 @@ suffixes. Diagnostic switches add:
      - ``spiegelhalter_<slot>``
      - Spiegelhalter's (1986) z-statistic for binary probability calibration at
        ``calibration_half_life``. Matches MAPIE when ``half_life=inf``. Accepted
-       only by ``ftrl``, ``sgd(loss="logistic")``, and
+       only by ``ftrl``, ``sgd(loss="logistic")``, ``fm(loss="logistic")``, and
        ``glm(family="binomial")``.
    * - ``emit_breaks``
      - ``studentized_<slot>``, ``cusum_<slot>``, ``cusum_sq_<slot>``,
@@ -1009,6 +1009,7 @@ from rheon._spec import (
     ewm_moments,
     ewridge,
     expectile,
+    fm,
     ftrl,
     garch,
     glm,
@@ -1096,6 +1097,7 @@ __all__ = [
     "rls",
     "seqtest",
     "sgd",
+    "fm",
     "tdigest",
     "ddsketch",
     "spectral",

@@ -475,6 +475,22 @@
     max_rows_between_solves = None
     standardize = True
     common
+  fm:
+    name
+    targets
+    features
+    loss = 'squared'
+    n_factors = 10
+    learning_rate = 0.01
+    schedule = 'constant'
+    power = None
+    l2 = 0.0
+    l2_latent = 0.0
+    clip_gradient = 1000.0
+    init_std = 0.1
+    seed = 0
+    fields = None
+    common
   ftrl:
     name
     targets
@@ -1731,6 +1747,35 @@
     model.standardize = true
     model.window_clock = null
     model.window_rows = null
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [2.0]
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
+  fm(features=['x0'], half_life=50.0, targets=['y']):
+    model.clip_gradient = 1000.0
+    model.decay.Halflife = 50.0
+    model.fit_intercept = true
+    model.group_hash = 0
+    model.init_std = 0.1
+    model.l2 = 0.0
+    model.l2_latent = 0.0
+    model.learning_rate = 0.01
+    model.loss = "squared"
+    model.min_weight = 2.0
+    model.n_factors = 10
+    model.n_features = 1
+    model.n_targets = 1
+    model.schedule = "constant"
+    model.seed = 0
+    model.slot = 16520866656637732840
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
@@ -4732,6 +4777,22 @@
     weight_sum: f64
     settled_frac: f64
     withheld_reason: cat
+  fm minimal:
+    pred_y: f64
+    resid_y: f64
+    pred_z: f64
+    resid_z: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+  fm field-aware:
+    pred_y: f64
+    resid_y: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
   krls with atoms:
     pred_y: f64
     resid_y: f64
@@ -4958,6 +5019,7 @@
     cross_centered: List[Float64]
     coef: List[Float64]
   expectile: the shared columns only
+  fm: the shared columns only
   ftrl: the shared columns only
   garch: the shared columns only
   glm: the shared columns only
@@ -5280,6 +5342,8 @@
   sgd.huber_scale: mad, rms
   sgd.loss: epsilon_insensitive, huber, logistic, poisson, quantile, squared
   sgd.schedule: adagrad, constant, inv_scaling, optimal
+  fm.loss: logistic, squared
+  fm.schedule: adagrad, constant, inv_scaling
   bandit.policy: epsilon_greedy, lints, linucb
   bandit.alpha: auto
   half_space_trees.limits: learned
@@ -5478,6 +5542,7 @@
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
     ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_factor, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
     expectile: closed, expectile, max_rows_between_solves, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, window_rows, window_size
+    fm: clip_gradient, fields, init_std, l2, l2_latent, learning_rate, loss, max_state_bytes, n_factors, power, schedule, seed
     ftrl: alpha, beta, l1, l2, loss, max_step, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
     glm: alpha, dispersion_confidence, emit_se_eta, exposure, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, offset, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power

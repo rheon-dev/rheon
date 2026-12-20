@@ -464,6 +464,12 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             1.into(),
             "at least 2 classes",
         ),
+        refused(
+            Fm::new(fm_cfg()).unwrap(),
+            "init_std",
+            0.0.into(),
+            "init_std must be finite and above 0",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -980,6 +986,7 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "knn_classifier",
             share(KnnClassifier::new(knn_classifier_cfg()).unwrap()),
         ),
+        ("fm", share(Fm::new(fm_cfg()).unwrap())),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1077,6 +1084,7 @@ const PROBED: &[(&str, &str)] = &[
     ("OnlineBoostingClassifier", "online_boosting_classifier"),
     ("KnnRegressor", "knn_regressor"),
     ("KnnClassifier", "knn_classifier"),
+    ("Fm", "fm"),
 ];
 
 #[test]

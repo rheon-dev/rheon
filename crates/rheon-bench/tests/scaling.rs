@@ -512,6 +512,7 @@ const SURFACES: &[&[&str]] = &[
         "huber.",
         "quantile.",
         "sgd.",
+        "fm.",
         "pa.",
         "ftrl.",
         "holt.",

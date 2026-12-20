@@ -1030,6 +1030,13 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             true,
         ),
         (
+            "fm",
+            r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "fields": ["a", "b"]}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+        ),
+        (
             "pa",
             r#"{"type": "pa"}"#,
             r#"["y"]"#,

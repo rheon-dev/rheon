@@ -96,6 +96,7 @@ FAMILIES: tuple[Family, ...] = (
                 "sgd",
                 "pa",
                 "ftrl",
+                "fm",
                 "glm",
                 "isotonic",
             )

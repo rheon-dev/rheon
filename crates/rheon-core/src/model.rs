@@ -305,6 +305,7 @@ pub enum ModelState {
     OnlineBoostingClassifier(Box<crate::BoostingClassifierModel>),
     KnnRegressor(Box<crate::KnnRegressor>),
     KnnClassifier(Box<crate::KnnClassifier>),
+    Fm(Box<crate::Fm>),
 }
 
 #[derive(Debug, Error)]
@@ -469,6 +470,7 @@ impl ModelState {
             ModelState::OnlineBoostingClassifier(_) => "online_boosting_classifier",
             ModelState::KnnRegressor(_) => "knn_regressor",
             ModelState::KnnClassifier(_) => "knn_classifier",
+            ModelState::Fm(_) => "fm",
         }
     }
 }

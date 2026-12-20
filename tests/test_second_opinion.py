@@ -26,11 +26,13 @@ held to its definition in ``tests/test_window.py``.
 from __future__ import annotations
 
 import functools
+import json
 from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
+from river import optim as river_optim
 
 from rheon import polars as rp
 
@@ -5377,3 +5379,107 @@ class TestDecayedTdigestIsNumpysWeightedQuantile:
         a = self._bank("number", y, w, t, 300.0)
         b = self._bank("datetime", y, w, t, 300.0)
         assert a.equals(b, null_equal=True)
+
+
+class TestFmIsRiversFactorizationMachine:
+    """``fm`` against river's ``FMRegressor``/``FMClassifier`` and their
+    field-aware forms, row for row, river's latents set to the bank's draws
+    (PLAN 813). river's squared-loss gradient is ``2 (p - y)`` where ours is
+    ``p - y``, so its rates are halved and its ridges doubled (its
+    field-aware latent ridge is doubled by river itself). The one patch,
+    ``_Keyed``, is AdaGrad's: river keys its sums by a gradient's keys, the
+    factor index for every latent, so it keys them by parameter, and it
+    adds ``eps`` outside the root, as ours does (river's inside moved a
+    first step, whose sum is its own square, by ``1e-8 / |g|`` of itself)."""
+
+    NAMES = ("u_0", "u_1", "i_0", "c_0")  # river's field is a name's prefix
+
+    class _Keyed(river_optim.AdaGrad):
+        def _step_with_dict(self, w, g):
+            for i, gi in g.items():
+                self.g2[id(w), i] += gi**2
+                w[i] -= self.learning_rate / (self.g2[id(w), i] ** 0.5 + self.eps) * gi
+            return w
+
+    class _PerRow(river_optim.base.Scheduler):
+        """Inverse scaling on rows, for river's latent optimizer, which steps
+        ``per`` times a row (once a latent vector the row moves)."""
+
+        def __init__(self, lr, per):
+            self.lr, self.per = lr, per
+
+        def get(self, t):
+            return self.lr / (t // self.per + 1) ** 0.5
+
+    @pytest.mark.parametrize(
+        ("loss", "schedule", "ffm", "intercept"),
+        [
+            ("squared", "constant", False, True),
+            ("logistic", "inv_scaling", False, True),
+            ("squared", "adagrad", True, False),
+            ("logistic", "constant", True, True),
+            ("squared", "inv_scaling", True, True),
+            ("logistic", "adagrad", False, False),
+        ],
+    )
+    def test_each_prediction_is_rivers(self, loss, schedule, ffm, intercept):
+        from river import facto
+
+        rng = np.random.default_rng(813)
+        x = rng.uniform(-1.0, 1.0, (400, 4))
+        eta = 0.3 + x @ [0.5, -0.4, 0.3, 0.2] + 1.2 * x[:, 0] * x[:, 2] - 0.8 * x[:, 1] * x[:, 3]
+        y = eta + 0.1 * rng.standard_normal(400)
+        if loss == "logistic":
+            y = (rng.random(400) < 1.0 / (1.0 + np.exp(-2.0 * eta))).astype(float)
+        names, k, lr = list(self.NAMES), 3, 0.05
+        spec = rp.spec.fm(
+            "m", targets=["y"], features=names, loss=loss, n_factors=k, learning_rate=lr,
+            schedule=schedule, power=0.5 if schedule == "inv_scaling" else None, l2=0.01,
+            l2_latent=0.02, clip_gradient=1e12, init_std=0.2, seed=4, fit_intercept=intercept,
+            fields=[c.split("_")[0] for c in names] if ffm else None,
+            half_life=float("inf"), min_weight=0,
+        )  # fmt: skip
+        probe = rp.ModelBank([spec])
+        probe.fit_predict(pl.DataFrame({**{c: [1.0] for c in names}, "y": [None]}))
+        state = json.loads(probe.write_json())["states"][0][0][1]["models"][0]["model"]["Fm"]
+        frame = pl.DataFrame({**dict(zip(names, x.T, strict=True)), "y": y})
+        got = rp.ModelBank([spec]).fit_predict(frame).unnest("m")["pred_y"].to_numpy()
+        h = 0.5 if loss == "squared" else 1.0
+        per = 10 if ffm else 4  # FFM: each feature's latent for each field it meets
+        if schedule == "adagrad":
+            # river's gradient is ours over h, and so is the floor added to its root.
+            w_opt, v_opt, i_lr = self._Keyed(lr, 1e-8 / h), self._Keyed(lr, 1e-8 / h), 0.0
+        elif schedule == "inv_scaling":
+            w_opt = river_optim.SGD(river_optim.schedulers.InverseScaling(h * lr, 0.5))
+            v_opt = river_optim.SGD(self._PerRow(h * lr, per))
+            i_lr = river_optim.schedulers.InverseScaling(h * lr, 0.5)
+        else:
+            w_opt, v_opt, i_lr = river_optim.SGD(h * lr), river_optim.SGD(h * lr), h * lr
+        cls = {
+            (False, "squared"): facto.FMRegressor,
+            (False, "logistic"): facto.FMClassifier,
+            (True, "squared"): facto.FFMRegressor,
+            (True, "logistic"): facto.FFMClassifier,
+        }[ffm, loss]
+        model = cls(
+            n_factors=k, weight_optimizer=w_opt, latent_optimizer=v_opt, l2_weight=0.01 / h,
+            l2_latent=0.02 / h * (0.5 if ffm else 1.0), intercept_lr=i_lr if intercept else 0.0,
+        )  # fmt: skip
+        fields = ["u", "i", "c"] if ffm else [None]
+        v = np.array(state["latent"][0]).reshape(4, len(fields), k)
+        for i, c in enumerate(names):
+            for g, f in enumerate(fields):
+                if f is None:
+                    model.latents[c] = v[i, g].copy()
+                else:
+                    model.latents[c][f] = v[i, g].copy()
+        want = []
+        for xr, yr in zip(x, y, strict=True):
+            row = dict(zip(names, xr, strict=True))
+            if loss == "logistic":
+                want.append(model.predict_proba_one(row)[True])
+                model.learn_one(row, bool(yr))
+            else:
+                want.append(model.predict_one(row))
+                model.learn_one(row, yr)
+        assert np.max(np.abs(got - np.array(want))) <= 1e-13

@@ -608,10 +608,12 @@ GROUP_SEEDED = frozenset(
         "online_bagging_classifier",
         "online_bagging_regressor",
         "online_boosting_classifier",
+        "fm",
     }
 )
 #: The fields each group-seeded kind's draws decide, by their prefixes: the
-#: anomaly scores, and the forests' predictions (their trees are the draws').
+#: anomaly scores, the forests' predictions (their trees are the draws'), and
+#: a factorization machine's fit.
 DRAWN = {
     "half_space_trees": ("score",),
     "random_cut_forest": ("score",),
@@ -629,7 +631,13 @@ DRAWN = {
     "online_bagging_classifier": ("class", "p_", "withheld_reason"),
     "online_bagging_regressor": ("pred_", "resid_", "withheld_reason"),
     "online_boosting_classifier": ("class", "p_", "withheld_reason"),
+    # A factorization machine's latents start at the group's draws.
+    "fm": ("pred_", "resid_", "coef"),
 }
+
+#: The fields of a closed group's row its draws decide: a factorization
+#: machine's coefficients, which its latents' steps move.
+DRAWN_CLOSED = {"fm": ("coef",)}
 
 
 def _undrawn(frame: pl.DataFrame, kind: str) -> pl.DataFrame:
@@ -656,8 +664,12 @@ def test_session_close_is_a_session_reset(kind):
     assert keyed["group"].to_list() == rows["session"].to_list()
     if kind in GROUP_SEEDED:
         assert_frame_equal(_undrawn(by_key, kind), _undrawn(out, kind), check_exact=True)
+        # A closed row's fields the draws decide, where it has any.
+        drawn = [c for c in rows.columns if c.startswith(DRAWN_CLOSED.get(kind, ()))]
         assert_frame_equal(
-            keyed.drop("group", "session"), rows.drop("group", "session"), check_exact=True
+            keyed.drop("group", "session", *drawn),
+            rows.drop("group", "session", *drawn),
+            check_exact=True,
         )
     else:
         assert_frame_equal(by_key, out, check_exact=True)

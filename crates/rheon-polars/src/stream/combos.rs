@@ -136,6 +136,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::SgtRegressor(_)
         | ModelKind::AmRules(_)
         | ModelKind::Bandit(_)
+        | ModelKind::Fm(_)
         | ModelKind::HalfSpaceTrees(_)
         | ModelKind::RandomCutForest(_) => vec![Combo::default()],
         ModelKind::Dependence(_) => vec![Combo::default()],

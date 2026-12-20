@@ -1053,6 +1053,7 @@ __all__ = [
     "rls",
     "seqtest",
     "sgd",
+    "fm",
     "tdigest",
     "ddsketch",
     "spectral",
@@ -3539,6 +3540,7 @@ from rheon._spec_ensemble import (  # noqa: E402
     online_boosting_classifier,
 )
 from rheon._spec_expectile import expectile  # noqa: E402
+from rheon._spec_fm import fm  # noqa: E402
 from rheon._spec_garch import garch  # noqa: E402
 from rheon._spec_glm import glm  # noqa: E402
 from rheon._spec_gradient import ftrl, pa, sgd  # noqa: E402

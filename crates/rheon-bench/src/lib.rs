@@ -58,6 +58,11 @@ pub const MODEL_CASES: &[&str] = &[
     "sgd",
     "sgd_huber",
     "sgd_huber_refit",
+    // A factorization machine of 8 factors (PLAN 813): the plain form's
+    // O(k n_f) pair sum and step, and the field-aware form over 4 fields
+    // of 5 features, O(k n_f^2), each latent with AdaGrad's sum.
+    "fm",
+    "fm_ffm_adagrad",
     "pa",
     // A Poisson fit of the labels 0-2 as counts: a Newton step a row, the
     // Cholesky of `G + R I` at 21 coefficients; the default adaptive refit
@@ -735,6 +740,29 @@ fn case_spec(id: &str) -> (Value, Shape) {
             ),
             Shape::Linear,
         ),
+        "fm" => (
+            fit(
+                json!({"type": "fm", "n_factors": 8, "learning_rate": 0.01}),
+                20,
+            ),
+            Shape::Linear,
+        ),
+        "fm_ffm_adagrad" => {
+            let fields: Vec<String> = (0..20).map(|j| format!("f{}", j / 5)).collect();
+            (
+                fit(
+                    json!({
+                        "type": "fm",
+                        "n_factors": 8,
+                        "learning_rate": 0.05,
+                        "schedule": "adagrad",
+                        "fields": fields,
+                    }),
+                    20,
+                ),
+                Shape::Linear,
+            )
+        }
         "pa" => (fit(json!({"type": "pa"}), 20), Shape::Linear),
         "glm_k20" => (fit(json!({"type": "glm"}), 20), Shape::Labelled),
         "expectile_k20" | "expectile_k20_slide" => (

@@ -582,6 +582,7 @@ BUILDERS = {
     rp.spec.ftrl: {},
     rp.spec.ew_cov: dict(features=["x0", "y"], targets=None),
     rp.spec.sgd: {},
+    rp.spec.fm: {},
     rp.spec.pa: {},
     rp.spec.glm: {},
     rp.spec.expectile: dict(expectile=0.8),

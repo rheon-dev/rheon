@@ -941,6 +941,18 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "fm",
+        r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "learning_rate": 0.02, "seed": 7}"#,
+        r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "fm_ffm_logistic",
+        r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic", "schedule": "inv_scaling"}"#,
+        r#""targets": ["yb"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "bandit_linucb",
         r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": @50"#,

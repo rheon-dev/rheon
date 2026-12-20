@@ -375,6 +375,37 @@ functions or window operators, outside the `Moves:` grammar.
   in fixtures of every form (with and without each detector and a
   background tree, each `max_features` form, the mean aggregation, leaves
   observing and capped, a ridge leaf model under a cap the trees reach).
+- **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
+  field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a
+  weight for every pair of features, each pair's weight the dot product of
+  the two features' latent vectors of `n_factors` numbers (one a field the
+  feature meets, field-aware), fitted by `sgd`'s step: one gradient step a
+  row from the parameters before it, each coordinate clipped at
+  `clip_gradient`, under `schedule` `constant`, `inv_scaling` (with
+  `power`) or `adagrad`, with `l2` on the weights and `l2_latent` on the
+  latents. `loss="logistic"` fits a 0/1 label with a probability, and
+  takes `emit_spiegelhalter` and the log-loss metrics as `sgd`'s does. The
+  latents start at independent normal draws of `init_std` from the
+  counter-based generator keyed by `seed`, the spec's name, the group and
+  the target, so a fit is the same in any chunks and on every platform. The
+  fit is approximate: SGD on a loss not convex in the latents, so it
+  depends on the seed and the rows' order. Only `weight_sum`, the
+  `min_weight` floor and AdaGrad's sums decay; the weights and latents do
+  not, as `sgd`'s. Held row for row to river 0.26.1's `FMRegressor`,
+  `FMClassifier`, `FFMRegressor` and `FFMClassifier` started from rheon's
+  draws, within 1e-13 (measured 1e-16 to 7e-16) on six cases across the
+  losses, schedules and forms. The state is `8(1 + p + pFk)` bytes a
+  target for `p` features, `F` fields (1 plain) and `k` factors, twice that
+  under AdaGrad, refused past `max_state_bytes`: on 20 features and 8
+  factors, 1,464 bytes a group, 2,912 under AdaGrad, and 10,592 field-aware
+  over 4 fields under AdaGrad. A row costs O(pk) plain and O(p^2 k)
+  field-aware: through the bank on those 20 features (dev build), about
+  420 ns plain, 610 under AdaGrad and 2,700 field-aware under AdaGrad,
+  beside `sgd`'s 215.
+  `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variant
+  `Fm` is frozen in fixtures of every form (plain, field-aware under
+  AdaGrad, the Kish floor, logistic).
+
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
   (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
   the running mean and variance of the loss's gradient and Hessian at it

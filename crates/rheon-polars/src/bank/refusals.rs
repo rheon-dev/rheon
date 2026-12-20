@@ -484,6 +484,10 @@ pub(crate) fn over_state_cap_message(
             | ModelKind::OnlineBoostingClassifier(_) => {
                 ("its members".to_string(), "Reduce n_models")
             }
+            ModelKind::Fm(_) => (
+                "its weights and latents".to_string(),
+                "Lower n_factors or the fields' count",
+            ),
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

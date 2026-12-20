@@ -117,7 +117,7 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 | surface | what is API | how a change would break you |
 |---|---|---|
 | output field names, the largest surface | every field read from a spec's output column (`out["m"].struct.field("pred_y")`), such as `pred_y__r0.000001@h100`, `resid_y__r0.5@h100`, `abs_resid_q0.95_y0`, and `weight_sum@h500` — formed from ridge values, half-life suffixes, feature-set labels, quantile levels, and target names | renaming a suffix or formatting a float differently triggers `StructFieldNotFoundError` at runtime |
-| the spec constructors | all sixty-one `rheon.spec` builders, every keyword name, and every default (all parameters are keyword-only, so argument order is not API) | passing a renamed keyword fails with an error naming the current spelling ([How an old name is refused](#how-an-old-name-is-refused)) |
+| the spec constructors | all sixty-two `rheon.spec` builders, every keyword name, and every default (all parameters are keyword-only, so argument order is not API) | passing a renamed keyword fails with an error naming the current spelling ([How an old name is refused](#how-an-old-name-is-refused)) |
 | defaults | every default value, whether assigned in Python builders or resolved in Rust from `None` | silent numeric drift without any error, worse than a loud failure |
 | state files and the TOML config | state file layout and schema version, plus every key in run configs, specs, and model sections | previously valid state files or configs are refused |
 

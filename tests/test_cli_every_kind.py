@@ -654,6 +654,35 @@ CASES: list[Case] = [
         ),
     ),
     Case(
+        "fm_logistic",
+        "fm",
+        {
+            **without(
+                full(
+                    **CLOSE,
+                    loss="logistic",
+                    n_factors=3,
+                    learning_rate=0.02,
+                    schedule="inv_scaling",
+                    power=0.5,
+                    l2=1e-3,
+                    l2_latent=1e-3,
+                    clip_gradient=10.0,
+                    init_std=0.05,
+                    seed=3,
+                    emit_spiegelhalter=True,
+                ),
+                NOT_GLM,
+            ),
+            "targets": ["hit"],
+        },
+    ),
+    Case(
+        "fm_ffm",
+        "fm",
+        full2(schedule="adagrad", fields=["a", "a", "b"], max_state_bytes=100_000),
+    ),
+    Case(
         "pa",
         "pa",
         full(

@@ -18,6 +18,7 @@ fn contract_source() -> String {
         include_str!("wired_trees.rs"),
         include_str!("wired_ensembles.rs"),
         include_str!("knn.rs"),
+        include_str!("fm.rs"),
     ]
     .join("\n")
 }

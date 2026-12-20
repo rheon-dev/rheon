@@ -60,8 +60,9 @@ pub fn draw_slot(spec: &Spec) -> u64 {
 /// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
 /// `FixedState::default().hash_one(key)` for a grouped spec whose model
 /// draws from a Philox stream (`bandit`, `random_cut_forest`,
-/// `half_space_trees`, `amf_classifier`, `amf_regressor`, `hat_classifier`
-/// and `hat_regressor`, the ones that do), and `0` for any other spec.
+/// `half_space_trees`, `amf_classifier`, `amf_regressor`, `hat_classifier`,
+/// `hat_regressor`, `arf_*` and `fm`, the ones that do), and `0` for any
+/// other spec.
 ///
 /// A draw stream's identity is this hash, not the key: two groups whose
 /// keys hash alike draw alike. [`rheon_core::FixedHasher`] is a table's
@@ -87,6 +88,7 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
                 | ModelKind::OnlineBaggingClassifier(_)
                 | ModelKind::OnlineBaggingRegressor(_)
                 | ModelKind::OnlineBoostingClassifier(_)
+                | ModelKind::Fm(_)
         )
     {
         return 0;
@@ -1494,6 +1496,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ))),
         ModelKind::AmRules(_) => Ok(AnyModel::AmRules(Box::new(rheon_core::AmRules::new(
             crate::spec::amrules_cfg(spec)?,
+        )?))),
+        ModelKind::Fm(_) => Ok(AnyModel::Fm(Box::new(rheon_core::Fm::new(
+            crate::spec::fm_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),
         ModelKind::Bandit(_) => Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::new(
             crate::spec::bandit_cfg(spec, decay, group_hash, draw_slot(spec))?,

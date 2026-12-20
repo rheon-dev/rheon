@@ -1227,6 +1227,13 @@ mod generated {
             contract(|| Pa::new(pa_cfg()).unwrap(), &rows, split)?;
         }
 
+        /// `fm`, plain, or field-aware under AdaGrad.
+        #[test]
+        fn fm(rows in stream(2, false), split in 0usize..60, ffm in proptest::bool::ANY) {
+            let cfg = if ffm { fm_ffm_cfg() } else { fm_cfg() };
+            contract(|| Fm::new(cfg.clone()).unwrap(), &rows, split)?;
+        }
+
         /// `pa` and `sgd` standardize by default since docs/PLAN.md task 195
         /// (U2), so the contract holds the scaled step too.
         #[test]

@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Regression models
 
-Twelve models regress one or more numeric targets on feature columns, spanning closed-form least squares, state-space filtering, robust and asymmetric losses, linear-time gradient updates, generalized linear models, and monotone calibration. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Thirteen models regress one or more numeric targets on feature columns, spanning closed-form least squares, state-space filtering, robust and asymmetric losses, linear-time gradient updates, generalized linear models, and monotone calibration. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -15,6 +15,7 @@ Twelve models regress one or more numeric targets on feature columns, spanning c
 | [`sgd`](#sgd--stochastic-gradient-descent) | step | $O(k)$ state and per-row step | decays scaler, loss scales & AdaGrad | refused | wide features needing $O(k)$ steps across six losses |
 | [`pa`](#pa--passive-aggressive-regression) | step | $O(k)$ state and per-row step | decays scaler & margin spread | refused | $O(k)$ margin steps with no learning rate to tune |
 | [`ftrl`](#ftrl--online-logistic-regression) | step | $O(k)$ state and per-row step | decays per-coordinate sums | refused | sparse $0/1$ logistic or wide L1 linear streams |
+| [`fm`](#fm--factorization-machines) | step | $`O(k\,n_f)`$ state and per-row step | decays AdaGrad's sums | refused | products of features, as a user by an item, too many to fit one weight each |
 | [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | $O(k^2)$ Gram, $O(k^3)$ Newton step | decays weighted Gram `G` | refused | counts, positive amounts, proportions, or Tweedie totals |
 | [`isotonic`](#isotonic--a-monotone-function-of-one-feature) | solve | $O(m)$ knots, local PAV repair | clock-origin row weights | exact row or clock window | monotone calibration of one feature |
 
@@ -1091,6 +1092,41 @@ Related models and tuning guides:
 #### Notes
 
 **Reference parity.** With decay off and `standardize=False`, `ftrl` matches river's `FTRLProximal` row by row to `1e-12` when `fit_intercept=False` or `l1 = l2 = 0`. Under those same conditions it matches Vowpal Wabbit's `--ftrl` within single precision. Vowpal Wabbit applies `--l1` and `--l2` to its constant feature, whereas `ftrl` leaves the intercept unpenalized.
+
+### `fm` — factorization machines
+
+*API:* [`rheon.spec.fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) — *Rust:* [`fm.rs`](../../crates/rheon-core/src/fm.rs) — *Outputs:* [fields](../OUTPUTS.md#fm)
+
+A linear fit plus a weight for every pair of features, each pair's weight the dot product of the two features' latent vectors, fitted by one gradient step a row (Rendle 2010); with `fields`, the field-aware form (Juan et al. 2016).
+
+| property | specification |
+|---|---|
+| **Use when** | A target depends on products of features, as a rating depends on a user and an item, and the pairs are too many, or too rarely seen, to fit a weight each; use [`sgd`](#sgd--stochastic-gradient-descent) for a linear fit by the same step. |
+| **Inputs & outputs** | `targets`, `features`, optional `fields` → `pred_<t>`, `resid_<t>`, `coef` (the linear part). |
+| **Cost & state** | $`O(k\,n_f)`$ per row for the plain form, $`O(k\,n_f^2)`$ for the field-aware one; $`8(1 + n_f + n_f F k)`$ bytes a target, twice that under `schedule="adagrad"`. |
+| **Decay & window** | `half_life` decays `weight_sum`, the `min_weight` gate and AdaGrad's sums; the weights and latents themselves do not decay; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals the linear part's unknowns (`k + fit_intercept`), as `sgd`'s. |
+
+Here $`k`$ is `n_factors`, $`n_f`$ the features' count and $`F`$ the fields' count (1 for the plain form). A pair seen rarely borrows its weight from every other pair each of its features joins, which is what lets a factorization machine predict a user's rating of an item the user has not rated. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm), and output fields in [OUTPUTS.md](../OUTPUTS.md#fm). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Each target's machine has the intercept $`w_0`$, the weights $`w_i`$ and latents $`v_i \in \mathbb{R}^k`$; in the field-aware form, $`v_{i,f}`$ for field $`f`$, with $`f_i`$ the field of feature $`i`$. For a row $`x`$ of weight $`w`$ and target $`y`$, with $`\bar w`$ the weights' own size (as `sgd`'s):
+
+```math
+\begin{aligned}
+\eta &= w_0 + \sum_i w_i x_i + \tfrac12 \sum_q \Bigl[\bigl(\textstyle\sum_i v_{iq} x_i\bigr)^2 - \sum_i v_{iq}^2 x_i^2\Bigr] \qquad \text{(plain)} \\
+\eta &= w_0 + \sum_i w_i x_i + \sum_{i<j} \langle v_{i,f_j}, v_{j,f_i} \rangle\, x_i x_j \qquad \text{(field-aware)} \\
+p &= \eta \ \text{(squared)}, \qquad p = \sigma(\eta) \ \text{(logistic)}, \qquad d = p - y \\
+g_\theta &= \mathop{\mathrm{clamp}}\nolimits\bigl(d\, \partial\eta/\partial\theta \cdot w/\bar w + \ell_\theta\, \theta,\ \pm\, \texttt{clip\_gradient}\bigr), \qquad \theta \leftarrow \theta - \texttt{lr}_\theta\, g_\theta
+\end{aligned}
+```
+
+$`\ell_\theta`$ is `l2` on a weight, `l2_latent` on a latent and 0 on the intercept; every parameter steps from its value before the row. The plain form's pair sum is Rendle's $`O(kn_f)`$ identity. The rate $`\texttt{lr}_\theta`$ follows `schedule` as `sgd`'s does: constant, inverse scaling on the decayed weight, or AdaGrad's `learning_rate / (sqrt(G_θ) + 1e-8)` with $`G_\theta`$ the decayed sum of the parameter's squared gradients.
+
+**Initial latents.** Every latent starts at an independent normal draw of standard deviation `init_std` (default 0.1) from a counter-based generator keyed by `seed`, the spec's name, the group's key and the target, so a group's draws are the same whatever its chunks and on every platform. They cannot start at 0: there every latent's gradient is 0, and the pairs would never learn.
+
+**Approximate, not convex.** A pair's weight is a product of parameters, so the loss has many minima: two seeds settle on two sets of latents. The fit is the one these gradient steps reach from the seed's draws, as every online factorization machine's is. river's `FMRegressor` and `FMClassifier`, started from the same draws, take the same steps row for row.
 
 ### `glm` — generalized linear models: Poisson, Gamma, binomial, Tweedie
 

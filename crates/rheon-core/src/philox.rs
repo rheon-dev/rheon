@@ -25,6 +25,7 @@
 //!           6  Hoeffding adaptive tree leaf bootstrap draws
 //!           7  aggregated Mondrian forest split-time and cut draws
 //!           8  online bagging and boosting ensemble draws
+//!           9  factorization machine initial latents (n = the target)
 //!   n     the decision's index: for the bandit, the rows of positive weight
 //!         stepped before it plus those scored ahead of it and not stepped
 //!         yet, so every decision draws afresh and a zero-weight row draws
@@ -69,6 +70,9 @@ pub const LANE_HAT_BOOTSTRAP: u64 = 6;
 pub const LANE_AMF_CUT: u64 = 7;
 /// Frozen Philox lane: online bagging and boosting ensemble draws.
 pub const LANE_ENSEMBLE_DRAW: u64 = 8;
+/// Frozen Philox lane: a factorization machine's initial latent draws, one
+/// stream a target (`n` the target's index).
+pub const LANE_FM_LATENT: u64 = 9;
 
 /// One Philox4x64-10 block from a 256-bit counter and 128-bit key.
 #[inline]

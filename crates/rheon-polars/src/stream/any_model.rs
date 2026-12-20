@@ -63,6 +63,7 @@ pub enum AnyModel {
     SgtRegressor(Box<rheon_core::SgtRegressor>),
     AmRules(Box<rheon_core::AmRules>),
     Bandit(Box<rheon_core::Bandit>),
+    Fm(Box<rheon_core::Fm>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
     Sarima(Box<rheon_core::Sarima>),
@@ -183,6 +184,7 @@ macro_rules! dispatch {
             AnyModel::SgtRegressor($m) => $body,
             AnyModel::AmRules($m) => $body,
             AnyModel::Bandit($m) => $body,
+            AnyModel::Fm($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
             AnyModel::Sarima($m) => $body,
@@ -1077,6 +1079,7 @@ impl AnyModel {
             | AnyModel::Ftrl(_)
             | AnyModel::EwCov(_)
             | AnyModel::Pa(_)
+            | AnyModel::Fm(_)
             | AnyModel::Holt(_)
             | AnyModel::Micro(_)
             | AnyModel::SeqTest(_)
@@ -1179,6 +1182,7 @@ impl AnyModel {
             AnyModel::Ftrl(m) => m.coefficient_row_into(j, dst),
             AnyModel::Sgd(m) => m.coefficient_row_into(j, dst),
             AnyModel::Pa(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Fm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
             _ => copy(
@@ -1289,6 +1293,7 @@ impl AnyModel {
             AnyModel::SgtClassifier(_) | AnyModel::SgtRegressor(_) => None,
             AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
+            AnyModel::Fm(m) => Some(m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number
             // for a target whose start is not accepted yet, and absent, as
