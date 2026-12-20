@@ -57,6 +57,7 @@ MODELS = [
     ("quantile", {"quantile": 0.5, "max_rows_between_solves": 1}),
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01, "clip_gradient": 1e3}),
+    ("fm", {"n_factors": 3, "learning_rate": 0.02}),
     ("pa", {}),
     ("glm", {}),
     ("expectile", {"expectile": 0.8}),

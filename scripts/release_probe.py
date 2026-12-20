@@ -434,6 +434,20 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("quantile", "quantile", dict(FIT, quantile=0.8), []),
     ("ftrl", "ftrl", dict(FIT, targets=["hit"]), []),
     ("sgd", "sgd", dict(FIT, learning_rate=0.01), []),
+    ("fm", "fm", dict(FIT, n_factors=4, learning_rate=0.02), []),
+    (
+        "fm_ffm_adagrad",
+        "fm",
+        dict(
+            FIT,
+            n_factors=3,
+            schedule="adagrad",
+            fields=["a", "a", "b"],
+            loss="logistic",
+            targets=["hit"],
+        ),
+        [],
+    ),
     ("pa", "pa", dict(FIT), []),
     # A count, with the refit filled on its 40th learned row of a group.
     ("glm", "glm", dict(FIT, targets=["hit"], refit_rows=40), []),

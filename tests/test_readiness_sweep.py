@@ -200,7 +200,7 @@ GATE_KEYS = frozenset(
 #: shrinkage keeps a ``kish`` of what it learned, so the key is left out of
 #: the comparison for these kinds alone.
 KISH_KINDS = frozenset(
-    {"pa", "ftrl", "sgd", "glm", "expectile", "kalman", "kmeans", "micro", "deco", "bocpd"}
+    {"pa", "ftrl", "sgd", "fm", "glm", "expectile", "kalman", "kmeans", "micro", "deco", "bocpd"}
 )
 
 #: The values each grid steps through, loosest first.

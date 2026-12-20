@@ -47,17 +47,16 @@ def fm(
     fields: list[str] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Factorization machine: a linear fit plus every pair of features, each pair's weight a dot product of latent vectors.
+    """Factorization machine: a linear fit plus a weight for every pair of features.
 
     Use it when a target depends on products of features, as a rating
     depends on a user and an item, and the pairs are too many to fit a weight
     each: a pair's weight is ``<v_i, v_j>``, so ``p`` features cost
     ``p * n_factors`` latents for all ``p (p - 1) / 2`` pairs, and a pair seen
-    rarely borrows strength from the others each of its features joins. Give
-    ``fields`` for the field-aware form, in which a feature keeps one latent
-    vector for each field it meets. Fitted by one gradient step a row, as
-    :func:`sgd` is. Use :func:`sgd` for a linear fit, or :func:`krls` for a
-    smooth function of a few features.
+    rarely borrows strength from the others each of its features joins.
+    ``fields`` gives the field-aware form, one latent vector a feature for
+    each field it meets, fitted by one gradient step a row as :func:`sgd`
+    is; :func:`sgd` fits a linear model, :func:`krls` a smooth function.
 
     .. rubric:: Parameters
 
@@ -92,8 +91,8 @@ def fm(
     ``l2_latent``
         Ridge on the latents, at least ``0``. Default ``0``.
     ``clip_gradient``
-        Cap on each coordinate's gradient, above ``0``; ``float("inf")``
-        caps nothing. Default ``1e3``.
+        Cap on each coordinate's gradient, finite and above ``0``. Default
+        ``1e3``.
     ``init_std``
         The initial latents' standard deviation, finite and above ``0``: at
         ``0`` every latent's gradient would be ``0`` for ever. Default ``0.1``.
@@ -202,9 +201,9 @@ def fm(
             "fm", targets=["y"], features=list(cols), n_factors=4,
             learning_rate=0.05, half_life=float("inf"), seed=1,
         )
-        out = rp.fit_predict(pl.scan_parquet("ratings.parquet"), [machine])
+        out = rp.fit_predict(pl.scan_parquet("ratings.parquet"), [machine]).collect()
         mae = out.unnest("fm")["resid_y"].tail(2_000).abs().mean()
-        print(f"tail MAE: {mae:.2f}")
+        print(f"tail MAE: {mae:.2f}")  # sgd on the same columns: 0.56
 
     .. code-block:: text
 

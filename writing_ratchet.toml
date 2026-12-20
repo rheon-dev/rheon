@@ -693,6 +693,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/family.rs"]
 
+[messages."crates/rheon-core/src/fm.rs"]
+
 [messages."crates/rheon-core/src/garch.rs"]
 
 [messages."crates/rheon-core/src/garch/horizons.rs"]
@@ -876,6 +878,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-polars/src/spec/feature_ks.rs"]
 "remedy" = 1
 
+[messages."crates/rheon-polars/src/spec/fm.rs"]
+
 [messages."crates/rheon-polars/src/spec/group_close.rs"]
 
 [messages."crates/rheon-polars/src/spec/hac_kernel.rs"]
@@ -1001,6 +1005,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [docstrings."python/rheon/_spec_arf.py"]
 
+[docstrings."python/rheon/_spec_fm.py"]
+
 [docstrings."python/rheon/_spec_hat.py"]
 
 [docstrings."python/rheon/_spec_sgt.py"]
@@ -1082,6 +1088,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/expectile.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/family.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/fm.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/garch.rs#messages"]
 
@@ -1257,6 +1265,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/feature_ks.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/fm.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/group_close.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/hac_kernel.rs#messages"]
@@ -1347,6 +1357,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_dependence.py#messages"]
 
 [vocabulary."python/rheon/_spec_fields.py#messages"]
+
+[vocabulary."python/rheon/_spec_fm.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_hat.py#docstrings"]
 

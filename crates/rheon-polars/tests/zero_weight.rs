@@ -907,7 +907,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     (
         "fm",
         r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "learning_rate": 0.02, "seed": 7}"#,
-        r#""targets": ["y", "x1"], "features": ["x0", "x1"], "half_life": @50"#,
+        r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
     (

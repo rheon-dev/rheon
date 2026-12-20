@@ -45,6 +45,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "quantile",
         "expectile",
         "sgd",
+        "fm",
         "pa",
         "ftrl",
         "glm",

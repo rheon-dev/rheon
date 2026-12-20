@@ -98,7 +98,7 @@ fn the_step_is_the_losss_gradient() {
             learning_rate: 1e-6,
             l2: 0.3,
             l2_latent: 0.2,
-            clip_gradient: f64::INFINITY,
+            clip_gradient: f64::MAX,
             init_std: 0.4,
             ..cfg(4, 3)
         };
@@ -317,7 +317,7 @@ fn the_draws_are_the_seeds_the_groups_and_the_targets() {
 fn a_step_that_would_not_be_finite_teaches_nothing() {
     let mut m = Fm::new(FmCfg {
         learning_rate: 1e300,
-        clip_gradient: f64::INFINITY,
+        clip_gradient: f64::MAX,
         ..cfg(2, 2)
     })
     .unwrap();

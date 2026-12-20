@@ -328,7 +328,7 @@ rheon includes fifty-six models organized into seven families, each answering a 
 
 | family | question & starting point | models |
 |---|---|---|
-| [Regression models](docs/models/regression.md) | What will the target be? **Start here:** `ewridge` (or `huber` for outliers) | `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `glm`, `isotonic` |
+| [Regression models](docs/models/regression.md) | What will the target be? **Start here:** `ewridge` (or `huber` for outliers) | `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `expectile`, `sgd`, `pa`, `ftrl`, `fm`, `glm`, `isotonic` |
 | [Forecasting, kernels, and trees](docs/models/forecasting-and-trees.md) | How does a series evolve from its past, curves, or splits? **Start here:** `ar` or `holt` | `holt`, `ar`, `sarima`, `vector_ar`, `krls`, `hoeffding_tree_regressor`, `amf_regressor`, `hat_regressor`, `sgt_regressor`, `amrules`, `arf_regressor` |
 | [Covariance, moments, and dependence](docs/models/covariance-and-moments.md) | How do these columns vary, co-move, or depend on each other? **Start here:** `ew_cov` | `ew_cov`, `pca`, `ewm_moments`, `marginal`, `deco`, `rcov`, `audit`, `spectral`, `dependence` |
 | [Volatility, distributions, and sketches](docs/models/volatility-and-distributions.md) | How volatile is the stream, and where do its tails sit? **Start here:** `garch` or `tdigest` | `garch`, `dcc`, `realized`, `power_variation`, `dist_fit`, `tdigest`, `ddsketch` |

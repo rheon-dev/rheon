@@ -459,6 +459,17 @@ def describe_api(cli: Path | None = None) -> str:
             dict(targets=["y", "z"], features=["x0"], window_size=30.0, closed="both"),
         ),
         ("krls minimal", dict(targets=["y"], features=["x0", "x1"])),
+        ("fm minimal", dict(targets=["y", "z"], features=["x0", "x1"], half_life=100.0)),
+        (
+            "fm field-aware",
+            dict(
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=100.0,
+                fields=["a", "b"],
+                loss="logistic",
+            ),
+        ),
         (
             "krls with atoms",
             dict(targets=["y", "z"], features=["x0", "x1"], emit_n_atoms=True),
@@ -1374,6 +1385,15 @@ ENUM_PROBES: list[
         "model.schedule",
         "word",
         {"optimal": {"l2": 0.01, "learning_rate": None}},
+    ),
+    ("fm.loss", "fm", {}, "model.loss", "word"),
+    (
+        "fm.schedule",
+        "fm",
+        {},
+        "model.schedule",
+        "word",
+        {"inv_scaling": {"power": 0.5}},
     ),
     ("bandit.policy", "bandit", {}, "model.policy", "word"),
     ("bandit.alpha", "bandit", {}, "model.alpha", "word"),

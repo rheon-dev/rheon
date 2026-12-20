@@ -38,6 +38,9 @@ MODELS = [
     ("quantile", {"quantile": 0.5, "max_rows_between_solves": 1}),
     ("ftrl", {"loss": "squared"}),
     ("sgd", {}),
+    # Unscaled, as river's is: a step's size is the features' squared, here
+    # 1e6 at the level, so the rate is set to it.
+    ("fm", {"n_factors": 3, "learning_rate": 1e-6}),
     ("pa", {}),
     ("expectile", {"expectile": 0.5}),
     ("holt", {"features": None}),  # no features keyword
@@ -50,6 +53,13 @@ MODELS = [
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
 ]
 IDS = [m for m, _ in MODELS]
+
+#: The regressions whose fit is not odd in the features and the target
+#: together, and why: their mirror is not the negated fit.
+NOT_ODD = {
+    "fm": "its pairwise term is a sum of products x_i x_j, which negating every feature "
+    "leaves as it was",
+}
 
 
 #: The regressions this stream is not for, and why.
@@ -167,6 +177,8 @@ def test_the_hit_rate_is_right_on_both_sides_of_zero(model, extra):
     for side in (ABOVE, BELOW):
         assert np.isfinite(pred[side]).all(), (model, side)
         assert got[side].min() >= 0.99, (model, side, got[side].min())
+    if model in NOT_ODD:
+        return
     mirrored = df.select(-pl.all())
     pred_m, got_m = _fit(model, extra, mirrored)
     np.testing.assert_array_equal(pred_m, -pred)

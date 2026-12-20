@@ -301,6 +301,7 @@ class TestPerTargetMinPeriods:
             ),
             "ftrl": lambda: rp.spec.ftrl("m", features=["x0"], loss="squared", **common),
             "sgd": lambda: rp.spec.sgd("m", features=["x0"], learning_rate=0.01, **common),
+            "fm": lambda: rp.spec.fm("m", features=["x0"], n_factors=2, **common),
             "pa": lambda: rp.spec.pa("m", features=["x0"], **common),
             # `standardize=False` leaves the linear-predictor SE gate off and
             # `refit_rows=4, max_se=1e3` completes the initial refit before

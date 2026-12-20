@@ -49,6 +49,7 @@ BUILDERS = [
     "ftrl",
     "ew_cov",
     "sgd",
+    "fm",
     "pa",
     "glm",
     "expectile",

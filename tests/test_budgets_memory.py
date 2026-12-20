@@ -166,6 +166,7 @@ EXCEPT = {
     # A logistic fit's residual variance follows its mean, as a glm's does.
     "ftrl": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_specification", "emit_tails"},
     "sgd": ONE_SLOT | NOT_LEAST_SQUARES,
+    "fm": ONE_SLOT | NOT_LEAST_SQUARES,
     "pa": ONE_SLOT | NOT_LEAST_SQUARES,
     # A glm's residuals are not of constant variance or normal, and an
     # expectile off the mean (0.8 here) has no mean-zero residual: each
@@ -209,6 +210,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("quantile", "quantile", fullest("quantile", **FIT, quantile=0.8), []),
     ("ftrl", "ftrl", fullest("ftrl", **dict(FIT, targets=["hit"])), []),
     ("sgd", "sgd", fullest("sgd", **FIT, learning_rate=0.01), []),
+    ("fm", "fm", fullest("fm", **FIT, n_factors=4), []),
     ("pa", "pa", fullest("pa", **FIT), []),
     ("glm", "glm", fullest("glm", **dict(FIT, targets=["hit"])), []),
     ("expectile", "expectile", fullest("expectile", **FIT, expectile=0.8), []),

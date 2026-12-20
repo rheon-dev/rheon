@@ -247,10 +247,10 @@ impl FmCfg {
                 ));
             }
         }
-        if self.clip_gradient.is_nan() || self.clip_gradient <= 0.0 {
+        if !(self.clip_gradient.is_finite() && self.clip_gradient > 0.0) {
             no.refuse(format!(
-                "fm: clip_gradient must be above 0, but it is {}. Set clip_gradient to a \
-                 positive cap, or to inf for none.",
+                "fm: clip_gradient must be finite and above 0, but it is {}. Set \
+                 clip_gradient to a positive cap, such as the default 1e3.",
                 self.clip_gradient
             ));
         }
@@ -285,7 +285,7 @@ impl FmCfg {
                 if let Some(g) = seen.iter().position(|s| !s) {
                     no.refuse(format!(
                         "fm: fields must number the fields 0 to {} with every one used, but \
-                         field {g} has no feature. Number the fields without a gap.",
+                         field {g} has no feature. Give each field a feature, or renumber the fields without a gap.",
                         n - 1
                     ));
                 }
@@ -423,15 +423,15 @@ fn raw_score(cfg: &FmCfg, beta: &[f64], v: &[f64], x: &[f64], s: &mut [f64]) -> 
         Some(f) => {
             let nf = cfg.n_fields();
             let mut acc = 0.0;
-            for i in 0..x.len() {
-                for j in i + 1..x.len() {
-                    let a = &v[(i * nf + f[j] as usize) * k..][..k];
-                    let b = &v[(j * nf + f[i] as usize) * k..][..k];
+            for (i, (&xi, &fi)) in x.iter().zip(f).enumerate() {
+                for (j, (&xj, &fj)) in x.iter().zip(f).enumerate().skip(i + 1) {
+                    let a = &v[(i * nf + fj as usize) * k..][..k];
+                    let b = &v[(j * nf + fi as usize) * k..][..k];
                     let mut dot = 0.0;
                     for (p, q) in a.iter().zip(b) {
                         dot += p * q;
                     }
-                    acc += dot * (x[i] * x[j]);
+                    acc += dot * (xi * xj);
                 }
             }
             acc
@@ -576,30 +576,34 @@ impl Fm {
             Some(f) => {
                 let nf = cfg.n_fields();
                 gv.fill(0.0);
-                for i in 0..x.len() {
-                    for jj in i + 1..x.len() {
-                        let xij = x[i] * x[jj];
-                        let ai = (i * nf + f[jj] as usize) * k;
-                        let bj = (jj * nf + f[i] as usize) * k;
-                        for q in 0..k {
-                            gv[ai + q] += xij * v[bj + q];
-                            gv[bj + q] += xij * v[ai + q];
+                for (i, (&xi, &fi)) in x.iter().zip(f).enumerate() {
+                    for (jj, (&xj, &fj)) in x.iter().zip(f).enumerate().skip(i + 1) {
+                        let xij = xi * xj;
+                        let ai = (i * nf + fj as usize) * k;
+                        let bj = (jj * nf + fi as usize) * k;
+                        // `ai < bj`: feature `i`'s block comes before `jj`'s.
+                        let (lo, hi) = gv.split_at_mut(bj);
+                        let (ga, gb) = (&mut lo[ai..ai + k], &mut hi[..k]);
+                        let (va, vb) = (&v[ai..ai + k], &v[bj..bj + k]);
+                        for (((a, b), &p), &q) in ga.iter_mut().zip(gb).zip(va).zip(vb) {
+                            *a += xij * q;
+                            *b += xij * p;
                         }
                     }
                 }
                 // A latent `v_{i,g}` is read where another feature is in
                 // field `g`; one no score reads takes no step.
-                for i in 0..x.len() {
-                    for g in 0..nf {
-                        let read = self.read[i * nf + g];
-                        let at = (i * nf + g) * k;
-                        for q in 0..k {
-                            gv[at + q] = if read {
-                                (dw * gv[at + q] + l2v * v[at + q]).clamp(-clip, clip)
-                            } else {
-                                0.0
-                            };
+                for ((gi, vi), &read) in gv
+                    .chunks_exact_mut(k)
+                    .zip(v.chunks_exact(k))
+                    .zip(&self.read)
+                {
+                    if read {
+                        for (g, &vq) in gi.iter_mut().zip(vi) {
+                            *g = (dw * *g + l2v * vq).clamp(-clip, clip);
                         }
+                    } else {
+                        gi.fill(0.0);
                     }
                 }
             }

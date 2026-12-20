@@ -167,6 +167,14 @@ pub const CELLS: &[Cell] = &[
     cell("sgd.targets", 1, 8, Pow(1), Pow(1)),
     cell("sgd.refit_rows", 1000, 8, Log, Pow(1)),
     cell("sgd.history", 1000, 8, Const, Const),
+    // A factorization machine: the plain form's pair sum and step are
+    // O(k n_factors), the field-aware form's, each feature its own field,
+    // O(k^2 n_factors); the weights and latents do not grow with the rows.
+    cell("fm.k", 4, 8, Pow(1), Pow(1)),
+    cell("fm.factors", 2, 8, Pow(1), Pow(1)),
+    cell("fm.targets", 1, 8, Pow(1), Pow(1)),
+    cell("fm.ffm_k", 4, 8, Pow(2), Pow(2)),
+    cell("fm.history", 1000, 8, Const, Const),
     cell("pa.k", 4, 8, Pow(1), Pow(1)),
     cell("pa.targets", 1, 8, Pow(1), Pow(1)),
     cell("pa.history", 1000, 8, Const, Const),
@@ -1029,6 +1037,17 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             lin,
         )
         .warm(n),
+        ("fm", "k") => ModelCase::new(fit(json!({"type": "fm", "n_factors": 4}), n, 1), lin),
+        ("fm", "factors") => ModelCase::new(fit(json!({"type": "fm", "n_factors": n}), 8, 1), lin),
+        ("fm", "targets") => ModelCase::new(fit(json!({"type": "fm", "n_factors": 4}), 8, n), lin),
+        ("fm", "ffm_k") => {
+            let fields: Vec<String> = (0..n).map(|j| j.to_string()).collect();
+            let model = json!({"type": "fm", "n_factors": 4, "fields": fields});
+            ModelCase::new(fit(model, n, 1), lin)
+        }
+        ("fm", "history") => {
+            ModelCase::new(fit(json!({"type": "fm", "n_factors": 4}), 8, 1), lin).warm(n)
+        }
         ("pa", "k") => ModelCase::new(fit(json!({"type": "pa"}), n, 1), lin),
         ("pa", "targets") => ModelCase::new(fit(json!({"type": "pa"}), 8, n), lin),
         ("pa", "history") => ModelCase::new(fit(json!({"type": "pa"}), 8, 1), lin).warm(n),

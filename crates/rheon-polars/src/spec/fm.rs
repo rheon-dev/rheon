@@ -31,7 +31,7 @@ pub struct FmSpec {
     /// Ridge on the latents (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub l2_latent: Option<f64>,
-    /// Cap on each coordinate's gradient (default 1e3; `"inf"` none).
+    /// Cap on each coordinate's gradient (default 1e3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_gradient: Option<Num>,
     /// The initial latents' standard deviation (default 0.1).

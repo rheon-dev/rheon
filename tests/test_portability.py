@@ -364,6 +364,7 @@ class TestOutputSchemaStability:
         ("quantile", {"features": ["x0", "x1"], "quantile": 0.5}),
         ("ftrl", {"features": ["x0", "x1"]}),
         ("sgd", {"features": ["x0", "x1"], "learning_rate": 0.01}),
+        ("fm", {"features": ["x0", "x1"], "n_factors": 3}),
         ("pa", {"features": ["x0", "x1"]}),
         ("glm", {"features": ["x0", "x1"]}),
         ("expectile", {"features": ["x0", "x1"], "expectile": 0.8}),

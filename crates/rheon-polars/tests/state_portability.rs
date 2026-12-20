@@ -343,7 +343,7 @@ const SPECS: &[(&str, &str, &str)] = &[
     (
         "fm",
         r#"{"type": "fm", "n_factors": 3, "learning_rate": 0.02, "seed": 7}"#,
-        r#""targets": ["y", "x1"], "features": ["x0", "x1"], "half_life": 50.0"#,
+        r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
         "fm_ffm_adagrad",
