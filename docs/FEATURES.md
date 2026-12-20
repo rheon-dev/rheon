@@ -5,7 +5,7 @@ This index lists every public feature of rheon in one scannable reference. Each 
 
 | section | what it covers |
 |---|---|
-| [Models](#models) | all sixty-five models a spec can build |
+| [Models](#models) | all sixty-six models a spec can build |
 | [Running a bank](#running-a-bank) | running a bank in a Polars query, in a Python loop, or via Arrow |
 | [Saving, loading and serving](#saving-loading-and-serving) | saving and resuming state, bank-wide byte caps, JSON export, and Rust hand-off |
 | [Reading a bank](#reading-a-bank) | inspecting fits, diagnostics, Grams, broken-bank status, and output field names |

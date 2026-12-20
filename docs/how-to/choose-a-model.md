@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's sixty-five models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's sixty-six models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-five models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-six models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD

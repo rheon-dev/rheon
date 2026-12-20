@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Models
 
-This page indexes all sixty-five models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
+This page indexes all sixty-six models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
 
 **All model equations share one notation.** A symbol in this table keeps the same meaning in every entry listed under *used by*. Each model entry defines any extra symbols right beside its own equations:
 
@@ -19,7 +19,7 @@ Without a `clock` column, each row advances the clock by one unit. Models store 
 
 ## The models at a glance
 
-rheon's sixty-five models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
+rheon's sixty-six models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
 
 | model | learns by | what it is |
 |---|---|---|

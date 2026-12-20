@@ -100,14 +100,14 @@ def test_the_readme_min_weight_table_is_what_the_bank_resolves():
                 assert got == [want] * len(got) and got, (name, k, intercept, got, want)
                 checked += 1
     # 9 models by the first rule at 2 counts x 2 intercepts (`rls` and
-    # `kalman` left it for the noise gate's 0, PLAN 763), 41 others at
+    # `kalman` left it for the noise gate's 0, PLAN 763), 43 others at
     # 2 counts, `isotonic` at its one feature, and `holt`, `seqtest`,
     # `audit`, `hawkes`, `garch`, `dcc`, `realized`, `power_variation`,
     # `tdigest`, `ddsketch`, `spectral`, `dist_fit` and `dynamic_factor`,
     # which take no features (an audit's are its `columns`; a hawkes node's
     # events, a tdigest's or ddsketch's columns, a spectrum's series, a
     # factor model's panel and the others' returns are their targets), at one.
-    assert checked == 9 * 4 + 41 * 2 + 1 + 13
+    assert checked == 9 * 4 + 43 * 2 + 1 + 13
 
 
 def test_a_wrappers_min_weight_is_its_bases():
