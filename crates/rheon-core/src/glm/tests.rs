@@ -205,6 +205,8 @@ fn the_increment_form_is_the_sums_form() {
         let mut m = Glm::new(c.clone()).unwrap().unlevelled();
         m.work.unguarded = true;
         m.work.first_order = true;
+        // The sums form is the frozen curvature's (the module docs).
+        m.work.frozen_curvature = true;
         let fam = c.family();
         let k = 4;
         let mut g = vec![0.0; k * k];

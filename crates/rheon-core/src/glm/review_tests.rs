@@ -209,6 +209,8 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let mut m = Glm::new(c).unwrap().unlevelled();
     m.work.unguarded = true;
     m.work.first_order = true;
+    // The identity is the frozen curvature's (the module docs).
+    m.work.frozen_curvature = true;
     let full = |g: &[f64], pen: &[f64]| -> Vec<f64> {
         let mut a = vec![0.0; k * k];
         for i in 0..k {
