@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's sixty-three models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's sixty-four models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-three models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-four models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
     Q -->|"Pick actions or flag anomalies"| B["Bandits and anomaly detection"]
 
     REG --> REG1["Standard or drifting: ewridge, rls, kalman"]
-    REG --> REG2["Outliers, tails, counts, monotone: huber, quantile, expectile, glm, isotonic"]
+    REG --> REG2["Outliers, tails, counts, censored, monotone: huber, quantile, expectile, glm, tobit, isotonic"]
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
     REG --> REG4["Products of features: fm"]
 
@@ -82,6 +82,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `pa` | passive-aggressive regression in O(k) time that moves coefficients only when a row misses its margin |
 | `fm` | the target depends on products of features, as a rating on a user and an item, and the pairs are too many to fit one weight each (a factorization machine; `fields` for the field-aware form) |
 | [`glm`](fit-a-generalized-linear-model.md) | the target is a count, a positive amount, or a proportion (exact IRLS; use `sgd` when you need O(k) steps) |
+| `tobit` | the target piles up at a limit (zero spending, a detection limit, a capped score), so a least-squares fit is pulled toward the limit |
 | `holt` | a feature-free baseline tracking level, trend, optional trend damping, and optional additive or multiplicative seasons |
 | [`ar`](forecast-a-series-from-its-own-past.md) | the target follows its own recent lagged values |
 | [`sarima`](forecast-a-seasonal-series.md) | the target follows its own recent values, past residuals, and a repeating season (such as hourly load with a daily cycle) |

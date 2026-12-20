@@ -126,6 +126,10 @@ what = "glm, Poisson, 20 features, ridge 1, the block after the default adaptive
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 budget = 72847844
+
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.tobit_k20]
+what = "tobit, censored below at 0, 20 features, half-life 1000, the block after the start and its refits have committed (the setup asserts it): AnyModel::step_into, into one kept Step"
 [instructions.expectile_k20]
 what = "expectile at 0.9, 20 features, half-life 1000, the block after the default adaptive refit has committed, at least 2,000 rows in (the setup asserts it): AnyModel::step_into, into one kept Step"
 

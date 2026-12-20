@@ -5,7 +5,7 @@ This index lists every public feature of rheon in one scannable reference. Each 
 
 | section | what it covers |
 |---|---|
-| [Models](#models) | all sixty-three models a spec can build |
+| [Models](#models) | all sixty-four models a spec can build |
 | [Running a bank](#running-a-bank) | running a bank in a Polars query, in a Python loop, or via Arrow |
 | [Saving, loading and serving](#saving-loading-and-serving) | saving and resuming state, bank-wide byte caps, JSON export, and Rust hand-off |
 | [Reading a bank](#reading-a-bank) | inspecting fits, diagnostics, Grams, broken-bank status, and output field names |
@@ -37,6 +37,7 @@ Each model is built by a function in `rheon.spec`, taking the spec name as its f
 | [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) | FTRL-proximal online logistic or linear regression with L1 sparsity and optional online standardization | [entry](models/regression.md#ftrl--online-logistic-regression) · [choose its penalties](how-to/choose-ftrl-penalties.md) |
 | [`rheon.spec.fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) | factorization machine, plain or field-aware: a linear fit plus a weight for every pair of features, the dot product of their latent vectors, by one gradient step a row | [entry](models/regression.md#fm--factorization-machines) |
 | [`rheon.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) | online Poisson, Gamma, binomial, and Tweedie generalized linear models taking one Newton step per row on the log-likelihood | [entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) · [a count target](how-to/fit-a-count-target.md) · [a generalized linear model](how-to/fit-a-generalized-linear-model.md) |
+| [`rheon.spec.tobit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit) | censored (Tobit) regression of a target held at a lower or upper limit, or both, taking one Newton step per row on the likelihood; the latent mean, the mean as recorded and the probability of a limit | [entry](models/regression.md#tobit--censored-regression) |
 | [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) | Holt's linear trend and seasonal Holt-Winters smoothing (`seasonal`, `damping_half_life`, `forecast_spans`) extrapolating level, slope, and seasonal cycles | [entry](models/forecasting-and-trees.md#holt--holts-linear-trend) · [choose Holt's smoothing](how-to/choose-holts-smoothing.md) · [forecast a seasonal series](how-to/forecast-a-seasonal-series.md#fit-seasonal-holt-winters-with-holt) |
 | [`rheon.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) | autoregression AR(p) for each target on self-maintained lags, with optional exogenous features and online order selection | [entry](models/forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past) · [forecast a series from its own past](how-to/forecast-a-series-from-its-own-past.md) |
 | [`rheon.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) | monotone isotonic regression of each target on one feature over all rows, a window, or a decay, matching scikit-learn | [entry](models/regression.md#isotonic--a-monotone-function-of-one-feature) · [calibrate a score](how-to/calibrate-a-score-with-isotonic-regression.md) |

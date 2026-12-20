@@ -68,6 +68,11 @@ pub const MODEL_CASES: &[&str] = &[
     // Cholesky of `G + R I` at 21 coefficients; the default adaptive refit
     // commits in the warm-up, which `model_setup` asserts ([`Warm`]).
     "glm_k20",
+    // A censored regression at 20 features, about a fifth of the rows at
+    // the lower limit (PLAN 812): a Newton step a row, the information's
+    // rank-one update and a Cholesky of 22 unknowns. The block starts once
+    // the start has committed ([`Warm::Committed`]).
+    "tobit_k20",
     // An upper expectile in one pass: its side judged at the fit before
     // the row, a rank-one update of the mean-form Gram and a Cholesky of 21
     // coefficients a row. The block starts once the default adaptive refit
@@ -771,6 +776,10 @@ fn case_spec(id: &str) -> (Value, Shape) {
         }
         "pa" => (fit(json!({"type": "pa"}), 20), Shape::Linear),
         "glm_k20" => (fit(json!({"type": "glm"}), 20), Shape::Labelled),
+        "tobit_k20" => (
+            fit(json!({"type": "tobit", "left": 0.0}), 20),
+            Shape::Linear,
+        ),
         "expectile_k20" | "expectile_k20_slide" => (
             fit(json!({"type": "expectile", "expectile": 0.9}), 20),
             Shape::Linear,
@@ -1326,7 +1335,7 @@ pub const WARM_LIMIT: usize = 8 * WARM_ROWS;
 /// How a model case's warm-up ends.
 pub fn warm_of(id: &str) -> Warm {
     match id {
-        "glm_k20" | "expectile_k20" => Warm::Committed,
+        "glm_k20" | "expectile_k20" | "tobit_k20" => Warm::Committed,
         "expectile_k20_slide" => Warm::Sliding,
         _ => Warm::Rows,
     }

@@ -185,6 +185,12 @@ pub const CELLS: &[Cell] = &[
     cell("expectile.targets", 1, 8, Pow(1), Pow(1)),
     cell("expectile.history", 1000, 8, Const, Const),
     cell("expectile.window", 50, 8, Pow(1), Pow(1)),
+    // A Newton step a row: the information's rank-one update and its
+    // Cholesky at `k + 2` unknowns, `k³` a row beside its `k²` numbers;
+    // each target its own fit (PLAN 812).
+    cell("tobit.k", 4, 8, Pow(3), Pow(2)),
+    cell("tobit.targets", 1, 8, Pow(1), Pow(1)),
+    cell("tobit.history", 1000, 8, Const, Const),
     cell("ftrl.k", 4, 8, Pow(1), Pow(1)),
     cell("ftrl.history", 1000, 8, Const, Const),
     cell("holt.targets", 1, 8, Pow(1), Pow(1)),
@@ -1106,6 +1112,16 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let mut s = fit(expectile(Some(n)), 4, 1);
             s["half_life"] = json!("inf");
             ModelCase::new(s, lin)
+        }
+        // Censored at 0, about a quarter of the rows: a Newton step and a
+        // Cholesky of `k + 2` unknowns a row and target once the start has
+        // committed.
+        ("tobit", "k") => ModelCase::new(fit(json!({"type": "tobit", "left": 0.0}), n, 1), lin),
+        ("tobit", "targets") => {
+            ModelCase::new(fit(json!({"type": "tobit", "left": 0.0}), 8, n), lin)
+        }
+        ("tobit", "history") => {
+            ModelCase::new(fit(json!({"type": "tobit", "left": 0.0}), 8, 1), lin).warm(n)
         }
         // On the row clock, so every row is a slot; no decay; the bound
         // loose, so the start opens in the warm-up and every block steps.

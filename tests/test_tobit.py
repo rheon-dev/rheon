@@ -6,7 +6,7 @@ log-likelihood, the censored mean against quadrature, the start's
 withholding reasons). Here:
 
 - the fit against the Amemiya (1973) likelihood, written below from the
-  paper and maximised by ``scipy.optimize``, with no decay and at decayed
+  paper and maximized by ``scipy.optimize``, with no decay and at decayed
   weights ``w * lam ** age``, in both one- and two-limit forms and with
   limit and offset columns;
 - a seeded grid against the simulation's true parameters, in the oracle

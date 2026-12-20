@@ -289,7 +289,7 @@ Five checks cover each cell across both sizes — four native checks in every `c
 | the state's heap | the same | bytes freed when dropping the workload after dropping its input rows (for the command line, peak live heap above baseline) | 25%, same margin as allocations |
 | a row's instructions | `.github/workflows/budgets.yml`, Callgrind, on every push (the `scale_*` cases) | exact executed instruction count per block in one run | 10% (`[scaling]` in `budgets.toml`): exact counts absorb only slight structural depth growth at the larger size |
 
-Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 166 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
+Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 169 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
 
 Each workload receives owned row copies mirroring real stream chunks. Slicing one parent frame shares its underlying buffer. Any state retaining a row reference (such as the window core's last row) would keep the entire parent alive and make heap memory look linear in stream length.
 
@@ -299,7 +299,7 @@ Any cell exceeding its declaration is a *finding* that fails the extended tier u
 
 ### The table
 
-**166 cells span 36 model kinds (125 cells), the bank (20), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
+**169 cells span 37 model kinds (128 cells), the bank (20), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
 
 Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` to print fresh native ratios. Baseline ratios were measured on `2026-11-05` with a debug build. Subsequent additions and re-measurements ran on these dates:
 
@@ -360,6 +360,9 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `glm.k` | features k | 4 → 32 | O(n³) | O(n²) | a Cholesky of `G + R I` a row and target, `G` of k² | 57.97 · 1.00 · 18.71 · 8.03 |
 | `glm.targets` | targets T | 1 → 8 | O(n) | O(n) | a Gram and a solve a target | 8.02 · 1.00 · 6.92 · 2.31 |
 | `glm.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the refit's buffer freed once it ran | 1.01 · 1.00 · 1.00 · 1.00 |
+| `tobit.k` | features k | 4 → 32 | O(n³) | O(n²) | a Newton step a row and target: the information's rank-one update and its Cholesky at k + 2 unknowns | 20.27 · 1.00 · 13.48 · 6.73 |
+| `tobit.targets` | targets T | 1 → 8 | O(n) | O(n) | an information matrix and a step a target | 7.54 · 1.00 · 6.63 · 2.38 |
+| `tobit.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the start's buffer freed once its refits commit | 1.02 · 1.00 · 1.00 · 1.00 |
 | `expectile.k` | features k | 4 → 32 | O(n³) | O(n²) | a rank-one update of the mean-form Gram and its Cholesky a row and target, `G` of k² | 55.62 · 1.00 · 15.39 · 10.88 |
 | `expectile.targets` | targets T | 1 → 8 | O(n) | O(n) | a Gram and a solve a target | 7.75 · 1.00 · 6.84 · 1.17 |
 | `expectile.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the refit's buffer freed once it ran | 1.00 · 1.00 · 1.00 · 1.00 |
@@ -508,7 +511,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `gbdt.history` | rows offered | 10,000 → 80,000 | O(1) | O(1) | a priority sample: a row is kept or not by its hash, the heap holds the sample | 0.53 · 0.83 · 1.00 · 1.00 |
 | `gbdt.sample` | sample size N | 1,000 → 8,000 | O(log n) | O(n) | a heap of N, log N; N rows kept | 1.90 · 1.01 · 8.00 · 7.30 |
 
-Surfaces and dimensions covered outside the 166 cells, along with where each is enforced or why no dedicated cell is needed:
+Surfaces and dimensions covered outside the 169 cells, along with where each is enforced or why no dedicated cell is needed:
 
 | surface | the size | a row's work | state | held by, or why |
 |---|---|---|---|---|

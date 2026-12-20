@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Regression models
 
-Thirteen models regress one or more numeric targets on feature columns, spanning closed-form least squares, state-space filtering, robust and asymmetric losses, linear-time gradient updates, generalized linear models, and monotone calibration. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Fourteen models regress one or more numeric targets on feature columns, spanning closed-form least squares, state-space filtering, robust and asymmetric losses, linear-time gradient updates, generalized linear models, censored regression, and monotone calibration. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -17,6 +17,7 @@ Thirteen models regress one or more numeric targets on feature columns, spanning
 | [`ftrl`](#ftrl--online-logistic-regression) | step | $O(k)$ state and per-row step | decays per-coordinate sums | refused | sparse $0/1$ logistic or wide L1 linear streams |
 | [`fm`](#fm--factorization-machines) | step | $`O(k\,n_f)`$ state and per-row step | decays AdaGrad's sums | refused | products of features, as a user by an item, too many to fit one weight each |
 | [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | $O(k^2)$ Gram, $O(k^3)$ Newton step | decays weighted Gram `G` | refused | counts, positive amounts, proportions, or Tweedie totals |
+| [`tobit`](#tobit--censored-regression) | step | $O(k^2)$ information, $O(k^3)$ Newton step | decays the information `G` | refused | a target that piles up at a limit: censored below, above, or both |
 | [`isotonic`](#isotonic--a-monotone-function-of-one-feature) | solve | $O(m)$ knots, local PAV repair | clock-origin row weights | exact row or clock window | monotone calibration of one feature |
 
 The chart compares how `ewridge`, `kalman`, and `huber` track a drifting slope across an outlier burst and an abrupt regime jump:
@@ -1238,6 +1239,54 @@ Related models:
 **Second-order correction for Poisson and binomial.** Pre-row working weights slightly favor rows predicted high, shifting expected scores by `½·μ''(η)·v` (predictive variance `v`) and the intercept by `k·ln(n/n₀)/(2·μ̄·n)` (`k` coefficients, mean `μ̄`, commit row `n₀`). For Poisson and binomial (known dispersion `1`), `glm` corrects each target by `y − ½·μ''(η)·v` (with `v` capped at `1/16`), cutting 20-coefficient Poisson error at `10,000` rows from `0.23` to `0.10` standard errors. Gamma and Tweedie omit this correction because computing `v` requires an unknown dispersion parameter.
 
 **Fixed state footprint and no hard window.** Each target stores `k(k+1)/2 + k + 1` floats plus its temporary `refit_rows·(features + 2)` refit buffer, checked upfront against `max_state_bytes` (`256 KB` default, shrinking defaults automatically to fit). Because each row's contribution to `G` depends on the fit at arrival, removing old rows exactly would require retaining raw rows (`2,000` rows at `20` coefficients would take `384 KB` per target). `glm` therefore forgets via exponential decay rather than a hard window.
+
+### `tobit` — censored regression
+
+*API:* [`rheon.spec.tobit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit) — *Rust:* [`tobit.rs`](../../crates/rheon-core/src/tobit.rs) — *Outputs:* [fields](../OUTPUTS.md#tobit)
+
+A linear fit to a target recorded only up to a limit (Tobin 1958): a value at or below a lower limit is known only to be there, and one at or above an upper limit likewise. The likelihood (Amemiya 1973) is maximized one Newton step a row, in Olsen's (1978) parametrization, where it is concave.
+
+| property | specification |
+|---|---|
+| **Use when** | A target piles up at a limit: spending that is zero for those who buy nothing, a measurement below a detection limit, demand capped by the stock on hand, a score at its ceiling. A least-squares fit ([`ewridge`](#ewridge--exponentially-weighted-ridge-regression)) of such a target is pulled toward the limit, and this one is not. |
+| **Inputs & outputs** | `targets`, `features`, `left` and/or `right` (numbers) or `left_column` and/or `right_column`, optional `offset` → `pred_<t>` (the latent mean), `resid_<t>`, `censored_mean_<t>`, `p_censored_<t>`, `coef` (the intercept, the slopes, then `sigma`). |
+| **Cost & state** | $`O(q^3)`$ a row and target, $`q = k + 2`$ unknowns with the intercept: the information's update and its Cholesky; $`8(q(q+1) + 2q + 16)`$ bytes a target once started, and $`8(p + 3)`$ bytes a row and target while its start buffers, at most `max_state_bytes`. |
+| **Decay & window** | `half_life` weighs each row's log-likelihood by $`w\lambda^{\text{age}}`$; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` 0: the start is the gate. It withholds until its rows identify the likelihood and its Newton passes converge, naming `below_warm_rows`, `not_identified`, `not_converged` or `above_max_state_bytes`. |
+
+With no limit given, `left` is 0, R's `AER::tobit` default. A row whose limits are not ordered (lower at or above upper) is predicted and teaches nothing. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit), and output fields in [OUTPUTS.md](../OUTPUTS.md#tobit).
+
+#### The update
+
+The latent value is $`y^* = \tilde x'\beta + o + \sigma\varepsilon`$, $`\varepsilon \sim N(0, 1)`$, $`\tilde x = (1, x)`$, $`o`$ the row's offset (0 without one). With $`\gamma = \beta/\sigma`$, $`\theta = 1/\sigma`$, $`\psi = (\gamma, \theta)`$, $`t`$ the target (between the limits) or the limit it is at, less $`o`$, $`e = \theta t - \tilde x'\gamma`$, $`\tilde w = (\tilde x, -t)`$ and $`\lambda(a) = \varphi(a)/\Phi(a)`$, a row's log-likelihood, score and information are
+
+```math
+\begin{aligned}
+\text{exact:}\quad & \ell = \ln\theta - e^2/2, & s &= e\,\tilde w + (0, 1/\theta), & I &= \tilde w\tilde w' + \mathrm{diag}(0, 1/\theta^2) \\
+\text{at } L:\quad & \ell = \ln\Phi(e), & s &= -\lambda(e)\,\tilde w, & I &= \lambda(e)\,(e + \lambda(e))\,\tilde w\tilde w' \\
+\text{at } U:\quad & \ell = \ln\Phi(-e), & s &= \lambda(-e)\,\tilde w, & I &= \lambda(-e)\,(\lambda(-e) - e)\,\tilde w\tilde w'
+\end{aligned}
+```
+
+each concave in $`\psi`$, so the likelihood of any rows has at most one maximum. A row of weight $`w`$ and decay $`\lambda`$ is predicted from $`\psi`$ before it is learned, then
+
+```math
+G \leftarrow \lambda G + w\,I(\psi), \qquad \psi \leftarrow \psi + G^{-1} w\, s(\psi),
+```
+
+the step cut so $`\theta`$ falls at most to half its value. The outputs, with $`\mu = \tilde x'\gamma/\theta + o`$, $`\sigma = 1/\theta`$ and $`g(a) = a\Phi(a) + \varphi(a)`$:
+
+```math
+\texttt{censored\_mean} = \mu + \sigma\, g\!\left(\frac{L - \mu}{\sigma}\right) - \sigma\, g\!\left(\frac{\mu - U}{\sigma}\right), \qquad \texttt{p\_censored} = \Phi\!\left(\frac{L - \mu}{\sigma}\right) + \Phi\!\left(\frac{\mu - U}{\sigma}\right),
+```
+
+a side without a limit adding nothing.
+
+**The start.** A target predicts nothing until its buffered rows, fitted to convergence by Newton's method with step halving, give a fit whose information has a Cholesky factor (every pivot at least $`10^{-12}`$ of its diagonal) and whose Newton decrement is at the rounding floor. Rows all at one fixed limit do not tell $`\theta L`$ from the intercept (`not_identified`); exact rows on a line have $`\sigma \to 0`$ and no maximum (`not_converged`). No count of rows gates it: the fit is tried at each learned row from $`q`$ until one is taken, then at each doubling of the rows. A taken fit is refit at each doubling of the rows. The refits stop once every row's leverage is at most 1/16, the rows are sixteen a parameter, and the one-pass fit is within a quarter of a standard error of the last refit. Under a decay they stop once the last refit's rows have faded. A buffer that fills its room freezes its oldest quarter into the sums that stand for those rows' likelihood at the fit, and goes on.
+
+**Approximate.** Each row's curvature is read at the fit before it. On a stationary stream the fit after 6,000 rows is the decayed likelihood's maximum (scipy's, on the same rows and weights) within 0.02 of a standard error; across 30 seeds of 4,000 rows at no decay, within 0.16. Where the parameters drift, the one-pass fit lags the maximum: 0.9 of a standard error in the intercept at a half-life of 1,500 rows, on a drift of 1.5 noise deviations over 6,000 rows.
+
+**Residual checks.** `pred` is the latent mean, which a censored target is not centered on, so the checks of a centered, constant, normal residual (`emit_calibration`, `emit_breaks`, `emit_specification`, `emit_tails`, `emit_white`, `emit_arch_lm`) are refused; `censored_mean` is the target's own mean.
 
 ### `isotonic` — a monotone function of one feature
 

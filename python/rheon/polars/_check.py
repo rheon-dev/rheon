@@ -283,6 +283,7 @@ _REGRESSIONS = frozenset(
         "pa",
         "rls",
         "glm",
+        "tobit",
     ]
 )
 #: The models whose fit reads a ridge on the mean scale in the features'
@@ -325,6 +326,14 @@ _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
     # 0.05 mean at +0.053; S = 20 is +0.070), Gamma/log crosses at S = 20
     # (+0.059), Tweedie/log at S = 20-30, Poisson at S = 30 (2026-12-10).
     "glm": (1e6, 15.0),
+    # `tobit` fits raw `[1, x]` by Newton with no penalty, so a feature's
+    # scale moves no fit (spread ratios to 1e8 lose 0.000) and a level costs
+    # only the information's conditioning: out-of-sample R^2 of
+    # `censored_mean` on one feature censored at 0 (2,000 rows, last half, 5
+    # seeds, half-lives 20, 200 and infinite) loses at most 0.0001 up to
+    # L = 5e5, and at L = 1e6 every row is withheld `not_identified`
+    # (2026-12-20, PLAN 812).
+    "tobit": (5e5, math.inf),
     # With `fit_intercept = True` (default), `expectile` centres its moments
     # via Welford's recursion (and `centred_wls` in exact refits/windows) with
     # per-diagonal pivot floors, losing 0.000 up to L = 1e12 and S = 1e8
@@ -423,6 +432,10 @@ def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
             return (_UNCENTRED_LIMITS["glm"][0], math.inf)
         # Legacy `standardize = None` (key absent): raw mean-square penalty.
         return (_GLM_LEGACY_LEVEL, math.inf)
+    if kind == "tobit" and no_int:
+        # With no intercept no column stands for the level, so a level
+        # costs the information no conditioning.
+        return None
     if kind == "expectile":
         if not no_int:
             return None
@@ -621,7 +634,10 @@ def _spec_findings(
                         f"feature {col!r} took one value ({_fmt(mean)}) on every "
                         f"row of {_who(g)}, "
                         + (
-                            "so it is collinear with the intercept and its "
+                            "so it is collinear with the intercept and the fit "
+                            "is not identified, so it withholds"
+                            if kind == "tobit"
+                            else "so it is collinear with the intercept and its "
                             "coefficient is set by the prior, not the data"
                             if kind in _REGRESSIONS
                             else "so it has no spread to correlate or cluster on"

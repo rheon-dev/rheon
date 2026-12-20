@@ -520,6 +520,7 @@ const SURFACES: &[&[&str]] = &[
         "vector_ar.",
         "glm.",
         "expectile.",
+        "tobit.",
         "isotonic.",
         "knn_regressor.",
         "knn_classifier.",

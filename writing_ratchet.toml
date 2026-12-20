@@ -808,6 +808,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/tdigest_model.rs"]
 
+[messages."crates/rheon-core/src/tobit.rs"]
+
 [messages."crates/rheon-core/src/tree_columns.rs"]
 
 [messages."crates/rheon-core/src/tree_drift.rs"]
@@ -924,6 +926,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/smooth.rs"]
 
+[messages."crates/rheon-polars/src/spec/tobit.rs"]
+
 [messages."crates/rheon-polars/src/spec/tree.rs"]
 
 [messages."crates/rheon-polars/src/spec/vector_ar.rs"]
@@ -1038,6 +1042,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [docstrings."python/rheon/_spec_knn.py"]
 
 [docstrings."python/rheon/_spec_sgt.py"]
+
+[docstrings."python/rheon/_spec_tobit.py"]
 
 [vocabulary."crates/rheon-bank/src/bank.rs#messages"]
 
@@ -1229,6 +1235,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/tdigest_model.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/tobit.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/tree_columns.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/tree_drift.rs#messages"]
@@ -1339,6 +1347,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/smooth.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/tobit.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/tree.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/vector_ar.rs#messages"]
@@ -1425,6 +1435,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_sgt.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_sgt.py#messages"]
+
+[vocabulary."python/rheon/_spec_tobit.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_tree.py#messages"]
 

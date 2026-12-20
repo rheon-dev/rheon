@@ -28,17 +28,16 @@ def tobit(
     offset: str | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Censored (Tobit) regression: a linear fit to a target seen through limits.
+    """Censored regression: a linear fit to a target seen through limits.
 
     Use it when a target is recorded only up to a limit: spending that is
     zero for those who buy nothing, a measurement below a detection limit, a
     demand capped by the stock on hand, a test score at its ceiling. Each
-    target is a normal latent value ``x'beta + sigma * eps``; a value at or
-    below the lower limit is known only to be there, and one at or above the
-    upper limit likewise. A least-squares fit (:func:`ewridge`) of such a
-    target is pulled towards the limit; this fit is not. The likelihood is
-    maximised by Newton's method, one step a row, in Olsen's
-    parametrisation, where it is concave.
+    target is a normal latent value ``x'beta + sigma * eps``, known only to
+    lie at or past a limit where it reaches one, so a least-squares fit
+    (:func:`ewridge`) is pulled toward the limit, and this fit, Tobin's, is
+    not. Its likelihood is maximized by Newton's method, one step a row, in
+    Olsen's parametrization, where it is concave.
 
     .. rubric:: Parameters
 
@@ -149,7 +148,7 @@ def tobit(
 
     .. rubric:: Examples
 
-    Spending of zero for most, recovered without the pull towards the limit
+    Spending of zero for most, recovered without the pull toward the limit
     a least-squares fit has:
 
     .. code-block:: python
@@ -204,9 +203,9 @@ def tobit(
     **State size.** With ``q`` the coefficients (the intercept included)
     and ``sigma``, each target keeps ``psi`` (``q`` numbers), the packed
     information (``q (q + 1) / 2``), the frozen sums of the same sizes and 16
-    counts: ``8 * (q (q + 1) + 2 q + 16)`` bytes. While its start buffers it
-    holds ``8 * (p + 3)`` bytes a row, ``p`` the features, at most
-    ``max_state_bytes`` in all.
+    counts: ``8 * (q (q + 1) + 2 q + 16)`` bytes, and 32 bytes beside the
+    targets. While its start buffers, it holds ``8 * (p + 3)`` bytes a row
+    and target, ``p`` the features, at most ``max_state_bytes`` in all.
     """
     if left is None and right is None and left_column is None and right_column is None:
         left = 0.0

@@ -4859,6 +4859,28 @@
     settled_frac: f64
     withheld_reason: cat
     coef: list[f64]
+  tobit minimal:
+    pred_y: f64
+    resid_y: f64
+    pred_z: f64
+    resid_z: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+    censored_mean_y: f64
+    censored_mean_z: f64
+    p_censored_y: f64
+    p_censored_z: f64
+  tobit columns:
+    pred_y: f64
+    resid_y: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+    censored_mean_y: f64
+    p_censored_y: f64
   fm field-aware:
     pred_y: f64
     resid_y: f64

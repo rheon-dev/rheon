@@ -1,5 +1,5 @@
 //! Tobit (censored) regression (Tobin 1958; Amemiya 1973), fitted one row
-//! at a time by Newton's method in Olsen's (1978) parametrisation.
+//! at a time by Newton's method in Olsen's (1978) parametrization.
 //!
 //! **The model.** A latent `y* = x̃'β + o + σ ε`, `ε ~ N(0, 1)`, `x̃ = [1,
 //! x]` and `o` a row's offset (0 without one), is seen through limits: below
@@ -9,7 +9,7 @@
 //! limit may be a number or a column, read on each row; with both, the
 //! model is the two-limit Tobit.
 //!
-//! **Olsen's parametrisation.** With `γ = β/σ`, `θ = 1/σ`, `ψ = (γ, θ)`,
+//! **Olsen's parametrization.** With `γ = β/σ`, `θ = 1/σ`, `ψ = (γ, θ)`,
 //! `z = x̃` and `t` the row's target (exact) or limit (censored), the offset
 //! taken off, and `e = θ t − z'γ`, a row's log-likelihood is
 //!

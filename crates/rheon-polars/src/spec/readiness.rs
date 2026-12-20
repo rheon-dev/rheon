@@ -364,9 +364,9 @@ impl Spec {
             }
         }
         // A Tobit's `pred` is the latent mean, which a censored target is
-        // not centred on: `y - pred` has a mean other than 0 wherever a row
+        // not centered on: `y - pred` has a mean other than 0 wherever a row
         // can be censored, and a variance and shape that move with the
-        // chance of it, so every check of a centred, constant, normal
+        // chance of it, so every check of a centered, constant, normal
         // residual rejects on a stream the model fits exactly (PLAN 812).
         if matches!(self.model, ModelKind::Tobit(_)) {
             for (on, key) in [
@@ -379,9 +379,9 @@ impl Spec {
             ] {
                 if on {
                     no.refuse(format!(
-                        "spec {name:?}: {key} tests residuals centred on 0 (and of constant \
+                        "spec {name:?}: {key} tests residuals centered on 0 (and of constant \
                          variance and a normal shape), but a tobit's prediction is the latent \
-                         mean, and a target censored at a limit is not centred on it: the \
+                         mean, and a target censored at a limit is not centered on it: the \
                          residual's mean, variance and shape move with the chance of \
                          censoring, so the test rejects on every row of a stream the model fits \
                          exactly. Leave out {key}; censored_mean is the target's own mean."

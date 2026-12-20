@@ -49,6 +49,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "pa",
         "ftrl",
         "glm",
+        "tobit",
         "isotonic",
     ),
     "Forecasting, kernels, and trees": (
@@ -446,6 +447,14 @@ MEANING: dict[str, str] = {
         "given every row up to this one"
     ),
     "huber_scale_<t>": "the scale the row's cut for `<t>` is drawn in",
+    "censored_mean_<t>": (
+        "the mean of `<t>` as recorded, held at its limits: the latent mean `pred_<t>` with the "
+        "mass past each limit moved onto the limit, computed from the state **before** this row"
+    ),
+    "p_censored_<t>": (
+        "the probability that `<t>` is recorded at a limit, at or below the lower or at or "
+        "above the upper, computed from the state **before** this row"
+    ),
     "n_atoms": (
         "number of dictionary atoms (or window rows, under a window) in the fit before this row"
     ),
@@ -540,6 +549,12 @@ ALSO_NULL: dict[str, str] = {
     "pred_<t>": WITHHELD,
     "pred_std_<t>": "where `pred_<t>` is",
     "se_eta_<t>": "where `pred_<t>` is, and while the target's level waits",
+    "censored_mean_<t>": (
+        "where `pred_<t>` is, and on a row whose lower limit is at or above its upper"
+    ),
+    "p_censored_<t>": (
+        "where `pred_<t>` is, and on a row whose lower limit is at or above its upper"
+    ),
     "pred_<f>": WITHHELD,
     "resid_<t>": (
         "while withheld; where the target is null; and on every row of a target that is a "
@@ -779,6 +794,15 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "for its mean). "
         "`below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a "
         "standard error past `max_se` or a factor pair the rows do not support"
+    ),
+    ("tobit", "withheld_reason"): (
+        "why the row's predictions are null, as for every model; a `tobit` start's own: "
+        "`below_warm_rows` while a target's buffer has fewer learned rows than unknowns, "
+        "`not_identified` while its rows do not identify the likelihood (its information "
+        "matrix has no Cholesky factor at the fit, as for rows all at one fixed limit), "
+        "`not_converged` while its Newton passes do not reach the optimum (as for exact rows "
+        "on a line, whose noise goes to 0), and `above_max_state_bytes` for a buffer at its "
+        "`max_state_bytes` with no start"
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
     ("garch", "withheld_reason"): (
@@ -1040,7 +1064,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "
         "whose decayed evidence no longer localizes its parameters (its steps go on), a "
         "`hawkes` fit its events do "
-        "not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "not identify, a `tobit` start whose rows do not identify its likelihood, as rows all at "
+        "one fixed limit, which do not tell the intercept from the limit, "
+        "a `kalman` under the `inverse` or `power` link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "
         "do not yet identify: the targets' mean, on the log scale (the log-odds for the "
@@ -1077,7 +1103,8 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "whose link gives no mean at the row, the "
         "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
         "mean would read `e^±30` whatever the fit says (divide the target by a power of ten). "
-        "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`, `dynamic_factor`) whose "
+        "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`, `dynamic_factor`, `tobit`) "
+        "whose "
         "fit is not yet at "
         "its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its "
         "`max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or "
@@ -1641,6 +1668,8 @@ def stem(
             "pit",
             "log_score",
             "withheld_reason",
+            "censored_mean",
+            "p_censored",
         ):
             if base == f"{pre}_{t}":
                 return f"{pre}_<t>"

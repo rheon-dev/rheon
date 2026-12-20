@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Models
 
-This page indexes all sixty-three models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
+This page indexes all sixty-four models a spec can name across seven family pages: [Regression models](models/regression.md), [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Covariance, moments, and dependence](models/covariance-and-moments.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), [Clustering and classification](models/clustering.md), [Sequential tests and regimes](models/regimes.md), and [Bandits and anomaly detection](models/bandits-anomalies.md). Use it for shared notation, stream parameters, warm-up gates, and memory caps. Each model's keyword arguments, defaults, and input refusals live in its docstring, and its output fields are listed in [OUTPUTS.md](OUTPUTS.md).
 
 **All model equations share one notation.** A symbol in this table keeps the same meaning in every entry listed under *used by*. Each model entry defines any extra symbols right beside its own equations:
 
@@ -19,7 +19,7 @@ Without a `clock` column, each row advances the clock by one unit. Models store 
 
 ## The models at a glance
 
-rheon's sixty-three models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
+rheon's sixty-four models fall into seven families, each answering a different question about a stream. Each model name links to its builder's API reference (keywords and defaults), and *entry* jumps to its full entry on its family page. For guidance on picking a starting model, see [Choose a model](how-to/choose-a-model.md).
 
 | model | learns by | what it is |
 |---|---|---|
@@ -36,6 +36,7 @@ rheon's sixty-three models fall into seven families, each answering a different 
 | [`ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) · [entry](models/regression.md#ftrl--online-logistic-regression) | step | FTRL-proximal regression (logistic by default) with an L1 penalty that drives weak coefficients to exact zero |
 | [`fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) · [entry](models/regression.md#fm--factorization-machines) | step | factorization machine, plain or field-aware: a linear fit plus a weight for every pair of features from their latent vectors, by one gradient step a row |
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | online Poisson, Gamma, binomial (logit, probit, complementary log-log), Tweedie, negative binomial and inverse Gaussian regression via per-row Newton steps on the likelihood for counts, positive amounts, proportions, and zero-inflated totals |
+| [`tobit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit) · [entry](models/regression.md#tobit--censored-regression) | step | censored regression of a target recorded only up to a lower limit, an upper one, or both, at given values or per-row limit columns, via per-row Newton steps on the Tobit likelihood; reports the latent mean, the recorded mean and the probability of a limit |
 | [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](models/regression.md#isotonic--a-monotone-function-of-one-feature) | solve | monotone isotonic regression of each target on one feature maintained by local pool-adjacent-violators repair; matches scikit-learn's `IsotonicRegression` on identical rows (scikit-learn pools values within `1e-15`, whereas this model pools equal values only) |
 | **[Forecasting, kernels, and trees](models/forecasting-and-trees.md)** | | forecast a target from its own past or fit nonlinear curves and threshold splits |
 | [`holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) · [entry](models/forecasting-and-trees.md#holt--holts-linear-trend) | step | Holt's linear trend and seasonal Holt-Winters baseline using no external features |
@@ -331,6 +332,7 @@ How each model and feature bounds its state beyond fixed parameters:
 | same models under a clock refit span (`*_refit_span`) | rows buffered inside the span | data | `max_state_bytes` |
 | `hawkes`, `expectile`, `realized`, `power_variation`, `isotonic`, `krls`, `knn_regressor`, `knn_classifier`, `dependence`, `corrchange`, `ddsketch`, `ewm_moments` | rows inside a clock window | data | `max_state_bytes` |
 | `garch`, `dcc` | startup estimation buffer | data | `max_state_bytes` |
+| `tobit` | startup estimation buffer, held through its refits | data | `max_state_bytes`; once full, its oldest quarter is folded into fixed sums and buffering goes on |
 | `dist_fit` under likelihood-fitted families | startup estimation buffer | data | its share of `max_state_bytes`; once full, the oldest row is evicted |
 | `kmeans`, `hmm`, `bocpd` | warm-up buffer under `warm_span` (and `kmeans` row warm-up, bounded under `256 MiB` with `O(1)` lazy ageing past 512 rows) | data | `max_state_bytes` |
 | `bocpd` | active run-length hypotheses | data | `max_run` and `max_state_bytes` |

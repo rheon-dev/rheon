@@ -1,5 +1,5 @@
 //! `tobit`'s arithmetic: one row's log-likelihood, score and information in
-//! Olsen's parametrisation, the batch fit of a buffer of rows by Newton's
+//! Olsen's parametrization, the batch fit of a buffer of rows by Newton's
 //! method, and the leverages the adaptive refit reads (the module docs of
 //! [`super`] state the equations).
 //!
