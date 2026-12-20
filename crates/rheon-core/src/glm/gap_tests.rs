@@ -1,0 +1,546 @@
+//! A history of less than one row (the module docs; PLAN 870): a target
+//! whose rows, aged by the decay of the row about to teach it, weigh less
+//! than one of their own starts again on that row as a new stream starts.
+//!
+//! Each test was run with the restart switched off (`work.no_restart`) on
+//! the build before it, and failed there for the reason its doc gives: the
+//! fit carried across a gap of 20 or more half-lives (under a half-life of
+//! 200 rows) latched, every later row withheld and a coefficient in the
+//! thousands, or ran away.
+
+use super::prox_tests::{gamma_draw, lcg, normal, poisson_draw, tweedie_draw};
+use super::*;
+use crate::oracle;
+
+const H: f64 = 200.0;
+const NF: usize = 3;
+/// The negative binomial's `α`.
+const ALPHA: f64 = 0.5;
+/// The Tweedie's power.
+const POWER: f64 = 1.5;
+
+/// Each family and link whose fit the gap latched: the log link's families
+/// and the binomial's three links.
+const CASES: [(GlmFamily, GlmLink); 7] = [
+    (GlmFamily::Binomial, GlmLink::Logit),
+    (GlmFamily::Binomial, GlmLink::Probit),
+    (GlmFamily::Binomial, GlmLink::CLogLog),
+    (GlmFamily::Poisson, GlmLink::Log),
+    (GlmFamily::Gamma, GlmLink::Log),
+    (GlmFamily::Tweedie, GlmLink::Log),
+    (GlmFamily::NegativeBinomial, GlmLink::Log),
+];
+
+/// The bank's default spec for the family and link: the adaptive refit,
+/// the penalty on the features' spreads (or in raw units), the gate.
+fn spec(family: GlmFamily, link: GlmLink, standardize: bool) -> GlmCfg {
+    GlmCfg {
+        n_features: NF,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(H),
+        family,
+        link,
+        var_power: match family {
+            GlmFamily::NegativeBinomial => ALPHA,
+            _ => POWER,
+        },
+        ridge: 1.0,
+        min_weight: 0.0,
+        refit_rows: 0,
+        refit_clock: None,
+        max_step: f64::INFINITY,
+        max_state_bytes: None,
+        adaptive_refit: true,
+        standardize: Some(standardize),
+        solve_every: None,
+        max_rows_between_solves: None,
+        dispersion_confidence: DEFAULT_GLM_DISPERSION_CONFIDENCE,
+        max_se: DEFAULT_GLM_MAX_SE,
+        emit_se_eta: false,
+        offset: false,
+        exposure: false,
+    }
+}
+
+/// A draw of the family's target at mean `mu`.
+fn draw(family: GlmFamily, mu: f64, s: &mut u64) -> f64 {
+    match family {
+        GlmFamily::Binomial => f64::from(lcg(s) < mu),
+        GlmFamily::Poisson => poisson_draw(s, mu),
+        GlmFamily::Gamma => gamma_draw(s, 2.0, mu / 2.0),
+        GlmFamily::Tweedie => tweedie_draw(s, mu, POWER),
+        GlmFamily::NegativeBinomial => {
+            let rate = gamma_draw(s, 1.0 / ALPHA, ALPHA * mu);
+            poisson_draw(s, rate)
+        }
+    }
+}
+
+/// The repro's design: three features of different centres and spreads,
+/// `η = −0.2 + 0.5 x0 − 0.3 x1 + 0.4 x2`, the target the family's at the
+/// link's mean of it.
+fn stream(c: &GlmCfg, n: usize, seed: u64) -> Vec<(Vec<f64>, f64)> {
+    let fam = c.family();
+    let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x0870;
+    (0..n)
+        .map(|_| {
+            let x = vec![
+                normal(&mut s),
+                1.0 + 2.0 * normal(&mut s),
+                -0.5 + 0.5 * normal(&mut s),
+            ];
+            let eta = -0.2 + 0.5 * x[0] - 0.3 * x[1] + 0.4 * x[2];
+            let mu = fam.mean(eta).expect("a mean at every η here").1;
+            (x, draw(c.family, mu, &mut s))
+        })
+        .collect()
+}
+
+/// What the rows after a gap did: the largest coefficient over every row
+/// from the gap on (infinite where one was not finite), and the share of
+/// the last 1,000 rows served.
+struct After {
+    worst: f64,
+    served: f64,
+}
+
+/// `rows[..cut]` on a clock of one a row, one step of `1 + gap` half-lives
+/// (`gap` in half-lives) to `rows[cut]`, then the rest at one a row. The
+/// refit has run before the gap.
+fn through_gap(m: &mut Glm, rows: &[(Vec<f64>, f64)], cut: usize, gap: f64) -> After {
+    let mut worst: f64 = 0.0;
+    let mut served = 0usize;
+    for (i, (x, y)) in rows.iter().enumerate() {
+        if i == cut {
+            assert!(m.refit_status()[0].done, "the refit ran before the gap");
+        }
+        let d = if i == cut { 1.0 + gap * H } else { 1.0 };
+        let p = m.step(x, &[Some(*y)], d, 1.0).pred[0];
+        if i >= cut {
+            let c = m.coefficients()[0]
+                .iter()
+                .map(|v| {
+                    if v.is_finite() {
+                        v.abs()
+                    } else {
+                        f64::INFINITY
+                    }
+                })
+                .fold(0.0, f64::max);
+            worst = worst.max(c);
+        }
+        if i + 1000 >= rows.len() {
+            served += usize::from(p.is_finite());
+        }
+    }
+    After {
+        worst,
+        served: served as f64 / 1000.0,
+    }
+}
+
+/// The decayed batch fit of the rows, `GLM(freq_weights = λ^age)` with the
+/// gap's step in the ages, by Newton on the oracle's LU, and its standard
+/// errors: the inverse of `Σ v W x̃x̃'` at the fit, times the Pearson
+/// dispersion where the family estimates one.
+fn decayed_batch(
+    c: &GlmCfg,
+    rows: &[(Vec<f64>, f64)],
+    cut: usize,
+    gap: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let n = rows.len();
+    let age = |i: usize| (n - 1 - i) as f64 + if i < cut { gap * H } else { 0.0 };
+    let mut buf = Vec::new();
+    let (mut sv, mut svy) = (0.0, 0.0);
+    for (i, (x, y)) in rows.iter().enumerate() {
+        let v = (-(age(i) / H)).exp2();
+        buf.extend_from_slice(x);
+        buf.push(*y);
+        buf.push(v);
+        sv += v;
+        svy += v * y;
+    }
+    let fam = c.family();
+    let flat = GlmCfg {
+        ridge: 1e-300,
+        ..c.clone()
+    };
+    let mut start = vec![0.0; NF + 1];
+    start[0] = fam.start_eta(svy / sv);
+    let b = super::review_tests::batch(&flat, &buf, &start);
+    let k = NF + 1;
+    let mut info = vec![0.0; k * k];
+    let mut pearson = 0.0;
+    for row in buf.as_chunks::<{ NF + 2 }>().0 {
+        let xt: Vec<f64> = std::iter::once(1.0)
+            .chain(row[..NF].iter().copied())
+            .collect();
+        let wk = fam.working(dot_aug(&b, &row[..NF], true), row[NF]).unwrap();
+        let v = row[NF + 1];
+        for i in 0..k {
+            for j in 0..k {
+                info[i * k + j] += v * wk.w * xt[i] * xt[j];
+            }
+        }
+        pearson += v * (row[NF] - wk.mu).powi(2) / fam.variance(wk.mu);
+    }
+    let phi = match c.family {
+        GlmFamily::Gamma | GlmFamily::Tweedie => pearson / (sv - k as f64),
+        _ => 1.0,
+    };
+    let inv = oracle::inverse(&info);
+    let se = (0..k).map(|i| (phi * inv[i * k + i]).sqrt()).collect();
+    (b, se)
+}
+
+/// The largest gap between `b` and the decayed batch fit, in the batch
+/// fit's standard errors.
+fn gap_in_se(b: &[f64], want: &[f64], se: &[f64]) -> f64 {
+    b.iter()
+        .zip(want)
+        .zip(se)
+        .map(|((a, w), s)| (a - w).abs() / s)
+        .fold(0.0, f64::max)
+}
+
+/// One stream through one gap: what the rows after it did, and where the
+/// fit ended against the decayed batch fit, in its standard errors.
+fn one(c: &GlmCfg, seed: u64, gap: f64, restart: bool) -> (After, f64, u64) {
+    let rows = stream(c, 6000, seed);
+    let mut m = Glm::new(c.clone()).unwrap();
+    m.work.no_restart = !restart;
+    let after = through_gap(&mut m, &rows, 3000, gap);
+    let (want, se) = decayed_batch(c, &rows, 3000, gap);
+    (
+        after,
+        gap_in_se(&m.coefficients()[0], &want, &se),
+        m.restarts(),
+    )
+}
+
+fn holds(c: &GlmCfg, gap: f64, seed: u64) {
+    let (after, off, restarts) = one(c, seed, gap, true);
+    let what = format!("{:?} {:?}, gap {gap}, seed {seed}", c.family, c.link);
+    assert!(after.worst < 50.0, "{what}: |coef| reached {}", after.worst);
+    assert!(
+        after.served >= 0.95,
+        "{what}: {} of the last 1,000 rows served",
+        after.served
+    );
+    assert!(
+        off < 1.0,
+        "{what}: {off} standard errors off the decayed batch fit"
+    );
+    assert_eq!(restarts, 1, "{what}");
+}
+
+/// **Test 1, essential.** Under the default spec, each family and link the
+/// gap latched, half-life 200, the refit run over 3,000 rows, one step of
+/// 20 and of 50 half-lives, then 3,000 rows: every coefficient finite and
+/// under 50 at every row after the gap, at least 95% of the last 1,000 rows
+/// served, the fit at the end within a standard error of the decayed batch
+/// fit of every row. Carried across the gap, the binomial's first row after
+/// it took the intercept to 2.3e4, and on 7 of 10 streams at 20 half-lives
+/// (the Gamma's on all 10, at 50 every family's) no later row was served.
+#[test]
+fn every_family_serves_again_after_a_gap() {
+    for (family, link) in CASES {
+        let c = spec(family, link, true);
+        for gap in [20.0, 50.0] {
+            holds(&c, gap, 1);
+        }
+    }
+}
+
+/// **Test 1, every gap.** As above at gaps of 10, 15, 20, 30, 50, 200 and
+/// 1,200 half-lives (the last two past where `λ W + 1` rounds to 1 and the
+/// spreads fall to exactly 0, which latched one emulated stream in 10 at
+/// 2,000), over three seeds.
+#[test]
+#[ignore = "extended: 7 families, 7 gaps and 3 seeds of 6,000 rows"]
+fn every_family_serves_again_after_every_gap() {
+    for (family, link) in CASES {
+        let c = spec(family, link, true);
+        for gap in [10.0, 15.0, 20.0, 30.0, 50.0, 200.0, 1200.0] {
+            for seed in 2..5 {
+                holds(&c, gap, seed);
+            }
+        }
+    }
+}
+
+/// The fit carried across the gap, the restart switched off: the latch the
+/// tests above hold against, so they are known to read it. The binomial at
+/// 50 half-lives under the default spec.
+#[test]
+fn carried_across_the_gap_the_binomial_latches() {
+    let c = spec(GlmFamily::Binomial, GlmLink::Logit, true);
+    let (after, _, restarts) = one(&c, 1, 50.0, false);
+    assert_eq!(restarts, 0);
+    assert!(
+        after.served < 0.5 || after.worst > 1e3,
+        "served {}, |coef| {}",
+        after.served,
+        after.worst
+    );
+}
+
+/// **Test 2.** The first row after the gap a surprise where the held fit is
+/// confident: along the fit's own slopes to `η` = 12, target 0. Without the
+/// penalty's re-solve (`standardize` false) as with it: carried across 20
+/// half-lives or more, 8 of 8 streams latched under both, the row's step
+/// unguarded at an intercept the decay had all but freed.
+#[test]
+fn a_surprising_first_row_after_a_gap_does_not_latch() {
+    for standardize in [true, false] {
+        let c = spec(GlmFamily::Binomial, GlmLink::Logit, standardize);
+        for gap in [20.0, 50.0] {
+            for seed in 0..4u64 {
+                for restart in [true, false] {
+                    let rows = stream(&c, 5000, seed);
+                    let mut m = Glm::new(c.clone()).unwrap();
+                    m.work.no_restart = !restart;
+                    for (x, y) in &rows[..3000] {
+                        m.step(x, &[Some(*y)], 1.0, 1.0);
+                    }
+                    assert!(m.refit_status()[0].done);
+                    let b = m.coefficients()[0].clone();
+                    let norm = b[1..].iter().map(|v| v * v).sum::<f64>().sqrt();
+                    let xs: Vec<f64> = b[1..]
+                        .iter()
+                        .map(|v| v / norm * (12.0 - b[0]) / norm)
+                        .collect();
+                    assert!((dot_aug(&b, &xs, true) - 12.0).abs() < 1e-9);
+                    m.step(&xs, &[Some(0.0)], 1.0 + gap * H, 1.0);
+                    let mut worst: f64 = 0.0;
+                    let mut served = 0usize;
+                    for (i, (x, y)) in rows[3001..].iter().enumerate() {
+                        let p = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+                        let co = m.coefficients()[0]
+                            .iter()
+                            .map(|v| {
+                                if v.is_finite() {
+                                    v.abs()
+                                } else {
+                                    f64::INFINITY
+                                }
+                            })
+                            .fold(0.0, f64::max);
+                        worst = worst.max(co);
+                        served += usize::from(i + 1000 >= 1999 && p.is_finite());
+                    }
+                    let what = format!("standardize {standardize}, gap {gap}, seed {seed}");
+                    if restart {
+                        assert!(worst < 50.0, "{what}: |coef| {worst}");
+                        assert!(served >= 950, "{what}: served {served} of 1,000");
+                        assert_eq!(m.restarts(), 1, "{what}");
+                    } else {
+                        assert!(
+                            worst > 1e3 || served < 500,
+                            "{what}: carried, |coef| {worst}, served {served}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// **Test 3.** No gap: the target null for 50 half-lives on the row clock,
+/// every row of the stretch a step of 1 that decays the target's weight
+/// and teaches it nothing. A `gap_cap` bounds one step, not a stretch.
+/// Carried, 12 of 12 streams latched.
+#[test]
+fn a_stretch_of_null_targets_on_the_row_clock_does_not_latch() {
+    let c = spec(GlmFamily::Binomial, GlmLink::Logit, true);
+    for seed in 0..3u64 {
+        let rows = stream(&c, 6000, seed);
+        let mut m = Glm::new(c.clone()).unwrap();
+        for (x, y) in &rows[..3000] {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        for (x, _) in rows[3000..].iter().cycle().take(50 * H as usize) {
+            m.step(x, &[None], 1.0, 1.0);
+        }
+        let mut worst: f64 = 0.0;
+        let mut served = 0usize;
+        for (i, (x, y)) in rows[3000..].iter().enumerate() {
+            let p = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+            let co = m.coefficients()[0]
+                .iter()
+                .map(|v| {
+                    if v.is_finite() {
+                        v.abs()
+                    } else {
+                        f64::INFINITY
+                    }
+                })
+                .fold(0.0, f64::max);
+            worst = worst.max(co);
+            served += usize::from(i >= 2000 && p.is_finite());
+        }
+        assert!(worst < 50.0, "seed {seed}: |coef| {worst}");
+        assert!(served >= 950, "seed {seed}: served {served} of 1,000");
+        assert_eq!(m.restarts(), 1, "seed {seed}");
+    }
+}
+
+/// The bits a row leaves: its prediction and the coefficients after it.
+fn bits(m: &mut Glm, x: &[f64], y: f64, d: f64) -> (u64, Vec<u64>) {
+    let p = m.step(x, &[Some(y)], d, 1.0).pred[0].to_bits();
+    (p, m.coefficients()[0].iter().map(|v| v.to_bits()).collect())
+}
+
+/// **Test 4, both sides of the line.** At a gap of 8 half-lives the rows
+/// before keep `289 · 2^−8 ≈ 1.13` rows of weight, over one: nothing starts
+/// again, the refit stays run, and every output is the recursion's own to
+/// the bit (the restart switched off). At 9 they keep 0.56: the target
+/// starts again with its refit armed, its prediction on the row after the
+/// gap still the held fit's, and from the row after that its prediction and
+/// coefficients are, to the bit, those of a new model fed the same rows
+/// from the gap's row on.
+#[test]
+fn the_line_is_one_row_of_weight() {
+    for (family, link) in CASES {
+        let c = spec(family, link, true);
+        let rows = stream(&c, 3600, 7);
+        let warm = |restart: bool| {
+            let mut m = Glm::new(c.clone()).unwrap();
+            m.work.no_restart = !restart;
+            for (x, y) in &rows[..3000] {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert!(m.refit_status()[0].done);
+            m
+        };
+        let what = format!("{family:?} {link:?}");
+        // 8 half-lives: short of the line.
+        let (mut a, mut b) = (warm(true), warm(false));
+        let w = a.target_weights()[0];
+        assert!((-(1.0 + 8.0 * H) / H).exp2() * w > 1.0, "{what}: {w} held");
+        for (i, (x, y)) in rows[3000..].iter().enumerate() {
+            let d = if i == 0 { 1.0 + 8.0 * H } else { 1.0 };
+            assert_eq!(
+                bits(&mut a, x, *y, d),
+                bits(&mut b, x, *y, d),
+                "{what}, row {i}"
+            );
+        }
+        assert_eq!(a.restarts(), 0, "{what}");
+        assert!(a.refit_status()[0].done, "{what}");
+        // 9 half-lives: past it.
+        let mut a = warm(true);
+        let held = a.coefficients()[0].clone();
+        let d9 = 1.0 + 9.0 * H;
+        let (x0, y0) = &rows[3000];
+        let said = a.predict_with(x0, &[Some(*y0)], d9).pred[0];
+        let p0 = a.step(x0, &[Some(*y0)], d9, 1.0).pred[0];
+        assert_eq!(
+            p0.to_bits(),
+            said.to_bits(),
+            "{what}: the step's prediction is predict's"
+        );
+        assert_eq!(a.restarts(), 1, "{what}");
+        assert!(!a.refit_status()[0].done, "{what}: the refit armed again");
+        assert_eq!(a.refit_status()[0].learned, 1, "{what}");
+        // The row after the gap is predicted from the fit held across it.
+        let fam = c.family();
+        let eta = dot_aug(&held, x0, true);
+        let held_mean = predicted_mean(&fam, eta).unwrap();
+        assert!(
+            p0.is_nan() || p0.to_bits() == held_mean.to_bits(),
+            "{what}: {p0} against the held fit's {held_mean}"
+        );
+        assert!(p0.is_finite() || said.is_nan(), "{what}");
+        let mut fresh = Glm::new(c.clone()).unwrap();
+        fresh.step(x0, &[Some(*y0)], d9, 1.0);
+        let coef_bits =
+            |m: &Glm| -> Vec<u64> { m.coefficients()[0].iter().map(|v| v.to_bits()).collect() };
+        assert_eq!(
+            coef_bits(&a),
+            coef_bits(&fresh),
+            "{what}: after the gap's row"
+        );
+        for (i, (x, y)) in rows[3001..].iter().enumerate() {
+            assert_eq!(
+                bits(&mut a, x, *y, 1.0),
+                bits(&mut fresh, x, *y, 1.0),
+                "{what}, row {i} after the gap's"
+            );
+        }
+    }
+}
+
+/// Where the group's refit reservation is returned as its refits run, a
+/// target started again once every refit of the group has run takes its
+/// refit given up, as a group past the budget does: the room is no longer
+/// the group's to take. Under a reservation kept, or another refit still
+/// waiting, it is armed again.
+#[test]
+fn a_returned_reservation_is_not_taken_again() {
+    let mut c = spec(GlmFamily::Poisson, GlmLink::Log, true);
+    c.n_targets = 2;
+    let rows = stream(&spec(GlmFamily::Poisson, GlmLink::Log, true), 3200, 3);
+    for (returned, other_waits, armed) in [
+        (false, false, true),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let mut m = Glm::new(c.clone()).unwrap();
+        m.set_refit_returned(returned);
+        for (x, y) in &rows[..3000] {
+            // The second target's refit waits where its rows have not come.
+            let y1 = (!other_waits).then_some(*y);
+            m.step(x, &[Some(*y), y1], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        assert_eq!(m.refit_status()[1].done, !other_waits);
+        let (x, y) = &rows[3000];
+        m.step(x, &[Some(*y), None], 1.0 + 20.0 * H, 1.0);
+        assert_eq!(m.restarts(), 1);
+        let s = m.refit_status()[0];
+        let what = format!("returned {returned}, other waits {other_waits}");
+        assert_eq!(!s.done, armed, "{what}");
+        assert_eq!(s.over_budget, !armed, "{what}");
+        let mut served = 0usize;
+        for (x, y) in &rows[3001..] {
+            served += usize::from(m.step(x, &[Some(*y), None], 1.0, 1.0).pred[0].is_finite());
+        }
+        assert!(served > 0, "{what}: the target serves again");
+    }
+}
+
+/// The start is not started again: every stream's second row has a
+/// history of less than one row (its first, decayed by the step), which
+/// the start's guards hold, as they do every row until the level is
+/// identified and the refit has run. Under each family and link, with
+/// the refit and without one, over a decayed stream from its first row with
+/// no gap, no row starts its target again, and the outputs are the
+/// recursion's own to the bit.
+#[test]
+fn the_start_is_not_started_again() {
+    for (family, link) in CASES {
+        for (standardize, refit) in [(true, true), (false, true), (true, false)] {
+            let mut c = spec(family, link, standardize);
+            if !refit {
+                c.adaptive_refit = false;
+                c.refit_rows = 0;
+            }
+            let rows = stream(&c, 3000, 9);
+            let mut a = Glm::new(c.clone()).unwrap();
+            let mut b = Glm::new(c).unwrap();
+            b.work.no_restart = true;
+            for (i, (x, y)) in rows.iter().enumerate() {
+                assert_eq!(
+                    bits(&mut a, x, *y, 1.0),
+                    bits(&mut b, x, *y, 1.0),
+                    "{family:?} {link:?} {standardize}, row {i}"
+                );
+            }
+            assert_eq!(a.restarts(), 0, "{family:?} {link:?}");
+        }
+    }
+}

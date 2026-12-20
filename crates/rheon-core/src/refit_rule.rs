@@ -171,6 +171,41 @@ pub(crate) fn midway(tried: u32) -> u32 {
     tried.saturating_add(tried / 2)
 }
 
+/// **A history of less than one row.** Whether the rows that taught a
+/// target, aged by the decay of the row about to teach it, weigh less than
+/// one of their own: `held < mean_weight`, `held = λ W` (`W` the decayed
+/// weight of those rows before the row, `λ` the row's decay) and
+/// `mean_weight` their decayed mean weight `m` ([`crate::own_size`]), 1 at
+/// weights of 0 and 1. Read on a row that teaches the target, after the
+/// row's prediction and before its decay is applied.
+///
+/// A fit that has kept less than one row of weight is a fit of nothing:
+/// every reason the start guards its first rows -- a scale not yet
+/// estimated, a level not identified, one row owning the fit, a step that
+/// runs away or sticks -- holds again, and the start's guards are off. A
+/// model whose fit is read off the rows' sums at the fits that scored them
+/// (`glm`) starts the target again on this row as a new stream starts it,
+/// its refit of the first rows armed again: a recursion carried
+/// across such a gap re-solved its penalty at spreads of 1e-4 of a row, read
+/// its pull to the fits before as the rows' information, and took one
+/// binomial row to a fit scored at the link's clip from which no later row
+/// returned it (gaps of 15 to 50 half-lives under a half-life of 200 rows,
+/// 7 to 10 streams of 10). Below the line the recursion is sound as it
+/// stands: gaps of 6 to 8 half-lives (1.1 to 4.5 rows left) left every
+/// stream serving.
+///
+/// It is read only once the target's start is over, its own guards lifted
+/// (`glm`: its level identified and its refit run): while they hold, a
+/// history of less than one row is what the start is for -- every stream's
+/// second row has one, its first decayed by the step -- and they hold it.
+/// It counts no rows and no gap: a long gap and a stretch of null targets
+/// are the same condition, and a heavy row among unit weights does not
+/// trigger it, `m` being the rows' own mean. `false` where `held` is NaN.
+#[inline]
+pub(crate) fn forgotten(held: f64, mean_weight: f64) -> bool {
+    held < mean_weight
+}
+
 /// The learned rows of a target's first try, for `k` coefficients and room
 /// for `cap_rows` rows: `max(2k, 16)`, held to the room.
 pub(crate) fn first_check(k: usize, cap_rows: u32) -> u32 {

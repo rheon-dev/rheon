@@ -1639,6 +1639,17 @@ pub trait OnlineModel: Sized {
     /// hence the default.
     fn set_state_cap(&mut self, _cap: Option<u64>) {}
 
+    /// Whether the caller returns a group's refit reservation, taken
+    /// against a spec's `refit_budget`, once every refit of the group has
+    /// run. A model that starts a target again with its refit of the first
+    /// rows armed (`glm`, after a history of less than one row) arms it only
+    /// while its group still holds the room: a reservation taken again on a
+    /// row of one group's stream is one no other group's admission could
+    /// see. A setting of the run, not of the fit, so a caller sets it again
+    /// after restoring a model; a model that never arms a refit again
+    /// ignores it -- hence the default.
+    fn set_refit_returned(&mut self, _on: bool) {}
+
     /// Whether the half-of-the-cap warning of the state the data sizes was
     /// raised: the latch a caller reads to say a notice once a group. `false`
     /// for a model whose state the settings fix.

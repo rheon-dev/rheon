@@ -713,6 +713,12 @@ impl AnyModel {
         dispatch!(self, m => m.set_gram_threads(threads))
     }
 
+    /// Whether the bank returns the group's refit reservation as its refits
+    /// run ([`OnlineModel::set_refit_returned`]).
+    pub fn set_refit_returned(&mut self, on: bool) {
+        dispatch!(self, m => m.set_refit_returned(on))
+    }
+
     /// Set the model's window edge ([`OnlineModel::set_window_closed`]).
     pub fn set_window_closed(&mut self, closed: rheon_core::WindowClosed) {
         dispatch!(self, m => m.set_window_closed(closed))

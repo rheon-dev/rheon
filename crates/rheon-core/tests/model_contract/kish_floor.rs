@@ -9,6 +9,11 @@
 #[derive(Clone, Copy, PartialEq)]
 enum KishRows {
     PerTarget,
+    /// Each target's own rows, from where it last started again: `glm`
+    /// starts a target again on a row that teaches it once its rows, aged
+    /// by the row's decay, weigh less than one of their own (`λ Σλᵃ < 1`
+    /// in rows), so its fit, and its size, are of the rows since.
+    PerTargetSinceRestart,
     AllTargets,
     Every,
 }
@@ -84,6 +89,7 @@ fn kish_run<M: OnlineModel>(m: &mut M, rows: &[KishRow]) -> (Vec<Vec<f64>>, Vec<
 /// clock: its step is carried to the next row of weight (rule 9).
 fn kish_reference(rows: &[KishRow], trackers: usize, which: KishRows) -> Vec<Vec<f64>> {
     let (mut w_sum, mut q_sum) = (vec![0.0; trackers], vec![0.0; trackers]);
+    let (mut count, mut gapped) = (vec![0.0; trackers], vec![false; trackers]);
     let mut carry = 0.0;
     let mut out = Vec::new();
     for (_, y, d, w) in rows {
@@ -103,11 +109,26 @@ fn kish_reference(rows: &[KishRow], trackers: usize, which: KishRows) -> Vec<Vec
         let all = y.iter().all(Option::is_some);
         for j in 0..trackers {
             let counts = match which {
-                KishRows::PerTarget => y[j].is_some(),
+                KishRows::PerTarget | KishRows::PerTargetSinceRestart => y[j].is_some(),
                 KishRows::AllTargets => all,
                 KishRows::Every => true,
             };
             let add = if counts { *w } else { 0.0 };
+            // `glm` reads the line only once a target's start is over (its
+            // level found, its refit run), which on this stream is long
+            // before its one gap; at the start's own rows (the second row
+            // holds one row aged a step) it is not read. So here: on the
+            // target's first row since the gap.
+            gapped[j] |= lam < 0.5;
+            if which == KishRows::PerTargetSinceRestart
+                && counts
+                && gapped[j]
+                && lam * count[j] < 1.0
+            {
+                (w_sum[j], q_sum[j], count[j]) = (0.0, 0.0, 0.0);
+            }
+            gapped[j] &= !counts;
+            count[j] = lam * count[j] + if counts { 1.0 } else { 0.0 };
             w_sum[j] = lam * w_sum[j] + add;
             q_sum[j] = lam * lam * q_sum[j] + add * add;
         }
@@ -248,7 +269,7 @@ fn the_default_floor_reads_kish_size_sgd() {
 #[test]
 fn the_default_floor_reads_kish_size_glm() {
     let build = |decay| Glm::new(GlmCfg { decay, ..glm_cfg() }).unwrap();
-    kish_floor_holds(build, 2, kish_count, Some(KishRows::PerTarget));
+    kish_floor_holds(build, 2, kish_count, Some(KishRows::PerTargetSinceRestart));
 }
 
 #[test]

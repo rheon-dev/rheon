@@ -1088,6 +1088,7 @@ fn process<'s>(
                 // Configuration, not state: set on every segment, a fresh
                 // stream's too. The same bits at any count.
                 stream.set_gram_threads(gram_threads);
+                stream.set_refit_returned(derived[si].returns_reservations);
                 let (n_models, n_slots) = (stream.n_models(), stream.n_slots());
                 let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
                 let mut off = start;

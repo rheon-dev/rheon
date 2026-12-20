@@ -887,6 +887,15 @@ impl Stream {
         }
     }
 
+    /// Whether the bank returns this group's refit reservation once its
+    /// refits have run ([`AnyModel::set_refit_returned`]): configuration,
+    /// set per chunk with the spec's other settings of the run.
+    pub fn set_refit_returned(&mut self, on: bool) {
+        for (_, m) in &mut self.models {
+            m.set_refit_returned(on);
+        }
+    }
+
     /// Settle every model instance's readiness shares
     /// ([`AnyModel::settle_readiness`]): what the bank calls once the
     /// stream's rows of a chunk are learned, so no factor outlives the
