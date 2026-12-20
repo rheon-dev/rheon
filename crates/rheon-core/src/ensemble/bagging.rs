@@ -1780,7 +1780,7 @@ mod tests {
             let one = OnlineBaggingRegressor::new(cfg(nt), ew(nt, vec![0.1]));
             assert!(one.is_ok(), "{nt} target(s), one ridge: {:?}", one.err());
             let grid = OnlineBaggingRegressor::new(cfg(nt), ew(nt, vec![0.1, 1.0]));
-            let e = grid.err().expect("a ridge grid is refused");
+            let e = grid.expect_err("a ridge grid is refused");
             assert!(
                 e.contains("one output a target") && e.contains(&format!("emits {}", 2 * nt)),
                 "{e}"
