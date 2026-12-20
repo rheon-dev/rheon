@@ -1,0 +1,390 @@
+//! The review's repros (PLAN 809, Fable's review of `ordinal`), each a
+//! test written before its fix: the opening step (D1), the plateau (D2),
+//! the exact row step (D3), the serving rule (D4, D5, the level gate and a
+//! class never taken), and the room (the slide, a fit that is not finite
+//! or not converged there).
+
+use super::*;
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(s: &mut u64) -> f64 {
+    let (u, v) = (lcg(s), lcg(s));
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+const BETA: [f64; 3] = [0.9, -0.6, 0.4];
+const CUTS: [f64; 3] = [-1.0, 0.3, 1.6];
+
+/// The review's design: three features of spreads 1, 2 and 1/2 about 0, 1
+/// and −1/2, the latent `x'β + ε` cut at `cuts`.
+fn design(
+    seed: u64,
+    n: usize,
+    link: OrdinalLink,
+    beta: &[f64],
+    cuts: &[f64],
+) -> Vec<(Vec<f64>, usize)> {
+    let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 809;
+    let (sd, mu) = ([1.0, 2.0, 0.5], [0.0, 1.0, -0.5]);
+    (0..n)
+        .map(|_| {
+            let x: Vec<f64> = (0..beta.len())
+                .map(|i| mu[i % 3] + sd[i % 3] * normal(&mut s))
+                .collect();
+            let e = link.quantile(lcg(&mut s));
+            let y = x.iter().zip(beta).map(|(a, b)| a * b).sum::<f64>() + e;
+            (x, cuts.iter().filter(|&&t| t < y).count())
+        })
+        .collect()
+}
+
+fn model(k: usize, c: usize, link: OrdinalLink, decay: Decay) -> Ordinal {
+    Ordinal::new(OrdinalCfg {
+        n_features: k,
+        n_classes: c,
+        link,
+        decay,
+        ..OrdinalCfg::default()
+    })
+    .unwrap()
+}
+
+/// Each row's log loss, NaN where withheld, the stream fed at the clock
+/// steps `dt` (1 where `None`).
+fn losses(m: &mut Ordinal, data: &[(Vec<f64>, usize)], dt: impl Fn(usize) -> f64) -> Vec<f64> {
+    data.iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            let s = m.step(x, &[Some(*y as f64)], dt(i), 1.0);
+            -s.pred[1 + y].ln()
+        })
+        .collect()
+}
+
+fn mean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len() as f64
+}
+
+/// D1. A short half-life with no gap: a gap the step asks to open moves by
+/// its own size, not by `e^(Δ/gap)`. Before the fix the thresholds went to
+/// `inf` and the rows from 6,000 on read a log loss near 100.
+#[test]
+fn a_short_half_life_keeps_its_thresholds() {
+    for h in [5.0, 10.0] {
+        for seed in 0..3 {
+            let data = design(400 + seed, 12_000, OrdinalLink::Logit, &BETA, &CUTS);
+            let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(h));
+            let ll = losses(&mut m, &data, |_| 1.0);
+            assert!(
+                m.params().iter().all(|p| p.is_finite() && p.abs() < 50.0),
+                "{h} {seed}: {:?}",
+                m.params()
+            );
+            let late: Vec<f64> = ll[6_000..]
+                .iter()
+                .copied()
+                .filter(|v| !v.is_nan())
+                .collect();
+            // At a half-life of 5 rows the rows hold about 14 rows of
+            // weight, and a class of a fifth of them sometimes fewer than
+            // the level rule asks: those rows are withheld.
+            assert!(late.len() > 3_000, "{h} {seed}: {} served", late.len());
+            assert!(mean(&late) < 1.4, "{h} {seed}: {}", mean(&late));
+        }
+    }
+}
+
+/// D1. A clock gap of many half-lives after the start has committed: the
+/// fit recovers once the rows return. Before the fix 5 streams in 6 broke
+/// at 12 half-lives and more.
+#[test]
+fn a_long_gap_does_not_break_the_fit() {
+    for gap in [10.0, 20.0, 50.0] {
+        for seed in 0..6 {
+            let data = design(300 + seed, 6_000, OrdinalLink::Logit, &BETA, &CUTS);
+            let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(200.0));
+            let ll = losses(
+                &mut m,
+                &data,
+                |i| if i == 3_000 { 200.0 * gap } else { 1.0 },
+            );
+            assert!(
+                m.params().iter().all(|p| p.is_finite() && p.abs() < 50.0),
+                "{gap} {seed}"
+            );
+            let late: Vec<f64> = ll[4_000..]
+                .iter()
+                .copied()
+                .filter(|v| !v.is_nan())
+                .collect();
+            assert!(mean(&late) < 1.3, "{gap} {seed}: {}", mean(&late));
+        }
+    }
+}
+
+/// D2. Under a half-life the rows' Kish count stops near `2h/ln 2`: at the
+/// decay's plateau more rows add nothing, and the start ends there rather
+/// than at the room, thousands of rows on.
+#[test]
+fn the_plateau_ends_the_start() {
+    for h in [10.0, 20.0, 30.0] {
+        let data = design(7, 3_000, OrdinalLink::Logit, &BETA, &CUTS);
+        let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(h));
+        let ll = losses(&mut m, &data, |_| 1.0);
+        assert!(m.started() && !m.refit_status()[0].at_room, "{h}");
+        let first = ll.iter().position(|v| !v.is_nan()).unwrap();
+        assert!(first < 1_000, "{h}: first served at {first}");
+    }
+}
+
+/// D3. Cloglog: one row far down the linear index and in the top class,
+/// whose score there is `e^(θ − η)`. The exact step along the Fisher
+/// direction holds it to what the row's own likelihood asks; the Fisher
+/// step whole sent the thresholds to 51,927 at 3 standard deviations and
+/// to `inf` at 3.5, and the log loss of the rows after to 38 and 391. The
+/// fit ends finite, the rows after it read near the log loss of rows
+/// without it (0.71), and its slopes lie within 0.2 of the batch fit of the
+/// same rows: the one pass keeps the row at its tangent where it landed,
+/// while the batch fit reads its exponential loss again at every pass and
+/// bends further to it (3.5 standard deviations: 0.67, −0.50, 0.25
+/// against 0.55, −0.45, 0.10).
+#[test]
+fn one_far_row_does_not_run_away() {
+    let link = OrdinalLink::Cloglog;
+    for z in [2.5, 3.0, 3.5] {
+        let mut data = design(11, 6_000, link, &BETA, &CUTS);
+        let mean_x = [0.0, 1.0, -0.5];
+        let eta_bar: f64 = mean_x.iter().zip(&BETA).map(|(a, b)| a * b).sum();
+        let sd = (BETA[0].powi(2) + 4.0 * BETA[1].powi(2) + 0.25 * BETA[2].powi(2)).sqrt();
+        let b2: f64 = BETA.iter().map(|b| b * b).sum();
+        let t = z * sd / b2;
+        let far: Vec<f64> = mean_x.iter().zip(&BETA).map(|(m, b)| m - t * b).collect();
+        let check: f64 = far.iter().zip(&BETA).map(|(a, b)| a * b).sum();
+        assert!((check - (eta_bar - z * sd)).abs() < 1e-12);
+        data[3_000] = (far, 3);
+        let mut m = model(3, 4, link, Decay::Halflife(f64::INFINITY));
+        let ll = losses(&mut m, &data, |_| 1.0);
+        assert!(m.params().iter().all(|p| p.is_finite()), "{z}");
+        let after = mean(&ll[3_001..]);
+        assert!(after < 0.75, "{z}: {after}");
+        let (fitted, _) = super::tests::batch_of(&data, link, 3, 4, &m.params);
+        for (g, w) in m.slopes().iter().zip(&fitted.params[3..]) {
+            assert!(
+                (g - w).abs() < 0.2,
+                "{z}: {:?} against {:?}",
+                m.slopes(),
+                &fitted.params[3..]
+            );
+        }
+    }
+}
+
+/// Many features, a modest signal: the start's rows identify the levels
+/// long before they determine the slopes. What is first served is no worse
+/// than the running class shares on the same rows (D4: served from 126
+/// rows at 60 features, its first doubling read 1.494 against the shares'
+/// 1.388).
+#[test]
+fn a_wide_fit_waits_for_its_slopes() {
+    let k = 60;
+    for seed in 0..3u64 {
+        let mut s = 8094 + seed;
+        let beta: Vec<f64> = (0..k)
+            .map(|_| normal(&mut s) * 1.2 / (k as f64).sqrt())
+            .collect();
+        let data: Vec<(Vec<f64>, usize)> = (0..4_000)
+            .map(|_| {
+                let x: Vec<f64> = (0..k).map(|_| normal(&mut s)).collect();
+                let y = x.iter().zip(&beta).map(|(a, b)| a * b).sum::<f64>()
+                    + OrdinalLink::Logit.quantile(lcg(&mut s));
+                (x, CUTS.iter().filter(|&&t| t < y).count())
+            })
+            .collect();
+        let mut m = model(k, 4, OrdinalLink::Logit, Decay::Halflife(f64::INFINITY));
+        let ll = losses(&mut m, &data, |_| 1.0);
+        // The first doubling of rows served, where the fit is newest.
+        let first = ll.iter().position(|v| !v.is_nan()).expect("nothing served");
+        let mut counts = [1.0; 4];
+        let (mut fit, mut null, mut n) = (0.0, 0.0, 0);
+        for (i, (_, y)) in data.iter().enumerate() {
+            if !ll[i].is_nan() && i < 2 * first {
+                fit += ll[i];
+                null -= (counts[*y] / counts.iter().sum::<f64>()).ln();
+                n += 1;
+            }
+            counts[*y] += 1.0;
+        }
+        assert!(n > 0, "{seed}: nothing served");
+        assert!(
+            fit / n as f64 <= null / n as f64,
+            "{seed}: {} against the shares' {}",
+            fit / n as f64,
+            null / n as f64
+        );
+    }
+}
+
+/// D5. Once served, a stationary stream stays served: the serving rule is a
+/// latch, read on the decayed class weights each row. A top class of 6% to
+/// 9% under a half-life of 100 was served, withheld again for 512 to 1,024
+/// rows, then served again.
+#[test]
+fn serving_does_not_flicker() {
+    for top in [2.6, 2.8, 3.0, 3.2] {
+        for seed in 0..6u64 {
+            let mut s = 8095 + 31 * seed;
+            let data: Vec<(Vec<f64>, usize)> = (0..7_000)
+                .map(|_| {
+                    let x = vec![normal(&mut s), normal(&mut s)];
+                    let y = 0.8 * x[0] - 0.5 * x[1] + OrdinalLink::Logit.quantile(lcg(&mut s));
+                    (x, [-1.0, 0.5, top].iter().filter(|&&t| t < y).count())
+                })
+                .collect();
+            let mut m = model(2, 4, OrdinalLink::Logit, Decay::Halflife(100.0));
+            let ll = losses(&mut m, &data, |_| 1.0);
+            let first = ll.iter().position(|v| !v.is_nan()).unwrap();
+            assert!(ll[first..].iter().all(|v| !v.is_nan()), "{top} {seed}");
+        }
+    }
+}
+
+/// After the commit the levels are read each row on the decayed class
+/// weights: a gap that forgets the rows withholds until rows return.
+#[test]
+fn a_gap_that_forgets_withholds() {
+    let data = design(5, 3_000, OrdinalLink::Logit, &BETA, &CUTS);
+    let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(50.0));
+    let ll = losses(
+        &mut m,
+        &data,
+        |i| if i == 2_000 { 50.0 * 60.0 } else { 1.0 },
+    );
+    assert!(m.started());
+    assert!(!ll[1_999].is_nan());
+    // The row after the gap is read before its own decay, from the rows
+    // before it (a decay that scales every weight alike moves no level);
+    // the next reads the rows after the gap alone.
+    assert!(!ll[2_000].is_nan());
+    assert!(
+        ll[2_001].is_nan() && ll[2_002].is_nan(),
+        "served after the gap"
+    );
+    assert!(!ll[2_999].is_nan(), "never served again");
+}
+
+/// A class listed that no row takes: its threshold sits on the prior alone,
+/// and every prediction is withheld, as `glm`'s binomial with no event is.
+#[test]
+fn a_class_never_taken_withholds() {
+    let data: Vec<(Vec<f64>, usize)> = design(9, 8_000, OrdinalLink::Logit, &BETA, &CUTS)
+        .into_iter()
+        .map(|(x, y)| (x, y.min(2)))
+        .collect();
+    let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(f64::INFINITY));
+    let ll = losses(&mut m, &data, |_| 1.0);
+    assert!(ll.iter().all(|v| v.is_nan()));
+    assert_eq!(m.own_reason(), Reason::NotIdentified);
+}
+
+/// `max_se` is the level rule's cut: a looser cut serves no later.
+#[test]
+fn max_se_cuts_the_levels() {
+    let data = design(13, 2_000, OrdinalLink::Logit, &BETA, &CUTS);
+    let first = |max_se: f64| {
+        let mut m = Ordinal::new(OrdinalCfg {
+            n_features: 3,
+            n_classes: 4,
+            max_se,
+            ..OrdinalCfg::default()
+        })
+        .unwrap();
+        let ll = losses(&mut m, &data, |_| 1.0);
+        ll.iter().position(|v| !v.is_nan())
+    };
+    let (tight, loose) = (first(0.05), first(f64::INFINITY));
+    assert!(loose.is_some());
+    assert!(
+        tight.is_none_or(|t| t > loose.unwrap()),
+        "{tight:?} {loose:?}"
+    );
+}
+
+/// The slide: a start whose replay never passes keeps its room, freezing
+/// its oldest rows at the batch fit of their time, and its fit stays the
+/// batch fit of every row to a fraction of a standard error.
+#[test]
+fn the_start_slides_at_its_room() {
+    let data = design(17, 4_000, OrdinalLink::Logit, &BETA, &CUTS);
+    let c = OrdinalCfg {
+        n_features: 3,
+        n_classes: 4,
+        max_state_bytes: Some(8 * 6 * 300),
+        ..OrdinalCfg::default()
+    };
+    let room = c.room_rows();
+    let mut m = Ordinal::new(c).unwrap();
+    m.work.hook.replay_refused = true;
+    let mut notices = 0;
+    for (x, y) in &data {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(m.held_rows() <= room, "{} rows past {room}", m.held_rows());
+        notices += usize::from(m.take_room_notice().is_some());
+        let st = m.state();
+        Ordinal::restore(&st).unwrap();
+    }
+    assert!(!m.started() && m.start.frozen > 0);
+    assert_eq!(notices, 1);
+    assert!(m.refit_status()[0].at_room);
+    let (fitted, h) = super::tests::batch_of(&data, OrdinalLink::Logit, 3, 4, &m.params);
+    let gap = super::tests::se_gap(&m, &fitted, &h);
+    assert!(gap < 0.5, "{gap}");
+}
+
+/// A batch fit that is not finite at the room does not grow the buffer
+/// past it, and the state it leaves loads.
+#[test]
+fn a_fit_not_finite_at_the_room_keeps_the_room() {
+    let data = design(19, 2_000, OrdinalLink::Logit, &BETA, &CUTS);
+    let c = OrdinalCfg {
+        n_features: 3,
+        n_classes: 4,
+        max_state_bytes: Some(8 * 6 * 200),
+        ..OrdinalCfg::default()
+    };
+    let room = c.room_rows();
+    let mut m = Ordinal::new(c).unwrap();
+    m.work.hook.nonfinite = true;
+    for (x, y) in &data {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(m.held_rows() <= room);
+        Ordinal::restore(&m.state()).unwrap();
+    }
+}
+
+/// A batch fit that did not converge at the room is not committed
+/// silently: the room is latched and said, and the failure counted.
+#[test]
+fn a_fit_not_converged_at_the_room_is_said() {
+    let data = design(23, 2_000, OrdinalLink::Logit, &BETA, &CUTS);
+    let c = OrdinalCfg {
+        n_features: 3,
+        n_classes: 4,
+        max_state_bytes: Some(8 * 6 * 200),
+        ..OrdinalCfg::default()
+    };
+    let mut m = Ordinal::new(c).unwrap();
+    m.work.hook.unconverged = true;
+    let mut notices = 0;
+    for (x, y) in &data {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        notices += usize::from(m.take_room_notice().is_some());
+    }
+    assert_eq!(notices, 1);
+    assert!(m.refit_status()[0].at_room && m.solve_failures() > 0);
+}

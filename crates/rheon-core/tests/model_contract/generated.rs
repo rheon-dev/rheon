@@ -1227,7 +1227,7 @@ mod generated {
             contract(|| Pa::new(pa_cfg()).unwrap(), &rows, split)?;
         }
 
-        /// `ordinal`, logit with two classes or probit with three.
+        /// `ordinal`, logit or probit, two classes.
         #[test]
         fn ordinal(rows in stream(1, true), split in 0usize..60, probit in proptest::bool::ANY) {
             let cfg = if probit { ordinal_probit_cfg() } else { ordinal_cfg() };

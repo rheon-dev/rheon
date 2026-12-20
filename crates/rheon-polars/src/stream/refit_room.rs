@@ -53,19 +53,20 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
     )
 }
 
-/// `ordinal`'s words: its start committed at the room before the rows it
-/// held determined the fit, and what changes that.
+/// `ordinal`'s words: its start filled the room before its one-pass fit
+/// agreed with the batch fit of the same rows, what it does now, and what
+/// changes that.
 pub(super) fn ordinal_room_notice(spec: &Spec) -> String {
     let name = spec.targets.first().map_or("", String::as_str);
     format!(
         "the label {name:?}'s fit of its first rows filled the room max_state_bytes gives it \
-         before those rows determined the fit: a class too rare in them to place its threshold \
-         to a quarter of a standard error on the log-odds scale, a few rows that decide the fit, \
-         or a fit made one row at a time that still differed from the batch fit of the same \
-         rows by more than a quarter of a standard error. It ends the wait there and goes on \
-         one row at a time from the batch fit of the rows it holds; the column refit_at_room \
-         of ModelBank.summary() counts it. A larger max_state_bytes lets it hold more rows, and \
-         classes that list only the classes the label takes leave no threshold on the prior \
-         alone."
+         while the fit made one row at a time still differed from the batch fit of the same \
+         rows by more than a quarter of a standard error: as where the order of the rows tells \
+         of their labels, or where the room holds few rows for each slope and threshold. It \
+         keeps the room and freezes its oldest rows at the batch fit of their time until the \
+         two agree, or, under a half_life, until the rows of its last try have faded to 7.5% \
+         of their weight; the column refit_at_room of ModelBank.summary() counts it. A larger \
+         max_state_bytes lets it hold more rows, and a half_life makes it a fit that forgets, \
+         which the one-pass fit follows."
     )
 }

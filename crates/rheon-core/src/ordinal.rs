@@ -42,11 +42,35 @@
 //! decay since it (`1 − λ` where every row steps): the past rows' score,
 //! zero at the last step's fit, decays by `1 − ρ`, while the prior does
 //! not, so the step's gradient is the decayed objective's own. `Δ` is
-//! solved in `θ`, and each increment moves by the factor `exp((Δθ_{j} −
-//! Δθ_{j−1}) / (θ_j − θ_{j−1}))`, the additive move to first order, which
-//! a gap that would close shrinks rather than crosses. Without decay the
-//! fit tends to the penalized maximum likelihood fit of the rows; under a
-//! half-life, to that of the rows at their decayed weights.
+//! solved in `θ`, and each increment `g = θ_j − θ_{j−1}`, asked to move by
+//! `δ = Δθ_j − Δθ_{j−1}`, opens by `δ` itself and closes by the factor
+//! `e^(δ/g)`, a barrier a gap that would close shrinks against rather than
+//! crosses (C¹ at `δ = 0`). The barrier on the opening side too, `g
+//! e^(δ/g)`, grew a gap of 0.01 asked to open by 0.5 to `0.01 e^50`: under
+//! a half-life of 10 rows, or after a clock gap of 10 half-lives, the
+//! thresholds went to `inf` and never returned. Without decay the fit tends
+//! to the penalized maximum likelihood fit of the rows; under a half-life,
+//! to that of the rows at their decayed weights.
+//!
+//! **The exact row step** (probit and cloglog). A row's score grows without
+//! bound as its class lies further in a tail under these links -- the
+//! probit's Mills ratio as `|u|`, the cloglog's top class as `e^(θ − η)`,
+//! where its expected information is all but 0 -- so the Fisher step can
+//! overshoot without bound: one cloglog row 3 standard deviations down the
+//! linear index, in the top class, sent a threshold to 51,927, and at 3.5
+//! to `inf`. As `glm`'s exact step under the log link, the row instead
+//! takes the step along the Fisher direction `Δ` scaled by the `t` in `(0,
+//! 1]` that maximizes its own log-likelihood beside the quadratic that
+//! stands for the rest of the objective,
+//!
+//! ```text
+//! ψ(t) = w ln p_y(φ + tΔ) − ½ t² Δ'H₀Δ + t (g − w s)'Δ,     H₀ = λG + P
+//! ```
+//!
+//! concave in `t` (`ln p_y` is in `(θ, η)`), with `ψ'(0) = g'Δ > 0`: `t =
+//! 1`, the Fisher step to the bit, wherever `ψ'(1) ≥ 0`, and otherwise the
+//! root of `ψ'` (`ordinal/fit.rs`'s `exact_scale`). The logit's score is at
+//! most 1 in size, and its Fisher step is taken whole.
 //!
 //! **The prior** keeps every fit's likelihood bounded and its maximum
 //! unique, whatever the rows: `R` pseudo-rows (`ridge`, of the weights'
@@ -64,19 +88,23 @@
 //! A class no row has taken gets the pseudo-rows' share of the
 //! probability rather than a threshold at infinity, and a slope that
 //! separates the classes is held by its ridge. It does not decay: under a
-//! half-life it stays `R` rows beside the decayed rows' weight. The prior
-//! sits at the rows' mean, not at 0, so its pull is free of the features'
-//! level.
+//! half-life it stays `R` rows beside the decayed rows' weight, so it does
+//! not fade as the rows come (at a half-life of 100 rows it held the
+//! logit's slopes 2.8% and the cloglog's 5.1% short of the decayed
+//! likelihood's own maximum). It is what holds an empty class's threshold
+//! under a short half-life. The prior sits at the rows' mean, not at 0, so
+//! its pull is free of the features' level.
 //!
 //! **The start** (statsmodels' batch fit on the first rows, then the
 //! recursion from it). The recursion from no fit runs away: a class far
 //! from the fit scores the next row at a large `|η|` and sticks. So the
 //! first learned rows are kept and fitted to convergence by the batch fit
 //! below, the way `glm`'s adaptive refit fits its own: tried at `max(2m,
-//! 16)` learned rows (`m = C − 1 + k`), then at each doubling, and last at
-//! the room `max_state_bytes` leaves (`refit_rule`'s module docs). A try
-//! commits -- its fit and the rows' information at it handed to the
-//! recursion, and the rows freed -- only where the data determine the fit,
+//! 16)` learned rows (`m = C − 1 + k`), then at each doubling, and where the
+//! buffer fills the room `max_state_bytes` gives it (`refit_rule`'s module
+//! docs). A try at a doubling installs its converged fit and the rows'
+//! information at it, so the rows to the next try are the recursion's from
+//! it, and commits -- the buffer freed -- where the data determine the fit,
 //! read from its information `H = G + P`:
 //!
 //! - every row's leverage `h_i = v_i Σ_c p_c s_c'H⁻¹s_c` at most 1/16, and
@@ -85,29 +113,88 @@
 //!   holding at most 1/16 of any coordinate the rows touch, `max_e
 //!   [H⁻¹P]_ee ≤ 1/16`, so that a slope the rows cannot tell from the
 //!   others (a feature constant or collinear over them) holds the start;
-//!   or, in place of both, under decay, the rows of the last try faded to
-//!   7.5% of their weight (`refit_rule::plateaued`);
-//! - every threshold's level identified by the rows alone, as `glm`'s
-//!   level is: the rows' weighted share `F̂_j` of the classes at or below
-//!   threshold `j` known on the log-odds scale to a quarter, `1/√(n F̂_j (1
-//!   − F̂_j)) ≤ 1/4`, `n = (Σv)²/Σv²` the rows' Kish count. A leverage is
-//!   an expectation over the classes, so a class the rows rarely take
-//!   leaves every leverage small while one more row in it would move its
-//!   threshold by a standard error; and a class no row has taken places
-//!   its threshold on the prior alone. Either holds the start;
-//! - and in every case the recursion run since the last try within a
-//!   quarter of a standard error of the try's batch fit (the replay,
+//! - every threshold's level placed to a quarter of a standard error, the
+//!   level rule below at `1/4`. A leverage is an expectation over the
+//!   classes, so a class the rows rarely take leaves every leverage small
+//!   while one more row in it would move its threshold by a standard error;
+//! - and the recursion run since the last try within a quarter of a
+//!   standard error of the try's batch fit (the replay,
 //!   `refit_rule::replay`, at the weights' own size `Σv²/Σv`), so the first
-//!   try never commits.
+//!   try never commits;
+//! - or, in place of all three, the decay's plateau: the rows of the last
+//!   try faded to 7.5% of their weight, the fade spread over the rows since
+//!   (`refit_rule::plateaued`). More rows then add nothing: under a
+//!   half-life the rows' Kish count stops near `2h/ln 2`, and where that is
+//!   under what the level rule asks the start would otherwise wait for the
+//!   room, a byte cap acting as a count of rows (half-lives of 10 to 30
+//!   rows waited 5,461 rows, then served the fit they had withheld).
 //!
-//! A try that does not commit installs its fit and its information, so the
-//! rows to the next try are the recursion's from it. At the room the try
-//! commits whatever the rules read (`refit_status`'s `at_room`). Until a
-//! try installs a fit whose rows identify every threshold's level (the
-//! level rule above), or a try commits, every prediction is withheld as
-//! `not_identified`: the rows do not yet identify the fit. From that try
-//! on the recursion's fit is reported while the start runs on, as `glm`'s
-//! is while its refit waits. No count of rows enters any rule.
+//! No count of rows enters any rule.
+//!
+//! **The slide.** A buffer that fills its room with its replay not passed
+//! at the last doubling is not committed whatever its rows say: its oldest
+//! quarter of the room (`refit_rule::slide_block`, more where the frozen
+//! sums would leave the buffer past it) is frozen at the try's fit `b_z`,
+//! each row's information `v I` and score `v s` there summed into
+//!
+//! ```text
+//! G_f = Σ v I,    h_f = Σ (v I b_z + v s)        in φ = (θ, β)
+//! ```
+//!
+//! and freed; every later batch fit maximizes the rows held beside the
+//! quadratic `h_f'φ − ½ φ'G_f φ` that stands for the frozen ones (decayed
+//! as their weights are), starting from the recursion's fit. The
+//! log-likelihood is concave in `(θ, β)` for all three links, so the
+//! quadratic stands for the rows it replaces near the fit, as under
+//! `glm`'s log and logit links. While the buffer slides a try at a
+//! doubling commits on its replay alone, or at the plateau (the leverages
+//! were read before the room filled), and installs `G = G_f + Σ v I` over
+//! the rows held; the room's tries between doublings commit where the last
+//! doubling's replay passed, and otherwise slide again. Committing at the
+//! room instead left a fit of 30 features 0.28 standard errors from the
+//! batch fit at 5,000 rows and one of 100 features 1.85, where a room
+//! large enough for the rules left 0.05 and 0.33. The room is reached at
+//! most once a stream with the replay not passed, said once by the bank
+//! and counted in `summary()`'s `refit_at_room`. The frozen sums cost
+//! `8 (m(m+1)/2 + m)` bytes beside the rows held, within the room, and a
+//! buffer can slide for the stream's life on a stream whose batch fit
+//! never settles, within the room and `max_total_bytes` both. A try at the
+//! room whose batch fit did not converge commits that fit, said and
+//! counted in `solve_failures`, as `glm`'s does; one whose fit is not
+//! finite commits the recursion's where one is installed, and otherwise
+//! forgets the oldest rows as a slide frees them, so the buffer never
+//! passes its room.
+//!
+//! **Serving** is split from the commit, as `glm`'s is. Every prediction is
+//! withheld as `not_identified` until a try at a doubling reads its rows
+//! determine the fit (the leverage rules and the prior's share above;
+//! everything but the replay, which is about the one pass, not the fit),
+//! or reads the decay's plateau, or the start commits; that is latched.
+//! From then a row is served wherever the learned rows place every
+//! threshold's level to `max_se` (1 by default, `glm`'s), read each row on
+//! the decayed class weights: with `w_j` the weight of the classes at or
+//! below threshold `j`, `W` all of it and `Σw²` the weights' squares, the
+//! effective counts `m₁ = w_j W/Σw²` and `m₀ = (W − w_j) W/Σw²` below and
+//! above it, `glm`'s binomial level rule
+//!
+//! ```text
+//! 1/(m₁ − ½) + 1/(m₀ − ½) ≤ max_se²,       m₁, m₀ > ½
+//! ```
+//!
+//! (the exact, trigamma, variance of the log-odds of the share), which no
+//! single row on one side meets. A gap that forgets the rows withholds
+//! until they return, as every model's own gate does; a decay that scales
+//! every weight alike moves no count, so a stationary stream once served
+//! stays served (a top class of 6% to 9% under a half-life of 100 rows was
+//! served, withheld for 512 to 1,024 rows, and served again when the rule
+//! was read only at the tries). Served on the levels alone, 60 features
+//! were served at 126 rows, a fit of 63 parameters whose first doubling of
+//! predictions read a log loss of 1.494 against the running class shares'
+//! 1.388. A class listed that no row takes leaves the first or last
+//! threshold with no row on one side, and every prediction is withheld for
+//! as long as none does, as `glm`'s binomial with no event is: its
+//! probability would be the prior's alone. A middle class no row takes
+//! places both its thresholds and is served at the prior's share.
 //!
 //! **The batch fit**: Fisher scoring in `θ` on the penalized log-likelihood
 //! `Σ_i v_i ln p_{y_i} + π`, each step mapped as above and halved until the
@@ -119,8 +206,9 @@
 //! below `10⁻¹⁰` of it (converged), or after 100 passes (not converged,
 //! counted in `solve_failures`, and tried again at the next doubling).
 //!
-//! **Decay** is `glm`'s: `G`, the weights and the buffered rows' weights
-//! age by `λ` on every row; the prior does not.
+//! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
+//! squares' sum by `λ²`), the buffered rows' weights and a slide's frozen
+//! sums age by `λ` on every row; the prior does not.
 //!
 //! **Rows that teach nothing.** A row of weight 0, a null label or a class
 //! outside the declared ones is predicted and learns nothing; it ages the
@@ -131,11 +219,13 @@
 //!
 //! **The state**: `G` packed, `m(m + 1)/2` numbers, the parameters `m`,
 //! the features' and the offset's means and the features' spreads `2k +
-//! 1`, and a few weights: `8(m(m + 1)/2 + m + 2k + 1) + ~100` bytes, within
-//! the task's `8 (k + C − 1)²`. Until the start commits, its buffer: `k + 3`
-//! numbers a row (`k + 4` with an offset), up to the room `max_state_bytes`
-//! gives it, 256 KiB a group by default, as `glm`'s refit buffer. Bounded by the
-//! model's shape and the cap, never by the stream's length. There is no
+//! 1`, the class weights `C` and their squares' sum, and a few weights:
+//! `8(m(m + 1)/2 + m + 2k + C + 2) + ~100` bytes. Until the start commits,
+//! its buffer: `k + 3` numbers a row (`k + 4` with an offset) and, once it
+//! slides, the frozen sums `m(m + 3)/2`, together within the room
+//! `max_state_bytes` gives it, 256 KiB a group by default, as `glm`'s refit
+//! buffer. Bounded by the model's shape and the cap, never by the stream's
+//! length. There is no
 //! window: its sums would be each row's information at the fit that
 //! scored it, so a window needs its rows refit on every row.
 //!
@@ -151,6 +241,8 @@ use crate::{Decay, RefitStatus};
 
 mod fit;
 mod link;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod tests;
 
@@ -186,6 +278,27 @@ pub struct OrdinalCfg {
     /// KiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// The largest standard error of a threshold's level, on the log-odds
+    /// scale of its cumulative share, at which the fit is served (the
+    /// module docs, *Serving*): above 0, `inf` no limit;
+    /// [`DEFAULT_ORDINAL_MAX_SE`] by default, absent from the file at it.
+    #[serde(
+        default = "default_ordinal_max_se",
+        skip_serializing_if = "is_default_ordinal_max_se",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub max_se: f64,
+}
+
+/// The default `max_se`: `glm`'s.
+pub const DEFAULT_ORDINAL_MAX_SE: f64 = crate::glm::DEFAULT_GLM_MAX_SE;
+
+fn default_ordinal_max_se() -> f64 {
+    DEFAULT_ORDINAL_MAX_SE
+}
+
+fn is_default_ordinal_max_se(c: &f64) -> bool {
+    c.to_bits() == DEFAULT_ORDINAL_MAX_SE.to_bits()
 }
 
 impl Default for OrdinalCfg {
@@ -199,6 +312,7 @@ impl Default for OrdinalCfg {
             min_weight: 0.0,
             offset: false,
             max_state_bytes: None,
+            max_se: DEFAULT_ORDINAL_MAX_SE,
         }
     }
 }
@@ -254,15 +368,30 @@ impl OrdinalCfg {
                 self.ridge
             ));
         }
+        if self.max_se.is_nan() || self.max_se <= 0.0 {
+            return Err(format!(
+                "{KIND}: max_se must be above 0, but it is {}. Set it to the largest standard \
+                 error, on the log-odds scale, at which the rows place a threshold's level for \
+                 a prediction to be served, such as the default {DEFAULT_ORDINAL_MAX_SE}, or to \
+                 inf for no limit.",
+                self.max_se
+            ));
+        }
         crate::model::check_min_weight(KIND, self.min_weight)?;
         self.decay.check().map_err(|e| format!("{KIND}: {e}"))?;
-        let first = refit_rule::first_check(self.n_params(), u32::MAX);
-        if self.room_rows() < first {
-            let need = 8 * self.buffer_width() as u64 * u64::from(first);
+        // The first try's rows, and beside them the sums a slide keeps.
+        let m = self.n_params();
+        let wd = self.buffer_width();
+        let first = refit_rule::first_check(m, u32::MAX);
+        let frozen = refit_rule::frozen_rows(1, m * (m + 3) / 2, wd);
+        if self.room_rows() < first.saturating_add(frozen) {
+            // The sums are kept in whole rows of the buffer's width.
+            let need = 8 * wd as u64 * (u64::from(first) + u64::from(frozen));
             return Err(format!(
-                "{KIND}: its start needs room for {first} rows of {} numbers, {need} bytes, past \
-                 {}. Use fewer features or classes, or {}.",
-                self.buffer_width(),
+                "{KIND}: its start needs room for {first} rows of {wd} numbers and the {} \
+                 numbers that stand for the rows it frees, the room of {frozen} rows more, \
+                 {need} bytes, past {}. Use fewer features or classes, or {}.",
+                m * (m + 3) / 2,
                 crate::cap_words::cap_of(self.cap()),
                 crate::cap_words::raise_at_least_clause(need)
             ));
@@ -279,23 +408,76 @@ struct Start {
     /// The product of every row's decay since the buffer began: a row's
     /// weight now is its weight times this over the product at its arrival.
     decay: f64,
-    /// The learned rows at which the next try comes.
-    next: u32,
-    /// The rows of the last try, 0 before any.
+    /// The rows the start has learned, those frozen out by the slide with
+    /// them: its tries come at their doublings.
+    learned: u32,
+    /// The learned rows at the last try at a doubling, 0 before any.
     tried: u32,
     /// [`Self::decay`] at the last try.
     decay_tried: f64,
+    /// [`Self::decay`] at the arrival of the row midway from the last try
+    /// to the next ([`refit_rule::midway`]): the plateau's `kept_mid`.
+    decay_mid: f64,
     /// A try installed its fit: the recursion runs from it.
     installed: bool,
-    /// The installed try's rows placed every threshold's level
-    /// ([`levels_identified`]): the fit is reported while the start runs on.
-    identified: bool,
+    /// A try's rows determined its fit (the leverage rules and the prior's
+    /// share), the decay reached its plateau, or the start committed: the
+    /// fit is served wherever the level rule holds (the module docs,
+    /// *Serving*). A latch.
+    serving: bool,
+    /// The last try at a doubling read its replay passed, or the plateau:
+    /// a try at the room between doublings commits on it.
+    replayed: bool,
     /// The start committed; the buffer is freed.
     done: bool,
     /// The passes of the last batch fit.
     passes: u32,
-    /// It committed at the room, its rules unmet.
+    /// The buffer reached its room with its replay not passed (said once
+    /// by the bank).
     at_room: bool,
+    /// The rows frozen out of the buffer by the slide.
+    #[serde(default)]
+    frozen: u32,
+    /// The frozen rows' information `G_f`, packed lower in `(θ, β)`; empty
+    /// while `frozen` is 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    frozen_gram: Vec<f64>,
+    /// The frozen rows' `h_f = Σ (v I b_z + v s)` at the fits `b_z` they
+    /// were frozen at; empty while `frozen` is 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    frozen_score: Vec<f64>,
+}
+
+impl Start {
+    fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            decay: 1.0,
+            learned: 0,
+            tried: 0,
+            decay_tried: 1.0,
+            decay_mid: 1.0,
+            installed: false,
+            serving: false,
+            replayed: false,
+            done: false,
+            passes: 0,
+            at_room: false,
+            frozen: 0,
+            frozen_gram: Vec::new(),
+            frozen_score: Vec::new(),
+        }
+    }
+
+    /// Free the buffer and the frozen sums: the start has committed, or the
+    /// decay has emptied it.
+    fn free(&mut self) {
+        self.rows = Vec::new();
+        self.decay = 1.0;
+        self.frozen = 0;
+        self.frozen_gram = Vec::new();
+        self.frozen_score = Vec::new();
+    }
 }
 
 /// Scratch a row reuses, no part of a state.
@@ -311,6 +493,21 @@ struct Work {
     cand: Vec<f64>,
     ridge: Vec<f64>,
     ridge_old: Vec<f64>,
+    exact: (Vec<f64>, Cats),
+    #[cfg(test)]
+    hook: Hook,
+}
+
+/// Test-only switches that force the start's rare paths.
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+struct Hook {
+    /// Every replay reads as not passed.
+    replay_refused: bool,
+    /// Every batch fit reads as not finite.
+    nonfinite: bool,
+    /// Every batch fit reads as not converged.
+    unconverged: bool,
 }
 
 /// Ordinal (cumulative-link) regression fitted online (the module docs).
@@ -325,6 +522,11 @@ pub struct Ordinal {
     w_sum: f64,
     /// The weight of the rows that carried a class.
     w_label: f64,
+    /// The learned rows' weight in each class, decayed: the level rule's
+    /// counts (the module docs, *Serving*).
+    class_w: Vec<f64>,
+    /// `Σw²` of the learned rows, decayed by `λ²`.
+    class_w2: f64,
     /// `Σw²` of those rows, while the default floor reads Kish's size.
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
@@ -355,6 +557,8 @@ impl PartialEq for Ordinal {
             && self.gram == o.gram
             && self.w_sum == o.w_sum
             && self.w_label == o.w_label
+            && self.class_w == o.class_w
+            && self.class_w2 == o.class_w2
             && self.kish == o.kish
             && self.own_size == o.own_size
             && self.mean == o.mean
@@ -385,29 +589,19 @@ impl Ordinal {
         // before the first try replaces it.
         let mut params = vec![0.0; m];
         params[..q].fill(0.0);
-        let next = refit_rule::first_check(m, cfg.room_rows());
         Ok(Self {
             params,
             gram: vec![0.0; m * (m + 1) / 2],
             w_sum: 0.0,
             w_label: 0.0,
+            class_w: vec![0.0; cfg.n_classes],
+            class_w2: 0.0,
             kish: Default::default(),
             own_size: Vec::new(),
             mean: vec![0.0; k + 1],
             spread: vec![0.0; k],
             pull: 0.0,
-            start: Start {
-                rows: Vec::new(),
-                decay: 1.0,
-                next,
-                tried: 0,
-                decay_tried: 1.0,
-                installed: false,
-                identified: false,
-                done: false,
-                passes: 0,
-                at_room: false,
-            },
+            start: Start::new(),
             solve_failures: 0,
             room_notice: false,
             work: Work::default(),
@@ -475,10 +669,17 @@ impl Ordinal {
         self.start.done
     }
 
-    /// Whether the fit is reported: the start has committed, or a try has
-    /// installed a fit whose rows place every threshold's level.
+    /// Whether the fit is served (the module docs, *Serving*): a try's rows
+    /// determined its fit, the decay reached its plateau, or the start
+    /// committed, and the learned rows place every threshold's level to
+    /// `max_se`.
     pub fn reports(&self) -> bool {
-        self.start.done || (self.start.installed && self.start.identified)
+        self.start.serving && levels_placed(&self.class_w, self.class_w2, self.cfg.max_se)
+    }
+
+    /// The rows the start's buffer holds now.
+    pub fn held_rows(&self) -> u32 {
+        self.buffered()
     }
 
     /// The rows the start's buffer holds.
@@ -511,9 +712,17 @@ impl Ordinal {
         std::mem::take(&mut self.room_notice).then_some(0)
     }
 
-    /// The bytes the start's buffer holds now, 8 a number.
+    /// The bytes the start's buffer holds now, its frozen sums with it, 8
+    /// a number.
     pub fn buffer_bytes(&self) -> u64 {
-        8 * self.start.rows.len() as u64
+        let s = &self.start;
+        8 * (s.rows.len() + s.frozen_gram.len() + s.frozen_score.len()) as u64
+    }
+
+    /// The room's rows the frozen sums take ([`refit_rule::frozen_rows`]).
+    fn frozen_room(&self) -> u32 {
+        let m = self.cfg.n_params();
+        refit_rule::frozen_rows(self.start.frozen, m * (m + 3) / 2, self.cfg.buffer_width())
     }
 
     /// The weights' own size.
@@ -662,7 +871,27 @@ impl Ordinal {
         }
         w.d.clone_from(&w.g);
         fit::solve(&w.l, &mut w.d);
-        fit::apply_step(&self.params, &w.d, q, 1.0, &mut w.cand);
+        // The exact step where the row's score is unbounded (the module
+        // docs, *The exact row step*): the prior's information read above
+        // left its own categories in `cats`.
+        let t = if link.score_unbounded() {
+            w.cats.eval(link, &w.theta, eta);
+            fit::exact_scale(
+                link,
+                &w.cats,
+                &w.theta,
+                eta,
+                x,
+                &w.d,
+                &w.g,
+                weight,
+                c,
+                &mut w.exact,
+            )
+        } else {
+            1.0
+        };
+        fit::apply_step(&self.params, &w.d, q, t, &mut w.cand);
         if w.cand.iter().all(|v| v.is_finite()) {
             std::mem::swap(&mut self.params, &mut w.cand);
         } else {
@@ -709,18 +938,21 @@ impl Ordinal {
         params
     }
 
-    /// A try of the start at the buffer's rows (the module docs).
-    fn try_start(&mut self) {
+    /// A try of the start at the buffer's rows (the module docs, *The
+    /// start* and *The slide*): at a doubling of the learned rows, where the
+    /// buffer fills its room, or both.
+    fn try_start(&mut self, doubling: bool, room: bool) {
         let (q, k) = (self.cfg.n_thresholds(), self.cfg.n_features);
         let link = self.cfg.link;
-        let n = self.buffered();
-        let room = self.cfg.room_rows();
-        let at_room = n >= room;
         let v = self.buffer_weights();
         let unit = self.unit();
         let mut ridge = Vec::new();
         Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut ridge);
         let cold = self.cold_start(&v, unit);
+        let sliding = self.start.frozen > 0;
+        // The plateau is read before the try starts its count again.
+        let plateau = doubling && self.start.tried > 0 && self.plateaued();
+        let had_try = self.start.tried > 0;
         let prob = Problem {
             link,
             q,
@@ -735,20 +967,26 @@ impl Ordinal {
                 offset: self.mean[k],
                 ridge: &ridge,
             },
+            frozen: sliding.then(|| fit::Frozen {
+                gram: &self.start.frozen_gram,
+                score: &self.start.frozen_score,
+            }),
         };
         // From the recursion's fit where it is the better start on these
-        // rows, else from the cold start, and from the other where the
-        // first does not converge: the recursion between tries runs on a
-        // few rows' information, and a row it cannot weigh yet can throw
-        // it far off, where Fisher scoring makes no headway.
+        // rows (always, where the buffer slides: the frozen rows hold most
+        // of the fit), else from the cold start, and from the other where
+        // the first does not converge: the recursion between tries runs on a
+        // few rows' information, and a row it cannot weigh yet can throw it
+        // far off, where Fisher scoring makes no headway.
         let (mut theta, mut cats) = (Vec::new(), Cats::default());
         let warm = self
             .start
             .installed
             .then(|| self.params.clone())
             .filter(|p| {
-                prob.objective(p, &mut theta, &mut cats)
-                    > prob.objective(&cold, &mut theta, &mut cats)
+                sliding
+                    || prob.objective(p, &mut theta, &mut cats)
+                        > prob.objective(&cold, &mut theta, &mut cats)
             });
         let mut fitted = prob.fit(warm.as_deref().unwrap_or(&cold));
         if !fitted.converged && warm.is_some() {
@@ -757,47 +995,173 @@ impl Ordinal {
                 fitted = again;
             }
         }
+        #[cfg(test)]
+        {
+            let hook = &self.work.hook;
+            fitted.converged &= !hook.unconverged;
+            if hook.nonfinite {
+                fitted.params[0] = f64::NAN;
+            }
+        }
+        let finite = fitted.params.iter().all(|p| p.is_finite())
+            && fitted.gram.iter().all(|g| g.is_finite());
+        let ok = finite && fitted.converged;
+        // What a try at a doubling reads of its converged fit: the replay
+        // (not at the first try), and whether the rows determine the fit.
+        let read = (doubling && ok).then(|| {
+            let replay = if had_try {
+                self.replay(&prob, &fitted)
+            } else {
+                f64::INFINITY
+            };
+            (replay, self.settled_rules(&prob, &fitted))
+        });
         self.start.passes = fitted.passes;
         if !fitted.converged {
             self.solve_failures += 1;
         }
-        let finite = fitted.params.iter().all(|p| p.is_finite())
-            && fitted.gram.iter().all(|g| g.is_finite());
-        if !finite || (!fitted.converged && !at_room) {
-            self.start.next = refit_rule::next_check(n, room).max(n + 1);
-            return;
+        let mut commit = false;
+        if doubling {
+            self.start.tried = self.start.learned;
+            self.start.decay_tried = self.start.decay;
+            self.start.replayed = false;
         }
-        let settled = self.start.installed && self.settled(&prob, &fitted);
-        let commit = at_room || settled;
-        let identified = levels_identified(&prob);
-        // Install the fit: the recursion runs from it.
+        if let Some((replay, rules)) = read {
+            #[cfg(test)]
+            let replay = if self.work.hook.replay_refused {
+                f64::INFINITY
+            } else {
+                replay
+            };
+            let passed = replay <= refit_rule::REPLAY_CUT;
+            // At the plateau more rows add nothing: it stands in for every
+            // other rule. While the buffer slides, only the replay reads
+            // (the leverages were read before the room filled), as `glm`'s.
+            commit = plateau
+                || (passed
+                    && (sliding
+                        || (rules && levels_placed(&self.class_w, self.class_w2, LEVEL_SE_CUT))));
+            self.start.replayed = passed || plateau;
+            self.install(&fitted);
+            self.start.serving |= rules || plateau;
+        }
+        let mut keep_recursion = false;
+        if !commit && room {
+            if self.start.replayed && finite {
+                // The replay passed: the recursion follows the rows, and the
+                // room commits whatever the other rules read.
+                commit = true;
+            } else {
+                self.reach_room();
+                if ok {
+                    self.slide(&fitted.params, &v);
+                    return;
+                } else if finite {
+                    // No converged fit to freeze at: the room commits the
+                    // batch fit as it stands, said and counted.
+                    commit = true;
+                } else if self.start.installed {
+                    commit = true;
+                    keep_recursion = true;
+                } else {
+                    // Nothing to commit or freeze at: the oldest rows go,
+                    // as the decay forgets them, so the buffer keeps its
+                    // room.
+                    let n = self.slide_rows();
+                    self.start.rows.drain(..n * self.cfg.buffer_width());
+                    return;
+                }
+            }
+        }
+        if commit {
+            if !keep_recursion {
+                self.install(&fitted);
+            }
+            self.start.serving = true;
+            self.start.done = true;
+            self.start.free();
+        }
+    }
+
+    /// Hand the recursion a batch fit: its parameters and its rows'
+    /// information at it.
+    fn install(&mut self, fitted: &fit::Fitted) {
         self.params.clone_from(&fitted.params);
         self.gram.clone_from(&fitted.gram);
         self.pull = 0.0;
         self.start.installed = true;
-        self.start.identified = identified;
-        if commit {
-            self.start.at_room = at_room && !settled;
-            self.room_notice = self.start.at_room;
-            self.start.done = true;
-            self.start.rows = Vec::new();
-            self.start.decay = 1.0;
-            self.start.decay_tried = 1.0;
-        } else {
-            self.start.tried = n;
-            self.start.decay_tried = self.start.decay;
-            self.start.next = refit_rule::next_check(n, room).max(n + 1);
+    }
+
+    /// The buffer reached its room with its replay not passed: latched, and
+    /// said once by the bank ([`Ordinal::take_room_notice`]).
+    fn reach_room(&mut self) {
+        if !self.start.at_room {
+            self.start.at_room = true;
+            self.room_notice = true;
         }
     }
 
-    /// Whether a try's converged fit commits, short of the room: the
-    /// replay passes, every threshold's level is identified
-    /// ([`levels_identified`]), and the rules read the fit determined
-    /// ([`Self::settled_rules`]).
-    fn settled(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> bool {
-        self.replay(prob, fitted) <= refit_rule::REPLAY_CUT
-            && levels_identified(prob)
-            && self.settled_rules(prob, fitted)
+    /// The rows a slide frees: a quarter of the room
+    /// ([`refit_rule::slide_block`]), or more where the frozen sums the
+    /// slide begins would leave the buffer past its room, at most every row.
+    fn slide_rows(&self) -> usize {
+        let m = self.cfg.n_params();
+        let wd = self.cfg.buffer_width();
+        let room = self.cfg.room_rows() as usize;
+        let held = self.buffered() as usize;
+        let frozen = refit_rule::frozen_rows(1, m * (m + 3) / 2, wd) as usize;
+        let block = refit_rule::slide_block(self.cfg.room_rows()) as usize;
+        block.max((held + frozen).saturating_sub(room)).min(held)
+    }
+
+    /// The slide (the module docs): the buffer's oldest rows frozen at the
+    /// try's fit `params` (stored form), each row's information `v I` and
+    /// score `v s` there summed into `G_f` and `h_f = Σ (v I b_z + v s)`,
+    /// `b_z` the fit in `(θ, β)`, and freed. The recursion is not moved.
+    fn slide(&mut self, params: &[f64], v: &[f64]) {
+        let (q, k, m) = (
+            self.cfg.n_thresholds(),
+            self.cfg.n_features,
+            self.cfg.n_params(),
+        );
+        let wd = self.cfg.buffer_width();
+        let n = self.slide_rows();
+        let phi = fit::phi_of(params, q);
+        let (theta, beta) = phi.split_at(q);
+        let mut info = vec![0.0; m * (m + 1) / 2];
+        let mut score = vec![0.0; m];
+        let (mut cats, mut s) = (Cats::default(), Vec::new());
+        for (r, &vi) in self.start.rows[..n * wd].chunks_exact(wd).zip(v) {
+            if vi <= 0.0 {
+                continue;
+            }
+            let x = &r[..k];
+            let o = if self.cfg.offset { r[k] } else { 0.0 };
+            let y = r[wd - 3] as usize;
+            let eta = x.iter().zip(beta).fold(o, |a, (x, b)| a + x * b);
+            cats.eval(self.cfg.link, theta, eta);
+            if !cats.scored(y) {
+                continue;
+            }
+            fit::add_info(&cats, x, vi, &mut info);
+            fit::full_score(&cats, y, x, &mut s);
+            for (a, b) in score.iter_mut().zip(&s) {
+                *a += vi * b;
+            }
+        }
+        let st = &mut self.start;
+        if st.frozen == 0 {
+            st.frozen_gram = vec![0.0; m * (m + 1) / 2];
+            st.frozen_score = vec![0.0; m];
+        }
+        for (i, h) in st.frozen_score.iter_mut().enumerate() {
+            *h += score[i] + fit::sym_row(&info, i, &phi);
+        }
+        for (g, a) in st.frozen_gram.iter_mut().zip(&info) {
+            *g += a;
+        }
+        st.rows.drain(..n * wd);
+        st.frozen = st.frozen.saturating_add(n as u32);
     }
 
     /// The fit's information `H = G + P` at the batch fit, packed, and its
@@ -837,12 +1201,9 @@ impl Ordinal {
         refit_rule::replay(&h, &[], &rec, &b, s2 / s1)
     }
 
-    /// The leverage rules and the prior's share (the module docs), or the
-    /// decay's plateau.
+    /// The leverage rules and the prior's share (the module docs): whether
+    /// the try's rows determine its fit.
     fn settled_rules(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> bool {
-        if self.plateaued() {
-            return true;
-        }
         let m = prob.m();
         let (h, p) = Self::info_at(prob, fitted);
         let mut l = Vec::new();
@@ -871,17 +1232,8 @@ impl Ordinal {
 
     /// The decay's plateau since the last try (`refit_rule::plateaued`).
     fn plateaued(&self) -> bool {
-        let tried = self.start.tried;
-        if tried == 0 {
-            return false;
-        }
-        let wd = self.cfg.buffer_width();
-        let mid = refit_rule::midway(tried) as usize;
-        let Some(row) = self.start.rows.chunks_exact(wd).nth(mid) else {
-            return false;
-        };
         let now = self.start.decay;
-        refit_rule::plateaued(now / self.start.decay_tried, now / row[wd - 1])
+        refit_rule::plateaued(now / self.start.decay_tried, now / self.start.decay_mid)
     }
 
     /// Hold the buffer's decay product clear of the underflow: rescaled,
@@ -909,15 +1261,15 @@ impl Ordinal {
         for r in self.start.rows.chunks_exact_mut(wd) {
             r[wd - 1] /= now;
         }
-        self.start.tried = self.start.tried.saturating_sub(gone as u32);
         self.start.decay_tried = (self.start.decay_tried / now).min(f64::MAX);
+        self.start.decay_mid = (self.start.decay_mid / now).min(f64::MAX);
         self.start.decay = 1.0;
         if self.start.rows.is_empty() {
-            self.start.tried = 0;
-            self.start.decay_tried = 1.0;
-            self.start.installed = false;
-            self.start.identified = false;
-            self.start.next = refit_rule::first_check(self.cfg.n_params(), self.cfg.room_rows());
+            // Every row forgotten, the frozen ones with them: the start
+            // begins again from no fit. The room's latch stays.
+            let at_room = self.start.at_room;
+            self.start = Start::new();
+            self.start.at_room = at_room;
         }
     }
 
@@ -933,8 +1285,13 @@ impl Ordinal {
             || !self.kish.fits(1)
             || !crate::own_size::fits(&self.own_size, 1)
             || !s.rows.len().is_multiple_of(wd)
-            || (s.done && !s.rows.is_empty())
-            || s.rows.len() / wd > cfg.room_rows() as usize
+            || (s.done && !(s.rows.is_empty() && s.frozen == 0))
+            || s.rows.len() / wd + self.frozen_room() as usize > cfg.room_rows() as usize
+            || self.class_w.len() != nc
+            || (s.frozen == 0 && !(s.frozen_gram.is_empty() && s.frozen_score.is_empty()))
+            || (s.frozen > 0
+                && (s.frozen_gram.len() != m * (m + 1) / 2 || s.frozen_score.len() != m))
+            || s.frozen > s.learned
         {
             return Err(crate::model::damaged(
                 KIND,
@@ -963,6 +1320,11 @@ impl Ordinal {
             || !(s.decay > 0.0 && s.decay.is_finite())
             || s.decay_tried.is_nan()
             || s.decay_tried <= 0.0
+            || s.decay_mid.is_nan()
+            || s.decay_mid <= 0.0
+            || !self.class_w.iter().all(non_negative)
+            || !non_negative(&self.class_w2)
+            || !s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
             || !s.rows.chunks_exact(wd).all(row_ok)
         {
             return Err(crate::model::damaged(
@@ -975,33 +1337,45 @@ impl Ordinal {
 }
 
 /// The standard error of a threshold's level on the log-odds scale at or
-/// under which the rows identify it: `glm`'s level rule, a quarter.
+/// under which the rows place it for the start to commit: `glm`'s level
+/// rule, a quarter.
 const LEVEL_SE_CUT: f64 = 0.25;
 
-/// Whether the rows alone identify every threshold's level (the module
-/// docs): `n F̂_j (1 − F̂_j) ≥ 1/LEVEL_SE_CUT²` for each `j`, `F̂_j` the rows'
-/// weighted share of the classes at or below `j` and `n` their Kish count.
-fn levels_identified(prob: &Problem<'_>) -> bool {
-    let nc = prob.q + 1;
-    let mut by_class = vec![0.0; nc];
-    let (mut s1, mut s2) = (0.0, 0.0);
-    for i in 0..prob.n() {
-        let v = prob.v[i];
-        let (_, _, y) = prob.row(i, &[]);
-        by_class[y] += v;
-        s1 += v;
-        s2 += v * v;
-    }
-    if !(s1 > 0.0 && s2 > 0.0) {
+/// Whether the learned rows place every threshold's level to `cut` (the
+/// module docs, *Serving*), `glm`'s binomial level rule at each threshold:
+/// with `w_j` the weight of the classes at or below threshold `j`, `W` all
+/// of it and `w2` the weights' squares, the effective counts below and
+/// above, `m₁ = w_j W/w2` and `m₀ = (W − w_j) W/w2`, give the log-odds of
+/// the share an exact (trigamma) variance of about
+///
+/// ```text
+/// 1/(m₁ − ½) + 1/(m₀ − ½) ≤ cut²
+/// ```
+///
+/// so a threshold with no row on one side, or a single event, is never
+/// placed. A class listed that no row takes leaves the threshold past it
+/// without a row on its far side when it is the first or the last, and the
+/// fit is withheld for as long as no row takes it: its probability would be
+/// the prior's alone (`glm`'s binomial with no event is not identified for
+/// its life).
+fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
+    let total: f64 = class_w.iter().sum();
+    if !(total > 0.0 && total.is_finite() && w2 > 0.0) {
         return false;
     }
-    let n = s1 * s1 / s2;
-    let need = 1.0 / (LEVEL_SE_CUT * LEVEL_SE_CUT);
+    let scale = total / w2;
+    let need = cut * cut;
     let mut below = 0.0;
-    by_class[..prob.q].iter().all(|&w| {
+    let mut above = total;
+    class_w[..class_w.len() - 1].iter().all(|&w| {
         below += w;
-        let f = below / s1;
-        n * f * (1.0 - f) >= need
+        above -= w;
+        let (m1, m0) = (below * scale, above.max(0.0) * scale);
+        // A threshold with no row on one side: the T1 case above.
+        if !(m1 > 0.5 && m0 > 0.5) {
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need
     })
 }
 
@@ -1098,8 +1472,16 @@ impl OnlineModel for Ordinal {
                 *g *= lam;
             }
             self.pull = lam * self.pull + (1.0 - lam);
+            for c in &mut self.class_w {
+                *c *= lam;
+            }
+            self.class_w2 *= lam * lam;
             if !self.start.done {
-                self.start.decay *= lam;
+                let s = &mut self.start;
+                s.decay *= lam;
+                for g in s.frozen_gram.iter_mut().chain(&mut s.frozen_score) {
+                    *g *= lam;
+                }
                 self.renormalize();
             }
         }
@@ -1118,15 +1500,32 @@ impl OnlineModel for Ordinal {
             if steps {
                 self.step_fit(xf, o, c, weight, unit);
             }
+            self.class_w[c] += weight;
+            self.class_w2 += weight * weight;
             if !self.start.done {
+                let m = self.cfg.n_params();
                 let s = &mut self.start;
                 s.rows.extend_from_slice(xf);
                 if self.cfg.offset {
                     s.rows.push(o);
                 }
                 s.rows.extend_from_slice(&[c as f64, weight, s.decay]);
-                if self.buffered() >= self.start.next {
-                    self.try_start();
+                if s.tried > 0 && s.learned == refit_rule::midway(s.tried) {
+                    s.decay_mid = s.decay;
+                }
+                s.learned = s.learned.saturating_add(1);
+                // A try at each doubling of the learned rows, and one where
+                // the buffer fills its room, which slides it while its
+                // replay refuses (the module docs).
+                let next = if s.tried == 0 {
+                    refit_rule::first_check(m, u32::MAX)
+                } else {
+                    refit_rule::next_check(s.tried, u32::MAX)
+                };
+                let doubling = s.learned >= next;
+                let room = self.buffered() + self.frozen_room() >= self.cfg.room_rows();
+                if doubling || room {
+                    self.try_start(doubling, room);
                 }
             }
         }

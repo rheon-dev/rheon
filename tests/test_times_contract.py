@@ -117,10 +117,21 @@ SOONER: dict[str, dict[str, Any]] = {
 THIN = frozenset({"audit", "marginal", "rcov", "garch", "gmm"})
 
 
+#: The spec's own keys for the same purpose: ``ordinal`` serves once its
+#: start reads the rows as determining the fit, which under a half-life of
+#: 50 comes where its last try's rows have faded to 7.5%, at the try at 256
+#: rows, past these 240; at a half-life of 10 it comes at 128.
+SOONER_SPEC: dict[str, dict[str, Any]] = {"ordinal": {"half_life": 10.0}}
+
+
 def full(kind: str) -> dict:
-    """``fullest(kind)``, with ``SOONER``'s keys."""
+    """``fullest(kind)``, with ``SOONER``'s and ``SOONER_SPEC``'s keys."""
     spec = fullest(kind)
-    return {**spec, "model": {**spec["model"], **SOONER.get(kind, {})}}
+    return {
+        **spec,
+        **SOONER_SPEC.get(kind, {}),
+        "model": {**spec["model"], **SOONER.get(kind, {})},
+    }
 
 
 def _param(kind: str):

@@ -9,6 +9,8 @@ and against statsmodels' ``OrderedModel`` in
 - the stream contracts: chunk invariance, save and resume to the bit, a
   null label, zero-weight rows (hard rule 9), an offset as a shift of the
   thresholds;
+- ``max_se``: glm's name, meaning and default, a tighter one withholding
+  more rows;
 - refusals, by name.
 """
 
@@ -131,6 +133,8 @@ def test_coef_names_the_thresholds():
         ({"classes": ["a"]}, "at least 2"),
         ({"link": "cauchit"}, "cauchit"),
         ({"ridge": 0.0}, "ridge"),
+        ({"max_se": 0.0}, "max_se"),
+        ({"max_se": -1.0}, "max_se"),
         ({"max_state_bytes": 64}, "max_state_bytes"),
     ],
 )
@@ -138,6 +142,27 @@ def test_refusals(kw, words):
     kw = {"classes": CLASSES, **kw}
     with pytest.raises((ValueError, TypeError), match=words):
         rp.spec.ordinal("m", features=["x0"], label="y", **kw)
+
+
+def test_max_se_cuts_the_levels():
+    """``max_se`` is the largest standard error of a threshold's level at
+    which a row is served: at 1 (the default, unwritten) the same as left
+    out, at ``inf`` every row from the start's end, and a tighter one than
+    the rows' decayed counts reach withholds every row. At a half-life of
+    60 rows the counts place each level to between 0.15 and 0.2."""
+    df = _rows(n=1_500)
+
+    def served(**kw) -> np.ndarray:
+        out = rp.ModelBank([_spec(half_life=60.0, **kw)]).fit_predict(df).unnest("m")
+        return out["p_low"].is_not_null().to_numpy()
+
+    assert "max_se" not in _spec(max_se=1.0)["model"]
+    assert _spec(max_se=float("inf"))["model"]["max_se"] == float("inf")
+    default, loose = served(), served(max_se=float("inf"))
+    assert (served(max_se=1.0) == default).all()
+    assert (default <= loose).all() and default.sum() > 0
+    assert (served(max_se=0.2) == default).all()
+    assert not served(max_se=0.15).any()
 
 
 def test_targets_are_refused():

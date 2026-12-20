@@ -1,8 +1,9 @@
 //! The forms of `ordinal`'s layout (PLAN 809), each frozen non-empty by some
-//! fixture: the start's buffer with a try's fit installed, its levels
-//! identified, and not yet committed, a start committed at its room and one committed on its rules
-//! (its buffer freed), the offset's mean, the Kish sums the default floor
-//! keeps, and the weights' own size. Kept apart from `state_fixtures.rs` to
+//! fixture: the start's buffer with a try's fit installed and served, and
+//! not yet committed; a buffer sliding at its room, its frozen sums written;
+//! a start committed after it slid and one committed on its rules (the
+//! buffer freed); the class weights the level rule reads, the offset's
+//! mean, the Kish sums the default floor keeps, and the weights' own size. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
 use super::*;
@@ -31,6 +32,7 @@ fn the_ordinal_forms_are_written() {
     };
     let names = [
         "ordinal",
+        "ordinal_sliding",
         "ordinal_at_room",
         "ordinal_ruled",
         "ordinal_probit_offset_kish",
@@ -43,12 +45,26 @@ fn the_ordinal_forms_are_written() {
             part(name, &["own_size"]) > 0,
             "{name}: the weights' own size"
         );
+        assert!(part(name, &["class_w"]) > 0, "{name}: the class weights");
+        assert!(part(name, &["class_w2"]) > 0, "{name}: their squares");
     }
     // Installed, not committed: the buffer and the try's place in it, and
     // its rows placing every level, so the fit is reported.
     assert!(flag("ordinal", &["start", "installed"]));
-    assert!(flag("ordinal", &["start", "identified"]));
+    assert!(flag("ordinal", &["start", "serving"]));
     assert!(!flag("ordinal", &["start", "done"]));
+    assert!(part("ordinal", &["start", "learned"]) > 0);
+    assert!(part("ordinal", &["start", "decay_mid"]) > 0);
+    // Sliding: the frozen rows and their sums, the room's latch, and no
+    // commit.
+    assert!(!flag("ordinal_sliding", &["start", "done"]));
+    assert!(flag("ordinal_sliding", &["start", "at_room"]));
+    for p in ["frozen", "frozen_gram", "frozen_score", "rows"] {
+        assert!(
+            part("ordinal_sliding", &["start", p]) > 0,
+            "ordinal_sliding: {p}"
+        );
+    }
     assert!(
         part("ordinal", &["start", "rows"]) > 0,
         "ordinal: its buffer"

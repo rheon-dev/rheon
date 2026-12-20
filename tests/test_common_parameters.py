@@ -78,6 +78,17 @@ LONG_STEP = 40.0
 CAP = 5.0
 HALF_LIFE = 50.0
 
+#: The kinds that serve nothing on this stream at its half-life of 50 rows
+#: on the row clock: `ordinal` serves once its start reads the rows as
+#: determining the fit, every row's leverage at most 1/16 (or one row in 20
+#: past half that), which the rows' Kish count of about 144 does not reach,
+#: or the rows of its last try faded to 7.5% of their weight, which comes at
+#: the try at 512 rows, past these 400. On the clock `t` uncapped, whose
+#: steps of 40 fade the rows before them, and at a half-life of 10, the
+#: other tests hold it.
+SERVES_PAST_THE_STREAM = frozenset({"ordinal"})
+
+
 #: Every kind, each under a name, built from ``MINIMAL`` with the keywords
 #: its plainest well-behaved fit needs on this stream. ``corrchange_scalar``
 #: is the one ``corrchange`` that decays (its standardiser).
@@ -447,7 +458,9 @@ def _cut(df: pl.DataFrame, cap: float) -> pl.DataFrame:
     return df.with_columns(t=pl.Series(np.cumsum(steps) + t[0]))
 
 
-@pytest.mark.parametrize("variant", _params([k for k in KINDS if k not in CAP_IS_A_BREAK]))
+@pytest.mark.parametrize(
+    "variant", _params([k for k in KINDS if k not in CAP_IS_A_BREAK | SERVES_PAST_THE_STREAM])
+)
 def test_a_cap_is_every_step_cut_to_it(variant: str):
     capped = run(variant, clock="t", gap_cap=CAP)
     cut = run(variant, _cut(STREAM, CAP), clock="t", gap_cap=1e9)
@@ -467,18 +480,7 @@ def test_a_cap_is_a_break_where_the_docs_say_so(variant: str):
     assert_differs(capped, cut, f"{variant}: a capped step is a break")
 
 
-#: The kinds whose fit these streams never identify on their clock or at a
-#: half-life of 10: `ordinal` reports once its rows place each threshold's
-#: level to a quarter of a standard error, `n F(1 - F) >= 16` in the rows'
-#: Kish count `n`, and the decay holds that count near `2 h / ln 2` steps of
-#: the clock: 29 at a half-life of 10, where `n F(1 - F)` is at most 7, and
-#: too few on this clock, whose steps of 40 each fade the rows before them
-#: to 57%. Its fit is live on the row clock at a half-life of 50, where the
-#: other tests hold it.
-NOT_IDENTIFIED_HERE = frozenset({"ordinal"})
-
-
-@pytest.mark.parametrize("variant", _params([k for k in KINDS if k not in NOT_IDENTIFIED_HERE]))
+@pytest.mark.parametrize("variant", _params(KINDS))
 def test_a_cap_past_every_step_cuts_nothing(variant: str):
     longest = float(np.diff(STREAM["t"].to_numpy()).max())
     assert longest == LONG_STEP
@@ -488,7 +490,9 @@ def test_a_cap_past_every_step_cuts_nothing(variant: str):
     assert_same(near, far, label=f"{variant}: cap just past the longest step vs 1e300")
 
 
-@pytest.mark.parametrize("variant", _params(DECAYING))
+@pytest.mark.parametrize(
+    "variant", _params([k for k in DECAYING if k not in SERVES_PAST_THE_STREAM])
+)
 def test_an_infinite_half_life_is_lam_one(variant: str):
     a = run(variant, half_life=math.inf)
     b = run(variant, half_life=None, lam=1.0)
@@ -504,7 +508,9 @@ def test_an_infinite_half_life_is_lam_one(variant: str):
 LAM_RTOL = 1e-11
 
 
-@pytest.mark.parametrize(("variant", "seed"), _seeded(DECAYING))
+@pytest.mark.parametrize(
+    ("variant", "seed"), _seeded([k for k in DECAYING if k not in SERVES_PAST_THE_STREAM])
+)
 def test_lam_is_the_half_life_it_stands_for(variant: str, seed: int):
     kind = VARIANTS[variant][0]
     solve = {"solve_every": 0} if kind in SOLVES else {}
@@ -521,7 +527,7 @@ def test_lam_is_the_half_life_it_stands_for(variant: str, seed: int):
     assert_same(a, b, rtol=LAM_RTOL, skip=SPELLING, label=f"{variant}: lam vs half_life")
 
 
-@pytest.mark.parametrize("variant", _params([k for k in DECAYING if k not in NOT_IDENTIFIED_HERE]))
+@pytest.mark.parametrize("variant", _params(DECAYING))
 def test_a_grid_instance_is_the_lone_spec(variant: str):
     grid = run(variant, half_life=[HALF_LIFE, 10.0])
     lone = run(variant, half_life=10.0)
@@ -549,7 +555,9 @@ def test_a_grid_instance_is_the_lone_spec(variant: str):
     )
 
 
-@pytest.mark.parametrize("variant", _params([k for k in KINDS if k not in UNWEIGHTED]))
+@pytest.mark.parametrize(
+    "variant", _params([k for k in KINDS if k not in UNWEIGHTED | SERVES_PAST_THE_STREAM])
+)
 def test_a_weight_of_ones_is_no_weight(variant: str):
     plain = run(variant)
     ones = run(variant, STREAM.with_columns(one=pl.lit(1.0)), weight="one")
@@ -821,7 +829,13 @@ FEATURE_PAIR = {"pca": ("x0", "y")}
 
 @pytest.mark.parametrize(
     ("variant", "seed"),
-    _seeded([k for k in KINDS if k not in NO_FEATURES | ONE_FEATURE | RANDOM_FEATURE_ORDER]),
+    _seeded(
+        [
+            k
+            for k in KINDS
+            if k not in NO_FEATURES | ONE_FEATURE | RANDOM_FEATURE_ORDER | SERVES_PAST_THE_STREAM
+        ]
+    ),
 )
 def test_the_feature_order_moves_no_number(variant: str, seed: int):
     key = "columns" if variant == "audit" else "features"
@@ -882,7 +896,7 @@ def test_durations_are_numbers_of_seconds(variant: str):
     assert_same(a, b, skip=CLOCK_COLUMNS, label=f"{variant}: durations vs seconds")
 
 
-@pytest.mark.parametrize("variant", _params(KINDS))
+@pytest.mark.parametrize("variant", _params([k for k in KINDS if k not in SERVES_PAST_THE_STREAM]))
 def test_no_clock_is_the_row_index(variant: str):
     a = run(variant)
     b = run(

@@ -11,7 +11,9 @@ from rheon._kwargs import CommonKwargs
 from rheon._spec import _SKIPPED_WHEN_ABSENT, _checked, _common
 from rheon._spec_words import quoted
 
-_SKIPPED_WHEN_ABSENT["ordinal"] = frozenset({"link", "ridge", "offset", "max_state_bytes"})
+_SKIPPED_WHEN_ABSENT["ordinal"] = frozenset(
+    {"link", "ridge", "offset", "max_state_bytes", "max_se"}
+)
 
 
 @_checked
@@ -24,6 +26,7 @@ def ordinal(
     link: Literal["logit", "probit", "cloglog"] = "logit",
     ridge: float | None = None,
     offset: str | None = None,
+    max_se: float = 1.0,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Ordered classes from the features by a cumulative-link model.
@@ -58,12 +61,15 @@ def ordinal(
         (the standard normal) or ``"cloglog"`` (``1 - exp(-exp(u))``, the
         proportional-hazards model of grouped survival times).
     ``ridge``
-        The prior's strength ``R``, above ``0`` (default ``1``): ``R * m``
-        pseudo-rows spread evenly over the classes at the features' mean,
-        and a ridge on the slopes in units of each feature's spread, where
-        ``m`` is the number of slopes and thresholds. It keeps the fit finite
-        where a class is empty or the classes separate, and it fades beside
-        the rows' weight.
+        The prior's strength ``R``, above ``0`` (default ``1``): ``R``
+        pseudo-rows, each of the weights' own size (``1`` at unit weights),
+        spread evenly over the classes at the features' mean, and a ridge on
+        the slopes in units of each feature's spread. It keeps the fit
+        finite where a class is empty or the classes separate. It does not
+        decay: without a half-life it fades beside the rows' weight, and
+        under one it stays ``R`` rows beside the decayed weight, which holds
+        the slopes a little short of the decayed likelihood's own maximum
+        (2.8% under the logit at a half-life of 100 rows, 0.9% at 300).
     ``offset``
         Column added to each row's linear index, ``eta = x' beta +
         offset``, with its coefficient held at ``1``: a known shift of the
@@ -73,7 +79,16 @@ def ordinal(
         Per-group cap in bytes on the buffer of first rows the start holds
         (default ``262_144``, 256 KB; at most the bank's
         ``max_total_bytes``). Refused when it holds fewer rows than the
-        start's first try reads.
+        start's first try reads beside the sums that stand for the rows it
+        frees. A start that fills it keeps it, freeing its oldest rows, for
+        as long as it runs: with no half-life, on a stream where the
+        one-pass fit never comes within a quarter of a standard error of
+        the batch fit, for the stream's life.
+    ``max_se``
+        The largest standard error of a threshold's level, on the log-odds
+        scale of its cumulative share, at which a row is served (default
+        ``1``, as :func:`glm`'s; ``float("inf")`` for no limit, though a
+        threshold with no row on one side is never placed). Above ``0``.
 
     .. rubric:: Output
 
@@ -97,7 +112,10 @@ def ordinal(
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`). Every field but
         ``weight_sum`` is withheld as ``not_identified`` until the rows
-        identify every threshold's level.
+        determine the fit, and then on each row whose learned rows do not
+        place every threshold's level to ``max_se``: a class listed that no
+        row takes, first or last in ``classes``, withholds every row until
+        one does.
 
     .. rubric:: Raises
 
@@ -106,7 +124,7 @@ def ordinal(
         types (:mod:`rheon.spec`).
     ``ValueError``
         For fewer than two ``classes``, duplicate or empty class names, an
-        unknown ``link``, a ``ridge`` not above ``0``, or a
+        unknown ``link``, a ``ridge`` or ``max_se`` not above ``0``, or a
         ``max_state_bytes`` too small for the start's first try.
 
     .. rubric:: Update equation
@@ -139,7 +157,15 @@ def ordinal(
     .. code-block:: text
 
         G     <- lambda G + w I_r(phi)
-        phi   <- phi + (G + P)^{-1} g
+        phi   <- phi + t (G + P)^{-1} g
+
+    A gap between thresholds that the step opens moves by the step itself,
+    and one it closes shrinks by ``exp(step / gap)``, so the thresholds stay
+    ordered. Under ``"probit"`` and ``"cloglog"`` a row's score grows
+    without bound as its class lies further in a tail, and ``t`` in
+    ``(0, 1]`` is the scale along the step that maximizes the row's own
+    log-likelihood beside the rest of the objective's quadratic: ``1``
+    wherever the full step does not overshoot. Under ``"logit"`` ``t = 1``.
 
     The start holds its first rows and fits them in a batch (Fisher scoring
     with step halving) at each doubling of their count. It ends once the
@@ -147,12 +173,20 @@ def ordinal(
     of a standard error, no row decides the fit (each row's leverage, and
     the prior's share of the information, at most ``1/16``), and the
     one-row-at-a-time fit replayed over the same rows lies within a quarter
-    of a standard error of the batch fit. Until a batch fit's rows place
-    every threshold's level, every field but ``weight_sum`` is withheld as
-    ``not_identified``; from then the one-row-at-a-time fit is reported
-    while the start runs on. At ``max_state_bytes``
-    the start ends with the batch fit of the rows it holds, counted in
-    ``ModelBank.summary()``'s ``refit_at_room``.
+    of a standard error of the batch fit. Under a half-life it ends too
+    where the rows of its last try have faded to 7.5% of their weight, as
+    more rows then add nothing. Every field but ``weight_sum`` is withheld
+    as ``not_identified`` until a batch fit's rows determine the fit (all
+    but the replay) or the start ends; from then the one-row-at-a-time fit
+    is served on each row whose learned rows, decayed, place every
+    threshold's level to ``max_se`` (``1/(m1 - 1/2) + 1/(m0 - 1/2) <=
+    max_se**2``, ``m1`` and ``m0`` the effective counts of rows below and
+    above the threshold, as :func:`glm`'s binomial reads its level), so a
+    clock gap that forgets the rows withholds until rows return. A start
+    that fills ``max_state_bytes`` before its replay passes keeps the room:
+    its oldest rows are frozen as the quadratic their log-likelihood has at
+    the batch fit of their time, and freed, until a later try's replay
+    passes; it is counted in ``ModelBank.summary()``'s ``refit_at_room``.
 
     .. rubric:: Examples
 
@@ -189,7 +223,13 @@ def ordinal(
     .. rubric:: See also
 
     - :func:`ew_class` and :func:`knn_classifier` for classes with no order.
-    - :func:`glm` for two classes, or a count, with an intercept.
+    - :func:`glm` for two classes, or a count, with an intercept. With two
+      classes, ``ordinal(link="logit")`` is ``glm(family="binomial")`` of
+      the upper class with the intercept negated as the threshold, but
+      ``ordinal(link="cloglog")`` gives ``P(upper) = exp(-exp(theta -
+      eta))``: ``glm``'s binomial ``cloglog`` of the *lower* class with
+      ``eta`` negated (R's ``polr`` and ``clm`` convention, and scipy's
+      ``gumbel_l``).
     """
     if "targets" in common:
         msg = (
@@ -206,4 +246,6 @@ def ordinal(
         model["ridge"] = ridge
     if offset is not None:
         model["offset"] = offset
+    if max_se != 1.0:
+        model["max_se"] = max_se
     return _common(name, model, targets=[label], features=list(features), **common)

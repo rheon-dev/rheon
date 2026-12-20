@@ -1177,10 +1177,13 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
     the target binary for `ftrl`, a label for `ew_class` and a count for `glm`. ``steps`` puts a
     clock ``t`` under it (the first step is the first row's clock)."""
     if kind == "ordinal":
-        # Its start tries at each doubling of the rows it holds, and at a
-        # half-life of 50 rows the try that finds the fit determined is the
-        # one at 512 rows: a stream long enough to reach it, where the
-        # caller gives no clock of its own length.
+        # It serves once its start reads the rows as determining the fit:
+        # every row's leverage at most 1/16 (or one row in 20 past half
+        # that), or, under a half-life, the rows of its last try faded to
+        # 7.5%. On these strongly separated rows the leverage rule waits
+        # past 256 rows, and at a half-life of 50 the fade comes at the try
+        # at 512: a stream long enough to reach it, where the caller gives
+        # no clock of its own length.
         n = max(n, 1_200) if steps is None else n
     rng = np.random.default_rng(seed)
     x0, x1 = rng.standard_normal(n), rng.standard_normal(n)

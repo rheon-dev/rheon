@@ -979,6 +979,7 @@
     link = 'logit'
     ridge = None
     offset = None
+    max_se = 1.0
     common
   output_fields:
     spec
@@ -5615,7 +5616,7 @@
     online_bagging_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed
-    ordinal: classes, link, max_state_bytes, offset, ridge
+    ordinal: classes, link, max_se, max_state_bytes, offset, ridge
     pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size

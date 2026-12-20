@@ -1015,7 +1015,8 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             classes=["down", "up"],
             group="g",
             half_life=200.0,
-            # A room of 32 rows, so each group's start ends inside its 67.
+            # A room of 32 rows, so each group's start slides at it inside its
+            # rows, and serves most of them.
             max_state_bytes=1_280,
             **CLOCK,
         ),

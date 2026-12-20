@@ -266,9 +266,19 @@ impl Prior<'_> {
     }
 }
 
-/// `a + t·J⁻¹Δθ` (the module docs): the first threshold moved by `t Δθ_0`,
-/// each increment by the factor `exp(t (Δθ_j − Δθ_{j−1}) / e^{a_j})`, the
-/// slopes by `t Δβ`; into `out`.
+/// A step `t Δ` solved in `θ`, mapped to the stored parameters (the module
+/// docs): the first threshold moved by `t Δθ_0`, the slopes by `t Δβ`, and
+/// each increment `g = e^{a_j}` asked to move by `δ = t (Δθ_j − Δθ_{j−1})`
+///
+/// ```text
+/// g' = g + δ             δ ≥ 0     (the move itself)
+/// g' = g exp(δ / g)      δ < 0     (a barrier: it shrinks, never crosses)
+/// ```
+///
+/// which is C¹ at `δ = 0`. The barrier on the opening side would grow a gap
+/// by `e^(δ/g)`: a gap of 0.01 asked to open by 0.5 became `0.01 e^50`, and
+/// a fit whose information had faded under a short half-life, or over a
+/// long clock gap, sent its thresholds to `inf`.
 pub(crate) fn apply_step(params: &[f64], d: &[f64], q: usize, t: f64, out: &mut Vec<f64>) {
     out.clear();
     out.extend_from_slice(params);
@@ -276,7 +286,9 @@ pub(crate) fn apply_step(params: &[f64], d: &[f64], q: usize, t: f64, out: &mut 
         out[0] += t * d[0];
     }
     for j in 1..q {
-        out[j] += t * (d[j] - d[j - 1]) / params[j].exp();
+        let delta = t * (d[j] - d[j - 1]);
+        let ratio = delta / params[j].exp();
+        out[j] += if ratio >= 0.0 { ratio.ln_1p() } else { ratio };
     }
     for (o, di) in out[q..].iter_mut().zip(&d[q..]) {
         *o += t * di;
@@ -344,13 +356,70 @@ pub(crate) struct Problem<'a> {
     pub width: usize,
     pub v: &'a [f64],
     pub prior: Prior<'a>,
+    /// A sliding buffer's frozen rows ([`Frozen`]), where it slides.
+    pub frozen: Option<Frozen<'a>>,
+}
+
+/// A sliding buffer's frozen rows (`ordinal`'s module docs, *The slide*):
+/// their information `G_f`, packed lower in `φ = (θ, β)`, and `h_f`, which
+/// stand for their log-likelihood as the quadratic `h_f'φ − ½ φ'G_f φ`
+/// beside the rows held, its gradient `h_f − G_f φ`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Frozen<'a> {
+    pub gram: &'a [f64],
+    pub score: &'a [f64],
+}
+
+impl Frozen<'_> {
+    /// `h_f'φ − ½ φ'G_f φ`.
+    pub(crate) fn value(&self, phi: &[f64]) -> f64 {
+        let lin: f64 = self.score.iter().zip(phi).map(|(h, p)| h * p).sum();
+        lin - 0.5 * quad(self.gram, phi)
+    }
+
+    /// `h_f − G_f φ`, added into `g`.
+    pub(crate) fn grad_into(&self, phi: &[f64], g: &mut [f64]) {
+        for (i, gi) in g.iter_mut().enumerate() {
+            *gi += self.score[i] - sym_row(self.gram, i, phi);
+        }
+    }
+}
+
+/// `(S v)_i` for the packed symmetric `s`.
+pub(crate) fn sym_row(s: &[f64], i: usize, v: &[f64]) -> f64 {
+    v.iter()
+        .enumerate()
+        .map(|(j, vj)| s[if j <= i { at(i, j) } else { at(j, i) }] * vj)
+        .sum()
+}
+
+/// `v'Sv` for the packed symmetric `s`.
+pub(crate) fn quad(s: &[f64], v: &[f64]) -> f64 {
+    let mut q = 0.0;
+    for i in 0..v.len() {
+        let mut off = 0.0;
+        for j in 0..i {
+            off += s[at(i, j)] * v[j];
+        }
+        q += v[i] * (s[at(i, i)] * v[i] + 2.0 * off);
+    }
+    q
+}
+
+/// The thresholds of `params` beside its slopes: `φ = (θ, β)`.
+pub(crate) fn phi_of(params: &[f64], q: usize) -> Vec<f64> {
+    let mut phi = Vec::with_capacity(params.len());
+    thresholds_into(&params[..q], &mut phi);
+    phi.extend_from_slice(&params[q..]);
+    phi
 }
 
 /// What a batch fit found.
 #[derive(Debug, Clone)]
 pub(crate) struct Fitted {
     pub params: Vec<f64>,
-    /// The rows' information at `params`, packed (the prior's not in it).
+    /// The rows' information at `params`, packed, the frozen rows' `G_f`
+    /// with it where the buffer slides (the prior's not in it).
     pub gram: Vec<f64>,
     pub passes: u32,
     pub converged: bool,
@@ -397,6 +466,11 @@ impl Problem<'_> {
             }
             s += self.v[i] * cats.logp[y];
         }
+        if let Some(f) = &self.frozen {
+            let mut phi = theta.clone();
+            phi.extend_from_slice(beta);
+            s += f.value(&phi);
+        }
         s + self.prior.log(self.link, theta, beta, cats)
     }
 
@@ -435,6 +509,14 @@ impl Problem<'_> {
                 *gi += se * xi;
             }
             add_info(cats, x, v, gram);
+        }
+        if let Some(f) = &self.frozen {
+            let mut phi = theta.clone();
+            phi.extend_from_slice(beta);
+            f.grad_into(&phi, g);
+            for (a, b) in gram.iter_mut().zip(f.gram) {
+                *a += b;
+            }
         }
         self.prior.grad_into(self.link, theta, beta, cats, 1.0, g);
     }
@@ -516,3 +598,122 @@ impl Problem<'_> {
         }
     }
 }
+
+/// The exact step's scale along the Fisher direction `Δ` (`ordinal`'s
+/// module docs, *The exact row step*): the `t` in `(0, 1]` that maximizes
+/// the row's own log-likelihood beside the quadratic that stands for the
+/// rest of the objective,
+///
+/// ```text
+/// ψ(t) = w ln p_y(φ + tΔ) − ½ t² Δ'H₀Δ + t (g − w s)'Δ,     H₀ = G_t + P − w I
+/// ```
+///
+/// `cats` the row's categories at `φ` (`θ`, `η`), `g` the step's whole
+/// gradient (the row's weighted score `w s` in it), `w` the row's weight
+/// and `y` its class. `ψ` is concave (each `ln p_c` is in `(θ, η)` for a
+/// log-concave `F`, Pratt 1981), and `ψ'(0) = g'Δ > 0`, so `t` is 1 where
+/// `ψ'(1) ≥ 0`, which is the Fisher step to the bit, and otherwise the root
+/// of `ψ'` in `(0, 1)`, found by regula falsi (the Illinois form) within
+/// its bracket.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn exact_scale(
+    link: OrdinalLink,
+    cats: &Cats,
+    theta: &[f64],
+    eta: f64,
+    x: &[f64],
+    d: &[f64],
+    g: &[f64],
+    w: f64,
+    y: usize,
+    scratch: &mut (Vec<f64>, Cats),
+) -> f64 {
+    let q = theta.len();
+    let deta: f64 = x.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
+    // `s_c'Δ` for each class at `φ`.
+    let along = |c: &Cats, k: usize| {
+        let mut v = (c.a[k] - c.b[k]) * deta;
+        if k < q {
+            v += c.b[k] * d[k];
+        }
+        if k > 0 {
+            v -= c.a[k] * d[k - 1];
+        }
+        v
+    };
+    let gd: f64 = g.iter().zip(d).map(|(a, b)| a * b).sum();
+    if !(gd > 0.0 && gd.is_finite()) {
+        return 1.0;
+    }
+    let mut info = 0.0;
+    for k in 0..=q {
+        if cats.p[k] > 0.0 {
+            let v = along(cats, k);
+            info += cats.p[k] * v * v;
+        }
+    }
+    let h0 = gd - w * info;
+    let rest = gd - w * along(cats, y);
+    let (th, c) = scratch;
+    // `ψ'(t)`, `−∞` where the row's class has no probability there (a gap
+    // closed past it): the root lies before.
+    let mut slope = |t: f64| {
+        th.clear();
+        th.extend(theta.iter().zip(d).map(|(a, b)| a + t * b));
+        c.eval(link, th, eta + t * deta);
+        if !c.scored(y) {
+            return f64::NEG_INFINITY;
+        }
+        w * along(c, y) - t * h0 + rest
+    };
+    let f1 = slope(1.0);
+    if f1 >= 0.0 || f1.is_nan() {
+        return 1.0;
+    }
+    let (mut lo, mut hi, mut f_lo) = (0.0_f64, 1.0_f64, gd);
+    // Bisect while the right end reads no slope: regula falsi needs two
+    // finite ends.
+    let mut f_hi = f1;
+    while !f_hi.is_finite() && hi - lo > 1e-12 {
+        let mid = 0.5 * (lo + hi);
+        let f = slope(mid);
+        if f >= 0.0 {
+            lo = mid;
+            f_lo = f;
+        } else {
+            hi = mid;
+            f_hi = f;
+        }
+    }
+    let mut side = 0i8;
+    for _ in 0..EXACT_PASSES {
+        if hi - lo <= 1e-12 || !f_hi.is_finite() {
+            break;
+        }
+        let t = (lo * f_hi - hi * f_lo) / (f_hi - f_lo);
+        let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };
+        let f = slope(t);
+        if f.abs() <= 1e-14 * gd {
+            return t;
+        }
+        if f > 0.0 {
+            lo = t;
+            f_lo = f;
+            if side == 1 {
+                f_hi *= 0.5;
+            }
+            side = 1;
+        } else {
+            hi = t;
+            f_hi = f;
+            if side == -1 {
+                f_lo *= 0.5;
+            }
+            side = -1;
+        }
+    }
+    lo
+}
+
+/// The most passes [`exact_scale`]'s root takes.
+const EXACT_PASSES: u32 = 100;

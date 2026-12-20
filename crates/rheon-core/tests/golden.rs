@@ -556,9 +556,12 @@ fn fm_ffm_logistic_golden() {
 }
 
 /// `ordinal` of the stream's target cut at 0 and 1 into three classes:
-/// the logit under a half-life of 20 and the probit with no decay, each
-/// with a start's room of 16 rows, so it commits within the stream; each
-/// class's probability at the three rows.
+/// the logit and the complementary log-log (whose rows take the exact
+/// step) under a half-life of 20, each with a start's room of 20 rows, so
+/// it slides at 20 rows and commits on its replay at the try at 32; each
+/// class's probability at the three rows, the first before anything is
+/// served. (The probit's replay does not pass at 32 rows on this stream,
+/// and it is served nowhere in it.)
 #[test]
 fn ordinal_golden() {
     let rows: Vec<Row> = stream()
@@ -571,7 +574,7 @@ fn ordinal_golden() {
     let mut got = Vec::new();
     for (link, decay) in [
         (OrdinalLink::Logit, Decay::Halflife(20.0)),
-        (OrdinalLink::Probit, Decay::Halflife(f64::INFINITY)),
+        (OrdinalLink::Cloglog, Decay::Halflife(20.0)),
     ] {
         for pick in 1..4 {
             let mut m = Ordinal::new(OrdinalCfg {
@@ -579,7 +582,7 @@ fn ordinal_golden() {
                 n_classes: 3,
                 link,
                 decay,
-                max_state_bytes: Some(8 * 5 * 16),
+                max_state_bytes: Some(8 * 5 * 20),
                 ..OrdinalCfg::default()
             })
             .unwrap();
@@ -4246,24 +4249,24 @@ fn random_cut_forest_shingle_golden() {
 
 // --- generated; see the module docs ---
 const GOLDEN_ORDINAL: &[f64] = &[
-    0.40721490146685313,
-    0.015229137504784121,
-    0.468233205704965,
-    0.32392605430881133,
-    0.04198288015564761,
-    0.4492786567890624,
-    0.26885904422433554,
-    0.9427879823395683,
-    0.0824881375059726,
-    0.38120871644795673,
-    2.7411320081664997e-8,
-    0.5992748867952925,
-    0.4472277246649661,
-    0.00017252781129232863,
-    0.39276718621334966,
-    0.1715635588870772,
-    0.9998274447773876,
-    0.007957926991357786,
+    f64::NAN,
+    0.01765100174453052,
+    0.472021467051735,
+    f64::NAN,
+    0.04087133778611427,
+    0.4329036965901505,
+    f64::NAN,
+    0.9414776604693552,
+    0.09507483635811456,
+    f64::NAN,
+    0.0209739094851583,
+    0.5246740867381013,
+    f64::NAN,
+    0.03295812110569212,
+    0.4635707210245417,
+    f64::NAN,
+    0.9460679694091496,
+    0.011755192237356927,
 ];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];

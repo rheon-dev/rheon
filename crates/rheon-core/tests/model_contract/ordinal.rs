@@ -3,26 +3,25 @@
 // ---------------------------------------------------------------------------
 
 /// `ordinal` on this file's streams: two classes (the binary label the
-/// probes draw), the half-life of 20 rows, and a start's room of 32 rows.
-/// The rows a half-life of 20 holds, a Kish count of about 58, never place
-/// a threshold at an even share to a quarter on the log-odds scale (16 / (½
-/// · ½) = 64 is needed), so the start commits at its room here, which a
-/// small cap brings within the probes' 400 rows.
+/// probes draw) and the half-life of 20 rows, at the default cap. The rows
+/// a half-life of 20 holds, a Kish count of about 58, never place a
+/// threshold at an even share to a quarter on the log-odds scale (16 / (½ ·
+/// ½) = 64 is needed); the decay's plateau ends the start instead, within
+/// the probes' 400 rows.
 fn ordinal_cfg() -> OrdinalCfg {
     OrdinalCfg {
         n_features: K,
         n_classes: 2,
         decay: decay(),
-        max_state_bytes: Some(8 * (K as u64 + 3) * 32),
         ..OrdinalCfg::default()
     }
 }
 
-/// Three classes, the probit, an offset column after the features, and a
-/// floor on the weight.
+/// The probit and a floor on the weight. Two classes still: a third the
+/// binary label never takes would leave its threshold with no row above
+/// it, and every prediction withheld.
 fn ordinal_probit_cfg() -> OrdinalCfg {
     OrdinalCfg {
-        n_classes: 3,
         link: OrdinalLink::Probit,
         min_weight: 3.0,
         ..ordinal_cfg()

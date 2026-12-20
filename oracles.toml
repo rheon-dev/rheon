@@ -9678,6 +9678,67 @@ n = 10
 ideal = 0.0
 n = 10
 
+[group."second_opinion_ordinal.penalized"]
+tests = [
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[cloglog-2000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[cloglog-20000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[cloglog-8000-2.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[logit-2000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[logit-20000-1.0-30]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[logit-20000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[logit-5000-1.0-30]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[logit-8000-2.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[probit-2000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[probit-20000-1.0-3]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_the_penalized_fit[probit-8000-2.0-3]",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."second_opinion_ordinal.penalized.cloglog_20000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.cloglog_2000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.cloglog_8000_x2_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.logit_20000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.logit_20000_x1_k30"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.logit_2000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.logit_5000_x1_k30"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.logit_8000_x2_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.probit_20000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.probit_2000_x1_k3"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.penalized.probit_8000_x2_k3"]
+ideal = 0.0
+n = 10
+
 # --- raises
 
 [[raised]]

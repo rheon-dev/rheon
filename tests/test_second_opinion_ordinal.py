@@ -10,15 +10,22 @@ Here the bank's fit is held to a third party's:
   ``1 - exp(-exp(u))``), in units of statsmodels' standard errors, in
   statsmodels' own parameters (the slopes, the first threshold and the logs
   of the gaps);
-- **under a half-life**: statsmodels' ``GenericLikelihoodModel`` maximizing
-  the decayed, weighted log-likelihood written from the definition,
-  ``sum_r w_r 0.5^(age_r / h) ln p_{y_r}``, with uneven row weights.
+- **the penalized batch fit**: statsmodels' ``GenericLikelihoodModel``
+  maximizing the decayed, weighted log-likelihood written from the
+  definition, ``sum_r w_r 0.5^(age_r / h) ln p_{y_r}``, plus the prior
+  written from its definition (``R`` pseudo-rows of the weights' decayed
+  mean size at the features' decayed mean, spread over the classes, and a
+  ridge ``R m s_i beta_i^2 / 2``), so the bound holds the one-pass fit
+  alone: under half-lives of 100, 300 and 2,000 rows, and in the grid with
+  no decay, on the plain stream, with its slopes doubled, and on 30
+  features.
 
-The gaps left are the prior's (one pseudo-row at the features' mean and a
-ridge of one row's worth on each slope: 0.17 SE at 2,000 rows of the
-cloglog stream, 0.07 at 20,000) and the one-pass fit's against the batch
-fit of the same rows with the prior (0.03 to 0.11 SE at 100,000 rows),
-each shrinking with the rows.
+Against ``OrderedModel`` the gap adds the prior's pull (0.17 to 0.23 SE at
+2,000 rows of the cloglog stream, 0.07 at 20,000, falling as ``1/sqrt(n)``)
+to the one-pass fit's. The latter is the second-order bias of scoring each
+row at an uncertain fit with its curvature frozen, toward 0 and growing
+with the signal: a mean of 0.09, 0.11 and 0.09 SE at 2,000 rows (logit,
+probit, cloglog), and 0.19 for the cloglog with the slopes doubled.
 """
 
 from __future__ import annotations
@@ -50,12 +57,27 @@ NOISE = {
 }
 
 
-def design(link: str, n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Three features of uneven spread and mean, a class cut from the latent
-    ``x' beta + e``, and row weights from 0.5 to 2."""
-    rng = np.random.default_rng([809, seed, n, sorted(DISTR).index(link)])
+#: The wide case's slopes: the plain stream's three, then 27 of 0.15 in
+#: alternating sign.
+WIDE_BETA = np.concatenate([BETA, 0.15 * (-1.0) ** np.arange(27)])
+
+
+def design(
+    link: str, n: int, seed: int, scale: float = 1.0, k: int = 3
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Three features of uneven spread and mean (or ``k = 30``, the rest of
+    spread 1 about 0), a class cut from the latent ``x' beta scale + e``,
+    and row weights from 0.5 to 2."""
+    key = [809, seed, n, sorted(DISTR).index(link)]
+    if (scale, k) != (1.0, 3):
+        key += [int(scale * 100), k]
+    rng = np.random.default_rng(key)
     X = rng.standard_normal((n, 3)) * np.array([1.0, 2.0, 0.5]) + np.array([0.0, 1.0, -0.5])
-    latent = X @ BETA + NOISE[link](rng, n)
+    beta = BETA
+    if k > 3:
+        X = np.hstack([X, rng.standard_normal((n, k - 3))])
+        beta = WIDE_BETA[:k]
+    latent = X @ (beta * scale) + NOISE[link](rng, n)
     y = np.searchsorted(CUTS, latent)
     w = rng.uniform(0.5, 2.0, n)
     return X, y, w
@@ -93,39 +115,104 @@ def ordered_model(link: str, X: np.ndarray, y: np.ndarray):
         return m.fit(method="bfgs", maxiter=2_000, gtol=1e-10, disp=False)
 
 
-class Decayed(GenericLikelihoodModel):
+class Penalized(GenericLikelihoodModel):
     """The cumulative-link log-likelihood of each row, weighted by ``v``,
     written from the definition: ``p_c = F(theta_c - eta) - F(theta_{c-1} -
-    eta)``, the thresholds the first plus the exponentials of the rest."""
+    eta)``, the thresholds the first plus the exponentials of the rest;
+    and the prior, spread evenly over the rows, written from its
+    definition: ``R u`` pseudo-rows at the features' ``v``-weighted mean,
+    each spread evenly over the classes, and a ridge ``R u s_i beta_i^2 /
+    2``, ``s_i`` the feature's ``v``-weighted spread about its mean and
+    ``u = sum v / sum decay`` the weights' own (decayed mean) size. With
+    ``R = 0`` it is the decayed likelihood alone."""
 
-    def __init__(self, y, X, v, cdf, **kw):
+    def __init__(self, y, X, v, dist, decay, ridge, **kw):
         super().__init__(y, X, **kw)
         self.v = v
-        self.cdf = cdf
+        self.dist = dist
         self.k = X.shape[1]
+        self.ridge = ridge
+        total = v.sum()
+        self.mean = v @ X / total
+        self.spread = v @ (X - self.mean) ** 2 / total
+        self.unit = total / decay.sum()
+
+    def _cuts(self, params):
+        k = self.k
+        theta = np.cumsum(np.concatenate([params[k : k + 1], np.exp(params[k + 1 :])]))
+        return np.concatenate([[-np.inf], theta, [np.inf]])
 
     def nloglikeobs(self, params):
         k = self.k
-        theta = np.cumsum(np.concatenate([params[k : k + 1], np.exp(params[k + 1 :])]))
-        cuts = np.concatenate([[-np.inf], theta, [np.inf]])
+        cuts = self._cuts(params)
         eta = self.exog @ params[:k]
         y = self.endog.astype(int)
-        p = self.cdf(cuts[y + 1] - eta) - self.cdf(cuts[y] - eta)
-        return -self.v * np.log(np.maximum(p, 1e-300))
+        p = class_probability(self.dist, cuts[y] - eta, cuts[y + 1] - eta)
+        rows = -self.v * np.log(np.maximum(p, 1e-300))
+        if self.ridge == 0.0:
+            return rows
+        at = self.mean @ params[:k]
+        pc = class_probability(self.dist, cuts[:-1] - at, cuts[1:] - at)
+        size = self.ridge * self.unit
+        prior = size * np.log(np.maximum(pc, 1e-300)).mean()
+        prior -= 0.5 * size * (self.spread * params[:k] ** 2).sum()
+        return rows - prior / len(rows)
 
 
-CDF = {
-    "logit": stats.logistic.cdf,
-    "probit": stats.norm.cdf,
-    "cloglog": stats.gumbel_l.cdf,
+#: The link's latent distribution, as scipy has it.
+LATENT = {
+    "logit": stats.logistic,
+    "probit": stats.norm,
+    "cloglog": stats.gumbel_l,
 }
 
 
-def decayed_fit(link: str, X: np.ndarray, y: np.ndarray, v: np.ndarray, start: np.ndarray):
+def class_probability(dist, lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+    """``F(upper) - F(lower)``, from the tail the interval lies in: the
+    survival function's difference above the median, so a class far in
+    the upper tail keeps its digits."""
+    high = lower > dist.median()
+    return np.where(high, dist.sf(lower) - dist.sf(upper), dist.cdf(upper) - dist.cdf(lower))
+
+
+def penalized_fit(
+    link: str,
+    X: np.ndarray,
+    y: np.ndarray,
+    start: np.ndarray,
+    w: np.ndarray | None = None,
+    half_life: float = float("inf"),
+    ridge: float = 1.0,
+):
+    """The batch fit of the rows' decayed, weighted log-likelihood plus the
+    prior (``ridge = 0``: the likelihood alone)."""
+    n = len(y)
+    decay = 0.5 ** ((n - 1 - np.arange(n)) / half_life)
+    v = decay if w is None else w * decay
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        m = Decayed(y.astype(float), X, v, CDF[link])
+        m = Penalized(y.astype(float), X, v, LATENT[link], decay, ridge)
         return m.fit(start_params=start, method="bfgs", maxiter=5_000, gtol=1e-10, disp=False)
+
+
+def gap_to_penalized(link: str, n: int, seed: int, scale: float = 1.0, k: int = 3) -> float:
+    """The largest gap between the bank's fit and the penalized batch fit of
+    the same rows, in the latter's standard errors."""
+    X, y, _ = design(link, n, seed, scale, k)
+    got = as_statsmodels(online(link, X, y), X.shape[1])
+    f = penalized_fit(link, X, y, got)
+    return float(np.max(np.abs(got - f.params) / f.bse))
+
+
+def decay_gap(link: str, half_life: float, ridge: float = 1.0) -> float:
+    """6,000 rows of uneven weight under ``half_life``: the largest gap to
+    the penalized batch fit of the decayed weights, in its standard
+    errors."""
+    n = 6_000
+    X, y, w = design(link, n, 1)
+    got = as_statsmodels(online(link, X, y, w, half_life=half_life), X.shape[1])
+    f = penalized_fit(link, X, y, got, w, half_life, ridge)
+    return float(np.max(np.abs(got - f.params) / f.bse))
 
 
 def gap_to_ordered_model(link: str, n: int, seed: int) -> float:
@@ -139,39 +226,40 @@ def gap_to_ordered_model(link: str, n: int, seed: int) -> float:
 
 @pytest.mark.parametrize("link", sorted(DISTR))
 def test_no_decay_is_ordered_models_fit(link):
-    """5,000 rows, 6 parameters: measured 0.09 (logit), 0.16 (probit) and
-    0.22 (cloglog) SE, held at 0.35."""
+    """5,000 rows, 6 parameters: measured 0.09 (logit), 0.14 (probit) and
+    0.17 (cloglog) SE, the prior's pull and the one pass together, held at
+    0.35."""
     gap = gap_to_ordered_model(link, 5_000, 0)
     assert gap <= 0.35, gap
 
 
+@pytest.mark.parametrize("half_life", [100.0, 300.0, 2_000.0])
 @pytest.mark.parametrize("link", sorted(DISTR))
-def test_under_a_half_life_the_fit_is_the_decayed_likelihood(link):
-    """A half-life of 2,000 rows over 6,000 rows of uneven weight: the
-    decayed weights ``w_r 0.5^(age_r / h)`` in a likelihood written from
-    the definition. Measured 0.17 (probit), 0.24 (logit) and 0.28 (cloglog)
-    SE, held at 0.35."""
-    n, h = 6_000, 2_000.0
-    X, y, w = design(link, n, 1)
-    got = as_statsmodels(online(link, X, y, w, half_life=h), X.shape[1])
-    v = w * 0.5 ** ((n - 1 - np.arange(n)) / h)
-    f = decayed_fit(link, X, y, v, got)
-    gap = float(np.max(np.abs(got - f.params) / f.bse))
-    assert gap <= 0.35, gap
+def test_under_a_half_life_the_fit_is_the_decayed_likelihood(link, half_life):
+    """6,000 rows of uneven weight: the decayed weights ``w_r 0.5^(age_r /
+    h)`` in a likelihood written from the definition, with the prior.
+    Measured at half-lives of 100, 300 and 2,000 rows: 0.16, 0.17 and 0.18
+    (logit), 0.11, 0.08 and 0.05 (probit), 0.14, 0.08 and 0.06 (cloglog)
+    SE, held at 0.30."""
+    gap = decay_gap(link, half_life)
+    assert gap <= 0.30, gap
 
 
-# The grid: three links, two lengths, ten seeds, one batch fit a seed. The
-# oracle tier (`oracle_grid`), which CI shards and the ledger holds
-# (`oracles.toml`). Each bound is 1.5 times the worst of the ten seeds
-# measured, rounded up to 0.05: worst 0.42 and 0.27 SE (cloglog, 2,000 and
-# 20,000 rows), 0.20 and 0.20 (logit), 0.44 and 0.20 (probit).
+# The grids: ten seeds a case, one batch fit a seed. The oracle tier
+# (`oracle_grid`), which CI shards and the ledger holds (`oracles.toml`).
+# Each bound is 1.5 times the worst of the seeds measured, rounded up to
+# 0.05, or tighter where an earlier bound held.
+#
+# Against `OrderedModel`, the prior's pull and the one pass together:
+# worst 0.43 and 0.24 SE (cloglog, 2,000 and 20,000 rows), 0.22 and 0.20
+# (logit), 0.39 and 0.17 (probit).
 GRID_TOL = {
     ("cloglog", 2_000): 0.65,
     ("cloglog", 20_000): 0.40,
     ("logit", 2_000): 0.30,
     ("logit", 20_000): 0.30,
-    ("probit", 2_000): 0.70,
-    ("probit", 20_000): 0.35,
+    ("probit", 2_000): 0.60,
+    ("probit", 20_000): 0.30,
 }
 GRID = sorted(GRID_TOL)
 
@@ -188,3 +276,45 @@ def test_the_grid_against_ordered_model(link, n):
     got = np.array([gap_to_ordered_model(link, n, seed) for seed in range(10)])
     ledger.record("ordered_model", f"{link}_{n}", got)
     assert got.max() <= GRID_TOL[(link, n)], got
+
+
+# Against the penalized batch fit of the same rows, the one pass alone: the
+# plain stream at 2,000 and 20,000 rows (worst 0.19 and 0.17 SE logit, 0.32
+# and 0.14 probit, 0.24 and 0.17 cloglog); its slopes doubled at 8,000 rows
+# (0.16 logit, 0.35 probit, 0.48 cloglog), where the one pass's
+# second-order bias grows with the signal; and 30 features at the default
+# `max_state_bytes`, whose start slides at its room (0.24 and 0.26 at 5,000
+# and 20,000 rows).
+PENALIZED_TOL = {
+    ("cloglog", 2_000, 1.0, 3): 0.40,
+    ("cloglog", 20_000, 1.0, 3): 0.30,
+    ("logit", 2_000, 1.0, 3): 0.30,
+    ("logit", 20_000, 1.0, 3): 0.30,
+    ("probit", 2_000, 1.0, 3): 0.50,
+    ("probit", 20_000, 1.0, 3): 0.25,
+    ("cloglog", 8_000, 2.0, 3): 0.75,
+    ("logit", 8_000, 2.0, 3): 0.25,
+    ("probit", 8_000, 2.0, 3): 0.55,
+    ("logit", 5_000, 1.0, 30): 0.35,
+    ("logit", 20_000, 1.0, 30): 0.40,
+}
+
+ledger.guard(
+    "penalized",
+    lambda: [
+        online(link, *design(link, 1_000, 0, scale, k)[:2])
+        for link, scale, k in [("logit", 1.0, 3), ("cloglog", 2.0, 3), ("logit", 1.0, 30)]
+    ],
+    oracles=["statsmodels"],
+)
+
+
+@pytest.mark.oracle_grid(reason="ten seeds of up to 20,000 rows, a batch fit each")
+@pytest.mark.parametrize(("link", "n", "scale", "k"), sorted(PENALIZED_TOL))
+def test_the_grid_against_the_penalized_fit(link, n, scale, k):
+    with warnings.catch_warnings():
+        # The wide case's start slides at its room, and says so.
+        warnings.simplefilter("ignore", rp.ReadinessWarning)
+        got = np.array([gap_to_penalized(link, n, seed, scale, k) for seed in range(10)])
+    ledger.record("penalized", f"{link}_{n}_x{scale:g}_k{k}", got)
+    assert got.max() <= PENALIZED_TOL[(link, n, scale, k)], got

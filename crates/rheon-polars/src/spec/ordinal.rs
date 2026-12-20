@@ -4,7 +4,7 @@
 use rheon_core::{Decay, OrdinalCfg, OrdinalLink, Refusals};
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Spec};
+use super::{ModelKind, Num, Spec};
 
 /// `ordinal`'s settings: ordered classes from the features by a
 /// cumulative-link model (`rheon_core::Ordinal`, whose docs state the
@@ -30,6 +30,11 @@ pub struct OrdinalSpec {
     /// most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// The largest standard error of a threshold's level, on the log-odds
+    /// scale of its cumulative share, at which a row is served: above 0,
+    /// `"inf"` no limit; absent is 1. Skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_se: Option<Num>,
 }
 
 /// Build and validate an [`OrdinalCfg`] from an `ordinal` spec under
@@ -51,6 +56,7 @@ pub fn ordinal_cfg(spec: &Spec, decay: Decay) -> Result<OrdinalCfg, String> {
         min_weight: spec.min_periods_or_default(),
         offset: o.offset.is_some(),
         max_state_bytes: spec.model_state_cap(),
+        max_se: o.max_se.map_or(rheon_core::DEFAULT_ORDINAL_MAX_SE, |n| n.0),
     };
     cfg.validate()?;
     Ok(cfg)

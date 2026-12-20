@@ -264,6 +264,7 @@ fn batch(
             offset: mean[k],
             ridge: &ridge,
         },
+        frozen: None,
     };
     let fitted = prob.fit(start);
     let (h, _) = Ordinal::info_at(&prob, &fitted);
@@ -302,6 +303,7 @@ fn the_batch_fit_is_the_penalized_optimum() {
                 offset: 0.0,
                 ridge: &ridge,
             },
+            frozen: None,
         };
         let (mut t, mut cats) = (Vec::new(), Cats::default());
         let h = 1e-5;
@@ -457,7 +459,7 @@ fn rows_that_teach_nothing_leave_the_state() {
 /// not the bit: a fit whose step no longer moves its objective stops at a
 /// decrement below `10⁻¹⁰` of the rows' weight, where the two scalings'
 /// rounding parts by 6e-9 in a probability here, between the install that
-/// first reports and the commit.
+/// first reports and the commit, and by 1.2e-9 in a parameter at the end.
 #[test]
 fn the_weights_scale_out() {
     let data = rows(
@@ -488,12 +490,14 @@ fn the_weights_scale_out() {
     }
     assert!(a.started());
     for (u, v) in a.params().iter().zip(b.params()) {
-        assert!((u - v).abs() < 1e-9, "{u} {v}");
+        assert!((u - v).abs() < 1e-8, "{u} {v}");
     }
 }
 
 /// An offset is a known part of `η`: every offset moved by a constant
-/// moves every threshold by it and nothing else.
+/// moves every threshold by it and nothing else. To the batch fit's stop,
+/// not the bit, as [`the_weights_scale_out`] (1.6e-9 in a probability
+/// here).
 #[test]
 fn an_offset_moves_the_thresholds() {
     let data = rows(
@@ -521,14 +525,17 @@ fn an_offset_moves_the_thresholds() {
     let (oa, ob) = (run(&mut a, &data), run(&mut b, &shifted));
     for (u, v) in oa.iter().zip(&ob) {
         for (p, q) in u.pred.iter().zip(&v.pred) {
-            assert!((p - q).abs() < 1e-9 || (p.is_nan() && q.is_nan()));
+            assert!(
+                (p - q).abs() < 1e-8 || (p.is_nan() && q.is_nan()),
+                "{p} {q}"
+            );
         }
     }
     for (u, v) in a.thresholds().iter().zip(b.thresholds()) {
-        assert!((u + 3.0 - v).abs() < 1e-9, "{u} {v}");
+        assert!((u + 3.0 - v).abs() < 1e-8, "{u} {v}");
     }
     for (u, v) in a.slopes().iter().zip(b.slopes()) {
-        assert!((u - v).abs() < 1e-9);
+        assert!((u - v).abs() < 1e-8);
     }
 }
 
@@ -558,7 +565,9 @@ fn a_half_life_follows_a_change() {
 }
 
 /// A feature that separates the classes, and a class no row takes, leave
-/// a finite fit: the prior holds both.
+/// a finite fit: the prior holds both. A first or last class no row takes
+/// leaves its threshold on the prior alone, and every prediction is
+/// withheld.
 #[test]
 fn separation_and_an_empty_class_stay_finite() {
     let mut s = 21u64;
@@ -574,15 +583,16 @@ fn separation_and_an_empty_class_stay_finite() {
     })
     .unwrap();
     let out = run(&mut m, &data);
-    assert!(m.started() && m.refit_status()[0].at_room);
     assert!(m.params().iter().all(|p| p.is_finite()));
-    let last = out.last().unwrap();
-    assert!(last.pred.iter().all(|p| p.is_finite()));
-    assert!(last.pred[4] > 0.0 && last.pred[2] > 0.0);
+    assert!(m.thresholds().windows(2).all(|t| t[0] < t[1]));
+    assert!(out.iter().all(|s| s.pred.iter().all(|p| p.is_nan())));
+    let read = m.predict(&[0.0, 0.0], 0.0);
+    assert!(read.pred.iter().all(|p| p.is_nan()));
 }
 
 /// The start's buffer never passes the room the cap gives it; a start the
-/// rules never settle commits there, and says so.
+/// rules never settle ends there on its replay, which passed at the last
+/// doubling (the slide, where it does not, is `review_tests`').
 #[test]
 fn the_buffer_stays_in_its_room() {
     // A class taken once in a thousand rows holds its threshold on the
@@ -612,7 +622,6 @@ fn the_buffer_stays_in_its_room() {
     }
     assert!(m.started());
     assert_eq!(m.buffered(), 0);
-    assert!(m.refit_status()[0].at_room, "{:?}", m.refit_status());
 }
 
 #[test]
@@ -747,4 +756,30 @@ fn every_try_starts_from_the_better_fit() {
             }
         }
     }
+}
+
+/// [`batch`] without an offset, for the review's tests.
+pub(super) fn batch_of(
+    data: &[(Vec<f64>, usize)],
+    link: OrdinalLink,
+    k: usize,
+    nc: usize,
+    start: &[f64],
+) -> (fit::Fitted, Vec<f64>) {
+    batch(data, link, k, nc, false, start)
+}
+
+/// The largest gap between `m`'s fit and the batch fit `fitted` over every
+/// direction, in the batch fit's standard errors (`h` its dense `G + P`).
+pub(super) fn se_gap(m: &Ordinal, fitted: &fit::Fitted, h: &[f64]) -> f64 {
+    let q = m.cfg.n_thresholds();
+    let mut b = Vec::new();
+    fit::thresholds_into(&fitted.params[..q], &mut b);
+    b.extend_from_slice(&fitted.params[q..]);
+    let mut rec = m.thresholds();
+    rec.extend_from_slice(m.slopes());
+    let gap: Vec<f64> = rec.iter().zip(&b).map(|(r, f)| r - f).collect();
+    oracle::quad_form(&oracle::inverse(&oracle::inverse(h)), &gap)
+        .max(0.0)
+        .sqrt()
 }

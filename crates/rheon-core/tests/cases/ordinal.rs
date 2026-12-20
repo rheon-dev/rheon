@@ -1,9 +1,10 @@
 //! Core state fixture cases for the cumulative-link model (`ordinal`, PLAN
-//! 809), one for each form its layout takes: the start's buffer with a try's
-//! fit installed, its levels identified, and not committed, a start committed at its room, a start
-//! committed on its rules (no decay, a few hundred rows, the
-//! complementary log-log), and the probit with an offset and the default
-//! floor's Kish sums. Every case runs on the cases' uneven weights, so the
+//! 809), one for each form its layout takes: the start's buffer with a
+//! try's fit installed and served, and not committed; a start sliding at its
+//! room, its frozen sums written; a start committed after it slid, the
+//! room's latch set; a start committed on its rules (no decay, a few
+//! hundred rows, the complementary log-log); and the probit with an offset
+//! and the default floor's Kish sums. Every case runs on the cases' uneven weights, so the
 //! weights' own size is written. The label is the case's linear target
 //! plus a uniform draw formed from the row's features in arithmetic alone,
 //! cut at two thresholds into three ordered classes. Kept apart from
@@ -49,16 +50,20 @@ fn ordinal_cfg() -> OrdinalCfg {
     }
 }
 
-/// A half-life of 200 rows: at the cases' own, 10, the rows' Kish count
-/// never reaches what places a level to a quarter of a standard error.
-fn identified_cfg() -> OrdinalCfg {
+/// No decay, and a fourth class the label never takes: the try at 512
+/// rows determines the fit and latches its serving, while the threshold
+/// below the empty class is never placed, so the start does not commit
+/// (and the level rule withholds every prediction).
+fn served_cfg() -> OrdinalCfg {
     OrdinalCfg {
-        decay: Decay::Halflife(200.0),
+        n_classes: 4,
+        decay: Decay::Halflife(f64::INFINITY),
         ..ordinal_cfg()
     }
 }
 
-/// A start's room of 24 rows, reached within the cases' 40.
+/// A start's room of 24 rows: the first try, at 16 rows, reads no replay,
+/// so the room slides the buffer at 24.
 fn at_room_cfg() -> OrdinalCfg {
     OrdinalCfg {
         max_state_bytes: Some(8 * (K as u64 + 3) * 24),
@@ -100,19 +105,27 @@ fn case(name: &'static str, build: fn() -> Box<dyn Run>, k: usize, before: usize
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
-        // Saved past the try at 128 rows, whose rows place both levels at
-        // this half-life, and before one commits.
+        // Saved past the try at 512 learned rows, whose rows determine the
+        // fit, and before the next.
         case(
             "ordinal",
-            || Box::new(Classes(Ordinal::new(identified_cfg()).unwrap())),
+            || Box::new(Classes(Ordinal::new(served_cfg()).unwrap())),
             K,
-            200,
+            700,
         ),
+        // Saved after the room's first slides, before the try at 32 rows.
+        case(
+            "ordinal_sliding",
+            || Box::new(Classes(Ordinal::new(at_room_cfg()).unwrap())),
+            K,
+            33,
+        ),
+        // Saved after the sliding buffer committed.
         case(
             "ordinal_at_room",
             || Box::new(Classes(Ordinal::new(at_room_cfg()).unwrap())),
             K,
-            40,
+            80,
         ),
         case(
             "ordinal_ruled",
