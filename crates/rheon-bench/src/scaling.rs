@@ -185,8 +185,8 @@ pub const CELLS: &[Cell] = &[
     cell("expectile.targets", 1, 8, Pow(1), Pow(1)),
     cell("expectile.history", 1000, 8, Const, Const),
     cell("expectile.window", 50, 8, Pow(1), Pow(1)),
-    // A Newton step a row: the information's rank-one update and its
-    // Cholesky at `k + 2` unknowns, `k³` a row beside its `k²` numbers;
+    // A row's terms added to the sums, their Cholesky at `k + 2` unknowns
+    // and the closed-form root, `k³` a row beside its `k²` numbers;
     // each target its own fit (PLAN 812).
     cell("tobit.k", 4, 8, Pow(3), Pow(2)),
     cell("tobit.targets", 1, 8, Pow(1), Pow(1)),

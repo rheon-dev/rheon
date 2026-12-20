@@ -2705,12 +2705,11 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 );
             }
         }
-        // `tobit`'s censored mean, then its chance of censoring, per
-        // target, in the extras buffer: shown only beside a served
-        // prediction.
+        // `tobit`'s latent mean, then its chance of censoring, per target,
+        // in the extras buffer: shown only beside a served prediction.
         if matches!(&spec.model, crate::ModelKind::Tobit(_)) {
             let w = extra_width(spec);
-            for (off, name) in [(0, "censored_mean"), (m, "p_censored")] {
+            for (off, name) in [(0, "latent_mean"), (m, "p_censored")] {
                 for (t_i, t) in spec.targets.iter().enumerate() {
                     fields.push(
                         FieldMeta::new(format!("{name}_{t}{suffix}"), name)

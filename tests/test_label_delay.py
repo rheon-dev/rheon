@@ -1903,8 +1903,8 @@ DIAGNOSTICS = dict(
     horizon_rows=0,
 )
 #: The mean's checks, which an expectile off the mean (the registry's is
-#: 0.8) refuses, and a tobit, whose prediction is the latent mean a censored
-#: target is not centred on.
+#: 0.8) refuses, and a tobit, whose residual about the censored mean is a
+#: point mass at the limit beside a cut normal.
 OFF_MEAN = ("emit_calibration", "emit_breaks", "horizon_rows")
 
 

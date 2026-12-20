@@ -9664,9 +9664,13 @@ dataset = ""
 ideal = 0.0
 n = 30
 
-[case."tobit.truth.gap_to_truth_in_se"]
+[case."tobit.truth.mean_signed_gap_to_truth_in_se"]
 ideal = 0.0
-n = 30
+n = 4
+
+[case."tobit.truth.rms_gap_to_truth_in_se"]
+ideal = 1.0
+n = 4
 
 # --- raises
 

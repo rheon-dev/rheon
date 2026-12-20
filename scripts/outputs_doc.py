@@ -447,9 +447,9 @@ MEANING: dict[str, str] = {
         "given every row up to this one"
     ),
     "huber_scale_<t>": "the scale the row's cut for `<t>` is drawn in",
-    "censored_mean_<t>": (
-        "the mean of `<t>` as recorded, held at its limits: the latent mean `pred_<t>` with the "
-        "mass past each limit moved onto the limit, computed from the state **before** this row"
+    "latent_mean_<t>": (
+        "the mean of the latent `<t>` before its limits, `x'beta` and the offset, of which "
+        "`pred_<t>` is the mean as recorded, computed from the state **before** this row"
     ),
     "p_censored_<t>": (
         "the probability that `<t>` is recorded at a limit, at or below the lower or at or "
@@ -549,9 +549,7 @@ ALSO_NULL: dict[str, str] = {
     "pred_<t>": WITHHELD,
     "pred_std_<t>": "where `pred_<t>` is",
     "se_eta_<t>": "where `pred_<t>` is, and while the target's level waits",
-    "censored_mean_<t>": (
-        "where `pred_<t>` is, and on a row whose lower limit is at or above its upper"
-    ),
+    "latent_mean_<t>": "where `pred_<t>` is",
     "p_censored_<t>": (
         "where `pred_<t>` is, and on a row whose lower limit is at or above its upper"
     ),
@@ -758,6 +756,10 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "the prediction for `<t>`, computed from the state **before** this row (on the target's "
         "scale under EKF or UKF)"
     ),
+    ("tobit", "pred_<t>"): (
+        "the mean of `<t>` as recorded, held at its limits: the latent mean with the mass past "
+        "each limit moved onto the limit, computed from the state **before** this row"
+    ),
     ("half_space_trees", "score"): (
         "normalized anomaly score in `[0, 1]` from the previous tumbling reference window: "
         "values near 1 denote sparse (anomalous) regions, values near 0 dense regions"
@@ -802,7 +804,10 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "matrix has no Cholesky factor at the fit, as for rows all at one fixed limit), "
         "`not_converged` while its Newton passes do not reach the optimum (as for exact rows "
         "on a line, whose noise goes to 0), and `above_max_state_bytes` for a buffer at its "
-        "`max_state_bytes` with no start"
+        "`max_state_bytes` with no start; then `above_max_error_inflation` while the fit's "
+        "estimation error inflates the row's past `max_error_inflation`, and "
+        "`outside_link_range` on a row whose lower limit is at or above its upper, which has "
+        "no censored mean"
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
     ("garch", "withheld_reason"): (
@@ -1100,7 +1105,7 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
         "or below, which is predicted and not learned. `outside_link_range` is a `glm` fit "
-        "whose link gives no mean at the row, the "
+        "whose link gives no mean at the row (or a `tobit` row whose limits cross), the "
         "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
         "mean would read `e^±30` whatever the fit says (divide the target by a power of ten). "
         "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`, `dynamic_factor`, `tobit`) "
@@ -1668,7 +1673,7 @@ def stem(
             "pit",
             "log_score",
             "withheld_reason",
-            "censored_mean",
+            "latent_mean",
             "p_censored",
         ):
             if base == f"{pre}_{t}":

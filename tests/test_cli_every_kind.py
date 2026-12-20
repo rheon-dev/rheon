@@ -239,8 +239,9 @@ NOT_GLM = (
     "specification_half_life",
 )
 NOT_OFF_MEAN = ("emit_calibration", "calibration_half_life", "emit_breaks", "breaks_half_life")
-#: A tobit predicts the latent mean, which a censored target is not centred
-#: on: it refuses both sets, and so has no reader of a horizon.
+#: A tobit's residual about the censored mean is a point mass at the limit
+#: beside a cut normal: it refuses both sets, and so has no reader of a
+#: horizon.
 NOT_TOBIT = (*NOT_GLM, *NOT_OFF_MEAN, "horizon_rows")
 
 

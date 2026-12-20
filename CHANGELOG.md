@@ -424,45 +424,72 @@ functions or window operators, outside the `Moves:` grammar.
   target recorded only up to a limit: `left` and `right` fix a lower and
   an upper limit, `left_column` and `right_column` read them per row, and
   `offset` adds a column to the latent mean; with no limit given, `left`
-  is 0, as R's `AER::tobit`. A row at or past a limit counts as censored
-  there, a row whose lower limit is at or above its upper is predicted and
-  not learned. In `ψ = (β/σ, 1/σ)` each row's log-likelihood is concave, so
-  the fit takes one Newton step a row, `G ← λG + w I(ψ)`,
-  `ψ ← ψ + G⁻¹ w s(ψ)`, each row's information read at the fit before it,
-  `θ = 1/σ` never cut by more than half a step. The start buffers the
+  is 0, as R's `AER::tobit`, and `check()` warns (`past_limit`) of a
+  target strictly past a fixed limit, which is read as censored there. A
+  row at or past a limit counts as censored there; a row whose lower limit
+  is at or above its upper is not learned and has no censored mean, so its
+  prediction is withheld (`outside_link_range`). In `ψ = (β/σ, 1/σ)` each
+  row's log-likelihood is concave. An exact row's is
+  `ln θ − (w̃'ψ)²/2` exactly, so each target keeps the sums
+  `G̃ = Σ v c w̃w̃'` (every row), `h = Σ v (s + c w̃w̃'ψᵢ)` (censored rows,
+  each expanded at the fit before it) and `nₑ = Σ v` (exact rows), and
+  its fit is their maximum in closed form, `θ` the positive root of a
+  quadratic: with no censored row the decayed least-squares fit exactly,
+  a row far out keeping its whole score, and a stretch of rows all at a
+  limit leaving `σ` where the exact rows put it. The start buffers the
   rows and fits them by Newton's method to convergence, and withholds
   until the fit's information has a Cholesky factor and its Newton
   decrement is at the rounding floor: `not_identified` for rows all at one
   fixed limit, which do not tell the intercept from the limit,
   `not_converged` for exact rows on a line, whose noise goes to 0, and
-  `above_max_state_bytes` for a full buffer. No row count gates it, and its
-  default `min_weight` is 0. Its refits follow `glm`'s: at each doubling of
-  the rows until the leverage and the one pass's distance from the refit
-  pass, a full buffer folding its oldest quarter into fixed sums.
-  `pred_<t>` is the latent mean, `censored_mean_<t>` the target's mean as
-  recorded, `p_censored_<t>` the probability of a limit, and `coef` the
-  intercept, the slopes and `sigma`. Because `pred` is not the recorded
-  target's mean, the checks of a centred residual (`emit_calibration`,
-  `emit_breaks`, `emit_specification`, `emit_tails`, `emit_white`,
-  `emit_arch_lm`) are refused. Held to scipy's maximum of the Amemiya
-  likelihood written from the paper: within 0.05 of a standard error at
-  no decay (left, right and both limits) and under decayed weights at
-  half-lives of 500 to 5,000 rows, and within 0.16 (median 0.016) across a
-  30-seed grid of 4,000 rows; `censored_mean` and `p_censored` to 1e-12 of
-  scipy's normal functions at the same fit. On a drifting stream the one
-  pass lags the decayed likelihood's maximum (0.9 of a standard error at a
-  half-life of 1,500 rows, on a drift of 1.5 noise deviations over 6,000
-  rows), as `glm`'s does. The state is `8(q(q + 1) + 2q + 16)` bytes a
-  target and 32 beside, `q` the unknowns (the features, the intercept and
-  `σ`): 4,560 bytes at 20 features; while the start buffers, `8(p + 3)`
-  bytes a row and target, at most `max_state_bytes`. A row costs `O(q³)`,
-  a Cholesky of the information: in the core, release build, about 0.24 µs
-  at 4 features, 0.47 at 8 and 4.9 at 32, beside `glm`'s 0.32, 0.74 and
-  10.1. `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState`
-  variant `Tobit` is frozen in fixtures of every form: committed, the
-  first rows, buffering with a fit taken, limit columns and an offset under
-  Kish's floor, not identified, not converged, at its room, and sliding with
-  a frozen quarter, and in the bank's.
+  `above_max_state_bytes` for a full buffer. No row count gates it. Its
+  refits follow `glm`'s: at each doubling of the rows until the leverage
+  and the one pass's distance from the refit pass (under a decay, once the
+  refit's rows have faded and the replay is within its cut), a full buffer
+  folding its oldest quarter into frozen sums of the same form, and a
+  taken refit sets the sums to its rows' at it. Then the noise gate:
+  `max_error_inflation` (default `√2`) withholds `above_max_error_inflation`
+  while `√(1 + max(q/(nₑ − q − 1), u a'I⁻¹a))` is past it, `nₑ` the Kish
+  count of the exact rows and `a'I⁻¹a/θ²` the row's latent mean's
+  estimation variance: at three features 85% of the first 150 rows with a
+  fit are served at 0.04 nats a row of log score lost against the truth,
+  where serving every fit lost 0.25 (its worst row 87), and in the 150
+  rows after a gap of 20 half-lives 81% at 0.03 against 86. Default
+  `min_weight` 0. `pred_<t>` is the censored mean `E[y | x]`, the target's
+  own mean as recorded, so `resid`, `emit_metrics` and `conformal` read it
+  as any regression's; `latent_mean_<t>` is `x'β + o`, `p_censored_<t>`
+  the probability of a limit, `sigma_<t>` the fit's own `σ` and
+  `zscore_<t>` `(y − μ)/σ` on rows between the limits (null at a limit);
+  `coef` is the intercept, the slopes and `σ`. The checks of a constant,
+  normal residual (`emit_calibration`, `emit_breaks`, `emit_specification`,
+  `emit_tails`, `emit_white`, `emit_arch_lm`) are refused: about the
+  censored mean the residual is a point mass at a limit beside a cut
+  normal. Held to scipy's maximum of the Amemiya likelihood written from
+  the paper: within 0.05 of a standard error at no decay (left, right and
+  both limits) and at half-lives of 500 to 5,000 rows, within 0.1 at 30
+  and 100 rows, after a gap of ten half-lives, after a stretch of five
+  half-lives all at the limit, with one row 30 noise deviations out and on
+  Student's `t(3)` noise; within 0.4 with one row 100 deviations out (a
+  step that cut that row's score ended 20 standard errors off); and
+  across a 30-seed grid of 4,000 rows within 0.062 of scipy's maximum,
+  each parameter's mean signed gap to the true parameters within 0.17 of
+  a standard error and its root mean square 0.86 to 1.06. `pred` and
+  `p_censored` to 1e-12 of scipy's normal functions at the same fit. On a
+  drifting stream the one pass lags the decayed likelihood's maximum (0.9
+  of a standard error at a half-life of 1,500 rows, on a drift of 1.5
+  noise deviations over 6,000 rows), as `glm`'s does. The state is
+  `8(q(q + 1) + 3q + 21)` bytes a target and 32 beside, `q` the unknowns
+  (the features, the intercept and `σ`): 4,776 bytes at 20 features; while
+  the start buffers, `8(p + 3)` bytes a row and target, at most
+  `max_state_bytes`, which the bank's `max_total_bytes` counts. A row costs
+  `O(q³)`, a Cholesky of the sums: in the core, release build, about
+  0.26 µs at 4 features, 0.48 at 8 and 5.0 at 32, beside `glm`'s 0.32,
+  0.74 and 10.1. `SCHEMA_VERSION` stays `76` (unreleased): the new
+  `ModelState` variant `Tobit` is frozen in
+  fixtures of every form: committed, the first rows, buffering with a fit
+  taken, limit columns and an offset under Kish's floor, not identified,
+  not converged, at its room, sliding with a frozen quarter, and after a
+  gap that failed a factor (`solve_failures` non-zero), and in the bank's.
 
 - **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a

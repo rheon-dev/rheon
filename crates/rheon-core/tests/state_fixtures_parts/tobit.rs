@@ -2,8 +2,9 @@
 //! non-empty by some fixture: the start before its first try, buffering
 //! with a fit taken, committed and gone; held `not_identified`,
 //! `not_converged` and at its room with rows dropped; sliding at its room
-//! with its oldest rows frozen into sums; Kish's squares and the weights'
-//! own size. Kept apart from `state_fixtures.rs` to hold that file under
+//! with its oldest rows frozen into sums; across a gap with rows that find
+//! no factor; the sums `G̃`, `h` and `nₑ` and the gate's; Kish's squares and
+//! the weights' own size. Kept apart from `state_fixtures.rs` to hold that file under
 //! the repository's source-size cap.
 
 use super::*;
@@ -54,12 +55,27 @@ fn the_tobit_forms_are_written() {
         ("tobit_not_converged", false, false, "not_converged"),
         ("tobit_above_room", false, false, "above_room"),
         ("tobit_sliding", true, false, "warm"),
+        ("tobit_gap", true, false, "warm"),
     ];
     for (name, started, done, waits) in forms {
         let v = decoded(name);
         let psi = model(&v, "psi").expect("psi");
         assert_eq!(held(psi) > 0, started, "{name}: the fit");
-        assert_eq!(held(model(&v, "gram").unwrap()) > 0, started, "{name}: G");
+        assert_eq!(held(model(&v, "gram").unwrap()) > 0, started, "{name}: G̃");
+        assert_eq!(held(model(&v, "score").unwrap()) > 0, started, "{name}: h");
+        let ne = model(&v, "exact")
+            .and_then(|e| at(e, &["0"]))
+            .and_then(rmpv::Value::as_f64);
+        assert_eq!(ne.is_some_and(|n| n > 0.0), started, "{name}: nₑ");
+        for gate in ["exact_w", "exact_w2", "w2"] {
+            let g = model(&v, gate)
+                .and_then(|e| at(e, &["0"]))
+                .and_then(rmpv::Value::as_f64);
+            assert!(
+                g.is_some_and(|g| g > 0.0) || !started,
+                "{name}: the gate's {gate}"
+            );
+        }
         assert_eq!(flag(start(&v, 0, "done")), done, "{name}: committed");
         assert_eq!(wait(&v), waits, "{name}: the wait");
         let rows = start(&v, 0, "rows").map_or(0, held);
@@ -97,4 +113,11 @@ fn the_tobit_forms_are_written() {
     assert!(start(&s, 0, "frozen_gram").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_score").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_w").is_some_and(|g| held(g) > 0));
+    assert!(start(&s, 0, "frozen_exact").is_some_and(|g| held(g) > 0));
+    // Across a gap of sixty half-lives: rows with no factor of the sums.
+    let g = decoded("tobit_gap");
+    assert!(
+        count(model(&g, "solve_failures")) > 0,
+        "gap: solve failures"
+    );
 }

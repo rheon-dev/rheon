@@ -36,8 +36,9 @@ def tobit(
     target is a normal latent value ``x'beta + sigma * eps``, known only to
     lie at or past a limit where it reaches one, so a least-squares fit
     (:func:`ewridge`) is pulled toward the limit, and this fit, Tobin's, is
-    not. Its likelihood is maximized by Newton's method, one step a row, in
-    Olsen's parametrization, where it is concave.
+    not. Its likelihood is maximized in one pass, in Olsen's
+    parametrization, where it is concave. ``pred`` is the target's own mean
+    as recorded, so it compares like for like with any regression's.
 
     .. rubric:: Parameters
 
@@ -47,7 +48,9 @@ def tobit(
     counts equally, as in a batch Tobit fit; with one, a row's weight decays
     with its age on the clock, so the fit follows a relation that changes.
     Zero-weight rows predict without learning, and a null target skips
-    learning for that target alone.
+    learning for that target alone. ``min_weight`` defaults to ``0`` and
+    ``max_error_inflation`` to ``sqrt(2)``: a fit is served while its own
+    estimation error inflates the row's by less than that (see the notes).
 
     ``targets``
         One or more numeric target columns, each fitted on its own.
@@ -65,7 +68,8 @@ def tobit(
     ``right_column``
         A column of each row's upper limit, in place of ``right``, read as
         a feature is. Default ``None``. A row whose limits are not ordered
-        (lower at or above upper) is predicted and teaches nothing.
+        (lower at or above upper) has no censored mean, so its prediction is
+        withheld (``"outside_link_range"``), and it teaches nothing.
     ``offset``
         A column added to each row's latent mean with its coefficient held
         at ``1``, read as a feature is. The limits stay on the target's
@@ -82,11 +86,11 @@ def tobit(
     for types and full null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the latent mean ``x'beta + o`` and ``y - pred_<t>`` when
-        the target is present.
-    ``censored_mean_<t>``
-        The mean of the target as it is recorded, ``E[y | x]``, the latent
-        value clamped to the limits.
+        Per target: the mean of the target as it is recorded, ``E[y | x]``,
+        the latent value clamped to the limits, and ``y - pred_<t>`` when the
+        target is present.
+    ``latent_mean_<t>``
+        The latent value's mean, ``x'beta + o``, before the limits.
     ``p_censored_<t>``
         The chance the target is recorded at a limit.
     ``weight_sum``
@@ -98,9 +102,11 @@ def tobit(
         Reason predictions were withheld, or null when served:
         ``"below_warm_rows"`` before the start's first try, ``"not_identified"``
         while its rows do not determine the fit, ``"not_converged"`` while
-        its likelihood has no maximum the passes reach, and
+        its likelihood has no maximum the passes reach,
         ``"above_max_state_bytes"`` once its buffer dropped rows with no
-        fit taken.
+        fit taken, ``"above_max_error_inflation"`` while the fit's error
+        inflates the row's past ``max_error_inflation``, and
+        ``"outside_link_range"`` on a row whose limits cross.
     ``coef``
         Per target, after the row: the intercept first when enabled, one
         slope a feature, then ``sigma``, the latent noise's standard
@@ -108,7 +114,15 @@ def tobit(
         fit.
 
     Optional residual diagnostics add their fields as documented in
-    :mod:`rheon.spec`.
+    :mod:`rheon.spec`. ``sigma_<t>`` is the fit's own ``sigma`` before the
+    row, and ``zscore_<t>`` is ``(y - latent_mean_<t>) / sigma`` on a row
+    whose target is between its limits, under the model a standard normal
+    cut at the limits' own z-scores, and null on a row at a limit. The
+    checks of a constant, normal residual (``emit_calibration``,
+    ``emit_breaks``, ``emit_specification``, ``emit_tails``, ``emit_white``,
+    ``emit_arch_lm``) are refused: about the censored mean the residual is a
+    point mass at the limit beside a cut normal, whose variance and shape
+    move with the chance of censoring.
 
     .. rubric:: Raises
 
@@ -128,23 +142,27 @@ def tobit(
 
     .. code-block:: text
 
-        exact:  l = ln theta - e^2 / 2       s = e w_t + (0, 1/theta)
-                                             I = w_t w_t' + diag(0, 1/theta^2)
-        left:   l = ln Phi(e)                s = -lambda(e) w_t
-                                             I = lambda(e) (e + lambda(e)) w_t w_t'
-        right:  l = ln Phi(-e)               s = lambda(-e) w_t
-                                             I = lambda(-e) (lambda(-e) - e) w_t w_t'
-        G   = lam * G + w * I(psi)
-        psi = psi + G^(-1) * w * s(psi)        (theta held above theta / 2)
+        exact:  l = ln theta - (w_t' psi)^2 / 2                 c = 1
+        left:   l = ln Phi(e)     s = -lambda(e) w_t            c = lambda(e) (e + lambda(e))
+        right:  l = ln Phi(-e)    s = lambda(-e) w_t            c = lambda(-e) (lambda(-e) - e)
 
-        pred          = mu = z' gamma / theta + o,   sigma = 1 / theta
-        censored_mean = mu + sigma * g((L - mu) / sigma) - sigma * g((mu - U) / sigma)
-        p_censored    = Phi((L - mu) / sigma) + Phi((mu - U) / sigma)
+        G   = lam * G   + w * c * w_t w_t'                      every row
+        h   = lam * h   + w * (s + c * w_t w_t' psi)            censored rows, s, c at psi
+        n_e = lam * n_e + w                                     exact rows
+        a = G^(-1) h,  b = G^(-1) e_theta
+        theta = (a_theta + sqrt(a_theta^2 + 4 n_e b_theta)) / 2,  psi = a + (n_e / theta) b
+
+        latent_mean = mu = z' gamma / theta + o,   sigma = 1 / theta
+        pred        = mu + sigma * g((L - mu) / sigma) - sigma * g((mu - U) / sigma)
+        p_censored  = Phi((L - mu) / sigma) + Phi((mu - U) / sigma)
         g(a) = a Phi(a) + phi(a)
 
     A side without a limit adds nothing. Each row's log-likelihood is
     concave in ``psi``, so the likelihood of any rows has at most one
-    maximum.
+    maximum. An exact row's is held exactly by the sums; a censored row's is
+    its second-order expansion at the fit before it, and ``psi`` is the
+    maximum of ``h' psi - G psi' psi / 2 + n_e ln theta``, the root above.
+    With no censored row it is the decayed least-squares fit.
 
     .. rubric:: Examples
 
@@ -193,19 +211,32 @@ def tobit(
     parameter) and the one-row-at-a-time fit run since the last refit is
     within a quarter of a standard error of the refit, or, under a decay,
     until the rows of the last refit have faded. A buffer that fills its
-    room freezes its oldest quarter into the sums that stand for those rows'
-    likelihood at the fit, and goes on.
+    room freezes its oldest quarter into sums of the same form, and goes on.
+
+    **The gate.** A fit is served where ``sqrt(1 + max(q / (n - q - 1), u
+    a' I^(-1) a))`` is at most ``max_error_inflation``: ``n`` the Kish count
+    of the exact rows, which alone carry ``sigma`` (the bound is infinite at
+    ``n <= q + 1``); ``a = (z, -z' gamma / theta)``, so that ``a' I^(-1) a /
+    theta^2`` is the variance of the row's latent mean; ``I = G + (n_e /
+    theta^2) e_theta e_theta'``, the sums' information; and ``u`` the rows'
+    ``sum w^2 / sum w``. The first is the bound a linear fit of ``q``
+    numbers reads on its rows, the second the row's own. It reads the rows
+    in hand, so it shuts on a fit of a few rows after a gap and opens again
+    by itself. Under a half-life so short that the exact rows never number
+    ``2 q + 1`` it never opens: set ``max_error_inflation=float("inf")`` to
+    serve every fit.
 
     **Approximate.** The one-pass fit follows the maximum of the decayed
-    likelihood, each row's curvature read at the fit before it; it is not
-    the batch maximum to the bit.
+    likelihood, each censored row's expansion read at the fit before it; it
+    is not the batch maximum to the bit.
 
     **State size.** With ``q`` the coefficients (the intercept included)
-    and ``sigma``, each target keeps ``psi`` (``q`` numbers), the packed
-    information (``q (q + 1) / 2``), the frozen sums of the same sizes and 16
-    counts: ``8 * (q (q + 1) + 2 q + 16)`` bytes, and 32 bytes beside the
-    targets. While its start buffers, it holds ``8 * (p + 3)`` bytes a row
-    and target, ``p`` the features, at most ``max_state_bytes`` in all.
+    and ``sigma``, each target keeps ``psi`` and the censored rows' score
+    sums (``q`` numbers each), the packed sums ``G`` (``q (q + 1) / 2``),
+    the frozen sums of the same sizes and 21 counts: ``8 * (q (q + 1) + 3 q
+    + 21)`` bytes, and 32 bytes beside the targets. While its start
+    buffers, it holds ``8 * (p + 3)`` bytes a row and target, ``p`` the
+    features, at most ``max_state_bytes`` in all.
     """
     if left is None and right is None and left_column is None and right_column is None:
         left = 0.0

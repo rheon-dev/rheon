@@ -202,12 +202,15 @@ impl Design {
     }
 }
 
-/// A sliding buffer's frozen rows: `G_f`, packed lower, and `h_f`, which
-/// stand for their log-likelihood as `h_f'ψ − ½ ψ'G_f ψ` beside the rows held.
+/// A sliding buffer's frozen rows: `G̃_f`, packed lower, `h_f` and `n_f`
+/// ([`sums`]), which stand for their log-likelihood as `h_f'ψ − ½ ψ'G̃_f ψ +
+/// n_f ln θ` beside the rows held: exactly for the exact rows, to second
+/// order at the fit that froze them for the censored ones.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Frozen<'a> {
     pub gram: &'a [f64],
     pub score: &'a [f64],
+    pub exact: f64,
 }
 
 /// The scratch a fit works in.
@@ -279,7 +282,13 @@ pub(super) fn evaluate(
         }
     }
     if let Some(fz) = frozen {
-        // `h_f'ψ − ½ ψ'G_f ψ`, its gradient `h_f − G_f ψ`.
+        // `h_f'ψ − ½ ψ'G̃_f ψ + n_f ln θ`, its gradient `h_f − G̃_f ψ + (n_f/θ)
+        // e_θ` and its information `G̃_f + (n_f/θ²) e_θe_θ'`.
+        f += fz.exact * theta.ln();
+        if deriv {
+            wk.grad[p] += fz.exact / theta;
+            wk.info[at(p, p)] += fz.exact / (theta * theta);
+        }
         for i in 0..np {
             let mut gi = 0.0;
             for (m, pm) in psi.iter().enumerate().take(np) {
@@ -299,9 +308,119 @@ pub(super) fn evaluate(
         .then_some(f)
 }
 
+/// The rows' sums at the fit `b` (the module docs of [`super`], *The
+/// recursion*), added to `gram` (packed lower) and `score`: `G̃ += v c_i(b)
+/// w̃w̃'` on every row, `h += v (s_i(b) + c_i(b) w̃ w̃'b)` on a censored one;
+/// the exact rows' weight `Σ v` and all the rows' are returned. A row whose
+/// reading is not finite adds nothing.
+pub(super) fn sums(
+    d: &Design,
+    rows: &[f64],
+    b: &[f64],
+    gram: &mut [f64],
+    score: &mut [f64],
+    w: &mut [f64],
+) -> (f64, f64) {
+    let np = d.np();
+    let theta = b[d.p()];
+    let (mut exact, mut all) = (0.0, 0.0);
+    for row in rows.chunks_exact(d.width()) {
+        let (x, t, kind, v) = (&row[..d.nf], row[d.nf], row[d.nf + 1], row[d.nf + 2]);
+        if v == 0.0 {
+            continue;
+        }
+        let Some(r) = read_row(d.zg(x, b), theta, t, kind) else {
+            continue;
+        };
+        d.tilde(x, t, w);
+        add_row(np, &r, v, b, w, gram, score);
+        if r.exact {
+            exact += v;
+        }
+        all += v;
+    }
+    (exact, all)
+}
+
+/// One row's terms in the sums, read at `psi`, of weight `v` and `w̃` in
+/// `w`: `G̃ += v c w̃w̃'`, and on a censored row `h += v (g + c w̃'ψ) w̃`.
+#[inline]
+pub(super) fn add_row(
+    np: usize,
+    r: &RowRead,
+    v: f64,
+    psi: &[f64],
+    w: &[f64],
+    gram: &mut [f64],
+    score: &mut [f64],
+) {
+    let cv = v * r.c;
+    for i in 0..np {
+        let ci = cv * w[i];
+        for m in 0..=i {
+            gram[at(i, m)] += ci * w[m];
+        }
+    }
+    if !r.exact {
+        let wpsi: f64 = w.iter().zip(psi).map(|(a, b)| a * b).sum();
+        let hv = v * (r.g + r.c * wpsi);
+        for (s, wi) in score.iter_mut().zip(w) {
+            *s += hv * wi;
+        }
+    }
+}
+
+/// The maximum of `h'ψ − ½ ψ'G̃ψ + n ln θ` given the factor `l` of `G̃`, into
+/// `psi`: with `a = G̃⁻¹h` and `b = G̃⁻¹e_θ`, `θ` the positive root of `θ² −
+/// a_θ θ − n b_θ = 0` and `ψ = a + (n/θ) b`. `θ` is the last number, so with
+/// `y = L⁻¹h`, `a_θ = y_θ/L_θθ` and `b_θ = 1/L_θθ²`, and `ψ = L'⁻¹(y + (n/θ)
+/// e_θ/L_θθ)`: one forward and one back pass, as one solve. `false`, and
+/// `psi` untouched, where there is no positive root (no exact row and `a_θ ≤
+/// 0`: the censored rows alone put the maximum at `θ = 0`) or a number is
+/// not finite. `y` is scratch of `np` numbers.
+pub(super) fn root(
+    l: &[f64],
+    np: usize,
+    h: &[f64],
+    n: f64,
+    y: &mut [f64],
+    psi: &mut [f64],
+) -> bool {
+    let p = np - 1;
+    y.copy_from_slice(h);
+    chol_fwd_in(l, np, y);
+    let lpp = l[at(p, p)];
+    let (at_, bt) = (y[p] / lpp, 1.0 / lpp / lpp);
+    let disc = (at_ * at_ + 4.0 * n * bt).sqrt();
+    // The root without cancellation on either sign of `a_θ`.
+    let theta = if at_ >= 0.0 {
+        0.5 * (at_ + disc)
+    } else {
+        2.0 * n * bt / (disc - at_)
+    };
+    if !(theta > 0.0 && theta.is_finite()) {
+        return false;
+    }
+    y[p] += n / theta / lpp;
+    chol_back_in(l, np, y);
+    if !y.iter().all(|v| v.is_finite()) {
+        return false;
+    }
+    psi.copy_from_slice(y);
+    psi[p] = theta;
+    true
+}
+
 /// Forward and back substitution on the factor `l` of `k` numbers: `b`
 /// solved in place.
 pub(super) fn chol_solve_in(l: &[f64], k: usize, b: &mut [f64]) {
+    chol_fwd_in(l, k, b);
+    chol_back_in(l, k, b);
+}
+
+/// The forward substitution of [`chol_solve_in`] alone: `b` replaced by
+/// `L⁻¹ b`.
+pub(super) fn chol_fwd_in(l: &[f64], k: usize, b: &mut [f64]) {
     for i in 0..k {
         let mut s = b[i];
         for m in 0..i {
@@ -309,6 +428,11 @@ pub(super) fn chol_solve_in(l: &[f64], k: usize, b: &mut [f64]) {
         }
         b[i] = s / l[at(i, i)];
     }
+}
+
+/// The back substitution of [`chol_solve_in`] alone: `b` replaced by
+/// `L'⁻¹ b`.
+pub(super) fn chol_back_in(l: &[f64], k: usize, b: &mut [f64]) {
     for i in (0..k).rev() {
         let mut s = b[i];
         for m in i + 1..k {

@@ -220,8 +220,8 @@ TAKES: dict[str, frozenset[str]] = {
     "emit_averaged": ALL - UNDECAYED,
     # The mean's checks refuse an expectile off the mean (here 0.8), and
     # the checks of a constant, normal residual refuse a glm. A tobit's
-    # prediction is the latent mean, which a censored target is not centred
-    # on: it refuses all four.
+    # residual about the censored mean is a point mass at the limit beside a
+    # cut normal: it refuses all four.
     "emit_calibration": ALL - {"expectile", "tobit"},
     "emit_breaks": ALL - {"expectile", "tobit"},
     "emit_specification": ALL - {"glm", "tobit"},
@@ -537,7 +537,7 @@ def run(kind: str, variant: str, kw: dict[str, Any], grid: bool = False) -> pl.D
 
 #: The field kinds a spec writes with no diagnostic on.
 FIT_FIELDS = ("weight_sum", "settled_frac", "withheld_reason", "coef", "support_coef")
-FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_", "censored_mean_", "p_censored_")
+FIT_PREFIXES = ("pred_", "resid_", "penalty_selected_", "latent_mean_", "p_censored_")
 #: The fields only the fit moves, which a gate must leave alone on every row.
 LEARNED = ("weight_sum", "settled_frac", "coef", "support_coef")
 

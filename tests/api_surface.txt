@@ -2901,7 +2901,7 @@
     stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.selection_half_life = 50.0
@@ -4868,8 +4868,8 @@
     settled_frac: f64
     withheld_reason: cat
     coef: list[f64]
-    censored_mean_y: f64
-    censored_mean_z: f64
+    latent_mean_y: f64
+    latent_mean_z: f64
     p_censored_y: f64
     p_censored_z: f64
   tobit columns:
@@ -4879,7 +4879,7 @@
     settled_frac: f64
     withheld_reason: cat
     coef: list[f64]
-    censored_mean_y: f64
+    latent_mean_y: f64
     p_censored_y: f64
   fm field-aware:
     pred_y: f64

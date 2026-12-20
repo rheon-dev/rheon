@@ -360,8 +360,8 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `glm.k` | features k | 4 → 32 | O(n³) | O(n²) | a Cholesky of `G + R I` a row and target, `G` of k² | 57.97 · 1.00 · 18.71 · 8.03 |
 | `glm.targets` | targets T | 1 → 8 | O(n) | O(n) | a Gram and a solve a target | 8.02 · 1.00 · 6.92 · 2.31 |
 | `glm.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the refit's buffer freed once it ran | 1.01 · 1.00 · 1.00 · 1.00 |
-| `tobit.k` | features k | 4 → 32 | O(n³) | O(n²) | a Newton step a row and target: the information's rank-one update and its Cholesky at k + 2 unknowns | 20.27 · 1.00 · 13.48 · 6.73 |
-| `tobit.targets` | targets T | 1 → 8 | O(n) | O(n) | an information matrix and a step a target | 7.54 · 1.00 · 6.63 · 2.38 |
+| `tobit.k` | features k | 4 → 32 | O(n³) | O(n²) | a row's terms added to the sums, their Cholesky at k + 2 unknowns and the closed-form root, a row and target | 20.27 · 1.00 · 13.48 · 6.73 |
+| `tobit.targets` | targets T | 1 → 8 | O(n) | O(n) | the sums and their root a target | 7.54 · 1.00 · 6.63 · 2.38 |
 | `tobit.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the start's buffer freed once its refits commit | 1.02 · 1.00 · 1.00 · 1.00 |
 | `expectile.k` | features k | 4 → 32 | O(n³) | O(n²) | a rank-one update of the mean-form Gram and its Cholesky a row and target, `G` of k² | 55.62 · 1.00 · 15.39 · 10.88 |
 | `expectile.targets` | targets T | 1 → 8 | O(n) | O(n) | a Gram and a solve a target | 7.75 · 1.00 · 6.84 · 1.17 |

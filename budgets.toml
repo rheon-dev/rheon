@@ -3045,8 +3045,8 @@ withheld_reason = { budget = 4.125 }
 "abs_resid_q0.9_z" = { budget = 8.125 }
 autocorr_y = { budget = 8.125 }
 autocorr_z = { budget = 8.125 }
-censored_mean_y = { budget = 8.125 }
-censored_mean_z = { budget = 8.125 }
+latent_mean_y = { budget = 8.125 }
+latent_mean_z = { budget = 8.125 }
 coef = { budget = 85.28 }
 coverage_y = { budget = 8.125 }
 coverage_z = { budget = 8.125 }

@@ -399,7 +399,7 @@ fn the_prediction_is_read_before_the_row() {
     let mut m = Tobit::new(cfg(2, Some(0.0), None)).unwrap();
     assert_eq!(m.own_reason(), Reason::WarmRows);
     for (i, (x, y)) in rows.iter().enumerate() {
-        let before = m.predict(x, 1.0);
+        let before = m.predict_with(x, &[Some(*y)], 1.0);
         let step = m.step(x, &[Some(*y)], 1.0, 1.0);
         assert_eq!(
             before.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
@@ -416,11 +416,14 @@ fn the_prediction_is_read_before_the_row() {
     let Some(Extra::Tobit { values }) = last.extra else {
         panic!()
     };
-    let (mu, p) = (last.pred[0], values[1]);
+    // The censored mean above the latent one under a left limit, a chance
+    // of censoring, `σ`, and no standardized residual without a target.
+    let (mean, mu, p, sigma) = (last.pred[0], values[0], values[1], values[2]);
     assert!(
-        mu.is_finite() && p > 0.0 && p < 1.0 && values[0] > mu,
-        "{mu} {values:?}"
+        mu.is_finite() && p > 0.0 && p < 1.0 && mean > mu && sigma > 0.0 && values[3].is_nan(),
+        "{mean} {values:?}"
     );
+    assert_eq!(sigma.to_bits(), m.coefficients()[0][3].to_bits());
 }
 
 /// A row of weight 0 learns nothing and leaves no NaN, as the first row
@@ -476,8 +479,9 @@ fn a_factor_on_every_weight_moves_no_fit() {
     assert!((4.0 * a.w_sum - b.w_sum).abs() < 1e-9 * b.w_sum);
 }
 
-/// A row whose limits are not ordered is predicted, its censored outputs
-/// null, and teaches nothing.
+/// A row whose limits are not ordered has its censored outputs
+/// null, its prediction withheld (it has no censored mean), and teaches
+/// nothing.
 #[test]
 fn a_row_with_unordered_limits_teaches_nothing() {
     let c = TobitCfg {
@@ -493,7 +497,8 @@ fn a_row_with_unordered_limits_teaches_nothing() {
     }
     let before = m.clone();
     let s = m.step(&[0.1, 2.0, 1.0], &[Some(1.5)], 0.0, 1.0);
-    assert!(s.pred[0].is_finite());
+    assert!(s.pred[0].is_nan());
+    assert_eq!(s.withheld, Reason::OutsideLinkRange);
     let Some(Extra::Tobit { values }) = &s.extra else {
         panic!()
     };

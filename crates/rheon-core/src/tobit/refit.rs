@@ -28,8 +28,7 @@ impl Tobit {
             s.learned = s.learned.saturating_add(1);
         }
         if self.started(j) {
-            let capped = !self.start[j].done;
-            self.recurse(j, f, t, kind, w, capped);
+            self.recurse(j, f, t, kind, w);
         }
         if !self.start[j].done && self.due(j) {
             self.try_fit(j);
@@ -86,6 +85,7 @@ impl Tobit {
         let frozen = (s.frozen > 0).then(|| Frozen {
             gram: &s.frozen_gram,
             score: &s.frozen_score,
+            exact: s.frozen_exact,
         });
         let result = fit::fit(&d, &s.rows, frozen, scale, &mut self.work.fit);
         let at_room = self.start[j].held(d.width()) >= room;
@@ -106,7 +106,12 @@ impl Tobit {
                 } else {
                     f64::INFINITY
                 };
-                let commit = had && settled && (replay <= crate::refit_rule::REPLAY_CUT || plateau);
+                // The plateau stands in for the leverages too, as `glm`'s
+                // does: under a half-life the rows' Kish count stops near
+                // `2.9` half-lives, so a short one never meets the
+                // leverage rule and only the room would end the start.
+                let commit =
+                    had && (plateau || (settled && replay <= crate::refit_rule::REPLAY_CUT));
                 #[cfg(test)]
                 self.tried.push(Tried {
                     rows: self.start[j].held(d.width()),
@@ -114,8 +119,7 @@ impl Tobit {
                     commit,
                     replay,
                 });
-                self.psi[j] = psi;
-                self.gram[j] = info;
+                self.install(j, &d, psi);
                 let s = &mut self.start[j];
                 s.wait = Wait::Warm;
                 if commit {
@@ -196,11 +200,30 @@ impl Tobit {
         }
     }
 
+    /// Target `j`'s fit set to the try's `b`, and its sums to the rows'
+    /// at `b`: the rows held and the frozen rows' ([`fit::sums`]), whose
+    /// maximum is `b` itself (the gradient of the sums' quadratic at `b`
+    /// is the rows' score there, 0 at the try's maximum).
+    fn install(&mut self, j: usize, d: &Design, b: Vec<f64>) {
+        let np = d.np();
+        let s = &self.start[j];
+        let mut gram = s.frozen_gram.clone();
+        let mut score = s.frozen_score.clone();
+        gram.resize(np * (np + 1) / 2, 0.0);
+        score.resize(np, 0.0);
+        let (exact, _) = fit::sums(d, &s.rows, &b, &mut gram, &mut score, &mut self.work.w);
+        self.exact[j] = exact + s.frozen_exact;
+        self.gram[j] = gram;
+        self.score[j] = score;
+        self.psi[j] = b;
+        self.work.fac_ok[j] = false;
+    }
+
     /// The slide: the buffer's oldest quarter of the room frozen at `b`,
-    /// each row's information `I_i(b)` and `s_i(b) + I_i(b) b` at its
-    /// weight added to the frozen sums, and freed.
+    /// its rows' sums at their weights ([`fit::sums`]) added to the frozen
+    /// ones, and freed.
     fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
-        let (np, p) = (d.np(), d.p());
+        let np = d.np();
         let width = d.width();
         let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
         let s = &mut self.start[j];
@@ -209,36 +232,16 @@ impl Tobit {
             s.frozen_gram = vec![0.0; np * (np + 1) / 2];
             s.frozen_score = vec![0.0; np];
         }
-        let theta = b[p];
-        let w = &mut self.work.w;
-        let mut ib = vec![0.0; np];
-        for row in s.rows[..n * width].chunks_exact(width) {
-            let (x, t, kind, v) = (&row[..d.nf], row[d.nf], row[d.nf + 1], row[d.nf + 2]);
-            let Some(r) = fit::read_row(d.zg(x, b), theta, t, kind) else {
-                continue;
-            };
-            d.tilde(x, t, w);
-            // `I_i b = c w̃ (w̃'b)` (and `b_θ/θ²` on `θ` for an exact row).
-            let wb: f64 = w.iter().zip(b).map(|(a, c)| a * c).sum();
-            for (i, ibi) in ib.iter_mut().enumerate() {
-                *ibi = r.c * w[i] * wb;
-            }
-            if r.exact {
-                ib[p] += b[p] / (theta * theta);
-            }
-            for i in 0..np {
-                let ci = v * r.c * w[i];
-                for (m, wm) in w.iter().enumerate().take(i + 1) {
-                    s.frozen_gram[fit::at(i, m)] += ci * wm;
-                }
-                s.frozen_score[i] += v * (r.g * w[i] + ib[i]);
-            }
-            if r.exact {
-                s.frozen_gram[fit::at(p, p)] += v / (theta * theta);
-                s.frozen_score[p] += v / theta;
-            }
-            s.frozen_w += v;
-        }
+        let (exact, all) = fit::sums(
+            d,
+            &s.rows[..n * width],
+            b,
+            &mut s.frozen_gram,
+            &mut s.frozen_score,
+            &mut self.work.w,
+        );
+        s.frozen_exact += exact;
+        s.frozen_w += all;
         s.rows.drain(..n * width);
         s.frozen = s.frozen.saturating_add(n as u32);
     }

@@ -274,6 +274,7 @@ impl ModelKind {
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::DynamicFactor(_)
+                | ModelKind::Tobit(_)
                 | ModelKind::Gmm(_)
                 | ModelKind::KMeans { .. }
                 | ModelKind::DistFit { .. }

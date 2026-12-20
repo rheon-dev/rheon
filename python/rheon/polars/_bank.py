@@ -3752,6 +3752,10 @@ class ModelBank:
              - info
              - NumPy is absent so Gram checks (``collinear`` and ``leakage``)
                could not run
+           * - ``past_limit``
+             - warning
+             - a ``tobit`` target lies strictly past a fixed ``left`` or
+               ``right`` limit, so each such row is read as censored there
 
         Additional codes checked on :func:`rheon.spec.audit` specs (where
         ``missing`` is ``info``/``error`` and ``constant`` is ``warning``):

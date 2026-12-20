@@ -173,8 +173,9 @@ EXCEPT = {
     # refuses the checks whose null says so.
     "glm": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_specification", "emit_tails"},
     "expectile": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_calibration", "emit_breaks"},
-    # Its prediction is the latent mean, which a censored target is not
-    # centred on: every check of a centred residual is refused.
+    # Its residual about the censored mean is a point mass at the limit
+    # beside a cut normal: every check of a constant, normal residual is
+    # refused.
     "tobit": ONE_SLOT
     | NOT_LEAST_SQUARES
     | {"emit_calibration", "emit_breaks", "emit_specification", "emit_tails"},

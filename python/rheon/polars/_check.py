@@ -50,6 +50,7 @@ CODES = frozenset(
         "solve_failures",
         "conformal_delay",
         "not_checked",
+        "past_limit",
         # read from an audit (task 223 (b))
         "sentinel",
         "frozen",
@@ -329,7 +330,7 @@ _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
     # `tobit` fits raw `[1, x]` by Newton with no penalty, so a feature's
     # scale moves no fit (spread ratios to 1e8 lose 0.000) and a level costs
     # only the information's conditioning: out-of-sample R^2 of
-    # `censored_mean` on one feature censored at 0 (2,000 rows, last half, 5
+    # `pred` (the censored mean) on one feature censored at 0 (2,000 rows, last half, 5
     # seeds, half-lives 20, 200 and infinite) loses at most 0.0001 up to
     # L = 5e5, and at L = 1e6 every row is withheld `not_identified`
     # (2026-12-20, PLAN 812).
@@ -446,6 +447,33 @@ def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
             )
         return _UNCENTRED_LIMITS["expectile"]
     return _UNCENTRED_LIMITS[kind]
+
+
+def _past_limit(spec: dict[str, Any], g: str | None, r: dict[str, Any], add: Any) -> None:
+    """A ``tobit`` target seen strictly past a fixed limit: the model reads each
+    such row as censored at the limit, so the value it carries is lost."""
+    model = spec["model"]
+    col = r["column"]
+    for side, key, seen, past in (
+        ("left", "left", r["min"], lambda v, lim: v < lim),
+        ("right", "right", r["max"], lambda v, lim: v > lim),
+    ):
+        lim = model.get(key)
+        if lim is None or seen is None or not past(seen, lim):
+            continue
+        word = "below" if side == "left" else "above"
+        add(
+            "warning",
+            "past_limit",
+            g,
+            col,
+            seen,
+            lim,
+            f"target {col!r} is {word} its {side} limit {_fmt(lim)} on rows of {_who(g)} "
+            f"(as far as {_fmt(seen)}), and each such row is read as censored at "
+            f"{_fmt(lim)}, its own value lost: give the limit the target is "
+            f"censored at in {key}, or use ewridge for a target that is not censored",
+        )
 
 
 def _fmt(v: float) -> str:
@@ -606,6 +634,8 @@ def _spec_findings(
                     "which is right for sparse labels and a sign of a join gone "
                     "wrong otherwise",
                 )
+            if role == "target" and kind == "tobit":
+                _past_limit(spec, g, r, add)
             std, mean = r["std"], r["mean"]
             if std is None or mean is None or role == "weight":
                 continue

@@ -271,8 +271,9 @@ def _fullest() -> dict[str, dict]:
         # expectile off the mean (0.8 here) the mean's.
         "glm": simple | {"emit_specification", "emit_tails"},
         "expectile": simple | {"emit_calibration", "emit_breaks"},
-        # Its prediction is the latent mean, which a censored target is not
-        # centred on: every check of a centred residual is refused.
+        # Its residual about the censored mean is a point mass at the limit
+        # beside a cut normal: every check of a constant, normal residual is
+        # refused.
         "tobit": simple | {"emit_calibration", "emit_breaks", "emit_specification", "emit_tails"},
         "holt": simple | {"emit_feature_health"},
         # Its panel takes no features.

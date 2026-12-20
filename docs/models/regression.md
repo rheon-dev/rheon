@@ -1249,12 +1249,12 @@ A linear fit to a target recorded only up to a limit (Tobin 1958): a value at or
 | property | specification |
 |---|---|
 | **Use when** | A target piles up at a limit: spending that is zero for those who buy nothing, a measurement below a detection limit, demand capped by the stock on hand, a score at its ceiling. A least-squares fit ([`ewridge`](#ewridge--exponentially-weighted-ridge-regression)) of such a target is pulled toward the limit, and this one is not. |
-| **Inputs & outputs** | `targets`, `features`, `left` and/or `right` (numbers) or `left_column` and/or `right_column`, optional `offset` → `pred_<t>` (the latent mean), `resid_<t>`, `censored_mean_<t>`, `p_censored_<t>`, `coef` (the intercept, the slopes, then `sigma`). |
-| **Cost & state** | $`O(q^3)`$ a row and target, $`q = k + 2`$ unknowns with the intercept: the information's update and its Cholesky; $`8(q(q+1) + 2q + 16)`$ bytes a target once started, and $`8(p + 3)`$ bytes a row and target while its start buffers, at most `max_state_bytes`. |
+| **Inputs & outputs** | `targets`, `features`, `left` and/or `right` (numbers) or `left_column` and/or `right_column`, optional `offset` → `pred_<t>` (the censored mean, the target's own), `resid_<t>`, `latent_mean_<t>`, `p_censored_<t>`, `coef` (the intercept, the slopes, then `sigma`). |
+| **Cost & state** | $`O(q^3)`$ a row and target, $`q = k + 2`$ unknowns with the intercept: the sums' update and their Cholesky; $`8(q(q+1) + 3q + 21)`$ bytes a target once started, and $`8(p + 3)`$ bytes a row and target while its start buffers, at most `max_state_bytes`. |
 | **Decay & window** | `half_life` weighs each row's log-likelihood by $`w\lambda^{\text{age}}`$; refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight` 0: the start is the gate. It withholds until its rows identify the likelihood and its Newton passes converge, naming `below_warm_rows`, `not_identified`, `not_converged` or `above_max_state_bytes`. |
+| **Warm-up & gates** | Default `min_weight` 0 with `max_error_inflation=sqrt(2)` active. The start withholds until its rows identify the likelihood and its Newton passes converge, naming `below_warm_rows`, `not_identified`, `not_converged` or `above_max_state_bytes`; then the noise gate withholds while the fit's estimation error inflates the row's past `max_error_inflation`. |
 
-With no limit given, `left` is 0, R's `AER::tobit` default. A row whose limits are not ordered (lower at or above upper) is predicted and teaches nothing. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit), and output fields in [OUTPUTS.md](../OUTPUTS.md#tobit).
+With no limit given, `left` is 0, R's `AER::tobit` default; `check()` warns of a target past a fixed limit (`past_limit`), whose rows are read as censored there. A row whose limits are not ordered (lower at or above upper) teaches nothing and has no censored mean, so its prediction is withheld (`outside_link_range`). Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tobit), and output fields in [OUTPUTS.md](../OUTPUTS.md#tobit).
 
 #### The update
 
@@ -1268,25 +1268,33 @@ The latent value is $`y^* = \tilde x'\beta + o + \sigma\varepsilon`$, $`\varepsi
 \end{aligned}
 ```
 
-each concave in $`\psi`$, so the likelihood of any rows has at most one maximum. A row of weight $`w`$ and decay $`\lambda`$ is predicted from $`\psi`$ before it is learned, then
+each concave in $`\psi`$, so the likelihood of any rows has at most one maximum. An exact row's log-likelihood is $`\ln\theta - (\tilde w'\psi)^2/2`$ exactly, so it needs no expansion; a censored row's is expanded to second order at the fit that read it. Each target keeps the sums, at the rows' weights $`v = w\lambda^{\text{age}}`$,
 
 ```math
-G \leftarrow \lambda G + w\,I(\psi), \qquad \psi \leftarrow \psi + G^{-1} w\, s(\psi),
+\tilde G = \textstyle\sum v\,c\,\tilde w\tilde w', \qquad h = \sum_{\text{censored}} v\,(s + c\,\tilde w\tilde w'\psi_i), \qquad n_e = \sum_{\text{exact}} v,
 ```
 
-the step cut so $`\theta`$ falls at most to half its value. The outputs, with $`\mu = \tilde x'\gamma/\theta + o`$, $`\sigma = 1/\theta`$ and $`g(a) = a\Phi(a) + \varphi(a)`$:
+$`c`$ the row's curvature (1 on an exact row) and $`s`$ and $`c`$ read at the fit $`\psi_i`$ before the row, and its fit is their maximum, of $`h'\psi - \tfrac12\psi'\tilde G\psi + n_e\ln\theta`$: with $`a = \tilde G^{-1}h`$ and $`b = \tilde G^{-1}e_\theta`$,
 
 ```math
-\texttt{censored\_mean} = \mu + \sigma\, g\!\left(\frac{L - \mu}{\sigma}\right) - \sigma\, g\!\left(\frac{\mu - U}{\sigma}\right), \qquad \texttt{p\_censored} = \Phi\!\left(\frac{L - \mu}{\sigma}\right) + \Phi\!\left(\frac{\mu - U}{\sigma}\right),
+\theta = \tfrac12\left(a_\theta + \sqrt{a_\theta^2 + 4 n_e b_\theta}\right), \qquad \psi = a + (n_e/\theta)\, b.
 ```
 
-a side without a limit adding nothing.
+$`\theta > 0`$ by construction, so no step needs a guard. With no censored row this is the decayed least-squares fit and its maximum-likelihood $`\sigma`$ exactly. A row far out keeps all of its score, and a stretch of rows at a limit only fades the exact rows' $`n_e\ln\theta`$, which the sums hold exactly at every $`\theta`$. The outputs, with $`\mu = \tilde x'\gamma/\theta + o`$ (`latent_mean`), $`\sigma = 1/\theta`$ and $`g(a) = a\Phi(a) + \varphi(a)`$:
 
-**The start.** A target predicts nothing until its buffered rows, fitted to convergence by Newton's method with step halving, give a fit whose information has a Cholesky factor (every pivot at least $`10^{-12}`$ of its diagonal) and whose Newton decrement is at the rounding floor. Rows all at one fixed limit do not tell $`\theta L`$ from the intercept (`not_identified`); exact rows on a line have $`\sigma \to 0`$ and no maximum (`not_converged`). No count of rows gates it: the fit is tried at each learned row from $`q`$ until one is taken, then at each doubling of the rows. A taken fit is refit at each doubling of the rows. The refits stop once every row's leverage is at most 1/16, the rows are sixteen a parameter, and the one-pass fit is within a quarter of a standard error of the last refit. Under a decay they stop once the last refit's rows have faded. A buffer that fills its room freezes its oldest quarter into the sums that stand for those rows' likelihood at the fit, and goes on.
+```math
+\texttt{pred} = \mu + \sigma\, g\!\left(\frac{L - \mu}{\sigma}\right) - \sigma\, g\!\left(\frac{\mu - U}{\sigma}\right), \qquad \texttt{p\_censored} = \Phi\!\left(\frac{L - \mu}{\sigma}\right) + \Phi\!\left(\frac{\mu - U}{\sigma}\right),
+```
 
-**Approximate.** Each row's curvature is read at the fit before it. On a stationary stream the fit after 6,000 rows is the decayed likelihood's maximum (scipy's, on the same rows and weights) within 0.02 of a standard error; across 30 seeds of 4,000 rows at no decay, within 0.16. Where the parameters drift, the one-pass fit lags the maximum: 0.9 of a standard error in the intercept at a half-life of 1,500 rows, on a drift of 1.5 noise deviations over 6,000 rows.
+a side without a limit adding nothing. `pred` is the mean of the target as it is recorded, so `resid`, `emit_metrics` and `conformal` read it as they read any regression's, and a comparison with `ewridge` on the same target is like for like.
 
-**Residual checks.** `pred` is the latent mean, which a censored target is not centered on, so the checks of a centered, constant, normal residual (`emit_calibration`, `emit_breaks`, `emit_specification`, `emit_tails`, `emit_white`, `emit_arch_lm`) are refused; `censored_mean` is the target's own mean.
+**The gate.** A fit is served where $`\sqrt{1 + \max\big(q/(n_e - q - 1),\ u\,a_x'I^{-1}a_x\big)} \le`$ `max_error_inflation` ($`\sqrt 2`$ by default): $`n_e`$ here the Kish count of the exact rows, which alone carry $`\sigma`$ (the bound is infinite at $`n_e \le q + 1`$), $`a_x = (\tilde x, -\tilde x'\gamma/\theta)`$, so that $`a_x'I^{-1}a_x/\theta^2`$ is the estimation variance of the row's latent mean, $`I = \tilde G + (n_e/\theta^2)e_\theta e_\theta'`$ the information of the sums, and $`u = \sum w^2/\sum w`$. The first is the bound a linear fit of $`q`$ numbers reads on its rows, the second the row's own; neither alone keeps a fit of a few rows from being served. Measured over 8 seeds on the first 150 rows at three features, the pair serves 85% of the rows with a fit at a mean loss of 0.04 nats a row in log score against the truth (the worst row 2.6), where serving every fit lost 0.25 (the worst row 87); at 10 and 30 features, 89% at 0.05 (serving every fit lost 1.4 and 0.4, the worst rows 3,494 and 1,471); in the 150 rows after a gap of 20 half-lives, 81% at 0.03, against 86. It reads the rows in hand, so it opens again by itself after a gap or a censored stretch; under a half-life so short that the exact rows never number $`2q + 1`$, it never opens.
+
+**The start.** A target predicts nothing until its buffered rows, fitted to convergence by Newton's method with step halving, give a fit whose information has a Cholesky factor (every pivot at least $`10^{-12}`$ of its diagonal) and whose Newton decrement is at the rounding floor. Rows all at one fixed limit do not tell $`\theta L`$ from the intercept (`not_identified`); exact rows on a line have $`\sigma \to 0`$ and no maximum (`not_converged`). No count of rows gates it: the fit is tried at each learned row from $`q`$ until one is taken, then at each doubling of the rows. A taken fit sets the sums to its rows' at it, whose maximum it is, and is refit at each doubling of the rows. The refits stop once every row's leverage is at most 1/16, the rows are sixteen a parameter, and the one-pass fit is within a quarter of a standard error of the last refit; under a decay, once the last refit's rows have faded, whatever the leverages, since under a half-life the rows' Kish count stops near 2.9 half-lives. A buffer that fills its room freezes its oldest quarter into sums of the same form, which stand for those rows' likelihood at the fit (exactly for the exact rows), and goes on.
+
+**Approximate.** Each censored row's expansion is read at the fit before it. On a stationary stream the fit after 6,000 rows is the decayed likelihood's maximum (scipy's, on the same rows and weights) within 0.02 of a standard error; across 30 seeds of 4,000 rows at no decay, within 0.16. Where the parameters drift, the one-pass fit lags the maximum: 0.9 of a standard error in the intercept at a half-life of 1,500 rows, on a drift of 1.5 noise deviations over 6,000 rows.
+
+**Residual checks.** `resid` is centered, but about the censored mean it is a point mass at the limit beside a cut normal, whose variance and shape move with the chance of censoring, so the checks of a constant, normal residual (`emit_calibration`, `emit_breaks`, `emit_specification`, `emit_tails`, `emit_white`, `emit_arch_lm`) are refused. `sigma_<t>` (`emit_sigma`) is the fit's own $`\sigma`$ before the row, and `zscore_<t>` (`emit_zscore`) is $`(y - \mu)/\sigma`$ on a row whose target is exact, under the model a standard normal cut at $`(L - \mu)/\sigma`$ and $`(U - \mu)/\sigma`$, and null on a censored one.
 
 ### `isotonic` — a monotone function of one feature
 

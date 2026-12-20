@@ -4422,8 +4422,8 @@ impl Spec {
             if !self.has_error_inflation() {
                 no.refuse(format!(
                     "spec {name:?}: max_error_inflation needs a model that tracks how uncertain \
-                     each prediction is, as ewridge, rls, kalman, lasso, glm, ar, vector_ar and \
-                     hawkes do, but {} does not: {}. Leave out max_error_inflation, and use min_weight to withhold the first \
+                     each prediction is, as ewridge, rls, kalman, lasso, glm, ar, vector_ar, \
+                     hawkes and tobit do, but {} does not: {}. Leave out max_error_inflation, and use min_weight to withhold the first \
                      predictions.",
                     self.model.kind_name(),
                     self.no_noise_statistic()

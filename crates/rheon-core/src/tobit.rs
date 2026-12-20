@@ -32,23 +32,34 @@
 //! (Olsen 1978; the information is minus the Hessian, positive
 //! semi-definite on every row).
 //!
-//! **The recursion.** Each target keeps `ψ` and `G`, the information. A row
-//! of weight `w` and clock step `Δ`, `λ = 2^(−Δ/half_life)`, is predicted
-//! from `ψ` before it is learned (out of sample), then
+//! **The recursion.** An exact row's log-likelihood is `ln θ − ½(w̃'ψ)²`
+//! exactly, so it needs no expansion; a censored row's is expanded to
+//! second order at the fit that read it. Each target keeps the sums
 //!
 //! ```text
-//! G_t = λ G_{t−1} + w I_t(ψ_{t−1})
-//! ψ_t = ψ_{t−1} + G_t⁻¹ w s_t(ψ_{t−1})
+//! G̃ = Σ v c w̃w̃'                    every row (c = 1 on an exact row)
+//! h = Σ v (s + c w̃ w̃'ψ_i)           censored rows, s and c read at ψ_i
+//! nₑ = Σ v                           exact rows
 //! ```
 //!
-//! one Newton step a row, each row's curvature frozen at the fit that read
-//! it, as `glm`'s Fisher-scoring recursion: the fit follows the maximum of
-//! the rows' log-likelihood at weights `w λ^age`. Two guards hold a step: a
-//! step that would take `θ` below half its value is scaled to land there
-//! (the likelihood has `ln θ`, so `θ = 0` is no fit); and until the start
-//! commits, a row moves its own standardized residual `e` by at most 1, a
-//! standard deviation of the noise (`glm`'s cap while it waits). A step
-//! whose information has no factor (`solve_failures`) moves nothing.
+//! at the rows' weights `v = w λ^age` (`λ = 2^(−Δ/half_life)` a row of clock
+//! step `Δ`), and its fit is their maximum: of `h'ψ − ½ ψ'G̃ψ + nₑ ln θ`, by
+//! `a = G̃⁻¹h`, `b = G̃⁻¹e_θ`,
+//!
+//! ```text
+//! θ = (a_θ + √(a_θ² + 4 nₑ b_θ)) / 2,     ψ = a + (nₑ/θ) b
+//! ```
+//!
+//! the positive root of `θ² − a_θθ − nₑb_θ = 0`, so `θ > 0` by construction.
+//! A row is predicted from `ψ` before it is learned (out of sample), then
+//! read at `ψ` into the sums. With no censored row this is the decayed
+//! least-squares fit and its maximum-likelihood spread exactly; with them,
+//! one Newton step a row that keeps all of every row's score, however far
+//! out the row is, and a stretch of censored rows only fades the exact
+//! rows' `nₑ ln θ`, which it holds exactly at every `θ`. A `G̃` with no
+//! factor (`solve_failures`, as after a censored stretch of many
+//! half-lives at a limit of 0, whose rows carry nothing on `θ`) leaves `ψ`
+//! where it was; the sums keep the row.
 //!
 //! **The start.** Before a target has a fit it predicts nothing. Its
 //! learned rows are buffered, and fitted to convergence by Newton's method
@@ -70,49 +81,78 @@
 //!
 //! **The refit** is `glm`'s adaptive refit ([`crate::refit_rule`]), with the
 //! information's leverages `h_i = v_i tr(I_i I⁻¹)`: a try that is taken and
-//! not committed installs its fit, so the rows until the next try are the
-//! recursion's from it. A try commits where every row's leverage is at most
-//! 1/16 and the rows are 16 a degree of freedom (or the bulk's rule), and
-//! the one-pass recursion run since the last try is within a quarter of a
-//! standard error of the try's batch fit `b`,
+//! not committed installs its fit and the sums of its rows at it, whose
+//! maximum it is, so the rows until the next try are the recursion's from
+//! it. A try commits where every row's leverage is at most 1/16 and the
+//! rows are 16 a degree of freedom (or the bulk's rule), and the one-pass
+//! recursion run since the last try is within a quarter of a standard
+//! error of the try's batch fit `b`,
 //!
 //! ```text
 //! L² = (ψ_rec − b)' I(b) (ψ_rec − b) / u ≤ 1/16       u the weights' own size
 //! ```
 //!
-//! or, under decay, where the last try's rows have kept at most 7.5% of
-//! their weight ([`crate::refit_rule::plateaued`]). The first try does not
-//! commit. A commit sets `ψ = b`, `G = I(b)` and frees the buffer. A buffer
-//! that fills the room `max_state_bytes` leaves it first slides: its oldest
-//! quarter is frozen at the try's fit as the quadratic that stands for
-//! those rows' log-likelihood there,
+//! or, under decay, wherever the last try's rows have kept at most 7.5% of
+//! their weight ([`crate::refit_rule::plateaued`]): under a half-life the
+//! rows' Kish count stops near 2.9 half-lives, so a short one would never
+//! meet the leverage rule. The first try does not commit. A commit sets `ψ
+//! = b`, the sums to its rows' at `b`, and frees the buffer. A buffer that
+//! fills the room `max_state_bytes` leaves it first slides: its oldest
+//! quarter is frozen at the try's fit into sums of the same form, `G̃_f`,
+//! `h_f` and `n_f`, that stand for those rows' log-likelihood as
 //!
 //! ```text
-//! G_f = Σ v I_i(b),     h_f = Σ v (s_i(b) + I_i(b) b),     ℓ_f(ψ) = h_f'ψ − ½ ψ'G_f ψ
+//! ℓ_f(ψ) = h_f'ψ − ½ ψ'G̃_f ψ + n_f ln θ
 //! ```
 //!
-//! decayed as the rows' weights are, and every later try fits the rows held
-//! beside it, committing where its replay passes or the plateau holds. A
-//! room reached with no fit taken drops its oldest quarter, named
-//! `above_max_state_bytes`.
+//! (exactly for the exact rows), decayed as the rows' weights are, and
+//! every later try fits the rows held beside it, committing where its
+//! replay passes or the plateau holds. A room reached with no fit taken
+//! drops its oldest quarter, named `above_max_state_bytes`.
 //!
-//! **What a row reports.** Per target, before the row: `pred`, the latent
-//! mean `x̃'β + o`; the censored mean `E[y | x]`, the mean of the target as
-//! it is seen, clamped to the limits; and `P(censored)`, the chance it is at
-//! or past a limit:
+//! **The gate.** A fit is served where its estimation error inflates the
+//! row's error over the noise by at most `max_error_inflation` (√2 by
+//! default), read as
+//!
+//! ```text
+//! √(1 + max(q / (n_e − q − 1),  u a'I⁻¹a))
+//! ```
+//!
+//! with `q = k + 2` the fit's numbers, `n_e` the Kish count `(Σw)²/Σw²` of
+//! the exact rows (which alone carry `σ`; infinite at `n_e ≤ q + 1`), `a =
+//! (z, −z'γ/θ)`, so that `a'I⁻¹a/θ²` is the estimation variance of the
+//! row's latent mean, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
+//! at `ψ`, and `u = Σw²/Σw` of the rows learned. The first is the bound a
+//! linear fit of `q` numbers reads on its rows, the second the row's own:
+//! neither alone keeps a fit of a few rows from being served, after the
+//! start, after a gap or after a stretch of censored rows. It reads the
+//! rows in hand, so it opens again by itself; under a half-life short
+//! enough that the exact rows never number `2q + 1`, it never opens. A
+//! target with no fit reads not a number and is withheld for the start's
+//! own reason.
+//!
+//! **What a row reports.** Per target, before the row: `pred`, the
+//! censored mean `E[y | x]`, the mean of the target as it is seen, clamped
+//! to the limits, so that `resid` is centered as any regression's is; the
+//! latent mean `μ = x̃'β + o`; `P(censored)`, the chance the target is at or
+//! past a limit; and `σ`:
 //!
 //! ```text
 //! E[y | x] = μ + σ G((L − μ)/σ) − σ G((μ − U)/σ),   G(a) = a Φ(a) + φ(a)
 //! P(censored) = Φ((L − μ)/σ) + Φ((μ − U)/σ)
 //! ```
 //!
-//! (a side without a limit adds nothing). `coef` is `β = γ/θ` then `σ =
-//! 1/θ`. A row whose limits are not ordered (left at or above right) is
-//! predicted and teaches nothing; its two censored outputs are null.
+//! (a side without a limit adds nothing), and on a row whose target is
+//! exact its standardized residual `(y − μ)/σ`, under the model a standard
+//! normal cut at the limits' own `(L − μ)/σ` and `(U − μ)/σ`; a censored
+//! target has none. `coef` is `β = γ/θ` then `σ = 1/θ`. A
+//! row whose limits are not ordered (left at or above right) teaches
+//! nothing and has no censored mean: its prediction is withheld, named
+//! `outside_link_range`.
 //!
 //! **Class: approximate.** The one-pass fit follows the decayed maximum of
-//! the likelihood, not to the bit: each row's curvature is frozen at the
-//! fit before it.
+//! the likelihood, not to the bit: each censored row's expansion is taken
+//! at the fit before it.
 //!
 //! **Weights.** `n_eff` is the decayed weight before the row (hard rule 8);
 //! each target's own weight, of the rows that carried it, gates its
@@ -120,10 +160,10 @@
 //! scaled, its maximum is not, and the decrement, the replay and the
 //! leverages are read in the weights' own size.
 //!
-//! **State.** Per target `ψ` and `G`, `8 (k + 2)(k + 5)/2` bytes, the frozen
-//! sums' as many again while the buffer slides, and the buffer until the
-//! start commits: `8 (k + 3)` bytes a row, within the room `max_state_bytes`
-//! leaves.
+//! **State.** Per target `ψ`, `G̃`, `h` and `nₑ`, `8 ((k + 2)(k + 3)/2 + 2(k +
+//! 2) + 1)` bytes, the frozen sums' as many again while the buffer slides,
+//! the gate's three sums, and the buffer until the start commits: `8 (k +
+//! 3)` bytes a row, within the room `max_state_bytes` leaves.
 
 use serde::{Deserialize, Serialize};
 
@@ -139,6 +179,9 @@ mod tests;
 
 #[cfg(test)]
 mod refit_tests;
+
+#[cfg(test)]
+mod sums_tests;
 
 use fit::{Design, EXACT, LEFT, RIGHT, at};
 
@@ -237,12 +280,12 @@ impl TobitCfg {
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
-        // `ψ`, `G`, the frozen `G_f` and `h_f`, and 16 numbers of counts,
-        // weights and shares a target; 4 shared.
+        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 21 numbers of
+        // counts, weights and shares a target; 4 shared.
         let per = packed
             .checked_mul(2)?
-            .checked_add(np.checked_mul(2)?)?
-            .checked_add(16)?;
+            .checked_add(np.checked_mul(3)?)?
+            .checked_add(21)?;
         (self.n_targets as u64)
             .checked_mul(per)?
             .checked_add(4)?
@@ -403,13 +446,17 @@ struct Start {
     kept: f64,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     kept_mid: f64,
-    /// Rows frozen into `frozen_gram` and `frozen_score`, and their weight.
+    /// Rows frozen into `frozen_gram`, `frozen_score` and `frozen_exact`
+    /// (`G̃_f`, `h_f` and `n_f`, [`fit::sums`] at the fit that froze them),
+    /// and their weight.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     frozen: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     frozen_gram: Vec<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     frozen_score: Vec<f64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    frozen_exact: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     frozen_w: f64,
     /// Rows the room dropped with no fit to freeze them at.
@@ -440,6 +487,7 @@ impl Start {
             frozen: 0,
             frozen_gram: Vec::new(),
             frozen_score: Vec::new(),
+            frozen_exact: 0.0,
             frozen_w: 0.0,
             dropped: 0,
             done: false,
@@ -460,8 +508,11 @@ pub struct Tobit {
     cfg: TobitCfg,
     /// Per target `ψ = (γ, θ)`; empty until the start takes a fit.
     psi: Vec<Vec<f64>>,
-    /// Per target the information `G`, packed lower; empty with `psi`.
+    /// Per target the sums `G̃`, packed lower, and `h`, and `nₑ` (the module
+    /// docs, *The recursion*); empty, and 0, with `psi`.
     gram: Vec<Vec<f64>>,
+    score: Vec<Vec<f64>>,
+    exact: Vec<f64>,
     start: Vec<Start>,
     /// The weight before the row, decayed: `n_eff`.
     w_sum: f64,
@@ -475,7 +526,13 @@ pub struct Tobit {
     /// every one is 1.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
-    /// Rows whose step found no factor of `G`.
+    /// Per target, of every row learned, decayed: the exact rows' `Σw` and
+    /// `Σw²`, and all the rows' `Σw²`, for the noise gate (the module docs,
+    /// *The gate*).
+    exact_w: Vec<f64>,
+    exact_w2: Vec<f64>,
+    w2: Vec<f64>,
+    /// Rows whose step found no factor of `G̃`.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     solve_failures: u64,
     /// The first target whose buffer reached its room, not yet said.
@@ -489,14 +546,30 @@ pub struct Tobit {
     tried: Vec<refit::Tried>,
 }
 
-/// The scratch a row works in.
+/// The scratch a row works in, and per target the factor of `G̃` as the
+/// state holds it, where the last step made one (`fac_ok`): the gate reads
+/// it, else factors `G̃` itself, to the same bits.
 #[derive(Debug, Clone, Default)]
 struct Work {
     w: Vec<f64>,
-    s: Vec<f64>,
-    l: Vec<f64>,
+    a: Vec<f64>,
     extra: Vec<f64>,
+    fac: Vec<Vec<f64>>,
+    fac_ok: Vec<bool>,
     fit: fit::Work,
+}
+
+thread_local! {
+    /// Scratch for the gate's `&self` read: a factor where the step left
+    /// none, and the row's `a`.
+    static GATE_BUFS: std::cell::Cell<Option<Box<GateBufs>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[derive(Default)]
+struct GateBufs {
+    l: Vec<f64>,
+    a: Vec<f64>,
 }
 
 /// Equal states: the scratch and an unsaid notice are no part of one.
@@ -505,7 +578,12 @@ impl PartialEq for Tobit {
         self.cfg == o.cfg
             && self.psi == o.psi
             && self.gram == o.gram
+            && self.score == o.score
+            && self.exact == o.exact
             && self.start == o.start
+            && self.exact_w == o.exact_w
+            && self.exact_w2 == o.exact_w2
+            && self.w2 == o.w2
             && self.w_sum == o.w_sum
             && self.w_target == o.w_target
             && self.kish == o.kish
@@ -552,7 +630,12 @@ impl Tobit {
         let mut t = Self {
             psi: vec![Vec::new(); m],
             gram: vec![Vec::new(); m],
+            score: vec![Vec::new(); m],
+            exact: vec![0.0; m],
             start: vec![Start::new(); m],
+            exact_w: vec![0.0; m],
+            exact_w2: vec![0.0; m],
+            w2: vec![0.0; m],
             w_sum: 0.0,
             w_target: vec![0.0; m],
             kish: Default::default(),
@@ -570,8 +653,11 @@ impl Tobit {
 
     fn ensure_work(&mut self) {
         let np = self.cfg.n_params();
+        let m = self.cfg.n_targets;
         self.work.w.resize(np, 0.0);
-        self.work.s.resize(np, 0.0);
+        self.work.a.resize(np, 0.0);
+        self.work.fac.resize(m, Vec::new());
+        self.work.fac_ok.resize(m, false);
         self.work.fit.ensure(np);
     }
 
@@ -694,16 +780,28 @@ impl Tobit {
         (sigma * d.zg(f, psi) + o, sigma)
     }
 
-    /// The row's read before it is learned: each target's latent mean where
-    /// it has a fit and meets its floor, into `pred`, and its censored mean
-    /// and chance of censoring into `extra` (`2m`, NaN where not read).
-    fn read_into(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, extra: &mut Vec<f64>) {
+    /// The row's read before it is learned, into `pred` and `extra` (the
+    /// module docs, *What a row reports*): per target with a fit that meets
+    /// its floor, the censored mean in `pred`, and in `extra` (`4m`, NaN where
+    /// not read) the latent means, the chances of censoring, the spreads `σ`
+    /// and, where `y` carries the target exactly, its standardized residual
+    /// `(y − μ)/σ`. `true` where a target with a fit is withheld because the
+    /// row's limits are not ordered, so it has no censored mean.
+    fn read_into(
+        &self,
+        x: &[f64],
+        y: &[Option<f64>],
+        floor: f64,
+        pred: &mut Vec<f64>,
+        extra: &mut Vec<f64>,
+    ) -> bool {
         let m = self.cfg.n_targets;
         pred.clear();
         pred.resize(m, f64::NAN);
         extra.clear();
-        extra.resize(2 * m, f64::NAN);
+        extra.resize(4 * m, f64::NAN);
         let (f, o, lo, hi) = self.cfg.split(x);
+        let mut crossed = false;
         for j in 0..m {
             if !self.started(j) || !self.kish.meets(j, self.w_target[j], floor) {
                 continue;
@@ -712,13 +810,22 @@ impl Tobit {
             if !(mu.is_finite() && sigma.is_finite()) {
                 continue;
             }
-            pred[j] = mu;
-            if ordered(lo, hi) {
-                let (mean, prob) = fit::censored(mu, sigma, lo, hi);
-                extra[j] = mean;
-                extra[m + j] = prob;
+            if !ordered(lo, hi) {
+                crossed = true;
+                continue;
+            }
+            let (mean, prob) = fit::censored(mu, sigma, lo, hi);
+            pred[j] = mean;
+            extra[j] = mu;
+            extra[m + j] = prob;
+            extra[2 * m + j] = sigma;
+            if let Some(yj) = y.get(j).copied().flatten().filter(|v| v.is_finite())
+                && classify(yj, o, lo, hi).is_some_and(|(_, kind)| kind == EXACT)
+            {
+                extra[3 * m + j] = (yj - mu) / sigma;
             }
         }
+        crossed
     }
 
     /// Age target `j`'s state by the row's decay `lam`: `G`, the buffer's
@@ -727,9 +834,15 @@ impl Tobit {
         if lam == 1.0 {
             return;
         }
-        for g in self.gram[j].iter_mut() {
+        for g in self.gram[j].iter_mut().chain(self.score[j].iter_mut()) {
             *g *= lam;
         }
+        self.exact[j] *= lam;
+        self.work.fac_ok[j] = false;
+        let lam2 = lam * lam;
+        self.exact_w[j] *= lam;
+        self.exact_w2[j] *= lam2;
+        self.w2[j] *= lam2;
         let width = self.cfg.design().width();
         let s = &mut self.start[j];
         if s.done {
@@ -741,6 +854,7 @@ impl Tobit {
         for v in s.frozen_gram.iter_mut().chain(s.frozen_score.iter_mut()) {
             *v *= lam;
         }
+        s.frozen_exact *= lam;
         s.frozen_w *= lam;
         if s.tried > 0 {
             s.kept *= lam;
@@ -751,59 +865,106 @@ impl Tobit {
     }
 
     /// One recursion step of target `j` on a row (the module docs, *The
-    /// recursion*): `capped` holds the row's own move of `e` to 1.
-    fn recurse(&mut self, j: usize, f: &[f64], t: f64, kind: f64, w: f64, capped: bool) {
+    /// recursion*): the row's terms read at `ψ` added to the sums, and `ψ`
+    /// their maximum.
+    fn recurse(&mut self, j: usize, f: &[f64], t: f64, kind: f64, w: f64) {
         let d = self.cfg.design();
-        let (np, p) = (d.np(), d.p());
+        let np = d.np();
         let psi = &self.psi[j];
-        let theta = psi[p];
-        let Some(r) = fit::read_row(d.zg(f, psi), theta, t, kind) else {
+        let Some(r) = fit::read_row(d.zg(f, psi), psi[d.p()], t, kind) else {
             return;
         };
         let wk = &mut self.work;
         d.tilde(f, t, &mut wk.w);
-        let g = &mut self.gram[j];
-        let (gv, cv) = (w * r.g, w * r.c);
-        for i in 0..np {
-            wk.s[i] = gv * wk.w[i];
-            let ci = cv * wk.w[i];
-            for m in 0..=i {
-                g[at(i, m)] += ci * wk.w[m];
-            }
-        }
+        fit::add_row(np, &r, w, psi, &wk.w, &mut self.gram[j], &mut self.score[j]);
         if r.exact {
-            wk.s[p] += w / theta;
-            g[at(p, p)] += w / (theta * theta);
+            self.exact[j] += w;
         }
-        if !fit::factor(g, np, &mut wk.l) {
+        self.solve(j);
+    }
+
+    /// `ψ` of target `j` from its sums ([`fit::root`]), the factor of `G̃`
+    /// kept for the gate. A `G̃` with no factor counts a solve failure and
+    /// leaves `ψ` where it was; the sums keep every row.
+    fn solve(&mut self, j: usize) {
+        let np = self.cfg.n_params();
+        let wk = &mut self.work;
+        let l = &mut wk.fac[j];
+        if !fit::factor(&self.gram[j], np, l) {
+            wk.fac_ok[j] = false;
             self.solve_failures += 1;
             return;
         }
-        fit::chol_solve_in(&wk.l, np, &mut wk.s);
-        let mut scale = 1.0_f64;
-        if capped {
-            let moved: f64 = wk.w.iter().zip(&wk.s).map(|(a, b)| a * b).sum();
-            if moved.abs() > crate::glm::WAITING_CAP {
-                scale = crate::glm::WAITING_CAP / moved.abs();
+        wk.fac_ok[j] = true;
+        fit::root(
+            l,
+            np,
+            &self.score[j],
+            self.exact[j],
+            &mut wk.a,
+            &mut self.psi[j],
+        );
+    }
+
+    /// The gate's bound for target `j`: `q / (n_e − q − 1)`, `n_e` the Kish
+    /// count of the exact rows, infinite at `n_e ≤ q + 1` (the module docs,
+    /// *The gate*).
+    fn gate_bound(&self, j: usize) -> f64 {
+        let q = self.cfg.n_params() as f64;
+        let (s, s2) = (self.exact_w[j], self.exact_w2[j]);
+        let n = if s > 0.0 && s2 > 0.0 { s * s / s2 } else { 0.0 };
+        if n > q + 1.0 {
+            q / (n - q - 1.0)
+        } else {
+            f64::INFINITY
+        }
+    }
+
+    /// The gate's row form for target `j` at features `f`: `u a'I⁻¹a`, the
+    /// estimation variance of the row's latent mean over `σ²`, with `a =
+    /// (z, −z'γ/θ)`, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
+    /// at `ψ` and `u = Σw²/Σw` of the rows learned. Infinite where `G̃` has
+    /// no factor or the rows no weight.
+    fn gate_row(&self, j: usize, f: &[f64]) -> f64 {
+        let d = self.cfg.design();
+        let (np, p) = (d.np(), d.p());
+        let psi = &self.psi[j];
+        let theta = psi[p];
+        let u = self.w2[j] / self.w_target[j];
+        if !(u.is_finite() && u >= 0.0) {
+            return f64::INFINITY;
+        }
+        crate::scratch::lend(&GATE_BUFS, |b| {
+            let (own, a) = (&mut b.l, &mut b.a);
+            let l: &[f64] = if self.work.fac_ok.get(j).copied().unwrap_or(false) {
+                &self.work.fac[j]
+            } else if fit::factor(&self.gram[j], np, own) {
+                own
+            } else {
+                return f64::INFINITY;
+            };
+            a.resize(np, 0.0);
+            d.tilde(f, d.zg(f, psi) / theta, a);
+            // `θ` is the last number, so `I`'s factor is `G̃`'s with its
+            // last pivot grown by `nₑ/θ²`.
+            let mut quad = 0.0;
+            for i in 0..np {
+                let mut acc = a[i];
+                for m in 0..i {
+                    acc -= l[at(i, m)] * a[m];
+                }
+                let piv = if i == p {
+                    let lpp = l[at(p, p)];
+                    (lpp * lpp + self.exact[j] / (theta * theta)).sqrt()
+                } else {
+                    l[at(i, i)]
+                };
+                a[i] = acc / piv;
+                quad += a[i] * a[i];
             }
-        }
-        // `θ` moves by at most half of itself downward: the step is cut
-        // to land at `θ/2`.
-        if theta + scale * wk.s[p] < 0.5 * theta {
-            scale = -0.5 * theta / wk.s[p];
-        }
-        let psi = &mut self.psi[j];
-        if !wk
-            .s
-            .iter()
-            .zip(psi.iter())
-            .all(|(s, v)| (v + scale * s).is_finite())
-        {
-            return;
-        }
-        for (v, s) in psi.iter_mut().zip(&wk.s) {
-            *v += scale * s;
-        }
+            let h = u * quad;
+            if h.is_finite() { h } else { f64::INFINITY }
+        })
     }
 
     fn check_restored(&self) -> Result<(), StateError> {
@@ -813,12 +974,19 @@ impl Tobit {
         let packed = np * (np + 1) / 2;
         let shaped = self.psi.len() == m
             && self.gram.len() == m
+            && self.score.len() == m
+            && self.exact.len() == m
             && self.start.len() == m
             && self.w_target.len() == m
+            && self.exact_w.len() == m
+            && self.exact_w2.len() == m
+            && self.w2.len() == m
             && self.kish.fits(m)
             && crate::own_size::fits(&self.own_size, m)
-            && self.psi.iter().zip(&self.gram).all(|(p, g)| {
-                (p.is_empty() && g.is_empty()) || (p.len() == np && g.len() == packed)
+            && (0..m).all(|j| {
+                let (p, g, h) = (&self.psi[j], &self.gram[j], &self.score[j]);
+                (p.is_empty() && g.is_empty() && h.is_empty() && self.exact[j] == 0.0)
+                    || (p.len() == np && g.len() == packed && h.len() == np)
             })
             && self.start.iter().all(|s| {
                 s.rows.len() % width == 0
@@ -846,12 +1014,20 @@ impl Tobit {
         };
         if !self.psi.iter().flatten().all(finite)
             || !self.psi.iter().all(|v| v.is_empty() || v[p] > 0.0)
-            || !self.gram.iter().flatten().all(finite)
+            || !self.gram.iter().chain(&self.score).flatten().all(finite)
             || !non_negative(&self.w_sum)
-            || !self.w_target.iter().all(non_negative)
+            || !self
+                .w_target
+                .iter()
+                .chain(&self.exact)
+                .chain(&self.exact_w)
+                .chain(&self.exact_w2)
+                .chain(&self.w2)
+                .all(non_negative)
             || !self.start.iter().all(|s| {
                 kinds(s)
                     && s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
+                    && non_negative(&s.frozen_exact)
                     && non_negative(&s.frozen_w)
                     && (0.0..=1.0).contains(&s.kept)
                     && (0.0..=1.0).contains(&s.kept_mid)
@@ -867,6 +1043,11 @@ impl Tobit {
 }
 
 impl OnlineModel for Tobit {
+    /// The state as it stands, each target's start buffer included.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.state_bytes())
+    }
+
     fn own_reason(&self) -> Reason {
         for (j, s) in self.start.iter().enumerate() {
             if !self.started(j) {
@@ -879,6 +1060,42 @@ impl OnlineModel for Tobit {
             }
         }
         Reason::None
+    }
+
+    /// Per target `√(1 + q/(n_e − q − 1))`, the gate's bound on the exact
+    /// rows (the module docs, *The gate*); infinite with no fit.
+    fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.extend((0..self.cfg.n_targets).map(|j| {
+            if self.started(j) {
+                (1.0 + self.gate_bound(j)).sqrt()
+            } else {
+                f64::INFINITY
+            }
+        }));
+        true
+    }
+
+    /// Per target `√(1 + max(q/(n_e − q − 1), u a'I⁻¹a))` for the row's
+    /// features (the module docs, *The gate*); NaN with no fit, which the
+    /// model withholds under its own reason.
+    fn error_inflation_gate_into(
+        &self,
+        x: &[f64],
+        _d_clock: f64,
+        out: &mut Vec<f64>,
+        _limit: f64,
+    ) -> bool {
+        let (f, ..) = self.cfg.split(x);
+        out.clear();
+        out.extend((0..self.cfg.n_targets).map(|j| {
+            if self.started(j) {
+                (1.0 + self.gate_bound(j).max(self.gate_row(j, f))).sqrt()
+            } else {
+                f64::NAN
+            }
+        }));
+        true
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
@@ -916,7 +1133,11 @@ impl OnlineModel for Tobit {
         let lam = self.cfg.decay.factor(d_clock);
         let n_eff = self.w_sum;
         let mut extra = std::mem::take(&mut self.work.extra);
-        self.read_into(x, self.cfg.min_weight, &mut out.pred, &mut extra);
+        if self.read_into(x, y, self.cfg.min_weight, &mut out.pred, &mut extra)
+            && out.withheld == Reason::None
+        {
+            out.withheld = Reason::OutsideLinkRange;
+        }
         let (f, o, lo, hi) = self.cfg.split(x);
         let row_ordered = ordered(lo, hi);
         for (j, yj) in y.iter().enumerate().take(m) {
@@ -931,6 +1152,12 @@ impl OnlineModel for Tobit {
                 continue;
             };
             crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
+            let w2 = weight * weight;
+            if kind == EXACT {
+                self.exact_w[j] += weight;
+                self.exact_w2[j] += w2;
+            }
+            self.w2[j] += w2;
             self.learn(j, f, t, kind, weight);
         }
         self.w_sum = lam * self.w_sum + weight;
@@ -972,13 +1199,23 @@ impl OnlineModel for Tobit {
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        self.predict_with(x, &[], d_clock)
+    }
+
+    /// [`Self::predict`] with the row's targets, which the standardized
+    /// residual of an exact row reads; nothing is learned from them.
+    fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
         let (mut pred, mut extra) = (Vec::new(), Vec::new());
-        self.read_into(x, self.cfg.min_weight, &mut pred, &mut extra);
+        let crossed = self.read_into(x, y, self.cfg.min_weight, &mut pred, &mut extra);
         Step {
-            withheld: Reason::None,
+            withheld: if crossed {
+                Reason::OutsideLinkRange
+            } else {
+                Reason::None
+            },
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
             pred,

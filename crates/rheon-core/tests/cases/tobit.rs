@@ -6,8 +6,9 @@
 //! taken; limits and an offset read from columns, Kish's floor on; a start
 //! withheld as not identified (a constant feature), as not converged
 //! (exact rows on a line, whose likelihood has no maximum), and at its
-//! room with rows dropped; and a start that slides at its room, its oldest
-//! rows frozen into sums. Kept apart from `cases/mod.rs` to hold that file
+//! room with rows dropped; a fit across a clock gap of sixty half-lives,
+//! whose next rows find no factor; and a start that slides at its room,
+//! its oldest rows frozen into sums. Kept apart from `cases/mod.rs` to hold that file
 //! under the repository's source-size cap.
 
 use super::*;
@@ -25,13 +26,17 @@ enum Shape {
     Constant,
     /// Each target exactly `3 + 0.5 x0`: a likelihood with no maximum.
     Line,
+    /// The rows as they are, each of the harness's clock gaps (a step of 9)
+    /// made 600, sixty of the cases' half-lives: the sums fade below the
+    /// next rows' and `G̃` has no factor until they number the fit's.
+    Gap,
 }
 
 struct Shaped(Tobit, Shape);
 
 fn reshape(shape: Shape, r: &Row) -> (Vec<f64>, Vec<Option<f64>>) {
     match shape {
-        Shape::Plain => (r.x.clone(), r.y.clone()),
+        Shape::Plain | Shape::Gap => (r.x.clone(), r.y.clone()),
         Shape::Columns => {
             let o = 0.5 * r.x[0];
             let mut x = r.x.clone();
@@ -49,7 +54,12 @@ fn reshape(shape: Shape, r: &Row) -> (Vec<f64>, Vec<Option<f64>>) {
 impl Run for Shaped {
     fn step(&mut self, r: &Row) -> Out {
         let (x, y) = reshape(self.1, r);
-        out_of(self.0.step(&x, &y, r.d, r.w))
+        let d = if matches!(self.1, Shape::Gap) && r.d == 9.0 {
+            600.0
+        } else {
+            r.d
+        };
+        out_of(self.0.step(&x, &y, d, r.w))
     }
 
     fn state(&self) -> State {
@@ -185,6 +195,16 @@ pub(super) fn cases() -> Vec<Case> {
             false,
             Targets::Linear(2),
             80
+        ),
+        // A fit taken, then a clock gap of sixty half-lives: the rows after
+        // it find no factor of the faded sums (`solve_failures`).
+        shaped!(
+            "tobit_gap",
+            cfg(),
+            Shape::Gap,
+            false,
+            Targets::Linear(2),
+            40
         ),
         // A realistic stream at its room before its leverages settle: the
         // oldest rows frozen into sums, the buffer sliding (it commits at

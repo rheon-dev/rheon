@@ -7,14 +7,20 @@ withholding reasons). Here:
 
 - the fit against the Amemiya (1973) likelihood, written below from the
   paper and maximized by ``scipy.optimize``, with no decay and at decayed
-  weights ``w * lam ** age``, in both one- and two-limit forms and with
-  limit and offset columns;
-- a seeded grid against the simulation's true parameters, in the oracle
-  ledger;
+  weights ``w * lam ** age`` (half-lives 30 to 5,000 rows, across a gap,
+  after a stretch all at the limit), with one row far out and on ``t(3)``
+  noise, in both one- and two-limit forms and with limit and offset
+  columns;
+- a seeded grid against scipy's maximum and the simulation's true
+  parameters, in the oracle ledger;
+- ``pred`` as the censored mean, ``latent_mean``, ``p_censored``,
+  ``sigma`` and ``zscore`` at the model's own fit, and the residual metrics
+  and conformal interval read on ``pred``;
 - the stream contracts: out-of-sample predictions, chunk invariance, save
   and resume to the bit, a zero-weight row, a null target;
 - the start withholding with a reason while the rows do not identify the
-  fit, and refusals by name.
+  fit, the noise gate, ``max_state_bytes``, ``check()``'s ``past_limit``,
+  and refusals by name.
 """
 
 from __future__ import annotations
@@ -163,8 +169,8 @@ FEATURES = ["x0", "x1"]
 def test_no_decay_is_scipys_maximum_of_amemiyas_likelihood(limits):
     """Without a decay every learned row counts alike, as in a batch fit: the
     one-pass fit after 6,000 rows is the likelihood's maximum within 0.05 of
-    a standard error in every coefficient and ``sigma`` (measured: left 0.004,
-    right 0.009, both 0.011 standard errors)."""
+    a standard error in every coefficient and ``sigma`` (measured: left 0.024,
+    right 0.006, both 0.018 standard errors)."""
     df = _censored(6_000, 1, **limits)
     w = np.ones(df.height)
     mle = _mle(df, FEATURES, w, **limits)
@@ -174,22 +180,113 @@ def test_no_decay_is_scipys_maximum_of_amemiyas_likelihood(limits):
     assert gap.max() < 0.05, (gap, mle)
 
 
-@pytest.mark.parametrize("half_life", [500.0, 1_500.0, 5_000.0])
-def test_decayed_weights_are_scipys_maximum_at_those_weights(half_life):
-    """At a half-life, the fit after the last of 6,000 rows is the maximum of
-    the likelihood at weights ``lam ** age``, within 0.05 of a standard error
-    at those weights' own size (measured: at most 0.011, 0.015 and 0.019 at
-    half-lives of 500, 1,500 and 5,000 rows)."""
-    df = _censored(6_000, 2)
-    age = df["t"].to_numpy()[-1] - df["t"].to_numpy()
-    w = 0.5 ** (age / half_life)
+def _decayed_gap(df: pl.DataFrame, half_life: float) -> np.ndarray:
+    """The fit after the last row against scipy's maximum at the weights
+    ``0.5 ** (age / half_life)``, age read on the clock ``t``, in standard
+    errors at those weights' own size."""
+    t = df["t"].to_numpy()
+    w = 0.5 ** ((t[-1] - t) / half_life)
     mle = _mle(df, FEATURES, w, left=0.0)
     se = _se(df, FEATURES, mle, w, left=0.0)
     spec = rp.spec.tobit(
-        "m", targets=["y"], features=FEATURES, clock="t", gap_cap=1.0, half_life=half_life
+        "m", targets=["y"], features=FEATURES, clock="t", gap_cap=1e12, half_life=half_life
     )
+    return np.abs(_ours(df, spec) - mle) / se
+
+
+@pytest.mark.parametrize(
+    ("half_life", "bound"),
+    [(30.0, 0.1), (100.0, 0.1), (500.0, 0.05), (1_500.0, 0.05), (5_000.0, 0.05)],
+)
+def test_decayed_weights_are_scipys_maximum_at_those_weights(half_life, bound):
+    """At a half-life, the fit after the last of 6,000 rows is the maximum of
+    the likelihood at weights ``lam ** age``, within 0.05 of a standard error
+    at those weights' own size from 500 rows up (measured: at most 0.013,
+    0.017 and 0.021 at half-lives of 500, 1,500 and 5,000 rows), and within
+    0.1 at 30 and 100, where the weights are those of a few hundred rows
+    (measured: 0.028 and 0.041 here, 0.057 at most over seeds 2 to 4)."""
+    gap = _decayed_gap(_censored(6_000, 2), half_life)
+    assert gap.max() < bound, gap
+
+
+def _with_clock(df: pl.DataFrame, at: int, jump: float) -> pl.DataFrame:
+    t = np.arange(df.height, dtype=float)
+    t[at:] += jump
+    return df.with_columns(t=pl.Series(t))
+
+
+@pytest.mark.parametrize(("at", "bound"), [(3_000, 0.1), (5_700, 0.35)])
+def test_after_a_gap_the_fit_is_the_maximum_at_the_decayed_weights(at, bound):
+    """A clock gap of ten half-lives (200 rows) decays every sum alike: the
+    fit is still the maximum of the decayed likelihood, the rows before the
+    gap at their weights after it. 3,000 rows on, within 0.1 of a standard
+    error (measured 0.03 over seeds 2 to 4); 300 rows on, within 0.35
+    (measured 0.09 to 0.29), where the censored rows' expansions were read
+    at the fits of the first few rows after the gap and the weights are
+    those of about 600 rows."""
+    df = _with_clock(_censored(6_000, 3), at, 2_000.0)
+    gap = _decayed_gap(df, 200.0)
+    assert gap.max() < bound, gap
+
+
+def test_a_stretch_all_at_the_limit_leaves_the_maximum_in_place():
+    """500 rows (five half-lives) whose mean is 12 noise deviations below
+    the limit, every one censored, then 1,000 ordinary rows: the fit is the
+    decayed likelihood's maximum within 0.1 of a standard error (measured
+    0.05 at most over seeds 2 to 4). The exact rows' ``n_e ln theta`` is
+    held exactly, so the stretch only fades it and ``sigma`` does not run."""
+    rng = np.random.default_rng(3)
+    n = 3_500
+    x = rng.standard_normal((n, 2))
+    i = np.arange(n)
+    level = np.where((i >= 2_000) & (i < 2_500), -12.5, -0.5)
+    y = np.maximum(0.0, level + x @ np.array([1.0, -0.7]) + rng.standard_normal(n))
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y, "t": i.astype(float)})
+    gap = _decayed_gap(df, 100.0)
+    assert gap.max() < 0.1, gap
+
+
+@pytest.mark.parametrize(("z", "bound"), [(30.0, 0.1), (100.0, 0.4)])
+def test_one_row_far_out_keeps_its_score(z, bound):
+    """One exact row ``z`` noise deviations above its mean at row 3,000 of
+    6,000, no decay: the fit at the end is scipy's maximum of the same rows
+    within 0.1 of a standard error at 30 (measured 0.06) and 0.4 at 100
+    (measured 0.28 to 0.33, the censored rows' expansions read while
+    ``sigma`` was raised by the row). The row's whole score is kept: a fit
+    that cut it was 0.8 and 20 standard errors off."""
+    df = _censored(6_000, 3)
+    y = df["y"].to_numpy().copy()
+    y[3_000] = max(y[3_000], 0.0) + z
+    df = df.with_columns(y=pl.Series(y))
+    w = np.ones(df.height)
+    mle = _mle(df, FEATURES, w, left=0.0)
+    se = _se(df, FEATURES, mle, w, left=0.0)
+    spec = rp.spec.tobit("m", targets=["y"], features=FEATURES, half_life=float("inf"))
     gap = np.abs(_ours(df, spec) - mle) / se
-    assert gap.max() < 0.05, (gap, mle)
+    assert gap.max() < bound, gap
+
+
+@pytest.mark.parametrize("half_life", [float("inf"), 200.0])
+def test_heavy_tailed_noise_is_still_the_maximum_of_the_same_likelihood(half_life):
+    """Noise from Student's t with 3 degrees of freedom, where the normal
+    likelihood is the wrong one: the one-pass fit is still that likelihood's
+    maximum on the same rows within 0.1 of a standard error, with no decay
+    and at a half-life of 200 rows (measured 0.034 and 0.028 at most over
+    seeds 2 to 4)."""
+    rng = np.random.default_rng(3)
+    n = 6_000
+    x = rng.standard_normal((n, 2))
+    y = np.maximum(0.0, -0.5 + x @ np.array([1.0, -0.7]) + rng.standard_t(3, n))
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y, "t": np.arange(n, dtype=float)})
+    if math.isinf(half_life):
+        w = np.ones(n)
+        mle = _mle(df, FEATURES, w, left=0.0)
+        se = _se(df, FEATURES, mle, w, left=0.0)
+        spec = rp.spec.tobit("m", targets=["y"], features=FEATURES, half_life=half_life)
+        gap = np.abs(_ours(df, spec) - mle) / se
+    else:
+        gap = _decayed_gap(df, half_life)
+    assert gap.max() < 0.1, gap
 
 
 def test_under_drift_the_decayed_fit_follows_with_the_one_pass_lag():
@@ -220,7 +317,7 @@ def test_under_drift_the_decayed_fit_follows_with_the_one_pass_lag():
 def test_limit_and_offset_columns_are_the_likelihood_at_each_rows_own():
     """Each row's limits from columns and a known part of its mean from an
     offset: the fit is scipy's maximum of the same likelihood within 0.05 of
-    a standard error (measured 0.006), and the offset's coefficient is held
+    a standard error (measured 0.013), and the offset's coefficient is held
     at 1."""
     rng = np.random.default_rng(3)
     n = 5_000
@@ -243,10 +340,17 @@ def test_limit_and_offset_columns_are_the_likelihood_at_each_rows_own():
     assert np.abs(ours - mle).max() / se < 0.05, (ours, mle)
 
 
-def test_censored_mean_and_chance_are_the_models_own_at_its_fit():
-    """``censored_mean`` and ``p_censored`` read off ``pred`` and ``sigma``
-    before the row are scipy's ``E[max(L, min(U, mu + s Z))]`` by quadrature
-    and ``Phi((L - mu)/s) + Phi((mu - U)/s)``, to 1e-12."""
+def test_pred_is_the_censored_mean_and_its_chance_the_models_own_at_its_fit():
+    """``pred`` and ``p_censored``, read off ``latent_mean`` and ``sigma``
+    before the row, are ``E[max(L, min(U, mu + s Z))]`` and ``Phi((L - mu)/s)
+    + Phi((mu - U)/s)`` by scipy, to 1e-12; ``sigma`` is the fit's own
+    before the row, ``coef``'s last, to the bit; ``zscore`` is ``(y -
+    mu)/s`` on a row whose target is between its limits and null on one at a
+    limit, and its probability under the normal cut at the limits' own
+    z-scores is uniform (its mean within four standard errors of 1/2,
+    measured 0.09 to 2.8 of them over seeds 4 to 11, and its standard
+    deviation within 0.03 of ``1/sqrt(12)``); and ``resid`` about the censored mean is centered (its
+    mean over the last 2,000 rows within three of its standard errors)."""
     df = _censored(3_000, 4, left=-0.5, right=1.0)
     spec = rp.spec.tobit(
         "m",
@@ -256,12 +360,16 @@ def test_censored_mean_and_chance_are_the_models_own_at_its_fit():
         right=1.0,
         half_life=float("inf"),
         coef_every=0,
+        emit_sigma=True,
+        emit_zscore=True,
     )
     out = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("m")
     coefs = out["coef"].to_list()
+    y = df["y"].to_numpy()
     for row in (1_000, 2_000, 2_999):
         sigma = coefs[row - 1][-1]
-        mu = out["pred_y"][row]
+        assert out["sigma_y"][row] == sigma
+        mu = out["latent_mean_y"][row]
         lo_z, hi_z = (-0.5 - mu) / sigma, (1.0 - mu) / sigma
         p = stats.norm.cdf(lo_z) + stats.norm.sf(hi_z)
         mean = (
@@ -271,7 +379,25 @@ def test_censored_mean_and_chance_are_the_models_own_at_its_fit():
             + sigma * (stats.norm.pdf(lo_z) - stats.norm.pdf(hi_z))
         )
         assert abs(out["p_censored_y"][row] - p) < 1e-12
-        assert abs(out["censored_mean_y"][row] - mean) < 1e-12
+        assert abs(out["pred_y"][row] - mean) < 1e-12
+    z = out["zscore_y"].to_numpy()
+    exact = (y > -0.5) & (y < 1.0)
+    rows = np.arange(len(y)) >= 1_000
+    np.testing.assert_allclose(
+        z[exact & rows],
+        (y - out["latent_mean_y"].to_numpy())[exact & rows]
+        / out["sigma_y"].to_numpy()[exact & rows],
+        rtol=1e-12,
+    )
+    assert out["zscore_y"].filter(pl.Series(~exact)).null_count() == int((~exact).sum())
+    mu = out["latent_mean_y"].to_numpy()[exact & rows]
+    s = out["sigma_y"].to_numpy()[exact & rows]
+    a, b = stats.norm.cdf((-0.5 - mu) / s), stats.norm.cdf((1.0 - mu) / s)
+    u = (stats.norm.cdf(z[exact & rows]) - a) / (b - a)
+    assert abs(u.mean() - 0.5) < 4 / math.sqrt(12 * len(u)), u.mean()
+    assert abs(u.std() - 12**-0.5) < 0.03, u.std()
+    r = out["resid_y"].to_numpy()[1_000:]
+    assert abs(r.mean()) < 3 * r.std() / math.sqrt(len(r)), (r.mean(), r.std())
 
 
 # --- the grid against the simulation's truth -------------------------------
@@ -296,23 +422,33 @@ ledger.guard("truth", lambda: [_grid(s)[0] for s in GRID_SEEDS], oracles=["scipy
 def test_truth_30_seed_grid():
     """Per seed, the largest gap of any coefficient or ``sigma`` from scipy's
     maximum of the same rows' likelihood, in standard errors (what the
-    one-pass recursion costs; measured: the worst seed 0.16, in ``sigma``,
-    the median 0.016), and from the simulation's true parameters (the
-    estimate's own error, the largest of four about-normal draws: measured
-    from 0.55 to 2.40, a median of 1.4)."""
+    one-pass recursion costs; measured: the worst seed 0.062, the median
+    0.020). And against the simulation's true parameters,
+    each parameter's signed gap in standard errors, which is about a
+    standard normal draw a seed if the fit is unbiased and its standard
+    error right: its mean over the 30 seeds is held within ``3/sqrt(30) =
+    0.55`` of 0 and its root mean square within 0.7 to 1.3 of 1. A bias of
+    one standard error fails the first on every draw of the seeds
+    (measured: means -0.17 to -0.09, root mean squares 0.86 to 1.06). The
+    ledger records the four means and the four root mean squares."""
     truth = np.array([*GRID_BETA, 1.0])
-    to_mle, to_truth = [], []
+    to_mle, signed = [], []
     for seed in GRID_SEEDS:
         ours, df = _grid(seed)
         w = np.ones(df.height)
         mle = _mle(df, FEATURES, w, left=0.0)
         se = _se(df, FEATURES, mle, w, left=0.0)
         to_mle.append(float(np.max(np.abs(ours - mle) / se)))
-        to_truth.append(float(np.max(np.abs(ours - truth) / se)))
+        signed.append((ours - truth) / se)
+    gaps = np.array(signed)
+    mean = gaps.mean(axis=0)
+    rms = np.sqrt((gaps**2).mean(axis=0))
     ledger.record("truth", "gap_to_scipy_in_se", to_mle, ideal=0.0)
-    ledger.record("truth", "gap_to_truth_in_se", to_truth, ideal=0.0)
+    ledger.record("truth", "mean_signed_gap_to_truth_in_se", mean.tolist(), ideal=0.0)
+    ledger.record("truth", "rms_gap_to_truth_in_se", rms.tolist(), ideal=1.0)
     assert max(to_mle) < 0.25, to_mle
-    assert max(to_truth) < 4.0, to_truth
+    assert np.abs(mean).max() < 3 / math.sqrt(len(GRID_SEEDS)), mean
+    assert ((rms > 0.7) & (rms < 1.3)).all(), rms
 
 
 # --- the stream contracts --------------------------------------------------
@@ -348,7 +484,7 @@ def test_prediction_is_out_of_sample():
         pl.when(pl.int_range(pl.len()) == 1_200).then(50.0).otherwise(pl.col("y")).alias("y")
     )
     moved = rp.ModelBank([spec]).fit_predict(poked).unnest("m")
-    cols = ["pred_y", "censored_mean_y", "p_censored_y", "weight_sum", "withheld_reason"]
+    cols = ["pred_y", "latent_mean_y", "p_censored_y", "weight_sum", "withheld_reason"]
     assert base.slice(1_200, 1).select(cols).equals(moved.slice(1_200, 1).select(cols))
     assert not base.slice(1_201, 1).select("pred_y").equals(moved.slice(1_201, 1).select("pred_y"))
 
@@ -367,10 +503,10 @@ def test_zero_weight_and_null_target_rows_teach_nothing(kind):
     i = pl.int_range(pl.len())
     if kind == "zero_weight":
         marked = df.with_columns(w=pl.when(i.is_in(drop)).then(0.0).otherwise(pl.col("w")))
-        cols = ["pred_y", "censored_mean_y", "p_censored_y", "weight_sum"]
+        cols = ["pred_y", "latent_mean_y", "p_censored_y", "weight_sum"]
     else:
         marked = df.with_columns(y=pl.when(i.is_in(drop)).then(None).otherwise(pl.col("y")))
-        cols = ["pred_y", "censored_mean_y", "p_censored_y"]
+        cols = ["pred_y", "latent_mean_y", "p_censored_y"]
     spec = _spec(weight="w", gap_cap=1e9)
     full = rp.ModelBank([spec]).fit_predict(marked).unnest("m")
     keep = i.is_in(drop).not_()
@@ -385,12 +521,18 @@ def test_zero_weight_and_null_target_rows_teach_nothing(kind):
 
 
 def test_the_start_withholds_with_a_reason_until_the_rows_identify_the_fit():
-    """Before the start's fit every row is withheld with a reason; a stream
+    """Before the start's fit every row is withheld with a reason, and after
+    it while the noise gate reads the fit's error above the noise; a stream
     that is all at its limit never identifies one, and says so."""
     df = _censored(600, 8)
     out = rp.ModelBank([_spec()]).fit_predict(df).unnest("m")
     reasons = set(out["withheld_reason"].drop_nulls().to_list())
-    assert reasons <= {"below_warm_rows", "not_identified", "not_converged"}, reasons
+    assert reasons <= {
+        "below_warm_rows",
+        "not_identified",
+        "not_converged",
+        "above_max_error_inflation",
+    }, reasons
     assert out["withheld_reason"][0] is not None
     assert out["withheld_reason"][-1] is None
     flat = df.with_columns(y=pl.lit(0.0))
@@ -418,3 +560,71 @@ def test_refusals_name_the_setting(kw, words):
     df = _censored(50, 9).with_columns(lo=pl.lit(-1.0), hi=pl.lit(2.0))
     with pytest.raises(ValueError, match=words):
         rp.ModelBank([rp.spec.tobit("m", targets=["y"], features=FEATURES, **kw)]).fit_predict(df)
+
+
+def test_the_noise_gate_shuts_on_a_fit_of_few_rows_and_opens_by_itself():
+    """The default ``max_error_inflation`` of ``sqrt(2)`` withholds the first
+    fits, whose own error is above the noise, and the fit of the few rows
+    after a gap of 20 half-lives; it opens again by itself, and every row
+    from the 300th after the gap is served. The first row after the gap is
+    served: a decay scales every sum alike and moves neither the fit nor
+    its error, and the gate shuts once the new rows outweigh the old. At
+    ``inf`` every fit taken is served."""
+    df = _with_clock(_censored(3_000, 11), 1_500, 20 * 200.0)
+    out = rp.ModelBank([_spec(half_life=200.0, gap_cap=1e12)]).fit_predict(df).unnest("m")
+    reason = out["withheld_reason"]
+    assert reason.slice(0, 1_500).to_list().count("above_max_error_inflation") > 0
+    after = reason.slice(1_500, 300).to_list()
+    assert after[0] is None and after[1] == "above_max_error_inflation", after[:5]
+    assert reason.slice(1_800).null_count() == df.height - 1_800
+    assert out["pred_y"].slice(1_800).null_count() == 0
+    free = _spec(half_life=200.0, gap_cap=1e12, max_error_inflation=float("inf"))
+    open_ = rp.ModelBank([free]).fit_predict(df).unnest("m")
+    assert "above_max_error_inflation" not in open_["withheld_reason"].to_list()
+    # `coef` is after the row, `pred` before it: each fit taken serves the next row.
+    assert open_["coef"].shift(1).is_not_null().equals(open_["pred_y"].is_not_null())
+
+
+def test_metrics_and_conformal_read_the_censored_mean():
+    """``pred`` is the target's own mean, so the residual metrics and the
+    conformal interval are taken as for any regression: the mean absolute
+    error is that of ``pred``, and the 90% interval covers about 90% of the
+    served rows' targets."""
+    df = _censored(4_000, 12)
+    spec = _spec(half_life=float("inf"), emit_metrics=["mae"], conformal=0.9)
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    served = out.filter(pl.col("pred_y").is_not_null()).slice(500)
+    y = df["y"].to_numpy()[-served.height :]
+    inside = (served["lo_y"].to_numpy() <= y) & (y <= served["hi_y"].to_numpy())
+    assert 0.86 < inside.mean() < 0.94, inside.mean()
+    err = np.abs(y - served["pred_y"].to_numpy())
+    assert served["mae_y"][-1] == pytest.approx(err.mean(), rel=0.1)
+
+
+def test_max_state_bytes_is_taken():
+    """``max_state_bytes`` bounds the start's buffer: a cap with room for
+    the fit's own state and a few rows is taken and runs, and the warning
+    of a refit at its room names the remedies ``tobit`` takes (it has no
+    ``refit_span``)."""
+    df = _censored(800, 13)
+    spec = _spec(max_state_bytes=4_096)
+    with pytest.warns(rp.ReadinessWarning, match="A larger max_state_bytes") as seen:
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    assert out.height == df.height
+    assert not any("refit_span" in str(w.message) for w in seen)
+
+
+def test_check_warns_of_a_target_past_a_fixed_limit():
+    """A target below its fixed ``left`` is read as censored there, its
+    value lost: ``check()`` says so, with the value seen and the limit."""
+    df = _censored(600, 14, left=None).with_columns(y=pl.col("y") - 0.5)
+    bank = rp.ModelBank([_spec()])
+    bank.fit_predict(df)
+    row = bank.check().filter(code="past_limit").row(0, named=True)
+    assert row["severity"] == "warning"
+    assert row["column"] == "y"
+    assert row["threshold"] == 0.0
+    assert row["value"] == pytest.approx(float(df["y"].min()))
+    clean = rp.ModelBank([_spec()])
+    clean.fit_predict(_censored(600, 14))
+    assert clean.check().filter(code="past_limit").is_empty()
