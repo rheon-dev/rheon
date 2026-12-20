@@ -228,9 +228,13 @@ fn check_at_256(half: f64, d: impl Fn(usize) -> f64, seed: u64) -> (Check, bool)
 }
 
 /// **A single clock gap is no plateau** (review 2.2 A, B4; PLAN 781). A
-/// gap of 20 half-lives eight rows before the check at 256 rows fades the
-/// rows of the check at 128 at once, under 7.5% of their weight, and the
+/// gap of 6 half-lives eight rows before the check at 256 rows fades the
+/// rows of the check at 128 at once, under 1.6% of their weight, and the
 /// plateau committed on the eight rows after the gap, whatever they were.
+/// (The review's gap was 20 half-lives; one that leaves the rows less than
+/// one row of weight now starts the target again, PLAN 870, so the rule is
+/// read below that line, where it still decides: 6 half-lives leave about
+/// 3.6 rows.)
 /// The fade must be spread over the rows since the last check: the row
 /// midway through them (the 193rd) keeps at least the square root of what
 /// the last check's row keeps. After the gap it keeps as little, and the
@@ -239,7 +243,7 @@ fn check_at_256(half: f64, d: impl Fn(usize) -> f64, seed: u64) -> (Check, bool)
 fn a_gap_before_a_check_is_no_plateau() {
     let half = 400.0;
     for seed in 1..=6 {
-        let gap = |i: usize| if i == 247 { 20.0 * half } else { 1.0 };
+        let gap = |i: usize| if i == 247 { 6.0 * half } else { 1.0 };
         let (k, done) = check_at_256(half, gap, seed);
         assert!(!k.plateau && !done, "seed {seed}: {k:?}");
     }
@@ -249,15 +253,16 @@ fn a_gap_before_a_check_is_no_plateau() {
 /// half-life of 20 rows, no gap: at the check of 256 rows the rows of the
 /// check at 128 keep `2^(−128/20)` of their weight and the midway row
 /// `2^(−63/20)`, more than its square root, so the plateau commits. So it
-/// does where the gap comes just after the last check: the midway row
-/// came after it, and the 125 rows since the gap hold the fit.
+/// does where the gap (of 6 half-lives, short of the restart's line) comes
+/// just after the last check: the midway row came after it, and the 125
+/// rows since the gap hold the fit.
 #[test]
 fn a_steady_fade_is_a_plateau() {
     for seed in 1..=6 {
         let (k, done) = check_at_256(20.0, |_| 1.0, seed);
         assert!(k.plateau && done, "seed {seed}: {k:?}");
         let half = 400.0;
-        let early = |i: usize| if i == 130 { 20.0 * half } else { 1.0 };
+        let early = |i: usize| if i == 130 { 6.0 * half } else { 1.0 };
         let (k, done) = check_at_256(half, early, seed);
         assert!(k.plateau && done, "seed {seed}: {k:?}");
     }

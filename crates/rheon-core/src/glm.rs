@@ -320,10 +320,19 @@
 //! (in a simulation of the step at 21 coefficients and a mean near 55, the
 //! guard alone left the Poisson's 90th-percentile seed of 40 17 standard
 //! errors off where a cap of 1 left 3.3, and at `p = 3` it held 8 of 40
-//! seeds under 10 where the cap held all 40). The logit link takes no guard: its score is `w (y − μ)`, so `|δ| ≤
-//! q' w ≤ w |x̃|²/R` either way, and over 960 seeded streams (3 and 21
-//! coefficients, means down to `e^−7`, 0/1 and fractional targets) the
-//! Fisher step passed `|β|` 10 on none.
+//! seeds under 10 where the cap held all 40). The logit link takes no
+//! guard. Its score is `w (y − μ)`, so `|δ| ≤ q' w`, but `q'` is held by
+//! the ridge only on the slopes and only while their penalty stands: on the
+//! intercept, which carries none, and where the features' spreads have
+//! fallen to nothing, `q'` is bounded by `1/(w W)` alone, and a row scored
+//! near the link's clip (`W` near 0) moves its own `η` by up to about
+//! `1/G₀₀`. Over 960 seeded streams (3 and 21 coefficients, means down to
+//! `e^−7`, 0/1 and fractional targets) the Fisher step passed `|β|` 10 on
+//! none; the case that did is a row after a history of less than one row,
+//! which starts the target again (below). A surprising row after 6 to 8
+//! half-lives, short of that line, costs a transient: about 0.11 to 0.14
+//! excess log loss over the next 50 rows served, against 0.03 with the step
+//! held to 1.
 //!
 //! **The exact row step under the inverse and power links** (docs/PLAN.md
 //! task 581). These links give a mean only where `η > 0`, and the Fisher
@@ -683,6 +692,12 @@
 //! waits it teaches the recursion nothing and still joins the refit's
 //! buffer, and after the refit the exact step learns it like any other.
 //!
+//! **A history of less than one row.** A target whose rows, aged by the
+//! decay of the row about to teach it, weigh less than one of their own
+//! starts again on that row as [`Glm::new`] starts it, once its own start is
+//! over; the row is still predicted from the fit it held (the `restart`
+//! module has the condition, the measurements and the refit's budget).
+//!
 //! **The state** is `k(k+1)/2 + k + 1` numbers a target (`G` packed, `β`,
 //! the target's weight) and `n_features + 1` more (each feature's mean
 //! square over the target's rows, and their weight), 4 more a target for
@@ -725,6 +740,8 @@ mod curvature_tests;
 #[cfg(test)]
 mod first_rows_tests;
 #[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
 mod gate_read_tests;
 #[cfg(test)]
 mod guard_tests;
@@ -741,6 +758,7 @@ mod ownership_tests;
 mod prox_tests;
 #[cfg(test)]
 mod refit_clock_tests;
+mod restart;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
@@ -1758,6 +1776,14 @@ struct Work {
     /// The rows whose step the target guard scaled since the model was
     /// made or restored ([`Glm::guarded_rows`]).
     guarded: u64,
+    /// Whether the caller returns each group's refit reservation as its
+    /// refits run ([`OnlineModel::set_refit_returned`]): a target started
+    /// again then arms its refit only while the group still holds one
+    /// ([`Glm::restart`]). A setting of the run, set again after a load.
+    refit_returned: bool,
+    /// The targets started again since the model was made or restored
+    /// ([`Glm::restarts`]).
+    restarts: u64,
     /// The guard switched off, for the tests that hold the rows it leaves
     /// alone to the Fisher step's bits.
     #[cfg(test)]
@@ -1811,6 +1837,11 @@ struct Work {
     /// rules alone can read where those rules commit.
     #[cfg(test)]
     replay_off: bool,
+    /// The restart after a history of less than one row switched off
+    /// ([`Glm::forgets`]), so the tests that hold it can fail and can hold
+    /// the rows short of its line to the recursion's own bits.
+    #[cfg(test)]
+    no_restart: bool,
     /// The adaptive refit's replay read as refusing at every try
     /// ([`Glm::adaptive_check`]), so a test can read where the decay's
     /// plateau commits on its own.
@@ -2300,6 +2331,18 @@ fn solve_held(
     None
 }
 
+/// Whether a new target's level waits for its rows to identify it (the
+/// module docs, *The level*): beside an intercept under a link defined at
+/// 0. Under an offset the rows' means differ by their offsets, which the
+/// log link alone folds into one level exactly (the module docs, *The
+/// offset*): under the logit the target starts at once, as one without an
+/// intercept does, held by the gate.
+fn waits_for_level(cfg: &GlmCfg) -> bool {
+    cfg.fit_intercept
+        && cfg.link.defined_at_zero()
+        && !(cfg.has_offset() && !power_log_link(&cfg.family()))
+}
+
 impl Glm {
     pub fn new(cfg: GlmCfg) -> Result<Self, String> {
         cfg.validate()?;
@@ -2355,17 +2398,10 @@ impl Glm {
             own: 0.0,
             over: None,
             warned: false,
-            // Under an offset the rows' means differ by their offsets, which
-            // the log link alone folds into one level exactly (the module
-            // docs, *The offset*): under the logit the target starts at once,
-            // as one without an intercept does, held by the gate.
-            level: if !cfg.fit_intercept
-                || !cfg.link.defined_at_zero()
-                || (cfg.has_offset() && !power_log_link(&cfg.family()))
-            {
-                Vec::new()
-            } else {
+            level: if waits_for_level(&cfg) {
                 vec![Some(Level::new(k, cfg.has_offset())); m]
+            } else {
+                Vec::new()
             },
             schedule: cfg.scheduled().then(|| cadence::Schedule::new(m)),
             next: None,
@@ -2505,8 +2541,11 @@ impl Glm {
     /// The model with no target's level waiting: the recursion from every
     /// coefficient 0, for the tests that hold its arithmetic.
     #[cfg(test)]
+    /// A target of such a model has no level to start again into, so the
+    /// restart after a history of less than one row is off.
     pub(crate) fn unlevelled(mut self) -> Self {
         self.level = Vec::new();
+        self.work.no_restart = true;
         self
     }
 
@@ -5062,13 +5101,18 @@ impl OnlineModel for Glm {
         // `own` or any target's state, and once over the cap leave every field
         // untouched on subsequent rows (including zero-weight rows).
         let handed = self.next.take();
+        let lam = self.cfg.decay.factor(d_clock);
         let rejected = self.over.is_some()
             || (self.cfg.refit_clock.is_some() && weight > 0.0 && {
-                let joining = self
-                    .refit
-                    .iter()
-                    .zip(y)
-                    .filter(|(r, t)| !r.done && t.is_some_and(|t| fam.takes(t)))
+                // A target the row starts again joins with its refit armed
+                // again ([`Glm::restart`]).
+                let joining = (0..m)
+                    .filter(|&j| {
+                        y.get(j).copied().flatten().is_some_and(|t| fam.takes(t))
+                            && self.refit.get(j).is_some_and(|r| {
+                                !r.done || (self.forgets(j, lam, weight) && self.rearms(j))
+                            })
+                    })
                     .count();
                 let with = self.refit_held_bytes(joining);
                 let cap = self.cfg.cap();
@@ -5097,7 +5141,6 @@ impl OnlineModel for Glm {
             return;
         }
         self.ensure_work();
-        let lam = self.cfg.decay.factor(d_clock);
         let off = usize::from(self.cfg.fit_intercept);
         self.work.x[off..].copy_from_slice(x);
         // The cadence's clock moves on every row; a row of weight 0 is no
@@ -5151,6 +5194,22 @@ impl OnlineModel for Glm {
                 }
             }
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
+            // A target whose rows weigh less than one of their own starts
+            // again here, after the row's prediction from the fit it held
+            // and before the row's decay, and learns the row as its first
+            // (the module docs, *A history of less than one row*).
+            let restarted = teaching.is_some() && self.forgets(j, lam, weight);
+            let (eta, mean, dr) = if restarted {
+                self.restart(j);
+                let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
+                (
+                    eta,
+                    fam.mean(eta).map(|(_, mu)| mu),
+                    self.dispersion_read(j),
+                )
+            } else {
+                (eta, mean, dr)
+            };
             // The row's recursive residual joins its target's dispersion,
             // read at the fit before the row as its prediction is. A row off
             // a feature with no spread has no `s²`: the fit gives no scale
@@ -5268,7 +5327,11 @@ impl OnlineModel for Glm {
             // commit fits every row from the start.
             let was_waiting = self.waits(j);
             if was_waiting {
-                out.pred[j] = f64::NAN;
+                // A target started again on this row waits from here, but
+                // its prediction was the fit it held.
+                if !restarted {
+                    out.pred[j] = f64::NAN;
+                }
                 self.wait_row(j, lam, weight, teaching, o);
             } else if self.on_cadence(j) {
                 // On a solve cadence the row is scored at the held fit and its
@@ -5449,6 +5512,12 @@ impl OnlineModel for Glm {
         if let Some(sc) = self.schedule.as_mut() {
             sc.since.stamp_next_on_rows(stamp);
         }
+    }
+
+    /// A target started again arms its refit only while its group holds
+    /// the room ([`Glm::rearms`]).
+    fn set_refit_returned(&mut self, on: bool) {
+        self.work.refit_returned = on;
     }
 
     /// An explicit `solve_every`'s first period also solves by the

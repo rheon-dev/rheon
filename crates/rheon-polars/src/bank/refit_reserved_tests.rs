@@ -69,3 +69,98 @@ fn a_group_admitted_as_the_only_one_reserves_its_own() {
     bank.fit_predict(&both).unwrap();
     assert_eq!(bank.refit_reserved[0], ONE);
 }
+
+/// A `glm` spec with `group`, or without, its reservation returned as the
+/// refit runs, on a clock of one a row and a half-life of 50.
+fn glm_spec(grouped: bool) -> Spec {
+    let group = if grouped { r#", "group": "g""# } else { "" };
+    serde_json::from_str(&format!(
+        r#"{{"name": "m", "model": {{"type": "glm", "family": "poisson"}},
+            "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e300,
+            "half_life": 50.0, "coef_every": 0{group}}}"#
+    ))
+    .unwrap()
+}
+
+/// `n` rows of a Poisson-like count on `x` from row `from`, the clock
+/// stepping `gap` before the first.
+fn glm_rows(from: usize, n: usize, gap: f64) -> DataFrame {
+    let mut s = 0x0874_u64.wrapping_add(from as u64);
+    let mut next = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let x: Vec<f64> = (0..n).map(|_| next() * 2.0 - 1.0).collect();
+    let y: Vec<f64> = x
+        .iter()
+        .map(|v| {
+            // A Poisson draw at mean e^(0.3 + 0.5 x) by inversion.
+            let mu = (0.3 + 0.5 * v).exp();
+            let (u, mut k, mut p) = (next(), 0.0, (-mu).exp());
+            let mut c = p;
+            while u > c && k < 50.0 {
+                k += 1.0;
+                p *= mu / k;
+                c += p;
+            }
+            k
+        })
+        .collect();
+    let t: Vec<f64> = (0..n).map(|i| (from + i) as f64 + gap).collect();
+    df!("g" => vec![1i64; n], "x" => &x, "y" => &y, "t" => &t).unwrap()
+}
+
+/// **A spec with no groups takes its reservation back on a restart**
+/// (PLAN 874, its first step). Its one stream starts its target again past
+/// a gap of 20 half-lives with its refit armed, as under a reservation
+/// kept, and the bank's figure is the reservation again while the refit
+/// waits, and none once it has run: what a loaded file reads off the
+/// stream. With a group, the restart gives the refit up and the figure
+/// stays at none. Either way the bank saved after the gap's row alone in
+/// a chunk is the bank saved after it in the chunk of the rows after.
+#[test]
+fn a_spec_with_no_groups_takes_its_reservation_back() {
+    for grouped in [false, true] {
+        let mut bank = Bank::new(vec![glm_spec(grouped)]).unwrap();
+        assert!(bank.derived[0].returns_reservations);
+        bank.fit_predict(&glm_rows(0, 2000, 0.0)).unwrap();
+        let st = &bank.states[0][0];
+        assert!(!st.refit_pending(), "grouped {grouped}: the refit ran");
+        let one = st.refit_reservation() as f64;
+        assert!(one > 0.0);
+        assert_eq!(bank.refit_reserved[0], 0.0, "grouped {grouped}");
+        let before = bank.save_bytes().unwrap();
+        let gap = 20.0 * 50.0;
+        // The gap's row alone, then the rows after.
+        let mut alone = Bank::load_bytes(&before, Some(bank.specs())).unwrap();
+        alone.fit_predict(&glm_rows(2000, 1, gap)).unwrap();
+        let armed = alone.states[0][0].refit_pending();
+        assert_eq!(armed, !grouped, "grouped {grouped}: armed again");
+        let want = if grouped { 0.0 } else { one };
+        assert_eq!(alone.refit_reserved[0], want, "grouped {grouped}");
+        alone.fit_predict(&glm_rows(2001, 9, gap)).unwrap();
+        assert_eq!(alone.refit_reserved[0], want, "grouped {grouped}");
+        // The same rows in one chunk.
+        let mut whole = Bank::load_bytes(&before, Some(bank.specs())).unwrap();
+        let mut rows = glm_rows(2000, 1, gap);
+        rows.vstack_mut(&glm_rows(2001, 9, gap)).unwrap();
+        whole.fit_predict(&rows).unwrap();
+        assert_eq!(whole.refit_reserved[0], want, "grouped {grouped}");
+        assert_eq!(
+            whole.save_bytes().unwrap(),
+            alone.save_bytes().unwrap(),
+            "grouped {grouped}"
+        );
+        // Once the refit has run again, the figure is none.
+        if !grouped {
+            whole.fit_predict(&glm_rows(2010, 3000, gap)).unwrap();
+            assert!(!whole.states[0][0].refit_pending());
+            assert_eq!(whole.refit_reserved[0], 0.0);
+            let reloaded =
+                Bank::load_bytes(&whole.save_bytes().unwrap(), Some(whole.specs())).unwrap();
+            assert_eq!(reloaded.refit_reserved[0], 0.0);
+        }
+    }
+}

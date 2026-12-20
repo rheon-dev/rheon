@@ -1008,6 +1008,62 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`glm` serves again after a long gap** (PLAN 870). A target whose rows,
+  aged by the decay of the row about to teach it, weigh less than one of
+  their own (`lam * w_target < m`, `m` the rows' decayed mean weight) now
+  starts again on that row as a new stream starts, where the rows also
+  weigh less than the row itself (`lam * w_target < w`): its curvature, its
+  coefficients, its feature scales, its dispersion and event sums, its
+  level wait and its refit go back to where a new model has them, and the
+  row is learned as its first. The row's own prediction is still the held
+  fit's. Before, the history was carried on: under `standardize` the
+  penalty's scale collapsed with the decayed spread, its re-solve read the
+  pull to the old fit as rows' information and blew the slopes up, and the
+  next row, scored at the clip, moved the intercept by `1/G00`, which then
+  grew as `G` decayed. Under a half-life of 200 rows with the refit run,
+  after a step of 20 half-lives 7 of 10 binomial streams, 10 of 10 Gamma
+  (log) streams, and after 50 half-lives 10 of 10 Poisson streams, served
+  nothing again (`not_identified`, coefficients in the thousands to
+  1e12), and a target null for 50 half-lives on the row clock did the
+  same in 12 of 12. Now each serves at least 95% of the last 1,000 rows
+  after gaps of 10 to 1,200 half-lives, and ends within one standard
+  error of statsmodels' fit of every row at `freq_weights = 0.5 **
+  (age / half_life)`. It touches the log, logit, probit and cloglog links
+  (every family under them); the inverse and power links did not latch
+  and are restarted on the same line. A refit still pending at the gap
+  failed the same way, its installed fit stepped by the penalty's re-solve:
+  Poisson and Gamma streams of 100 to 1,200 rows served predictions of
+  5e12 and 5e8 against means under 1; it now starts again too, and from
+  the row after the gap's serves what a new bank does. The line is read
+  only once the target's start has served a fit (its level found, and its
+  refit run, given up, or a check of it tried), so no start changes: a
+  target started again has tried no check, and is not started again
+  before its rows reach one. At a gap of 8 half-lives (1.13 rows of weight left)
+  every output is as before to the bit, at 9 (0.56 rows) the target starts
+  again and from the next row equals a new model fed the same rows. A
+  restarted target arms its refit again and takes its `refit_budget`
+  reservation again while its group holds one; under the default budget,
+  which returns a group's reservation once its refits have run, a spec
+  with no `group` takes it back (its one stream is the only one to see
+  it), and a group of a grouped spec that has returned it restarts the
+  target with its refit given up (the start's level wait, then a step of
+  at most 1 a row), because another group's admission cannot see a
+  reservation taken back mid-chunk the same way at every chunking: about
+  15 to 60 more rows withheld after the gap, and 0.3 to 0.7 standard
+  errors further from the decayed fit 200 rows on, equal by 1,000. With
+  `refit_budget=inf` it is armed again.
+  The module docs' bound for the logit step, `|delta| <= q' w <=
+  w|x|^2 / R`, was false where the intercept takes no penalty or the
+  penalty has collapsed, and is corrected. What continues for saved
+  states: every state loads and continues; a target that was already
+  latched in a saved state starts again on its next learned row, and
+  every other target continues to the bit until its history falls under
+  one row. The second clause keeps that so for a state saved before the
+  rows' mean weight was kept (schemas 72 and 75), which loads with a mean
+  weight of 1: beside weights of 0.003 or less the first clause alone
+  read hundreds of rows as none and started the target again on its
+  first row after the load. Moves: `glm.*`.
+
 - **`kalman` no longer pins a slope for good when a feature's first two
   values nearly tie** (PLAN 795). Under `standardize` a feature's first
   usable scale rests on its first two values; where they fall within about
