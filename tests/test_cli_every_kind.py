@@ -1847,9 +1847,9 @@ CASES: list[Case] = [
         },
     ),
     # The cumulative link: a probit with its ridge and the per-target weight;
-    # a complementary log-log with an offset on the second stream set; and a
-    # group close. A start's room of 240 rows, so every group's start ends
-    # inside its rows whether or not they place its levels first.
+    # a complementary log-log with an offset and a looser max_se on the
+    # second stream set; and a group close. A start's room of 240 rows, where
+    # every group's start slides if its replay has not passed.
     Case(
         "ordinal",
         "ordinal",
@@ -1874,6 +1874,7 @@ CASES: list[Case] = [
             "classes": ["down", "up"],
             "link": "cloglog",
             "offset": "e",
+            "max_se": 2.0,
         },
     ),
     Case(

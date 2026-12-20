@@ -710,7 +710,8 @@ def specs() -> list[dict]:
         ),
         # Ordered classes by a cumulative link: the start's batch fit and
         # the Fisher recursion from it, under a decay on a clock. A room of
-        # 24 rows, so its start ends there inside the stream.
+        # 24 rows, so its start slides there inside the stream; it serves
+        # from row 70, so of the rows read here only the last carries numbers.
         rp.spec.ordinal(
             "ordinal",
             features=["x0", "x1"],
@@ -2520,14 +2521,14 @@ GOLDEN: dict[str, float | str | None] = {
     "knn_classifier.withheld_reason@60": None,
     "knn_classifier.withheld_reason@119": None,
     "ordinal.class@25": None,
-    "ordinal.class@60": "lo",
+    "ordinal.class@60": None,
     "ordinal.class@119": "lo",
     "ordinal.p_lo@25": None,
-    "ordinal.p_lo@60": 0.9814919276411688,
-    "ordinal.p_lo@119": 0.7755138481611691,
+    "ordinal.p_lo@60": None,
+    "ordinal.p_lo@119": 0.7829420567196065,
     "ordinal.p_hi@25": None,
-    "ordinal.p_hi@60": 0.018508072358831253,
-    "ordinal.p_hi@119": 0.22448615183883086,
+    "ordinal.p_hi@60": None,
+    "ordinal.p_hi@119": 0.2170579432803935,
     "ordinal.weight_sum@25": 8.953083478778202,
     "ordinal.weight_sum@60": 16.326803180639075,
     "ordinal.weight_sum@119": 22.11607130171625,
@@ -2535,7 +2536,7 @@ GOLDEN: dict[str, float | str | None] = {
     "ordinal.settled_frac@60": 0.7026982212493198,
     "ordinal.settled_frac@119": 0.9084946440033984,
     "ordinal.withheld_reason@25": "not_identified",
-    "ordinal.withheld_reason@60": None,
+    "ordinal.withheld_reason@60": "not_identified",
     "ordinal.withheld_reason@119": None,
     "krls.pred_y0@25": None,
     "krls.pred_y0@60": None,

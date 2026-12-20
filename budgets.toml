@@ -5181,7 +5181,7 @@ version = "2.2.0"
 reason = "+11.1% since 2.1.0 (11,092,258 -> 12,323,620, CI's Linux count at 130be13bc, run 50078742658): PLAN 718's group closes and PLAN 777's per-(spec, group) drain, ready/age and flag restarts, each raised with its CHANGELOG Performance entry; single-threaded counts are at or below d3b896513, so none of it is from exceptions 78-80"
 [memory.ordinal]
 class = { budget = 1.125 }
-coef = { budget = 30.7078 }
+coef = { budget = 28.711 }
 known_clock = { budget = 8.0 }
 learned_clock = { budget = 8.125 }
 p_down = { budget = 8.125 }
