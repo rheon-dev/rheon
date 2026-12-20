@@ -98,6 +98,7 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => t.max_state_bytes,
             ModelKind::ArfClassifier(t) => t.max_state_bytes,
             ModelKind::ArfRegressor(t) => t.max_state_bytes,
+            ModelKind::DynamicFactor(t) => t.max_state_bytes,
             ModelKind::SgtClassifier(t) => t.max_state_bytes,
             ModelKind::SgtRegressor(t) => t.max_state_bytes,
             ModelKind::AmRules(t) => t.max_state_bytes,
@@ -195,6 +196,7 @@ impl ModelKind {
             ModelKind::HatRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::ArfRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::DynamicFactor(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
@@ -251,6 +253,7 @@ impl ModelKind {
                 | ModelKind::Bandit(_)
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
+                | ModelKind::DynamicFactor(_)
                 | ModelKind::Gmm(_)
                 | ModelKind::KMeans { .. }
                 | ModelKind::DistFit { .. }

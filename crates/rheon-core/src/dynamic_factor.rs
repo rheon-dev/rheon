@@ -318,23 +318,36 @@ impl DynamicFactorCfg {
                  fewer series, factors or lags."
                     .to_string(),
             ),
-            Some(b) if b > self.cap() => no.refuse(format!(
-                "dynamic_factor: the state takes {b} bytes, past max_state_bytes {}. Raise \
-                 max_state_bytes, or give fewer series, factors, lags or a shorter \
-                 smooth_lag.",
-                self.cap()
-            )),
-            Some(_) if self.params.is_none() && self.buffer_rows() < start::min_rows(&s) => no
-                .refuse(format!(
-                    "dynamic_factor: the start's buffer needs room for {} rows of {} bytes \
-                     past the state's fixed part, but max_state_bytes {} leaves room for {}. \
-                     Raise max_state_bytes.",
-                    start::min_rows(&s),
-                    (s.n + start::ROW_HEAD) * 8,
-                    self.cap(),
-                    self.buffer_rows()
-                )),
-            Some(_) => {}
+            Some(fixed) => {
+                // The start's buffer must hold the rows its first try needs.
+                let buffer = if self.params.is_none() {
+                    (start::min_rows(&s) * (s.n + start::ROW_HEAD) * 8) as u64
+                } else {
+                    0
+                };
+                let need = fixed.saturating_add(buffer);
+                if need > self.cap() {
+                    let what = if buffer > 0 {
+                        format!(
+                            "{fixed} bytes, and its start's buffer at least {buffer} more for \
+                             the {} rows its first fit needs,",
+                            start::min_rows(&s)
+                        )
+                    } else {
+                        format!("{fixed} bytes")
+                    };
+                    no.refuse(format!(
+                        "dynamic_factor: the state of {} series, {} factors and order {} takes \
+                         {what} past {}. {}, or give fewer series, factors or lags, or a \
+                         shorter smooth_lag.",
+                        s.n,
+                        s.r,
+                        s.p,
+                        crate::cap_words::cap_of(self.cap()),
+                        crate::cap_words::raise_at_least(need)
+                    ));
+                }
+            }
         }
         no.finish()
     }
@@ -417,6 +430,11 @@ impl DynamicFactor {
     /// accepted.
     pub fn fit(&self) -> Option<&Params> {
         self.started().then_some(&self.prm)
+    }
+
+    /// `n_eff`: the decayed weight of every learned row.
+    pub fn n_eff(&self) -> f64 {
+        self.w
     }
 
     /// The filtered mean and covariance of `α` after the last learned row.

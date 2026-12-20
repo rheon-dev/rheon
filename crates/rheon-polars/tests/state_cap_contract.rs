@@ -73,6 +73,7 @@ const KINDS: &[&str] = &[
     r#"{"type": "half_space_trees"}"#,
     r#"{"type": "random_cut_forest"}"#,
     r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+    r#"{"type": "dynamic_factor", "factors": 1}"#,
 ];
 
 /// The spec of `model` with the further top-level keys `extra`: two
@@ -92,6 +93,7 @@ fn spec(model: &str, extra: &str) -> Result<Spec, String> {
         "ddsketch",
         "spectral",
         "seqtest",
+        "dynamic_factor",
     ]
     .iter()
     .any(|k| is(k))
@@ -104,13 +106,14 @@ fn spec(model: &str, extra: &str) -> Result<Spec, String> {
     };
     let targets = if is("bandit") {
         r#"["y", "arm"]"#
-    } else if is("dcc") {
+    } else if is("dcc") || is("dynamic_factor") {
         r#"["y", "z"]"#
     } else {
         r#"["y"]"#
     };
     let undecayed = [
         "sarima",
+        "dynamic_factor",
         "bocpd",
         "audit",
         "garch",
@@ -1578,10 +1581,20 @@ fn a_held_row_never_takes_more_than_its_bound() {
             }
         }
     }
-    // Every kind but the five whose prediction reads the newest values
-    // learned as lags, `audit`, which has no target to wait for, and
-    // `rcov`, whose spec here closes its groups, which cannot release rows.
-    let not = ["ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rcov"];
+    // Every kind but the six whose prediction reads the newest values
+    // learned as lags or a filter's state, `audit`, which has no target to
+    // wait for, and `rcov`, whose spec here closes its groups, which cannot
+    // release rows.
+    let not = [
+        "ar",
+        "vector_ar",
+        "sarima",
+        "garch",
+        "dcc",
+        "dynamic_factor",
+        "audit",
+        "rcov",
+    ];
     for model in KINDS {
         let named = not.iter().any(|k| model.contains(&format!("\"{k}\"")));
         let why = spec(model, r#""clock": "t", "gap_cap": 1e9, "embargo": 40.0, "#)

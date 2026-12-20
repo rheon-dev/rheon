@@ -253,6 +253,14 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#""targets": ["y"], "features": ["x0"], "half_life": @200"#,
         CLOCKED,
     ),
+    // Its factors step once a learned row and its statistics decay on the
+    // clock: a row of weight 0 steps neither, nor fills the smoother's ring.
+    (
+        "dynamic_factor",
+        r#"{"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}"#,
+        r#""targets": ["y", "x0", "x1"], "features": [], "half_life": @50"#,
+        ALL,
+    ),
     // `hazard_rows`, a count of rows on every clock; `hazard`, the clock
     // time between changepoints on every clock, rows without one (task 547).
     (
@@ -1413,7 +1421,9 @@ fn a_number_clock_and_a_temporal_one_agree_on_every_kind() {
 fn clock_fields(df: &DataFrame) -> Vec<String> {
     df.get_column_names()
         .iter()
-        .filter(|n| n.ends_with("_clock") || n.ends_with("learned_clock"))
+        .filter(|n| {
+            n.ends_with("_clock") || n.ends_with("learned_clock") || n.starts_with("smoothed_for")
+        })
         .map(|n| n.to_string())
         .collect()
 }

@@ -1370,6 +1370,15 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             r#"["x0"]"#,
             false,
         ),
+        // Three series on one factor: its start's buffer, or its filter, EM
+        // statistics and smoother once the start is accepted.
+        (
+            "dynamic_factor",
+            r#"{"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}"#,
+            r#"["y", "x0", "x1"]"#,
+            "[]",
+            false,
+        ),
     ];
     let mut seen = Vec::new();
     for &(kind, model, targets, features, half_life) in kinds {

@@ -131,6 +131,9 @@ impl AnyModel {
             ModelState::RandomCutForest(_) => Ok(AnyModel::RandomCutForest(Box::new(
                 rheon_core::RandomCutForest::restore(s)?,
             ))),
+            ModelState::DynamicFactor(_) => Ok(AnyModel::DynamicFactor(Box::new(
+                rheon_core::DynamicFactor::restore(s)?,
+            ))),
             ModelState::Sarima(_) => {
                 Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::restore(s)?)))
             }
