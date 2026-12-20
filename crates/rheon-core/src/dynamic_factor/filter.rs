@@ -254,11 +254,11 @@ pub fn update(
     for i in 0..m {
         pcol[i * r..(i + 1) * r].copy_from_slice(&w.p_pred[i * m..i * m + r]);
     }
-    lin::matmul(&pcol, &w.pinv, m, r, r, &mut w.g);
+    lin::mul(&pcol, &w.pinv, m, r, r, &mut w.g);
     // a += G S⁻¹ u.
     let mut su = w.u.clone();
     lin::chol_solve(&w.l, r, &mut su);
-    lin::matmul(&w.g, &su, m, r, 1, &mut w.gsu);
+    lin::mul(&w.g, &su, m, r, 1, &mut w.gsu);
     for (ai, d) in a.iter_mut().zip(&w.gsu) {
         *ai += d;
     }
@@ -266,7 +266,7 @@ pub fn update(
     // P −= G D Gᵀ, D = P⁻_ff − S⁻¹.
     w.d.clear();
     w.d.extend(pff.iter().zip(&w.sinv).map(|(a, b)| a - b));
-    lin::matmul(&w.g, &w.d, m, r, r, &mut w.gd);
+    lin::mul(&w.g, &w.d, m, r, r, &mut w.gd);
     for i in 0..m {
         for j in 0..m {
             let v: f64 = (0..r).map(|k| w.gd[i * r + k] * w.g[j * r + k]).sum();
@@ -306,7 +306,7 @@ pub fn stable(s: &Shape, tr: &[f64], mm: &mut Vec<f64>, t1: &mut Vec<f64>) -> bo
         if norm2 < 1.0 {
             return true;
         }
-        lin::matmul(mm, mm, rp, rp, rp, t1);
+        lin::mul(mm, mm, rp, rp, rp, t1);
         std::mem::swap(mm, t1);
     }
     false
@@ -334,8 +334,8 @@ pub fn stationary(s: &Shape, tr: &[f64]) -> Option<Vec<f64>> {
     let (mut t1, mut t2) = (Vec::new(), Vec::new());
     let mut settled = false;
     for _ in 0..64 {
-        lin::matmul(&mm, &x, rp, rp, rp, &mut t1);
-        lin::matmul_t(&t1, &mm, rp, rp, rp, &mut t2);
+        lin::mul(&mm, &x, rp, rp, rp, &mut t1);
+        lin::mul_t(&t1, &mm, rp, rp, rp, &mut t2);
         let scale = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         let step = t2.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         for (xi, d) in x.iter_mut().zip(&t2) {
@@ -348,7 +348,7 @@ pub fn stationary(s: &Shape, tr: &[f64]) -> Option<Vec<f64>> {
             settled = true;
             break;
         }
-        lin::matmul(&mm, &mm, rp, rp, rp, &mut t1);
+        lin::mul(&mm, &mm, rp, rp, rp, &mut t1);
         std::mem::swap(&mut mm, &mut t1);
     }
     if !settled {
@@ -357,9 +357,9 @@ pub fn stationary(s: &Shape, tr: &[f64]) -> Option<Vec<f64>> {
     lin::symmetrize(&mut x, rp);
     // α's covariance from x_{t−1}'s: f_t = A x_{t−1} + η, the rest x_{t−1}.
     let mut ax = Vec::new();
-    lin::matmul(tr, &x, r, rp, rp, &mut ax);
+    lin::mul(tr, &x, r, rp, rp, &mut ax);
     let mut axa = Vec::new();
-    lin::matmul_t(&ax, tr, r, rp, r, &mut axa);
+    lin::mul_t(&ax, tr, r, rp, r, &mut axa);
     let mut out = vec![0.0; m * m];
     for i in 0..r {
         for j in 0..r {

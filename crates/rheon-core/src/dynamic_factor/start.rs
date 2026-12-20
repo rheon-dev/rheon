@@ -398,9 +398,9 @@ pub fn estep(
             }
             let dp: Vec<f64> = sp.iter().zip(&w.p_pred).map(|(x, y)| x - y).collect();
             let mut jd = Vec::new();
-            lin::matmul(&gain, &dp, m, m, m, &mut jd);
+            lin::mul(&gain, &dp, m, m, m, &mut jd);
             let mut jdj = Vec::new();
-            lin::matmul_t(&jd, &gain, m, m, m, &mut jdj);
+            lin::mul_t(&jd, &gain, m, m, m, &mut jdj);
             let mut nsp: Vec<f64> = pt.iter().zip(&jdj).map(|(x, y)| x + y).collect();
             lin::symmetrize(&mut nsp, m);
             sa = nsa;
@@ -527,7 +527,7 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     }
     let mut zv = Vec::new();
     for _ in 0..1000 {
-        lin::matmul(&z, &v, b, n, r, &mut zv);
+        lin::mul(&z, &v, b, n, r, &mut zv);
         let mut nv = vec![0.0; n * r];
         for t in 0..b {
             for i in 0..n {
@@ -556,7 +556,7 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
             break;
         }
     }
-    lin::matmul(&z, &v, b, n, r, &mut zv);
+    lin::mul(&z, &v, b, n, r, &mut zv);
     // The scores' VAR(p) by weighted least squares over the rows whose `p`
     // lags are in the same run of rows (no break between).
     let rp = s.rp();
@@ -626,7 +626,7 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     }
     // f = C⁻¹ F: Λ = diag(sd) V C, A_l = C⁻¹ A_F,l C.
     let mut vc = Vec::new();
-    lin::matmul(&v, &c, n, r, r, &mut vc);
+    lin::mul(&v, &c, n, r, r, &mut vc);
     let mut lam = vec![0.0; n * r];
     for i in 0..n {
         for j in 0..r {
@@ -642,7 +642,7 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
                 blk[i * r + j] = af[i * rp + l * r + j];
             }
         }
-        lin::matmul(&blk, &c, r, r, r, &mut tmp);
+        lin::mul(&blk, &c, r, r, r, &mut tmp);
         // C⁻¹ (A C): solve the lower-triangular C column by column.
         for j in 0..r {
             for i in 0..r {

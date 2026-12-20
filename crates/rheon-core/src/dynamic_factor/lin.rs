@@ -93,8 +93,9 @@ pub fn symmetrize(a: &mut [f64], k: usize) {
     }
 }
 
-/// `out = a b` for `a` (`n x k`) and `b` (`k x m`), row-major.
-pub fn matmul(a: &[f64], b: &[f64], n: usize, k: usize, m: usize, out: &mut Vec<f64>) {
+/// `out = a b` for `a` (`n x k`) and `b` (`k x m`), row-major: a loop of
+/// the factors' few dimensions, not faer's product.
+pub fn mul(a: &[f64], b: &[f64], n: usize, k: usize, m: usize, out: &mut Vec<f64>) {
     out.clear();
     out.resize(n * m, 0.0);
     for i in 0..n {
@@ -111,7 +112,7 @@ pub fn matmul(a: &[f64], b: &[f64], n: usize, k: usize, m: usize, out: &mut Vec<
 }
 
 /// `out = a bᵀ` for `a` (`n x k`) and `b` (`m x k`), row-major.
-pub fn matmul_t(a: &[f64], b: &[f64], n: usize, k: usize, m: usize, out: &mut Vec<f64>) {
+pub fn mul_t(a: &[f64], b: &[f64], n: usize, k: usize, m: usize, out: &mut Vec<f64>) {
     out.clear();
     out.resize(n * m, 0.0);
     for i in 0..n {
