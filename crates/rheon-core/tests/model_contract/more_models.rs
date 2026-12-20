@@ -433,6 +433,10 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             each_target_weight_is_its_own(Fm::new(fm_cfg()).unwrap(), false),
         ),
         (
+            "tobit",
+            each_target_weight_is_its_own(Tobit::new(tobit_cfg()).unwrap(), false),
+        ),
+        (
             "holt",
             each_target_weight_is_its_own(Holt::new(holt_cfg()).unwrap(), false),
         ),
@@ -840,6 +844,7 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(KnnClassifier::new(knn_classifier_cfg()).unwrap()),
         keeping_kind(Fm::new(fm_cfg()).unwrap()),
         keeping_kind(DynamicFactor::new(dynamic_factor_cfg()).unwrap()),
+        keeping_kind(Tobit::new(tobit_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

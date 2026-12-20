@@ -80,6 +80,7 @@ const KINDS: &[&str] = &[
     r#"{"type": "random_cut_forest"}"#,
     r#"{"type": "sarima", "order": [1, 0, 0]}"#,
     r#"{"type": "dynamic_factor", "factors": 1}"#,
+    r#"{"type": "tobit", "left": 0.0}"#,
 ];
 
 /// The spec of `model` with the further top-level keys `extra`: two

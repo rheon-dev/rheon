@@ -14,6 +14,7 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
     let (j, slides) = match model {
         AnyModel::Glm(m) => (m.take_room_notice(), m.refit_slides()),
         AnyModel::Expectile(m) => (m.take_room_notice(), true),
+        AnyModel::Tobit(m) => (m.take_room_notice(), true),
         _ => return,
     };
     if let Some(j) = j {

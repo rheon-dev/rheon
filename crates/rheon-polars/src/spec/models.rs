@@ -1598,6 +1598,9 @@ impl Spec {
             ModelKind::KnnRegressor(_) => crate::spec::knn::validate_knn_regressor(self, no),
             ModelKind::KnnClassifier(t) => crate::spec::knn::validate_knn_classifier(self, t, no),
             ModelKind::Fm(_) => crate::spec::fm::validate_fm(self, no),
+            ModelKind::Tobit(_) => {
+                crate::spec::tobit::validate_tobit(self, no);
+            }
             ModelKind::DynamicFactor(_) => {
                 // A row learned late steps the factors' VAR a row late: its
                 // filter and its predictions would read different rows.

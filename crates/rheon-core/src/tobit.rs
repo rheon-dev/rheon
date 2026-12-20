@@ -782,9 +782,10 @@ impl Tobit {
                 scale = crate::glm::WAITING_CAP / moved.abs();
             }
         }
-        let dt = scale * wk.s[p];
-        if theta + dt < 0.5 * theta {
-            scale *= -0.5 * theta / wk.s[p];
+        // `θ` moves by at most half of itself downward: the step is cut
+        // to land at `θ/2`.
+        if theta + scale * wk.s[p] < 0.5 * theta {
+            scale = -0.5 * theta / wk.s[p];
         }
         let psi = &mut self.psi[j];
         if !wk

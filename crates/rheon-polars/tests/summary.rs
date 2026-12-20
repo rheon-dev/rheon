@@ -1036,6 +1036,15 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             r#"["x0", "x1"]"#,
             true,
         ),
+        // Its start's buffer, or the fit and its information once the start
+        // commits.
+        (
+            "tobit",
+            r#"{"type": "tobit", "left": 0.0}"#,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+        ),
         (
             "pa",
             r#"{"type": "pa"}"#,

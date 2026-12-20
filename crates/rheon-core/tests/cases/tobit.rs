@@ -1,0 +1,201 @@
+//! Core state fixture cases for censored regression (`tobit`, PLAN 812):
+//! a start committed on a realistic stream left censored at 1 (about a
+//! third of the rows) with two targets, with no decay and the
+//! cases' uneven weights, so each target's own size is written; its start on the
+//! first rows, before its first try, and while it buffers with a fit
+//! taken; limits and an offset read from columns, Kish's floor on; a start
+//! withheld as not identified (a constant feature), as not converged
+//! (exact rows on a line, whose likelihood has no maximum), and at its
+//! room with rows dropped; and a start that slides at its room, its oldest
+//! rows frozen into sums. Kept apart from `cases/mod.rs` to hold that file
+//! under the repository's source-size cap.
+
+use super::*;
+
+/// How a case reshapes the harness's rows before the model sees them.
+#[derive(Clone, Copy)]
+enum Shape {
+    /// The rows as they are.
+    Plain,
+    /// The limits and an offset as columns after the features: the lower
+    /// limit 1 and the upper 4, each shifted by the offset `0.5 x0`, and
+    /// the targets shifted by it too.
+    Columns,
+    /// Every feature 1: no slope is told from the intercept.
+    Constant,
+    /// Each target exactly `3 + 0.5 x0`: a likelihood with no maximum.
+    Line,
+}
+
+struct Shaped(Tobit, Shape);
+
+fn reshape(shape: Shape, r: &Row) -> (Vec<f64>, Vec<Option<f64>>) {
+    match shape {
+        Shape::Plain => (r.x.clone(), r.y.clone()),
+        Shape::Columns => {
+            let o = 0.5 * r.x[0];
+            let mut x = r.x.clone();
+            x.extend([o, 1.0 + o, 4.0 + o]);
+            (x, r.y.iter().map(|v| v.map(|v| v + o)).collect())
+        }
+        Shape::Constant => (vec![1.0; r.x.len()], r.y.clone()),
+        Shape::Line => (
+            r.x.clone(),
+            r.y.iter().map(|v| v.map(|_| 3.0 + 0.5 * r.x[0])).collect(),
+        ),
+    }
+}
+
+impl Run for Shaped {
+    fn step(&mut self, r: &Row) -> Out {
+        let (x, y) = reshape(self.1, r);
+        out_of(self.0.step(&x, &y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn cfg() -> TobitCfg {
+    TobitCfg {
+        n_features: K,
+        n_targets: 2,
+        decay: decay(),
+        left: Some(1.0),
+        ..TobitCfg::default()
+    }
+}
+
+/// The cap whose room holds 24 rows of two features, the start's first
+/// check (16 rows) and some.
+fn tight() -> TobitCfg {
+    let c = cfg();
+    TobitCfg {
+        max_state_bytes: Some(c.fixed_bytes().unwrap() + 2 * 24 * 5 * 8),
+        ..c
+    }
+}
+
+macro_rules! shaped {
+    ($name:literal, $cfg:expr, $shape:expr, $kish:expr, $targets:expr, $before:expr) => {
+        Case {
+            name: $name,
+            variant: "Tobit",
+            build: || {
+                let mut m = Tobit::new($cfg).unwrap();
+                if $kish {
+                    m.set_min_weight_kish(true);
+                }
+                Box::new(Shaped(m, $shape))
+            },
+            restore: |s| {
+                Tobit::restore(s)
+                    .map(|m| Box::new(Shaped(m, $shape)) as Box<dyn Run>)
+                    .map_err(|e| e.to_string())
+            },
+            n_features: K,
+            targets: $targets,
+            before: $before,
+        }
+    };
+}
+
+pub(super) fn cases() -> Vec<Case> {
+    vec![
+        // Committed: the start's buffer gone, the one-pass fit running.
+        // Under the cases' half-life of 10 the rows are never 16 a degree
+        // of freedom, and the start holds its buffer to its room; without
+        // a decay the leverages settle by 512 learned rows.
+        shaped!(
+            "tobit",
+            TobitCfg {
+                decay: Decay::Lam(1.0),
+                ..cfg()
+            },
+            Shape::Plain,
+            false,
+            Targets::Linear(2),
+            800
+        ),
+        // Saved on the first rows, before the start's first try.
+        shaped!(
+            "tobit_first_rows",
+            cfg(),
+            Shape::Plain,
+            false,
+            Targets::Linear(2),
+            2
+        ),
+        // A fit taken, the buffer still held until its replay passes.
+        shaped!(
+            "tobit_buffering",
+            cfg(),
+            Shape::Plain,
+            false,
+            Targets::Linear(2),
+            24
+        ),
+        // Limits and an offset read from columns, Kish's floor on.
+        shaped!(
+            "tobit_columns",
+            TobitCfg {
+                left: None,
+                left_column: true,
+                right_column: true,
+                offset: true,
+                n_targets: 1,
+                ..cfg()
+            },
+            Shape::Columns,
+            true,
+            Targets::Linear(1),
+            60
+        ),
+        // A constant feature: held `not_identified`.
+        shaped!(
+            "tobit_not_identified",
+            cfg(),
+            Shape::Constant,
+            false,
+            Targets::Linear(2),
+            30
+        ),
+        // Exact rows on a line: held `not_converged`.
+        shaped!(
+            "tobit_not_converged",
+            TobitCfg {
+                left: Some(-100.0),
+                ..cfg()
+            },
+            Shape::Line,
+            false,
+            Targets::Linear(2),
+            30
+        ),
+        // The same past its room: its oldest rows dropped, held
+        // `above_max_state_bytes`.
+        shaped!(
+            "tobit_above_room",
+            TobitCfg {
+                left: Some(-100.0),
+                ..tight()
+            },
+            Shape::Line,
+            false,
+            Targets::Linear(2),
+            80
+        ),
+        // A realistic stream at its room before its leverages settle: the
+        // oldest rows frozen into sums, the buffer sliding (it commits at
+        // its next try, a few rows on).
+        shaped!(
+            "tobit_sliding",
+            tight(),
+            Shape::Plain,
+            false,
+            Targets::Linear(2),
+            32
+        ),
+    ]
+}

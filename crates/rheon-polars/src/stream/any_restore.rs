@@ -156,6 +156,7 @@ impl AnyModel {
             ModelState::DynamicFactor(_) => Ok(AnyModel::DynamicFactor(Box::new(
                 rheon_core::DynamicFactor::restore(s)?,
             ))),
+            ModelState::Tobit(_) => Ok(AnyModel::Tobit(Box::new(rheon_core::Tobit::restore(s)?))),
             ModelState::Sarima(_) => {
                 Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::restore(s)?)))
             }

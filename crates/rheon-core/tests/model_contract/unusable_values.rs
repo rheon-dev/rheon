@@ -38,9 +38,8 @@ fn same_bits(a: &Step, b: &Step) -> bool {
         (Some(Extra::Huber { scale: u }), Some(Extra::Huber { scale: v })) => same(u, v),
         (Some(Extra::VectorAr { values: u }), Some(Extra::VectorAr { values: v })) => same(u, v),
         (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v })) => same(u, v),
-        (Some(Extra::LeafInterval { values: u }), Some(Extra::LeafInterval { values: v })) => {
-            same(u, v)
-        }
+        (Some(Extra::LeafInterval { values: u }), Some(Extra::LeafInterval { values: v }))
+        | (Some(Extra::Tobit { values: u }), Some(Extra::Tobit { values: v })) => same(u, v),
         (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same_number(*u, *v),
         (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => same(u, v),
         (u, v) => u == v,
@@ -183,7 +182,8 @@ fn reports_nothing(s: &Step) -> bool {
             Some(Extra::Lasso { lam_selected }) => lam_selected.iter().all(|v| v.is_nan()),
             Some(Extra::VectorAr { values })
             | Some(Extra::Kalman { values })
-            | Some(Extra::LeafInterval { values }) => values.iter().all(|v| v.is_nan()),
+            | Some(Extra::LeafInterval { values })
+            | Some(Extra::Tobit { values }) => values.iter().all(|v| v.is_nan()),
             Some(Extra::Krls { n_atoms }) => n_atoms.is_nan(),
             Some(Extra::Huber { scale }) => scale.iter().all(|v| v.is_nan()),
             Some(Extra::EwRidge { pred_std }) => pred_std.iter().all(|v| v.is_nan()),

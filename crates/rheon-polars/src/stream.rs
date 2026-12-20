@@ -5299,6 +5299,16 @@ fn run_instance(
                         inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };
                     }
                 }
+                Some(rheon_core::Extra::Tobit { values: v }) => {
+                    // Per target the censored mean, then per target the
+                    // chance of censoring: shown only beside the target's
+                    // prediction.
+                    let m = step.pred.len().max(1);
+                    for (slot, &s) in v.iter().enumerate() {
+                        let shown = step.pred.get(slot % m).is_some_and(|p| p.is_finite());
+                        inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };
+                    }
+                }
                 _ => {}
             }
         }

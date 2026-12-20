@@ -82,6 +82,7 @@ mod krls;
 mod moments;
 mod sgt;
 mod spectral_spec;
+mod tobit;
 mod tree;
 mod vector_ar;
 pub(crate) mod warmup_rules;
@@ -108,6 +109,7 @@ pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
 pub use spectral_spec::{PvSpecTerm, SpectralSpec};
+pub use tobit::{TobitSpec, tobit_cfg};
 pub use tree::{
     HoeffdingTreeClassifierSpec, HoeffdingTreeRegressorSpec, hoeffding_tree_classifier_cfg,
     hoeffding_tree_regressor_cfg,
@@ -2563,6 +2565,11 @@ pub enum ModelKind {
     /// features.
     #[serde(rename = "dynamic_factor")]
     DynamicFactor(DynamicFactorSpec),
+    /// Censored regression (`rheon_core::Tobit`): each target a normal
+    /// latent value seen through fixed limits or limit columns, fitted by
+    /// Newton's method on the likelihood in Olsen's parametrisation.
+    #[serde(rename = "tobit")]
+    Tobit(TobitSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.

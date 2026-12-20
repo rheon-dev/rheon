@@ -117,6 +117,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::VectorAr(_)
         | ModelKind::Sarima { .. }
         | ModelKind::DynamicFactor(_)
+        | ModelKind::Tobit(_)
         | ModelKind::Spectral(_)
         | ModelKind::Isotonic { .. }
         | ModelKind::KnnRegressor(_)

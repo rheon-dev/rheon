@@ -954,6 +954,20 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
+    // A start that buffers and fits by Newton's method, then one step a
+    // row; limits and an offset read from columns.
+    (
+        "tobit",
+        r#"{"type": "tobit", "left": 0.0}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "tobit_columns",
+        r#"{"type": "tobit", "left_column": "x1", "right": 3.0, "offset": "x1"}"#,
+        r#""targets": ["y"], "features": ["x0"], "half_life": @50"#,
+        ALL,
+    ),
     (
         "fm_ffm_logistic",
         r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic", "schedule": "inv_scaling"}"#,
