@@ -280,7 +280,8 @@ fn a_factor_stands_on_a_row_of_no_weight_and_restarts_after_a_total_decay() {
     }
     let held = m.factor_states.clone();
     m.step(&rows[0].0, &[], 3.0, 0.0);
-    let lam = Decay::Halflife(5.0).factor(3.0);
+    // `black_box`: a folded constant can differ from the run-time `exp2` in the last bit.
+    let lam = std::hint::black_box(Decay::Halflife(5.0)).factor(std::hint::black_box(3.0));
     for (f, h) in m.factor_states.iter().zip(&held) {
         assert_eq!(
             (f.factor(), f.sigma(), f.means()),

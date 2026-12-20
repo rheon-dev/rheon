@@ -377,7 +377,9 @@ fn a_zero_weight_row_moves_nothing_but_the_decay() {
     assert_eq!(a.lags, b.lags);
     assert_eq!(a.coef, b.coef);
     assert_eq!(before.p, m.p);
-    let lam = Decay::Halflife(50.0).factor(2.0);
+    // `black_box`: as constants, `factor(2.0)` is folded at compile time, and the
+    // platform's run-time `exp2` can differ from the folded value in the last bit.
+    let lam = std::hint::black_box(Decay::Halflife(50.0)).factor(std::hint::black_box(2.0));
     assert_eq!(m.n_eff, before.n_eff * lam);
     assert!(b.rho_e.iter().chain(&b.rho_t).all(|v| v.is_finite()));
     // The prediction of the next row is the one `predict` gives with the
