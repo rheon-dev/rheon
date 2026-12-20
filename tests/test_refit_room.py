@@ -105,8 +105,9 @@ def _gap(d: pl.DataFrame, **kw: object) -> tuple[float, int]:
     return float(np.abs((coef - params) / bse).max()), int(bank.summary()["refit_at_room"][0])
 
 
-# Measured on this build: 0.38, 0.12 and 0.28 (3.46, 2.66 and 11.06 with the
-# room committing whatever its rows said); Fable's model of the slide read
+# Measured on this build: 0.34, 0.08 and 0.24 with the curvature re-read at
+# each step's fit (PLAN 871; 0.38, 0.12 and 0.28 before it, and 3.46, 2.66
+# and 11.06 with the room committing whatever its rows said); Fable's model of the slide read
 # the same three. The bound is the worst with room for the next seed's.
 @pytest.mark.parametrize("seed", [4, 5, 6])
 def test_the_survival_stream_ends_near_the_batch_fit(seed: int) -> None:
@@ -117,7 +118,8 @@ def test_the_survival_stream_ends_near_the_batch_fit(seed: int) -> None:
 
 def test_streams_that_tell_nothing_of_their_targets_do_not_move() -> None:
     # Measured before and after the slide alike (to the printed digits):
-    # shuffled 0.02 and 0.11, entries over 200 and 500 0.10 and 0.02.
+    # shuffled 0.02 and 0.11, entries over 200 and 500 0.10 and 0.02; with
+    # the curvature re-read (PLAN 871) 0.03, 0.09, 0.04 and 0.06.
     d = _pieces(50.0)
     for seed, bound in [(1, 0.1), (2, 0.2)]:
         gap, at_room = _gap(d.sample(fraction=1.0, shuffle=True, seed=seed))
@@ -128,7 +130,8 @@ def test_streams_that_tell_nothing_of_their_targets_do_not_move() -> None:
 
 
 def test_a_larger_room_holds_the_rows_until_the_replay_passes() -> None:
-    # 1 MB: 0.07 (3.46 before, where the room's last try committed).
+    # 1 MB: 0.03 (0.07 before the re-read, PLAN 871; 3.46 before, where the
+    # room's last try committed).
     gap, _ = _gap(_pieces(50.0), max_state_bytes=1 << 20)
     assert gap < 0.15, gap
 

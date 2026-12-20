@@ -187,15 +187,15 @@ shape: (3, 3)
 │ ---      ┆ ---      ┆ ---      │
 │ i64      ┆ f64      ┆ f64      │
 ╞══════════╪══════════╪══════════╡
-│ 1        ┆ 1562.0   ┆ 1582.0   │
-│ 2        ┆ 865.0    ┆ 850.0    │
+│ 1        ┆ 1563.0   ┆ 1582.0   │
+│ 2        ┆ 864.0    ┆ 850.0    │
 │ 3        ┆ 1100.0   ┆ 1058.0   │
 └──────────┴──────────┴──────────┘
 ```
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a `ReadinessWarning` that the refit filled the room `max_state_bytes` gives it, and `refit_at_room` of `1` in `bank.summary()` | the pieces known first are the short ones, mostly events, so the mix of rows moves until one follow-up horizon has passed, and the one-pass fit lags the move. The refit of the first rows waits until the one-pass fit run from its last try is within a quarter of a standard error of the batch fit of the same rows; with entries over `50` time units in place of `500` the room fills first, and the refit keeps it, freezing its oldest pieces at the batch fit of their time, until the two agree. `piece_3` then finished `0.38` standard errors from statsmodels' fit of the same rows (on two other seeds `0.12` and `0.28`), where a refit that ended at the room left it `3.5` off | nothing, if the fit is close enough; a larger `max_state_bytes` lets the refit hold more pieces (at `1 MB`, `0.07`), and `refit_span`, with a `clock` on the known time, sets the stretch it fits instead, one follow-up horizon or more |
+| a `ReadinessWarning` that the refit filled the room `max_state_bytes` gives it, and `refit_at_room` of `1` in `bank.summary()` | the pieces known first are the short ones, mostly events, so the mix of rows moves until one follow-up horizon has passed, and the one-pass fit lags the move. The refit of the first rows waits until the one-pass fit run from its last try is within a quarter of a standard error of the batch fit of the same rows; with entries over `50` time units in place of `500` the room fills first, and the refit keeps it, freezing its oldest pieces at the batch fit of their time, until the two agree. `piece_3` then finished `0.34` standard errors from statsmodels' fit of the same rows (on two other seeds `0.08` and `0.24`), where a refit that ended at the room left it `3.5` off | nothing, if the fit is close enough; a larger `max_state_bytes` lets the refit hold more pieces (at `1 MB`, `0.03`), and `refit_span`, with a `clock` on the known time, sets the stretch it fits instead, one follow-up horizon or more |
 | the features' coefficients under `"logit"` larger in size than under `"cloglog"` | the logit fits odds ratios, which exceed hazard ratios where events are common | use `link="cloglog"` for hazard ratios |
 | an error naming an exposure of `0` and its row | a piece of no time at risk, such as a subject that left at the instant a piece began | drop pieces whose exposure is `0` before the bank |
 

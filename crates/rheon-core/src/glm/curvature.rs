@@ -16,14 +16,16 @@
 //!
 //! ```text
 //! σ = (1 + a)^(2−p),   1 + a = (λG₀₀ + w y μ^(1−p)) / (λG₀₀ + w μ^(2−p))
-//! step = (G' + P/σ)⁻¹ s x̃          (the Newton step from the fit before)
-//! G ← σ G'
+//! G ← σ G'                          (before the row's one factorization)
+//! step = σ (G + P)⁻¹ s x̃ = (G' + P/σ)⁻¹ s x̃   (the Newton step from the fit before)
 //! ```
 //!
-//! `1 + a` is above 0 wherever the history or the target is. The factor
-//! the solve leaves, of `G' + P/σ`, is `1/√σ` times that of the state's
-//! `G + P`, so the next row's gate reads it as before, and no second factor
-//! is formed. For the Poisson `1 + a` needs no `pow`, and `G₀₀ ← λG₀₀ + w
+//! `1 + a` is above 0 wherever the history or the target is. The solve is
+//! of the state's own `G + P`, so the factor it leaves is the one the next
+//! row's gate would form from the state, to the bit, and a saved state
+//! continues as the one that was not saved; no second factor is formed.
+//! The row's variance under the second-order term is read in the step's
+//! system, at the penalty over `σ`. For the Poisson `1 + a` needs no `pow`, and `G₀₀ ← λG₀₀ + w
 //! y`: from the commit on, the corner is the decayed sum of the targets,
 //! the maximum's own by the intercept's score equation, plus what it held
 //! at the commit less that sum, decayed (`drift_tests`). That is the
@@ -70,17 +72,16 @@
 //! the binomial's and the negative binomial's weights are no power of the
 //! mean, so their curvature stays where each row put it, and the
 //! second-order gap stays with them. Its cost is a divide, a `pow` beside
-//! the Poisson, `k(k+1)/2` multiplies on `G` and `k + 1` on the penalty, and
-//! `k(k+1)/2` on the cached factor where the next row's gate reads it: no
-//! second factorization and no state. On 95,000 rows of a log-link fit
-//! with its refit run (half-life 5,000, one thread, best of 7, four runs
-//! interleaved with the build before it on an arm64 Mac), the Poisson took
-//! 645 to 667 ns a row against 616 to 642 at `k = 5` (about 5%) and 4,339
-//! to 4,463 against 4,238 to 4,345 at `k = 20` (1% to 3%); the Tweedie at
-//! `p = 1.5`, 679 to 702 against 649 to 669 (about 5%) and 4,383 to 4,511
-//! against 4,289 to 4,340 (2% to 4%); the binomial, which does not take
-//! it, the same. The load was 6 to 18 for the first three runs and up to
-//! 50 for the fourth.
+//! the Poisson, `k(k+1)/2` multiplies on `G`, `k` on the step and, under
+//! the second-order term, `k + 1` on the penalty: no second factorization
+//! and no state. On 95,000 rows of a log-link fit with its refit run
+//! (half-life 5,000, one thread, best of 7, runs interleaved with the
+//! build before it on an arm64 Mac at loads of 6 to 20), the Poisson took
+//! about 5% longer a row at `k = 5` and 1% to 3% at `k = 20`, the Tweedie
+//! at `p = 1.5` about 5% and 2% to 4% (a first build that also scaled the
+//! kept factor, a little more work than this; this one at a load of 17:
+//! 641 against 626 ns, 4,433 against 4,577, 687 against 648, 4,444
+//! against 4,510); the binomial, which does not take it, the same.
 
 use super::*;
 
@@ -130,6 +131,20 @@ pub(super) fn scale(e: f64, s: f64, g: &[f64]) -> Option<f64> {
         d += i + 1;
     }
     (sigma != 1.0 && sigma > 0.0 && sigma.is_finite() && (top * sigma).is_finite()).then_some(sigma)
+}
+
+impl Work {
+    /// The penalty over `σ`, the one it held kept to be put back: the row's
+    /// variance is read in the step's system, `G' + P/σ`, which the solve
+    /// against `σ G' + P` stands for. Returns `1/σ`, which the intercept's
+    /// held ridge takes too.
+    pub(super) fn soften(&mut self, sigma: f64) -> f64 {
+        let over = sigma.recip();
+        self.pen_kept.clear();
+        self.pen_kept.extend_from_slice(&self.pen);
+        self.pen.iter_mut().for_each(|v| *v *= over);
+        over
+    }
 }
 
 /// The power `2 − p` by which each past row's Fisher weight follows its

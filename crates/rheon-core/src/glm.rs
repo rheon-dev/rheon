@@ -337,14 +337,9 @@
 //! held to 1.
 //!
 //! **The curvature at the fit.** Under the log link of a family whose
-//! variance is `μᵖ` (the Poisson, the Tweedie, the inverse Gaussian), once
-//! the start is over, each learned row re-reads the past rows' curvature at
-//! the fit its step moves to before the step is solved, `G ← (1 + a)^(2−p)
-//! G'`, `a = s / G'₀₀` the step's move of `η` on the rows' Fisher-weighted
-//! mean, and takes the step at the penalty over that scale, so the
-//! one-pass fit follows the decayed likelihood's maximum under a drifting
-//! level (the `curvature` module has the derivation, the measurements and
-//! what it does not do).
+//! variance is `μᵖ`, once the start is over, each learned row re-reads the
+//! past rows' curvature at the fit its step moves to, `G ← (1 + a)^(2−p)
+//! G'`, before the step is solved (the `curvature` module).
 //!
 //! **The exact row step under the inverse and power links** (docs/PLAN.md
 //! task 581). These links give a mean only where `η > 0`, and the Fisher
@@ -3681,7 +3676,7 @@ impl Glm {
         curv: Option<f64>,
     ) -> bool {
         let k = self.cfg.k_total();
-        let mut ridge = self.ridge_row(j);
+        let ridge = self.ridge_row(j);
         let Self {
             gram,
             beta,
@@ -3712,19 +3707,11 @@ impl Glm {
         if !(work.g.iter().all(|v| v.is_finite()) && work.s.iter().all(|v| v.is_finite())) {
             return false;
         }
-        // The past rows' curvature re-read at the fit the step moves to,
-        // `G ← σ G'`, `σ = (1 + a)^(2−p)` from the row's own score on the
-        // intercept (the `curvature` module): the step is the Newton step
-        // from the fit before, at `G'` and the penalty over `σ`, and the
-        // state's `G + P` is then `σ (G' + P/σ)`, its factor `√σ` times the
-        // one the solve leaves.
+        // The past curvature re-read at the step's fit, `G ← σ G'`, before
+        // the solve (`curvature`).
         let sigma = curv.and_then(|e| curvature::scale(e, s, &work.g));
         if let Some(sigma) = sigma {
-            let over = sigma.recip();
-            work.pen_kept.clear();
-            work.pen_kept.extend_from_slice(&work.pen);
-            work.pen.iter_mut().for_each(|v| *v *= over);
-            ridge *= over;
+            work.g.iter_mut().for_each(|v| *v *= sigma);
         }
         // With the term the solve's right side is `x̃` itself: the step is
         // `s'` times it, and `v` needs it.
@@ -3744,18 +3731,30 @@ impl Glm {
             &mut work.d,
         ) else {
             *solve_failures += 1;
-            if sigma.is_some() {
-                std::mem::swap(&mut work.pen, &mut work.pen_kept);
+            if let Some(sigma) = sigma {
+                gram[j].iter_mut().for_each(|v| *v /= sigma);
             }
             return true;
         };
+        // `σ` times the solve is the step at `G'` and `P/σ`.
+        if let Some(sigma) = sigma {
+            work.d.iter_mut().for_each(|v| *v *= sigma);
+        }
         let along: f64 = x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
         // `mult` multiplies the solved step: 1 where it is the score's own,
         // `s'` where it is `a'`; `qp` is `q' = x̃'a'`.
         let (mult, moved, qp, target) = match second {
             Some(so) => {
-                let p0 = if was_held { held } else { work.pen[0] };
+                let over = sigma.map(|s| work.soften(s));
+                let p0 = if was_held {
+                    held * over.unwrap_or(1.0)
+                } else {
+                    work.pen[0]
+                };
                 let v = row_variance(along, c, &work.d, &work.pen, p0, so.rho);
+                if over.is_some() {
+                    std::mem::swap(&mut work.pen, &mut work.pen_kept);
+                }
                 let half = 0.5 * so.mu2 * v;
                 let s2 = s - so.w * half;
                 // The exact step reads the same row: its target is `y −
@@ -3804,10 +3803,6 @@ impl Glm {
         for (b, d) in beta[j].iter_mut().zip(&work.d) {
             *b += scale * d;
         }
-        if let Some(sigma) = sigma {
-            gram[j].iter_mut().for_each(|v| *v *= sigma);
-            std::mem::swap(&mut work.pen, &mut work.pen_kept);
-        }
         // Cache `work.l` for the next row's SE gate and row error inflation
         // when the factor matches `factor_held`'s unheld/held rule
         // (`G₀₀ ≥ RESCALE_MIN_G00` or already held), avoiding a second
@@ -3818,14 +3813,7 @@ impl Glm {
             && (was_held || !cfg.fit_intercept || gram[j][0] >= RESCALE_MIN_G00)
         {
             work.l_cache[j].clear();
-            match sigma {
-                // The factor of `σ (G' + P/σ)`, the state's `G + P`.
-                Some(sigma) => {
-                    let root = sigma.sqrt();
-                    work.l_cache[j].extend(work.l.iter().map(|v| v * root));
-                }
-                None => work.l_cache[j].extend_from_slice(&work.l),
-            }
+            work.l_cache[j].extend_from_slice(&work.l);
             work.l_held[j] = was_held;
             work.l_valid[j] = true;
         }

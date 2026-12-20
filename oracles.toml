@@ -5753,8 +5753,8 @@ p95 = 0.0184337
 [case."convergence.glm.break_slope_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.00145574
-p95 = 0.00114201
+worst = 0.00173848
+p95 = 0.00151075
 
 [case."convergence.glm.consistency_at_2000"]
 ideal = 0.0
@@ -5778,7 +5778,7 @@ p95 = 0.00321036
 ideal = 0.0
 n = 50
 worst = 0.00116478
-p95 = 0.000298589
+p95 = 0.000316235
 
 [case."convergence.glm.start_200_at_3200"]
 ideal = 0.0
@@ -14387,3 +14387,28 @@ reason = "0.00586479 -> 0.00740933 (+26%) since 2.1.0, the sum of the 1 raise be
 key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_2.p95"
 version = "2.2.0"
 reason = "0.0159832 -> 0.0203556 (+27%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.0159832 -> 0.0203556): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
+
+
+[[raised]]
+key = "convergence.glm.break_slope_at_12.worst"
+from = 0.00145574
+to = 0.00173848
+date = 2026-12-20
+reason = "PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
+changelog = "`glm` follows the decayed maximum-likelihood fit under a drifting"
+
+[[raised]]
+key = "convergence.glm.break_slope_at_12.p95"
+from = 0.00114201
+to = 0.00151075
+date = 2026-12-20
+reason = "PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
+changelog = "`glm` follows the decayed maximum-likelihood fit under a drifting"
+
+[[raised]]
+key = "convergence.glm.consistency_at_8000.p95"
+from = 0.000298589
+to = 0.000316235
+date = 2026-12-20
+reason = "PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
+changelog = "`glm` follows the decayed maximum-likelihood fit under a drifting"

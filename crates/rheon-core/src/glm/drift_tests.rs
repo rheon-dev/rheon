@@ -201,3 +201,61 @@ fn the_one_pass_fit_follows_the_decayed_maximum_at_every_memory() {
         }
     }
 }
+
+/// A state saved at any row of a re-reading stream continues as the one
+/// that was not saved, to the bit, its standard error of `η` included:
+/// the row's solve is of the state's own `G + P`, so the factor the next
+/// row's gate reads is the one a loaded state forms. Failed with the
+/// factor of `G' + P/σ` scaled by `√σ` kept instead (1 to 2 ulps of the
+/// standard error on the first row after each load).
+#[test]
+fn a_saved_state_continues_the_reread_to_the_bit() {
+    for (family, power) in [(GlmFamily::Poisson, 1.0), (GlmFamily::Tweedie, 1.5)] {
+        let c = GlmCfg {
+            emit_se_eta: true,
+            ..spec(family, power, 200.0)
+        };
+        let rows = drifting(&c, 3000, 1.5, 7);
+        let mut probe = Glm::new(c.clone()).unwrap();
+        let on = rows
+            .iter()
+            .position(|(x, y)| {
+                probe.step(x, &[Some(*y)], 1.0, 1.0);
+                probe.rereads(0).is_some()
+            })
+            .expect("the start ends")
+            + 1;
+        assert!(on + 300 < rows.len(), "{family:?}: the start ends at {on}");
+        for at in [on, on + 37, on + 300] {
+            let mut a = Glm::new(c.clone()).unwrap();
+            for (x, y) in &rows[..at] {
+                a.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert!(
+                a.rereads(0).is_some(),
+                "{family:?}: the re-read is on at {at}"
+            );
+            let saved = rmp_serde::to_vec_named(&a.state()).unwrap();
+            let mut b = Glm::restore(&rmp_serde::from_slice(&saved).unwrap()).unwrap();
+            for (i, (x, y)) in rows[at..].iter().enumerate() {
+                let (p, q) = (
+                    a.step(x, &[Some(*y)], 1.0, 1.0),
+                    b.step(x, &[Some(*y)], 1.0, 1.0),
+                );
+                assert_eq!(
+                    p.pred[0].to_bits(),
+                    q.pred[0].to_bits(),
+                    "{family:?} at {at}+{i}"
+                );
+                let (Some(crate::Extra::Glm { se_eta: u }), Some(crate::Extra::Glm { se_eta: v })) =
+                    (&p.extra, &q.extra)
+                else {
+                    panic!("expected se_eta");
+                };
+                let bits = |s: &[f64]| s.iter().map(|e| e.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(u), bits(v), "{family:?} at {at}+{i}: se_eta");
+            }
+            assert_eq!(a.beta, b.beta);
+        }
+    }
+}

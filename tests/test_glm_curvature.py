@@ -90,7 +90,9 @@ def test_the_one_pass_fit_follows_the_decayed_maximum_under_drift(
     assert gap < 0.5, gap
 
 
-@pytest.mark.extended
+@pytest.mark.extended(
+    reason="three memories under three drifts, two seeds each, against statsmodels"
+)
 @pytest.mark.parametrize("drift", [1.5, -1.5, 0.0])
 @pytest.mark.parametrize("half_life", [500.0, 1500.0, 5000.0])
 def test_the_one_pass_fit_follows_the_decayed_maximum_at_every_memory(
