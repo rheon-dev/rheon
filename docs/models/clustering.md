@@ -809,11 +809,11 @@ G \leftarrow \lambda G + w\,(\mathop{\mathrm{diag}}\nolimits p_- - p_- p_-^\top)
 \theta \leftarrow \theta + t\,(G + P)^{-1} g_-
 ```
 
-where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p_c)\tilde x$ plus the move of the prior's gradient, $P$ the prior's information, and $t \in (0, 1]$ the scale along the step at which the row's log-likelihood and the prior's pseudo-rows, read exactly, beside the past rows' quadratic, stop rising. The coefficients are then centered over the classes.
+where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p_c)\tilde x$ plus the move of the prior's gradient, and $P$ is the prior's information. The scale $t \in (0, 1]$ is the point along the step at which the row's log-likelihood and the prior's pseudo-rows, read exactly, beside the past rows' quadratic, stop rising. The coefficients are then centered over the classes.
 
 #### Notes
 
-**The prior.** `ridge` is $R$, in rows of the weights' own size $m$. Each class is topped up to $R/C$ rows of its own at the features' mean, $\kappa_c = \max(Rm/C - m_c, 0)$ with $m_c$ the class's decayed weight: a class the rows hold gets none, and one no row has taken holds its share at what the top-up gives it rather than at zero. A ridge of $R m s_i$ on each class's slope $i$, $s_i$ the feature's spread, holds the slopes; it ages with the rows once the start has ended. Under a half-life both parts fade where the classes are present, and the fit is the decayed likelihood's own maximum. A prior that did not fade stayed $R$ rows beside the $h/\ln 2$ a half-life $h$ holds: at half-lives of 100 and 300 rows it held the fit 0.5 and 0.3 of a standard error from that maximum.
+**The prior.** `ridge` is $R$, in rows of the weights' own size $m$. Each class is topped up to $R/C$ rows of its own at the features' mean, $\kappa_c = \max(Rm/C - m_c, 0)$ with $m_c$ the class's decayed weight. A class the rows hold gets none, and one no row has taken holds its share at what the top-up gives it rather than at zero. A ridge of $R m s_i$ on each class's slope $i$, $s_i$ the feature's spread, holds the slopes; it ages with the rows once the start has ended. Under a half-life both parts fade where the classes are present, and the fit is the decayed likelihood's own maximum. A prior that did not fade stayed $R$ rows beside the $h/\ln 2$ a half-life $h$ holds: at half-lives of 100 and 300 rows it held the fit 0.5 and 0.3 of a standard error from that maximum.
 
 **The full information.** The recursion keeps the whole $(C - 1)\tilde k$-square information rather than a cheaper bound. A step whose gain is not the inverse information stays a fixed share of a standard error from the batch fit of the same rows however many rows come. Böhning's bound $\tfrac12(I - \mathbf{1}\mathbf{1}^\top/C)$, one Gram for every class, ended 8 to 65 standard errors from statsmodels' `MNLogit`. Each class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard error from 5,000 to 40,000 rows, where the full information's fell to 0.05.
 
@@ -821,7 +821,7 @@ where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p
 
 **Serving.** A row is served where the learned rows place every class's share to `max_se` on the log-odds scale and every contrast $z_a - z_b$ at the row has a standard error at most `max_se`, read from $(G + P)^{-1}$ as `glm` reads its index's. A class listed that no row takes withholds every row until one does.
 
-**A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does, and that row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
+**A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does. That row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
 
 ### `online_bagging_classifier` — online bagging of a classifier
 
