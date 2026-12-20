@@ -345,8 +345,9 @@ functions or window operators, outside the `Moves:` grammar.
   and a rise at `adwin_delta` replaces the tree with it (`0` turns either
   off). A detector acts on a rise alone, as the authors' implementation
   does, where river acts on a cut either way and so replaces trees while
-  they converge: on a stationary 3-class stream river's rule replaced 41
-  trees and erred 0.084 against 0.075 without detectors, and on a
+  they converge: on a stationary 3-class stream in four features (5 runs
+  of 20,000 rows) river's rule replaced 79 trees and erred 0.055 against
+  0.0475 without detectors (0.048 acting on a rise alone), and on a
   16-feature linear stream it replaced 268 regression trees in 100,000
   rows; here, none. The classifier votes by each tree's accuracy since it
   last started (`weighted_vote`); the regressor takes the median or the
@@ -464,8 +465,12 @@ functions or window operators, outside the `Moves:` grammar.
   for the regressor's, beside the Hoeffding trees' node and observer bytes;
   at the cap the leaves of least promise give up their observers, no
   alternate is grown, and a bank loaded under a smaller cap sheds
-  observers, then alternates. Neither decays. Over 12 seeds of 6,000 rows
-  with an abrupt change halfway: tail accuracy 0.9991 against river
+  observers, then alternates. Neither decays. A classifier leaf past
+  `max_share_to_split` skips the attempt and tries again after its next
+  grace period, as `hoeffding_tree_classifier`'s does; one that died there
+  for good, every pure leaf at its first attempt, left the 50-seed tail
+  accuracy against river's at worst 0.025 below it (now 0.004). Over 12 seeds of 6,000 rows
+  with an abrupt change halfway: tail accuracy 0.9990 against river
   0.26.1's 0.9988, and tail MAE 0.119 against river's 0.177; on one such
   stream the Hoeffding tree without alternates scored 0.136 and 0.434.
   `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variants

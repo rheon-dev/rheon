@@ -168,7 +168,7 @@ def test_the_classifier_matches_or_beats_rivers_after_a_drift():
         df = _flip_clf(100 + seed)
         ours.append(_accuracy(rp.ModelBank([_clf(seed=seed)]).fit_predict(df)["m"], df))
         theirs.append(_river_clf_accuracy(df, seed))
-    # Measured over 12 seeds: 0.9991 against river's 0.9988.
+    # Measured over 12 seeds: 0.9990 against river's 0.9988.
     assert np.mean(ours) >= np.mean(theirs) - 0.01, (ours, theirs)
 
 
