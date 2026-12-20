@@ -197,8 +197,9 @@ UNDECAYED = frozenset(k for k in KINDS if k in REGRESSIONS and not decays(k))
 #: refusals; docs/DIAGNOSTICS.md, "What each costs, and which models take it").
 LEVERAGE = frozenset({"ewridge", "rls", "kalman"})
 LEAST_SQUARES = frozenset({"ewridge", "rls"})
-#: And `glm`, `ar`, and `vector_ar`, gated on their fits' own noise statistic.
-NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "glm", "ar", "vector_ar"})
+#: And `glm`, `ar`, `vector_ar` and `tobit`, gated on their fits' own noise
+#: statistic.
+NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "glm", "ar", "vector_ar", "tobit"})
 ALL = frozenset(KINDS)
 WITH_FEATURES = ALL - NO_FEATURES
 

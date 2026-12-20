@@ -476,6 +476,12 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     # Per-row leverage on the working response (`sqrt(1 + W(eta) rho q)`) and
     # stream-average `sqrt(1 + edf / n_kish)` in `summary()` (PLAN 693).
     "glm": {"max_error_inflation", "emit_error_inflation"},
+    # Its noise gate, `sqrt(1 + max(q / (n_e - q - 1), u a'I^-1 a))` over the
+    # exact rows' Kish count and its sums' information. Its information is of
+    # Olsen's (gamma, theta), not of the reported (beta, sigma), and its
+    # leverages are the refit's own: no reading of the least-squares
+    # diagnostics applies (PLAN 812).
+    "tobit": {"max_error_inflation"},
     **{
         name: set()
         for name in (
@@ -483,10 +489,6 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "ew_cov",
             "sgd",
             "fm",
-            # Its information is of Olsen's (gamma, theta), not of the
-            # reported (beta, sigma), and its leverages are the refit's own:
-            # no reading of the least-squares diagnostics applies (PLAN 812).
-            "tobit",
             "pa",
             "expectile",
             "holt",

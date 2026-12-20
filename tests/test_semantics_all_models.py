@@ -196,14 +196,17 @@ GIVEN = {
 #: in-sample warm-up, whose first solve waits on ``min_weight`` alone: the
 #: bound's waits too until Kish's size of the rows learned reaches a row per
 #: coefficient, and under decay three rows read a hair under three.
-NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman"})
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman", "tobit"})
 #: The noise gate off, as `NOISE_GATED` says.
 OFF = {"max_error_inflation": float("inf"), "error_inflation_form": "in_sample"}
 
 
 def off(model: str) -> dict:
     """`OFF` in `model`'s words: ``kalman``'s form before the bound is
-    ``"per_row"``."""
+    ``"per_row"``, and ``tobit`` has one form, so takes no
+    ``error_inflation_form``."""
+    if model == "tobit":
+        return {"max_error_inflation": float("inf")}
     return {**OFF, "error_inflation_form": "per_row"} if model == "kalman" else OFF
 
 
@@ -250,6 +253,12 @@ class TestNullPolicy:
         `ftrl.rs` document (`standardize` is their default)."""
         if model in ("kalman", "sgd", "pa", "ftrl"):
             extra = {**extra, "standardize": False}
+        if model == "tobit":
+            # About half these rows are at the limit, so by row 21 the exact
+            # rows' Kish count is near the `2q + 1` its noise gate opens at,
+            # and the row is withheld there: the gate off, the row has a
+            # prediction to compare.
+            extra = {**extra, **off(model)}
         # `sarima` at estimated parameters: a null target is a slot whose
         # features are known (SARIMAX's endog NaN beside its exog), a
         # zero-weight row a slot the next row's step skips, its features

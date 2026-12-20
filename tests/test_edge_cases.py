@@ -45,7 +45,7 @@ _NO_SOLVE_SCHEDULE = {
 #: `tests/test_model_registry.py` holds this list complete.
 #: The kinds whose noise gate reads ``sqrt(1 + p / (n_kish - p - 1))`` by
 #: default.
-NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman"})
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar", "rls", "kalman", "tobit"})
 
 MODELS = [
     ("ewridge", {}),
