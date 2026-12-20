@@ -819,7 +819,11 @@ impl Tobit {
             extra[j] = mu;
             extra[m + j] = prob;
             extra[2 * m + j] = sigma;
-            if let Some(yj) = y.get(j).copied().flatten().filter(|v| v.is_finite())
+            if let Some(yj) = y
+                .get(j)
+                .copied()
+                .flatten()
+                .filter(|v| crate::model::usable(*v))
                 && classify(yj, o, lo, hi).is_some_and(|(_, kind)| kind == EXACT)
             {
                 extra[3 * m + j] = (yj - mu) / sigma;
