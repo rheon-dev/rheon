@@ -102,6 +102,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "online_boosting_classifier",
         "knn_classifier",
         "multinomial",
+        "ordinal",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -739,6 +740,14 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "the clock of the row `smoothed_factor<j>` describes, in the clock column's own type; "
         "with no clock, the row's index in its group"
     ),
+    ("ordinal", "p_<label>"): (
+        "probability of class `<label>` under the fitted cumulative link, `F(θ_c − η) − "
+        "F(θ_{c−1} − η)`"
+    ),
+    ("ordinal", "coef"): (
+        "the slopes, one per feature, then the thresholds between neighboring classes, "
+        "statsmodels' `OrderedModel` order"
+    ),
     ("hmm", "pred_<t>"): (
         "with a `target`, the prediction for `<t>` before this row: each regime's regression "
         "mean, weighted by `predicted_state<j>`"
@@ -922,6 +931,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         )
         for s in ("class", "p_<label>")
     },
+    **{
+        ("ordinal", s): (
+            "while withheld, as before the start's first batch fit or where the rows do not "
+            "place every class, threshold and cut value at the row (`not_identified`)"
+        )
+        for s in ("class", "p_<label>", "coef")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -1083,7 +1099,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`hawkes` fit its events do "
         "not identify, a `tobit` start whose rows do not identify its likelihood, as rows all at "
         "one fixed limit, which do not tell the intercept from the limit, "
-        "a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "an `ordinal` fit before its start's first batch fit, or at a row where "
+        "its rows do not place a class's share, a threshold's level or a cut value at the row "
+        "to `max_se`, a `kalman` under the `inverse` or `power` "
+        "link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "
         "do not yet identify: the targets' mean, on the log scale (the log-odds for the "

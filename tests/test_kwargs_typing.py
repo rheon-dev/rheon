@@ -77,6 +77,7 @@ BUILDERS = [
     "knn_regressor",
     "knn_classifier",
     "multinomial",
+    "ordinal",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

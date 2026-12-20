@@ -249,6 +249,12 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         // on a stream whose components differ, with the same weights and
         // gaps.
         0
+    } else if kind == "ordinal" {
+        // This stream's binary label all but separates on its features.
+        // Its slopes follow the decayed likelihood out once the ridge has
+        // faded with the rows, as `glm`'s do, and the gate withholds the
+        // rows whose cut values that fit no longer places: 128 rows serve.
+        100
     } else if matches!(kind, "realized" | "power_variation") {
         // A window of 12.5 clock units under this stream's gaps of 25 is
         // empty at the row each gap ends on, which reads it there (hard rule

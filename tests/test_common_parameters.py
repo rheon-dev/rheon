@@ -64,7 +64,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from kinds import CLASSIFIERS
+from kinds import CLASSIFIERS, ordinal_labels
 from rheon import polars as rp
 from test_model_registry import MINIMAL
 
@@ -286,7 +286,9 @@ def frame(variant: str, df: pl.DataFrame | None = None) -> pl.DataFrame:
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in CLASSIFIERS:
+    if kind == "ordinal":
+        df = ordinal_labels(df)
+    elif kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -795,7 +797,13 @@ ORDER_RTOL = 1e-12
 #: ``ar`` least squares (ridge 0): its first fits read a system just past
 #: definite, whose solve carries a reordered sum's last bits further, 2.0e-12
 #: at the worst seed (16, 2026-11-23).
-ORDER_RTOL_BY_KIND = {"lasso": 1e-10, "quantile": 2e-11, "ar": 1e-11}
+#: ``ordinal``'s start fits its rows by Fisher scoring, which for a
+#: cumulative link is not Newton's method and converges linearly; it stops
+#: at a Newton decrement under 1e-20 of the rows' weight, which leaves the
+#: parameters about 1e-10 from the optimum, and the order of the features
+#: picks the pass it stops at (seed 5: 7 passes against 6 at the try of
+#: 256 rows, the parameters 1.4e-10 apart, 1.4e-11 on ``p`` afterwards).
+ORDER_RTOL_BY_KIND = {"lasso": 1e-10, "quantile": 2e-11, "ar": 1e-11, "ordinal": 1e-10}
 #: ``lasso``'s descent visits the features in the order given and stops at
 #: its sweep cap (100) or its tolerance, so at its defaults the order picks
 #: which unconverged point a solve returns: 4.6e-4 relative on ``pred`` at

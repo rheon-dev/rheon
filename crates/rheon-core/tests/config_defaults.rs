@@ -26,9 +26,10 @@ use rheon_core::{
     KnnRegressorCfg, KnnWeights, Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind,
     LeafPrediction, LeafQuantileCfg, LearningRate, Multinomial, MultinomialCfg, NbPrior,
     OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
-    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RbfCfg,
-    RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
-    SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg, WindowClosed,
+    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, Ordinal,
+    OrdinalCfg, OrdinalLink, RbfCfg, RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier,
+    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg,
+    WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -92,6 +93,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
+    "OrdinalCfg",
     "PaCfg",
     "PowerVariationCfg",
     "RandomCutForestCfg",
@@ -143,6 +145,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
+    "OrdinalCfg",
     "RbfCfg",
     "SgtClassifierCfg",
     "SgtRegressorCfg",
@@ -696,6 +699,18 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(tobit.max_state_bytes, None);
     Tobit::new(tobit.clone()).unwrap();
     roundtrip_named(&tobit, "TobitCfg::default()");
+
+    // OrdinalCfg
+    let ord = OrdinalCfg::default();
+    assert_eq!((ord.n_features, ord.n_classes), (1, 3));
+    assert_eq!(ord.link, OrdinalLink::Logit);
+    assert_eq!(ord.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!(ord.ridge, 1.0);
+    assert_eq!(ord.min_weight, 0.0);
+    assert!(!ord.offset);
+    assert_eq!(ord.max_state_bytes, None);
+    Ordinal::new(ord.clone()).unwrap();
+    roundtrip_named(&ord, "OrdinalCfg::default()");
 
     // OnlineBaggingClassifierCfg
     let obc = OnlineBaggingClassifierCfg::default();

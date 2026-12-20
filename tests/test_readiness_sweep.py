@@ -83,6 +83,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from kinds import ordinal_labels
 from rheon import polars as rp
 from test_every_kind import frame_for
 from test_model_registry import MINIMAL, REGRESSIONS
@@ -249,6 +250,8 @@ def _frame(kind: str) -> pl.DataFrame:
             e = math.sqrt(s) * z
             ret[i] = e
         df, w = df.with_columns(y=ret), 0.12 * w
+    if kind == "ordinal":
+        df = ordinal_labels(df)
     # `rcov` weighs a row 0 or 1: a return or none.
     return df.with_columns(w=w, w01=(w > 0).astype(float), t=np.cumsum(steps))
 

@@ -40,3 +40,4 @@ include!("model_contract/fm.rs");
 include!("model_contract/dynamic_factor.rs");
 include!("model_contract/multinomial.rs");
 include!("model_contract/tobit.rs");
+include!("model_contract/ordinal.rs");

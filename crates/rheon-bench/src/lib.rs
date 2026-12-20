@@ -137,6 +137,10 @@ pub const MODEL_CASES: &[&str] = &[
     // row on each class's block, three Cholesky factors of 21 coordinates,
     // warmed until its start has run.
     "multinomial",
+    // A cumulative-link fit of the three labels as ordered classes (PLAN
+    // 809): a Fisher step a row, the Cholesky of its 22 coordinates, warmed
+    // until its start has run.
+    "ordinal",
     "deco",
     "hmm",
     "rcov",
@@ -404,6 +408,12 @@ enum Shape {
     /// classes `c` with `j % classes == c` (a class past the features has
     /// none raised, and its rows still carry its label).
     Classes(usize),
+    /// `k` features in `[-1, 1)`, and three ordered classes cut at `±1` from
+    /// the latent `3 Σ_j ±x_j / √k + e`, the signs alternating and `e` in
+    /// `[-2, 2)`: what `ordinal` is for. On `Labelled` rows, whose classes
+    /// are not ordered, the cumulative fit nearly separates them and its
+    /// serving gate withholds most rows.
+    Ordered,
     /// Each target a series of returns of a GARCH(1,1) at `(0.05, 0.15,
     /// 0.8)`, normal innovations (twelve uniforms less six), its variance
     /// started at its long-run level: what `garch` is for. A start on
@@ -458,6 +468,24 @@ impl Rows {
                     let label = (3.0 * g.next()).floor() as usize;
                     x.extend((0..k).map(|j| g.signed() + if j % 3 == label { 2.0 } else { 0.0 }));
                     y.extend((0..m).map(|_| Some(label as f64)));
+                }
+                Shape::Ordered => {
+                    let at = x.len();
+                    x.extend((0..k).map(|_| g.signed()));
+                    let s: f64 = x[at..]
+                        .iter()
+                        .enumerate()
+                        .map(|(j, v)| if j % 2 == 0 { *v } else { -*v })
+                        .sum();
+                    let latent = 3.0 * s / (k.max(1) as f64).sqrt() + 2.0 * g.signed();
+                    let label = if latent < -1.0 {
+                        0.0
+                    } else if latent < 1.0 {
+                        1.0
+                    } else {
+                        2.0
+                    };
+                    y.extend((0..m).map(|_| Some(label)));
                 }
                 Shape::Classes(c) => {
                     let label = ((c as f64 * g.next()).floor() as usize).min(c - 1);
@@ -524,7 +552,7 @@ impl Rows {
             let (level, noise) = if k == 0 { (0.05, 1.0) } else { (0.5, 0.3) };
             if !matches!(
                 shape,
-                Shape::Labelled | Shape::Classes(_) | Shape::Garch | Shape::Dcc(_)
+                Shape::Labelled | Shape::Classes(_) | Shape::Ordered | Shape::Garch | Shape::Dcc(_)
             ) {
                 y.extend((0..m).map(|j| Some(level + fit + j as f64 + noise * g.signed())));
             }
@@ -1243,6 +1271,10 @@ fn case_spec(id: &str) -> (Value, Shape) {
             ),
             Shape::Labelled,
         ),
+        "ordinal" => (
+            fit(json!({"type": "ordinal", "classes": ["0", "1", "2"]}), 20),
+            Shape::Ordered,
+        ),
         "deco" | "ew_cov_lags" => {
             let model = if id == "deco" {
                 json!({"type": "deco"})
@@ -1350,7 +1382,7 @@ pub const WARM_LIMIT: usize = 8 * WARM_ROWS;
 /// How a model case's warm-up ends.
 pub fn warm_of(id: &str) -> Warm {
     match id {
-        "glm_k20" | "expectile_k20" | "multinomial" | "tobit_k20" => Warm::Committed,
+        "glm_k20" | "expectile_k20" | "multinomial" | "tobit_k20" | "ordinal" => Warm::Committed,
         "expectile_k20_slide" => Warm::Sliding,
         _ => Warm::Rows,
     }

@@ -313,6 +313,7 @@ pub enum ModelState {
     DynamicFactor(Box<crate::DynamicFactor>),
     Multinomial(Box<crate::Multinomial>),
     Tobit(Box<crate::Tobit>),
+    Ordinal(Box<crate::Ordinal>),
 }
 
 #[derive(Debug, Error)]
@@ -481,6 +482,7 @@ impl ModelState {
             ModelState::DynamicFactor(_) => "dynamic_factor",
             ModelState::Multinomial(_) => "multinomial",
             ModelState::Tobit(_) => "tobit",
+            ModelState::Ordinal(_) => "ordinal",
         }
     }
 }

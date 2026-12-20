@@ -989,6 +989,16 @@
     calibration = True
     emit_n_replaced = False
     common
+  ordinal:
+    name
+    features
+    label
+    classes
+    link = 'logit'
+    ridge = None
+    offset = None
+    max_se = 1.0
+    common
   output_fields:
     spec
   output_index:
@@ -2564,6 +2574,25 @@
     stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
+  ordinal(classes=['a', 'b'], features=['x0'], half_life=50.0, label='y'):
+    model.decay.Halflife = 50.0
+    model.link = "logit"
+    model.min_weight = 0.0
+    model.n_classes = 2
+    model.n_features = 1
+    model.ridge = 1.0
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
   pa(features=['x0'], half_life=50.0, targets=['y']):
     model.c = 1.0
     model.constraint = null
@@ -4650,6 +4679,23 @@
     settled_frac: f64
     withheld_reason: cat
     coef: list[f64]
+  ordinal minimal:
+    class: enum
+    p_a: f64
+    p_b: f64
+    p_c: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
+  ordinal with an offset:
+    class: enum
+    p_a: f64
+    p_b: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+    coef: list[f64]
   seqtest minimal:
     log_e_pos_y: f64
     log_e_neg_y: f64
@@ -5236,6 +5282,7 @@
   online_bagging_classifier: the shared columns only
   online_bagging_regressor: the shared columns only
   online_boosting_classifier: the shared columns only
+  ordinal: the shared columns only
   pa: the shared columns only
   pca: the shared columns only
   power_variation: the shared columns only
@@ -5510,6 +5557,7 @@
   knn_regressor.kernel: cubic, gaussian, inverse_multiquadric, inverse_quadratic, linear, multiquadric, quintic, thin_plate_spline
   knn_regressor.closed: both, right
   knn_classifier.weights: distance, uniform
+  ordinal.link: cloglog, logit, probit
   knn_classifier.metric: euclidean, manhattan
   knn_classifier.closed: both, right
   arf_regressor.leaf_prediction: adaptive, mean, model
@@ -5713,6 +5761,7 @@
     online_bagging_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed
+    ordinal: classes, link, max_se, max_state_bytes, offset, ridge
     pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size

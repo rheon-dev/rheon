@@ -624,6 +624,13 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
         t.extend(spec.features.iter().cloned());
         t.push("sigma".to_string());
         t
+    } else if let crate::ModelKind::Ordinal(o) = &spec.model {
+        // The slopes, then each threshold between two neighbouring classes,
+        // `<lower>/<upper>` as statsmodels' `OrderedModel` names it:
+        // `Ordinal::coefficients`.
+        let mut t = spec.features.clone();
+        t.extend(o.classes.windows(2).map(|c| format!("{}/{}", c[0], c[1])));
+        t
     } else if let crate::ModelKind::Ar { lags, .. } = &spec.model {
         // The constant, each lag, then the features: `Ar::coefficients`.
         let mut t = Vec::with_capacity(spec.features.len() + 1);

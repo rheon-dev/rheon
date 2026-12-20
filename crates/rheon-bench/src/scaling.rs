@@ -313,6 +313,12 @@ pub const CELLS: &[Cell] = &[
     cell("multinomial.k", 4, 8, Pow(3), Pow(2)),
     cell("multinomial.classes", 2, 4, Pow(3), Pow(2)),
     cell("multinomial.history", 1000, 8, Const, Const),
+    // A cumulative-link fit: a Fisher step and the Cholesky of its `k + C
+    // - 1` coordinates a row, O(m^3) in the features and in the classes,
+    // its Gram O(m^2); nothing grows with the rows once its start has run.
+    cell("ordinal.k", 4, 8, Pow(3), Pow(2)),
+    cell("ordinal.classes", 4, 8, Pow(3), Pow(2)),
+    cell("ordinal.history", 1000, 8, Const, Const),
     // Hoeffding tree classifier: active leaf updates k*C Gaussian observers;
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_classifier.k", 4, 8, Pow(1), Pow(1)),
@@ -1510,6 +1516,28 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             } else {
                 c.warm(20_000)
             }
+        }
+        ("ordinal", "k" | "classes" | "history") => {
+            let (classes, k) = match dim {
+                "classes" => (n, 8),
+                "k" => (3, n),
+                _ => (3, 8),
+            };
+            let labels: Vec<String> = (0..classes).map(|c| c.to_string()).collect();
+            // A room of 1,500 rows, so the start has run inside the warm-up
+            // at every size and the block counts the recursion alone. With
+            // many classes (32), whose one pass stays 0.4 to 0.8 of a
+            // standard error from the batch fit, the replay does not pass by
+            // the room; the start slides there until the decay's plateau,
+            // which a half-life of 100 brings inside the warm-up.
+            let cap = 8 * (k + 3) * 1_500;
+            let model = json!({"type": "ordinal", "classes": labels, "max_state_bytes": cap});
+            let mut spec = fit(model, k, 1);
+            if dim == "classes" {
+                spec["half_life"] = json!(100.0);
+            }
+            let c = ModelCase::new(spec, Shape::Classes(classes)).block(200);
+            if dim == "history" { c.warm(n) } else { c }
         }
         ("hoeffding_tree_classifier", "k" | "classes" | "history") => {
             let (classes, k, grace, cap) = match dim {

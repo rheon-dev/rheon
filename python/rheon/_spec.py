@@ -1055,6 +1055,7 @@ __all__ = [
     "sgd",
     "fm",
     "multinomial",
+    "ordinal",
     "tdigest",
     "ddsketch",
     "spectral",
@@ -3666,6 +3667,7 @@ from rheon._spec_knn import knn_classifier, knn_regressor  # noqa: E402
 from rheon._spec_krls import krls  # noqa: E402
 from rheon._spec_moments import ewm_moments  # noqa: E402
 from rheon._spec_multinomial import multinomial  # noqa: E402
+from rheon._spec_ordinal import ordinal  # noqa: E402
 from rheon._spec_pca import pca  # noqa: E402
 from rheon._spec_point import hawkes  # noqa: E402
 from rheon._spec_power_variation import power_variation  # noqa: E402

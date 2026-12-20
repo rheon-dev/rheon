@@ -147,6 +147,9 @@ impl AnyModel {
             ModelState::Multinomial(_) => Ok(AnyModel::Multinomial(Box::new(
                 rheon_core::Multinomial::restore(s)?,
             ))),
+            ModelState::Ordinal(_) => Ok(AnyModel::Ordinal(Box::new(
+                rheon_core::Ordinal::restore(s)?,
+            ))),
             ModelState::Bandit(_) => {
                 Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::restore(s)?)))
             }

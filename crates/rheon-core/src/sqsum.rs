@@ -583,6 +583,14 @@ impl Squares {
         add(&mut self.q[j], &mut self.s[j], lam, weight);
     }
 
+    /// Tracker `j`'s sum set to none, at no power of two: a tracker that
+    /// has seen no row, as a model starts it again.
+    #[inline]
+    pub(crate) fn clear(&mut self, j: usize) {
+        self.q[j] = 0.0;
+        self.s[j] = 0;
+    }
+
     /// Tracker `j`'s sum scaled by `lam²` with no row, the ageing of a
     /// weight alone (a step of the clock its row did not reach).
     #[inline]

@@ -569,6 +569,86 @@ functions or window operators, outside the `Moves:` grammar.
   target is a bracket (`8(p + 4)`); the
   fixtures are regenerated at schema 76, with `tobit_brackets` holding a
   bracket's buffered rows and the bank's a bracket beside a plain target.
+- **`ordinal`, ordered classes by a cumulative link** (PLAN 809;
+  McCullagh 1980). One set of slopes moves a row along a latent scale and
+  ordered thresholds cut it into the `classes`, lowest first:
+  `P(y <= c) = F(theta_c - x'beta - offset)`, with `link` the latent
+  distribution, `"logit"` (the default), `"probit"` or `"cloglog"`. It
+  writes `class` and `p_<class>`, each probability formed in logarithms
+  from the tail it lies in, and `coef` the slopes then the thresholds,
+  named `<lower>/<upper>`, statsmodels' `OrderedModel` order. The
+  thresholds are kept as the first and the logs of the gaps, so no step
+  crosses them; a step that opens a gap moves it by the step itself, one
+  that closes it shrinks it by `exp(step / gap)`. The fit is one
+  Fisher-scoring step a row on the decayed information, scaled to the
+  maximum along it of the row's own log-likelihood and the prior, each
+  read exactly, beside the past rows' quadratic: the probit's and the
+  cloglog's scores have no bound, so one far row cannot throw the fit. A
+  prior of `ridge` rows of the weights' own size keeps it finite where a
+  class is empty or the classes separate, and fades from a fit whose rows
+  place it: each class is topped up to `ridge/C` pseudo-rows at the
+  features' mean (`max(R m/C - m_c, 0)`, none for a class holding that
+  weight of its own), and a ridge of `ridge` rows on the slopes, in units
+  of each feature's spread, ages with the rows from the start's end. Under
+  a half-life the objective is then the decayed likelihood's own (to 1e-6
+  SE against statsmodels), where an undecayed prior held the fit 0.25 to
+  3.1 SE off it at half-lives of 20 to 300 rows; the one-pass slopes come
+  to 0.98 of its maximum at a half-life of 100 rows and 0.99 at 300. The
+  solve's matrix keeps the prior whole, each pseudo-row by its own
+  curvature `-grad^2 ln p_c`, so an empty middle class's gap holds within
+  a decade of the objective's optimum without decay (by the expected
+  information it closed decades under it). Where the learned rows, decayed
+  by a gap or a stretch of null labels, weigh less than one row of their
+  own and less than the row about to be learned, the fit starts again as a
+  new stream does, that row predicted by the held fit (a strong cloglog
+  fit carried across a gap of 20 half-lives ran its slopes to 1e14 on one
+  stream in six); a stream short of that line is unchanged to the bit.
+  A fit that gives a listed class no probability at the mean row in the
+  doubles starts again too, counted as a failed solve (under the cloglog
+  at half-lives of 3 to 5 rows a fit ran to where no row could move it).
+  No row's step closes a threshold gap: the exact step stops short of the
+  crossing, so a gap shrinks by at most `e` a row (a 1% class under the
+  cloglog at a half-life of 50 rows lost its gap in one step, and the
+  dead fit was served at a log loss of `inf`). The start's recursion keeps
+  the ridge whole between its batch fits, as they do, so a start of strong
+  slopes no longer ran to its room with a false notice.
+  Its start holds the first rows and fits them in a batch at each
+  doubling, and ends once they determine the fit (every threshold placed
+  to a quarter of a standard error, no row's leverage or the prior's share
+  past 1/16, and the one-pass fit replayed over the same rows within a
+  quarter of a standard error of the batch fit) or, under a half-life,
+  once its last try's rows have faded to 7.5% of their weight. A start
+  that fills `max_state_bytes` first keeps the room, freezing its oldest
+  rows as the quadratic of their log-likelihood at the batch fit of their
+  time, says so once, and counts in `summary()`'s `refit_at_room`. Every
+  field but `weight_sum` is withheld as `not_identified` until the start's
+  first batch fit; from then a row is served where `glm`'s gate passes:
+  the classes' decayed weights place every class's share and every
+  threshold's level to `max_se` (default 1, `glm`'s binomial level rule),
+  and every cut value at the row has a standard error at most `max_se`,
+  read from `(G + P)^-1` as `glm` reads its index's. A class no
+  row takes, wherever it lies, withholds every row, named once in a
+  warning when the start ends. Held to
+  statsmodels' `OrderedModel` at no decay and to a `GenericLikelihoodModel`
+  of the decayed, weighted likelihood with the prior, both written from
+  their definitions, at half-lives of 100, 300 and 2,000 rows and with
+  none, on the plain stream, with its slopes doubled, and on 30 features.
+  The gap to `OrderedModel` is the ridge's pull (falling as `1/sqrt(n)`
+  in SE) and the one-pass fit's second-order bias toward 0 (worst 0.11 to
+  0.33 SE at 2,000 rows, 0.43 for the cloglog with the slopes doubled),
+  which `glm` corrects for the Poisson and the binomial and this model
+  does not yet. The state is a packed
+  Gram of `8m(m + 1)/2` bytes for `m = k + C - 1`, vectors of `m` and `k`,
+  the `C` classes' weights and the ridge's age, about 6.9 KB a group in the bank on 20
+  features and three classes, as a binomial `glm`'s; the start's buffer
+  holds `8(k + 3)` bytes a row within `max_state_bytes`, and a sliding
+  start `8m(m + 3)/2` bytes of sums within it. A row costs O(m^3), about
+  3.2 us on those 20 features (dev build, timed together),
+  beside the binomial `glm`'s 3.9; the serving gate reads the last step's
+  factor, about 0.5 us of it. `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState`
+  variant `Ordinal` is frozen in fixtures of every form (the start waiting
+  with its fit installed, sliding at its room, ended at its room, ended on
+  its rules, and probit with an offset and the Kish floor).
 
 - **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a
@@ -1362,6 +1442,11 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`ordinal`'s `coef` is emitted on more rows** (PLAN 809): with its prior
+  fading from a fit whose rows place it, the memory budget's stream serves
+  95.8% of its rows' coefficients where it served 85.8%, so the field holds
+  31.1 bytes a row where it held 28.7; a row's list is the same size.
 
 - **The adaptive refit's replay and slide** (PLAN 815) cost a quadratic
   form a try, and while a buffer slides, a refit of the rows held each

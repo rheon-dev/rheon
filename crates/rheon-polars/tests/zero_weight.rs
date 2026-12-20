@@ -727,6 +727,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "ordinal",
+        r#"{"type": "ordinal", "classes": ["a", "b"], "link": "cloglog"}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
         "krls",
         r#"{"type": "krls", "max_atoms": 25, "emit_n_atoms": true}"#,
         r#""targets": ["y"], "features": ["x0", "x1"]"#,

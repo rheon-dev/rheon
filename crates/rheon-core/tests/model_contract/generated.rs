@@ -1241,6 +1241,13 @@ mod generated {
             contract(|| Multinomial::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
+        /// `ordinal`, logit or probit, two classes.
+        #[test]
+        fn ordinal(rows in stream(1, true), split in 0usize..60, probit in proptest::bool::ANY) {
+            let cfg = if probit { ordinal_probit_cfg() } else { ordinal_cfg() };
+            contract(|| Ordinal::new(cfg.clone()).unwrap(), &rows, split)?;
+        }
+
         /// `fm`, plain, or field-aware under AdaGrad.
         #[test]
         fn fm(rows in stream(2, false), split in 0usize..60, ffm in proptest::bool::ANY) {

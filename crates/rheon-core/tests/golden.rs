@@ -621,6 +621,43 @@ fn tobit_golden() {
     check("tobit", &out, GOLDEN_TOBIT);
 }
 
+/// `ordinal` of the stream's target cut at 0 and 1 into three classes:
+/// the logit and the complementary log-log (whose rows take the exact
+/// step) under a half-life of 20, each with a start's room of 20 rows, so
+/// it slides at 20 rows and commits on its replay at the try at 32; each
+/// class's probability at the three rows, the first served from the first
+/// try's fit and the second withheld as not identified by the gate. (The
+/// probit's replay does not pass at 32 rows on this stream.)
+#[test]
+fn ordinal_golden() {
+    let rows: Vec<Row> = stream()
+        .into_iter()
+        .map(|(x, y, d, w)| {
+            let c = y[0].map(|v| f64::from(u8::from(v > 0.0) + u8::from(v > 1.0)));
+            (x, [c], d, w)
+        })
+        .collect();
+    let mut got = Vec::new();
+    for (link, decay) in [
+        (OrdinalLink::Logit, Decay::Halflife(20.0)),
+        (OrdinalLink::Cloglog, Decay::Halflife(20.0)),
+    ] {
+        for pick in 1..4 {
+            let mut m = Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                link,
+                decay,
+                max_state_bytes: Some(8 * 5 * 20),
+                ..OrdinalCfg::default()
+            })
+            .unwrap();
+            got.extend(signature_on(&mut m, pick, rows.clone()));
+        }
+    }
+    check("ordinal", &got, GOLDEN_ORDINAL);
+}
+
 #[test]
 fn pa_golden() {
     let mut m = Pa::new(PaCfg {
@@ -4377,6 +4414,26 @@ const GOLDEN_TOBIT: &[f64] = &[
     -0.04808982441001455,
     0.8075333546892288,
     0.05534930108421014,
+];
+const GOLDEN_ORDINAL: &[f64] = &[
+    0.41024371489465383,
+    f64::NAN,
+    0.4907608190114033,
+    0.30764320505447257,
+    f64::NAN,
+    0.4146605699094699,
+    0.2821130800508736,
+    f64::NAN,
+    0.09457861107912686,
+    0.41565121895294455,
+    f64::NAN,
+    0.5273574895366846,
+    0.44249732052432333,
+    f64::NAN,
+    0.4696185761045203,
+    0.14185146052273215,
+    f64::NAN,
+    0.0030239343587951314,
 ];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];

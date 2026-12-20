@@ -65,6 +65,7 @@ fn every_state_kind_is_distinct_and_named() {
         "dynamic_factor",
         "multinomial",
         "tobit",
+        "ordinal",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -142,6 +143,7 @@ fn every_state_kind_is_distinct_and_named() {
         DynamicFactor::new(dynamic_factor_cfg()).unwrap().state(),
         Multinomial::new(multinomial_cfg()).unwrap().state(),
         Tobit::new(tobit_cfg()).unwrap().state(),
+        Ordinal::new(ordinal_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -251,6 +253,7 @@ fn one_state_of_each_kind() -> Vec<State> {
         DynamicFactor::new(dynamic_factor_cfg()).unwrap().state(),
         Multinomial::new(multinomial_cfg()).unwrap().state(),
         Tobit::new(tobit_cfg()).unwrap().state(),
+        Ordinal::new(ordinal_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -337,6 +340,7 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<DynamicFactor>("dynamic_factor", &states);
     refuses_every_other_kind::<Multinomial>("multinomial", &states);
     refuses_every_other_kind::<Tobit>("tobit", &states);
+    refuses_every_other_kind::<Ordinal>("ordinal", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -501,4 +505,6 @@ fn every_model_hands_back_its_configuration() {
     same(Multinomial::new(c.clone()).unwrap(), &c, Multinomial::cfg);
     let c = tobit_cfg();
     same(Tobit::new(c.clone()).unwrap(), &c, Tobit::cfg);
+    let c = ordinal_cfg();
+    same(Ordinal::new(c.clone()).unwrap(), &c, Ordinal::cfg);
 }

@@ -1610,6 +1610,7 @@ impl Spec {
                 self.refuse_late_lags("dynamic_factor", "the factors filtered to the last row", no);
                 crate::spec::dynamic_factor::validate_dynamic_factor(self, no);
             }
+            ModelKind::Ordinal(o) => crate::spec::ordinal::validate_ordinal(self, o, no),
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

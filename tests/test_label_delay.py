@@ -1195,7 +1195,13 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in CLASSIFIERS:
+    if kind == "ordinal":
+        # A latent of logistic noise, not the target's: these classes, cut
+        # from the target, are near separated, and a separated class has no
+        # finite threshold for the start to place.
+        latent = 2.0 * x0 - x1 + rng.logistic(size=n)
+        df = df.with_columns(y=pl.Series(np.where(latent > 0.0, "a", "b")))
+    elif kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1339,8 +1345,9 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: under `standardize=True` beside an intercept; `multinomial`'s gate reads
 #: each class contrast's standard error at the row's features; `tobit`'s noise
 #: gate reads the row's own estimation variance, `u a'I⁻¹a` at its features
-#: (PLAN 812).
-REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial", "tobit"})
+#: (PLAN 812); `ordinal`'s gate reads each cut value's SE at the row the same
+#: way.
+REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial", "ordinal", "tobit"})
 #: The floor the shift test gives a kind whose row-reading gate binds only
 #: past a floor met by the weight: under the default, read on Kish's size
 #: (PLAN 753), `glm`'s first rows are still below it on the stream here
@@ -1705,6 +1712,9 @@ DOUBLED: dict[str, dict] = {
     # Newton steps on the same rows in the same order, its start's batch
     # fits on the same buffered rows.
     "multinomial": {},
+    # Fisher steps on the same rows in the same order, its start's batch
+    # fits on the same buffered rows.
+    "ordinal": {},
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},

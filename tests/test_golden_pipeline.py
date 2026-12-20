@@ -726,6 +726,24 @@ def specs() -> list[dict]:
             weight="w",
             group="g",
         ),
+        # Ordered classes by a cumulative link: the start's batch fit and
+        # the Fisher recursion from it, under a decay on a clock. A room of
+        # 24 rows, so its start slides there inside the stream; it serves
+        # from row 34 on the rows its gate passes, and of the rows read here
+        # only the last carries numbers.
+        rp.spec.ordinal(
+            "ordinal",
+            features=["x0", "x1"],
+            label="label",
+            classes=["lo", "hi"],
+            link="probit",
+            max_state_bytes=960,
+            clock="t",
+            gap_cap=6.0,
+            half_life=40.0,
+            weight="w",
+            group="g",
+        ),
         # Online kernel regression with exponential decay and atom count output.
         rp.spec.krls(
             "krls",
@@ -2582,6 +2600,24 @@ GOLDEN: dict[str, float | str | None] = {
     "multinomial.withheld_reason@119": None,
     "multinomial.withheld_reason@25": "not_identified",
     "multinomial.withheld_reason@60": "not_identified",
+    "ordinal.class@25": None,
+    "ordinal.class@60": None,
+    "ordinal.class@119": "lo",
+    "ordinal.p_lo@25": None,
+    "ordinal.p_lo@60": None,
+    "ordinal.p_lo@119": 0.8308518454662428,
+    "ordinal.p_hi@25": None,
+    "ordinal.p_hi@60": None,
+    "ordinal.p_hi@119": 0.16914815453375726,
+    "ordinal.weight_sum@25": 8.953083478778202,
+    "ordinal.weight_sum@60": 16.326803180639075,
+    "ordinal.weight_sum@119": 22.11607130171625,
+    "ordinal.settled_frac@25": 0.3627196863403689,
+    "ordinal.settled_frac@60": 0.7026982212493198,
+    "ordinal.settled_frac@119": 0.9084946440033984,
+    "ordinal.withheld_reason@25": "not_identified",
+    "ordinal.withheld_reason@60": "not_identified",
+    "ordinal.withheld_reason@119": None,
     "krls.pred_y0@25": None,
     "krls.pred_y0@60": None,
     "krls.pred_y0@119": -0.5083858011632655,

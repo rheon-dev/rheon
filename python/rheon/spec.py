@@ -29,8 +29,8 @@ for guided examples.
     ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``, and
     ``online_boosting_classifier`` take ``features`` and ``label``; and
     ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
-    ``sgt_classifier``, ``arf_classifier``, ``knn_classifier``, and
-    ``multinomial`` take ``features`` and ``label``;
+    ``sgt_classifier``, ``arf_classifier``, ``knn_classifier``,
+    ``multinomial``, and ``ordinal`` take ``features`` and ``label``;
     and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
     ``spectral``, ``dist_fit``, and ``dynamic_factor`` take no features and
@@ -124,7 +124,7 @@ for guided examples.
     ``online_bagging_regressor``, ``knn_regressor``, plus ``ew_class``,
     ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
     ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``,
-    ``online_boosting_classifier``, ``knn_classifier``, and ``multinomial`` on
+    ``online_boosting_classifier``, ``knn_classifier``, ``multinomial``, and ``ordinal`` on
     their labeled rows, and ``marginal`` per target) check each target against its own decayed
     weight (or window weight under a hard window). ``rls`` learns only from rows
     where all targets are non-null, so its targets share equal weights. All
@@ -183,7 +183,7 @@ for guided examples.
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
-           ``dynamic_factor``, ``multinomial``, ``tobit``
+           ``dynamic_factor``, ``multinomial``, ``tobit``, ``ordinal``
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
@@ -1037,6 +1037,7 @@ from rheon._spec import (
     online_bagging_classifier,
     online_bagging_regressor,
     online_boosting_classifier,
+    ordinal,
     output_fields,
     output_index,
     pa,
@@ -1101,6 +1102,7 @@ __all__ = [
     "seqtest",
     "sgd",
     "fm",
+    "ordinal",
     "tdigest",
     "ddsketch",
     "spectral",

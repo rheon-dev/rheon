@@ -477,6 +477,12 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             "ridge must be a finite number above 0",
         ),
         refused(
+            Ordinal::new(ordinal_cfg()).unwrap(),
+            "ridge",
+            0.0.into(),
+            "ridge must be a finite number above 0",
+        ),
+        refused(
             DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
             "factor_order",
             0.into(),
@@ -1014,6 +1020,7 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             share(Multinomial::new(multinomial_cfg()).unwrap()),
         ),
         ("tobit", share(Tobit::new(tobit_cfg()).unwrap())),
+        ("ordinal", share(Ordinal::new(ordinal_cfg()).unwrap())),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1115,6 +1122,7 @@ const PROBED: &[(&str, &str)] = &[
     ("DynamicFactor", "dynamic_factor"),
     ("Multinomial", "multinomial"),
     ("Tobit", "tobit"),
+    ("Ordinal", "ordinal"),
 ];
 
 #[test]

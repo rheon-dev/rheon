@@ -1506,6 +1506,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Multinomial(_) => Ok(AnyModel::Multinomial(Box::new(
             rheon_core::Multinomial::new(crate::spec::multinomial_cfg(spec, decay)?)?,
         ))),
+        ModelKind::Ordinal(_) => Ok(AnyModel::Ordinal(Box::new(rheon_core::Ordinal::new(
+            crate::spec::ordinal_cfg(spec, decay)?,
+        )?))),
         ModelKind::Fm(_) => Ok(AnyModel::Fm(Box::new(rheon_core::Fm::new(
             crate::spec::fm_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),

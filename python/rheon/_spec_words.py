@@ -249,6 +249,8 @@ _INF_OK: dict[str, frozenset[str]] = {
     "glm": frozenset({"max_step", "refit_budget", "max_se"}),
     # The serving gate at `inf` is off: every fit the start installed is served.
     "multinomial": frozenset({"max_se"}),
+    # No limit on the standard error at which a threshold's level is placed.
+    "ordinal": frozenset({"max_se"}),
     # No bound on the refit buffers.
     "expectile": frozenset({"refit_budget"}),
     # No bound on the bins' memory (docs/PLAN.md task 131).

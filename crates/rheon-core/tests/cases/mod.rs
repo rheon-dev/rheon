@@ -7222,6 +7222,7 @@ pub fn all() -> Vec<Case> {
     .chain(sgt::cases())
     .chain(fm::cases())
     .chain(tobit::cases())
+    .chain(ordinal::cases())
     .chain(amrules::cases())
     .chain(dynamic_factor::cases())
     .chain(multinomial::cases())
@@ -7864,6 +7865,7 @@ mod kish_floor;
 mod knn;
 mod multinomial;
 mod naive_bayes;
+mod ordinal;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;

@@ -444,6 +444,21 @@ def describe_api(cli: Path | None = None) -> str:
                 fit_intercept=False,
             ),
         ),
+        (
+            "ordinal",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b", "c"], half_life=100.0),
+        ),
+        (
+            "ordinal with an offset",
+            dict(
+                features=["x0"],
+                label="y",
+                classes=["a", "b"],
+                half_life=100.0,
+                link="cloglog",
+                offset="x1",
+            ),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1507,6 +1522,7 @@ ENUM_PROBES: list[
         "word",
     ),
     ("knn_classifier.weights", "knn_classifier", {}, "model.weights", "word"),
+    ("ordinal.link", "ordinal", {}, "model.link", "word"),
     ("knn_classifier.metric", "knn_classifier", {}, "model.metric", "word"),
     (
         "knn_classifier.closed",

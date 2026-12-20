@@ -430,6 +430,21 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     (
+        "ordinal",
+        "ordinal",
+        dict(
+            features=["x1", "x2"],
+            label="lab",
+            classes=["down", "up"],
+            group="g",
+            half_life=200.0,
+            coef_every=0,
+            emit_clocks=True,
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
         "arf_classifier",
         "arf_classifier",
         dict(

@@ -307,6 +307,9 @@ budget = 7843646
 [instructions.multinomial]
 what = "multinomial, 20 features, 3 classes, its start run: AnyModel::step_into, into one kept Step"
 
+[instructions.ordinal]
+what = "ordinal, 20 features, 3 classes, logit link, its start run: AnyModel::step_into, into one kept Step"
+
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
 budget = 3539278
@@ -3053,6 +3056,18 @@ settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 
+[memory.ordinal]
+class = { budget = 1.125 }
+coef = { budget = 31.111 }
+known_clock = { budget = 8.0 }
+learned_clock = { budget = 8.125 }
+p_down = { budget = 8.125 }
+p_up = { budget = 8.125 }
+scored_clock = { budget = 8.0 }
+settled_frac = { budget = 8.0 }
+weight_sum = { budget = 8.0 }
+withheld_reason = { budget = 4.125 }
+
 [memory.tobit]
 "abs_resid_q0.1_y" = { budget = 8.125 }
 "abs_resid_q0.1_z" = { budget = 8.125 }
@@ -5349,6 +5364,14 @@ to = 12323620
 date = 2026-12-17
 reason = "PLAN 718's group closes and PLAN 777's drain, ready/age and flag-restart work per (spec, group); CI Linux x86-64 Callgrind at 130be13bc (run 50078742658), both runs measure 12,323,620 (+2.14%)"
 changelog = "The bank's group closes and drain checks"
+
+[[raised]]
+key = "memory.ordinal.coef"
+from = 28.711
+to = 31.111
+date = 2026-12-20
+reason = "PLAN 809's decaying prior and restart line: ordinal's coef is emitted on more rows of the workload (null on 4.2% of the 20,000 rows, was 14.2%; 62 rows withheld not_identified), so the list's values buffer holds about 2,000 more rows of 3 doubles; bytes per emitted row unchanged (8 offset + 24 values)"
+changelog = "`ordinal`'s `coef` is emitted on more rows"
 
 [[raised]]
 key = "instructions.sarima"

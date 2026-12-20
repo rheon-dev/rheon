@@ -43,7 +43,7 @@ import pytest
 import statsmodels.api as sm
 
 from conftest import run_online
-from kinds import CLASSIFIERS
+from kinds import CLASSIFIERS, ordinal_labels
 from reference_leverage import judge
 from rheon import polars as rp
 from rheon._times import POST_TARGET_KINDS, post_target
@@ -161,7 +161,9 @@ def frame(kind: str, n: int = N) -> pl.DataFrame:
         )
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round(), z=pl.col("z").abs().round())
-    if kind in CLASSIFIERS:
+    if kind == "ordinal":
+        df = ordinal_labels(df)
+    elif kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "rcov":
         # Its block is a group, closed as the keys rise.

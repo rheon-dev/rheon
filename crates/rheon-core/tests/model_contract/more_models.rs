@@ -437,6 +437,16 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             each_target_weight_is_its_own(Tobit::new(tobit_cfg()).unwrap(), false),
         ),
         (
+            "ordinal",
+            each_target_weight_is_its_own_with(
+                Ordinal::new(ordinal_cfg()).unwrap(),
+                false,
+                HALF,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
             "holt",
             each_target_weight_is_its_own(Holt::new(holt_cfg()).unwrap(), false),
         ),
@@ -856,6 +866,7 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(DynamicFactor::new(dynamic_factor_cfg()).unwrap()),
         keeping_kind(Multinomial::new(multinomial_cfg()).unwrap()),
         keeping_kind(Tobit::new(tobit_cfg()).unwrap()),
+        keeping_kind(Ordinal::new(ordinal_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

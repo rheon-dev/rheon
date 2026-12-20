@@ -112,6 +112,7 @@ impl ModelKind {
             ModelKind::HalfSpaceTrees(h) => h.max_state_bytes,
             ModelKind::Bandit(b) => b.max_state_bytes,
             ModelKind::Fm(f) => f.max_state_bytes,
+            ModelKind::Ordinal(o) => o.max_state_bytes,
             ModelKind::RandomCutForest(r) => r.max_state_bytes,
             ModelKind::Gmm(g) => g.max_state_bytes,
             _ => None,
@@ -218,6 +219,7 @@ impl ModelKind {
             ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
             ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
             ModelKind::Fm(f) => Some(&mut f.max_state_bytes),
+            ModelKind::Ordinal(o) => Some(&mut o.max_state_bytes),
             ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
             ModelKind::Gmm(g) => Some(&mut g.max_state_bytes),
             _ => None,
@@ -273,6 +275,7 @@ impl ModelKind {
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::Fm(_)
+                | ModelKind::Ordinal(_)
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::DynamicFactor(_)

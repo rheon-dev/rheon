@@ -67,6 +67,7 @@ impl Spec {
                     | ModelKind::Expectile { .. }
                     | ModelKind::Glm { .. }
                     | ModelKind::Multinomial(_)
+                    | ModelKind::Ordinal(_)
                     | ModelKind::Huber { .. }
                     | ModelKind::Quantile { .. }
                     | ModelKind::Sgd { .. }

@@ -21,6 +21,15 @@ pub(super) fn drain_room_notice(spec: &Spec, model: &mut AnyModel, notified: &mu
             return;
         }
         AnyModel::Tobit(m) => (m.take_room_notice(), true),
+        AnyModel::Ordinal(m) => {
+            if m.take_room_notice().is_some() {
+                notified.raise(ordinal_room_notice(spec));
+            }
+            if let Some(c) = m.take_class_notice() {
+                notified.raise(ordinal_class_notice(spec, c));
+            }
+            return;
+        }
         _ => return,
     };
     if let Some(j) = j {
@@ -74,5 +83,39 @@ pub(super) fn multinomial_room_notice(spec: &Spec) -> String {
          weight; where the room cannot hold the frozen rows' sums, it ends the wait there and \
          goes on one row at a time from the batch fit of the rows it holds. The column \
          refit_at_room of ModelBank.summary() counts it."
+    )
+}
+
+/// `ordinal`'s words: its start filled the room before its one-pass fit
+/// agreed with the batch fit of the same rows, what it does now, and what
+/// changes that.
+pub(super) fn ordinal_room_notice(spec: &Spec) -> String {
+    let name = spec.targets.first().map_or("", String::as_str);
+    format!(
+        "the label {name:?}'s fit of its first rows filled the room max_state_bytes gives it \
+         while the fit made one row at a time still differed from the batch fit of the same \
+         rows by more than a quarter of a standard error: as where the order of the rows tells \
+         of their labels, or where the room holds few rows for each slope and threshold. It \
+         keeps the room and freezes its oldest rows at the batch fit of their time until the \
+         two agree, or, under a half_life, until the rows of its last try have faded to 7.5% \
+         of their weight; the column refit_at_room of ModelBank.summary() counts it. A larger \
+         max_state_bytes lets it hold more rows, and a half_life makes it a fit that forgets, \
+         which the one-pass fit follows."
+    )
+}
+
+/// `ordinal`'s words where its start ended with a class no row has taken:
+/// every row is withheld while none does, and the remedy.
+pub(super) fn ordinal_class_notice(spec: &Spec, class: usize) -> String {
+    let name = spec.targets.first().map_or("", String::as_str);
+    let label = match &spec.model {
+        ModelKind::Ordinal(o) => o.classes.get(class).map_or("", String::as_str),
+        _ => "",
+    };
+    format!(
+        "the label {name:?} has taken no row of the class {label:?} by the time its other \
+         classes and its slopes are fitted: the class's share is not identified, so every row \
+         is withheld as not_identified until rows of it arrive. If the label never takes it, \
+         drop {label:?} from classes."
     )
 }

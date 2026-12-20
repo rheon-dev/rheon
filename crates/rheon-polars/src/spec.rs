@@ -81,6 +81,7 @@ mod knn;
 mod krls;
 mod moments;
 mod multinomial;
+mod ordinal;
 mod sgt;
 mod spectral_spec;
 mod tobit;
@@ -109,6 +110,7 @@ pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
 pub use multinomial::{MultinomialSpec, multinomial_cfg};
+pub use ordinal::{OrdinalSpec, ordinal_cfg};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
 pub use spectral_spec::{PvSpecTerm, SpectralSpec};
 pub use tobit::{TobitSpec, tobit_cfg};
@@ -2576,6 +2578,10 @@ pub enum ModelKind {
     /// Newton's method on the likelihood in Olsen's parametrisation.
     #[serde(rename = "tobit")]
     Tobit(TobitSpec),
+    /// Ordinal regression by a cumulative-link model: ordered classes from
+    /// the features (`rheon_core::Ordinal`).
+    #[serde(rename = "ordinal")]
+    Ordinal(OrdinalSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
