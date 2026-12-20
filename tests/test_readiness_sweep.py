@@ -278,6 +278,8 @@ NO_COEF = frozenset(
         "amrules",
         "arf_classifier",
         "arf_regressor",
+        "knn_classifier",
+        "knn_regressor",
         "half_space_trees",
         "random_cut_forest",
     }

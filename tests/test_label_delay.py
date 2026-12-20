@@ -1693,6 +1693,9 @@ DOUBLED: dict[str, dict] = {
     # The same rows pooled in the same order, refit in full on each.
     "isotonic": {},
     "krls": {},
+    # The same rows in a window of rows, searched alike.
+    "knn_regressor": {},
+    "knn_classifier": {},
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},

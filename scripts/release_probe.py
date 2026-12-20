@@ -917,6 +917,34 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    # Neighbours over a clock window under a decay, by inverse distance.
+    (
+        "knn_regressor",
+        "knn_regressor",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            weights="distance",
+            window_size=30.0,
+            group="g",
+            half_life=25.0,
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "knn_classifier",
+        "knn_classifier",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            window_rows=40,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

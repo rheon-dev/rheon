@@ -132,6 +132,8 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::tdigest(args = ("tdigest"), setup = model_setup)]
 #[bench::ddsketch(args = ("ddsketch"), setup = model_setup)]
 #[bench::isotonic(args = ("isotonic"), setup = model_setup)]
+#[bench::knn_regressor(args = ("knn_regressor"), setup = model_setup)]
+#[bench::knn_regressor_rbf(args = ("knn_regressor_rbf"), setup = model_setup)]
 #[bench::ar(args = ("ar"), setup = model_setup)]
 #[bench::spectral(args = ("spectral"), setup = model_setup)]
 #[bench::vector_ar(args = ("vector_ar"), setup = model_setup)]

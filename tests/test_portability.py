@@ -378,6 +378,7 @@ class TestOutputSchemaStability:
         ("sgt_regressor", {"features": ["x0", "x1"], "half_life": None}),
         ("amrules", {"features": ["x0", "x1"], "half_life": None}),
         ("arf_regressor", {"features": ["x0", "x1"], "half_life": None}),
+        ("knn_regressor", {"features": ["x0", "x1"], "window_rows": 40}),
         (
             "sarima",
             {"features": ["x0", "x1"], "order": (1, 0, 0), "half_life": None, "max_se": 1e3},

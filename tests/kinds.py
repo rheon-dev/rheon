@@ -15,5 +15,6 @@ CLASSIFIERS = frozenset(
         "hat_classifier",
         "sgt_classifier",
         "arf_classifier",
+        "knn_classifier",
     }
 )

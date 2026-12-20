@@ -35,17 +35,6 @@ _SKIPPED_WHEN_ABSENT["knn_regressor"] = _WINDOW_KEYS | {
 }
 _SKIPPED_WHEN_ABSENT["knn_classifier"] = _WINDOW_KEYS
 
-RbfKernel = Literal[
-    "linear",
-    "thin_plate_spline",
-    "cubic",
-    "quintic",
-    "multiquadric",
-    "inverse_multiquadric",
-    "inverse_quadratic",
-    "gaussian",
-]
-
 
 def _window(
     n_neighbors: int,
@@ -79,7 +68,17 @@ def knn_regressor(
     metric: Literal["euclidean", "manhattan"] = "euclidean",
     scale: list[float] | None = None,
     aggregation: Literal["mean", "rbf"] = "mean",
-    kernel: RbfKernel | None = None,
+    kernel: Literal[
+        "linear",
+        "thin_plate_spline",
+        "cubic",
+        "quintic",
+        "multiquadric",
+        "inverse_multiquadric",
+        "inverse_quadratic",
+        "gaussian",
+    ]
+    | None = None,
     epsilon: float | None = None,
     degree: int | None = None,
     smoothing: float | None = None,
@@ -236,18 +235,18 @@ def knn_regressor(
         rng = np.random.default_rng(5)
         x0, x1 = rng.uniform(-2.0, 2.0, (2, 20_000))
         y = np.sin(x0**2 + x1**2) + rng.normal(0.0, 0.1, 20_000)
-        pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("ring.parquet")
+        frame = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
 
         knn = rp.spec.knn_regressor(
             "knn", targets=["y"], features=["x0", "x1"], window_rows=2_000
         )
-        out = rp.fit_predict(pl.scan_parquet("ring.parquet"), [knn]).unnest("knn")
+        out = rp.ModelBank([knn]).fit_predict(frame).unnest("knn")
         rmse = out["resid_y"].tail(10_000).pow(2).mean() ** 0.5
         print(f"tail RMSE: {rmse:.3f}")
 
     .. code-block:: text
 
-        tail RMSE: 0.148
+        tail RMSE: 0.131
 
     .. rubric:: See also
 
@@ -379,19 +378,19 @@ def knn_classifier(
         x0 = np.where(upper, np.cos(t), 1.0 - np.cos(t)) + rng.normal(0.0, 0.15, 20_000)
         x1 = np.where(upper, np.sin(t), 0.5 - np.sin(t)) + rng.normal(0.0, 0.15, 20_000)
         lab = np.where(upper, "upper", "lower")
-        pl.DataFrame({"x0": x0, "x1": x1, "lab": lab}).write_parquet("moons.parquet")
+        frame = pl.DataFrame({"x0": x0, "x1": x1, "lab": lab})
 
         knn = rp.spec.knn_classifier(
             "knn", features=["x0", "x1"], label="lab", classes=["lower", "upper"],
             n_neighbors=7, window_rows=2_000,
         )
-        out = rp.fit_predict(pl.scan_parquet("moons.parquet"), [knn]).unnest("knn")
+        out = rp.ModelBank([knn]).fit_predict(frame).unnest("knn")
         hit = out["class"].cast(pl.String).tail(10_000) == pl.Series(lab[-10_000:])
         print(f"tail accuracy: {hit.mean():.3f}")
 
     .. code-block:: text
 
-        tail accuracy: 0.985
+        tail accuracy: 0.988
 
     .. rubric:: See also
 

@@ -185,6 +185,8 @@ EXCEPT = {
     "sgt_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "amrules": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "arf_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
+    # Neighbours, not coefficients.
+    "knn_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sarima": ONE_SLOT | NOT_LEAST_SQUARES,
 }
 
@@ -371,6 +373,32 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             **{k: v for k, v in FIT.items() if k != "half_life"},
             feature_health_half_life=25.0,
             breaks_half_life=25.0,
+        ),
+        [],
+    ),
+    (
+        "knn_regressor",
+        "knn_regressor",
+        fullest(
+            "knn_regressor",
+            **FIT,
+            window_size=40.0,
+            feature_health_half_life=25.0,
+            breaks_half_life=25.0,
+        ),
+        [],
+    ),
+    (
+        "knn_classifier",
+        "knn_classifier",
+        dict(
+            features=["x1", "x2"],
+            label="lab",
+            classes=["down", "up"],
+            group="g",
+            window_rows=40,
+            emit_clocks=True,
+            **CLOCK,
         ),
         [],
     ),

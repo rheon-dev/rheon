@@ -56,6 +56,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "sarima",
         "vector_ar",
         "krls",
+        "knn_regressor",
         "hoeffding_tree_regressor",
         "amf_regressor",
         "hat_regressor",
@@ -93,6 +94,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "hat_classifier",
         "sgt_classifier",
         "arf_classifier",
+        "knn_classifier",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -850,6 +852,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         ("arf_classifier", s): "while withheld, before any row has carried a class"
         for s in ("class", "p_<label>")
     },
+    **{
+        ("knn_classifier", s): (
+            "while withheld, as while the window holds fewer than `n_neighbors` labelled rows "
+            "(`below_warm_rows`)"
+        )
+        for s in ("class", "p_<label>")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -978,7 +987,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`kalman` fit "
         "standardized with no intercept, the rows before "
         "any of a target's coefficients is sized, and the rows before `deco`'s standardizer "
-        "holds more than five effective rows, while it has no level. `ill_conditioned` is an "
+        "holds more than five effective rows, while it has no level, and a `knn_regressor` or "
+        "`knn_classifier` window holding fewer rows with the target than `n_neighbors`. "
+        "`ill_conditioned` is an "
         "`ewridge` "
         "fit whose normal equations are too nearly singular for a solve to keep a digit, or a "
         "`krls` prediction whose kernel system is past the same limit: kernel values that dwarf "
@@ -993,7 +1004,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "gate reads that leverage at `max_error_inflation`, at or below the limit at which the "
         "model itself withholds the row, so the gate's reason is the one named. "
         "`not_identified` is a `krls` stream while opening feature scales warm up (when `gamma` "
-        "is unset), before the first learned row, or on an empty clock window, a `garch` start "
+        "is unset), before the first learned row, or on an empty clock window, a "
+        "`knn_regressor` radial basis system through neighbours at one point with no "
+        "smoothing, which has no single solution, a `garch` start "
         "whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "

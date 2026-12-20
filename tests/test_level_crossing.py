@@ -44,6 +44,13 @@ MODELS = [
     ("ar", {"lags": 1, "ridge": 1e-6}),
     ("krls", {"kernel": "linear", "ridge": 1e-6}),
     ("vector_ar", {"lags": 1, "ridge": 1e-6}),
+    # Neighbours in a window of the last 50 rows, the level feature among
+    # their distances: the window moves with the level, and its estimate
+    # lags it by about half the window, so it misses the sign on the rows
+    # that lag puts across zero. At 100 rows those misses, decayed, leave the
+    # running share 0.989 at row 2400; at 50 rows 0.991. Past the crossing's
+    # reach no row on either side is missed.
+    ("knn_regressor", {"window_rows": 50}),
     # The features as regressors of an AR(1); no decay, the bound loose.
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.

@@ -34,6 +34,7 @@ _NO_SOLVE_SCHEDULE = {
     "sgt_regressor",
     "amrules",
     "arf_regressor",
+    "knn_regressor",
     "sarima",
 }
 
@@ -68,6 +69,7 @@ MODELS = [
     ("sgt_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amrules", {"n_min": 20.0, "delta": 1e-2}),
     ("arf_regressor", {"n_models": 3, "grace_period": 20.0}),
+    ("knn_regressor", {"window_rows": 40, "n_neighbors": 2}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se. Its parameters given: these streams are a dozen rows
     # of a target with a level and no feature of ones, which an estimated

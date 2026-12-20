@@ -75,6 +75,8 @@ pub(crate) struct Scratch {
     pub s: Vec<f64>,
     /// Its inverse, where finite.
     pub inv: Vec<f64>,
+    /// Each row's weight over the largest, for the scales.
+    pub wn: Vec<f64>,
     /// Each window row's distance key from `from` on (the squared
     /// distance under the Euclidean metric), NaN where it is no neighbour.
     pub dist: Vec<f64>,
@@ -94,6 +96,7 @@ thread_local! {
         Cell::new(Scratch {
             s: Vec::new(),
             inv: Vec::new(),
+            wn: Vec::new(),
             dist: Vec::new(),
             cand: Vec::new(),
             a: Vec::new(),
@@ -108,6 +111,7 @@ pub(crate) fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
     let mut s = SCRATCH.replace(Scratch {
         s: Vec::new(),
         inv: Vec::new(),
+        wn: Vec::new(),
         dist: Vec::new(),
         cand: Vec::new(),
         a: Vec::new(),
@@ -456,8 +460,11 @@ impl KnnWindow {
         };
         let p = cfg.n_features;
         crate::window::insert_run(&mut self.ring.x, at * p, x.iter().copied());
+        // A read scans the rows as one slice.
+        self.ring.x.make_contiguous();
         crate::window::insert_run(&mut self.ring.y, at * t, y.iter().copied().take(t));
         crate::window::insert_run(&mut self.ring.w, at, [kept]);
+        self.ring.w.make_contiguous();
         if cfg.window_clock.is_some() {
             crate::window::insert_run(&mut self.ring.stamp, at, [key]);
         }
@@ -481,31 +488,67 @@ impl KnnWindow {
             Some(given) => s.s.extend_from_slice(given),
             None => {
                 let n = self.len();
-                let rows = (from..n).filter(|&i| self.ring.w[i] >= f64::MIN_POSITIVE);
-                let top = rows.clone().map(|i| self.ring.w[i]).fold(0.0, f64::max);
-                for j in 0..p {
-                    let (mut sw, mut swx, mut first, mut held) = (0.0, 0.0, None, true);
-                    for i in rows.clone() {
-                        let (w, v) = (self.ring.w[i] / top, self.ring.x[i * p + j]);
+                let xs = self.ring.x.as_slices().0;
+                let ws = self.ring.w.as_slices().0;
+                let (xs, ws) = (&xs[from * p..n * p], &ws[from..n]);
+                let ok = |w: f64| w >= f64::MIN_POSITIVE;
+                let top = ws.iter().copied().filter(|&w| ok(w)).fold(0.0, f64::max);
+                // Each row's weight over the largest, once: NaN for a row
+                // that is no neighbour.
+                s.wn.clear();
+                s.wn.extend(ws.iter().map(|&w| if ok(w) { w / top } else { f64::NAN }));
+                let mut sw = 0.0;
+                let mut first = None;
+                for (i, &w) in s.wn.iter().enumerate() {
+                    if !w.is_nan() {
                         sw += w;
-                        swx += w * v;
-                        match first {
-                            None => first = Some(v),
-                            Some(f) => held &= f == v,
+                        first.get_or_insert(i);
+                    }
+                }
+                let Some(first) = first else {
+                    s.s.resize(p, 1.0);
+                    s.inv.clear();
+                    s.inv.resize(p, 1.0);
+                    return;
+                };
+                // Each feature's sums in the rows' order, `B` features at a
+                // time so that their sums run side by side: the means', then
+                // the squares'.
+                const B: usize = 8;
+                let f0 = &xs[first * p..(first + 1) * p];
+                for j0 in (0..p).step_by(B) {
+                    let wd = B.min(p - j0);
+                    let (mut m, mut ss, mut held) = ([0.0; B], [0.0; B], [true; B]);
+                    for (row, &w) in xs.chunks_exact(p).zip(&s.wn) {
+                        if w.is_nan() {
+                            continue;
+                        }
+                        for q in 0..wd {
+                            let v = row[j0 + q];
+                            m[q] += w * v;
+                            held[q] &= f0[j0 + q] == v;
                         }
                     }
-                    if first.is_none() || held {
-                        s.s.push(1.0);
-                        continue;
+                    for mq in &mut m[..wd] {
+                        *mq /= sw;
                     }
-                    let m = swx / sw;
-                    let mut ss = 0.0;
-                    for i in rows.clone() {
-                        let d = self.ring.x[i * p + j] - m;
-                        ss += self.ring.w[i] / top * d * d;
+                    for (row, &w) in xs.chunks_exact(p).zip(&s.wn) {
+                        if w.is_nan() {
+                            continue;
+                        }
+                        for q in 0..wd {
+                            let d = row[j0 + q] - m[q];
+                            ss[q] += w * d * d;
+                        }
                     }
-                    let var = ss / sw;
-                    s.s.push(if var > 0.0 { var.sqrt() } else { 1.0 });
+                    for q in 0..wd {
+                        let var = ss[q] / sw;
+                        s.s.push(if held[q] || !(var > 0.0) {
+                            1.0
+                        } else {
+                            var.sqrt()
+                        });
+                    }
                 }
             }
         }
@@ -529,22 +572,47 @@ impl KnnWindow {
         let p = cfg.n_features;
         let n = self.len();
         s.dist.clear();
-        let mut it = self.ring.x.range(from * p..);
-        for i in from..n {
-            let mut acc = 0.0;
-            for (j, &xj) in x.iter().enumerate().take(p) {
-                let v = *it.next().expect("p features a row");
-                let d = Self::scaled(xj - v, j, s);
-                acc += match cfg.metric {
-                    KnnMetric::Euclidean => d * d,
-                    KnnMetric::Manhattan => d.abs(),
-                };
+        let x = &x[..p];
+        let xs = &self.ring.x.as_slices().0[from * p..n * p];
+        let euclid = cfg.metric == KnnMetric::Euclidean;
+        if s.inv.iter().all(|v| v.is_finite()) {
+            // Four rows side by side, each row's key a sum over its features
+            // in their order.
+            let inv = &s.inv[..p];
+            let mut quads = xs.chunks_exact(4 * p);
+            for c in &mut quads {
+                let mut acc = [0.0; 4];
+                for j in 0..p {
+                    for (r, a) in acc.iter_mut().enumerate() {
+                        let d = (x[j] - c[r * p + j]) * inv[j];
+                        *a += if euclid { d * d } else { d.abs() };
+                    }
+                }
+                s.dist.extend_from_slice(&acc);
             }
-            s.dist.push(if self.ring.w[i] >= f64::MIN_POSITIVE {
-                acc
-            } else {
-                f64::NAN
-            });
+            for row in quads.remainder().chunks_exact(p) {
+                let mut acc = 0.0;
+                for j in 0..p {
+                    let d = (x[j] - row[j]) * inv[j];
+                    acc += if euclid { d * d } else { d.abs() };
+                }
+                s.dist.push(acc);
+            }
+        } else {
+            for row in xs.chunks_exact(p) {
+                let mut acc = 0.0;
+                for (j, (&xj, &v)) in x.iter().zip(row).enumerate() {
+                    let d = Self::scaled(xj - v, j, s);
+                    acc += if euclid { d * d } else { d.abs() };
+                }
+                s.dist.push(acc);
+            }
+        }
+        // A row whose kept weight has fallen to 0 is no neighbour.
+        for (d, &w) in s.dist.iter_mut().zip(self.ring.w.range(from..n)) {
+            if w < f64::MIN_POSITIVE {
+                *d = f64::NAN;
+            }
         }
     }
 

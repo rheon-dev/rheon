@@ -157,6 +157,9 @@ KINDS: dict[str, Builder] = {
         n_models=3,
         grace_period=20.0,
     ),
+    "knn_regressor": lambda **kw: rp.spec.knn_regressor(
+        "m", **{k: v for k, v in kw.items() if k != "coef_every"}, window_rows=60
+    ),
     # One lag of every target beside the features.
     "vector_ar": lambda **kw: rp.spec.vector_ar("m", lags=1, **kw),
     # The features as regressors of an AR(1). The bound loose: this checks

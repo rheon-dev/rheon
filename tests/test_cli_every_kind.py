@@ -1738,6 +1738,85 @@ CASES: list[Case] = [
         "isotonic",
         {**CLOSE, "targets": ["y"], "features": ["x0"]},
     ),
+    # Neighbours over a row window by inverse Manhattan distance at given
+    # scales; then the RBF over a clock window under the second stream's
+    # keys; then a group run to a close. The classifier by inverse distance
+    # over a clock window, then by Manhattan distance at given scales under
+    # the second stream's keys.
+    Case(
+        "knn_regressor",
+        "knn_regressor",
+        {
+            **without(full(), ("max_rows_between_coefs",)),
+            "n_neighbors": 6,
+            "weights": "distance",
+            "metric": "manhattan",
+            "scale": [1.0, 0.5, 2.0],
+            "window_rows": 80,
+            "max_state_bytes": 1 << 20,
+        },
+    ),
+    Case(
+        "knn_regressor2",
+        "knn_regressor",
+        {
+            **without(full2(), ("coef_every",)),
+            "n_neighbors": 8,
+            "aggregation": "rbf",
+            "kernel": "gaussian",
+            "epsilon": 0.7,
+            "degree": 1,
+            "smoothing": 0.01,
+            "window_size": 30.0,
+            "closed": "both",
+        },
+    ),
+    Case(
+        "knn_regressor_close",
+        "knn_regressor",
+        {**CLOSE, "targets": ["y"], "features": F3, "window_rows": 40},
+    ),
+    Case(
+        "knn_classifier",
+        "knn_classifier",
+        {
+            **NOCOEF,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "n_neighbors": 7,
+            "weights": "distance",
+            "window_size": 40.0,
+            "closed": "both",
+            "max_state_bytes": 1 << 20,
+        },
+    ),
+    Case(
+        "knn_classifier2",
+        "knn_classifier",
+        {
+            **NOCOEF2,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "n_neighbors": 5,
+            "metric": "manhattan",
+            "scale": [1.0, 0.5, 2.0],
+            "window_rows": 60,
+            "emit_target_weight": True,
+        },
+    ),
+    Case(
+        "knn_classifier_close",
+        "knn_classifier",
+        {
+            **CLOSE,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "window_rows": 30,
+        },
+    ),
     # Online kernel regression: ALD mode with polynomial kernel (covers kernel,
     # gamma, degree, coef0, ridge, max_atoms, ald_threshold, emit_n_atoms,
     # max_state_bytes).

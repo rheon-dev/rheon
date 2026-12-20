@@ -383,6 +383,24 @@ def describe_api(cli: Path | None = None) -> str:
             "arf_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "knn_regressor",
+            dict(targets=["y", "z"], features=["x0", "x1"], window_rows=50),
+        ),
+        (
+            "knn_regressor rbf",
+            dict(
+                targets=["y"],
+                features=["x0", "x1"],
+                aggregation="rbf",
+                window_size=30.0,
+                closed="both",
+            ),
+        ),
+        (
+            "knn_classifier",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b"], window_rows=50),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1392,6 +1410,36 @@ ENUM_PROBES: list[
     ("arf_classifier.split_criterion", "arf_classifier", {}, "model.split_criterion", "word"),
     ("arf_classifier.leaf_prediction", "arf_classifier", {}, "model.leaf_prediction", "word"),
     ("arf_regressor.aggregation", "arf_regressor", {}, "model.aggregation", "word"),
+    ("knn_regressor.weights", "knn_regressor", {}, "model.weights", "word"),
+    ("knn_regressor.metric", "knn_regressor", {}, "model.metric", "word"),
+    ("knn_regressor.aggregation", "knn_regressor", {}, "model.aggregation", "word"),
+    (
+        "knn_regressor.kernel",
+        "knn_regressor",
+        {"aggregation": "rbf"},
+        "model.kernel",
+        "word",
+        {
+            k: {"epsilon": 1.0}
+            for k in ("multiquadric", "inverse_multiquadric", "inverse_quadratic", "gaussian")
+        },
+    ),
+    (
+        "knn_regressor.closed",
+        "knn_regressor",
+        {"window_rows": None, "window_size": 100.0},
+        "model.closed",
+        "word",
+    ),
+    ("knn_classifier.weights", "knn_classifier", {}, "model.weights", "word"),
+    ("knn_classifier.metric", "knn_classifier", {}, "model.metric", "word"),
+    (
+        "knn_classifier.closed",
+        "knn_classifier",
+        {"window_rows": None, "window_size": 100.0},
+        "model.closed",
+        "word",
+    ),
     ("arf_regressor.leaf_prediction", "arf_regressor", {}, "model.leaf_prediction", "word"),
     ("arf_regressor.leaf_model", "arf_regressor", {}, "model.leaf_model", "word"),
     ("arf_regressor.radius", "arf_regressor", {}, "model.radius", "word"),

@@ -52,8 +52,13 @@ def test_the_regressor_is_scikit_learns_on_the_window(weights: str, metric: str)
     last ``W`` rows before it, at the window's own scale."""
     x, y = _stream(1)
     spec = rp.spec.knn_regressor(
-        "k", targets=["y"], features=["x0", "x1"], n_neighbors=K, weights=weights,
-        metric=metric, window_rows=W,
+        "k",
+        targets=["y"],
+        features=["x0", "x1"],
+        n_neighbors=K,
+        weights=weights,
+        metric=metric,
+        window_rows=W,
     )
     pred = rp.fit_predict(_frame(x, y=y), [spec]).unnest("k")["pred_y"].to_numpy()
     for i in range(N):
@@ -75,8 +80,13 @@ def test_the_classifier_is_scikit_learns_on_the_window(weights: str) -> None:
     lab = np.digitize(x[:, 0] + 0.3 * x[:, 1], [-0.5, 0.5]).astype(str)
     classes = ["0", "1", "2"]
     spec = rp.spec.knn_classifier(
-        "k", features=["x0", "x1"], label="lab", classes=classes, n_neighbors=K,
-        weights=weights, window_rows=W,
+        "k",
+        features=["x0", "x1"],
+        label="lab",
+        classes=classes,
+        n_neighbors=K,
+        weights=weights,
+        window_rows=W,
     )
     out = rp.fit_predict(_frame(x, lab=lab), [spec]).unnest("k")
     shares = out.select([f"p_{c}" for c in classes]).to_numpy()
@@ -98,8 +108,13 @@ def test_the_regressor_is_rivers_row_for_row() -> None:
     model withholds: only the rows with ``K`` in the window are compared."""
     x, y = _stream(3)
     spec = rp.spec.knn_regressor(
-        "k", targets=["y"], features=["x0", "x1"], n_neighbors=K, weights="distance",
-        scale=[1.0, 1.0], window_rows=W,
+        "k",
+        targets=["y"],
+        features=["x0", "x1"],
+        n_neighbors=K,
+        weights="distance",
+        scale=[1.0, 1.0],
+        window_rows=W,
     )
     pred = rp.fit_predict(_frame(x, y=y), [spec]).unnest("k")["pred_y"].to_numpy()
     model = river_neighbors.KNNRegressor(
@@ -133,15 +148,22 @@ def test_the_rbf_is_scipys_through_the_neighbours(
 ) -> None:
     """scipy's ``RBFInterpolator(neighbors=k)`` on the window's scaled rows:
     the interpolant through each row's ``k`` nearest, its polynomial centred
-    and scaled on them. Within 1e-8 relative: the two solve the same system
+    and scaled on them. Within 1e-10 relative (2e-12 measured): the two solve the same system
     by different factorisations (partial pivoting here, LAPACK's symmetric
     indefinite one there)."""
     x, y = _stream(4, n=200, p=3)
     k = 12
     spec = rp.spec.knn_regressor(
-        "k", targets=["y"], features=["x0", "x1", "x2"], n_neighbors=k, aggregation="rbf",
-        kernel=kernel, epsilon=epsilon, degree=degree,
-        smoothing=smoothing if smoothing else None, window_rows=60,
+        "k",
+        targets=["y"],
+        features=["x0", "x1", "x2"],
+        n_neighbors=k,
+        aggregation="rbf",
+        kernel=kernel,
+        epsilon=epsilon,
+        degree=degree,
+        smoothing=smoothing if smoothing else None,
+        window_rows=60,
     )
     pred = rp.fit_predict(_frame(x, y=y), [spec]).unnest("k")["pred_y"].to_numpy()
     for i in range(k, 200):
@@ -150,7 +172,5 @@ def test_the_rbf_is_scipys_through_the_neighbours(
         kw = {} if epsilon is None else {"epsilon": epsilon}
         if degree is not None:
             kw["degree"] = degree
-        ref = RBFInterpolator(
-            win, y[lo:i], neighbors=k, kernel=kernel, smoothing=smoothing, **kw
-        )
-        assert pred[i] == pytest.approx(ref(row)[0], rel=1e-8, abs=1e-10), i
+        ref = RBFInterpolator(win, y[lo:i], neighbors=k, kernel=kernel, smoothing=smoothing, **kw)
+        assert pred[i] == pytest.approx(ref(row)[0], rel=1e-10, abs=1e-12), i

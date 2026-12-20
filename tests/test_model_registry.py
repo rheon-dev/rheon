@@ -658,7 +658,12 @@ def _is_variant(spec) -> bool:
 
 
 #: Builders whose per-model file is named for the Rust kind, not the builder.
-PER_MODEL_FILE = {"huber": "robust", "quantile": "robust"}
+PER_MODEL_FILE = {
+    "huber": "robust",
+    "quantile": "robust",
+    "knn_regressor": "knn",
+    "knn_classifier": "knn",
+}
 
 
 def test_every_builder_has_a_per_model_test_file():

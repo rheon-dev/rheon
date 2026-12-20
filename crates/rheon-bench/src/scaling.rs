@@ -205,6 +205,15 @@ pub const CELLS: &[Cell] = &[
     cell("isotonic.window", 100, 8, Pow(1), Pow(1)),
     cell("isotonic.targets", 1, 8, Pow(1), Pow(1)),
     cell("isotonic.history", 1000, 8, Const, Const),
+    // A row scans the window once for its scales and once for each row's
+    // distance, `O(W k)`, and selects each target's neighbours in `O(W)`;
+    // the state is the window's rows, `W (k + t + 1)`. A fixed window costs
+    // the same at any age (PLAN 810).
+    cell("knn_regressor.window", 100, 8, Pow(1), Pow(1)),
+    cell("knn_regressor.k", 2, 8, Pow(1), Pow(1)),
+    cell("knn_regressor.history", 1000, 8, Const, Const),
+    cell("knn_classifier.window", 100, 8, Pow(1), Pow(1)),
+    cell("knn_classifier.history", 1000, 8, Const, Const),
     // Undecayed ALD KRLS updates the whitened upper Cholesky factor in O(M^2)
     // via Givens rotations and stores two M×M triangular factors; kernel evals
     // and atoms are O(M·k); sliding window drops and adds in O(W^2) via Givens
@@ -1097,6 +1106,24 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let mut s = fit(json!({"type": "isotonic", "window_rows": w}), 1, t);
             s["min_weight"] = json!(0.0);
             let c = ModelCase::new(s, lin);
+            match dim {
+                "history" => c.warm(n.max(1000)),
+                // a window filled before the block
+                _ => c.warm(2 * w),
+            }
+        }
+        ("knn_regressor" | "knn_classifier", "window" | "k" | "history") => {
+            let classify = kind == "knn_classifier";
+            let w = if dim == "window" { n } else { 100 };
+            let k = if dim == "k" { n } else { 4 };
+            let mut model = json!({"type": kind, "window_rows": w});
+            if classify {
+                model["classes"] = json!(["0", "1"]);
+            }
+            let mut s = fit(model, k, 1);
+            s["min_weight"] = json!(0.0);
+            let shape = if classify { Shape::Classes(2) } else { lin };
+            let c = ModelCase::new(s, shape);
             match dim {
                 "history" => c.warm(n.max(1000)),
                 // a window filled before the block

@@ -694,6 +694,33 @@ def clock_specs(draw, model: str, step: int, cap: int):
         elif window == "clock":
             kw["window_size"] = steps(1, 60)
             kw["closed"] = draw(st.sampled_from(["right", "both"]))
+    elif model in ("knn_regressor", "knn_classifier"):
+        # Neighbours in a window of rows, or of the clock with its edge, each
+        # weighed by its decay on the clock or not; the distance weights and
+        # the metric drawn, and `knn_regressor`'s interpolant through them.
+        if model == "knn_regressor":
+            kw |= dict(targets=["y"], features=["x0", "x1"])
+            if draw(st.booleans()):
+                kw |= dict(aggregation="rbf", smoothing=draw(st.sampled_from([0.0, 1e-3])))
+                kernel = draw(st.sampled_from(["thin_plate_spline", "cubic", "gaussian"]))
+                kw["kernel"] = kernel
+                if kernel == "gaussian":
+                    kw["epsilon"] = 0.5
+        else:
+            kw |= dict(label="lab", classes=["a", "b"], features=["x0", "x1"])
+        # An interpolant's polynomial in two features has three terms, which
+        # its neighbours must identify.
+        kw["n_neighbors"] = draw(st.integers(3 if "kernel" in kw else 1, 6))
+        if "kernel" not in kw:
+            kw["weights"] = draw(st.sampled_from(["uniform", "distance"]))
+            kw["metric"] = draw(st.sampled_from(["euclidean", "manhattan"]))
+        kw["half_life"] = draw(st.sampled_from([float("inf"), steps(1, 30)]))
+        if draw(st.booleans()):
+            kw["window_rows"] = draw(st.integers(kw["n_neighbors"], 30))
+        else:
+            kw["window_size"] = steps(6, 60)
+            kw["closed"] = draw(st.sampled_from(["right", "both"]))
+        kw |= maybe("embargo", 1, 5)
     elif model == "vector_ar":
         # Two targets' lags beside the features, a test read per row, a solve
         # cadence and a window of the clock, each as durations. No embargo:
@@ -1021,6 +1048,7 @@ N_EFF_RATES = frozenset({"hawkes"})
 #: saying nothing about a unit, is not.
 N_EFF_ARGS: dict[str, dict] = {
     "ew_class": {"label": "lab"},
+    "knn_classifier": {"label": "lab"},
     "bandit": {"arm": "lab"},
     "corrchange": {"scalar": True},
     "kalman": {"coef_half_life": float("inf")},

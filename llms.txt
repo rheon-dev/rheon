@@ -43,7 +43,7 @@ bank.save("bank.state")
 **Rules that are easy to get wrong.**
 
 - **One spelling everywhere:** Python `rheon.spec.ewridge(...)` is `type = "ewridge"` in
-  spec dicts and TOML (same for all 56 models). Old `ew_ridge` is refused, naming `ewridge`.
+  spec dicts and TOML (same for all 58 models). Old `ew_ridge` is refused, naming `ewridge`.
 - **Predictions are out-of-sample by construction.** Each row's `pred` comes from state
   *before* learning that row's target. Never fit a row before predicting it.
 - **Chunk invariance is a guarantee.** Feeding 1 chunk or 1,000 produces bit-identical

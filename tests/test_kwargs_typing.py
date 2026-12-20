@@ -70,6 +70,8 @@ BUILDERS = [
     "amrules",
     "arf_classifier",
     "arf_regressor",
+    "knn_regressor",
+    "knn_classifier",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

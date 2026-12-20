@@ -595,9 +595,18 @@ def _drift_option_problem(who: str, options: Mapping[str, Any]) -> Exception | N
     return None
 
 
-def _int_floor(key: str) -> tuple[int, str, str]:
+#: A floor one builder's int has that the shared table does not say:
+#: ``knn_regressor``'s ``degree`` takes ``-1`` for no polynomial, as scipy's
+#: ``RBFInterpolator`` does; the Rust side refuses a degree below what the
+#: kernel needs.
+_FLOOR_OF = {"knn_regressor": {"degree": (-1, "-1", "-1 or more")}}
+
+
+def _int_floor(key: str, builder: str = "") -> tuple[int, str, str]:
     """The least an int parameter may be here, how its refusal states the
     floor, and the values its remedy asks for."""
+    if key in _FLOOR_OF.get(builder, {}):
+        return _FLOOR_OF[builder][key]
     if key in _FLOOR:
         return 0, *_FLOOR[key]
     floor = 1 if key in _AT_LEAST_ONE else 0
@@ -663,7 +672,17 @@ _CEILING_WHY = {
 #: in 64 bits (``rheon_core::Hmm::MAX_K``); the matrix's memory is held to
 #: ``max_state_bytes``. ``kmeans``' ``n_clusters`` is held to 2^16 by the
 #: Rust side, for its work a row.
-_CEILING_OF = {"hmm": {"n_components": 2**28}}
+_CEILING_OF = {"hmm": {"n_components": 2**28}, "knn_regressor": {"degree": 2**63 - 1}}
+
+#: The keys of ``_U32`` one builder holds in another width: ``knn_regressor``'s
+#: ``degree`` is signed, an ``i64``, for scipy's ``-1`` (no polynomial), and
+#: its ceiling in ``_CEILING_OF`` is that width's.
+_NOT_U32_OF = {"knn_regressor": frozenset({"degree"})}
+
+
+def _is_u32(key: str, builder: str = "") -> bool:
+    """Whether ``builder``'s int parameter ``key`` is a ``u32`` on the Rust side."""
+    return key in _U32 and key not in _NOT_U32_OF.get(builder, frozenset())
 
 
 #: The counts of ``_CEILING`` that bound a group's memory: a written
@@ -680,7 +699,7 @@ def _int_ceiling(key: str, builder: str = "", capped: bool = False) -> int:
     own = _CEILING_OF.get(builder, {})
     if key in own:
         return own[key]
-    width = 2**32 - 1 if key in _U32 else 2**64 - 1
+    width = 2**32 - 1 if _is_u32(key, builder) else 2**64 - 1
     if capped and key in _LIFTED_BY_CAP:
         return width
     return _CEILING.get(key, width)
@@ -880,7 +899,7 @@ def _keyword_problem(
         and not isinstance(value, bool)
         and int in (hint, *typing.get_args(hint))
     ):
-        floor, stated, more = _int_floor(key)
+        floor, stated, more = _int_floor(key, builder)
         if value < floor:
             problems.append(
                 ValueError(
