@@ -164,6 +164,13 @@ COEF_SPECS = [
     ),
     # A room of 64 rows, so the start ends inside the 200 rows.
     rp.spec.multinomial(
+        "m",
+        label="c",
+        classes=["a", "b"],
+        features=["x1", "x2"],
+        half_life=30,
+        max_state_bytes=2_560,
+    ),
     rp.spec.ordinal(
         "m",
         label="c",
