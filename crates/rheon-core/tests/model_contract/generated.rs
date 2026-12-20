@@ -1230,7 +1230,11 @@ mod generated {
         /// `multinomial`, two classes with an intercept or three without.
         #[test]
         fn multinomial(rows in stream(1, true), split in 0usize..60, three in proptest::bool::ANY) {
-            let cfg = if three { multinomial_three_cfg() } else { multinomial_cfg() };
+            let cfg = if three {
+                MultinomialCfg { n_classes: 3, ..multinomial_no_intercept_cfg() }
+            } else {
+                multinomial_cfg()
+            };
             contract(|| Multinomial::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 

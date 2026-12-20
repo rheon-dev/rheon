@@ -449,7 +449,9 @@ pub use sqsum::kish_meets;
 pub use tree_drift::{AlternateCfg, DEFAULT_DRIFT_DELTA, DEFAULT_SWITCH_SIGNIFICANCE};
 // No spec reaches P²; the wheel's river comparison alone reads it.
 pub use dynamic_factor::{DynamicFactor, DynamicFactorCfg, DynamicFactorParams};
-pub use multinomial::{DEFAULT_MULTINOMIAL_RIDGE, Multinomial, MultinomialCfg};
+pub use multinomial::{
+    DEFAULT_MULTINOMIAL_MAX_SE, DEFAULT_MULTINOMIAL_RIDGE, Multinomial, MultinomialCfg,
+};
 #[doc(hidden)]
 pub use psquared::PSquared;
 pub use rcf::{RCF_DEFAULT_TREE_SIZE, RCF_DEFAULT_TREES, RandomCutForest, RandomCutForestCfg};

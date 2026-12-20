@@ -1,9 +1,11 @@
 //! Core state fixture cases for softmax logistic regression (`multinomial`,
 //! PLAN 807), one for each form its layout takes: the start's buffer before
 //! any try (every prediction withheld), the buffer with a try's fit
-//! installed, its levels identified, and not committed, a start committed at
-//! its room, a start committed on its rules (no decay, past a thousand rows),
-//! and the fit without an intercept with the default floor's Kish sums.
+//! installed and not committed, a start committed at its room, a start
+//! sliding (its frozen rows' sums beside the buffer), a start committed on
+//! its rules (no decay, past a thousand rows), one committed at the decay's
+//! plateau with its ridge aged since, the fit without an intercept with the
+//! default floor's Kish sums, and the offsets' means.
 //! Every case runs on the cases' uneven weights, so the weights' own size is
 //! written. The label is the case's linear target plus a uniform draw formed
 //! from the row's features in arithmetic alone, cut into three classes.
@@ -59,8 +61,19 @@ fn identified_cfg() -> MultinomialCfg {
     }
 }
 
-/// A start's room of 24 rows, reached within the cases' 40.
+/// A start's room of 20 rows, reached within the cases' 40: too small to
+/// hold a slide's frozen sums beside a first try's 18 rows, so the room
+/// commits the try's fit.
 fn at_room_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        max_state_bytes: Some(8 * (K as u64 + 3) * 20),
+        ..multinomial_cfg()
+    }
+}
+
+/// A start's room of 24 rows, which holds the frozen sums (6 rows' worth)
+/// beside a first try's 18: the room slides the buffer.
+fn sliding_cfg() -> MultinomialCfg {
     MultinomialCfg {
         max_state_bytes: Some(8 * (K as u64 + 3) * 24),
         ..multinomial_cfg()
@@ -85,13 +98,22 @@ fn no_intercept_cfg() -> MultinomialCfg {
     }
 }
 
-fn case(name: &'static str, build: fn() -> Box<dyn Run>, before: usize) -> Case {
+/// One feature and an offset a class, the row's three values after it.
+fn offset_cfg() -> MultinomialCfg {
+    MultinomialCfg {
+        n_features: K - 1,
+        offset: true,
+        ..identified_cfg()
+    }
+}
+
+fn case(name: &'static str, build: fn() -> Box<dyn Run>, width: usize, before: usize) -> Case {
     Case {
         name,
         variant: "Multinomial",
         build,
         restore: restore_classes,
-        n_features: K,
+        n_features: width,
         targets: Targets::Linear(1),
         before,
     }
@@ -103,25 +125,43 @@ pub(super) fn cases() -> Vec<Case> {
         case(
             "multinomial_waiting",
             || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            K,
             10,
         ),
-        // Saved past the try at 144 rows, whose rows place the three levels
-        // at this half-life, and before one commits.
+        // Saved past a try whose rows place the three levels at this
+        // half-life, and before one commits.
         case(
             "multinomial",
             || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            K,
             200,
         ),
         case(
             "multinomial_at_room",
             || Box::new(Classes(Multinomial::new(at_room_cfg()).unwrap())),
+            K,
             40,
         ),
-        // Committed on its rules at its try of 1,152 learned rows.
+        // Sliding: the frozen rows' sums beside the buffer.
+        case(
+            "multinomial_sliding",
+            || Box::new(Classes(Multinomial::new(sliding_cfg()).unwrap())),
+            K,
+            30,
+        ),
+        // Committed on its rules (no decay, past a thousand rows).
         case(
             "multinomial_ruled",
             || Box::new(Classes(Multinomial::new(ruled_cfg()).unwrap())),
+            K,
             1_500,
+        ),
+        // Committed at the decay's plateau, the ridge aged since.
+        case(
+            "multinomial_aged",
+            || Box::new(Classes(Multinomial::new(multinomial_cfg()).unwrap())),
+            K,
+            400,
         ),
         case(
             "multinomial_no_intercept_kish",
@@ -130,7 +170,14 @@ pub(super) fn cases() -> Vec<Case> {
                 m.set_min_weight_kish(true);
                 Box::new(Classes(m))
             },
+            K,
             40,
+        ),
+        case(
+            "multinomial_offset",
+            || Box::new(Classes(Multinomial::new(offset_cfg()).unwrap())),
+            K + 2,
+            200,
         ),
     ]
 }

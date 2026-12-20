@@ -1,3 +1,4 @@
+use super::fit::{Problem, at};
 use super::*;
 use crate::oracle;
 
@@ -72,7 +73,7 @@ fn the_probabilities_are_the_definition() {
     let params = [0.3, -1.0, 0.2, 0.5, -0.5, 0.5];
     let xt = [1.0, 0.7];
     let (mut z, mut p) = (Vec::new(), Vec::new());
-    let lz = fit::softmax(&params, 2, &xt, &mut z, &mut p);
+    let lz = fit::softmax(&params, 2, &xt, &[], &mut z, &mut p);
     let raw: Vec<f64> = (0..3)
         .map(|c| (params[2 * c] + params[2 * c + 1] * 0.7).exp())
         .collect();
@@ -84,7 +85,7 @@ fn the_probabilities_are_the_definition() {
     // Two classes 800 apart: the far one's probability is e^-800 relative,
     // which the doubles hold only as a log.
     let far = [0.0, 0.0, 800.0, 0.0];
-    fit::softmax(&far, 2, &[1.0, 0.0], &mut z, &mut p);
+    fit::softmax(&far, 2, &[1.0, 0.0], &[], &mut z, &mut p);
     assert_eq!(p[1], 1.0);
     assert_eq!(p[0], 0.0);
     assert!(p.iter().all(|v| v.is_finite()));
@@ -171,16 +172,16 @@ fn full_info(prob: &Problem<'_>, params: &[f64]) -> Vec<f64> {
         }
     };
     for i in 0..prob.n() {
-        let (x, _) = prob.row(i);
+        let (x, o, _) = prob.row(i);
         augment(prob.icpt, x, &mut s.xt);
         let xt = s.xt.clone();
-        fit::softmax(params, kt, &xt, &mut s.z, &mut s.p);
+        fit::softmax(params, kt, &xt, o, &mut s.z, &mut s.p);
         let p = s.p.clone();
         add(&xt, &p, prob.v[i], &mut h);
     }
     augment(prob.icpt, prob.prior.mean, &mut s.xt);
     let xt = s.xt.clone();
-    fit::softmax(params, kt, &xt, &mut s.z, &mut s.p);
+    fit::softmax(params, kt, &xt, prob.prior.off, &mut s.z, &mut s.p);
     let p = s.p.clone();
     add(&xt, &p, prob.prior.weight, &mut h);
     let off = usize::from(prob.icpt);
@@ -238,19 +239,25 @@ fn the_batch_fit_is_the_penalized_optimum() {
         let ridge: Vec<f64> = spread.iter().map(|s| 1.0 * s).collect();
         let rows_b = buffer(&data);
         let v = vec![1.0; data.len()];
+        let kappa = vec![1.0 / nc as f64; nc];
         let prob = Problem {
             icpt,
             k: 2,
             nc,
+            n_off: 0,
             rows: &rows_b,
             width: 5,
             v: &v,
             prior: Prior {
                 weight: 1.0,
+                kappa: &kappa,
+                age: 1.0,
                 mean: &mean,
+                off: &[],
                 ridge: &ridge,
             },
             s_cut: (nc as f64 - 1.0) / nc as f64,
+            frozen: None,
         };
         let kt = prob.kt();
         let fitted = prob.fit(&vec![0.0; prob.m()]);
@@ -311,19 +318,25 @@ fn the_frame_information_is_the_curvature() {
         let ridge: Vec<f64> = spread.iter().map(|s| 1.7 * s).collect();
         let rows_b = buffer(&data);
         let v: Vec<f64> = (0..data.len()).map(|i| 0.5 + (i % 3) as f64).collect();
+        let kappa = vec![2.0 / nc as f64; nc];
         let prob = Problem {
             icpt,
             k: 2,
             nc,
+            n_off: 0,
             rows: &rows_b,
             width: 5,
             v: &v,
             prior: Prior {
                 weight: 2.0,
+                kappa: &kappa,
+                age: 1.0,
                 mean: &mean,
+                off: &[],
                 ridge: &ridge,
             },
             s_cut: (nc as f64 - 1.0) / nc as f64,
+            frozen: None,
         };
         let kt = prob.kt();
         let f = (nc - 1) * kt;
@@ -382,9 +395,9 @@ impl<'a, 'b> Prob0<'a, 'b> {
         let mut h = vec![0.0; m * m];
         let mut s = Scratch::default();
         for i in 0..prob.n() {
-            let (x, _) = prob.row(i);
+            let (x, o, _) = prob.row(i);
             augment(prob.icpt, x, &mut s.xt);
-            fit::softmax(params, kt, &s.xt, &mut s.z, &mut s.p);
+            fit::softmax(params, kt, &s.xt, o, &mut s.z, &mut s.p);
             for a in 0..nc {
                 for b in 0..nc {
                     let c = prob.v[i] * s.p[a] * (f64::from(u8::from(a == b)) - s.p[b]);
@@ -427,21 +440,27 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
         assert!(m.started() && m.solve_failures() == 0, "{nc}");
         let rows_b = buffer(&data);
         let v = vec![1.0; data.len()];
-        let mut ridge = Vec::new();
+        let (mut ridge, mut kappa) = (Vec::new(), Vec::new());
         Multinomial::ridge_into(m.cfg(), 1.0, &m.mean, &m.spread, &mut ridge);
+        Multinomial::kappa_into(m.cfg(), 1.0, 1.0, &m.class_w, &mut kappa);
         let prob = Problem {
             icpt: true,
             k: 2,
             nc,
+            n_off: 0,
             rows: &rows_b,
             width: 5,
             v: &v,
             prior: Prior {
-                weight: 1.0,
+                weight: kappa.iter().sum(),
+                kappa: &kappa,
+                age: 1.0,
                 mean: &m.mean,
+                off: &[],
                 ridge: &ridge,
             },
             s_cut: m.cfg().s_cut(),
+            frozen: None,
         };
         let fitted = prob.fit(m.params());
         assert!(fitted.converged);
@@ -472,32 +491,34 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
     }
 }
 
-/// Before a try installs a fit whose rows identify the levels every
-/// prediction is withheld as not identified; after, each row's
-/// probabilities sum to 1 and its class is the most probable one.
+/// Before a try installs a fit whose rows place the levels every
+/// prediction is withheld as not identified; after, a row is served where
+/// the gate reads its contrasts placed, each row's probabilities summing to
+/// 1 and its class the most probable one.
 #[test]
 fn predictions_wait_for_the_start() {
     let data = rows(5, 1500, &truth3());
     let mut m = Multinomial::new(cfg(2, 3)).unwrap();
-    let mut seen = false;
+    let mut seen = 0;
     for (x, y) in &data {
         let before = m.reports();
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
-        if before {
-            seen = true;
+        if s.pred[0].is_nan() {
+            assert!(s.pred.iter().all(|v| v.is_nan()));
+        } else {
+            assert!(before);
+            seen += 1;
             assert!(s.pred.iter().all(|v| !v.is_nan()));
             let sum: f64 = s.pred[1..].iter().sum();
             assert!((sum - 1.0).abs() < 1e-14);
             let best = (0..3).fold(0, |b, c| if s.pred[1 + c] > s.pred[1 + b] { c } else { b });
             assert_eq!(s.pred[0], best as f64);
-        } else {
-            assert!(s.pred.iter().all(|v| v.is_nan()));
         }
         assert_eq!(p.pred.len(), 4);
     }
-    assert!(seen && m.started());
+    assert!(seen > 1000 && m.started(), "{seen}");
 }
 
 /// The prediction is the step's, read before the row: `predict` on the
@@ -606,9 +627,10 @@ fn a_half_life_follows_a_change() {
     }
 }
 
-/// Classes a feature separates exactly, and a declared class no row takes,
-/// keep every coefficient and probability finite, the empty class at the
-/// prior's share.
+/// Classes a feature separates exactly, and declared classes no row takes,
+/// keep every coefficient and probability finite, the empty classes at the
+/// share their floor gives them; every row is withheld while a declared
+/// class has no row (the module docs, *Serving*).
 #[test]
 fn separation_and_an_empty_class_stay_finite() {
     let mut s = 21u64;
@@ -624,21 +646,30 @@ fn separation_and_an_empty_class_stay_finite() {
     })
     .unwrap();
     let out = run(&mut m, &data);
-    assert!(m.started() && m.refit_status()[0].at_room);
+    assert!(m.start.installed);
     assert!(m.params().iter().all(|p| p.is_finite()));
-    let last = out.last().unwrap();
-    assert!(last.pred.iter().all(|p| p.is_finite()));
-    assert!(last.pred[2] > 0.0 && last.pred[4] > 0.0);
-    assert_eq!(m.take_room_notice(), Some(0));
-    assert_eq!(m.take_room_notice(), None);
+    assert!(out.iter().all(|o| o.pred.iter().all(|p| p.is_nan())));
+    assert!(!m.reports());
+    let p = m.predict_with_floor(&data[0].0, &[None], 0.0, 0.0);
+    assert!(p.pred.iter().all(|v| v.is_nan()));
+    let mut w = Work::default();
+    augment(true, &data[0].0, &mut w.xt);
+    let (mean, off) = m.mean_parts();
+    fit::softmax(m.params(), 3, &w.xt, &[], &mut w.z, &mut w.p);
+    assert!(w.p.iter().all(|v| v.is_finite()));
+    assert!(w.p[1] > 0.0 && w.p[3] > 0.0);
+    assert!(mean.iter().all(|v| v.is_finite()) && off.is_empty());
+    assert!(m.buffer_bytes() <= 20_000);
 }
 
-/// The start's buffer never passes the room the cap gives it; a start the
-/// rules never settle commits there, and says so.
+/// The start's buffer, and a slide's frozen sums with it, never pass the
+/// room the cap gives it. A class taken once in a thousand rows leaves its
+/// level unplaced to the commit's quarter, so the rules wait; at the room the
+/// last doubling's replay has passed, and the room commits. With every
+/// replay refused, the room slides instead, says so once, and the buffer
+/// stays within its room for the stream's life.
 #[test]
 fn the_buffer_stays_in_its_room() {
-    // A class taken once in a thousand rows: its level is not identified,
-    // the rules wait, and the room ends the wait.
     let mut s = 31u64;
     let data: Vec<(Vec<f64>, usize)> = (0..3000)
         .map(|_| {
@@ -657,14 +688,25 @@ fn the_buffer_stays_in_its_room() {
         ..cfg(1, 3)
     };
     assert_eq!(c.room_rows(), 300);
-    let mut m = Multinomial::new(c).unwrap();
-    for (x, y) in &data {
-        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
-        assert!(m.buffered() <= 300 && m.buffer_bytes() <= 8 * 4 * 300);
+    for refused in [false, true] {
+        let mut m = Multinomial::new(c.clone()).unwrap();
+        m.work.hook.replay_refused = refused;
+        let mut notices = 0;
+        for (x, y) in &data {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+            assert!(m.buffered() <= 300 && m.buffer_bytes() <= 8 * 4 * 300);
+            notices += usize::from(m.take_room_notice().is_some());
+        }
+        if refused {
+            assert!(!m.started() && m.start.frozen > 0);
+            assert!(m.refit_status()[0].at_room);
+            assert_eq!(notices, 1);
+        } else {
+            assert!(m.started() && m.buffered() == 0);
+            assert!(!m.refit_status()[0].at_room);
+            assert_eq!(notices, 0);
+        }
     }
-    assert!(m.started());
-    assert_eq!(m.buffered(), 0);
-    assert!(m.refit_status()[0].at_room, "{:?}", m.refit_status());
 }
 
 /// A stream whose classes are plain commits on its rules, not at its room,
@@ -780,7 +822,7 @@ fn settings_out_of_range_are_refused() {
                 max_state_bytes: Some(100_000),
                 ..cfg(20, 10)
             },
-            "its information takes 145640 bytes",
+            "its information takes 147400 bytes",
         ),
     ] {
         let e = Multinomial::new(bad).unwrap_err();
@@ -843,8 +885,16 @@ fn a_state_round_trips_and_a_damaged_one_is_refused() {
 #[test]
 fn the_state_is_its_shape() {
     let c = cfg(20, 10);
-    assert_eq!(c.fixed_bytes(), 8 * (189 * 190 / 2 + 10 * 21 + 40));
-    assert_eq!(cfg(20, 3).fixed_bytes(), 8 * (42 * 43 / 2 + 3 * 21 + 40));
+    assert_eq!(c.fixed_bytes(), 8 * (189 * 190 / 2 + 2 * 10 * 21 + 40 + 10));
+    assert_eq!(
+        cfg(20, 3).fixed_bytes(),
+        8 * (42 * 43 / 2 + 2 * 3 * 21 + 40 + 3)
+    );
+    let o = MultinomialCfg {
+        offset: true,
+        ..cfg(20, 3)
+    };
+    assert_eq!(o.fixed_bytes(), 8 * (42 * 43 / 2 + 2 * 3 * 21 + 40 + 3 + 3));
     let data = rows(19, 3000, &truth3());
     let mut m = Multinomial::new(cfg(2, 3)).unwrap();
     run(&mut m, &data);

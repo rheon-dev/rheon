@@ -1,9 +1,11 @@
 //! The forms of `multinomial`'s layout (PLAN 807), each frozen non-empty by
 //! some fixture: the start's buffer before any try, the buffer with a try's
-//! fit installed, its levels identified, and not yet committed, a start
-//! committed at its room and one committed on its rules (its buffer freed),
-//! the fit without an intercept, the Kish sums the default floor keeps, and
-//! the weights' own size. Kept apart from `state_fixtures.rs` to hold that
+//! fit installed and not yet committed, a start committed at its room, one
+//! sliding (the frozen rows' sums), one committed on its rules and one at
+//! the decay's plateau with its ridge aged (each buffer freed), the class
+//! weights, the fit the gate reads its prior at, the fit without an
+//! intercept, the Kish sums the default floor keeps, the offsets' means,
+//! and the weights' own size. Kept apart from `state_fixtures.rs` to hold that
 //! file under the repository's source-size cap.
 
 use super::*;
@@ -30,16 +32,24 @@ fn the_multinomial_forms_are_written() {
     let flag = |name: &str, p: &[&str]| {
         at(&decoded(name), &path(p)).and_then(rmpv::Value::as_bool) == Some(true)
     };
+    let num = |name: &str, p: &[&str]| at(&decoded(name), &path(p)).and_then(rmpv::Value::as_f64);
     let fitted = [
         "multinomial",
         "multinomial_at_room",
+        "multinomial_sliding",
         "multinomial_ruled",
+        "multinomial_aged",
         "multinomial_no_intercept_kish",
+        "multinomial_offset",
     ];
     for name in fitted {
         assert!(part(name, &["params"]) > 0, "{name}: its fit");
         assert!(part(name, &["info"]) > 0, "{name}: its information");
         assert!(part(name, &["spread"]) > 0, "{name}: the features' spreads");
+        assert!(part(name, &["class_w"]) > 0, "{name}: the class weights");
+        assert!(part(name, &["step_at"]) > 0, "{name}: the gate's prior fit");
+        assert!(num(name, &["class_w2"]).is_some_and(|v| v > 0.0), "{name}");
+        assert!(num(name, &["w_d2"]).is_some_and(|v| v > 0.0), "{name}");
         assert!(
             part(name, &["own_size"]) > 0,
             "{name}: the weights' own size"
@@ -53,24 +63,44 @@ fn the_multinomial_forms_are_written() {
         0,
         "no information yet"
     );
-    // Installed, not committed: the buffer and the try's place in it, and
-    // its rows placing every level, so the fit is reported.
+    assert_eq!(part("multinomial_waiting", &["step_at"]), 0);
+    // Installed, not committed: the buffer and the try's place in it.
     assert!(flag("multinomial", &["start", "installed"]));
-    assert!(flag("multinomial", &["start", "identified"]));
     assert!(!flag("multinomial", &["start", "done"]));
     assert!(part("multinomial", &["start", "rows"]) > 0, "its buffer");
     assert!(part("multinomial", &["start", "tried"]) > 0, "its last try");
-    // Committed at the room, and on the rules: the buffer freed.
-    for name in ["multinomial_at_room", "multinomial_ruled"] {
+    // Sliding: the frozen rows' sums beside the buffer, not committed.
+    assert!(!flag("multinomial_sliding", &["start", "done"]));
+    assert!(flag("multinomial_sliding", &["start", "at_room"]));
+    assert!(part("multinomial_sliding", &["start", "frozen"]) > 0);
+    assert!(part("multinomial_sliding", &["start", "frozen_info"]) > 0);
+    assert!(part("multinomial_sliding", &["start", "frozen_score"]) > 0);
+    // Committed at the room, on the rules and at the plateau: the buffer
+    // freed.
+    for name in [
+        "multinomial_at_room",
+        "multinomial_ruled",
+        "multinomial_aged",
+    ] {
         assert!(flag(name, &["start", "done"]), "{name}: committed");
         assert_eq!(
             part(name, &["start", "rows"]),
             0,
             "{name}: its buffer freed"
         );
+        assert_eq!(part(name, &["start", "frozen_info"]), 0, "{name}");
     }
     assert!(flag("multinomial_at_room", &["start", "at_room"]));
     assert!(!flag("multinomial_ruled", &["start", "at_room"]));
+    assert_eq!(num("multinomial_ruled", &["ridge_age"]), Some(1.0));
+    assert!(num("multinomial_aged", &["ridge_age"]).is_some_and(|a| a > 0.0 && a < 1.0));
+    // The offsets: their means after the feature's.
+    assert_eq!(part("multinomial_offset", &["mean"]), 4);
+    assert!(
+        at(&decoded("multinomial_offset"), &path(&["cfg", "offset"]))
+            .and_then(rmpv::Value::as_bool)
+            == Some(true)
+    );
     // No intercept, and the Kish sums.
     assert_eq!(
         at(
