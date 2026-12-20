@@ -1497,6 +1497,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::AmRules(_) => Ok(AnyModel::AmRules(Box::new(rheon_core::AmRules::new(
             crate::spec::amrules_cfg(spec)?,
         )?))),
+        ModelKind::Ordinal(_) => Ok(AnyModel::Ordinal(Box::new(rheon_core::Ordinal::new(
+            crate::spec::ordinal_cfg(spec, decay)?,
+        )?))),
         ModelKind::Fm(_) => Ok(AnyModel::Fm(Box::new(rheon_core::Fm::new(
             crate::spec::fm_cfg(spec, decay, group_hash, draw_slot(spec))?,
         )?))),

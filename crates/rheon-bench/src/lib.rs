@@ -128,6 +128,10 @@ pub const MODEL_CASES: &[&str] = &[
     // Bernoulli naive Bayes on the same rows (PLAN 808): each class's means
     // of the row's indicators, and a score of logs of counts.
     "ew_class_bernoulli",
+    // A cumulative-link fit of the three labels as ordered classes (PLAN
+    // 809): a Fisher step a row, the Cholesky of its 22 coordinates, warmed
+    // until its start has run.
+    "ordinal",
     "deco",
     "hmm",
     "rcov",
@@ -1202,6 +1206,10 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s.as_object_mut().expect("an object").remove("min_weight");
             (s, Shape::Labelled)
         }
+        "ordinal" => (
+            fit(json!({"type": "ordinal", "classes": ["0", "1", "2"]}), 20),
+            Shape::Labelled,
+        ),
         "deco" | "ew_cov_lags" => {
             let model = if id == "deco" {
                 json!({"type": "deco"})
@@ -1309,7 +1317,7 @@ pub const WARM_LIMIT: usize = 8 * WARM_ROWS;
 /// How a model case's warm-up ends.
 pub fn warm_of(id: &str) -> Warm {
     match id {
-        "glm_k20" | "expectile_k20" => Warm::Committed,
+        "glm_k20" | "expectile_k20" | "ordinal" => Warm::Committed,
         "expectile_k20_slide" => Warm::Sliding,
         _ => Warm::Rows,
     }

@@ -7220,6 +7220,7 @@ pub fn all() -> Vec<Case> {
     .chain(hat::cases())
     .chain(sgt::cases())
     .chain(fm::cases())
+    .chain(ordinal::cases())
     .chain(amrules::cases())
     .chain(arf::cases())
     .chain(ensemble::cases())
@@ -7858,6 +7859,7 @@ mod hmm_switching;
 mod kish_floor;
 mod knn;
 mod naive_bayes;
+mod ordinal;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;

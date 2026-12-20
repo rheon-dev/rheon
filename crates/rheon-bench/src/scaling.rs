@@ -299,6 +299,12 @@ pub const CELLS: &[Cell] = &[
     cell("ew_class.k", 4, 4, Pow(3), Pow(2)),
     cell("ew_class.k_diag", 4, 8, Pow(1), Pow(1)),
     cell("ew_class.history", 1000, 8, Const, Const),
+    // A cumulative-link fit: a Fisher step and the Cholesky of its `k + C
+    // - 1` coordinates a row, O(m^3) in the features and in the classes,
+    // its Gram O(m^2); nothing grows with the rows once its start has run.
+    cell("ordinal.k", 4, 8, Pow(3), Pow(2)),
+    cell("ordinal.classes", 4, 8, Pow(3), Pow(2)),
+    cell("ordinal.history", 1000, 8, Const, Const),
     // Hoeffding tree classifier: active leaf updates k*C Gaussian observers;
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_classifier.k", 4, 8, Pow(1), Pow(1)),
@@ -1457,6 +1463,20 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let mut s = fit(model, k, 1);
             s.as_object_mut().expect("an object").remove("min_weight");
             let c = ModelCase::new(s, Shape::Classes(classes)).block(200);
+            if dim == "history" { c.warm(n) } else { c }
+        }
+        ("ordinal", "k" | "classes" | "history") => {
+            let (classes, k) = match dim {
+                "classes" => (n, 8),
+                "k" => (3, n),
+                _ => (3, 8),
+            };
+            let labels: Vec<String> = (0..classes).map(|c| c.to_string()).collect();
+            // A room of 1,500 rows, so the start has run inside the warm-up
+            // at every size and the block counts the recursion alone.
+            let cap = 8 * (k + 3) * 1_500;
+            let model = json!({"type": "ordinal", "classes": labels, "max_state_bytes": cap});
+            let c = ModelCase::new(fit(model, k, 1), Shape::Classes(classes)).block(200);
             if dim == "history" { c.warm(n) } else { c }
         }
         ("hoeffding_tree_classifier", "k" | "classes" | "history") => {

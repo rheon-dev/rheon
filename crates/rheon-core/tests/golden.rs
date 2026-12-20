@@ -555,6 +555,40 @@ fn fm_ffm_logistic_golden() {
     );
 }
 
+/// `ordinal` of the stream's target cut at 0 and 1 into three classes:
+/// the logit under a half-life of 20 and the probit with no decay, each
+/// with a start's room of 16 rows, so it commits within the stream; each
+/// class's probability at the three rows.
+#[test]
+fn ordinal_golden() {
+    let rows: Vec<Row> = stream()
+        .into_iter()
+        .map(|(x, y, d, w)| {
+            let c = y[0].map(|v| f64::from(u8::from(v > 0.0) + u8::from(v > 1.0)));
+            (x, [c], d, w)
+        })
+        .collect();
+    let mut got = Vec::new();
+    for (link, decay) in [
+        (OrdinalLink::Logit, Decay::Halflife(20.0)),
+        (OrdinalLink::Probit, Decay::Halflife(f64::INFINITY)),
+    ] {
+        for pick in 1..4 {
+            let mut m = Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                link,
+                decay,
+                max_state_bytes: Some(8 * 5 * 16),
+                ..OrdinalCfg::default()
+            })
+            .unwrap();
+            got.extend(signature_on(&mut m, pick, rows.clone()));
+        }
+    }
+    check("ordinal", &got, GOLDEN_ORDINAL);
+}
+
 #[test]
 fn pa_golden() {
     let mut m = Pa::new(PaCfg {
@@ -4211,6 +4245,26 @@ fn random_cut_forest_shingle_golden() {
 }
 
 // --- generated; see the module docs ---
+const GOLDEN_ORDINAL: &[f64] = &[
+    0.40721490146685313,
+    0.015229137504784121,
+    0.468233205704965,
+    0.32392605430881133,
+    0.04198288015564761,
+    0.4492786567890624,
+    0.26885904422433554,
+    0.9427879823395683,
+    0.0824881375059726,
+    0.38120871644795673,
+    2.7411320081664997e-8,
+    0.5992748867952925,
+    0.4472277246649661,
+    0.00017252781129232863,
+    0.39276718621334966,
+    0.1715635588870772,
+    0.9998274447773876,
+    0.007957926991357786,
+];
 const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
 const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];
 const GOLDEN_AMF_CLASSIFIER: &[f64] = &[

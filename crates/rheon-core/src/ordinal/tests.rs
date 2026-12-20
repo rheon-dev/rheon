@@ -314,6 +314,17 @@ fn the_batch_fit_is_the_penalized_optimum() {
                 / (2.0 * h);
             assert!(d.abs() < 1e-5, "{link:?} {e}: {d}");
         }
+        // Thresholds 0 apart leave the middle classes' rows unscored: the
+        // objective is -inf there, never their sum passed over, which
+        // rewarded closing the gaps until the start ran away.
+        let mut closed = fitted.params.clone();
+        closed[1] = -800.0;
+        assert!(data.iter().any(|(_, y)| *y == 1));
+        assert_eq!(
+            prob.objective(&closed, &mut t, &mut cats),
+            f64::NEG_INFINITY,
+            "{link:?}"
+        );
     }
 }
 
@@ -704,5 +715,32 @@ fn a_state_round_trips_and_a_damaged_one_is_refused() {
         d(&mut bad);
         let e = Ordinal::restore(&bad.state()).unwrap_err();
         assert!(e.to_string().contains("ordinal"), "{i}: {e}");
+    }
+}
+
+/// A try of the start begins where the objective on its rows is higher:
+/// the recursion's fit, or the cold start. Between tries the recursion
+/// runs on a few rows' information, and one row can throw it far off
+/// (thresholds in the thousands after 16 rows of a cloglog stream), where
+/// Fisher scoring from it makes no headway: the start then ended at its
+/// room on that fit. Over many short streams of each link, every start
+/// ends on rules, never at its room, near the truth.
+#[test]
+fn every_try_starts_from_the_better_fit() {
+    let beta = [0.9, -0.6, 0.4];
+    let theta = [-1.0, 0.3, 1.6];
+    for link in LINKS {
+        for seed in 0..40 {
+            let data = rows(1_000 + seed, 2_500, link, &beta, &theta, false);
+            let mut m = Ordinal::new(cfg(3, 4, link)).unwrap();
+            run(&mut m, &data);
+            let status = m.refit_status();
+            assert!(m.started() && !status[0].at_room, "{link:?} {seed}");
+            let got = m.coefficients()[0].clone();
+            let want = [&beta[..], &theta[..]].concat();
+            for (g, w) in got.iter().zip(&want) {
+                assert!((g - w).abs() < 0.5, "{link:?} {seed}: {got:?}");
+            }
+        }
     }
 }

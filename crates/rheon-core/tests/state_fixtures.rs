@@ -2497,7 +2497,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 62] = [
+    const FROZEN: [&str; 63] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2560,6 +2560,7 @@ fn the_variant_names_are_frozen() {
         "KnnRegressor",
         "KnnClassifier",
         "Fm",
+        "Ordinal",
     ];
     assert_eq!(
         variants(),
@@ -2707,6 +2708,8 @@ mod hst_reference_weight;
 mod kish;
 #[path = "state_fixtures_parts/naive_bayes.rs"]
 mod naive_bayes;
+#[path = "state_fixtures_parts/ordinal.rs"]
+mod ordinal;
 #[path = "state_fixtures_parts/own_size_788.rs"]
 mod own_size_788;
 #[path = "state_fixtures_parts/per_node.rs"]

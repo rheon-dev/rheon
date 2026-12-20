@@ -29,8 +29,8 @@ for guided examples.
     ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``, and
     ``online_boosting_classifier`` take ``features`` and ``label``; and
     ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
-    ``sgt_classifier``, ``arf_classifier``, and ``knn_classifier`` take
-    ``features`` and ``label``;
+    ``sgt_classifier``, ``arf_classifier``, ``knn_classifier``, and ``ordinal``
+    take ``features`` and ``label``;
     and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
     ``spectral``, and ``dist_fit`` take no features and read their targets
@@ -124,8 +124,8 @@ for guided examples.
     ``online_bagging_regressor``, ``knn_regressor``, plus ``ew_class``,
     ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
     ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``,
-    ``online_boosting_classifier``, and ``knn_classifier`` on their labeled
-    rows, and ``marginal`` per target) check each target against its own decayed
+    ``online_boosting_classifier``, ``knn_classifier``, and ``ordinal`` on
+    their labeled rows, and ``marginal`` per target) check each target against its own decayed
     weight (or window weight under a hard window). ``rls`` learns only from rows
     where all targets are non-null, so its targets share equal weights. All
     other models check the shared ``weight_sum``, and the emitted ``weight_sum``
@@ -182,7 +182,8 @@ for guided examples.
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
-           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
+           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
+           ``ordinal``
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
@@ -1009,6 +1010,7 @@ from rheon._spec import (
     ewridge,
     expectile,
     fm,
+    ordinal,
     ftrl,
     garch,
     glm,
@@ -1097,6 +1099,7 @@ __all__ = [
     "seqtest",
     "sgd",
     "fm",
+    "ordinal",
     "tdigest",
     "ddsketch",
     "spectral",

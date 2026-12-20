@@ -1006,6 +1006,12 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    (
+        "ordinal",
+        "ordinal",
+        dict(features=["x0", "x1"], label="lab", classes=["down", "up"], group="g", **CLOCK),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

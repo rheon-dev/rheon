@@ -1598,6 +1598,7 @@ impl Spec {
             ModelKind::KnnRegressor(_) => crate::spec::knn::validate_knn_regressor(self, no),
             ModelKind::KnnClassifier(t) => crate::spec::knn::validate_knn_classifier(self, t, no),
             ModelKind::Fm(_) => crate::spec::fm::validate_fm(self, no),
+            ModelKind::Ordinal(o) => crate::spec::ordinal::validate_ordinal(self, o, no),
             // A decay forgets the rows the parameters are estimated from
             // (given parameters, which nothing estimates, refuse one). Every
             // value is the model's own to check, here at the call, where the

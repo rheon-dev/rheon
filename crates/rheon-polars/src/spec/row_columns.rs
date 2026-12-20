@@ -1,6 +1,6 @@
 //! The columns a spec reads into each row: its features, then the columns
 //! a model takes after them (`glm`'s offset and exposure, docs/PLAN.md task
-//! 803). Kept apart from `spec.rs` to hold that file under the repository's
+//! 803, and `ordinal`'s offset, task 809). Kept apart from `spec.rs` to hold that file under the repository's
 //! source-size cap.
 
 use super::{ModelKind, Spec};
@@ -8,13 +8,14 @@ use super::{ModelKind, Spec};
 impl Spec {
     /// The columns a row carries after its features, read as features are
     /// and handed to the model after them: `glm`'s `offset`, then its
-    /// `exposure`, each where the spec names one. Empty for every other
-    /// model.
+    /// `exposure`, each where the spec names one, and `ordinal`'s `offset`.
+    /// Empty for every other model.
     pub fn row_extra_columns(&self) -> Vec<&str> {
         match &self.model {
             ModelKind::Glm {
                 offset, exposure, ..
             } => offset.iter().chain(exposure).map(String::as_str).collect(),
+            ModelKind::Ordinal(o) => o.offset.iter().map(String::as_str).collect(),
             _ => Vec::new(),
         }
     }

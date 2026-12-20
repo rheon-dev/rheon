@@ -376,7 +376,12 @@ impl Problem<'_> {
         self.v.len()
     }
 
-    /// The penalized log-likelihood at `params`.
+    /// The penalized log-likelihood at `params`: `−∞` where a row's class
+    /// has probability 0 in the doubles, so no step is taken to such a
+    /// point. Passing the row over instead rewarded a step that emptied
+    /// its class: the thresholds closed on each other until every row of
+    /// the middle classes was passed over (a cloglog stream of 100,000
+    /// rows, its start ended at its room on thresholds 0 apart).
     pub(crate) fn objective(&self, params: &[f64], theta: &mut Vec<f64>, cats: &mut Cats) -> f64 {
         thresholds_into(&params[..self.q], theta);
         let beta = &params[self.q..];
@@ -387,17 +392,19 @@ impl Problem<'_> {
             }
             let (_, eta, y) = self.row(i, beta);
             cats.eval(self.link, theta, eta);
-            if cats.scored(y) {
-                s += self.v[i] * cats.logp[y];
+            if !cats.scored(y) {
+                return f64::NEG_INFINITY;
             }
+            s += self.v[i] * cats.logp[y];
         }
         s + self.prior.log(self.link, theta, beta, cats)
     }
 
     /// The gradient (rows and prior) into `g` and the rows' information
     /// into `gram`, at `params`. A row observed in a class of probability 0
-    /// in the doubles cannot be scored there and is passed over, in the
-    /// objective too ([`Cats::scored`]).
+    /// in the doubles cannot be scored there and is passed over here
+    /// ([`Cats::scored`]); the objective is `−∞` there, so a step is taken
+    /// only to a point where every row scores.
     pub(crate) fn grad_info(
         &self,
         params: &[f64],

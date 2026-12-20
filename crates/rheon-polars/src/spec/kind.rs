@@ -109,6 +109,7 @@ impl ModelKind {
         "knn_regressor",
         "knn_classifier",
         "fm",
+        "ordinal",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -170,6 +171,7 @@ impl ModelKind {
             ModelKind::OnlineBaggingRegressor(_) => "online_bagging_regressor",
             ModelKind::OnlineBoostingClassifier(_) => "online_boosting_classifier",
             ModelKind::Fm(_) => "fm",
+            ModelKind::Ordinal(_) => "ordinal",
             ModelKind::SgtClassifier(_) => "sgt_classifier",
             ModelKind::SgtRegressor(_) => "sgt_regressor",
             ModelKind::AmRules(_) => "amrules",
@@ -738,6 +740,7 @@ impl ModelKind {
             ModelKind::OnlineBoostingClassifier(t) => Some(&t.classes),
             ModelKind::SgtClassifier(t) => Some(&t.classes),
             ModelKind::KnnClassifier(t) => Some(&t.classes),
+            ModelKind::Ordinal(o) => Some(&o.classes),
             _ => None,
         }
     }

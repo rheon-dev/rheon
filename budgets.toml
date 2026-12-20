@@ -300,6 +300,9 @@ budget = 36955252
 what = "ew_class, 20 features, 3 classes, Bernoulli naive Bayes at binarize 0.5: AnyModel::step_into, into one kept Step"
 budget = 7843646
 
+[instructions.ordinal]
+what = "ordinal, 20 features, 3 classes, logit link, its start run: AnyModel::step_into, into one kept Step"
+
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
 budget = 3539278

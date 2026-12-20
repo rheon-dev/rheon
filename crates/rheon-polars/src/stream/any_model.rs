@@ -64,6 +64,7 @@ pub enum AnyModel {
     AmRules(Box<rheon_core::AmRules>),
     Bandit(Box<rheon_core::Bandit>),
     Fm(Box<rheon_core::Fm>),
+    Ordinal(Box<rheon_core::Ordinal>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
     Sarima(Box<rheon_core::Sarima>),
@@ -185,6 +186,7 @@ macro_rules! dispatch {
             AnyModel::AmRules($m) => $body,
             AnyModel::Bandit($m) => $body,
             AnyModel::Fm($m) => $body,
+            AnyModel::Ordinal($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
             AnyModel::Sarima($m) => $body,
@@ -385,6 +387,7 @@ impl AnyModel {
             AnyModel::Sgd(m) => m.refit_status(),
             AnyModel::Marginal(m) => m.refit_status(),
             AnyModel::Glm(m) => m.refit_status(),
+            AnyModel::Ordinal(m) => m.refit_status(),
             AnyModel::Expectile(m) => m.refit_status(),
             _ => Vec::new(),
         }
@@ -1070,6 +1073,7 @@ impl AnyModel {
             AnyModel::Hmm(m) => m.solve_failures,
             AnyModel::Bocpd(m) => m.solve_failures,
             AnyModel::Glm(m) => m.solve_failures(),
+            AnyModel::Ordinal(m) => m.solve_failures(),
             AnyModel::Expectile(m) => m.solve_failures(),
             AnyModel::KMeans(m) => m.solve_failures,
             AnyModel::Sgd(m) => m.solve_failures(),
@@ -1294,6 +1298,9 @@ impl AnyModel {
             AnyModel::AmRules(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::Fm(m) => Some(m.coefficients()),
+            // The slopes, then the thresholds, statsmodels' order; absent
+            // until the start commits, as no fit is read before.
+            AnyModel::Ordinal(m) => m.started().then(|| m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number
             // for a target whose start is not accepted yet, and absent, as

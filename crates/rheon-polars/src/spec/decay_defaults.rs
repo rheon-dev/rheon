@@ -260,6 +260,10 @@ impl Spec {
             // The start is the gate: it waits until its buffer identifies,
             // separates and settles its components, which no row count says.
             ModelKind::Gmm(_) => 0.0,
+            // The start is the gate: nothing is reported until the rows it
+            // holds determine the fit, by its leverages, each threshold's
+            // standard error and the replay, which no row count says.
+            ModelKind::Ordinal(_) => 0.0,
             // The noise gate is this model's readiness gate
             // (docs/WARMUP-AND-CONVERGENCE.md §2.1): `max_error_inflation`
             // tracks the model where a count of weight cannot, and the

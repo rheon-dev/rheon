@@ -79,6 +79,7 @@ mod kind;
 mod knn;
 mod krls;
 mod moments;
+mod ordinal;
 mod sgt;
 mod spectral_spec;
 mod tree;
@@ -104,6 +105,7 @@ pub use knn::{KnnClassifierSpec, KnnRegressorSpec, knn_classifier_cfg, knn_regre
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
+pub use ordinal::{OrdinalSpec, ordinal_cfg};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
 pub use spectral_spec::{PvSpecTerm, SpectralSpec};
 pub use tree::{
@@ -2554,6 +2556,10 @@ pub enum ModelKind {
     /// Factorization machine, plain or field-aware (`rheon_core::Fm`).
     #[serde(rename = "fm")]
     Fm(FmSpec),
+    /// Ordinal regression by a cumulative-link model: ordered classes from
+    /// the features (`rheon_core::Ordinal`).
+    #[serde(rename = "ordinal")]
+    Ordinal(OrdinalSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.

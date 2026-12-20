@@ -708,6 +708,22 @@ def specs() -> list[dict]:
             weight="w",
             group="g",
         ),
+        # Ordered classes by a cumulative link: the start's batch fit and
+        # the Fisher recursion from it, under a decay on a clock. A room of
+        # 24 rows, so its start ends there inside the stream.
+        rp.spec.ordinal(
+            "ordinal",
+            features=["x0", "x1"],
+            label="label",
+            classes=["lo", "hi"],
+            link="probit",
+            max_state_bytes=960,
+            clock="t",
+            gap_cap=6.0,
+            half_life=40.0,
+            weight="w",
+            group="g",
+        ),
         # Online kernel regression with exponential decay and atom count output.
         rp.spec.krls(
             "krls",

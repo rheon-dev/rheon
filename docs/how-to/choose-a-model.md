@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's sixty-two models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's sixty-three models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-two models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-three models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -40,7 +40,7 @@ flowchart TD
     VD --> VD2["Distributions & sketches: dist_fit, tdigest, ddsketch"]
 
     C --> C1["Unsupervised: kmeans, gmm, micro"]
-    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier, amf_classifier, hat_classifier, sgt_classifier, arf_classifier, online_bagging_classifier, online_boosting_classifier"], knn_classifier"]
+    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier, amf_classifier, hat_classifier, sgt_classifier, arf_classifier, online_bagging_classifier, online_boosting_classifier, knn_classifier, ordinal"]
 
     R --> R1["seqtest, corrchange, bocpd, hmm, hawkes"]
 
@@ -136,6 +136,7 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | `sgt_classifier` | supervised classification where you want each split, and each step of a leaf, made by a test of the log-loss itself (reads `label=`) |
 | `arf_classifier` | supervised classification whose class boundaries move over the stream, voted by a forest of trees each replaced on drift (reads `label=`) |
 | `knn_classifier` | supervised classification by the nearest neighbors in a window, for boundaries of any shape that move as fast as the window turns over (reads `label=`) |
+| `ordinal` | the classes have an order but no distance between them, as ratings, grades or size bands: one set of slopes moves a row along a latent scale and ordered thresholds cut it into the classes (a cumulative-link model; reads `label=`) |
 | `online_bagging_classifier` | a classifier you already use should be steadier, or follow class boundaries that move: copies on Poisson resamples, each replaced on drift, the pool calibrated (reads `label=`) |
 | `online_boosting_classifier` | a classifier you already use underfits: copies that each learn the rows the earlier ones missed, the vote calibrated (reads `label=`) |
 | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |

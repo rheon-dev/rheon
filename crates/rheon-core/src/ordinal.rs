@@ -333,6 +333,11 @@ pub struct Ordinal {
     pull: f64,
     start: Start,
     solve_failures: u64,
+    /// The start committed at its room, its rules unmet, and the bank has
+    /// not yet said so ([`Ordinal::take_room_notice`]). Never state: the
+    /// latch is [`RefitStatus::at_room`].
+    #[serde(skip)]
+    room_notice: bool,
     #[serde(skip)]
     work: Work,
 }
@@ -397,6 +402,7 @@ impl Ordinal {
                 at_room: false,
             },
             solve_failures: 0,
+            room_notice: false,
             work: Work::default(),
             cfg,
         })
@@ -483,6 +489,13 @@ impl Ordinal {
             over_budget: false,
             at_room: self.start.at_room,
         }]
+    }
+
+    /// `Some(0)`, the one target, where the start committed at its room
+    /// before the rows determined the fit, once: said by the bank as a
+    /// notice. The latch is [`RefitStatus::at_room`].
+    pub fn take_room_notice(&mut self) -> Option<usize> {
+        std::mem::take(&mut self.room_notice).then_some(0)
     }
 
     /// The bytes the start's buffer holds now, 8 a number.
@@ -694,11 +707,7 @@ impl Ordinal {
         let unit = self.unit();
         let mut ridge = Vec::new();
         Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut ridge);
-        let start = if self.start.installed {
-            self.params.clone()
-        } else {
-            self.cold_start(&v, unit)
-        };
+        let cold = self.cold_start(&v, unit);
         let prob = Problem {
             link,
             q,
@@ -714,7 +723,27 @@ impl Ordinal {
                 ridge: &ridge,
             },
         };
-        let fitted = prob.fit(&start);
+        // From the recursion's fit where it is the better start on these
+        // rows, else from the cold start, and from the other where the
+        // first does not converge: the recursion between tries runs on a
+        // few rows' information, and a row it cannot weigh yet can throw
+        // it far off, where Fisher scoring makes no headway.
+        let (mut theta, mut cats) = (Vec::new(), Cats::default());
+        let warm = self
+            .start
+            .installed
+            .then(|| self.params.clone())
+            .filter(|p| {
+                prob.objective(p, &mut theta, &mut cats)
+                    > prob.objective(&cold, &mut theta, &mut cats)
+            });
+        let mut fitted = prob.fit(warm.as_deref().unwrap_or(&cold));
+        if !fitted.converged && warm.is_some() {
+            let again = prob.fit(&cold);
+            if again.converged {
+                fitted = again;
+            }
+        }
         self.start.passes = fitted.passes;
         if !fitted.converged {
             self.solve_failures += 1;
@@ -735,6 +764,7 @@ impl Ordinal {
         self.start.installed = true;
         if commit {
             self.start.at_room = at_room && !settled;
+            self.room_notice = self.start.at_room;
             self.start.done = true;
             self.start.rows = Vec::new();
             self.start.decay = 1.0;
@@ -842,17 +872,35 @@ impl Ordinal {
 
     /// Hold the buffer's decay product clear of the underflow: rescaled,
     /// with every row's product at arrival, once it falls below `1e-150`.
+    /// A row whose weight has fallen below `1e-300` of a new row's, which
+    /// the rescaled product cannot hold, is forgotten, as the decay forgets
+    /// it; the oldest go first. A buffer the decay empties (a gap past the
+    /// underflow) starts again from no fit.
     fn renormalize(&mut self) {
         let now = self.start.decay;
         if now >= 1e-150 {
             return;
         }
         let wd = self.cfg.buffer_width();
+        let gone = self
+            .start
+            .rows
+            .chunks_exact(wd)
+            .take_while(|r| !(r[wd - 1] / now <= 1e300))
+            .count();
+        self.start.rows.drain(..gone * wd);
         for r in self.start.rows.chunks_exact_mut(wd) {
-            r[wd - 1] = (r[wd - 1] / now).min(f64::MAX);
+            r[wd - 1] /= now;
         }
+        self.start.tried = self.start.tried.saturating_sub(gone as u32);
         self.start.decay_tried = (self.start.decay_tried / now).min(f64::MAX);
         self.start.decay = 1.0;
+        if self.start.rows.is_empty() {
+            self.start.tried = 0;
+            self.start.decay_tried = 1.0;
+            self.start.installed = false;
+            self.start.next = refit_rule::first_check(self.cfg.n_params(), self.cfg.room_rows());
+        }
     }
 
     fn check_restored(&self) -> Result<(), StateError> {

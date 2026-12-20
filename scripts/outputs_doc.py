@@ -99,6 +99,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "online_bagging_classifier",
         "online_boosting_classifier",
         "knn_classifier",
+        "ordinal",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -864,6 +865,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         )
         for s in ("class", "p_<label>")
     },
+    **{
+        ("ordinal", s): (
+            "while withheld, as until the start has run on rows that determine the fit "
+            "(`not_identified`)"
+        )
+        for s in ("class", "p_<label>", "coef")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -1020,7 +1028,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "
         "whose decayed evidence no longer localizes its parameters (its steps go on), a "
         "`hawkes` fit its events do "
-        "not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "not identify, an `ordinal` fit whose start has not yet run: its first rows do not yet "
+        "place every threshold to a quarter of a standard error, or a few of them decide the "
+        "fit, a `kalman` under the `inverse` or `power` link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "
         "do not yet identify: the targets' mean, on the log scale (the log-odds for the "

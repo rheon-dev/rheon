@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Twelve models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Thirteen models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -15,6 +15,7 @@ Twelve models assign each row to a cluster discovered from features alone or to 
 | [`sgt_classifier`](#sgt_classifier--stochastic-gradient-tree-classification) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear class boundaries split by a test of the log-loss itself |
 | [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | moving class boundaries, voted by a forest |
 | [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) | solve | $O(W k)$ window rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | class boundaries of any shape that move as fast as the window turns over |
+| [`ordinal`](#ordinal--ordered-classes-by-a-cumulative-link) | step | $O(m^2)$ Gram, $m = k + C - 1$; $O(m^3)$ a row | decays the rows' information | refused | classes with an order: ratings, grades, size bands |
 | [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use, steadier or following moving boundaries |
 | [`online_boosting_classifier`](#online_boosting_classifier--online-boosting-of-a-classifier) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ew_class`, `sgd`, `ftrl`); the trees refuse it | refused | a classifier you already use that underfits |
 
@@ -782,6 +783,44 @@ the first class in `classes` on a tie. A row with a null label takes its slot in
 #### Notes
 
 **Against scikit-learn.** Each row's probabilities match `KNeighborsClassifier` fitted on the window's rows, at three classes, to `1e-12` under either `weights`.
+
+### `ordinal` — ordered classes by a cumulative link
+
+*API:* [`rheon.spec.ordinal`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ordinal) — *Rust:* [`ordinal.rs`](../../crates/rheon-core/src/ordinal.rs) — *Outputs:* [fields](../OUTPUTS.md#ordinal)
+
+Cumulative-link regression of ordered classes: one set of slopes moves a row along a latent scale, and ordered thresholds cut that scale into the classes, fitted by one Fisher-scoring step a row.
+
+| property | specification |
+|---|---|
+| **Use when** | The classes have an order but no distance between them: a rating, a grade, a size band, a credit tier. Use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) or [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) for classes with no order, and [`glm`](regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) with `family="binomial"` for two classes. |
+| **Inputs & outputs** | `features`, `label`, `classes` (lowest first), optional `offset` → `class`, `p_<class>`, and `coef`: the slopes, then the thresholds named `<lower>/<upper>`. |
+| **Cost & state** | A Fisher step and the Cholesky factor of its $m = k + C - 1$ coordinates a row, $O(m^3)$; a packed Gram of $8 m (m + 1) / 2$ bytes. Until its start has run it holds its first rows, $8 (k + 3)$ bytes each (one more number under `offset`), within `max_state_bytes`. |
+| **Decay & window** | `half_life` decays the rows' information and their weight in the fit's moments; the prior does not decay. No `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0`: the start is the gate. Every field but `weight_sum` is withheld as `not_identified` until the rows it holds determine the fit. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ordinal), and output fields in [OUTPUTS.md](../OUTPUTS.md#ordinal). It takes `label` instead of `targets`. Its model is statsmodels' `OrderedModel`'s, and so are the order and the names of its coefficients; its `link` is the latent distribution statsmodels calls `distr`.
+
+#### The update
+
+With thresholds $\theta_1 < \dots < \theta_{C-1}$ ($\theta_0 = -\infty$, $\theta_C = \infty$), slopes $\beta$, the latent distribution $F$ (logistic, standard normal, or $1 - e^{-e^u}$) and the row's linear predictor $\eta = x^\top \beta + o$:
+
+```math
+P(y \le c \mid x) = F(\theta_c - \eta), \qquad p_c = F(\theta_c - \eta) - F(\theta_{c-1} - \eta), \qquad \text{class} = \arg\max_c p_c
+```
+
+Each $p_c$ is formed in logarithms from the tail it lies in, so a class far in a tail keeps its digits. The thresholds are stored as $a_1 = \theta_1$ and $a_j = \ln(\theta_j - \theta_{j-1})$, so no step can cross them. With $G$ the decayed sum of the rows' expected information, $P$ the prior's, and $g$ the row's weighted score plus the prior's gradient:
+
+```math
+G \leftarrow \lambda G + w\, I_r(\phi), \qquad \phi \leftarrow \phi + (G + P)^{-1} g
+```
+
+**The prior** is `ridge` pseudo-rows at the features' mean, spread evenly over the classes, and a ridge on each slope in units of its feature's spread. It keeps the fit finite where a class is empty or the classes separate, and it fades beside the rows' weight.
+
+**The start.** The recursion from no fit runs away: a class far from the fit scores the next row at a large $|\eta|$ and sticks there. So the first rows are kept and fitted in a batch by Fisher scoring with step halving, at each doubling of their count. The start ends once the rows determine the fit. Every threshold's level must be placed to a quarter of a standard error, and no row may decide the fit: each row's leverage, and the prior's share of the information, are at most $1/16$. The one-row-at-a-time fit, replayed over the same rows, must also lie within a quarter of a standard error of the batch fit. At `max_state_bytes` the start ends on the batch fit of the rows it holds and raises a notice, counted in `ModelBank.summary()`'s `refit_at_room`.
+
+#### Notes
+
+**Against statsmodels.** At no decay the fit is held to `OrderedModel` on the same rows, for each link (the complementary log-log as scipy's `gumbel_l`), in statsmodels' standard errors. Under a half-life it is held to a `GenericLikelihoodModel` maximizing the decayed, weighted log-likelihood. MEASURED_GAPS
 
 ### `online_bagging_classifier` — online bagging of a classifier
 

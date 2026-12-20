@@ -66,6 +66,7 @@ impl Spec {
                     | ModelKind::EwmMoments { .. }
                     | ModelKind::Expectile { .. }
                     | ModelKind::Glm { .. }
+                    | ModelKind::Ordinal(_)
                     | ModelKind::Huber { .. }
                     | ModelKind::Quantile { .. }
                     | ModelKind::Sgd { .. }

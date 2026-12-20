@@ -116,6 +116,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::marginal_bins_huber(args = ("marginal_bins_huber"), setup = model_setup)]
 #[bench::ew_class(args = ("ew_class"), setup = model_setup)]
 #[bench::ew_class_bernoulli(args = ("ew_class_bernoulli"), setup = model_setup)]
+#[bench::ordinal(args = ("ordinal"), setup = model_setup)]
 #[bench::deco(args = ("deco"), setup = model_setup)]
 #[bench::hmm(args = ("hmm"), setup = model_setup)]
 #[bench::rcov(args = ("rcov"), setup = model_setup)]
