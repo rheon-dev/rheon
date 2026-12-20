@@ -191,6 +191,14 @@ COEF_SPECS = [
         # at the default max_se.
         max_se=1e3,
     ),
+    # Each series' intercept, loadings and variance, the series in order; at
+    # given parameters, since these series share no factor to start from.
+    rp.spec.dynamic_factor(
+        "m",
+        targets=["y", "y2", "x1", "x2"],
+        factors=1,
+        params=[0.5, 0.4, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.8, 0.9, 1.0, 1.1, 0.3],
+    ),
 ]
 
 

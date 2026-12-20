@@ -180,6 +180,12 @@ pub const MODEL_CASES: &[&str] = &[
     // its lags and the recursive prediction error's step of the 4 x 4
     // information and the parameters.
     "sarima",
+    // A dynamic factor model of 100 series, one factor of a VAR(2) and a
+    // smoother of 5 rows, under a decay, its start accepted in the warm-up:
+    // a row's collapsed filter (the 100 series folded into the factor's
+    // information), the online M-step of the parameters and its rotation,
+    // and the backward pass over the ring (PLAN 811).
+    "dynamic_factor",
 ];
 
 /// The one model case that reports on a single row of its block:
@@ -835,6 +841,17 @@ fn case_spec(id: &str) -> (Value, Shape) {
                 "targets": ["y0", "y1", "y2"],
                 "features": [],
                 "half_life": "inf",
+            }),
+            Shape::Dcc(false),
+        ),
+        "dynamic_factor" => (
+            json!({
+                "name": "m",
+                "model": {"type": "dynamic_factor", "factors": 1, "factor_order": 2,
+                          "smooth_lag": 5},
+                "targets": (0..100).map(|j| format!("y{j}")).collect::<Vec<_>>(),
+                "features": [],
+                "half_life": 1000.0,
             }),
             Shape::Dcc(false),
         ),

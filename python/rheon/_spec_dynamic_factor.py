@@ -42,8 +42,8 @@ def dynamic_factor(
     (default ``True``) gives each series a mean. No ``features``. Delayed
     learning (``embargo``, ``label_clock``, a formula target) is refused: the
     factors step once a learned row, so a row learned late would step them
-    out of order. A null target leaves that series out of the row's update
-    and keeps the row's place.
+    past rows that came after it. A null target leaves that series out of
+    the row's step and keeps the row's place.
 
     ``targets``
         Two or more numeric series sharing the factors.
@@ -94,8 +94,9 @@ def dynamic_factor(
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
-        its fit fails the test against independent series, or
-        ``not_converged`` when its EM runs out of iterations.
+        its rows do not span the series or its fit fails the test against
+        independent series, ``not_converged`` when its EM runs out of
+        iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
         Post-row parameters per series: ``intercept`` (with
         ``fit_intercept``), ``loading.f<j>``, then ``sigma2``. Named by
@@ -130,20 +131,20 @@ def dynamic_factor(
     .. code-block:: text
 
         a⁻ = T a,   P⁻ = T P Tᵀ + Q                predict: the VAR, lags shifted
-        pred_i = μ_i + λ_iᵀ a⁻_f                   before the row's targets
-        C = Σ_O λ_i λ_iᵀ / σ²_i,   u = Σ_O λ_i (y_i − pred_i) / σ²_i
+        pred_i = μ_i + Λ_iᵀ a⁻_f                   before the row's targets
+        C = Σ_O Λ_i Λ_iᵀ / σ²_i,   u = Σ_O Λ_i (y_i − pred_i) / σ²_i
         S = (P⁻_ff)⁻¹ + C,   G = P⁻_{·f} (P⁻_ff)⁻¹
         a = a⁻ + G S⁻¹ u,    P = P⁻ − G (P⁻_ff − S⁻¹) Gᵀ
 
     Estimated, the parameters follow online EM on decayed sufficient
     statistics of the filtered moments (``E[α αᵀ] = a aᵀ + P``), each row's
-    weight ``w`` and decay ``λ`` from its clock step:
+    weight ``w`` and decay factor ``d`` from its clock step:
 
     .. code-block:: text
 
-        S   ← λ S + w E[z zᵀ],  z = [1, α_t];  V_i ← λ V_i + w;  Y_i ← λ Y_i + w y_i E[f_t];  Q_i ← λ Q_i + w y_i²
-        μ_i = the series' weighted mean,  λ_i = (ρ_i S_ff)⁻¹ (Y_i − μ_i ρ_i S_f),  ρ_i = V_i / V
-        σ²_i = Q_i / V_i − μ_i² − λ_i · (Y_i − μ_i ρ_i S_f) / V_i
+        S   ← d S + w E[z zᵀ],  z = [1, α_t];  V_i ← d V_i + w;  Y_i ← d Y_i + w y_i E[f_t];  Q_i ← d Q_i + w y_i²
+        μ_i = the series' weighted mean,  Λ_i = (ρ_i S_ff)⁻¹ (Y_i − μ_i ρ_i S_f),  ρ_i = V_i / V
+        σ²_i = Q_i / V_i − μ_i² − Λ_i · (Y_i − μ_i ρ_i S_f) / V_i
         A = S_fx S_xx⁻¹,  Q = (S_ff − A S_fxᵀ) / V,  then rotated to Q = I
 
     .. rubric:: Examples
@@ -174,7 +175,7 @@ def dynamic_factor(
 
     .. code-block:: text
 
-        ['below_warm_rows', 'not_converged']
+        ['below_warm_rows', 'not_identified']
         (10, 10, 14)
 
     .. rubric:: See also
@@ -197,7 +198,10 @@ def dynamic_factor(
     against independent series passes at ``0.001`` spent over every try. The
     first try comes once Kish's count of the buffered rows passes the
     parameters of one series' equation or of the VAR's; each later one once
-    the rows seen have doubled. The buffer holds what ``max_state_bytes``
+    the rows seen have doubled. A try whose buffer does not span the series
+    (its standardized rows' Gram not positive definite) is not fitted, since
+    EM there drives a series' variance to its floor; a fit whose VAR is not
+    stable is not accepted. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
 

@@ -1495,11 +1495,13 @@ STREAM_PARAMETERS: dict[str, dict] = {
 #: What a kind refuses of `STREAM_PARAMETERS`, by name: `audit` counts every
 #: row whatever it weighs and has no label to wait for, `seqtest` reads each
 #: learned row as one trial, and `rcov`'s block closes with its group, which
-#: cannot release the rows an embargo holds.
+#: cannot release the rows an embargo holds; `dynamic_factor`'s factors step
+#: once a learned row, so a delay would step them out of the rows' order.
 REFUSED: dict[str, set[str]] = {
     "audit": {"weight", "embargo"},
     "seqtest": {"weight"},
     "rcov": {"embargo"},
+    "dynamic_factor": {"embargo"},
 }
 
 
@@ -1562,6 +1564,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
         "bandit",
         "deco",
         "dist_fit",
+        "dynamic_factor",
         "gmm",
         "hat_classifier",
         "hoeffding_tree_classifier",

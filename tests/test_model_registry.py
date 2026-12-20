@@ -195,7 +195,11 @@ def decays(kind: str) -> bool:
 #: ``pca`` (components, no target), ``tdigest`` and ``ddsketch`` (a target's
 #: quantiles, read from the rows before it), ``ewm_moments`` (moments of
 #: the columns), ``spectral`` (a target's power at chosen periods) and
-#: ``gmm`` (a mixture's components, no target) -- sit them out.
+#: ``gmm`` (a mixture's components, no target) -- sit them out. So does
+#: ``dynamic_factor``, which predicts its targets' values but only as a
+#: panel of two or more series sharing factors, with no features: the
+#: sweeps' one target on two features is no panel. Its own file holds it
+#: to the same contracts (out-of-sample, chunks, a save mid-stream).
 REGRESSIONS = frozenset(MINIMAL) - {
     "ew_cov",
     "kmeans",
@@ -230,6 +234,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "half_space_trees",
     "random_cut_forest",
     "gmm",
+    "dynamic_factor",
 }
 
 
@@ -468,6 +473,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "hat_regressor",
             "sgt_regressor",
             "amrules",
+            "dynamic_factor",
             "arf_classifier",
             "arf_regressor",
             "bandit",

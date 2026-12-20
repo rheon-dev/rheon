@@ -29,8 +29,8 @@ for guided examples.
     ``sgt_classifier``, and ``arf_classifier`` take ``features`` and ``label``;
     and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
-    ``spectral``, and ``dist_fit`` take no features and read their targets
-    alone.
+    ``spectral``, ``dist_fit``, and ``dynamic_factor`` take no features and
+    read their targets alone.
 
     Compute same-row target transforms (such as a difference or log ratio
     ``(pl.col("price_5m") / pl.col("mid")).log()``) with Polars'

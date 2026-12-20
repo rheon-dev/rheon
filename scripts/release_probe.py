@@ -917,6 +917,22 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    # Four series on one factor of a VAR(2), estimated under a decay, with a
+    # smoother of two rows.
+    (
+        "dynamic_factor",
+        "dynamic_factor",
+        dict(
+            targets=["y", "z", "x1", "x2"],
+            factors=1,
+            factor_order=2,
+            smooth_lag=2,
+            group="g",
+            half_life=25.0,
+            **CLOCK,
+        ),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

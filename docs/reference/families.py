@@ -118,6 +118,7 @@ FAMILIES: tuple[Family, ...] = (
                 "sgt_regressor",
                 "amrules",
                 "arf_regressor",
+                "dynamic_factor",
             )
         ),
     ),

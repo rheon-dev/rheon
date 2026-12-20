@@ -58,6 +58,10 @@ POST_TARGET_KINDS = frozenset(
         "smoothed_se_coef",
         "smoothed_for",
         "smoothed_state",
+        # The factors filtered with the row's own series, and smoothed with
+        # the rows after the one they describe.
+        "factor",
+        "smoothed_factor",
     }
 )
 

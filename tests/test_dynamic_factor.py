@@ -5,7 +5,9 @@ and the start's test against independent series.
 
 The filter and smoother at given parameters are held to statsmodels'
 ``DynamicFactor(...).filter`` and ``.smooth``, and the estimate to
-``DynamicFactorMQ.fit``, in ``tests/test_second_opinion.py``.
+``DynamicFactorMQ.fit``, in ``tests/test_second_opinion.py``; a 50-seed
+grid in the oracle ledger holds the estimate's one-step error against the
+filter at the true parameters, statsmodels' ``DynamicFactor.filter``.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import polars as pl
 import pytest
 from statsmodels.tsa.statespace.dynamic_factor import DynamicFactor
 
+import ledger
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -155,7 +158,7 @@ def test_params_are_read_in_statsmodels_order():
             "must be stationary",
         ),
         ({"embargo": 2.0, "clock": "t", "gap_cap": 10.0}, "embargo does not apply"),
-        ({"max_state_bytes": 300}, "Raise max_state_bytes to at least"),
+        ({"max_state_bytes": 300}, "raise max_state_bytes to at least"),
     ],
 )
 def test_refusals_name_the_setting(kw, words):
@@ -188,3 +191,51 @@ def test_a_null_series_is_left_out_of_its_row():
     tail = out[opened:]
     assert tail["pred_y0"].is_not_null().all()
     assert tail.filter(pl.col("resid_y0").is_null()).height == holed[opened:]["y0"].null_count()
+
+
+#: The grid: ten series on two factors, 2,000 rows, the error read over the
+#: last 1,000.
+GRID_SEEDS = tuple(range(50))
+GRID_N, GRID_R, GRID_ROWS, GRID_TAIL = 10, 2, 2000, 1000
+
+
+def _grid_panel(seed: int) -> tuple[pl.DataFrame, np.ndarray]:
+    """``_sim``'s panel and its true parameters in statsmodels' order:
+    loadings a series at a time, the means, the variances, the VAR."""
+    rng = np.random.default_rng(seed)
+    lam = rng.normal(0.0, 0.8, (GRID_N, GRID_R))
+    mu = rng.normal(0.0, 1.0, GRID_N)
+    params = np.concatenate(
+        [lam.ravel(), mu, 0.3 + 0.1 * np.arange(GRID_N), (0.6 * np.eye(GRID_R)).ravel()]
+    )
+    return _sim(GRID_N, GRID_R, GRID_ROWS, seed), params
+
+
+def _grid_ours(seed: int) -> np.ndarray:
+    df, _ = _grid_panel(seed)
+    out = _out(_spec(df), df)
+    return out.select(f"pred_{c}" for c in df.columns).to_numpy()
+
+
+ledger.guard(
+    "panel", lambda: [_grid_ours(s)[-GRID_TAIL:] for s in GRID_SEEDS], oracles=["statsmodels"]
+)
+
+
+@pytest.mark.oracle_grid(reason="50-seed grid: one-step error against the filter at the truth")
+def test_panel_50_seed_grid():
+    """The estimate's one-step mean squared error over the last 1,000 rows,
+    relative to the filter's at the true parameters, less one: what learning
+    the parameters online costs. Measured: a mean of 0.0033, the worst seed
+    0.0091."""
+    excess = []
+    for seed in GRID_SEEDS:
+        df, params = _grid_panel(seed)
+        ys = df.to_numpy()
+        truth = DynamicFactor(
+            ys, k_factors=GRID_R, factor_order=1, exog=np.ones((GRID_ROWS, 1))
+        ).filter(params)
+        mse = lambda p: float(np.nanmean((ys[-GRID_TAIL:] - p[-GRID_TAIL:]) ** 2))  # noqa: E731
+        excess.append(mse(_grid_ours(seed)) / mse(truth.forecasts.T) - 1.0)
+    ledger.record("panel", "excess_mse_over_the_truth", excess, ideal=0.0)
+    assert np.mean(excess) < 0.01, np.mean(excess)

@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Eleven models forecast time series from their own past or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Twelve models forecast time series from their own past or a few common factors, or fit nonlinear relationships with kernels, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -16,6 +16,7 @@ Eleven models forecast time series from their own past or fit nonlinear relation
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
+| [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr + m^2)$ shared, $O(nr^2 + m^3)$ per row ($m = r(p+1)$) | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
 
 ### `holt` — Holt's linear trend
 
@@ -943,6 +944,95 @@ blind  MAE after the flip: 0.191
 **At the cap.** The leaves of least promise give up their observers and stop splitting, and no background tree is started; the trees go on learning their leaf sums, leaf models and detectors. Loading a saved forest under a smaller `max_state_bytes` sheds observers to fit; a forest whose structure alone is larger is refused.
 
 **Against river.** Over 10 seeds of 2,000 rows of two linear pieces whose sign flips halfway, tail MAE `0.19` against river 0.26.1's `0.61`, lower on all 10.
+
+### `dynamic_factor` — a dynamic factor model
+
+*API:* [`rheon.spec.dynamic_factor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dynamic_factor) — *Rust:* [`dynamic_factor.rs`](../../crates/rheon-core/src/dynamic_factor.rs) — *Outputs:* [fields](../OUTPUTS.md#dynamic_factor)
+
+A panel of `n` series driven by `r` unobserved common factors that follow a VAR(`p`), with an independent error on each series: statsmodels' `DynamicFactor` with a diagonal error covariance. A Kalman filter tracks the factors, a fixed-lag smoother revises them a set number of rows later, and the loadings, variances and VAR are estimated online by expectation-maximization.
+
+| property | specification |
+|---|---|
+| **Use when** | Many series move together because of a few drivers, and you want each series predicted from them or the drivers themselves; use [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) when each series' own lags predict the others, or [`pca`](covariance-and-moments.md#pca--streaming-principal-components) for the directions of most variance with no dynamics. |
+| **Inputs & outputs** | `targets` (two or more), `factors`, optional `factor_order`, `smooth_lag`, `params` → `pred_<t>`, `resid_<t>`, `factor<j>`, optional `smoothed_factor<j>` and `smoothed_for`, `coef`. |
+| **Cost & state** | A row costs $O(nr^2 + m^3)$ with $m = r(p+1)$: the filter collapses the row's series to `r` numbers. State is $O(nr + m^2)$, about 10 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within `max_state_bytes`. |
+| **Decay & window** | `half_life` or `lam` decay the estimate's statistics; without one every learned row counts alike. Refused beside `params`, and `window_size` is refused. |
+| **Warm-up & gates** | Default `min_weight=0`; buffers the first rows until a batch fit converges and passes a likelihood-ratio test against independent series, emitting `below_warm_rows`, `not_identified`, `not_converged` or `on_bound` (a VAR that is not stable) meanwhile. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dynamic_factor), and output fields in [OUTPUTS.md](../OUTPUTS.md#dynamic_factor). `features` is refused, and so is delayed learning (`embargo`, `label_clock`): the factors step once a learned row.
+
+**The two-step form composes already.** Two specs in one plan do the same job: [`pca`](covariance-and-moments.md#pca--streaming-principal-components)'s `pc<j>_score` fields fed to `vector_ar` as targets. That form re-estimates the components on every row, so the VAR learns from a basis that moves under it, and it reads the factors from the current row alone. Here the two are one likelihood. The factors are filtered through their VAR, a series' null leaves that series out of the row, and the loadings are fitted with the dynamics.
+
+#### The update
+
+The model, with the state `α_t = [f_t, …, f_{t-p}]` started from its stationary distribution:
+
+```math
+\begin{aligned}
+y_t &= \mu + \Lambda f_t + \varepsilon_t, & \varepsilon_t &\sim N(0, \operatorname{diag} \sigma^2) \\
+f_t &= A_1 f_{t-1} + \dots + A_p f_{t-p} + \eta_t, & \eta_t &\sim N(0, I)
+\end{aligned}
+```
+
+Each row predicts `a⁻ = T a`, `P⁻ = T P Tᵀ + Q` and `pred_i = μ_i + λ_iᵀ a⁻_f` before its targets are read. Its update collapses the observed series `O` to `r` numbers (Jungbacker and Koopman, 2015), so a row's cost grows with `n r²`, never `n²`:
+
+```math
+\begin{aligned}
+C &= \sum_{i \in O} \lambda_i \lambda_i^\top / \sigma_i^2, & u &= \sum_{i \in O} \lambda_i (y_i - \text{pred}_i) / \sigma_i^2 \\
+S &= (P^-_{ff})^{-1} + C, & G &= P^-_{\cdot f} (P^-_{ff})^{-1} \\
+a &= a^- + G S^{-1} u, & P &= P^- - G (P^-_{ff} - S^{-1}) G^\top
+\end{aligned}
+```
+
+**The estimate.** Online EM keeps decayed sufficient statistics of the filtered moments, `E[α αᵀ] = a aᵀ + P`, and solves the M-step again on every learned row. The VAR comes from the state's Gram, `A = S_fx S_xx⁻¹`. Each series' loading is a regression of `y_i − μ_i` on the factors, scaled to the weight of the rows the series was present on. `μ_i` is the series' weighted mean, as statsmodels' `DynamicFactorMQ` takes it when it standardizes. Estimated with the loadings, a persistent factor carries a level that the intercepts offset, and EM climbs that ridge without end. In our measurement that left the common component 5.5 times further from the truth's. The factor noise is estimated free, then rotated back to `Q = I` (parameter-expanded EM): with `Q` held at `I`, EM from a principal-components start ended 214 nats below the independent-series null on a two-factor panel.
+
+**The start.** Online EM from loadings near zero does not find the factors, since zero loadings are a fixed point. So the first rows are buffered and fitted by batch EM (each E-step a filter and Rauch-Tung-Striebel smoother over the buffer) from the principal components of the buffer's correlation. A fit is accepted once EM has converged (the log-likelihood moving by under `1e-6` of itself within 500 iterations, `DynamicFactorMQ.fit`'s rule) and it passes a likelihood-ratio test against independent series at `0.001`, spent over every try. The first try comes once Kish's count of the buffered rows passes the parameters of one series' equation or of the VAR's; each later one once the rows seen have doubled. A try whose buffer does not span the series is withheld `not_identified` unfitted: its standardized rows' Gram is not positive definite, and EM there drives a series' variance to its floor. A converged fit whose VAR is not stable is withheld `on_bound`. The test's degrees of freedom count the loadings less the rotation's `r(r−1)/2`, the variances and the VAR.
+
+**The smoother.** With `smooth_lag = L`, each learned row runs the Rauch-Tung-Striebel recursion back over the last `L` learned rows and writes the factors of the row `L` back, given every row up to this one, with that row's clock in `smoothed_for`. A break (`gap_cap`, a session) starts the filter again at the stationary distribution and empties the smoother; the estimate is kept.
+
+#### Example
+
+**Read two factors from eight series.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Eight series on two factors of a VAR(1).
+rng = np.random.default_rng(3)
+n, r, rows = 8, 2, 3_000
+lam = rng.normal(0, 0.8, (n, r))
+f = np.zeros(r)
+ys = []
+for _ in range(rows):
+    f = 0.6 * f + rng.standard_normal(r)
+    ys.append(lam @ f + rng.normal(0, 0.5, n))
+cols = {f"y{i}": np.array(ys)[:, i] for i in range(n)}
+pl.DataFrame(cols).write_parquet("panel.parquet")
+
+# The filtered factors on every row, the smoothed ones five rows later.
+model = rp.spec.dynamic_factor("d", targets=list(cols), factors=2, smooth_lag=5)
+out = pl.scan_parquet("panel.parquet").rheon.fit_predict([model]).collect()
+d = out["d"].struct.unnest()
+print(d["withheld_reason"].drop_nulls().unique().sort().to_list())
+print(d.select("factor0", "factor1", "smoothed_factor0").null_count().row(0))
+```
+
+```text
+['below_warm_rows', 'not_identified']
+(10, 10, 14)
+```
+
+The start is accepted on the eleventh row. At its first try, five rows did not span the eight series. The smoothed factors follow five learned rows later.
+
+#### Notes
+
+**Reference parity.** At given `params`, the predictions and filtered factors are statsmodels' `DynamicFactor(endog, k_factors, factor_order, exog=ones).filter(params)` to `1.3e-15`, with 10% of values missing at random. The smoothed factors are its `.smooth(params)` over the rows so far, at the lag, to `4.4e-16`. Four panels were estimated without decay over 3,000 rows: 10 series and 2 factors; 20 and 3; 8 and 2 at order 2; 12 and 1. On each, the one-step predictions' mean squared error over the last 1,000 rows was within 0.9% of `DynamicFactorMQ.fit()`'s in-sample one, which reads each row with parameters fitted to every row. It was within 0.9% of the true parameters' filter too. The factors are identified only up to a rotation, so loadings are compared through the common component `Λ f`.
+
+**Approximation.** Online EM reads filtered moments where batch EM reads smoothed ones, each row's at the parameters it was filtered at. One Gram of the factors serves every series, scaled to the series' own weight, which is exact for a series present on every row. The idiosyncratic errors are independent noise, not autoregressions (`DynamicFactorMQ`'s `idiosyncratic_ar1`).
+
+**State footprint.** Take `q = r + 1` (`r` without an intercept). The parameters take `8 (nr + 2n + r²p)` bytes and the filter `8 (m + m²)`. The weights take `8 (n + 1)`, the statistics `8 ((m + 1)² + n (q + 2))` and the smoother `8 L (m + m² + 3)`. At `n = 100`, `r = 3`, `p = 2` that is about 10 KB, bounded by the shape whatever the stream's length.
 
 ## Where to go next
 

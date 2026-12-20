@@ -100,11 +100,11 @@ def test_the_readme_min_weight_table_is_what_the_bank_resolves():
     # `kalman` left it for the noise gate's 0, PLAN 763), 35 others at
     # 2 counts, `isotonic` at its one feature, and `holt`, `seqtest`,
     # `audit`, `hawkes`, `garch`, `dcc`, `realized`, `power_variation`,
-    # `tdigest`, `ddsketch`, `spectral` and `dist_fit`,
+    # `tdigest`, `ddsketch`, `spectral`, `dist_fit` and `dynamic_factor`,
     # which take no features (an audit's are its `columns`; a hawkes node's
-    # events, a tdigest's or ddsketch's columns, a spectrum's series and the
-    # others' returns are their targets), at one.
-    assert checked == 8 * 4 + 35 * 2 + 1 + 12
+    # events, a tdigest's or ddsketch's columns, a spectrum's series, a
+    # factor model's panel and the others' returns are their targets), at one.
+    assert checked == 8 * 4 + 35 * 2 + 1 + 13
 
 
 def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():

@@ -632,6 +632,7 @@ BUILDERS = {
     rp.spec.sgt_classifier: dict(targets=None, half_life=None, label="y", classes=["a", "b"]),
     rp.spec.sgt_regressor: dict(half_life=None),
     rp.spec.amrules: dict(half_life=None),
+    rp.spec.dynamic_factor: dict(features=None, targets=["x0", "y", "x1"], factors=1),
     rp.spec.arf_classifier: dict(targets=None, half_life=None, label="y", classes=["a", "b"]),
     rp.spec.arf_regressor: dict(half_life=None),
     rp.spec.bandit: dict(targets=None, arm="arm", arms=["a", "b"], reward="y"),
