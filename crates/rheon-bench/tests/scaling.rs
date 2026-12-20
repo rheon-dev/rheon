@@ -565,6 +565,7 @@ const SURFACES: &[&[&str]] = &[
         "ddsketch.",
         "spectral.",
         "sarima.",
+        "dynamic_factor.",
     ],
     &["bank."],
     &[

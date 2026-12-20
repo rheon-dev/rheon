@@ -377,7 +377,7 @@ what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no fea
 budget = 8640000
 
 [instructions.dynamic_factor]
-what = "dynamic_factor, 100 series on 3 factors of a VAR(2), smooth_lag 5, half-life 1,000, after its start: AnyModel::step_into, into one kept Step, the collapsed filter, the online M-step and the smoother a row"
+what = "dynamic_factor, 100 series on 1 factor of a VAR(2), smooth_lag 5, half-life 1,000, after its start: AnyModel::step_into, into one kept Step, the collapsed filter, the online M-step and the smoother a row"
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"

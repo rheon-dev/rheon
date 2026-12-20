@@ -391,6 +391,12 @@ pub const CELLS: &[Cell] = &[
     // `O(k²)`.
     cell("dcc.series", 2, 8, Pow(3), Pow(2)),
     cell("dcc.history", 1000, 8, Const, Const),
+    // A row of `dynamic_factor` collapses the `n` series to the `r` factors
+    // and solves each series' regression on them, `O(n r²)` at a fixed `r`
+    // and order, and keeps each series' loadings and sums, `O(n)`; past the
+    // start its buffer is gone.
+    cell("dynamic_factor.series", 4, 8, Pow(1), Pow(1)),
+    cell("dynamic_factor.history", 1000, 8, Const, Const),
     // A row adds each target's terms to its sums, `O(1)` each; a window's
     // leaving row takes back its terms, `O(1)`, and the window keeps its
     // rows; Lee and Mykland's ring takes one product in and one out a row.
@@ -1852,6 +1858,22 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             match dim {
                 // the start, 200 rows, or twice or four times that where its
                 // fit waited on its evidence, done before the rows timed
+                "history" => c.warm(n.max(1000)),
+                _ => c.warm(2_000),
+            }
+        }
+        ("dynamic_factor", "series" | "history") => {
+            let s = json!({
+                "name": "m",
+                "model": {"type": "dynamic_factor", "factors": 1},
+                "targets": names("y", if dim == "series" { n } else { 4 }),
+                "features": [],
+                "half_life": 1000.0,
+            });
+            let c = ModelCase::new(s, Shape::Dcc(false));
+            // The start, accepted on its correlated series, done before the
+            // rows timed.
+            match dim {
                 "history" => c.warm(n.max(1000)),
                 _ => c.warm(2_000),
             }
