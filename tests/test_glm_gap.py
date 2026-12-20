@@ -162,7 +162,7 @@ def test_every_family_serves_again_after_a_gap(
     assert off < 1.0, off
 
 
-@pytest.mark.extended
+@pytest.mark.extended(reason="every family at six more gaps, two seeds each")
 @pytest.mark.parametrize(("family", "link"), CASES)
 @pytest.mark.parametrize("gap", [10.0, 15.0, 30.0, 50.0, 200.0, 1200.0])
 def test_every_family_serves_again_after_every_gap(family: str, link: str, gap: float) -> None:
