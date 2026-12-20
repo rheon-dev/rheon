@@ -251,7 +251,7 @@ The audit detects `-999` on 4.6% of usable rows in `x1`, along with the resultin
 
 <a id="past_limit"></a>
 
-A censored regression meets the same trap from the other side. `tobit` reads a target at or past its limit as censored there, so a target that runs strictly past a fixed `left` or `right` (a default left limit of 0 on a target that goes negative) has each such row cut to the limit, its own value lost, without an error.
+A censored regression meets the same trap from the other side. `tobit` reads a target at or past its limit as censored there. A target that runs strictly past a fixed `left` or `right`, as one that goes negative under the default left limit of 0, has each such row cut to the limit, its own value lost, without an error.
 
 | code | severity | fires when |
 |---|---|---|
