@@ -1300,7 +1300,7 @@ impl AnyModel {
             AnyModel::Fm(m) => Some(m.coefficients()),
             // The slopes, then the thresholds, statsmodels' order; absent
             // until the start commits, as no fit is read before.
-            AnyModel::Ordinal(m) => m.started().then(|| m.coefficients()),
+            AnyModel::Ordinal(m) => m.reports().then(|| m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number
             // for a target whose start is not accepted yet, and absent, as

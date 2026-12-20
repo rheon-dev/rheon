@@ -2914,8 +2914,6 @@ settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 
-# --- raises and sign-offs -------------------------------------------------------
-
 [[raised]]
 key = "tolerance.rss"
 from = 0.15
@@ -5181,3 +5179,15 @@ reason = "+10.9% since 2.1.0 (1,840,950 -> 2,041,171, CI's Linux count at 130be1
 key = "instructions.bank_seqtest_groups"
 version = "2.2.0"
 reason = "+11.1% since 2.1.0 (11,092,258 -> 12,323,620, CI's Linux count at 130be13bc, run 50078742658): PLAN 718's group closes and PLAN 777's per-(spec, group) drain, ready/age and flag restarts, each raised with its CHANGELOG Performance entry; single-threaded counts are at or below d3b896513, so none of it is from exceptions 78-80"
+[memory.ordinal]
+class = { budget = 1.125 }
+coef = { budget = 30.7078 }
+known_clock = { budget = 8.0 }
+learned_clock = { budget = 8.125 }
+p_down = { budget = 8.125 }
+p_up = { budget = 8.125 }
+scored_clock = { budget = 8.0 }
+settled_frac = { budget = 8.0 }
+weight_sum = { budget = 8.0 }
+withheld_reason = { budget = 4.125 }
+

@@ -1578,6 +1578,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
         "hoeffding_tree_classifier",
         "online_bagging_classifier",
         "online_boosting_classifier",
+        "ordinal",
         "pca",
         "random_cut_forest",
         "rcov",

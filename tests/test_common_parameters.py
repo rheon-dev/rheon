@@ -64,7 +64,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from kinds import CLASSIFIERS
+from kinds import CLASSIFIERS, ordinal_labels
 from rheon import polars as rp
 from test_model_registry import MINIMAL
 
@@ -283,7 +283,9 @@ def frame(variant: str, df: pl.DataFrame | None = None) -> pl.DataFrame:
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in CLASSIFIERS:
+    if kind == "ordinal":
+        df = ordinal_labels(df)
+    elif kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -465,7 +467,18 @@ def test_a_cap_is_a_break_where_the_docs_say_so(variant: str):
     assert_differs(capped, cut, f"{variant}: a capped step is a break")
 
 
-@pytest.mark.parametrize("variant", _params(KINDS))
+#: The kinds whose fit these streams never identify on their clock or at a
+#: half-life of 10: `ordinal` reports once its rows place each threshold's
+#: level to a quarter of a standard error, `n F(1 - F) >= 16` in the rows'
+#: Kish count `n`, and the decay holds that count near `2 h / ln 2` steps of
+#: the clock: 29 at a half-life of 10, where `n F(1 - F)` is at most 7, and
+#: too few on this clock, whose steps of 40 each fade the rows before them
+#: to 57%. Its fit is live on the row clock at a half-life of 50, where the
+#: other tests hold it.
+NOT_IDENTIFIED_HERE = frozenset({"ordinal"})
+
+
+@pytest.mark.parametrize("variant", _params([k for k in KINDS if k not in NOT_IDENTIFIED_HERE]))
 def test_a_cap_past_every_step_cuts_nothing(variant: str):
     longest = float(np.diff(STREAM["t"].to_numpy()).max())
     assert longest == LONG_STEP
@@ -508,7 +521,7 @@ def test_lam_is_the_half_life_it_stands_for(variant: str, seed: int):
     assert_same(a, b, rtol=LAM_RTOL, skip=SPELLING, label=f"{variant}: lam vs half_life")
 
 
-@pytest.mark.parametrize("variant", _params(DECAYING))
+@pytest.mark.parametrize("variant", _params([k for k in DECAYING if k not in NOT_IDENTIFIED_HERE]))
 def test_a_grid_instance_is_the_lone_spec(variant: str):
     grid = run(variant, half_life=[HALF_LIFE, 10.0])
     lone = run(variant, half_life=10.0)

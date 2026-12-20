@@ -796,13 +796,13 @@ Cumulative-link regression of ordered classes: one set of slopes moves a row alo
 | **Inputs & outputs** | `features`, `label`, `classes` (lowest first), optional `offset` → `class`, `p_<class>`, and `coef`: the slopes, then the thresholds named `<lower>/<upper>`. |
 | **Cost & state** | A Fisher step and the Cholesky factor of its $m = k + C - 1$ coordinates a row, $O(m^3)$; a packed Gram of $8 m (m + 1) / 2$ bytes. Until its start has run it holds its first rows, $8 (k + 3)$ bytes each (one more number under `offset`), within `max_state_bytes`. |
 | **Decay & window** | `half_life` decays the rows' information and their weight in the fit's moments; the prior does not decay. No `window_size`. |
-| **Warm-up & gates** | Default `min_weight=0`: the start is the gate. Every field but `weight_sum` is withheld as `not_identified` until the rows it holds determine the fit. |
+| **Warm-up & gates** | Default `min_weight=0`: the start is the gate. Every field but `weight_sum` is withheld as `not_identified` until a batch fit of the rows it holds places every threshold's level to a quarter of a standard error; from then the one-row-at-a-time fit is reported while the start runs on. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ordinal), and output fields in [OUTPUTS.md](../OUTPUTS.md#ordinal). It takes `label` instead of `targets`. Its model is statsmodels' `OrderedModel`'s, and so are the order and the names of its coefficients; its `link` is the latent distribution statsmodels calls `distr`.
 
 #### The update
 
-With thresholds $\theta_1 < \dots < \theta_{C-1}$ ($\theta_0 = -\infty$, $\theta_C = \infty$), slopes $\beta$, the latent distribution $F$ (logistic, standard normal, or $1 - e^{-e^u}$) and the row's linear predictor $\eta = x^\top \beta + o$:
+With thresholds $\theta_1 < \dots < \theta_{C-1}$ ($\theta_0 = -\infty$, $\theta_C = \infty$), slopes $\beta$, the latent distribution $F$ (logistic, standard normal, or $1 - e^{-e^u}$) and the row's linear index $\eta = x^\top \beta + o$:
 
 ```math
 P(y \le c \mid x) = F(\theta_c - \eta), \qquad p_c = F(\theta_c - \eta) - F(\theta_{c-1} - \eta), \qquad \text{class} = \arg\max_c p_c
@@ -816,11 +816,13 @@ G \leftarrow \lambda G + w\, I_r(\phi), \qquad \phi \leftarrow \phi + (G + P)^{-
 
 **The prior** is `ridge` pseudo-rows at the features' mean, spread evenly over the classes, and a ridge on each slope in units of its feature's spread. It keeps the fit finite where a class is empty or the classes separate, and it fades beside the rows' weight.
 
-**The start.** The recursion from no fit runs away: a class far from the fit scores the next row at a large $|\eta|$ and sticks there. So the first rows are kept and fitted in a batch by Fisher scoring with step halving, at each doubling of their count. The start ends once the rows determine the fit. Every threshold's level must be placed to a quarter of a standard error, and no row may decide the fit: each row's leverage, and the prior's share of the information, are at most $1/16$. The one-row-at-a-time fit, replayed over the same rows, must also lie within a quarter of a standard error of the batch fit. At `max_state_bytes` the start ends on the batch fit of the rows it holds and raises a notice, counted in `ModelBank.summary()`'s `refit_at_room`.
+**The start.** The recursion from no fit runs away: a class far from the fit scores the next row at a large $|\eta|$ and sticks there. So the first rows are kept and fitted in a batch by Fisher scoring with step halving, at each doubling of their count. The start ends once the rows determine the fit. Every threshold's level must be placed to a quarter of a standard error, and no row may decide the fit: each row's leverage, and the prior's share of the information, are at most $1/16$. The one-row-at-a-time fit, replayed over the same rows, must also lie within a quarter of a standard error of the batch fit. Predictions wait only for the first of these: from the first batch fit whose rows place every threshold's level, the one-row-at-a-time fit that runs from it is reported. At `max_state_bytes` the start ends on the batch fit of the rows it holds and says so once in a notice, counted in `ModelBank.summary()`'s `refit_at_room`.
 
 #### Notes
 
-**Against statsmodels.** At no decay the fit is held to `OrderedModel` on the same rows, for each link (the complementary log-log as scipy's `gumbel_l`), in statsmodels' standard errors. Under a half-life it is held to a `GenericLikelihoodModel` maximizing the decayed, weighted log-likelihood. MEASURED_GAPS
+**Against statsmodels.** At no decay the fit is held to `OrderedModel` on the same rows, for each link (the complementary log-log as scipy's `gumbel_l`), in statsmodels' standard errors. Under a half-life it is held to a `GenericLikelihoodModel` maximizing the decayed, weighted log-likelihood. Over ten seeds of three features and four classes, the worst gap to `OrderedModel` was 0.42 standard errors at 2,000 rows and 0.27 at 20,000 (the complementary log-log; 0.20 and 0.20 for the logit). Two parts make it, and each shrinks with the rows. The prior is one pseudo-row, 0.17 standard errors at 2,000 rows of the complementary log-log stream and 0.07 at 20,000. The one-pass fit lies 0.03 to 0.11 standard errors from the batch fit of the same rows with the prior at 100,000 rows.
+
+**Cost.** On 20 features and three classes, a row costs about 2.3 µs through the bank, beside 3.8 µs for a binomial `glm` on the same features (a development build on an M-series Mac). The bank's state for one group is then 6.9 KB, about what the `glm`'s is.
 
 ### `online_bagging_classifier` — online bagging of a classifier
 

@@ -707,6 +707,14 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("ordinal", "p_<label>"): (
+        "probability of class `<label>` under the fitted cumulative link, `F(θ_c − η) − "
+        "F(θ_{c−1} − η)`"
+    ),
+    ("ordinal", "coef"): (
+        "the slopes, one per feature, then the thresholds between neighboring classes, "
+        "statsmodels' `OrderedModel` order"
+    ),
     ("hmm", "pred_<t>"): (
         "with a `target`, the prediction for `<t>` before this row: each regime's regression "
         "mean, weighted by `predicted_state<j>`"
@@ -867,7 +875,7 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     },
     **{
         ("ordinal", s): (
-            "while withheld, as until the start has run on rows that determine the fit "
+            "while withheld, as until the rows the start holds place every threshold's level "
             "(`not_identified`)"
         )
         for s in ("class", "p_<label>", "coef")
@@ -1028,9 +1036,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "
         "whose decayed evidence no longer localizes its parameters (its steps go on), a "
         "`hawkes` fit its events do "
-        "not identify, an `ordinal` fit whose start has not yet run: its first rows do not yet "
-        "place every threshold to a quarter of a standard error, or a few of them decide the "
-        "fit, a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "not identify, an `ordinal` fit whose start's rows do not yet place every threshold's "
+        "level to a quarter of a standard error, a `kalman` under the `inverse` or `power` "
+        "link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "
         "do not yet identify: the targets' mean, on the log scale (the log-odds for the "

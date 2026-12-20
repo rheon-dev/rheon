@@ -160,6 +160,15 @@ COEF_SPECS = [
         half_life=30,
         precision_prior=1.0,
     ),
+    # A room of 64 rows, so the start ends inside the 200 rows.
+    rp.spec.ordinal(
+        "m",
+        label="c",
+        classes=["a", "b"],
+        features=["x1", "x2"],
+        half_life=30,
+        max_state_bytes=2_560,
+    ),
     # One component, which these rows' one cluster start inside the 200 rows.
     rp.spec.gmm("m", features=["x1", "x2"], half_life=30, n_components=1),
     rp.spec.hmm("m", features=["x1", "x2"], half_life=30, n_components=2, precision_prior=0.1),

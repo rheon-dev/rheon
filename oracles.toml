@@ -9642,6 +9642,42 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."second_opinion_ordinal.ordered_model"]
+tests = [
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[cloglog-20000]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[cloglog-2000]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[logit-20000]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[logit-2000]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[probit-20000]",
+    "tests/test_second_opinion_ordinal.py::test_the_grid_against_ordered_model[probit-2000]",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."second_opinion_ordinal.ordered_model.cloglog_2000"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.ordered_model.cloglog_20000"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.ordered_model.logit_2000"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.ordered_model.logit_20000"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.ordered_model.probit_2000"]
+ideal = 0.0
+n = 10
+
+[case."second_opinion_ordinal.ordered_model.probit_20000"]
+ideal = 0.0
+n = 10
+
 # --- raises
 
 [[raised]]

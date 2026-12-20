@@ -1,6 +1,6 @@
 //! Core state fixture cases for the cumulative-link model (`ordinal`, PLAN
 //! 809), one for each form its layout takes: the start's buffer with a try's
-//! fit installed and not committed, a start committed at its room, a start
+//! fit installed, its levels identified, and not committed, a start committed at its room, a start
 //! committed on its rules (no decay, a few hundred rows, the
 //! complementary log-log), and the probit with an offset and the default
 //! floor's Kish sums. Every case runs on the cases' uneven weights, so the
@@ -49,6 +49,15 @@ fn ordinal_cfg() -> OrdinalCfg {
     }
 }
 
+/// A half-life of 200 rows: at the cases' own, 10, the rows' Kish count
+/// never reaches what places a level to a quarter of a standard error.
+fn identified_cfg() -> OrdinalCfg {
+    OrdinalCfg {
+        decay: Decay::Halflife(200.0),
+        ..ordinal_cfg()
+    }
+}
+
 /// A start's room of 24 rows, reached within the cases' 40.
 fn at_room_cfg() -> OrdinalCfg {
     OrdinalCfg {
@@ -91,11 +100,13 @@ fn case(name: &'static str, build: fn() -> Box<dyn Run>, k: usize, before: usize
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
+        // Saved past the try at 128 rows, whose rows place both levels at
+        // this half-life, and before one commits.
         case(
             "ordinal",
-            || Box::new(Classes(Ordinal::new(ordinal_cfg()).unwrap())),
+            || Box::new(Classes(Ordinal::new(identified_cfg()).unwrap())),
             K,
-            40,
+            200,
         ),
         case(
             "ordinal_at_room",

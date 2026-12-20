@@ -768,6 +768,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/normalized_conformal.rs"]
 
+[messages."crates/rheon-core/src/ordinal.rs"]
+
+[messages."crates/rheon-core/src/ordinal/link.rs"]
+
 [messages."crates/rheon-core/src/power_variation.rs"]
 
 [messages."crates/rheon-core/src/psquared.rs"]
@@ -912,6 +916,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/moments.rs"]
 
+[messages."crates/rheon-polars/src/spec/ordinal.rs"]
+
 [messages."crates/rheon-polars/src/spec/readiness.rs"]
 
 [messages."crates/rheon-polars/src/spec/sgt.rs"]
@@ -995,6 +1001,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_spec_knn.py"]
 
+[messages."python/rheon/_spec_ordinal.py"]
+
 [messages."python/rheon/_spec_power_variation.py"]
 
 [messages."python/rheon/_spec_sgt.py"]
@@ -1030,6 +1038,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [docstrings."python/rheon/_spec_hat.py"]
 
 [docstrings."python/rheon/_spec_knn.py"]
+
+[docstrings."python/rheon/_spec_ordinal.py"]
 
 [docstrings."python/rheon/_spec_sgt.py"]
 
@@ -1185,6 +1195,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/normalized_conformal.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/ordinal.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/ordinal/link.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/power_variation.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/psquared.rs#messages"]
@@ -1321,6 +1335,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/moments.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/ordinal.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/readiness.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/sgt.rs#messages"]
@@ -1407,6 +1423,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_knn.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_knn.py#messages"]
+
+[vocabulary."python/rheon/_spec_ordinal.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_ordinal.py#messages"]
 
 [vocabulary."python/rheon/_spec_power_variation.py#messages"]
 

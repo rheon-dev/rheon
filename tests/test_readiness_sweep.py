@@ -120,6 +120,12 @@ EXTRA: dict[str, dict[str, Any]] = {
     # a looser precision closes the scale warm-up in a couple of rows while still
     # exercising automatic standardization under every gate.
     "krls": {"scale_precision": 2.0},
+    # `ordinal`'s start waits until its rows place every threshold; at a
+    # half-life of 40 rows they never do, so it would withhold every row.
+    # A room of 32 rows (two features, 40 bytes a held row) ends the start
+    # there, on the batch fit of the rows it holds, while the weight is
+    # under 30 and the settled fraction under a half, so both gates show.
+    "ordinal": {"max_state_bytes": 1_280},
 }
 #: The kinds that write no row of their own: they report through the state
 #: (``marginal``'s table, ``rcov``'s closed blocks).

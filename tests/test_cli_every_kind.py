@@ -1846,6 +1846,48 @@ CASES: list[Case] = [
             "window_rows": 30,
         },
     ),
+    # The cumulative link: a probit with its ridge and the per-target weight;
+    # a complementary log-log with an offset on the second stream set; and a
+    # group close. A start's room of 240 rows, so every group's start ends
+    # inside its rows whether or not they place its levels first.
+    Case(
+        "ordinal",
+        "ordinal",
+        {
+            **STREAM,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "link": "probit",
+            "ridge": 2.0,
+            "emit_target_weight": True,
+            "max_state_bytes": 8 * 6 * 240,
+        },
+    ),
+    Case(
+        "ordinal2",
+        "ordinal",
+        {
+            **STREAM2,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "link": "cloglog",
+            "offset": "e",
+        },
+    ),
+    Case(
+        "ordinal_close",
+        "ordinal",
+        {
+            **CLOSE,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "half_life": 200.0,
+            "max_rows_between_coefs": 7,
+        },
+    ),
     # Online kernel regression: ALD mode with polynomial kernel (covers kernel,
     # gamma, degree, coef0, ridge, max_atoms, ald_threshold, emit_n_atoms,
     # max_state_bytes).

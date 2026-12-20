@@ -65,7 +65,7 @@ def ordinal(
         where a class is empty or the classes separate, and it fades beside
         the rows' weight.
     ``offset``
-        Column added to each row's linear predictor, ``eta = x' beta +
+        Column added to each row's linear index, ``eta = x' beta +
         offset``, with its coefficient held at ``1``: a known shift of the
         row along the latent scale. Read as a feature is: a null skips the
         row. Defaults to ``None``.
@@ -87,16 +87,17 @@ def ordinal(
     ``p_<class>``
         Each class's probability, summing to ``1``.
     ``coef``
-        Opt-in with ``emit_coef=True``: the slopes, one per feature, then
-        the thresholds, named ``<lower>/<upper>`` after the two classes each
-        lies between, statsmodels' order and names. Null until the start
-        has run.
+        The slopes, one per feature, then the thresholds, named
+        ``<lower>/<upper>`` after the two classes each lies between
+        (:meth:`ModelBank.coef <rheon.polars.ModelBank.coef>`'s ``term``),
+        statsmodels' order. Written as ``coef_every`` sets; null while the
+        fit is withheld.
     ``weight_sum``
         The rows' weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`). Every field but
-        ``weight_sum`` is withheld as ``not_identified`` until the start
-        has run.
+        ``weight_sum`` is withheld as ``not_identified`` until the rows
+        identify every threshold's level.
 
     .. rubric:: Raises
 
@@ -112,7 +113,7 @@ def ordinal(
 
     With ``C`` classes, thresholds ``theta_1 < ... < theta_{C-1}``
     (``theta_0 = -inf``, ``theta_C = inf``), slopes ``beta`` and the row's
-    linear predictor ``eta = x' beta + offset``:
+    linear index ``eta = x' beta + offset``:
 
     .. code-block:: text
 
@@ -146,8 +147,10 @@ def ordinal(
     of a standard error, no row decides the fit (each row's leverage, and
     the prior's share of the information, at most ``1/16``), and the
     one-row-at-a-time fit replayed over the same rows lies within a quarter
-    of a standard error of the batch fit. Until then every field but
-    ``weight_sum`` is withheld as ``not_identified``. At ``max_state_bytes``
+    of a standard error of the batch fit. Until a batch fit's rows place
+    every threshold's level, every field but ``weight_sum`` is withheld as
+    ``not_identified``; from then the one-row-at-a-time fit is reported
+    while the start runs on. At ``max_state_bytes``
     the start ends with the batch fit of the rows it holds, counted in
     ``ModelBank.summary()``'s ``refit_at_room``.
 
@@ -170,14 +173,18 @@ def ordinal(
 
         spec = rp.spec.ordinal(
             "rating", features=["x0", "x1"], label="stars",
-            classes=["0", "1", "2", "3", "4"], emit_coef=True,
+            classes=["0", "1", "2", "3", "4"], half_life=float("inf"),
         )
-        out = rp.ModelBank([spec]).fit_predict(frame).unnest("rating")
-        print(out["coef"].tail(1).to_list()[0])
+        bank = rp.ModelBank([spec])
+        bank.fit(frame)
+        print(bank.coef().select("term", pl.col("coef").round(2)).rows())
 
     .. code-block:: text
 
-        ORDINAL_EXAMPLE_OUTPUT
+        [('x0', 1.19), ('x1', -0.7), ('0/1', -2.02), ('1/2', -0.49), ('2/3', 0.5), ('3/4', 1.99)]
+
+    The slopes 1.2 and -0.7 and the cuts -2, -0.5, 0.5 and 2 the rows were
+    drawn with, recovered.
 
     .. rubric:: See also
 

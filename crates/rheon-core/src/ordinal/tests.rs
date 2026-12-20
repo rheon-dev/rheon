@@ -362,9 +362,9 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
     }
 }
 
-/// Before the start commits every prediction is withheld as not
-/// identified; after, each row's probabilities sum to 1 and its class is
-/// the most probable one.
+/// Before a try installs a fit whose rows identify the levels every
+/// prediction is withheld as not identified; after, each row's
+/// probabilities sum to 1 and its class is the most probable one.
 #[test]
 fn predictions_wait_for_the_start() {
     let data = rows(
@@ -378,7 +378,7 @@ fn predictions_wait_for_the_start() {
     let mut m = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
     let mut seen = false;
     for (x, y) in &data {
-        let before = m.started();
+        let before = m.reports();
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
@@ -453,7 +453,11 @@ fn rows_that_teach_nothing_leave_the_state() {
 }
 
 /// Every weight scaled by a constant leaves the fit and its predictions:
-/// the prior scales with the weights' own size.
+/// the prior scales with the weights' own size. To the batch fit's stop,
+/// not the bit: a fit whose step no longer moves its objective stops at a
+/// decrement below `10⁻¹⁰` of the rows' weight, where the two scalings'
+/// rounding parts by 6e-9 in a probability here, between the install that
+/// first reports and the commit.
 #[test]
 fn the_weights_scale_out() {
     let data = rows(
@@ -477,7 +481,7 @@ fn the_weights_scale_out() {
         let pb = b.step(x, &[Some(*y as f64)], 1.0, 1000.0 * w);
         for (u, v) in pa.pred.iter().zip(&pb.pred) {
             assert!(
-                (u - v).abs() <= 1e-9 || (u.is_nan() && v.is_nan()),
+                (u - v).abs() <= 1e-7 || (u.is_nan() && v.is_nan()),
                 "{u} {v}"
             );
         }

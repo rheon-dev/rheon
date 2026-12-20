@@ -375,6 +375,44 @@ functions or window operators, outside the `Moves:` grammar.
   in fixtures of every form (with and without each detector and a
   background tree, each `max_features` form, the mean aggregation, leaves
   observing and capped, a ridge leaf model under a cap the trees reach).
+- **`ordinal`, ordered classes by a cumulative link** (PLAN 809;
+  McCullagh 1980). One set of slopes moves a row along a latent scale and
+  ordered thresholds cut it into the `classes`, lowest first:
+  `P(y <= c) = F(theta_c - x'beta - offset)`, with `link` the latent
+  distribution, `"logit"` (the default), `"probit"` or `"cloglog"`. It
+  writes `class` and `p_<class>`, each probability formed in logarithms
+  from the tail it lies in, and `coef` the slopes then the thresholds,
+  named `<lower>/<upper>`, statsmodels' `OrderedModel` order. The
+  thresholds are kept as the first and the logs of the gaps, so no step
+  crosses them. The fit is one Fisher-scoring step a row on the decayed
+  information, with a prior of `ridge` pseudo-rows at the features' mean
+  spread over the classes and a ridge of one row's worth on each slope,
+  which keeps it finite where a class is empty or the classes separate. Its
+  start holds the first rows and fits them in a batch at each doubling,
+  and ends once they determine the fit: every threshold placed to a
+  quarter of a standard error, no row's leverage or the prior's share past
+  1/16, and the one-pass fit replayed over the same rows within a quarter
+  of a standard error of the batch fit. Every field but `weight_sum` is
+  withheld as `not_identified` until a batch fit's rows place every
+  threshold's level, as `glm`'s level waits; from then the one-pass fit is
+  reported while the start runs on. At `max_state_bytes` it
+  ends on the batch fit of the rows it holds, says so once, and counts in
+  `summary()`'s `refit_at_room`. Held to statsmodels' `OrderedModel` at no
+  decay and to a `GenericLikelihoodModel` of the decayed weighted
+  likelihood under a half-life: on ten seeds of three features and four
+  classes, the worst gap 0.42 standard errors at 2,000 rows and 0.27 at
+  20,000 (cloglog; 0.20 and 0.20 logit, 0.44 and 0.20 probit), the
+  prior's one pseudo-row and the one-pass fit's gap to the batch fit, each
+  shrinking with the rows. The state is a packed Gram of `8m(m + 1)/2`
+  bytes for `m = k + C - 1` and vectors of `m` and `k`, about 6.9 KB a
+  group in the bank on 20 features and three classes, as a binomial
+  `glm`'s; the start's buffer holds `8(k + 3)` bytes a row within
+  `max_state_bytes`. A row costs O(m^3), about 2.3 us on those 20 features
+  (dev build), beside the binomial `glm`'s 3.8. `SCHEMA_VERSION` stays
+  `76` (unreleased): the new `ModelState` variant `Ordinal` is frozen in
+  fixtures of every form (the start waiting and installed, ended at its
+  room, ended on its rules, and probit with an offset and the Kish floor).
+
 - **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a
   weight for every pair of features, each pair's weight the dot product of

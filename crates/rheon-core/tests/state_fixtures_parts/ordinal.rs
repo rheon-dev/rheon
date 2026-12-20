@@ -1,6 +1,6 @@
 //! The forms of `ordinal`'s layout (PLAN 809), each frozen non-empty by some
-//! fixture: the start's buffer with a try's fit installed and not yet
-//! committed, a start committed at its room and one committed on its rules
+//! fixture: the start's buffer with a try's fit installed, its levels
+//! identified, and not yet committed, a start committed at its room and one committed on its rules
 //! (its buffer freed), the offset's mean, the Kish sums the default floor
 //! keeps, and the weights' own size. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
@@ -44,8 +44,10 @@ fn the_ordinal_forms_are_written() {
             "{name}: the weights' own size"
         );
     }
-    // Installed, not committed: the buffer and the try's place in it.
+    // Installed, not committed: the buffer and the try's place in it, and
+    // its rows placing every level, so the fit is reported.
     assert!(flag("ordinal", &["start", "installed"]));
+    assert!(flag("ordinal", &["start", "identified"]));
     assert!(!flag("ordinal", &["start", "done"]));
     assert!(
         part("ordinal", &["start", "rows"]) > 0,

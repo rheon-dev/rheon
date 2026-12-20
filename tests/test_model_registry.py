@@ -184,7 +184,7 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
         "window_rows": 50,
     },
-    "ordinal": {"targets": None, "label": "y", "classes": ["a", "b", "c"]},
+    "ordinal": {"targets": None, "label": "y", "classes": ["a", "b"]},
     "bandit": {
         "targets": None,
         "features": ["x0"],

@@ -1009,7 +1009,16 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     (
         "ordinal",
         "ordinal",
-        dict(features=["x0", "x1"], label="lab", classes=["down", "up"], group="g", **CLOCK),
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            group="g",
+            half_life=200.0,
+            # A room of 32 rows, so each group's start ends inside its 67.
+            max_state_bytes=1_280,
+            **CLOCK,
+        ),
         [],
     ),
 ]

@@ -103,8 +103,11 @@
 //! A try that does not commit installs its fit and its information, so the
 //! rows to the next try are the recursion's from it. At the room the try
 //! commits whatever the rules read (`refit_status`'s `at_room`). Until a
-//! try commits every prediction is withheld as `not_identified`: the rows
-//! do not yet determine the fit. No count of rows enters any rule.
+//! try installs a fit whose rows identify every threshold's level (the
+//! level rule above), or a try commits, every prediction is withheld as
+//! `not_identified`: the rows do not yet identify the fit. From that try
+//! on the recursion's fit is reported while the start runs on, as `glm`'s
+//! is while its refit waits. No count of rows enters any rule.
 //!
 //! **The batch fit**: Fisher scoring in `θ` on the penalized log-likelihood
 //! `Σ_i v_i ln p_{y_i} + π`, each step mapped as above and halved until the
@@ -239,15 +242,15 @@ impl OrdinalCfg {
         }
         if self.n_features == 0 {
             return Err(format!(
-                "{KIND}: it needs at least one feature, since the thresholds alone are a \
-                 model of the classes' shares with no regressor. Name a feature column."
+                "{KIND}: it needs at least one feature, since the thresholds alone model \
+                 only the classes' shares. Name a feature column."
             ));
         }
         if !(self.ridge > 0.0 && self.ridge.is_finite()) {
             return Err(format!(
                 "{KIND}: ridge must be a finite number above 0, but it is {}. It is the \
-                 prior's pseudo-rows, which keep every fit's likelihood bounded; the default \
-                 is {DEFAULT_ORDINAL_RIDGE}.",
+                 prior's pseudo-rows, which keep every fit's likelihood bounded. Give one \
+                 above 0, or leave ridge out for its default of {DEFAULT_ORDINAL_RIDGE}.",
                 self.ridge
             ));
         }
@@ -258,10 +261,10 @@ impl OrdinalCfg {
             let need = 8 * self.buffer_width() as u64 * u64::from(first);
             return Err(format!(
                 "{KIND}: its start needs room for {first} rows of {} numbers, {need} bytes, past \
-                 its {}. Raise max_state_bytes to at least {need}, or use fewer features or \
-                 classes.",
+                 {}. Use fewer features or classes, or {}.",
                 self.buffer_width(),
-                crate::cap_words::cap_of(self.cap())
+                crate::cap_words::cap_of(self.cap()),
+                crate::cap_words::raise_at_least_clause(need)
             ));
         }
         Ok(())
@@ -284,6 +287,9 @@ struct Start {
     decay_tried: f64,
     /// A try installed its fit: the recursion runs from it.
     installed: bool,
+    /// The installed try's rows placed every threshold's level
+    /// ([`levels_identified`]): the fit is reported while the start runs on.
+    identified: bool,
     /// The start committed; the buffer is freed.
     done: bool,
     /// The passes of the last batch fit.
@@ -397,6 +403,7 @@ impl Ordinal {
                 tried: 0,
                 decay_tried: 1.0,
                 installed: false,
+                identified: false,
                 done: false,
                 passes: 0,
                 at_room: false,
@@ -468,6 +475,12 @@ impl Ordinal {
         self.start.done
     }
 
+    /// Whether the fit is reported: the start has committed, or a try has
+    /// installed a fit whose rows place every threshold's level.
+    pub fn reports(&self) -> bool {
+        self.start.done || (self.start.installed && self.start.identified)
+    }
+
     /// The rows the start's buffer holds.
     pub fn buffered(&self) -> u32 {
         (self.start.rows.len() / self.cfg.buffer_width()) as u32
@@ -530,7 +543,7 @@ impl Ordinal {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
-        if !self.start.done || !self.kish.meets(0, self.w_label, floor) {
+        if !self.reports() || !self.kish.meets(0, self.w_label, floor) {
             return;
         }
         let (xf, o) = split(&self.cfg, x);
@@ -598,8 +611,8 @@ impl Ordinal {
     fn learn_moments(&mut self, x: &[f64], o: f64, held: f64, weight: f64) {
         let f = weight / (held + weight);
         let k = self.cfg.n_features;
-        for i in 0..k {
-            let d = x[i] - self.mean[i];
+        for (i, &xi) in x.iter().enumerate().take(k) {
+            let d = xi - self.mean[i];
             self.mean[i] += f * d;
             self.spread[i] = (1.0 - f) * (self.spread[i] + f * d * d);
         }
@@ -756,12 +769,13 @@ impl Ordinal {
         }
         let settled = self.start.installed && self.settled(&prob, &fitted);
         let commit = at_room || settled;
-        drop(prob);
+        let identified = levels_identified(&prob);
         // Install the fit: the recursion runs from it.
         self.params.clone_from(&fitted.params);
         self.gram.clone_from(&fitted.gram);
         self.pull = 0.0;
         self.start.installed = true;
+        self.start.identified = identified;
         if commit {
             self.start.at_room = at_room && !settled;
             self.room_notice = self.start.at_room;
@@ -848,7 +862,7 @@ impl Ordinal {
                 *c = if i >= e { p[at(i, e)] } else { p[at(e, i)] };
             }
             fit::solve(&l, &mut col);
-            if !(col[e] <= refit_rule::H_CUT) {
+            if col[e].is_nan() || col[e] > refit_rule::H_CUT {
                 return false;
             }
         }
@@ -886,7 +900,10 @@ impl Ordinal {
             .start
             .rows
             .chunks_exact(wd)
-            .take_while(|r| !(r[wd - 1] / now <= 1e300))
+            .take_while(|r| {
+                let v = r[wd - 1] / now;
+                v.is_nan() || v > 1e300
+            })
             .count();
         self.start.rows.drain(..gone * wd);
         for r in self.start.rows.chunks_exact_mut(wd) {
@@ -899,6 +916,7 @@ impl Ordinal {
             self.start.tried = 0;
             self.start.decay_tried = 1.0;
             self.start.installed = false;
+            self.start.identified = false;
             self.start.next = refit_rule::first_check(self.cfg.n_params(), self.cfg.room_rows());
         }
     }
@@ -914,7 +932,7 @@ impl Ordinal {
             || self.spread.len() != k
             || !self.kish.fits(1)
             || !crate::own_size::fits(&self.own_size, 1)
-            || s.rows.len() % wd != 0
+            || !s.rows.len().is_multiple_of(wd)
             || (s.done && !s.rows.is_empty())
             || s.rows.len() / wd > cfg.room_rows() as usize
         {
@@ -943,7 +961,8 @@ impl Ordinal {
             || !non_negative(&self.w_label)
             || !(0.0..=1.0).contains(&self.pull)
             || !(s.decay > 0.0 && s.decay.is_finite())
-            || !(s.decay_tried > 0.0)
+            || s.decay_tried.is_nan()
+            || s.decay_tried <= 0.0
             || !s.rows.chunks_exact(wd).all(row_ok)
         {
             return Err(crate::model::damaged(
@@ -1031,7 +1050,7 @@ impl OnlineModel for Ordinal {
     /// The start's wait: the rows do not yet determine the fit.
     #[inline]
     fn own_reason(&self) -> Reason {
-        if self.start.done {
+        if self.reports() {
             Reason::None
         } else {
             Reason::NotIdentified

@@ -1176,6 +1176,12 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
     """Two features, a target with a level shift halfway, uneven weights;
     the target binary for `ftrl`, a label for `ew_class` and a count for `glm`. ``steps`` puts a
     clock ``t`` under it (the first step is the first row's clock)."""
+    if kind == "ordinal":
+        # Its start tries at each doubling of the rows it holds, and at a
+        # half-life of 50 rows the try that finds the fit determined is the
+        # one at 512 rows: a stream long enough to reach it, where the
+        # caller gives no clock of its own length.
+        n = max(n, 1_200) if steps is None else n
     rng = np.random.default_rng(seed)
     x0, x1 = rng.standard_normal(n), rng.standard_normal(n)
     y = (
@@ -1192,7 +1198,13 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in CLASSIFIERS:
+    if kind == "ordinal":
+        # A latent of logistic noise, not the target's: these classes, cut
+        # from the target, are near separated, and a separated class has no
+        # finite threshold for the start to place.
+        latent = 2.0 * x0 - x1 + rng.logistic(size=n)
+        df = df.with_columns(y=pl.Series(np.where(latent > 0.0, "a", "b")))
+    elif kind in CLASSIFIERS:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1696,6 +1708,9 @@ DOUBLED: dict[str, dict] = {
     # The same rows in a window of rows, searched alike.
     "knn_regressor": {},
     "knn_classifier": {},
+    # Fisher steps on the same rows in the same order, its start's batch
+    # fits on the same buffered rows.
+    "ordinal": {},
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},

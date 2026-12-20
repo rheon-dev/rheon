@@ -413,6 +413,8 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             label="lab",
             classes=["down", "up"],
             group="g",
+            half_life=200.0,
+            coef_every=0,
             emit_clocks=True,
             **CLOCK,
         ),
