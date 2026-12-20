@@ -9642,6 +9642,17 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."dynamic_factor.panel"]
+tests = [
+    "tests/test_dynamic_factor.py::test_panel_50_seed_grid",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."dynamic_factor.panel.excess_mse_over_the_truth"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

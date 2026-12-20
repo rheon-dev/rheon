@@ -145,6 +145,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::hoeffding_tree_classifier(args = ("hoeffding_tree_classifier"), setup = model_setup)]
 #[bench::hoeffding_tree_regressor(args = ("hoeffding_tree_regressor"), setup = model_setup)]
 #[bench::sarima(args = ("sarima"), setup = model_setup)]
+#[bench::dynamic_factor(args = ("dynamic_factor"), setup = model_setup)]
 fn model(mut run: ModelRun) -> ModelRun {
     black_box(rheon_budget_model_rows(black_box(&mut run)));
     run

@@ -2557,6 +2557,60 @@ fn online_bagging_regressor_golden() {
     );
 }
 
+/// `dynamic_factor` on four series of two common factors of a VAR(1), with
+/// missing values and rows of weight 0: at given parameters with a smoother,
+/// then estimated without a decay, its start accepted. Its logarithms are
+/// the `libm` crate's and the rest is arithmetic and `sqrt`, so it is held
+/// to the bit everywhere.
+#[test]
+fn dynamic_factor_golden() {
+    let flat = [
+        0.9, 0.2, -0.6, 0.7, 0.4, -0.5, 0.8, 0.3, // loadings
+        0.5, -1.0, 0.25, 2.0, // intercepts
+        0.3, 0.4, 0.5, 0.6, // variances
+        0.6, 0.1, -0.1, 0.5, // the VAR
+    ];
+    let mut got = Vec::new();
+    for given in [true, false] {
+        let params = given.then(|| DynamicFactorParams::from_flat(&flat, 4, 2, 1, true).unwrap());
+        let mut m = DynamicFactor::new(DynamicFactorCfg {
+            n_targets: 4,
+            factors: 2,
+            factor_order: 1,
+            fit_intercept: true,
+            params,
+            smooth_lag: given.then_some(3),
+            decay: Decay::Lam(1.0),
+            min_weight: 0.0,
+            max_state_bytes: None,
+        })
+        .unwrap();
+        let mut s = 20261219u64;
+        let mut f = [0.0f64; 2];
+        let loadings = [[0.9, 0.2], [-0.6, 0.7], [0.4, -0.5], [0.8, 0.3]];
+        let means = [0.5, -1.0, 0.25, 2.0];
+        for i in 0..400 {
+            f = [
+                0.6 * f[0] + 0.1 * f[1] + 2.0 * lcg(&mut s),
+                -0.1 * f[0] + 0.5 * f[1] + 2.0 * lcg(&mut s),
+            ];
+            let y: Vec<Option<f64>> = (0..4)
+                .map(|j| {
+                    let v = means[j] + loadings[j][0] * f[0] + loadings[j][1] * f[1] + lcg(&mut s);
+                    (i % 17 != 3 + j).then_some(v)
+                })
+                .collect();
+            let w = if i % 13 == 4 { 0.0 } else { 1.0 };
+            let step = m.step(&[], &y, 1.0, w);
+            if [20, 150, 260, 399].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.started(), "the golden's start should be accepted");
+    }
+    check_bits("dynamic_factor", &got, GOLDEN_DYNAMIC_FACTOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -7553,4 +7607,62 @@ const GOLDEN_KNN_CLASSIFIER: &[f64] = &[
     0.5276046622064685,
     0.4723953377935314,
     0.0,
+];
+const GOLDEN_DYNAMIC_FACTOR: &[f64] = &[
+    0.439661101320584,
+    -0.9558797390996958,
+    0.2204307195952361,
+    1.946936591568354,
+    0.7261042774182392,
+    -0.587673927243415,
+    -0.4679237458683457,
+    -1.3498790832894283,
+    0.10786118409170942,
+    -1.3811723711267845,
+    0.5298188440204821,
+    1.5571844205385583,
+    -0.4265489531736305,
+    -1.8253301051988169,
+    0.4815890470662425,
+    -0.6698058181611903,
+    1.1744236745664085,
+    -1.8797033689551794,
+    0.8536724160732226,
+    2.53640819812543,
+    0.984559123344942,
+    -1.9412891276953141,
+    -0.7572076526804358,
+    -0.6259284511702206,
+    1.41660888203143,
+    -1.8938439409876962,
+    0.8572068147771339,
+    2.773290318926149,
+    0.7695142645777028,
+    -0.9080567261306067,
+    -0.7316717310686084,
+    0.2567983183316701,
+    0.470525252151498,
+    -1.4690633631190473,
+    0.6009899674928554,
+    1.612631248164819,
+    0.7197127155916487,
+    -0.11108242369103616,
+    0.29997569060339946,
+    -1.1125602801975794,
+    0.36075174581181857,
+    1.820124973192494,
+    0.07938817128983783,
+    -1.581041252201946,
+    1.366009114444171,
+    -1.7710186535561743,
+    0.9012107680296427,
+    2.533068180730268,
+    1.3459001574024048,
+    -0.9000774934641773,
+    1.6345684046003208,
+    -1.7776073621113464,
+    0.754140310714337,
+    2.771984898886791,
+    0.857006898726155,
+    -0.3571149089051467,
 ];

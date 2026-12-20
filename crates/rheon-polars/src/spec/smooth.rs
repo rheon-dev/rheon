@@ -25,7 +25,8 @@ use super::{ModelKind, Spec};
 pub const SMOOTH_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 impl Spec {
-    /// Fixed-lag smoother lag (`kalman` or `hmm`); `None` for no smoother.
+    /// Fixed-lag smoother lag (`kalman`, `hmm` or `dynamic_factor`); `None`
+    /// for no smoother.
     pub fn smooth_lag(&self) -> Option<usize> {
         match &self.model {
             ModelKind::Kalman {
@@ -36,6 +37,7 @@ impl Spec {
                 smooth_lag: Some(l),
                 ..
             } => Some(usize::try_from(*l).unwrap_or(usize::MAX)),
+            ModelKind::DynamicFactor(f) => f.smooth_lag,
             _ => None,
         }
     }
@@ -142,11 +144,12 @@ impl Spec {
     }
 
     /// Number of `smoothed_for` label slots per model instance (`m` for
-    /// `kalman`, `1` for `hmm`, `0` otherwise).
+    /// `kalman`, `1` for `hmm` and `dynamic_factor`, `0` otherwise).
     pub fn smoothed_for_slots(&self) -> usize {
         match &self.model {
             ModelKind::Kalman { .. } if self.has_smoother() => self.m(),
             ModelKind::Hmm { .. } if self.has_smoother() => 1,
+            ModelKind::DynamicFactor(_) if self.has_smoother() => 1,
             _ => 0,
         }
     }

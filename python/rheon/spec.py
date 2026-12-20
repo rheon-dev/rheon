@@ -33,8 +33,8 @@ for guided examples.
     ``features`` and ``label``;
     and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
     ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
-    ``spectral``, and ``dist_fit`` take no features and read their targets
-    alone.
+    ``spectral``, ``dist_fit``, and ``dynamic_factor`` take no features and
+    read their targets alone.
 
     Compute same-row target transforms (such as a difference or log ratio
     ``(pl.col("price_5m") / pl.col("mid")).log()``) with Polars'
@@ -182,7 +182,8 @@ for guided examples.
            ``hoeffding_tree_regressor``, ``amf_classifier``, ``amf_regressor``,
            ``hat_classifier``, ``hat_regressor``, ``sgt_classifier``,
            ``sgt_regressor``, ``amrules``, ``arf_classifier``, ``arf_regressor``,
-           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
+           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``,
+           ``dynamic_factor``
        * - the base's own, which the wrapper holds (its members hold none)
          - ``online_bagging_classifier``, ``online_bagging_regressor``,
            ``online_boosting_classifier``
@@ -1003,6 +1004,7 @@ from rheon._spec import (
     deco,
     dependence,
     dist_fit,
+    dynamic_factor,
     ew_class,
     ew_cov,
     ewm_moments,
@@ -1125,5 +1127,6 @@ __all__ = [
     "half_space_trees",
     "random_cut_forest",
     "sarima",
+    "dynamic_factor",
     "to_json",
 ]

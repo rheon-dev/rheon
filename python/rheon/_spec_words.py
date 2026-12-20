@@ -343,6 +343,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         }
     ),
     "sarima": frozenset({"seasonal_order", "spacing", "params"}),
+    "dynamic_factor": frozenset({"factor_order", "smooth_lag", "params"}),
     "gmm": frozenset({"reg_covar", "delta_bic", "n_init", "seed", "max_iter", "tol"}),
     "pca": frozenset({"n_components", "learning_rate", "max_state_bytes"}),
     "tdigest": frozenset({"compression", "max_state_bytes"}),

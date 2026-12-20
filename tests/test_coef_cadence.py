@@ -126,6 +126,7 @@ KINDS = [
     "hmm",
     "deco",
     "bandit",
+    "dynamic_factor",
 ]
 
 #: The kinds with a coefficient whose rate parameters have no unit on a
@@ -177,6 +178,7 @@ def kind(name: str, h: float | str, **common) -> dict:
         # No half-life: the recursion is per observation.
         "garch": dict(targets=["y"], warm_rows=50),
         "dcc": dict(targets=["y", "x1"], margin_warm_rows=50, warm_rows=50),
+        "dynamic_factor": dict(targets=["y", "x1", "x2"], factors=1),
     }[name]
     # No half-life: `garch` and `sarima` take one, but a half-life short
     # enough for this frame never identifies their starts.

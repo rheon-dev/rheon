@@ -40,6 +40,11 @@ use rheon_polars::{Bank, RefreshCols, RefreshTime, Spec, WindowsConfig, WindowsR
 /// the registry.
 const SPECS: &[(&str, &str, &str)] = &[
     (
+        "dynamic_factor",
+        r#"{"type": "dynamic_factor", "factors": 1, "factor_order": 2, "smooth_lag": 3}"#,
+        r#""targets": ["y", "x0", "x1"], "features": [], "half_life": 200.0"#,
+    ),
+    (
         "spectral",
         r#"{"type": "spectral", "periods": [8.0, 3.0], "scaling": "spectrum"}"#,
         r#""targets": ["y", "x1"], "features": [], "half_life": 50.0"#,

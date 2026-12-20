@@ -1391,6 +1391,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Sarima { .. } => Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::new(
             sarima_cfg(spec, decay)?,
         )?))),
+        ModelKind::DynamicFactor(_) => Ok(AnyModel::DynamicFactor(Box::new(
+            rheon_core::DynamicFactor::new(crate::spec::dynamic_factor_cfg(spec, decay)?)?,
+        ))),
         ModelKind::Ar { .. } => {
             let mut m = rheon_core::Ar::new(ar_cfg(spec, decay)?)?;
             // Each fit's factor, which its standard errors are read from.

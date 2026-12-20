@@ -132,6 +132,7 @@ NO_FEATURES = frozenset(
         "tdigest",
         "ddsketch",
         "spectral",
+        "dynamic_factor",
     }
 )
 #: The kinds that read exactly one feature, so have no order of features:
@@ -158,9 +159,11 @@ RATES = frozenset({"hawkes"})
 #: ``rcov`` splits the block into stretches, ``ar`` and ``vector_ar`` empty
 #: their lags, ``spectral`` its transform and ``sarima`` its series, fitting
 #: its start again; ``realized`` and ``power_variation`` drop the returns a
-#: product or a kernel lag pairs across it, whose rows are not adjacent.
+#: product or a kernel lag pairs across it, whose rows are not adjacent;
+#: ``dynamic_factor`` starts its filter again at the stationary distribution.
 CAP_IS_A_BREAK = frozenset(
     {
+        "dynamic_factor",
         "corrchange",
         "corrchange_scalar",
         "rcov",

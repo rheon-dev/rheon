@@ -64,6 +64,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "sgt_regressor",
         "amrules",
         "arf_regressor",
+        "dynamic_factor",
         "online_bagging_regressor",
     ),
     "Covariance, moments, and dependence": (
@@ -436,6 +437,14 @@ MEANING: dict[str, str] = {
         "`smoothed_state<j>` under `embargo` or `smooth_span`"
     ),
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
+    "factor<j>": (
+        "the filtered value of common factor `<j>` after this row's update, read from the row's "
+        "own series"
+    ),
+    "smoothed_factor<j>": (
+        "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "
+        "given every row up to this one"
+    ),
     "huber_scale_<t>": "the scale the row's cut for `<t>` is drawn in",
     "n_atoms": (
         "number of dictionary atoms (or window rows, under a window) in the fit before this row"
@@ -662,6 +671,11 @@ ALSO_NULL: dict[str, str] = {
     ),
     "smoothed_for": "where `smoothed_state<j>` is",
     "state": UNTIL_SEEDED,
+    "factor<j>": "while withheld",
+    "smoothed_factor<j>": (
+        "while withheld, until `smooth_lag` learned rows have followed the start or a break, "
+        "on rows of weight 0, and during `predict`"
+    ),
     "huber_scale_<t>": "until the target has a scale above 0",
     "n_atoms": "never",
     "n_replaced": "never",
@@ -706,6 +720,10 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("dynamic_factor", "smoothed_for"): (
+        "the clock of the row `smoothed_factor<j>` describes, in the clock column's own type; "
+        "with no clock, the row's index in its group"
+    ),
     ("hmm", "pred_<t>"): (
         "with a `target`, the prediction for `<t>` before this row: each regime's regression "
         "mean, weighted by `predicted_state<j>`"
@@ -777,6 +795,7 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
 ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
+    ("dynamic_factor", "smoothed_for"): "where `smoothed_factor<j>` is",
     ("hmm", "pred_<t>"): (
         "while withheld, which includes the `warm_rows` learned rows that fit the regimes and "
         "the rows before the target's `order` lags are in hand"
@@ -905,6 +924,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
     "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
     "hmm": ('target="y", smooth_lag=5', {"target": "y", "smooth_lag": 5}),
+    "dynamic_factor": ("smooth_lag=5", {"smooth_lag": 5}),
 }
 
 #: What a model writes when it writes nothing per row.
@@ -1057,10 +1077,12 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "whose link gives no mean at the row, the "
         "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
         "mean would read `e^±30` whatever the fit says (divide the target by a power of ten). "
-        "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`) whose fit is not yet at "
+        "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`, `dynamic_factor`) whose "
+        "fit is not yet at "
         "its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its "
         "`max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or "
-        "invertibility bound (difference the series, or add a constant feature for its mean); "
+        "invertibility bound (difference the series, or add a constant feature for its mean), "
+        "or a `dynamic_factor` start whose factors' VAR is not stable (give fewer lags); "
         "`level_collapsed` a `ddsketch` level read from the bucket its sketch merged its "
         "smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight. "
         "`inherited_label_window` is the bank's own as well, named before every other: a "
@@ -1647,7 +1669,7 @@ def stem(
             for pre in ("mi_mm", "mi", "spearman", "kendall", "xi"):
                 if base == f"{pre}_{f}_{t}":
                     return f"{pre}_<f>_<t>"
-    for pre in ("filtered_state", "predicted_state", "smoothed_state"):
+    for pre in ("filtered_state", "predicted_state", "smoothed_state", "smoothed_factor", "factor"):
         if base.startswith(pre) and base[len(pre) :].isdigit():
             return f"{pre}<j>"
     for kind in ("stat", "p"):

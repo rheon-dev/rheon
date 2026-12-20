@@ -103,6 +103,7 @@ impl ModelKind {
             ModelKind::OnlineBoostingClassifier(t) => t.max_state_bytes,
             ModelKind::KnnRegressor(t) => t.max_state_bytes,
             ModelKind::KnnClassifier(t) => t.max_state_bytes,
+            ModelKind::DynamicFactor(t) => t.max_state_bytes,
             ModelKind::SgtClassifier(t) => t.max_state_bytes,
             ModelKind::SgtRegressor(t) => t.max_state_bytes,
             ModelKind::AmRules(t) => t.max_state_bytes,
@@ -206,6 +207,7 @@ impl ModelKind {
             ModelKind::OnlineBoostingClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::KnnRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::KnnClassifier(t) => Some(&mut t.max_state_bytes),
+            ModelKind::DynamicFactor(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::SgtRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::AmRules(t) => Some(&mut t.max_state_bytes),
@@ -269,6 +271,7 @@ impl ModelKind {
                 | ModelKind::Fm(_)
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
+                | ModelKind::DynamicFactor(_)
                 | ModelKind::Gmm(_)
                 | ModelKind::KMeans { .. }
                 | ModelKind::DistFit { .. }

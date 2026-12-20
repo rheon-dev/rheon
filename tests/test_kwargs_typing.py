@@ -82,6 +82,7 @@ BUILDERS = [
     "seqtest",
     "marginal",
     "dependence",
+    "dynamic_factor",
 ]
 
 

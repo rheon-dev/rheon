@@ -1124,6 +1124,7 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         r#"{"type": "half_space_trees"}"#,
         r#"{"type": "random_cut_forest"}"#,
         r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+        r#"{"type": "dynamic_factor", "factors": 1}"#,
     ];
     let mut seen = Vec::new();
     for model in kinds {
@@ -1138,6 +1139,7 @@ fn only_models_that_predict_a_target_have_residual_fields() {
             "tdigest",
             "ddsketch",
             "spectral",
+            "dynamic_factor",
         ]
         .iter()
         .any(|k| model.contains(k))
@@ -1148,6 +1150,8 @@ fn only_models_that_predict_a_target_have_residual_fields() {
         };
         let targets = if model.contains("bandit") {
             r#"["y", "arm"]"#
+        } else if model.contains("dynamic_factor") {
+            r#"["y", "y2"]"#
         } else {
             r#"["y"]"#
         };

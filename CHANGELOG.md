@@ -282,6 +282,45 @@ functions or window operators, outside the `Moves:` grammar.
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
   scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
+- **`dynamic_factor`, a dynamic factor model** (PLAN 811; Jungbacker
+  and Koopman 2015). A panel of two or more series, `targets`, driven by
+  `factors` common factors that follow a VAR of `factor_order`: each row
+  predicts every series from the factors before its targets (`pred_<t>`),
+  then writes the filtered factors (`factor<j>`), and with `smooth_lag` the
+  factors of the row that many learned rows back given every row since
+  (`smoothed_factor<j>`, `smoothed_for`), both post-target. The Kalman filter
+  collapses a row's observed series to `r` numbers, so a row costs
+  `O(n r²)` in the series; a null target leaves that series out of the row.
+  At given `params`, in statsmodels' `DynamicFactor(..., exog=ones)` order,
+  the predictions and filtered factors are statsmodels' `.filter(params)` to
+  1.3e-15 and the smoothed factors its `.smooth(params)` to 4.4e-16.
+  Estimated, the first rows are buffered until a batch EM fit converges
+  and a likelihood-ratio test against independent series accepts it
+  (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
+  `on_bound` for a fit whose VAR is not stable); online
+  EM then steps the parameters from decayed sufficient statistics of the
+  filtered moments, rotated so the factors' innovations stay standard. On
+  simulated panels of 8 to 20 series and 3,000 rows without decay, the
+  one-step mean squared error over the last 1,000 rows is within 0.9% of
+  `DynamicFactorMQ.fit()`'s in-sample predictions and of the filter at the
+  true parameters. A start waits while its buffer does not span the series,
+  where EM drives a series' variance to its floor (on a 50-seed grid of 10
+  series, accepting such starts left a 95th percentile of 26% excess error
+  and one seed's VAR exploding; waiting, the worst is 0.9%), and an online
+  step whose VAR is not stable is not taken. A row costs about 10 us at
+  `n = 100`, `r = 3`, `p = 2` (15 us with `smooth_lag = 5`; arm64, one
+  thread), the stability check about 0.4 us of it. `min_weight` withholds
+  the factors with the predictions. `features`, `embargo` and `label_clock`
+  are refused. The
+  state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
+  filter (`m = r (p + 1)`), `8 ((m + 1)² + n (r + 3))` of statistics and
+  `8 L (m + m² + 3)` of smoother, about 10.5 KB at `n = 100`, `r = 3`,
+  `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
+  `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
+  `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
+  (buffering, held not converged, not identified and on a bound, started with and
+  without a smoother, given parameters, decayed, and a bank on a clock).
+
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
   `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`
   take `emit_n_replaced`, and `amrules` takes `emit_n_dropped`, each off by

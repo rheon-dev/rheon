@@ -673,6 +673,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/dist_fit.rs"]
 
+[messages."crates/rheon-core/src/dynamic_factor.rs"]
+
 [messages."crates/rheon-core/src/ensemble.rs"]
 
 [messages."crates/rheon-core/src/ensemble/bagging.rs"]
@@ -885,6 +887,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/drift.rs"]
 
+[messages."crates/rheon-polars/src/spec/dynamic_factor.rs"]
+
 [messages."crates/rheon-polars/src/spec/ensemble.rs"]
 
 [messages."crates/rheon-polars/src/spec/feature_ks.rs"]
@@ -1023,6 +1027,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [docstrings."python/rheon/_spec_arf.py"]
 
+[docstrings."python/rheon/_spec_dynamic_factor.py"]
+
 [docstrings."python/rheon/_spec_ensemble.py"]
 
 [docstrings."python/rheon/_spec_fm.py"]
@@ -1090,6 +1096,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/dependence/mi.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/dist_fit.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/dynamic_factor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ensemble.rs#messages"]
 
@@ -1295,6 +1303,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/spec/drift.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/dynamic_factor.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/ensemble.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/feature_ks.rs#messages"]
@@ -1391,6 +1401,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_spec_cluster.py#messages"]
 
 [vocabulary."python/rheon/_spec_dependence.py#messages"]
+
+[vocabulary."python/rheon/_spec_dynamic_factor.py#docstrings"]
 
 [vocabulary."python/rheon/_spec_ensemble.py#docstrings"]
 

@@ -190,6 +190,8 @@ EXCEPT = {
     # Neighbors, not coefficients.
     "knn_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sarima": ONE_SLOT | NOT_LEAST_SQUARES,
+    # No features to watch, as `holt`.
+    "dynamic_factor": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_feature_health"},
 }
 
 
@@ -839,6 +841,23 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             group="g",
             half_life=25.0,
             emit_clocks=True,
+            **CLOCK,
+        ),
+        [],
+    ),
+    # Four series on one factor of a VAR(2), with a smoother of three rows:
+    # every factor field filled.
+    (
+        "dynamic_factor",
+        "dynamic_factor",
+        fullest(
+            "dynamic_factor",
+            targets=["y", "z", "x1", "x2"],
+            factors=1,
+            factor_order=2,
+            smooth_lag=3,
+            group="g",
+            half_life=25.0,
             **CLOCK,
         ),
         [],

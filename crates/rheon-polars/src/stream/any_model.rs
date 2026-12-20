@@ -67,6 +67,7 @@ pub enum AnyModel {
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
     Sarima(Box<rheon_core::Sarima>),
+    DynamicFactor(Box<rheon_core::DynamicFactor>),
 }
 
 /// A flush's shards, run on whichever pool the caller is in: the bank's
@@ -188,6 +189,7 @@ macro_rules! dispatch {
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
             AnyModel::Sarima($m) => $body,
+            AnyModel::DynamicFactor($m) => $body,
         }
     };
 }
@@ -1130,6 +1132,7 @@ impl AnyModel {
             | AnyModel::HalfSpaceTrees(_)
             | AnyModel::RandomCutForest(_)
             | AnyModel::Sarima(_)
+            | AnyModel::DynamicFactor(_)
             // A component its start cannot identify withholds the start, and
             // a factorization that fails scores no row: neither fails.
             | AnyModel::Gmm(_) => 0,
@@ -1302,6 +1305,9 @@ impl AnyModel {
                 let c = m.coefficients();
                 c.iter().flatten().any(|v| !v.is_nan()).then_some(c)
             }
+            // Each series' intercept, loadings and variance; absent until
+            // the start is accepted.
+            AnyModel::DynamicFactor(m) => m.started().then(|| m.coefficients()),
         }
     }
 

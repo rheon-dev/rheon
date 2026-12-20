@@ -573,6 +573,16 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             t.extend(spec.targets.iter().map(|s| format!("lag{l}_{s}")));
         }
         t
+    } else if let crate::ModelKind::DynamicFactor(f) = &spec.model {
+        // Each series' intercept, its loading on each factor, then its
+        // idiosyncratic variance (`DynamicFactor::coefficients`).
+        let mut t = Vec::with_capacity(f.factors + 2);
+        if spec.fit_intercept {
+            t.push("intercept".to_string());
+        }
+        t.extend((0..f.factors).map(|j| format!("loading.f{j}")));
+        t.push("sigma2".to_string());
+        t
     } else if let crate::ModelKind::Sarima {
         order,
         seasonal_order,
@@ -2343,6 +2353,32 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                             .src(Source::Stat(at + kinds.len() * k + slot)),
                     );
                 }
+            }
+        }
+        // A dynamic factor model's factors after its forecasts: filtered,
+        // then smoothed `smooth_lag` learned rows back, with the clock label
+        // of the row they describe.
+        if let crate::ModelKind::DynamicFactor(f) = &spec.model {
+            let at = mi * stride + m * nc + m * kinds.len() * horizons.len();
+            let mut put = |name: String, kind: &str, src: Source| {
+                fields.push(FieldMeta::new(name, kind).decay(suffix, d).src(src));
+            };
+            for j in 0..f.factors {
+                put(format!("factor{j}{suffix}"), "factor", Source::Stat(at + j));
+            }
+            if f.smooth_lag.is_some() {
+                for j in 0..f.factors {
+                    put(
+                        format!("smoothed_factor{j}{suffix}"),
+                        "smoothed_factor",
+                        Source::Stat(at + f.factors + j),
+                    );
+                }
+                put(
+                    format!("smoothed_for{suffix}"),
+                    "smoothed_for",
+                    Source::SmoothedFor(mi),
+                );
             }
         }
         if spec.emit_error_inflation {

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's sixty-two models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's sixty-three models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-two models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its sixty-three models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -30,7 +30,7 @@ flowchart TD
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
     REG --> REG4["Products of features: fm"]
 
-    FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
+    FT --> FT1["Own past: holt, ar, sarima, vector_ar, dynamic_factor"]
     FT --> FT2["Nonlinear: krls, knn_regressor, hoeffding_tree_regressor, amf_regressor, hat_regressor, sgt_regressor, amrules, arf_regressor, online_bagging_regressor"]
 
     CM --> CM1["Moments & wide screening: ew_cov, pca, ewm_moments, marginal, deco, audit"]
@@ -56,7 +56,7 @@ flowchart TD
 | your question | family | start with | switch when |
 |---|---|---|---|
 | What will the target be from features? | [Regression models](../models/regression.md) | `ewridge` | coefficients drift (`kalman`), targets have outliers (`huber`), you need quantiles/expectiles/counts/monotone curves, or `O(k)` steps (`sgd`, `pa`, `ftrl`), or products of features too many to fit one weight each (`fm`) |
-| What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`, `amf_regressor`, `sgt_regressor`), or drifts (`hat_regressor`) |
+| What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`) or share a few drivers (`dynamic_factor`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`, `amf_regressor`, `sgt_regressor`), or drifts (`hat_regressor`) |
 | How do columns vary, cycle, and move together? | [Covariance, moments, and dependence](../models/covariance-and-moments.md) | `ew_cov` | you have thousands of columns (`pca`, `marginal`), nonlinear rank dependence (`dependence`), noisy ticks (`rcov`), cycles (`spectral`), or column profiling (`audit`) |
 | How volatile is the stream, or what distribution and quantiles does it follow? | [Volatility, distributions, and sketches](../models/volatility-and-distributions.md) | `garch` / `tdigest` | correlations move (`dcc`), you measure realized jumps (`realized`, `power_variation`), parametric tails (`dist_fit`), or relative-error quantiles (`ddsketch`) |
 | Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`, `amf_classifier`, `sgt_classifier`), or move over time (`hat_classifier`, `arf_classifier`) |
@@ -96,6 +96,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `amrules` | the target is nonlinear and you want the fit as readable rules, each a conjunction of thresholds with its own model |
 | `arf_regressor` | the target is nonlinear and its form changes abruptly, and you want a forest's average rather than one tree |
 | `online_bagging_regressor` | a regression model you already use should be steadier, or should follow a relation that moves: copies on Poisson resamples, each replaced on drift |
+| `dynamic_factor` | many series move together because of a few unobserved drivers, and you want each series predicted from them or the drivers themselves |
 
 ### Covariance, moments, volatility, and quantile models
 

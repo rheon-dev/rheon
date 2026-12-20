@@ -1442,6 +1442,43 @@ CASES: list[Case] = [
             "ridge": 0.01,
         },
     ),
+    # Three series on one factor of a VAR(2), estimated, with a smoother of
+    # two rows and every diagnostic its predictions take, its groups run to
+    # a close.
+    Case(
+        "dynamic_factor",
+        "dynamic_factor",
+        {
+            **no_features(full(**CLOSE)),
+            "targets": ["y", "x0", "x1"],
+            "factors": 1,
+            "factor_order": 2,
+            "smooth_lag": 2,
+            "max_state_bytes": 1 << 20,
+        },
+    ),
+    # At given parameters, no decay beside them; the other stream keys
+    # without the embargo it refuses.
+    Case(
+        "dynamic_factor_given",
+        "dynamic_factor",
+        {
+            **without(no_features(full2()), ("embargo", "half_life", "lam")),
+            "targets": ["y", "x0", "x1"],
+            "factors": 1,
+            "params": [0.5, 0.4, 0.3, 0.8, 0.9, 1.0, 0.5],
+        },
+    ),
+    # Estimated under the second set's decay factor, without its embargo.
+    Case(
+        "dynamic_factor_lam",
+        "dynamic_factor",
+        {
+            **without(no_features(full2()), ("embargo",)),
+            "targets": ["y", "x0", "x1"],
+            "factors": 1,
+        },
+    ),
     # Each target's power at two periods, its groups run to a close; and the
     # other stream keys with the spectrum's scaling.
     Case(

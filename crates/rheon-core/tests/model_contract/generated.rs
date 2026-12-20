@@ -2198,6 +2198,26 @@ mod generated {
             }, &rows, split)?;
         }
 
+        /// Given and estimated, the estimate decayed and not (PLAN 811). No
+        /// smoother: its slots are a learned row's alone, NaN in `predict`
+        /// (the core's own tests hold its restore to the bit).
+        #[test]
+        fn dynamic_factor(
+            rows in stream(3, false),
+            split in 0usize..60,
+            estimated in proptest::bool::ANY,
+            decayed in proptest::bool::ANY,
+        ) {
+            contract(|| {
+                let mut c = if estimated { dynamic_factor_cfg() } else { dynamic_factor_given_cfg() };
+                c.smooth_lag = None;
+                if estimated && !decayed {
+                    c.decay = Decay::Lam(1.0);
+                }
+                DynamicFactor::new(c).unwrap()
+            }, &rows, split)?;
+        }
+
         #[test]
         fn gmm(rows in stream(0, false), split in 0usize..60, comps in 1usize..=2, diag in proptest::bool::ANY) {
             contract(|| {

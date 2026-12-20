@@ -470,6 +470,12 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.0.into(),
             "init_std must be finite and above 0",
         ),
+        refused(
+            DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
+            "factor_order",
+            0.into(),
+            "factor_order must be at least 1",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -987,6 +993,10 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             share(KnnClassifier::new(knn_classifier_cfg()).unwrap()),
         ),
         ("fm", share(Fm::new(fm_cfg()).unwrap())),
+        (
+            "dynamic_factor",
+            share(DynamicFactor::new(dynamic_factor_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -1085,6 +1095,7 @@ const PROBED: &[(&str, &str)] = &[
     ("KnnRegressor", "knn_regressor"),
     ("KnnClassifier", "knn_classifier"),
     ("Fm", "fm"),
+    ("DynamicFactor", "dynamic_factor"),
 ];
 
 #[test]

@@ -62,6 +62,7 @@ fn every_state_kind_is_distinct_and_named() {
         "knn_regressor",
         "knn_classifier",
         "fm",
+        "dynamic_factor",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -136,6 +137,7 @@ fn every_state_kind_is_distinct_and_named() {
         KnnRegressor::new(knn_regressor_cfg()).unwrap().state(),
         KnnClassifier::new(knn_classifier_cfg()).unwrap().state(),
         Fm::new(fm_cfg()).unwrap().state(),
+        DynamicFactor::new(dynamic_factor_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -242,6 +244,7 @@ fn one_state_of_each_kind() -> Vec<State> {
         KnnRegressor::new(knn_regressor_cfg()).unwrap().state(),
         KnnClassifier::new(knn_classifier_cfg()).unwrap().state(),
         Fm::new(fm_cfg()).unwrap().state(),
+        DynamicFactor::new(dynamic_factor_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -325,6 +328,7 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<KnnRegressor>("knn_regressor", &states);
     refuses_every_other_kind::<KnnClassifier>("knn_classifier", &states);
     refuses_every_other_kind::<Fm>("fm", &states);
+    refuses_every_other_kind::<DynamicFactor>("dynamic_factor", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -483,4 +487,6 @@ fn every_model_hands_back_its_configuration() {
     same(KnnClassifier::new(c.clone()).unwrap(), &c, KnnClassifier::cfg);
     let c = fm_cfg();
     same(Fm::new(c.clone()).unwrap(), &c, Fm::cfg);
+    let c = dynamic_factor_cfg();
+    same(DynamicFactor::new(c.clone()).unwrap(), &c, DynamicFactor::cfg);
 }

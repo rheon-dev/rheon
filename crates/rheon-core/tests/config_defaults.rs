@@ -55,6 +55,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "DecoCfg",
     "DependenceCfg",
     "DistFitCfg",
+    "DynamicFactorCfg",
     "EwClassCfg",
     "EwCovCfg",
     "EwRidgeCfg",

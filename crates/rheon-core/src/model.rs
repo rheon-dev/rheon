@@ -306,6 +306,7 @@ pub enum ModelState {
     KnnRegressor(Box<crate::KnnRegressor>),
     KnnClassifier(Box<crate::KnnClassifier>),
     Fm(Box<crate::Fm>),
+    DynamicFactor(Box<crate::DynamicFactor>),
 }
 
 #[derive(Debug, Error)]
@@ -471,6 +472,7 @@ impl ModelState {
             ModelState::KnnRegressor(_) => "knn_regressor",
             ModelState::KnnClassifier(_) => "knn_classifier",
             ModelState::Fm(_) => "fm",
+            ModelState::DynamicFactor(_) => "dynamic_factor",
         }
     }
 }

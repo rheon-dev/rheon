@@ -1145,7 +1145,9 @@ EVERY_KIND = pytest.mark.extended(reason="the sweep over every kind that takes a
 #: back; `rcov` needs `group_close`, and a closed group cannot release the
 #: rows it still holds; `ar`, `vector_ar` and `sarima` read the target's last
 #: values as lags, and `garch` and `dcc` the newest returns learned, which a
-#: delay would make older for the rows predicted than for the rows learned.
+#: delay would make older for the rows predicted than for the rows learned;
+#: `dynamic_factor`'s factors step once a learned row, so a delay would step
+#: them out of the rows' order.
 REFUSE_EMBARGO = {
     "audit": "embargo",
     "rcov": "group_close and embargo cannot both be set",
@@ -1154,6 +1156,7 @@ REFUSE_EMBARGO = {
     "sarima": "embargo does not apply to sarima",
     "garch": "embargo does not apply to garch",
     "dcc": "embargo does not apply to dcc",
+    "dynamic_factor": "embargo does not apply to dynamic_factor",
 }
 
 #: A sweep name that is not a kind: `sgd`'s Huber loss, with the refit of

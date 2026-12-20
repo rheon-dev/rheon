@@ -120,6 +120,10 @@ EXTRA: dict[str, dict[str, Any]] = {
     # a looser precision closes the scale warm-up in a couple of rows while still
     # exercising automatic standardization under every gate.
     "krls": {"scale_precision": 2.0},
+    # `dynamic_factor`'s start is accepted at row 32, a weight of 32 without a
+    # decay: past a floor of 30. At a half-life of 50 rows it is 26 there and
+    # its `settled_frac` 0.35, so both gates withhold rows past the start.
+    "dynamic_factor": {"half_life": 50.0},
 }
 #: The kinds that write no row of their own: they report through the state
 #: (``marginal``'s table, ``rcov``'s closed blocks).

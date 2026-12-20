@@ -464,16 +464,27 @@ STEP_BLIND: frozenset[str] = frozenset(
 #: are not adjacent; ``realized`` and ``power_variation`` drop the returns a
 #: product or a kernel lag would pair across it. ``sarima`` starts its
 #: series again there, and decays nothing, so the step a session change
-#: takes moves none of its numbers.
+#: takes moves none of its numbers. ``dynamic_factor`` starts its filter
+#: again at the stationary distribution.
 BREAK_AT_A_SESSION: frozenset[str] = frozenset(
-    {"rcov", "corrchange", "ar", "spectral", "vector_ar", "sarima", "realized", "power_variation"}
+    {
+        "rcov",
+        "corrchange",
+        "ar",
+        "spectral",
+        "vector_ar",
+        "sarima",
+        "realized",
+        "power_variation",
+        "dynamic_factor",
+    }
 )
 #: Of those, the kinds that also decay: a session change is a break *and*
 #: a step of ``session_gap``, where a rewritten clock is a break only at a
 #: step past ``gap_cap``, which decays by the cap. The two agree only where
 #: the gap is past the cap.
 BREAK_AND_DECAY: frozenset[str] = frozenset(
-    {"ar", "spectral", "vector_ar", "realized", "power_variation"}
+    {"ar", "spectral", "vector_ar", "realized", "power_variation", "dynamic_factor"}
 )
 
 

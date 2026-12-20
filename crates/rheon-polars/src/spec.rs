@@ -71,6 +71,7 @@ mod arf;
 mod bandit;
 mod decay_defaults;
 mod dependence;
+mod dynamic_factor;
 mod ensemble;
 mod fm;
 mod gmm;
@@ -93,6 +94,7 @@ pub use anomaly::{
 pub use arf::{ArfClassifierSpec, ArfRegressorSpec, arf_classifier_cfg, arf_regressor_cfg};
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
+pub use dynamic_factor::{DynamicFactorSpec, dynamic_factor_cfg};
 pub use ensemble::{
     OnlineBaggingClassifierSpec, OnlineBaggingRegressorSpec, OnlineBoostingClassifierSpec,
     online_bagging_classifier_cfg, online_bagging_regressor_cfg, online_boosting_classifier_cfg,
@@ -2554,6 +2556,13 @@ pub enum ModelKind {
     /// Factorization machine, plain or field-aware (`rheon_core::Fm`).
     #[serde(rename = "fm")]
     Fm(FmSpec),
+    /// A dynamic factor model (`rheon_core::DynamicFactor`): the targets
+    /// are its series, observed through common factors that follow a VAR,
+    /// filtered by the Kalman filter with its observation collapsed to the
+    /// factors, the parameters given or estimated by online EM. No
+    /// features.
+    #[serde(rename = "dynamic_factor")]
+    DynamicFactor(DynamicFactorSpec),
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -3425,9 +3434,19 @@ impl Spec {
 
     /// The slots a regression's forecasts take after its predictions, per
     /// model instance: each target's [`Self::forecast_kinds`] at each
-    /// horizon.
+    /// horizon, then a dynamic factor model's factors ([`Self::factor_slots`]).
     pub fn forecast_slots(&self) -> usize {
-        self.m() * self.forecast_kinds().len() * self.forecast_labels().len()
+        self.m() * self.forecast_kinds().len() * self.forecast_labels().len() + self.factor_slots()
+    }
+
+    /// A dynamic factor model's slots after its predictions, per model
+    /// instance: its filtered factors, then with a smoother its smoothed
+    /// ones; 0 for every other model.
+    pub fn factor_slots(&self) -> usize {
+        match &self.model {
+            ModelKind::DynamicFactor(f) => f.factors * if f.smooth_lag.is_some() { 2 } else { 1 },
+            _ => 0,
+        }
     }
 
     /// Whether this spec's model takes no decay: its fit weighs every row
@@ -4061,6 +4080,15 @@ impl Spec {
                     "spec {name:?}: isotonic fits each target as a monotone function of one \
                      feature, but features lists {}. Name the one column to fit on, such as \
                      the score to calibrate, in features.",
+                    columns_counted(self.features.len())
+                ));
+            }
+        } else if let ModelKind::DynamicFactor(_) = &self.model {
+            if !self.features.is_empty() {
+                no.refuse(format!(
+                    "spec {name:?}: dynamic_factor takes no features, but features lists {}: \
+                     its targets are the series its factors are common to. Put the series in \
+                     targets, and leave out features.",
                     columns_counted(self.features.len())
                 ));
             }

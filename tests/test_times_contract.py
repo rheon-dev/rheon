@@ -80,9 +80,12 @@ NO_TARGET = frozenset(
 )
 #: The kinds a delay does not apply to, by the message's reason: a model
 #: that reads its own lags (``ar``, ``vector_ar``, ``sarima``, ``garch``,
-#: ``dcc``), one with nothing to wait for (``audit``), one whose group
-#: closes (``rcov``, which needs ``group_close``).
-NO_DELAY = frozenset({"ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rcov"})
+#: ``dcc``) or steps its factors once a learned row (``dynamic_factor``), one
+#: with nothing to wait for (``audit``), one whose group closes (``rcov``,
+#: which needs ``group_close``).
+NO_DELAY = frozenset(
+    {"ar", "vector_ar", "sarima", "garch", "dcc", "dynamic_factor", "audit", "rcov"}
+)
 #: The kinds that refuse ``label_clock`` besides: those that read the clock
 #: of the newest row learned forward to the row predicted, and those that
 #: multiply each row with the one before it (``realized``,
