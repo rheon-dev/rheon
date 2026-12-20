@@ -16,7 +16,7 @@ Twelve models forecast time series from their own past or a few common factors, 
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
-| [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr + m^2)$ shared, $O(nr^2 + m^3)$ per row ($m = r(p+1)$) | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
+| [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr + m^2)$ shared, $O(nr^2 + m^3)$ per row, $m = r(p+1)$ | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
 
 ### `holt` — Holt's linear trend
 
@@ -969,7 +969,7 @@ The model, with the state `α_t = [f_t, …, f_{t-p}]` started from its stationa
 
 ```math
 \begin{aligned}
-y_t &= \mu + \Lambda f_t + \varepsilon_t, & \varepsilon_t &\sim N(0, \operatorname{diag} \sigma^2) \\
+y_t &= \mu + \Lambda f_t + \varepsilon_t, & \varepsilon_t &\sim N(0, \mathop{\mathrm{diag}}\nolimits \sigma^2) \\
 f_t &= A_1 f_{t-1} + \dots + A_p f_{t-p} + \eta_t, & \eta_t &\sim N(0, I)
 \end{aligned}
 ```
