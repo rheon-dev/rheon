@@ -1223,9 +1223,13 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s.as_object_mut().expect("an object").remove("min_weight");
             (s, Shape::Labelled)
         }
+        // The labelled rows' classes are separated (a shift of 2 on a third
+        // of the features against noise within 1), so the serving gate at its
+        // default withholds every row; a `max_se` past any standard error the
+        // rows reach still runs the gate's solves on each row and serves it.
         "multinomial" => (
             fit(
-                json!({"type": "multinomial", "classes": ["0", "1", "2"]}),
+                json!({"type": "multinomial", "classes": ["0", "1", "2"], "max_se": 1e6}),
                 20,
             ),
             Shape::Labelled,
