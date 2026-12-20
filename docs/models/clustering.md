@@ -743,7 +743,7 @@ for name in ("forest", "tree"):
 ```
 
 ```text
-forest classed right after the turn: 0.976
+forest classed right after the turn: 0.981
 tree   classed right after the turn: 0.945
 ```
 

@@ -2229,7 +2229,7 @@ mod tests {
         for rare in [false, true] {
             let mut seq = 0u64;
             let mut tree = ArfClfTree::new(&cfg, stream, 0, &mut seq);
-            let mut s = 0x5eed_0f_7a11u64;
+            let mut s = 0x005e_ed0f_7a11_u64;
             let mut next_x = || {
                 s = s
                     .wrapping_mul(6364136223846793005)
