@@ -178,15 +178,20 @@ pub(crate) fn full_score(cats: &Cats, c: usize, x: &[f64], out: &mut Vec<f64>) {
     }
 }
 
-/// The prior every fit carries (`ordinal`'s module docs, *The prior*):
-/// `weight` pseudo-rows at the features' mean `mean` and the offsets' mean
-/// `offset`, spread evenly over the classes, and the slopes' ridge
-/// `ridge_i β_i²/2`.
+/// The prior every fit carries (`ordinal`'s module docs, *The prior*): in
+/// the objective, `kappa[c]` pseudo-rows of class `c` at the features' mean
+/// `mean` and the offsets' mean `offset` (the top-up, a floor on each
+/// class's own weight) and the slopes' ridge `age · ridge_i β_i²/2`; in the
+/// solve's matrix `P`, `rows` pseudo-rows in all at the mean row, the
+/// top-up's by their own curvature `O_c` and the rest, `rows − Σ κ_c`, by
+/// their expected information, and the ridge whole.
 pub(crate) struct Prior<'a> {
-    pub weight: f64,
+    pub kappa: &'a [f64],
+    pub rows: f64,
     pub mean: &'a [f64],
     pub offset: f64,
     pub ridge: &'a [f64],
+    pub age: f64,
 }
 
 impl Prior<'_> {
@@ -197,7 +202,13 @@ impl Prior<'_> {
             .fold(self.offset, |s, (m, b)| s + m * b)
     }
 
-    /// The prior's log density, up to a constant.
+    /// The top-up's pseudo-rows, `K = Σ κ_c`.
+    pub(crate) fn top_up(&self) -> f64 {
+        self.kappa.iter().sum()
+    }
+
+    /// The prior's log density, up to a constant: `−∞` where a class the
+    /// top-up holds has no probability at the mean row.
     pub(crate) fn log(
         &self,
         link: OrdinalLink,
@@ -205,17 +216,20 @@ impl Prior<'_> {
         beta: &[f64],
         cats: &mut Cats,
     ) -> f64 {
-        cats.eval(link, theta, self.eta(beta));
-        let nc = theta.len() + 1;
         let mut s = 0.0;
-        for lp in &cats.logp {
-            s += lp;
+        if self.top_up() > 0.0 {
+            cats.eval(link, theta, self.eta(beta));
+            for (lp, &k) in cats.logp.iter().zip(self.kappa) {
+                if k > 0.0 {
+                    s += k * lp;
+                }
+            }
         }
         let mut r = 0.0;
         for (p, b) in self.ridge.iter().zip(beta) {
             r += p * b * b;
         }
-        self.weight * s / nc as f64 - 0.5 * r
+        s - 0.5 * self.age * r
     }
 
     /// The prior's gradient on `(θ, β)`, added at `scale` into `g`.
@@ -232,23 +246,29 @@ impl Prior<'_> {
             return;
         }
         let q = theta.len();
-        cats.eval(link, theta, self.eta(beta));
-        let each = scale * self.weight / (q + 1) as f64;
         let mut se = 0.0;
-        for c in 0..=q {
-            se += cats.score_theta(c, each, g);
+        if self.top_up() > 0.0 {
+            cats.eval(link, theta, self.eta(beta));
+            for (c, &k) in self.kappa.iter().enumerate() {
+                if k > 0.0 {
+                    se += scale * k * cats.score_theta(c, scale * k, g);
+                }
+            }
         }
+        let a = scale * self.age;
         for ((gi, &mi), (&ri, &bi)) in g[q..]
             .iter_mut()
             .zip(self.mean)
             .zip(self.ridge.iter().zip(beta))
         {
-            *gi += each * se * mi - scale * ri * bi;
+            *gi += se * mi - a * ri * bi;
         }
     }
 
-    /// The prior's information, added into the packed `h`: its pseudo-rows'
-    /// expected information at the mean row, and the ridge's diagonal.
+    /// The solve's matrix `P`, added into the packed `h`: the top-up's
+    /// pseudo-rows by their own curvature `O_c` at the mean row, the rest
+    /// of the `rows` by their expected information there, and the ridge's
+    /// diagonal whole.
     pub(crate) fn info_into(
         &self,
         link: OrdinalLink,
@@ -258,12 +278,150 @@ impl Prior<'_> {
         h: &mut [f64],
     ) {
         let q = theta.len();
-        cats.eval(link, theta, self.eta(beta));
-        add_info(cats, self.mean, self.weight, h);
+        let eta = self.eta(beta);
+        cats.eval(link, theta, eta);
+        let rest = self.rows - self.top_up();
+        if rest > 0.0 {
+            add_info(cats, self.mean, rest, h);
+        }
+        self.add_observed(link, theta, eta, cats, h);
         for (i, &r) in self.ridge.iter().enumerate() {
             h[at(q + i, q + i)] += r;
         }
     }
+
+    /// The objective's own curvature, added into the packed `h`: the
+    /// top-up's `Σ κ_c O_c` and the ridge at its age. The commit rules read
+    /// the prior's share of a batch fit by it (`ordinal`'s module docs, *The
+    /// start*).
+    pub(crate) fn objective_info_into(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+        h: &mut [f64],
+    ) {
+        let q = theta.len();
+        let eta = self.eta(beta);
+        cats.eval(link, theta, eta);
+        self.add_observed(link, theta, eta, cats, h);
+        for (i, &r) in self.ridge.iter().enumerate() {
+            h[at(q + i, q + i)] += self.age * r;
+        }
+    }
+
+    /// `b'Pb` for the solve's matrix `P` ([`Self::info_into`]), the
+    /// thresholds' part of `b` in `b[..q]` and the slopes' in `b[q..]`.
+    pub(crate) fn quad(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+        b: &[f64],
+    ) -> f64 {
+        let q = theta.len();
+        let eta = self.eta(beta);
+        cats.eval(link, theta, eta);
+        let deta: f64 = self.mean.iter().zip(&b[q..]).map(|(m, v)| m * v).sum();
+        let rest = self.rows - self.top_up();
+        let mut s = 0.0;
+        if rest > 0.0 {
+            for c in 0..=q {
+                if cats.p[c] > 0.0 {
+                    let v = along(cats, c, q, deta, b);
+                    s += rest * cats.p[c] * v * v;
+                }
+            }
+        }
+        for (c, &k) in self.kappa.iter().enumerate() {
+            if k > 0.0 {
+                s += k * observed_along(link, theta, eta, cats, c, deta, b);
+            }
+        }
+        for (i, &r) in self.ridge.iter().enumerate() {
+            s += r * b[q + i] * b[q + i];
+        }
+        s
+    }
+
+    /// `Σ κ_c O_c` at the mean row (`cats` evaluated there, at `eta`),
+    /// added into the packed `h`.
+    fn add_observed(&self, link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats, h: &mut [f64]) {
+        let q = theta.len();
+        let m = q + self.mean.len();
+        for (c, &k) in self.kappa.iter().enumerate() {
+            if k <= 0.0 {
+                continue;
+            }
+            let (caa, cbb, cab) = observed(link, theta, eta, cats, c);
+            // `j_a = e_{c−1} − x̄` and `j_b = e_c − x̄` on `(θ, β)`.
+            let j = |side: Option<usize>, i: usize| -> f64 {
+                match side {
+                    None => 0.0,
+                    Some(t) if i < q => f64::from(u8::from(i == t)),
+                    Some(_) => -self.mean[i - q],
+                }
+            };
+            let (sa, sb) = ((c > 0).then(|| c - 1), (c < q).then_some(c));
+            for i in 0..m {
+                let (ai, bi) = (j(sa, i), j(sb, i));
+                if ai == 0.0 && bi == 0.0 {
+                    continue;
+                }
+                for l in 0..=i {
+                    let (al, bl) = (j(sa, l), j(sb, l));
+                    h[at(i, l)] += k * (caa * ai * al + cbb * bi * bl + cab * (ai * bl + bi * al));
+                }
+            }
+        }
+    }
+}
+
+/// Class `c`'s own curvature at a row, `O_c = −∇² ln p_c` on `(θ, β)`
+/// (`cats` at the row's `eta`), as the coefficients `(c_aa, c_bb, c_ab)` of
+/// `O_c = c_aa j_a j_a' + c_bb j_b j_b' + c_ab (j_a j_b' + j_b j_a')`, `j_a`
+/// and `j_b` the gradients of its lower and upper cut values `θ − η`:
+///
+/// ```text
+/// c_aa = A² + r(a) A,   c_bb = B² − r(b) B,   c_ab = −A B,   r = f'/f
+/// ```
+///
+/// with `A = f(a)/p_c`, `B = f(b)/p_c` ([`Cats`]); a side the class does not
+/// have reads 0. Positive semi-definite for a log-concave `f` (Pratt 1981).
+fn observed(link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats, c: usize) -> (f64, f64, f64) {
+    let q = theta.len();
+    let (a, b) = (cats.a[c], cats.b[c]);
+    let caa = if c > 0 {
+        a * a + link.dlnf(theta[c - 1] - eta) * a
+    } else {
+        0.0
+    };
+    let cbb = if c < q {
+        b * b - link.dlnf(theta[c] - eta) * b
+    } else {
+        0.0
+    };
+    (caa, cbb, -a * b)
+}
+
+/// `d'O_c d` ([`observed`]), the slopes' part of `d` moving the row's index
+/// by `deta`.
+fn observed_along(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    c: usize,
+    deta: f64,
+    d: &[f64],
+) -> f64 {
+    let q = theta.len();
+    let (caa, cbb, cab) = observed(link, theta, eta, cats, c);
+    let da = if c > 0 { d[c - 1] - deta } else { 0.0 };
+    let db = if c < q { d[c] - deta } else { 0.0 };
+    caa * da * da + cbb * db * db + 2.0 * cab * da * db
 }
 
 /// A step `t Δ` solved in `θ`, mapped to the stored parameters (the module
@@ -534,7 +692,7 @@ impl Problem<'_> {
     /// it at a decrement below [`DECREMENT_CONVERGED`] of it.
     pub(crate) fn fit(&self, start: &[f64]) -> Fitted {
         let m = self.m();
-        let scale = self.v.iter().sum::<f64>() + self.prior.weight;
+        let scale = self.v.iter().sum::<f64>() + self.prior.rows;
         let (mut theta, mut cats) = (Vec::new(), Cats::default());
         let (mut g, mut gram, mut h, mut l, mut d, mut cand) = (
             Vec::new(),
@@ -550,9 +708,16 @@ impl Problem<'_> {
         while passes < FIT_PASSES {
             passes += 1;
             self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut gram);
+            // The objective's own curvature: the rows' information and the
+            // prior's part of the objective (its pseudo-rows by their own
+            // curvature, the ridge at its age). The rest of the solve's
+            // matrix, `(R m − K) I(x̄)`, damps the one pass and is in no
+            // objective; here it would make the scoring converge only
+            // linearly, stalling at the objective's rounding with the fit a
+            // few `1e-8` from its optimum, where the features' order moves it.
             h.clone_from(&gram);
             self.prior
-                .info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
+                .objective_info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
             if !factor(&h, m, &mut l) {
                 break;
             }
@@ -619,54 +784,55 @@ pub(crate) fn along(c: &Cats, k: usize, q: usize, deta: f64, d: &[f64]) -> f64 {
 }
 
 impl Prior<'_> {
-    /// The prior's slope along `Δ` at `(θ, β) + t Δ`, `θ_t` in `th`:
-    /// `π'(t) = (R m / C) Σ_c s_c(x̄)'Δ − Σ_i P_i (β_i + t Δβ_i) Δβ_i`,
-    /// `−∞` where a class has no probability at the mean row there (`ln p_c`
-    /// is `−∞`: the root lies before). `eta0` and `deta` the mean row's
-    /// index at `t = 0` and its move along `Δ`, `rb` and `rd` the ridge's
-    /// `Σ P_i β_i Δβ_i` and `Σ P_i Δβ_i²`.
+    /// The top-up's slope along `Δ` at `(θ, β) + t Δ`, `θ_t` in `th`:
+    /// `Σ_c κ_c s_c(x̄)'Δ`, `−∞` where a class it holds has no probability at
+    /// the mean row there (`ln p_c` is `−∞`: the root lies before). `eta0`
+    /// and `deta` the mean row's index at `t = 0` and its move along `Δ`.
     #[allow(clippy::too_many_arguments)]
-    fn slope_at(
+    fn top_up_slope(
         &self,
         link: OrdinalLink,
         th: &[f64],
         t: f64,
         eta0: f64,
         deta: f64,
-        (rb, rd): (f64, f64),
         d: &[f64],
         c: &mut Cats,
     ) -> f64 {
         let q = th.len();
         c.eval(link, th, eta0 + t * deta);
         let mut s = 0.0;
-        for k in 0..=q {
+        for (k, &w) in self.kappa.iter().enumerate() {
+            if w <= 0.0 {
+                continue;
+            }
             if !c.scored(k) {
                 return f64::NEG_INFINITY;
             }
-            s += along(c, k, q, deta, d);
+            s += w * along(c, k, q, deta, d);
         }
-        self.weight / (q + 1) as f64 * s - (rb + t * rd)
+        s
     }
 }
 
 /// The exact step's scale along the Fisher direction `Δ` (`ordinal`'s
 /// module docs, *The exact row step*): the `t` in `(0, 1]` that maximizes
-/// the row's own log-likelihood and the prior, each read exactly, beside
-/// the quadratic that stands for the past rows,
+/// the row's own log-likelihood and the top-up's pseudo-rows, each read
+/// exactly, beside the quadratic that stands for the rest of `H` (the past
+/// rows `λG`, the rest of the prior's pseudo-rows and its ridge),
 ///
 /// ```text
-/// ψ(t) = w ln p_y(φ + tΔ) + π(φ + tΔ) − ½ t² Δ'λGΔ + t (g − w s − ∇π)'Δ
+/// ψ(t) = w ln p_y(φ + tΔ) + Σ_c κ_c ln p_c(x̄; φ + tΔ)
+///        + t (g − w s_y − Σ_c κ_c s_c(x̄))'Δ − ½ t² Δ'(H − w I − Σ_c κ_c O_c)Δ
 /// ```
 ///
 /// `cats` the row's categories at `φ` (`θ`, `η`, `β`), `g` the step's whole
-/// gradient (the row's weighted score `w s` and the prior's `∇π` in it),
-/// `past` the past rows' `Δ'λGΔ`, `w` the row's weight and `y` its class.
-/// `ψ` is concave (each `ln p_c` is in `(θ, η)` for a log-concave `F`,
-/// Pratt 1981, and the ridge is a negative quadratic), and `ψ'(0) = g'Δ >
-/// 0`, so `t` is 1 where `ψ'(1) ≥ 0`, which is the Fisher step to the bit,
-/// and otherwise the root of `ψ'` in `(0, 1)`, found by regula falsi (the
-/// Illinois form) within its bracket.
+/// gradient, `row_info` the row's own `Δ'IΔ` at weight 1, `w` the row's
+/// weight and `y` its class; `Δ'HΔ = g'Δ`, `Δ = H⁻¹g`. `ψ` is concave (each
+/// `ln p_c` is in `(θ, η)` for a log-concave `F`, Pratt 1981), and `ψ'(0) =
+/// g'Δ > 0`, so `t` is 1 where `ψ'(1) ≥ 0`, which is the Fisher step to the
+/// bit, and otherwise the root of `ψ'` in `(0, 1)`, found by regula falsi
+/// (the Illinois form) within its bracket.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn exact_scale(
     link: OrdinalLink,
@@ -677,7 +843,7 @@ pub(crate) fn exact_scale(
     x: &[f64],
     d: &[f64],
     g: &[f64],
-    past: f64,
+    row_info: f64,
     w: f64,
     y: usize,
     prior: &Prior<'_>,
@@ -692,23 +858,32 @@ pub(crate) fn exact_scale(
     let (th, c, cp) = scratch;
     let eta_p = prior.eta(beta);
     let deta_p: f64 = prior.mean.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
-    let ridge = prior
-        .ridge
-        .iter()
-        .zip(beta.iter().zip(&d[q..]))
-        .fold((0.0, 0.0), |(rb, rd), (r, (b, di))| {
-            (rb + r * b * di, rd + r * di * di)
-        });
-    let pi0 = prior.slope_at(link, theta, 0.0, eta_p, deta_p, ridge, d, cp);
-    if !pi0.is_finite() {
+    let held = prior.top_up() > 0.0;
+    let (k0, ko) = if held {
+        cp.eval(link, theta, eta_p);
+        let ko: f64 = prior
+            .kappa
+            .iter()
+            .enumerate()
+            .filter(|&(_, &k)| k > 0.0)
+            .map(|(cl, &k)| k * observed_along(link, theta, eta_p, cp, cl, deta_p, d))
+            .sum();
+        (
+            prior.top_up_slope(link, theta, 0.0, eta_p, deta_p, d, cp),
+            ko,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    if !k0.is_finite() {
         return 1.0;
     }
-    // The past rows' curvature, never below 0: `ψ` stays concave.
-    let h0 = if past > 0.0 { past } else { 0.0 };
-    let rest = gd - w * along(cats, y, q, deta, d) - pi0;
-    // `ψ'(t)`, `−∞` where the row's class, or a class at the prior's mean
-    // row, has no probability there (a gap closed past it): the root lies
-    // before.
+    // The rest of `H`'s curvature, never below 0: `ψ` stays concave.
+    let h0 = (gd - w * row_info - ko).max(0.0);
+    let rest = gd - w * along(cats, y, q, deta, d) - k0;
+    // `ψ'(t)`, `−∞` where the row's class, or a class the top-up holds at
+    // the mean row, has no probability there (a gap closed past it): the
+    // root lies before.
     let mut slope = |t: f64| {
         th.clear();
         th.extend(theta.iter().zip(d).map(|(a, b)| a + t * b));
@@ -716,8 +891,12 @@ pub(crate) fn exact_scale(
         if !c.scored(y) {
             return f64::NEG_INFINITY;
         }
-        let pi = prior.slope_at(link, th, t, eta_p, deta_p, ridge, d, cp);
-        w * along(c, y, q, deta, d) + pi - t * h0 + rest
+        let k = if held {
+            prior.top_up_slope(link, th, t, eta_p, deta_p, d, cp)
+        } else {
+            0.0
+        };
+        w * along(c, y, q, deta, d) + k - t * h0 + rest
     };
     let f1 = slope(1.0);
     if f1 >= 0.0 || f1.is_nan() {

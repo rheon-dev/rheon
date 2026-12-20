@@ -93,6 +93,18 @@ impl OrdinalLink {
         }
     }
 
+    /// `f'(u)/f(u)`, the log density's slope: `−tanh(u/2)` (logit), `−u`
+    /// (probit), `1 − e^u` (cloglog). A pseudo-row's own curvature reads it
+    /// (`fit::Prior::info_into`).
+    #[inline]
+    pub(crate) fn dlnf(self, u: f64) -> f64 {
+        match self {
+            Self::Logit => -(0.5 * u).tanh(),
+            Self::Probit => -u,
+            Self::Cloglog => 1.0 - u.exp(),
+        }
+    }
+
     /// `F⁻¹(p)` for `p` in `(0, 1)`: the start's thresholds.
     pub(crate) fn quantile(self, p: f64) -> f64 {
         match self {
@@ -158,6 +170,9 @@ mod tests {
                     "{link:?} {u}: {d} {}",
                     ld.exp()
                 );
+                // `f'/f`, the log density's slope, by central differences.
+                let r = (link.logs(u + h).2 - link.logs(u - h).2) / (2.0 * h);
+                assert!((r - link.dlnf(u)).abs() < 1e-7, "{link:?} {u}: {r}");
                 // The quantile where `F(u)` keeps the digits to invert.
                 if ls > -20.0 {
                     let p = lf.exp();

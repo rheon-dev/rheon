@@ -19,7 +19,9 @@ pub struct OrdinalSpec {
     /// `"cloglog"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    /// The prior's pseudo-rows, above 0 (default 1).
+    /// The prior's strength in rows, above 0 (default 1): each class
+    /// topped up to `ridge / C` rows, and a ridge of `ridge` rows on the
+    /// slopes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ridge: Option<f64>,
     /// A column added to each row's linear predictor, `η = x'β + o`, read

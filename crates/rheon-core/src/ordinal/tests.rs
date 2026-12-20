@@ -219,7 +219,7 @@ fn moments(data: &[(Vec<f64>, usize)], k: usize, offset: bool) -> (Vec<f64>, Vec
 }
 
 /// The buffer of `data` at unit weights, as a refit holds it.
-fn buffer(data: &[(Vec<f64>, usize)], offset: bool) -> Vec<f64> {
+pub(super) fn buffer(data: &[(Vec<f64>, usize)], offset: bool) -> Vec<f64> {
     let mut rows = Vec::new();
     for (x, y) in data {
         rows.extend_from_slice(x);
@@ -233,6 +233,18 @@ fn buffer(data: &[(Vec<f64>, usize)], offset: bool) -> Vec<f64> {
 
 /// The batch fit at unit weights and the default prior, with its `H =
 /// G + P` dense.
+/// The top-up the model's prior gives these rows at unit weights: each
+/// class's pseudo-rows `max(R/C − n_c, 0)`.
+fn top_up(c: &OrdinalCfg, data: &[(Vec<f64>, usize)]) -> Vec<f64> {
+    let mut n = vec![0.0; c.n_classes];
+    for (_, y) in data {
+        n[*y] += 1.0;
+    }
+    let mut kappa = Vec::new();
+    Ordinal::kappa_into(c, 1.0, &n, 1.0, &mut kappa);
+    kappa
+}
+
 fn batch(
     data: &[(Vec<f64>, usize)],
     link: OrdinalLink,
@@ -248,6 +260,7 @@ fn batch(
     };
     let mut ridge = Vec::new();
     Ordinal::ridge_into(&c, 1.0, &mean, &spread, &mut ridge);
+    let kappa = top_up(&c, data);
     let rows = buffer(data, offset);
     let v = vec![1.0; data.len()];
     let prob = Problem {
@@ -259,10 +272,12 @@ fn batch(
         width: c.buffer_width(),
         v: &v,
         prior: Prior {
-            weight: c.ridge,
+            kappa: &kappa,
+            rows: c.ridge,
             mean: &mean[..k],
             offset: mean[k],
             ridge: &ridge,
+            age: 1.0,
         },
         frozen: None,
     };
@@ -287,6 +302,7 @@ fn the_batch_fit_is_the_penalized_optimum() {
         let c = cfg(2, 4, link);
         let mut ridge = Vec::new();
         Ordinal::ridge_into(&c, 1.0, &mean, &spread, &mut ridge);
+        let kappa = top_up(&c, &data);
         let rows = buffer(&data, false);
         let v = vec![1.0; data.len()];
         let prob = Problem {
@@ -298,10 +314,12 @@ fn the_batch_fit_is_the_penalized_optimum() {
             width: c.buffer_width(),
             v: &v,
             prior: Prior {
-                weight: 1.0,
+                kappa: &kappa,
+                rows: 1.0,
                 mean: &mean[..2],
                 offset: 0.0,
                 ridge: &ridge,
+                age: 1.0,
             },
             frozen: None,
         };

@@ -3,7 +3,8 @@
 //! committed; a buffer sliding at its room, its frozen sums written;
 //! a start committed after it slid and one committed on its rules (the
 //! buffer freed); the class weights and their decayed sums the gate reads, the offset's
-//! mean, the Kish sums the default floor keeps, and the weights' own size. Kept apart from `state_fixtures.rs` to
+//! mean, the Kish sums the default floor keeps, the weights' own size, and
+//! the ridge's age. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
 use super::*;
@@ -53,6 +54,20 @@ fn the_ordinal_forms_are_written() {
             "{name}: the fit the gate reads its information at"
         );
     }
+    // The ridge's age: aged past 1 once a start has committed under a
+    // decay, whole (1) before.
+    let age = |name: &str| at(&decoded(name), &path(&["ridge_age"])).and_then(rmpv::Value::as_f64);
+    assert_eq!(
+        age("ordinal"),
+        Some(1.0),
+        "the ridge whole during the start"
+    );
+    assert!(
+        names
+            .iter()
+            .any(|n| age(n).is_some_and(|a| a > 0.0 && a < 1.0)),
+        "a committed fixture under a decay holds the ridge's age"
+    );
     // Installed, not committed: the buffer and the try's place in it.
     assert!(flag("ordinal", &["start", "installed"]));
     assert!(!flag("ordinal", &["start", "done"]));

@@ -61,17 +61,18 @@ def ordinal(
         (the standard normal) or ``"cloglog"`` (``1 - exp(-exp(u))``, the
         proportional-hazards model of grouped survival times).
     ``ridge``
-        The prior's strength ``R``, above ``0`` (default ``1``): ``R``
-        pseudo-rows, each of the weights' own size (``1`` at unit weights),
-        spread evenly over the classes at the features' mean, and a ridge on
-        the slopes in units of each feature's spread. It keeps the fit
-        finite where a class is empty or the classes separate. It does not
-        decay: without a half-life it fades beside the rows' weight, and
-        under one it stays ``R`` rows beside the decayed weight, which holds
-        the slopes short of the decayed likelihood's own maximum: 4.8% under
-        the logit at a half-life of 100 rows and 1.8% at 300, 8.9% and 3.4%
-        under the cloglog, and more as the signal grows (26% and 12.5% under
-        the cloglog with the slopes doubled).
+        The prior's strength ``R``, above ``0`` (default ``1``), in rows of
+        the weights' own size (``1`` at unit weights). It keeps the fit
+        finite where a class is empty or the classes separate, in two parts.
+        Each class is topped up to ``R/C`` rows of its own at the features'
+        mean (``C`` the classes), so a class the rows hold at that weight
+        gets none, and one no row has taken gets ``R/C`` of a row, its share
+        that rather than a threshold at infinity. A ridge of ``R`` rows holds
+        the slopes in units of each feature's spread; it ages with the rows
+        once the start has ended, as a row learned then does. Without a
+        half-life the ridge fades beside the rows' weight; under one both
+        parts fade where the classes are all present, and the fit is the
+        decayed likelihood's own maximum.
     ``offset``
         Column added to each row's linear index, ``eta = x' beta +
         offset``, with its coefficient held at ``1``: a known shift of the
@@ -168,8 +169,7 @@ def ordinal(
     the row's own log-likelihood and the prior, each read exactly, beside
     the past rows' quadratic: ``1`` wherever the full step does not
     overshoot. A row's score grows without bound as its class lies further
-    in a tail under ``"probit"`` and ``"cloglog"``, and so does the prior's
-    after a clock gap that forgets the rows.
+    in a tail under ``"probit"`` and ``"cloglog"``.
 
     The start holds its first rows and fits them in a batch (Fisher scoring
     with step halving) at each doubling of their count. It ends once the
@@ -188,8 +188,11 @@ def ordinal(
     effective count of rows in the class, or at or below the threshold,
     and ``M`` all of them), and every cut value ``theta_j - eta`` at the
     row has a standard error at most ``max_se``, read from ``(G + P)^{-1}``
-    as :func:`glm` reads its index's, ``x'beta + o``. A clock gap that forgets
-    the rows withholds until rows return. A start
+    as :func:`glm` reads its index's, ``x'beta + o``. Where the learned rows,
+    decayed by a clock gap or a stretch of null labels, weigh less than one
+    row of their own and less than the row about to be learned, the fit
+    starts again as a new stream does; that row's prediction is the held
+    fit's. A start
     that fills ``max_state_bytes`` before its replay passes keeps the room:
     its oldest rows are frozen as the quadratic their log-likelihood has at
     the batch fit of their time, and freed, until a later try's replay
