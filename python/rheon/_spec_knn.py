@@ -1,4 +1,4 @@
-"""The k-nearest-neighbour builders, :func:`knn_regressor` and
+"""The k-nearest-neighbor builders, :func:`knn_regressor` and
 :func:`knn_classifier`: a part of :mod:`rheon.spec`, split from ``_spec.py``
 to keep it under the repository's file-size cap. Import them from
 :mod:`rheon.spec`.
@@ -87,16 +87,16 @@ def knn_regressor(
     closed: Literal["right", "both"] = "right",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """k nearest neighbours regression over a window of learned rows.
+    """k nearest neighbors regression over a window of learned rows.
 
     Use it for a nonlinear, local estimate that adapts as fast as its window
     turns over: each target is the weighted mean of its ``n_neighbors``
     nearest rows in the window, or the radial basis interpolant through
     them (``aggregation="rbf"``). Each row's estimate equals scikit-learn's
     ``KNeighborsRegressor`` fitted on the window's rows before it, and
-    river's ``KNNRegressor`` over a row window. A window is required: it
-    bounds the state and the search. Use :func:`krls` for a smooth kernel fit
-    of every row, or :func:`ewridge` for a linear one.
+    river's ``KNNRegressor`` over a row window. A window, which bounds the
+    state and the search, is required; use :func:`krls` for a smooth kernel
+    fit of every row, or :func:`ewridge` for a linear one.
 
     .. rubric:: Parameters
 
@@ -104,21 +104,21 @@ def knn_regressor(
     ``group``, ``weight``, ``min_weight``, and diagnostics) are documented in
     :mod:`rheon.spec`. Omitting ``half_life`` and ``lam`` weighs every row in
     the window alike, as scikit-learn does; a ``half_life`` multiplies each
-    neighbour's weight by its decay. Weight-``0`` rows and null targets are
+    neighbor's weight by its decay. Weight-``0`` rows and null targets are
     predicted without entering the window (a row whose targets are all null
-    takes a slot, and is no neighbour of any target).
+    takes a slot, and is no neighbor of any target).
 
     ``targets``
-        Target columns, each estimated from its own neighbours: the rows of
+        Target columns, each estimated from its own neighbors: the rows of
         the window where it is not null.
     ``features``
         Feature columns the distance is taken on, at least one.
     ``n_neighbors``
-        The neighbours an estimate reads, at least ``1``. A target with fewer
+        The neighbors an estimate reads, at least ``1``. A target with fewer
         rows in the window is withheld as ``below_warm_rows``. Default ``5``.
     ``weights``
-        ``"uniform"`` (the default) weighs each neighbour by its row weight;
-        ``"distance"`` also by the inverse of its distance, and a neighbour at
+        ``"uniform"`` (the default) weighs each neighbor by its row weight;
+        ``"distance"`` also by the inverse of its distance, and a neighbor at
         distance ``0`` takes the whole estimate (scikit-learn's rule).
     ``metric``
         ``"euclidean"`` (the default) or ``"manhattan"``, on the scaled
@@ -127,7 +127,7 @@ def knn_regressor(
         One positive scale a feature, its difference divided by it. Default
         ``None``: each feature's weighted standard deviation over the window,
         read at the row (``1`` for a feature constant in the window), so a
-        feature in large units does not decide the neighbours alone.
+        feature in large units does not decide the neighbors alone.
     ``aggregation``
         ``"mean"`` (the default) or ``"rbf"``: scipy's
         ``RBFInterpolator(neighbors=n_neighbors)`` on the scaled features,
@@ -148,8 +148,8 @@ def knn_regressor(
         rest). Default that least, or ``0`` where it is ``-1``.
     ``smoothing``
         Non-negative ridge on the kernel's diagonal; ``0`` (the default)
-        interpolates every neighbour. A neighbour's smoothing is divided by
-        its weight relative to the neighbours' mean.
+        interpolates every neighbor. A neighbor's smoothing is divided by
+        its weight relative to the neighbors' mean.
     ``window_rows``
         Keep the last ``window_rows`` rows of positive weight, at least
         ``n_neighbors``. The window's bytes are checked against
@@ -180,14 +180,14 @@ def knn_regressor(
     ``pred_<t>``
         The estimate of target ``<t>``. Null while the window holds fewer than
         ``n_neighbors`` rows with the target, or where the RBF's system has no
-        single solution (two neighbours at one point without smoothing).
+        single solution (two neighbors at one point without smoothing).
     ``resid_<t>``
         Observed target minus ``pred_<t>``.
     ``weight_sum``
         The window's weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`): ``"below_warm_rows"`` with
-        too few neighbours, ``"not_identified"`` for a singular RBF system.
+        too few neighbors, ``"not_identified"`` for a singular RBF system.
 
     .. rubric:: Raises
 
@@ -197,7 +197,7 @@ def knn_regressor(
     one positive finite value a feature, an RBF setting is given without
     ``aggregation="rbf"``, ``epsilon`` is missing for a kernel that needs it,
     ``degree`` is below the kernel's least, the RBF has more polynomial terms
-    than neighbours, or the window's bytes pass ``max_state_bytes``.
+    than neighbors, or the window's bytes pass ``max_state_bytes``.
 
     .. rubric:: Update equation
 
@@ -214,8 +214,8 @@ def knn_regressor(
         pred_t  = sum_{i in N} omega_i v_i y_it / sum_{i in N} omega_i v_i
 
     Under ``aggregation="rbf"``, with ``z = x / s``, ``phi`` the kernel,
-    ``p_l`` the monomials up to ``degree`` of the neighbours' features
-    centred on their midrange and divided by their half range:
+    ``p_l`` the monomials up to ``degree`` of the neighbors' features
+    centered on their midrange and divided by their half range:
 
     .. code-block:: text
 
@@ -258,7 +258,7 @@ def knn_regressor(
 
     **Cost and memory.** A row scans the window, ``O(W p)`` for ``W`` rows of
     ``p`` features, its scales' two passes included, and selects each
-    target's neighbours in ``O(W)``; the RBF adds a dense solve of
+    target's neighbors in ``O(W)``; the RBF adds a dense solve of
     ``n_neighbors`` plus its polynomial terms. The state is the window's
     rows, ``8 (p + t + 1)`` bytes each for ``t`` targets, and a 32-byte stamp
     each under ``window_size``: a window of 2,000 rows of 10 features and one
@@ -293,13 +293,13 @@ def knn_classifier(
     closed: Literal["right", "both"] = "right",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """k nearest neighbours classification over a window of learned rows.
+    """k nearest neighbors classification over a window of learned rows.
 
     Use it for class probabilities that follow a boundary of any shape and
     adapt as fast as the window turns over: each class's share of the
-    ``n_neighbors`` nearest labelled rows' weight. Each row's estimate equals
+    ``n_neighbors`` nearest labeled rows' weight. Each row's estimate equals
     scikit-learn's ``KNeighborsClassifier`` fitted on the window's rows
-    before it. A window is required. Use :func:`ew_class` for Gaussian
+    before it. A window is required; use :func:`ew_class` for Gaussian
     classes, or :func:`amf_classifier` for a forest over every row.
 
     .. rubric:: Parameters
@@ -308,7 +308,7 @@ def knn_classifier(
     takes the place of ``targets``. Omitting ``half_life`` and ``lam`` weighs
     every row in the window alike. Weight-``0`` rows are predicted without
     entering the window; a row with a null label takes a slot and is no
-    neighbour.
+    neighbor.
 
     ``features``
         Feature columns the distance is taken on, at least one.
@@ -319,7 +319,7 @@ def knn_classifier(
         ``p_<class>`` fields are written. A value outside them is refused,
         naming the row.
     ``n_neighbors``, ``weights``, ``metric``, ``scale``
-        As :func:`knn_regressor`'s: the neighbours read (default ``5``), their
+        As :func:`knn_regressor`'s: the neighbors read (default ``5``), their
         distance weight (``"uniform"`` or ``"distance"``), the metric
         (``"euclidean"`` or ``"manhattan"``), and the features' scales
         (default the window's own standard deviations).
@@ -335,9 +335,9 @@ def knn_classifier(
     ``class``
         The class of the largest share (the earliest in ``classes`` on a
         tie), an ``Enum`` of ``classes``. Null while the window holds fewer
-        than ``n_neighbors`` labelled rows.
+        than ``n_neighbors`` labeled rows.
     ``p_<class>``
-        Each class's share of the neighbours' weight, summing to ``1``.
+        Each class's share of the neighbors' weight, summing to ``1``.
     ``weight_sum``
         The window's weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``
@@ -356,7 +356,7 @@ def knn_classifier(
 
     .. rubric:: Update equation
 
-    With ``omega_i``, ``d_i``, ``v_i`` and the neighbours ``N`` (the labelled
+    With ``omega_i``, ``d_i``, ``v_i`` and the neighbors ``N`` (the labeled
     rows of least distance) as :func:`knn_regressor` defines them:
 
     .. code-block:: text

@@ -1738,7 +1738,7 @@ CASES: list[Case] = [
         "isotonic",
         {**CLOSE, "targets": ["y"], "features": ["x0"]},
     ),
-    # Neighbours over a row window by inverse Manhattan distance at given
+    # Neighbors over a row window by inverse Manhattan distance at given
     # scales; then the RBF over a clock window under the second stream's
     # keys; then a group run to a close. The classifier by inverse distance
     # over a clock window, then by Manhattan distance at given scales under

@@ -186,17 +186,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
-- **`knn_regressor` and `knn_classifier`, k nearest neighbours over a
-  window** (PLAN 810, with 743's neighbour-only RBF). Each row's estimate is
+- **`knn_regressor` and `knn_classifier`, k nearest neighbors over a
+  window** (PLAN 810, with 743's neighbor-only RBF). Each row's estimate is
   read from the learned rows of a required `window_rows` or `window_size`
   (`closed` as Polars'): the `n_neighbors` nearest, by a brute-force scan,
   ties to the earlier row, at each feature's `scale` or, by default, the
-  window's own weighted standard deviation read at the row. A neighbour
+  window's own weighted standard deviation read at the row. A neighbor
   weighs its row weight, times its decay under a `half_life`, times its
   inverse distance under `weights="distance"`; `metric` is `"euclidean"`
   or `"manhattan"`. The regressor's `aggregation="rbf"` is scipy's
   `RBFInterpolator(neighbors=n_neighbors)` on the scaled features (its
-  eight kernels, `epsilon`, `degree`, `smoothing`, a neighbour's smoothing
+  eight kernels, `epsilon`, `degree`, `smoothing`, a neighbor's smoothing
   divided by its relative weight). The classifier writes `class` and each
   class's share `p_<class>`. Too few rows with a target withholds
   `below_warm_rows`; an RBF system with no single solution
@@ -210,9 +210,9 @@ functions or window operators, outside the `Moves:` grammar.
   `window_rows`, live under `window_size`); two new `ModelState` variants,
   in schema 76, which no release carried. Each row scans the window, so its
   cost is in proportion to the window's rows times the features: on an
-  Apple M4 Pro, ten features and five neighbours, 6.6 µs a row over 500
+  Apple M4 Pro, ten features and five neighbors, 6.6 µs a row over 500
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
-  scan for the window's scales), 31.5 µs for an RBF through 16 neighbours;
+  scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
   `arf_classifier`, `arf_regressor`, `hat_classifier` and `hat_regressor`

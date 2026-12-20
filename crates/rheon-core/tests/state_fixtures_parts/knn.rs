@@ -1,4 +1,4 @@
-//! The forms of the k-nearest-neighbour layouts (PLAN 810): each optional
+//! The forms of the k-nearest-neighbor layouts (PLAN 810): each optional
 //! part frozen non-empty by some fixture of its variant. Kept apart from
 //! `state_fixtures.rs` to hold that file under the repository's source-size
 //! cap.

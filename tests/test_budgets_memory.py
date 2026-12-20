@@ -185,7 +185,7 @@ EXCEPT = {
     "sgt_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "amrules": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "arf_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
-    # Neighbours, not coefficients.
+    # Neighbors, not coefficients.
     "knn_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sarima": ONE_SLOT | NOT_LEAST_SQUARES,
 }

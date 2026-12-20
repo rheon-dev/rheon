@@ -268,7 +268,7 @@ impl Spec {
                 "a kernel fit keeps no linear feature Gram to read one row's leverage from"
             }
             ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_) => {
-                "a nearest-neighbour estimate keeps no feature Gram to read one row's \
+                "a nearest-neighbor estimate keeps no feature Gram to read one row's \
                  leverage from"
             }
             ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {

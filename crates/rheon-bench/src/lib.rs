@@ -162,10 +162,10 @@ pub const MODEL_CASES: &[&str] = &[
     "isotonic",
     // Five features over a window of 500 rows under a decay, the five
     // nearest by the window's own scales: a row's two scans of the window
-    // and the selection of its neighbours (PLAN 810).
+    // and the selection of its neighbors (PLAN 810).
     "knn_regressor",
-    // The same search with the neighbour-only RBF: a thin-plate spline of
-    // degree 1 through 16 neighbours, a 22 x 22 dense solve a row.
+    // The same search with the neighbor-only RBF: a thin-plate spline of
+    // degree 1 through 16 neighbors, a 22 x 22 dense solve a row.
     "knn_regressor_rbf",
     // A VAR(2) of three series with a Granger test, solving every row: a
     // row's ring, the rank-one update of a 10 x 10 Gram, the fit's solve

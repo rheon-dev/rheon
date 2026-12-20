@@ -1,4 +1,4 @@
-//! The window both k-nearest-neighbour models search: its rows, its weights
+//! The window both k-nearest-neighbor models search: its rows, its weights
 //! and its clock, the scale read at a row, and the search ([`super`]'s
 //! equations).
 
@@ -78,12 +78,12 @@ pub(crate) struct Scratch {
     /// Each row's weight over the largest, for the scales.
     pub wn: Vec<f64>,
     /// Each window row's distance key from `from` on (the squared
-    /// distance under the Euclidean metric), NaN where it is no neighbour.
+    /// distance under the Euclidean metric), NaN where it is no neighbor.
     pub dist: Vec<f64>,
-    /// The candidates of a target, then its `k` neighbours first: the
+    /// The candidates of a target, then its `k` neighbors first: the
     /// distance key and the ring index.
     pub cand: Vec<(f64, u32)>,
-    /// The neighbours' weights `a_i`.
+    /// The neighbors' weights `a_i`.
     pub a: Vec<f64>,
     /// A copy of the targets' present counts, for a cut.
     pub present: Vec<usize>,
@@ -494,7 +494,7 @@ impl KnnWindow {
                 let ok = |w: f64| w >= f64::MIN_POSITIVE;
                 let top = ws.iter().copied().filter(|&w| ok(w)).fold(0.0, f64::max);
                 // Each row's weight over the largest, once: NaN for a row
-                // that is no neighbour.
+                // that is no neighbor.
                 s.wn.clear();
                 s.wn.extend(ws.iter().map(|&w| if ok(w) { w / top } else { f64::NAN }));
                 let mut sw = 0.0;
@@ -566,7 +566,7 @@ impl KnnWindow {
 
     /// Every window row's distance key from `from` on to `x`, into
     /// `s.dist` (indexed from `from`), NaN for a row whose kept weight has
-    /// fallen to 0, which is no neighbour.
+    /// fallen to 0, which is no neighbor.
     pub fn search(&self, cfg: &KnnCfg, x: &[f64], from: usize, s: &mut Scratch) {
         self.scale(cfg, from, s);
         let p = cfg.n_features;
@@ -608,7 +608,7 @@ impl KnnWindow {
                 s.dist.push(acc);
             }
         }
-        // A row whose kept weight has fallen to 0 is no neighbour.
+        // A row whose kept weight has fallen to 0 is no neighbor.
         for (d, &w) in s.dist.iter_mut().zip(self.ring.w.range(from..n)) {
             if w < f64::MIN_POSITIVE {
                 *d = f64::NAN;
@@ -616,7 +616,7 @@ impl KnnWindow {
         }
     }
 
-    /// Target `j`'s `k` nearest neighbours among the rows [`Self::search`]
+    /// Target `j`'s `k` nearest neighbors among the rows [`Self::search`]
     /// keyed, into `s.cand[..k]`, nearest first and the earlier in the
     /// window first among equals: `false` where fewer than `k` rows hold
     /// the target.
@@ -641,7 +641,7 @@ impl KnnWindow {
         true
     }
 
-    /// The neighbour's distance from its key.
+    /// The neighbor's distance from its key.
     pub fn distance(cfg: &KnnCfg, key: f64) -> f64 {
         match cfg.metric {
             KnnMetric::Euclidean => key.sqrt(),
@@ -649,10 +649,10 @@ impl KnnWindow {
         }
     }
 
-    /// Each of the `k` neighbours' weight `a_i` into `s.a`, relative to the
+    /// Each of the `k` neighbors' weight `a_i` into `s.a`, relative to the
     /// largest (the module docs): `false` where they sum to nothing a
     /// division can read.
-    pub fn neighbour_weights(&self, cfg: &KnnCfg, s: &mut Scratch) -> bool {
+    pub fn neighbor_weights(&self, cfg: &KnnCfg, s: &mut Scratch) -> bool {
         let k = cfg.n_neighbors;
         let pick = &s.cand[..k];
         let top = pick
@@ -662,7 +662,7 @@ impl KnnWindow {
         s.a.clear();
         s.a.extend(pick.iter().map(|&(_, i)| self.ring.w[i as usize] / top));
         if cfg.weights == KnnWeights::Distance {
-            // scikit-learn's rule: a neighbour at distance 0 (one whose
+            // scikit-learn's rule: a neighbor at distance 0 (one whose
             // inverse distance is infinite) alone, else each by `1 / d_i`,
             // here `d_min / d_i`, the same ratios kept from overflow.
             let (mut zero, mut near) = (false, f64::INFINITY);

@@ -1,4 +1,4 @@
-//! `KnnRegressor` and `KnnClassifier`: k nearest neighbours over the learned
+//! `KnnRegressor` and `KnnClassifier`: k nearest neighbors over the learned
 //! rows of a window, the bank's `knn_regressor` and `knn_classifier`.
 //!
 //! **The window.** The rows learned before the row, of positive weight, held
@@ -17,19 +17,19 @@
 //! s_j = 1 where every row holds the same x_ij (scikit-learn's StandardScaler)
 //! ```
 //!
-//! **The neighbours.** Of the window's rows where target `t` is present, the
+//! **The neighbors.** Of the window's rows where target `t` is present, the
 //! `k = n_neighbors` with the smallest distance to the row's features
 //! (`d_i = sqrt(Σ_j ((x_j - x_ij) / s_j)²)`, or `Σ_j |x_j - x_ij| / s_j`
 //! under `metric = "manhattan"`); among equal distances the row earlier in
 //! the window comes first, as river's `LazySearch` orders them. With fewer
 //! than `k` such rows the target is withheld (the window does not hold the
-//! neighbours its estimate is defined by), as scikit-learn refuses
+//! neighbors its estimate is defined by), as scikit-learn refuses
 //! `n_neighbors` above the rows fitted.
 //!
-//! **The estimate.** Each neighbour weighs `a_i = ω_i v_i`, its row weight
+//! **The estimate.** Each neighbor weighs `a_i = ω_i v_i`, its row weight
 //! decayed to the row, `ω_i = w_i 0.5^(age_i / half_life)` (`w_i` without a
 //! decay), times its distance weight `v_i`: 1 under `weights = "uniform"`,
-//! `1 / d_i` under `"distance"`, where a neighbour at distance 0 takes
+//! `1 / d_i` under `"distance"`, where a neighbor at distance 0 takes
 //! weight 1 and every other 0 (scikit-learn's rule). Then
 //!
 //! ```text
@@ -40,8 +40,8 @@
 //! scikit-learn's `KNeighborsRegressor` / `KNeighborsClassifier` fitted on the
 //! window's rows (scaled the same way) at unit weights and no decay.
 //!
-//! **The neighbour-only RBF** (`aggregation = "rbf"`, the regressor's): the
-//! radial basis interpolant through the `k` neighbours alone, scipy's
+//! **The neighbor-only RBF** (`aggregation = "rbf"`, the regressor's): the
+//! radial basis interpolant through the `k` neighbors alone, scipy's
 //! `RBFInterpolator(neighbors=k)`, on the scaled features `z = x / s`:
 //!
 //! ```text
@@ -51,16 +51,16 @@
 //! ```
 //!
 //! with `p_l` the monomials up to `degree`, and `shift` and `half_range` the
-//! neighbours' midrange and half range per feature (1 where it is 0). The
-//! smoothing of a neighbour is divided by its relative weight, so a weighted
-//! ridge: at `smoothing = 0` the interpolant passes through every neighbour
+//! neighbors' midrange and half range per feature (1 where it is 0). The
+//! smoothing of a neighbor is divided by its relative weight, so a weighted
+//! ridge: at `smoothing = 0` the interpolant passes through every neighbor
 //! and the weights do not enter. A system that is singular at the rounding
-//! (two neighbours at one point under no smoothing) withholds the target as
+//! (two neighbors at one point under no smoothing) withholds the target as
 //! not identified.
 //!
 //! **`n_eff`** (hard rule 8) is the window's weight before the row's update
 //! and its decay; each target keeps its own over the rows it was present on
-//! (the classifier's: the labelled rows).
+//! (the classifier's: the labeled rows).
 //!
 //! **The cost.** A row is a scan of the window, `O(W p)`, the scale's two
 //! passes included, and a selection of `k` per target, `O(W)`; the RBF adds
@@ -84,14 +84,14 @@ pub use classifier::{KnnClassifier, KnnClassifierCfg};
 pub use rbf::{RbfCfg, RbfKernel};
 pub use regressor::{KnnAggregation, KnnRegressor, KnnRegressorCfg};
 
-/// How a neighbour's distance weighs it: scikit-learn's `weights`.
+/// How a neighbor's distance weighs it: scikit-learn's `weights`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KnnWeights {
-    /// Every neighbour alike (its row weight and decay only).
+    /// Every neighbor alike (its row weight and decay only).
     #[default]
     Uniform,
-    /// By the inverse of its distance; a neighbour at distance 0 alone.
+    /// By the inverse of its distance; a neighbor at distance 0 alone.
     Distance,
 }
 
@@ -146,14 +146,14 @@ impl KnnMetric {
     }
 }
 
-/// The settings both k-nearest-neighbour models share.
+/// The settings both k-nearest-neighbor models share.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnnCfg {
     /// The features distances are taken on (`>= 1`).
     pub n_features: usize,
-    /// The neighbours an estimate reads, `k` (`>= 1`; 5 by default).
+    /// The neighbors an estimate reads, `k` (`>= 1`; 5 by default).
     pub n_neighbors: usize,
-    /// How a neighbour's distance weighs it.
+    /// How a neighbor's distance weighs it.
     pub weights: KnnWeights,
     /// The distance.
     pub metric: KnnMetric,
@@ -225,7 +225,7 @@ impl KnnCfg {
         if self.n_neighbors == 0 {
             return Err(format!(
                 "{kind}: n_neighbors must be at least 1, but it is 0. Give the number of \
-                 neighbours an estimate reads."
+                 neighbors an estimate reads."
             ));
         }
         if let Some(s) = &self.scale {
@@ -272,7 +272,7 @@ impl KnnCfg {
         {
             return Err(format!(
                 "{kind}: window_rows ({n}) is below n_neighbors ({}), so the window never holds \
-                 the neighbours an estimate reads. Give window_rows at least n_neighbors.",
+                 the neighbors an estimate reads. Give window_rows at least n_neighbors.",
                 self.n_neighbors
             ));
         }

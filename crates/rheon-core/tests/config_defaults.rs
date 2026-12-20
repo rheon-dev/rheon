@@ -425,7 +425,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     roundtrip_named(&amfr, "AmfRegressorCfg::default()");
 
     // KnnCfg, KnnRegressorCfg, KnnClassifierCfg, RbfCfg: scikit-learn's
-    // five uniform Euclidean neighbours, river's 50-row window, scipy's
+    // five uniform Euclidean neighbors, river's 50-row window, scipy's
     // thin-plate spline at its least degree and no smoothing.
     let knn = KnnCfg::default();
     assert_eq!(knn.n_features, 1);

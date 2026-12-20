@@ -44,7 +44,7 @@ MODELS = [
     ("ar", {"lags": 1, "ridge": 1e-6}),
     ("krls", {"kernel": "linear", "ridge": 1e-6}),
     ("vector_ar", {"lags": 1, "ridge": 1e-6}),
-    # Neighbours in a window of the last 50 rows, the level feature among
+    # Neighbors in a window of the last 50 rows, the level feature among
     # their distances: the window moves with the level, and its estimate
     # lags it by about half the window, so it misses the sign on the rows
     # that lag puts across zero. At 100 rows those misses, decayed, leave the

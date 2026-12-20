@@ -616,7 +616,7 @@ def specs() -> list[dict]:
             weight="w",
             group="g",
         ),
-        # Neighbours over a clock window under a decay, by inverse distance
+        # Neighbors over a clock window under a decay, by inverse distance
         # at the window's own scales.
         rp.spec.knn_regressor(
             "knn_regressor",

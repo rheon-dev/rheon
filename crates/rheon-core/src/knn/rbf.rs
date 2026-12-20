@@ -1,5 +1,5 @@
-//! The neighbour-only RBF: scipy's `RBFInterpolator(neighbors=k)` on the
-//! `k` neighbours ([`super`]'s equations), its system solved by Gaussian
+//! The neighbor-only RBF: scipy's `RBFInterpolator(neighbors=k)` on the
+//! `k` neighbors ([`super`]'s equations), its system solved by Gaussian
 //! elimination with partial pivoting.
 
 use serde::{Deserialize, Serialize};
@@ -121,7 +121,7 @@ pub struct RbfCfg {
     /// The polynomial's degree, -1 for none; `None` is the kernel's least,
     /// at least 0.
     pub degree: Option<i64>,
-    /// The ridge on the interpolant, `λ` (0: through every neighbour).
+    /// The ridge on the interpolant, `λ` (0: through every neighbor).
     pub smoothing: f64,
 }
 
@@ -199,7 +199,7 @@ impl RbfCfg {
         if !(self.smoothing.is_finite() && self.smoothing >= 0.0) {
             return Err(format!(
                 "{kind}: smoothing must be at least 0 and finite, but it is {}. Give 0 for an \
-                 interpolant through every neighbour.",
+                 interpolant through every neighbor.",
                 self.smoothing
             ));
         }
@@ -207,7 +207,7 @@ impl RbfCfg {
         if m > k {
             return Err(format!(
                 "{kind}: a polynomial of degree {d} in {p} features has {m} terms, more than \
-                 n_neighbors ({k}), so the neighbours cannot identify it. Give n_neighbors at \
+                 n_neighbors ({k}), so the neighbors cannot identify it. Give n_neighbors at \
                  least {m}, or a lower degree."
             ));
         }
@@ -215,7 +215,7 @@ impl RbfCfg {
         let bytes = n.saturating_mul(n).saturating_mul(8);
         if bytes > cap {
             return Err(format!(
-                "{kind}: the RBF's system over {k} neighbours and {m} terms takes {bytes} bytes, \
+                "{kind}: the RBF's system over {k} neighbors and {m} terms takes {bytes} bytes, \
                  past {}. Give fewer n_neighbors, or a higher max_state_bytes.",
                 crate::cap_words::cap_bare(cap)
             ));
@@ -255,13 +255,13 @@ impl RbfCfg {
 
 /// The RBF's working arrays, kept per thread.
 pub(crate) struct Work {
-    /// The neighbours' scaled coordinates, `k × p`.
+    /// The neighbors' scaled coordinates, `k × p`.
     pub z: Vec<f64>,
     /// The query's.
     pub zq: Vec<f64>,
-    /// The neighbours' values of the target.
+    /// The neighbors' values of the target.
     pub y: Vec<f64>,
-    /// Each neighbour's smoothing.
+    /// Each neighbor's smoothing.
     pub lambda: Vec<f64>,
     pub powers: Vec<u32>,
     shift: Vec<f64>,
@@ -285,7 +285,7 @@ impl Work {
         }
     }
 
-    /// The monomial `l` at `z`, on the neighbours' shifted and scaled
+    /// The monomial `l` at `z`, on the neighbors' shifted and scaled
     /// domain.
     fn mono(&self, l: usize, p: usize, z: &[f64]) -> f64 {
         let mut v = 1.0;

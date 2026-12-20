@@ -1084,7 +1084,7 @@ impl AnyModel {
             | AnyModel::Isotonic(_)
             | AnyModel::Krls(_)
             | AnyModel::Dependence(_)
-            // A neighbourhood the RBF cannot pass through is withheld as
+            // A neighborhood the RBF cannot pass through is withheld as
             // not identified, a condition of the rows, no failure.
             | AnyModel::KnnRegressor(_)
             | AnyModel::KnnClassifier(_)
@@ -1256,7 +1256,7 @@ impl AnyModel {
             AnyModel::Spectral(_) => None,
             // Its fit is a curve, read at each row's feature.
             AnyModel::Isotonic(_) => None,
-            // Its estimate is read from the neighbours, no coefficients.
+            // Its estimate is read from the neighbors, no coefficients.
             AnyModel::KnnRegressor(_) | AnyModel::KnnClassifier(_) => None,
             // Its dual weights grow with the dictionary and have no fixed term layout.
             AnyModel::Krls(_) => None,

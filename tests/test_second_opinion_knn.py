@@ -2,7 +2,7 @@
 estimate against scikit-learn's ``KNeighborsRegressor`` and
 ``KNeighborsClassifier`` fitted on the window's rows before it, river's
 ``KNNRegressor`` over the same row window, row for row, and scipy's
-``RBFInterpolator(neighbors=k)`` for the neighbour-only RBF. The Rust side
+``RBFInterpolator(neighbors=k)`` for the neighbor-only RBF. The Rust side
 of the same definitions is ``crates/rheon-core/src/knn/tests.rs`` and
 ``oracle_tests.rs``.
 """
@@ -103,7 +103,7 @@ def test_the_classifier_is_scikit_learns_on_the_window(weights: str) -> None:
 def test_the_regressor_is_rivers_row_for_row() -> None:
     """river's ``KNNRegressor`` over a ``LazySearch`` of ``W`` rows, learning
     one row at a time, at given unit scales (river scales nothing): the same
-    neighbours, ties to the older row, and the same inverse-distance mean.
+    neighbors, ties to the older row, and the same inverse-distance mean.
     river predicts from fewer than ``K`` rows and 0 from none, where the
     model withholds: only the rows with ``K`` in the window are compared."""
     x, y = _stream(3)
@@ -143,11 +143,11 @@ def test_the_regressor_is_rivers_row_for_row() -> None:
         ("inverse_quadratic", 2.0, -1, 0.0),
     ],
 )
-def test_the_rbf_is_scipys_through_the_neighbours(
+def test_the_rbf_is_scipys_through_the_neighbors(
     kernel: str, epsilon: float | None, degree: int | None, smoothing: float
 ) -> None:
     """scipy's ``RBFInterpolator(neighbors=k)`` on the window's scaled rows:
-    the interpolant through each row's ``k`` nearest, its polynomial centred
+    the interpolant through each row's ``k`` nearest, its polynomial centered
     and scaled on them. Within 1e-10 relative (2e-12 measured): the two solve the same system
     by different factorisations (partial pivoting here, LAPACK's symmetric
     indefinite one there)."""

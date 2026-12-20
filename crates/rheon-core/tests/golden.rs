@@ -1623,9 +1623,9 @@ fn isotonic_golden() {
 }
 
 /// `knn_regressor` over the 60 rows five times: uniform Euclidean
-/// neighbours on the window's own scale in a row window, distance weights
+/// neighbors on the window's own scale in a row window, distance weights
 /// on the Manhattan metric at given scales, and a clock window whose rows
-/// repeat (a neighbour at distance 0). No decay and no kernel: square
+/// repeat (a neighbor at distance 0). No decay and no kernel: square
 /// roots and quotients alone, so the same bits everywhere.
 #[test]
 fn knn_regressor_golden() {
@@ -1684,7 +1684,7 @@ fn knn_regressor_golden() {
     check_bits("knn_regressor", &got, GOLDEN_KNN_REGRESSOR);
 }
 
-/// The neighbour-only RBF of `knn_regressor`: a thin-plate spline at its
+/// The neighbor-only RBF of `knn_regressor`: a thin-plate spline at its
 /// least degree in a row window, and a Gaussian of degree 0 with smoothing
 /// under a decay in a clock window. The kernels and the decay are the
 /// platform's `ln`, `exp` and `exp2`, so held to the golden files'

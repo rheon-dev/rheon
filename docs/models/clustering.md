@@ -14,7 +14,7 @@ Ten models assign each row to a cluster discovered from features alone or to a s
 | [`hat_classifier`](#hat_classifier--hoeffding-adaptive-tree-classification) | step | leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | class boundaries that move over the stream |
 | [`sgt_classifier`](#sgt_classifier--stochastic-gradient-tree-classification) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear class boundaries split by a test of the log-loss itself |
 | [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | moving class boundaries, voted by a forest |
-| [`knn_classifier`](#knn_classifier--nearest-neighbours-over-a-window) | solve | $O(W k)$ window rows, $O(W k)$ scan | decays each neighbour's weight | exact row or clock window (required) | class boundaries of any shape that move as fast as the window turns over |
+| [`knn_classifier`](#knn_classifier--nearest-neighbors-over-a-window) | solve | $O(W k)$ window rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | class boundaries of any shape that move as fast as the window turns over |
 
 ### `kmeans` — exponentially weighted k-means
 
@@ -751,31 +751,31 @@ tree   classed right after the turn: 0.945
 
 **Against river.** Over 10 seeds of 2,000 rows whose classes swap halfway, tail error `0.050` against river 0.26.1's `0.051`.
 
-### `knn_classifier` — nearest neighbours over a window
+### `knn_classifier` — nearest neighbors over a window
 
 *API:* [`rheon.spec.knn_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.knn_classifier) — *Rust:* [`knn/classifier.rs`](../../crates/rheon-core/src/knn/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#knn_classifier)
 
-k nearest neighbours classification over a window of learned rows: each class's share of the weight of the `n_neighbors` nearest labelled rows.
+k nearest neighbors classification over a window of learned rows: each class's share of the weight of the `n_neighbors` nearest labeled rows.
 
 | property | specification |
 |---|---|
 | **Use when** | Class boundaries are of any shape and move, and the probabilities should follow the last `W` rows; use [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes under a decay, or [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) for a forest over every row. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | As [`knn_regressor`](forecasting-and-trees.md#knn_regressor--nearest-neighbours-over-a-window)'s: an $O(W k)$ scan a row, and $8(k + 2)$ bytes a window row, with a 32-byte stamp each under `window_size`. |
-| **Decay & window** | `window_rows` or `window_size` is required; a `half_life` multiplies each neighbour's weight by its decay. |
-| **Warm-up & gates** | Default `min_weight=0`; fewer than `n_neighbors` labelled rows in the window withholds `below_warm_rows`. |
+| **Cost & state** | As [`knn_regressor`](forecasting-and-trees.md#knn_regressor--nearest-neighbors-over-a-window)'s: an $O(W k)$ scan a row, and $8(k + 2)$ bytes a window row, with a 32-byte stamp each under `window_size`. |
+| **Decay & window** | `window_rows` or `window_size` is required; a `half_life` multiplies each neighbor's weight by its decay. |
+| **Warm-up & gates** | Default `min_weight=0`; fewer than `n_neighbors` labeled rows in the window withholds `below_warm_rows`. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.knn_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#knn_classifier). It takes `label` instead of `targets`, and its parameter names are scikit-learn's `KNeighborsClassifier`'s.
 
 #### The update
 
-With the neighbour weights $\omega_i v_i$ and the neighbours $N$ (the labelled rows of least scaled distance, ties to the earlier row) as `knn_regressor` defines them:
+With the neighbor weights $\omega_i v_i$ and the neighbors $N$ (the labeled rows of least scaled distance, ties to the earlier row) as `knn_regressor` defines them:
 
 ```math
 p(c) = \frac{\sum_{i \in N,\, y_i = c} \omega_i v_i}{\sum_{i \in N} \omega_i v_i}, \qquad \text{class} = \arg\max_c p(c)
 ```
 
-the first class in `classes` on a tie. A row with a null label takes its slot in the window and is no neighbour.
+the first class in `classes` on a tie. A row with a null label takes its slot in the window and is no neighbor.
 
 #### Notes
 

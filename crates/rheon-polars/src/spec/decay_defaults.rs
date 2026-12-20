@@ -40,7 +40,7 @@ impl Spec {
                 // fit, scikit-learn's on every row learned, and a SARIMA
                 // estimate, statsmodels' on every row. So is a `garch`, whose
                 // recursive QML weighs every row learned alike without one,
-                // and a nearest-neighbour estimate, scikit-learn's on the
+                // and a nearest-neighbor estimate, scikit-learn's on the
                 // window's rows, which its window bounds.
                 ModelKind::DdSketch { .. }
                 | ModelKind::TDigest { .. }

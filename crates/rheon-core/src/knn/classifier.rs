@@ -1,4 +1,4 @@
-//! `KnnClassifier`: the class shares of the `k` nearest labelled neighbours
+//! `KnnClassifier`: the class shares of the `k` nearest labeled neighbors
 //! in the window ([`super`]'s equations). Its outputs are the class, then
 //! each class's share, as the other classifiers write them.
 
@@ -40,7 +40,7 @@ impl KnnClassifierCfg {
     }
 }
 
-/// k nearest neighbours classification over a window (the module's
+/// k nearest neighbors classification over a window (the module's
 /// equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnnClassifier {
@@ -66,8 +66,8 @@ impl KnnClassifier {
         self.win.weights_handed(&self.cfg.knn, &mut Vec::new())
     }
 
-    /// The weight of the window's labelled rows.
-    pub fn labelled_weight(&self) -> f64 {
+    /// The weight of the window's labeled rows.
+    pub fn labeled_weight(&self) -> f64 {
         self.win.target_weight(0)
     }
 
@@ -121,7 +121,7 @@ impl KnnClassifier {
             out.withhold(Reason::WarmRows);
             return;
         }
-        if !win.neighbour_weights(knn, s) {
+        if !win.neighbor_weights(knn, s) {
             out.withhold(Reason::NotIdentified);
             return;
         }

@@ -1,4 +1,4 @@
-//! Core state fixture cases for the k-nearest-neighbour models
+//! Core state fixture cases for the k-nearest-neighbor models
 //! (`knn_regressor`, `knn_classifier`, PLAN 810): a row window full and
 //! turning over, a decay past an origin's move, the RBF in a clock window
 //! with a target that joins late, a clock window learned out of stamp order
@@ -44,7 +44,7 @@ fn restore_late(s: &State) -> Result<Box<dyn Run>, String> {
 }
 
 /// Three classes read off the features, so every class holds a share and
-/// its neighbours find it: `[a > b] + [a - b > 0.6]`, nulls kept.
+/// its neighbors find it: `[a > b] + [a - b > 0.6]`, nulls kept.
 struct FeatureClass(KnnClassifier);
 
 impl Run for FeatureClass {
@@ -150,7 +150,7 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Linear(2),
             70
         ),
-        // The neighbour-only RBF in a clock window under a decay, the
+        // The neighbor-only RBF in a clock window under a decay, the
         // second target joining late: a stamp a row, a target's weight
         // over the rows it is present on.
         case!(

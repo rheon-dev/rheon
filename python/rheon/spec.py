@@ -531,7 +531,7 @@ A standard regression spec writes (for each target ``<t>``):
     reasons appear: ``below_warm_rows`` (seeding or initial warm-up rows in
     ``kmeans``, ``hmm``, ``bocpd``, ``kalman``, ``garch``, ``deco``, ``holt``,
     ``ar``, ``vector_ar``, ``sarima``, tree/anomaly models, or a
-    nearest-neighbour model whose window holds fewer than ``n_neighbors``
+    nearest-neighbor model whose window holds fewer than ``n_neighbors``
     rows),
     ``ill_conditioned`` (singular or near-singular system in ``ewridge``,
     ``krls``, or ``gmm``), ``unstable_rate`` (legacy ``sgd`` step-rate guard),

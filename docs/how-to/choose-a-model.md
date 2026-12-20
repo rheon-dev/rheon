@@ -90,7 +90,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `amf_regressor` | the target is nonlinear and smooth, and you want the depth chosen by the data rather than a split test |
 | `hat_regressor` | the target is nonlinear and its relationship to the features changes abruptly, so a tree must replace its stale branches |
 | `sgt_regressor` | the target is nonlinear and you want each split, and each step of a leaf, made by a test of the squared loss itself |
-| `knn_regressor` | the target is a local nonlinear function of a few features and the estimate should follow the last rows of a window, by its nearest neighbours or an interpolant through them |
+| `knn_regressor` | the target is a local nonlinear function of a few features and the estimate should follow the last rows of a window, by its nearest neighbors or an interpolant through them |
 | `amrules` | the target is nonlinear and you want the fit as readable rules, each a conjunction of thresholds with its own model |
 | `arf_regressor` | the target is nonlinear and its form changes abruptly, and you want a forest's average rather than one tree |
 
@@ -132,7 +132,7 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | `hat_classifier` | supervised classification whose class boundaries move over the stream, so a tree must replace its stale branches (reads `label=`) |
 | `sgt_classifier` | supervised classification where you want each split, and each step of a leaf, made by a test of the log-loss itself (reads `label=`) |
 | `arf_classifier` | supervised classification whose class boundaries move over the stream, voted by a forest of trees each replaced on drift (reads `label=`) |
-| `knn_classifier` | supervised classification by the nearest neighbours in a window, for boundaries of any shape that move as fast as the window turns over (reads `label=`) |
+| `knn_classifier` | supervised classification by the nearest neighbors in a window, for boundaries of any shape that move as fast as the window turns over (reads `label=`) |
 | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |
 | `half_space_trees` | fast streaming anomaly detection with explicit `limits` or bounds learned from the opening window |
 | `random_cut_forest` | streaming anomaly detection when feature ranges drift over time or multi-row patterns matter |

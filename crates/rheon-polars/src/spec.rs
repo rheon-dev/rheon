@@ -2525,11 +2525,11 @@ pub enum ModelKind {
     /// `rheon_core::ArfRegressor`.
     #[serde(rename = "arf_regressor")]
     ArfRegressor(ArfRegressorSpec),
-    /// k nearest neighbours regression over a window
+    /// k nearest neighbors regression over a window
     /// (`rheon_core::KnnRegressor`).
     #[serde(rename = "knn_regressor")]
     KnnRegressor(KnnRegressorSpec),
-    /// k nearest neighbours classification over a window
+    /// k nearest neighbors classification over a window
     /// (`rheon_core::KnnClassifier`).
     #[serde(rename = "knn_classifier")]
     KnnClassifier(KnnClassifierSpec),

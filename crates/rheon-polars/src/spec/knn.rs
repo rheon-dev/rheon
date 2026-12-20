@@ -1,4 +1,4 @@
-//! The k-nearest-neighbour specs (`knn_regressor`, `knn_classifier`): their
+//! The k-nearest-neighbor specs (`knn_regressor`, `knn_classifier`): their
 //! settings, validation, and the `rheon-core` configurations they build
 //! under a decay.
 
@@ -11,15 +11,15 @@ use serde::{Deserialize, Serialize};
 use super::{ModelClosed, ModelKind, Span, Spec};
 
 /// `knn_regressor`'s settings: each target the weighted mean of its `k`
-/// nearest neighbours in the window, or the radial basis interpolant
+/// nearest neighbors in the window, or the radial basis interpolant
 /// through them (`rheon_core::KnnRegressor`, whose docs state the math).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KnnRegressorSpec {
-    /// The neighbours an estimate reads (default `5`).
+    /// The neighbors an estimate reads (default `5`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_neighbors: Option<usize>,
-    /// `"uniform"` (default) or `"distance"`: how a neighbour's distance
+    /// `"uniform"` (default) or `"distance"`: how a neighbor's distance
     /// weighs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weights: Option<String>,
@@ -30,7 +30,7 @@ pub struct KnnRegressorSpec {
     /// window's own weighted standard deviation read at the row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Vec<f64>>,
-    /// `"mean"` (default) or `"rbf"`: the neighbour-only radial basis
+    /// `"mean"` (default) or `"rbf"`: the neighbor-only radial basis
     /// interpolant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aggregation: Option<String>,
@@ -64,13 +64,13 @@ pub struct KnnRegressorSpec {
 }
 
 /// `knn_classifier`'s settings: each class's share of its `k` nearest
-/// neighbours' weight in the window (`rheon_core::KnnClassifier`).
+/// neighbors' weight in the window (`rheon_core::KnnClassifier`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KnnClassifierSpec {
     /// Ordered class labels the label column takes.
     pub classes: Vec<String>,
-    /// The neighbours an estimate reads (default `5`).
+    /// The neighbors an estimate reads (default `5`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_neighbors: Option<usize>,
     /// `"uniform"` (default) or `"distance"`.
@@ -147,8 +147,8 @@ pub fn knn_regressor_cfg(spec: &Spec, decay: Decay) -> Result<KnnRegressorCfg, S
         None | Some("mean") => {
             if let Some((key, _)) = rbf_only.iter().find(|(_, given)| *given) {
                 return Err(format!(
-                    "{KIND}: {key} is a setting of aggregation = \"rbf\", and the aggregation \
-                     is the neighbours' mean. Give aggregation = \"rbf\", or leave {key} out."
+                    "knn_regressor: {key} is a setting of aggregation = \"rbf\", and the aggregation \
+                     is the neighbors' mean. Give aggregation = \"rbf\", or leave {key} out."
                 ));
             }
             KnnAggregation::Mean
@@ -161,7 +161,7 @@ pub fn knn_regressor_cfg(spec: &Spec, decay: Decay) -> Result<KnnRegressorCfg, S
         }),
         Some(other) => {
             return Err(format!(
-                "{KIND}: aggregation must be \"mean\" or \"rbf\", but it is {other:?}. Use one \
+                "knn_regressor: aggregation must be \"mean\" or \"rbf\", but it is {other:?}. Use one \
                  of those words."
             ));
         }

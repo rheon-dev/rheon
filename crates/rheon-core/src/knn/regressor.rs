@@ -1,4 +1,4 @@
-//! `KnnRegressor`: each target's estimate from its `k` nearest neighbours
+//! `KnnRegressor`: each target's estimate from its `k` nearest neighbors
 //! in the window ([`super`]'s equations).
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, che
 
 const KIND: &str = "knn_regressor";
 
-/// How the neighbours' targets make the estimate.
+/// How the neighbors' targets make the estimate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KnnAggregation {
@@ -44,7 +44,7 @@ impl KnnRegressorCfg {
         if self.n_targets == 0 {
             return Err(format!(
                 "{KIND}: it needs at least one target, a column it estimates from the \
-                 neighbours' values. Name the column in targets."
+                 neighbors' values. Name the column in targets."
             ));
         }
         self.knn.validate(KIND, self.n_targets)?;
@@ -52,14 +52,14 @@ impl KnnRegressorCfg {
             if self.knn.weights == KnnWeights::Distance {
                 return Err(format!(
                     "{KIND}: weights = \"distance\" weighs a mean, and aggregation = \"rbf\" \
-                     interpolates through the neighbours instead. Leave weights out under \
+                     interpolates through the neighbors instead. Leave weights out under \
                      aggregation = \"rbf\"."
                 ));
             }
             if self.knn.metric != KnnMetric::Euclidean {
                 return Err(format!(
                     "{KIND}: aggregation = \"rbf\" is radial, in Euclidean distance, so its \
-                     neighbours are the Euclidean nearest. Leave metric out under aggregation \
+                     neighbors are the Euclidean nearest. Leave metric out under aggregation \
                      = \"rbf\"."
                 ));
             }
@@ -69,7 +69,7 @@ impl KnnRegressorCfg {
     }
 }
 
-/// k nearest neighbours regression over a window (the module's equations).
+/// k nearest neighbors regression over a window (the module's equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnnRegressor {
     pub(super) cfg: KnnRegressorCfg,
@@ -143,7 +143,7 @@ impl KnnRegressor {
                 out.withhold(Reason::WarmRows);
                 continue;
             }
-            if !win.neighbour_weights(knn, s) {
+            if !win.neighbor_weights(knn, s) {
                 out.pred.push(f64::NAN);
                 out.withhold(Reason::NotIdentified);
                 continue;
@@ -170,7 +170,7 @@ impl KnnRegressor {
         }
     }
 
-    /// Target `j`'s neighbour-only RBF read at `x`.
+    /// Target `j`'s neighbor-only RBF read at `x`.
     fn rbf(
         knn: &KnnCfg,
         rbf: &RbfCfg,
@@ -205,7 +205,7 @@ impl KnnRegressor {
         }
         w.zq.clear();
         w.zq.extend(x.iter().take(p).enumerate().map(|(d, &v)| scaled(v, d)));
-        // The smoothing of each neighbour over its weight relative to their
+        // The smoothing of each neighbor over its weight relative to their
         // mean: a weighted ridge, unmoved by the weights' scale.
         let mean = a.iter().sum::<f64>() / k as f64;
         w.lambda.clear();

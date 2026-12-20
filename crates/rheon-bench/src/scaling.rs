@@ -206,7 +206,7 @@ pub const CELLS: &[Cell] = &[
     cell("isotonic.targets", 1, 8, Pow(1), Pow(1)),
     cell("isotonic.history", 1000, 8, Const, Const),
     // A row scans the window once for its scales and once for each row's
-    // distance, `O(W k)`, and selects each target's neighbours in `O(W)`;
+    // distance, `O(W k)`, and selects each target's neighbors in `O(W)`;
     // the state is the window's rows, `W (k + t + 1)`. A fixed window costs
     // the same at any age (PLAN 810).
     cell("knn_regressor.window", 100, 8, Pow(1), Pow(1)),

@@ -917,7 +917,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
-    # Neighbours over a clock window under a decay, by inverse distance.
+    # Neighbors over a clock window under a decay, by inverse distance.
     (
         "knn_regressor",
         "knn_regressor",

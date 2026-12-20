@@ -21,7 +21,7 @@ import pytest
 
 from rheon import polars as rp
 
-TIER = "mixed"
+TIER = "essential"
 
 
 def _frame(n: int, seed: int, p: int = 2) -> pl.DataFrame:
@@ -84,7 +84,7 @@ def test_a_clock_window_reads_the_definition(
 ) -> None:
     """On an uneven clock with weights and absent targets: the rows inside
     the window at the row's own stamp, scaled by their own weighted spread,
-    each neighbour by its weight and decay."""
+    each neighbor by its weight and decay."""
     df = _frame(150, seed=3)
     y = df["y"].to_numpy().copy()
     y[[5, 30, 31, 90]] = np.nan
@@ -115,8 +115,8 @@ def test_a_clock_window_reads_the_definition(
 
 
 def test_the_classifier_reads_the_definition_with_null_labels() -> None:
-    """Each class's share of its neighbours' weight, a null label a row that
-    is no neighbour, on a clock window under a decay."""
+    """Each class's share of its neighbors' weight, a null label a row that
+    is no neighbor, on a clock window under a decay."""
     df = _frame(150, seed=4)
     lab = df["lab"].to_list()
     for i in (3, 40, 41, 77):
@@ -217,7 +217,7 @@ def test_a_late_label_sits_in_the_window_at_its_own_time() -> None:
         assert got[i] == pytest.approx(y[near].mean(), rel=1e-12, abs=1e-12), i
 
 
-def test_two_neighbours_at_one_point_withhold_the_interpolant() -> None:
+def test_two_neighbors_at_one_point_withhold_the_interpolant() -> None:
     """The RBF through two rows at one point has no single solution without
     smoothing: that row is withheld as ``not_identified``, and smoothing
     reads it."""

@@ -695,7 +695,7 @@ def clock_specs(draw, model: str, step: int, cap: int):
             kw["window_size"] = steps(1, 60)
             kw["closed"] = draw(st.sampled_from(["right", "both"]))
     elif model in ("knn_regressor", "knn_classifier"):
-        # Neighbours in a window of rows, or of the clock with its edge, each
+        # Neighbors in a window of rows, or of the clock with its edge, each
         # weighed by its decay on the clock or not; the distance weights and
         # the metric drawn, and `knn_regressor`'s interpolant through them.
         if model == "knn_regressor":
@@ -709,7 +709,7 @@ def clock_specs(draw, model: str, step: int, cap: int):
         else:
             kw |= dict(label="lab", classes=["a", "b"], features=["x0", "x1"])
         # An interpolant's polynomial in two features has three terms, which
-        # its neighbours must identify.
+        # its neighbors must identify.
         kw["n_neighbors"] = draw(st.integers(3 if "kernel" in kw else 1, 6))
         if "kernel" not in kw:
             kw["weights"] = draw(st.sampled_from(["uniform", "distance"]))

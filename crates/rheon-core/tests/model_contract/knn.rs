@@ -1,4 +1,4 @@
-// The k-nearest-neighbour models (PLAN 810): their configurations, probes,
+// The k-nearest-neighbor models (PLAN 810): their configurations, probes,
 // predict parity and recovery; their proptests are in `generated.rs`'s
 // block, which `every_model_has_a_proptest` reads.
 
@@ -19,7 +19,7 @@ fn knn_regressor_cfg() -> KnnRegressorCfg {
     }
 }
 
-/// The neighbour-only RBF under a clock window, its edge holding a row
+/// The neighbor-only RBF under a clock window, its edge holding a row
 /// exactly its span old, distance weights left out as the RBF requires.
 fn knn_regressor_rbf_clock() -> KnnRegressorCfg {
     KnnRegressorCfg {

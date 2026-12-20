@@ -854,7 +854,7 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     },
     **{
         ("knn_classifier", s): (
-            "while withheld, as while the window holds fewer than `n_neighbors` labelled rows "
+            "while withheld, as while the window holds fewer than `n_neighbors` labeled rows "
             "(`below_warm_rows`)"
         )
         for s in ("class", "p_<label>")
@@ -1005,7 +1005,7 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "model itself withholds the row, so the gate's reason is the one named. "
         "`not_identified` is a `krls` stream while opening feature scales warm up (when `gamma` "
         "is unset), before the first learned row, or on an empty clock window, a "
-        "`knn_regressor` radial basis system through neighbours at one point with no "
+        "`knn_regressor` radial basis system through neighbors at one point with no "
         "smoothing, which has no single solution, a `garch` start "
         "whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "

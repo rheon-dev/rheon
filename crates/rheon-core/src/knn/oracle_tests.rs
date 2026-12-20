@@ -1,4 +1,4 @@
-//! The neighbour-only RBF against its system built from the definition and
+//! The neighbor-only RBF against its system built from the definition and
 //! solved by faer's partial-pivot LU (`crate::oracle`), which shares no
 //! arithmetic with the model's elimination.
 
@@ -160,7 +160,7 @@ fn the_rbf_is_its_system_for_every_kernel() {
 }
 
 #[test]
-fn neighbours_at_one_point_without_smoothing_are_not_identified() {
+fn neighbors_at_one_point_without_smoothing_are_not_identified() {
     let mut m = KnnRegressor::new(KnnRegressorCfg {
         knn: KnnCfg {
             n_features: 1,

@@ -1,5 +1,5 @@
-//! The k-nearest-neighbour models against their definition written out
-//! longhand: the window, the scale, the neighbours by a stable sort, the
+//! The k-nearest-neighbor models against their definition written out
+//! longhand: the window, the scale, the neighbors by a stable sort, the
 //! weights and the estimate, recomputed from the rows at every row.
 
 use super::*;
@@ -76,9 +76,9 @@ fn scales(cfg: &KnnCfg, win: &[&Row], om: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// The `k` neighbours of target `j` (window index, distance, `a_i`), or
+/// The `k` neighbors of target `j` (window index, distance, `a_i`), or
 /// `None` short of `k`.
-fn neighbours(
+fn neighbors(
     cfg: &KnnCfg,
     win: &[&Row],
     om: &[f64],
@@ -165,7 +165,7 @@ fn run_regressor(cfg: KnnRegressorCfg, n: usize, seed: u64) -> usize {
             got.n_eff
         );
         for j in 0..t {
-            let want = match neighbours(&cfg.knn, &win, &om, &x, j) {
+            let want = match neighbors(&cfg.knn, &win, &om, &x, j) {
                 None => f64::NAN,
                 Some(nb) => {
                     let (num, den) = nb.iter().fold((0.0, 0.0), |(a, b), &(i, _, w)| {
@@ -247,7 +247,7 @@ fn ties_go_to_the_row_earlier_in_the_window() {
 }
 
 #[test]
-fn a_neighbour_at_distance_zero_takes_the_whole_weight_under_distance() {
+fn a_neighbor_at_distance_zero_takes_the_whole_weight_under_distance() {
     let cfg = KnnRegressorCfg {
         knn: KnnCfg {
             n_neighbors: 2,
@@ -268,7 +268,7 @@ fn a_neighbour_at_distance_zero_takes_the_whole_weight_under_distance() {
 }
 
 #[test]
-fn fewer_rows_than_neighbours_withholds_as_warming() {
+fn fewer_rows_than_neighbors_withholds_as_warming() {
     let mut m = KnnRegressor::new(KnnRegressorCfg {
         knn: base(1),
         ..KnnRegressorCfg::default()
@@ -399,9 +399,9 @@ fn the_classifier_writes_each_class_share_and_the_first_class_on_a_tie() {
     t.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
     t.step(&[2.0], &[Some(0.0)], 1.0, 1.0);
     assert_eq!(t.predict(&[0.0], 1.0).pred, vec![0.0, 0.5, 0.5]);
-    // An unlabelled row holds a slot and votes in none.
+    // An unlabeled row holds a slot and votes in none.
     t.step(&[0.0], &[None], 1.0, 1.0);
-    assert_eq!(t.labelled_weight(), 2.0);
+    assert_eq!(t.labeled_weight(), 2.0);
     assert_eq!(t.n_eff(), 3.0);
     let r = KnnClassifier::restore(&t.state()).unwrap();
     assert_eq!(r, t);
