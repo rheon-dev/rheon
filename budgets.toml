@@ -116,15 +116,20 @@ budget = 2171070
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
-what = "glm, Poisson, 20 features, ridge 1, the default refit of the first 210 rows in the warm-up: AnyModel::step_into, into one kept Step"
+what = "glm, Poisson, 20 features, ridge 1, the block after the default adaptive refit has committed (the setup asserts it): AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 budget = 72847844
 [instructions.expectile_k20]
-what = "expectile at 0.9, 20 features, half-life 1000, the default refit of the first 210 rows in the warm-up: AnyModel::step_into, into one kept Step"
+what = "expectile at 0.9, 20 features, half-life 1000, the block after the default adaptive refit has committed, at least 2,000 rows in (the setup asserts it): AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 budget = 40491026
+
+[instructions.expectile_k20_slide]
+what = "expectile_k20's model and rows, the block from the first row whose adaptive refit has reached its room with the replay not passed, sliding to its end (the setup and tests/workloads.rs assert it): AnyModel::step_into, into one kept Step"
+
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.expectile_window]
 what = "expectile at 0.9, 5 features, a window of 500 rows refit exactly on every row, warm-started: AnyModel::step_into, into one kept Step"
 budget = 849639140

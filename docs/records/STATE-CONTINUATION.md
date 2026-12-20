@@ -2943,7 +2943,11 @@ room flag) are inside schema 76, which no release carried, and the current
 sets were regenerated with a `glm_slide` case. `tests/test_released_state.py`
 holds it (`REPLAYED`, checked by `_own_size`; `full_glm` by its `OWN_SIZE`
 entry, whose floor and break checks leave a row of `OWN_SIZE_GATES` to
-`_own_size`).
+`_own_size`). Since PLAN 827 (`expectile-cost-815`, the same day) a try at the
+decay's plateau commits whatever its replay reads: the probe's
+`full_expectile`, decayed, is on the plateau at its next try and goes on
+as 2.2.0 did, so `REPLAYED` is empty and the measured move above is
+`full_glm`'s alone among the probe's files.
 
 A ninetieth, granted by the user 2026-12-19 ("Exception granted"; the
 user's decision of the same day, "Adaptive everywhere", moves the default,

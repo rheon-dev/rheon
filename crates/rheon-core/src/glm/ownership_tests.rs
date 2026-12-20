@@ -430,3 +430,64 @@ fn under_a_short_half_life_the_plateau_waits_for_the_far_row_to_fade() {
     );
     assert!(off.work.checks.len() < m.work.checks.len());
 }
+
+/// **A plateau try held back latches no replay.** The stream above, its
+/// replay held refusing: the plateau's try that a far row's deletion holds
+/// back leaves the room's later try to read its own replay, so the room,
+/// placed between that try and the next doubling, is reached and counted
+/// (`at_room`) as the same try on the room's own row would be, and commits
+/// there (the inverse link does not slide). Before, the held try latched its
+/// plateau as a passed replay, and the room committed uncounted
+/// (`expectile-cost-815`, Fable's review F3).
+#[test]
+fn a_held_plateau_try_latches_no_replay_for_the_room() {
+    let c = GlmCfg {
+        decay: Decay::Halflife(20.0),
+        ..gamma_adaptive()
+    };
+    let mut rows = canonical_stream(GlmFamily::Gamma, 2.0, 2, 3000, 0.5, 0);
+    rows[0].1 = 1e6;
+    let cut = ADAPTIVE_H_CUT.sqrt();
+    let held_at = |c: &GlmCfg| {
+        let mut m = Glm::new(c.clone()).unwrap();
+        m.work.replay_refused = true;
+        for (x, y) in &rows {
+            let before = m.work.checks.len();
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+            if let Some(k) = m.work.checks.get(before)
+                && k.commit
+                && k.plateau
+                && k.moved > cut
+            {
+                assert!(!m.refit[0].done && !m.refit[0].replayed, "{k:?}");
+                return (k.rows, m);
+            }
+        }
+        panic!("no held plateau try: {:?}", m.work.checks);
+    };
+    let (h, _) = held_at(&c);
+    // The smallest cap whose room is past the held try, under its doubling.
+    let mut capped = c.clone();
+    let mut bytes = 1_000u64;
+    loop {
+        capped.max_state_bytes = Some(bytes);
+        if capped.adaptive_cap_rows() as usize > h {
+            break;
+        }
+        bytes += 100;
+    }
+    let room = capped.adaptive_cap_rows() as usize;
+    assert!(room < 2 * h, "room {room}, held at {h}");
+    let (h_capped, mut m) = held_at(&capped);
+    assert_eq!(h_capped, h);
+    let tries = m.work.checks.len();
+    for (x, y) in &rows[m.refit[0].learned as usize..] {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        if m.refit[0].done {
+            break;
+        }
+    }
+    let r = m.refit_status()[0];
+    assert!(r.done && r.at_room, "room {room}, held at {h}: {r:?}");
+    assert_eq!(m.work.checks.len(), tries, "a doubling's try came first");
+}

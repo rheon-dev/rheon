@@ -92,6 +92,20 @@
 //! the last doubling, not the future: a stream whose order turns only
 //! after a commit is not caught.
 //!
+//! *At the decay's plateau* ([`plateaued`]) the replay holds nothing back.
+//! The rows of the last try then keep at most 7.5% of their weight, so the
+//! one pass run since has all but forgotten the fit it started from:
+//! `b_rec` is the one pass's own lag behind the decayed batch fit, and a
+//! commit's start fades as that try's did, leaving the same lag. Where that
+//! lag sits past the cut on an exchangeable stream the replay never passed,
+//! and the buffer slid for the stream's life at about twice the one pass's
+//! cost a row: `expectile(0.9)` of 20 features under a half-life of 160
+//! rows read 0.40 to 0.69 at every doubling to 43,008 rows, of 60 features
+//! under 800 rows 0.27 to 0.42 to 31,232. A later commit buys nothing
+//! there: under 800 rows the 20-feature one pass stood 0.15 to 0.20 of a
+//! standard error from the decayed batch fit at 6,000 and 8,000 rows
+//! whether it committed at the room (1,474 rows) or a doubling later.
+//!
 //! **The room.** Where the buffer fills the room `max_state_bytes` gives it
 //! with no replay passed, `glm` (under a link defined at 0) and `expectile`
 //! slide: the oldest quarter of the room ([`slide_block`]) is frozen at the
@@ -148,11 +162,11 @@ pub(crate) fn plateaued(kept: f64, kept_mid: f64) -> bool {
 
 /// The learned row, counted from 0, midway through the rows from a try at
 /// `tried` learned rows to the next, at `2 tried`: `tried + tried / 2`,
-/// [`plateaued`]'s `kept_mid` row. Only where the next try is held to the
-/// room is it at fewer rows, and that try commits whatever the plateau
-/// says. A model that keeps the share as a running number (`glm`,
-/// `expectile`) ages its `kept_mid` once its buffer holds more rows than
-/// this.
+/// [`plateaued`]'s `kept_mid` row. A try at the room between doublings
+/// reads no plateau, and the doublings past the room are not held to it, so
+/// every try that reads the plateau is at `2 tried`. A model that keeps the
+/// share as a running number (`glm`, `expectile`) ages its `kept_mid` once
+/// its buffer holds more rows than this.
 pub(crate) fn midway(tried: u32) -> u32 {
     tried.saturating_add(tried / 2)
 }

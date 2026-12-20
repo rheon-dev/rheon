@@ -61,7 +61,11 @@
 //! longer on rows noisier than the family says, where the recursion lags
 //! more. Its cost on an ordinary stream is its first checks: a commit
 //! moves one or two doublings later. It reads the last doubling, not the
-//! next: a stream that turns after its commit is not caught.
+//! next: a stream that turns after its commit is not caught. At the decay's
+//! plateau ([`crate::refit_rule::plateaued`]) it holds nothing back: the
+//! recursion since the last check has all but forgotten that check's fit,
+//! so its replay reads the recursion's own lag, which no later commit
+//! changes ([`crate::refit_rule`], *The replay*).
 //!
 //! **The slide.** A buffer that fills the room with its replay not passed
 //! is not committed whatever its rows say, as it once was: its oldest
@@ -157,7 +161,7 @@ impl Glm {
         };
         let (b, passes) = (b.clone(), *passes);
         if self.refit[j].frozen > 0 {
-            return self.sliding_check(j, cfg_r, b, passes, had_check);
+            return self.sliding_check(j, cfg_r, b, passes, had_check, had_check && plateau_kept);
         }
         // Build Gram at `b` and evaluate row leverages via its Cholesky
         // factor in O(n k² / 2) with zero sorting or heap allocation.
@@ -315,13 +319,25 @@ impl Glm {
         // The replay (the module docs): the recursion run since the last
         // try, from that try's installed fit, against this try's batch fit,
         // in the batch fit's standard errors, `u φ (G + P)⁻¹`. The first try
-        // has no last try to read it from, and does not commit.
+        // has no last try to read it from, and does not commit. At the
+        // decay's plateau it reads the recursion's own lag, which no later
+        // commit changes, and holds nothing back.
         let replay = if had_check {
             crate::refit_rule::replay(&g, &pen, &self.beta[j], &b, unit * phi)
         } else {
             f64::INFINITY
         };
-        let replayed = replay <= crate::refit_rule::REPLAY_CUT;
+        #[cfg(test)]
+        let replay = if self.work.replay_refused {
+            f64::INFINITY
+        } else {
+            replay
+        };
+        // The replay's own reading, which the room's later try takes as
+        // its own; a try held back at the plateau leaves the room to read
+        // its replay (latched below, `replayed`).
+        let passed = replay <= crate::refit_rule::REPLAY_CUT;
+        let replayed = passed || decay_plateau;
         // The check's fit, where its own rows' bulk determines it
         // (`2 edf_alone ≥ edf`) whether or not it commits: the rows
         // that wait for the next check are the recursion's from it, not
@@ -353,9 +369,11 @@ impl Glm {
         let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
         #[cfg(test)]
         let replayed = replayed || self.work.replay_off;
+        #[cfg(test)]
+        let passed = passed || self.work.replay_off;
         let settled = commit && !owned;
         let commit = settled && replayed;
-        self.refit[j].replayed = replayed;
+        self.refit[j].replayed = passed;
         // Install the check's batch fit once its bulk determines it
         // (`edf > 0` and `2 edf_alone >= edf`, plus a positive target for
         // Tweedie), clearing any still-waiting level so the recursion
@@ -392,10 +410,11 @@ impl Glm {
     }
 
     /// A try at a doubling while the buffer slides: the leverages were read
-    /// before the room filled, and at the room only the replay decides. The
-    /// try's fit, of the rows held beside the frozen rows' quadratic, is
-    /// installed with `G = G_f + Σ c x̃x̃'` over the rows held at it, and
-    /// commits where its replay passes; the first try does not.
+    /// before the room filled, and at the room only the replay and the
+    /// decay's plateau decide. The try's fit, of the rows held beside the
+    /// frozen rows' quadratic, is installed with `G = G_f + Σ c x̃x̃'` over
+    /// the rows held at it, and commits where its replay passes or the
+    /// plateau holds (`plateau`); the first try does not.
     pub(super) fn sliding_check(
         &mut self,
         j: usize,
@@ -403,20 +422,27 @@ impl Glm {
         b: Vec<f64>,
         passes: u32,
         had_check: bool,
+        plateau: bool,
     ) -> (bool, f64) {
         let nf = self.cfg.n_features;
         let (read, g, sums) = self.replay_of(j, cfg_r, &b);
         let replay = if had_check { read } else { f64::INFINITY };
+        #[cfg(test)]
+        let replay = if self.work.replay_refused {
+            f64::INFINITY
+        } else {
+            replay
+        };
         let (pearson, deviance, w_sum, edf) = sums;
+        let commit = replay <= crate::refit_rule::REPLAY_CUT || plateau;
         #[cfg(test)]
         self.work.checks.push(Check {
             rows: self.refit[j].held() as usize,
-            commit: replay <= crate::refit_rule::REPLAY_CUT,
-            plateau: false,
+            commit,
+            plateau,
             moved: 0.0,
             replay,
         });
-        let commit = replay <= crate::refit_rule::REPLAY_CUT;
         let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
         self.clear_level(j);
         self.gram[j] = g;

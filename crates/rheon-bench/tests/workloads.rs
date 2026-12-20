@@ -164,6 +164,44 @@ fn every_silent_case_reaches_its_path() {
     }
 }
 
+/// A case whose warm-up ends by a condition on its refit counts the path
+/// its name says from the block's first row to its last: the committed one
+/// pass (`expectile_k20`, `glm_k20`) or the slide (`expectile_k20_slide`),
+/// never a commit inside the block. The setup asserts the start; this
+/// holds the end too.
+#[test]
+fn every_refit_case_counts_one_side_of_its_commit() {
+    use rheon_bench::{Warm, committed, sliding, warm_of};
+    let cases: Vec<&str> = MODEL_CASES
+        .iter()
+        .copied()
+        .filter(|id| warm_of(id) != Warm::Rows)
+        .collect();
+    assert_eq!(cases, ["glm_k20", "expectile_k20", "expectile_k20_slide"]);
+    for id in cases {
+        let mut run = model_setup(id);
+        assert_eq!(run.end - run.start, ROWS, "{id}");
+        assert!(
+            run.start >= WARM_ROWS || warm_of(id) == Warm::Sliding,
+            "{id}"
+        );
+        let at_start = (committed(&run.model), sliding(&run.model));
+        rheon_budget_model_rows(&mut run);
+        let at_end = (committed(&run.model), sliding(&run.model));
+        let want = if warm_of(id) == Warm::Sliding {
+            (false, true)
+        } else {
+            (true, false)
+        };
+        assert_eq!(
+            at_start, want,
+            "{id}: at the block's start, row {}",
+            run.start
+        );
+        assert_eq!(at_end, want, "{id}: at the block's end, row {}", run.end);
+    }
+}
+
 #[test]
 fn every_model_case_is_the_same_count_of_work_each_time() {
     // The same rows, the same state, the same numbers: what makes one run's

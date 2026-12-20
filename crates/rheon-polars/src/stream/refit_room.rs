@@ -28,7 +28,8 @@ pub(super) fn refit_room_notice(spec: &Spec, target: usize, slides: bool) -> Str
     let name = spec.targets.get(target).map_or("", String::as_str);
     let now = if slides {
         "It keeps the room and freezes its oldest rows at the batch fit of their time until the \
-         two agree"
+         two agree, or, under a half_life, until the rows of its last try have faded to 7.5% of \
+         their weight"
     } else {
         "Under this link it cannot freeze rows, so it ends the refit there and goes on one row \
          at a time from the batch fit of the rows it holds"

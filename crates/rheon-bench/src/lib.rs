@@ -3,7 +3,9 @@
 //! Each case is a fixed block of [`ROWS`] rows through one hot path
 //! ([`WIDE_ROWS`] for the wide bank cases), after [`WARM_ROWS`] rows that
 //! bring the state to where a long stream keeps it: past `min_weight` and
-//! the first solves, a full run vector, settled centres. A case is built by
+//! the first solves, a full run vector, settled centres. A model case with
+//! an adaptive refit ends its warm-up by the refit's own state instead
+//! ([`Warm`]), on one side of the commit. A case is built by
 //! a *setup* function and run by one of three measured functions,
 //! [`rheon_budget_model_rows`], [`rheon_budget_clock_rows`]
 //! and [`rheon_budget_bank_rows`]. `benches/instructions.rs` hands
@@ -58,14 +60,20 @@ pub const MODEL_CASES: &[&str] = &[
     "sgd_huber_refit",
     "pa",
     // A Poisson fit of the labels 0-2 as counts: a Newton step a row, the
-    // Cholesky of `G + R I` at 21 coefficients; the default refit of the
-    // first 210 rows runs in the warm-up.
+    // Cholesky of `G + R I` at 21 coefficients; the default adaptive refit
+    // commits in the warm-up, which `model_setup` asserts ([`Warm`]).
     "glm_k20",
     // An upper expectile in one pass: its side judged at the fit before
     // the row, a rank-one update of the mean-form Gram and a Cholesky of 21
-    // coefficients a row; the default refit of the first 210 rows runs in
-    // the warm-up.
+    // coefficients a row. The block starts once the default adaptive refit
+    // has committed ([`Warm::Committed`]): on these rows its replay passes
+    // at the doubling after the room, and the buffer slides until then.
     "expectile_k20",
+    // The same model and rows, its block inside that slide
+    // ([`Warm::Sliding`]): from the first row whose buffer fills the room
+    // with its replay not passed, every row buffered and ageing the rows
+    // held, and a refit of the room each quarter of it.
+    "expectile_k20_slide",
     // A window of 500 rows at 5 features refit exactly on every row,
     // warm-started at the fit before: a WLS solve a pass over the window.
     "expectile_window",
@@ -722,7 +730,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         ),
         "pa" => (fit(json!({"type": "pa"}), 20), Shape::Linear),
         "glm_k20" => (fit(json!({"type": "glm"}), 20), Shape::Labelled),
-        "expectile_k20" => (
+        "expectile_k20" | "expectile_k20_slide" => (
             fit(json!({"type": "expectile", "expectile": 0.9}), 20),
             Shape::Linear,
         ),
@@ -1230,8 +1238,49 @@ fn rows(id: &str, spec: &Spec) -> Rows {
     Rows::generate(shape, spec.k(), spec.m(), warm_rows(id) + block, groups, 7)
 }
 
-/// Rows a case steps before its measured block.
+/// Where a model case's warm-up ends, by a condition on the model rather
+/// than a count tuned to the rows, so a refit that moves into or out of the
+/// block fails the case's setup instead of changing what it counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Warm {
+    /// After [`WARM_ROWS`] rows.
+    Rows,
+    /// After [`WARM_ROWS`] rows, or later at the first row after which every
+    /// target's adaptive refit has committed: the block counts the one pass.
+    Committed,
+    /// At the first row after which a target's adaptive refit has reached
+    /// its room with its replay not passed and has not committed: the block
+    /// counts the slide, and the case's tests hold it sliding to the end.
+    Sliding,
+}
+
+/// The rows a conditional warm-up may take before its setup gives up.
+pub const WARM_LIMIT: usize = 8 * WARM_ROWS;
+
+/// How a model case's warm-up ends.
+pub fn warm_of(id: &str) -> Warm {
+    match id {
+        "glm_k20" | "expectile_k20" => Warm::Committed,
+        "expectile_k20_slide" => Warm::Sliding,
+        _ => Warm::Rows,
+    }
+}
+
+/// Whether a target's adaptive refit is sliding: at its room, not committed.
+pub fn sliding(model: &AnyModel) -> bool {
+    model.refit_status().iter().any(|r| r.at_room && !r.done)
+}
+
+/// Whether every target's refit has committed (or the model keeps none).
+pub fn committed(model: &AnyModel) -> bool {
+    model.refit_status().iter().all(|r| r.done)
+}
+
+/// Rows a case steps before its measured block, at most.
 fn warm_rows(id: &str) -> usize {
+    if warm_of(id) != Warm::Rows {
+        return WARM_LIMIT;
+    }
     if grouped(id) {
         GROUPED_WARM_ROWS
     } else {
@@ -1245,6 +1294,9 @@ pub struct ModelRun {
     pub model: AnyModel,
     rows: Rows,
     step: rheon_polars::rheon_core::Step,
+    /// The measured block's rows, `start..end`.
+    pub start: usize,
+    pub end: usize,
 }
 
 /// The setup of a model case: the model the spec builds, stepped through
@@ -1256,10 +1308,30 @@ pub fn model_setup(id: &str) -> ModelRun {
     let (_, mut model) = built.pop().expect("one instance");
     let rows = rows(id, &spec);
     let mut step = rheon_polars::rheon_core::Step::default();
-    for i in 0..WARM_ROWS {
-        let (x, y, d) = rows.row(i);
+    let warm = warm_of(id);
+    let mut start = 0;
+    while start < rows.len() {
+        let done = match warm {
+            Warm::Rows => start == WARM_ROWS,
+            Warm::Committed => start >= WARM_ROWS && committed(&model),
+            Warm::Sliding => sliding(&model),
+        };
+        if done {
+            break;
+        }
+        let (x, y, d) = rows.row(start);
         model.step_into(x, y, d, 1.0, &mut step);
+        start += 1;
     }
+    let end = if warm == Warm::Rows {
+        rows.len()
+    } else {
+        start + ROWS
+    };
+    assert!(
+        end <= rows.len(),
+        "{id}: the warm-up's condition ({warm:?}) did not hold in {WARM_LIMIT} rows"
+    );
     // Rayon's global pool, which a solve asks for its size, built here at
     // the latest rather than by the first solve of the block:
     // `sgd_huber_refit`'s first is its refit, inside the block, where
@@ -1271,7 +1343,13 @@ pub fn model_setup(id: &str) -> ModelRun {
     // building it first laid the heap out in another order (the VM's
     // measurement, variant A).
     rayon::current_num_threads();
-    ModelRun { model, rows, step }
+    ModelRun {
+        model,
+        rows,
+        step,
+        start,
+        end,
+    }
 }
 
 /// What a measured block reports: a checksum, so no row's work can be
@@ -1289,7 +1367,7 @@ pub struct Block {
 #[inline(never)]
 pub fn rheon_budget_model_rows(run: &mut ModelRun) -> Block {
     let mut out = Block::default();
-    for i in WARM_ROWS..run.rows.len() {
+    for i in run.start..run.end {
         let (x, y, d) = run.rows.row(i);
         run.model.step_into(x, y, d, 1.0, &mut run.step);
         let step = &run.step;
