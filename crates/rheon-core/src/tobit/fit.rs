@@ -25,6 +25,8 @@ pub(super) const EXACT: f64 = 0.0;
 pub(super) const LEFT: f64 = -1.0;
 /// At or above its right limit.
 pub(super) const RIGHT: f64 = 1.0;
+/// Between two finite ends of its own bracket, `t < t₂`.
+pub(super) const INTERVAL: f64 = 2.0;
 
 /// The most Newton passes a batch fit takes (`glm`'s refit's count).
 pub(super) const PASSES: u32 = 100;
@@ -96,44 +98,118 @@ pub(super) fn excess(a: f64) -> f64 {
 /// θt − z'γ`, `ℓ` its log-likelihood (less `½ ln 2π` on an exact row),
 /// `g` and `c` such that its score is `g w̃` (plus `1/θ` on `θ` for an
 /// exact row) and its information `c w̃w̃'` (plus `1/θ²` on `θ`), `w̃ =
-/// (z, −t)`. `None` where a number is not finite.
+/// (z, −t)`. On a row of a bracket `[t, t₂]` (`two`) its score is `g w̃ +
+/// g₂ w̃₂` and its information `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`,
+/// `w̃₂ = (z, −t₂)`; `g₂`, `c₂` and `c₁₂` are 0 on every other row. `None`
+/// where a number is not finite.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct RowRead {
     pub ll: f64,
     pub g: f64,
     pub c: f64,
     pub exact: bool,
+    pub two: bool,
+    pub g2: f64,
+    pub c2: f64,
+    pub c12: f64,
 }
 
 /// [`RowRead`] of a row of censoring `kind` at its `t` (target or limit,
 /// its offset taken off), at `zg = z'γ` and `θ`.
 pub(super) fn read_row(zg: f64, theta: f64, t: f64, kind: f64) -> Option<RowRead> {
     let e = theta * t - zg;
+    let one = |ll: f64, g: f64, c: f64, exact: bool| RowRead {
+        ll,
+        g,
+        c,
+        exact,
+        two: false,
+        g2: 0.0,
+        c2: 0.0,
+        c12: 0.0,
+    };
     let r = if kind == EXACT {
-        RowRead {
-            ll: theta.ln() - 0.5 * e * e,
-            g: e,
-            c: 1.0,
-            exact: true,
-        }
+        one(theta.ln() - 0.5 * e * e, e, 1.0, true)
     } else if kind == LEFT {
         let lam = inv_mills(e);
-        RowRead {
-            ll: ln_cdf(e),
-            g: -lam,
-            c: curvature(e, lam),
-            exact: false,
-        }
+        one(ln_cdf(e), -lam, curvature(e, lam), false)
     } else {
         let lam = inv_mills(-e);
-        RowRead {
-            ll: ln_cdf(-e),
-            g: lam,
-            c: curvature(-e, lam),
-            exact: false,
-        }
+        one(ln_cdf(-e), lam, curvature(-e, lam), false)
     };
     (r.ll.is_finite() && r.g.is_finite() && r.c.is_finite()).then_some(r)
+}
+
+/// [`read_row`] of a row of any kind: a bracket's (`INTERVAL`) by
+/// [`read_bracket`] at its two ends, every other by [`read_row`] at `t`.
+#[inline]
+pub(super) fn read_any(zg: f64, theta: f64, t: f64, t2: f64, kind: f64) -> Option<RowRead> {
+    if kind == INTERVAL {
+        read_bracket(zg, theta, t, t2)
+    } else {
+        read_row(zg, theta, t, kind)
+    }
+}
+
+/// A row known only to lie in `[t, t₂]`, `t < t₂` both finite: with `a =
+/// θt − z'γ` and `b = θt₂ − z'γ`, `ℓ = ln(Φ(b) − Φ(a))`, concave in `ψ` (the
+/// log of a log-concave density's mass over an interval is concave in its
+/// ends, which are linear in `ψ`). With `P = Φ(b) − Φ(a)`, `r_a = φ(a)/P`
+/// and `r_b = φ(b)/P`, `∂ℓ/∂a = −r_a` and `∂ℓ/∂b = r_b`, and as `∂a/∂ψ =
+/// −w̃`, `∂b/∂ψ = −w̃₂`: `g = r_a`, `g₂ = −r_b`, `c = r_a² − a r_a`, `c₂ =
+/// r_b² + b r_b`, `c₁₂ = −r_a r_b`. `P` is formed on the side of 0 away
+/// from the bracket, as a complement there, so a bracket far in a tail does
+/// not cancel: `P = Φ(b)(1 − Φ(a)/Φ(b))` for `b ≤ 0`, mirrored for `a ≥
+/// 0`, and `Φ(b) − Φ(a)` across 0. The curvatures are held to a positive
+/// semidefinite pair, as concavity has them, against their rounding.
+pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRead> {
+    let (a, b) = (theta * t - zg, theta * t2 - zg);
+    if a.partial_cmp(&b) != Some(std::cmp::Ordering::Less) {
+        return None;
+    }
+    // `ln P` and the ratios `r_a`, `r_b`, from the tail `[lo, hi]` with `hi ≤
+    // 0`, where `P = Φ(hi) (1 − q)`, `q = Φ(lo)/Φ(hi) = exp(ln Φ(lo) − ln
+    // Φ(hi))`: `r_hi = λ(hi)/(1 − q)` and `r_lo = λ(lo) q/(1 − q)`.
+    let tail = |lo: f64, hi: f64| -> (f64, f64, f64) {
+        let (llo, lhi) = (ln_cdf(lo), ln_cdf(hi));
+        let d = llo - lhi;
+        let one_q = -d.exp_m1();
+        let q = d.exp();
+        let lp = lhi + (-d.exp_m1()).ln();
+        (lp, inv_mills(lo) * q / one_q, inv_mills(hi) / one_q)
+    };
+    let (ll, ra, rb) = if b <= 0.0 {
+        tail(a, b)
+    } else if a >= 0.0 {
+        // `Φ(b) − Φ(a) = Φ(−a) − Φ(−b)`: the tail `[−b, −a]`, its ratios
+        // swapped (the density is even).
+        let (lp, r_lo, r_hi) = tail(-b, -a);
+        (lp, r_hi, r_lo)
+    } else {
+        let pr = norm_cdf(b) - norm_cdf(a);
+        (pr.ln(), density(a) / pr, density(b) / pr)
+    };
+    let mut c = ra * ra - a * ra;
+    let mut c2 = rb * rb + b * rb;
+    let mut c12 = -ra * rb;
+    c = c.max(0.0);
+    c2 = c2.max(0.0);
+    let cap = (c * c2).sqrt();
+    c12 = c12.clamp(-cap, cap);
+    let r = RowRead {
+        ll,
+        g: ra,
+        c,
+        exact: false,
+        two: true,
+        g2: -rb,
+        c2,
+        c12,
+    };
+    [r.ll, r.g, r.c, r.g2, r.c2, r.c12]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(r)
 }
 
 /// `λ(a)(a + λ(a))`, `−d²ln Φ/da²`, in `(0, 1)`: where `a` is far below 0
@@ -156,10 +232,13 @@ pub(super) fn at(i: usize, j: usize) -> usize {
 }
 
 /// The design: `z = [1, x]` (or `x`), `p` numbers, and `ψ = (γ, θ)`, `p + 1`.
+/// `two` where some target's rows are brackets, whose buffered rows carry
+/// a second end.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Design {
     pub nf: usize,
     pub icpt: bool,
+    pub two: bool,
 }
 
 impl Design {
@@ -173,10 +252,20 @@ impl Design {
         self.p() + 1
     }
 
-    /// A buffered row's numbers: its features, `t`, its censoring and its
-    /// weight decayed to now.
+    /// A buffered row's numbers: its features, `t` (and, under `two`, a
+    /// bracket's second end `t₂`, `t` again on any other row), its
+    /// censoring and its weight decayed to now.
     pub fn width(&self) -> usize {
-        self.nf + 3
+        self.nf + 3 + usize::from(self.two)
+    }
+
+    /// A buffered row's features, `t`, `t₂`, censoring and weight.
+    #[inline]
+    pub fn parts<'a>(&self, row: &'a [f64]) -> (&'a [f64], f64, f64, f64, f64) {
+        let w = self.width();
+        let t = row[self.nf];
+        let t2 = if self.two { row[self.nf + 1] } else { t };
+        (&row[..self.nf], t, t2, row[w - 2], row[w - 1])
     }
 
     /// `w̃ = (z, −t)` of features `x` into `w` (`p + 1` numbers).
@@ -217,6 +306,7 @@ pub(super) struct Frozen<'a> {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Work {
     pub w: Vec<f64>,
+    pub w2: Vec<f64>,
     pub grad: Vec<f64>,
     pub info: Vec<f64>,
     pub d: Vec<f64>,
@@ -227,6 +317,7 @@ impl Work {
     pub fn ensure(&mut self, np: usize) {
         let packed = np * (np + 1) / 2;
         self.w.resize(np, 0.0);
+        self.w2.resize(np, 0.0);
         self.grad.resize(np, 0.0);
         self.info.resize(packed, 0.0);
         self.d.resize(np, 0.0);
@@ -259,11 +350,11 @@ pub(super) fn evaluate(
     }
     let mut f = 0.0;
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, kind, v) = (&row[..d.nf], row[d.nf], row[d.nf + 1], row[d.nf + 2]);
+        let (x, t, t2, kind, v) = d.parts(row);
         if v == 0.0 {
             continue;
         }
-        let r = read_row(d.zg(x, psi), theta, t, kind)?;
+        let r = read_any(d.zg(x, psi), theta, t, t2, kind)?;
         f += v * r.ll;
         if deriv {
             d.tilde(x, t, &mut wk.w);
@@ -274,6 +365,10 @@ pub(super) fn evaluate(
                 for m in 0..=i {
                     wk.info[at(i, m)] += ci * wk.w[m];
                 }
+            }
+            if r.two {
+                d.tilde(x, t2, &mut wk.w2);
+                pair(np, &r, v, &wk.w, &wk.w2, &mut wk.grad, &mut wk.info);
             }
             if r.exact {
                 wk.grad[p] += v / theta;
@@ -325,15 +420,21 @@ pub(super) fn sums(
     let theta = b[d.p()];
     let (mut exact, mut all) = (0.0, 0.0);
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, kind, v) = (&row[..d.nf], row[d.nf], row[d.nf + 1], row[d.nf + 2]);
+        let (x, t, t2, kind, v) = d.parts(row);
         if v == 0.0 {
             continue;
         }
-        let Some(r) = read_row(d.zg(x, b), theta, t, kind) else {
+        let Some(r) = read_any(d.zg(x, b), theta, t, t2, kind) else {
             continue;
         };
-        d.tilde(x, t, w);
-        add_row(np, &r, v, b, w, gram, score);
+        d.tilde(x, t, &mut w[..np]);
+        if r.two {
+            let (w1, w2) = w.split_at_mut(np);
+            d.tilde(x, t2, &mut w2[..np]);
+            add_row(np, &r, v, b, w1, &w2[..np], gram, score);
+        } else {
+            add_row(np, &r, v, b, &w[..np], &[], gram, score);
+        }
         if r.exact {
             exact += v;
         }
@@ -343,7 +444,10 @@ pub(super) fn sums(
 }
 
 /// One row's terms in the sums, read at `psi`, of weight `v` and `w̃` in
-/// `w`: `G̃ += v c w̃w̃'`, and on a censored row `h += v (g + c w̃'ψ) w̃`.
+/// `w`: `G̃ += v c w̃w̃'`, and on a censored row `h += v (g + c w̃'ψ) w̃`. On
+/// a bracket's row (`r.two`, `w̃₂` in `w2`) its information `I_r` is added
+/// to `G̃` and `v (s_r + I_r ψ)` to `h`, `s_r` its score.
+#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) fn add_row(
     np: usize,
@@ -351,6 +455,7 @@ pub(super) fn add_row(
     v: f64,
     psi: &[f64],
     w: &[f64],
+    w2: &[f64],
     gram: &mut [f64],
     score: &mut [f64],
 ) {
@@ -363,9 +468,39 @@ pub(super) fn add_row(
     }
     if !r.exact {
         let wpsi: f64 = w.iter().zip(psi).map(|(a, b)| a * b).sum();
-        let hv = v * (r.g + r.c * wpsi);
-        for (s, wi) in score.iter_mut().zip(w) {
-            *s += hv * wi;
+        if r.two {
+            let w2psi: f64 = w2.iter().zip(psi).map(|(a, b)| a * b).sum();
+            // `I_r ψ` along `w̃` and `w̃₂`, with the score's own parts.
+            let (ha, hb) = (
+                v * (r.g + r.c * wpsi + r.c12 * w2psi),
+                v * (r.g2 + r.c2 * w2psi + r.c12 * wpsi),
+            );
+            for i in 0..np {
+                score[i] += ha * w[i] + hb * w2[i];
+            }
+            let (c2v, c12v) = (v * r.c2, v * r.c12);
+            for i in 0..np {
+                for m in 0..=i {
+                    gram[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
+                }
+            }
+        } else {
+            let hv = v * (r.g + r.c * wpsi);
+            for (s, wi) in score.iter_mut().zip(w) {
+                *s += hv * wi;
+            }
+        }
+    }
+}
+
+/// A bracket's row's second end in a gradient and an information (packed
+/// lower): `g₂ w̃₂` and `c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`, at weight `v`.
+fn pair(np: usize, r: &RowRead, v: f64, w: &[f64], w2: &[f64], grad: &mut [f64], info: &mut [f64]) {
+    let (g2v, c2v, c12v) = (v * r.g2, v * r.c2, v * r.c12);
+    for i in 0..np {
+        grad[i] += g2v * w2[i];
+        for m in 0..=i {
+            info[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
         }
     }
 }
@@ -475,7 +610,9 @@ pub(super) enum Fit {
 fn start(d: &Design, rows: &[f64]) -> Vec<f64> {
     let (mut w, mut m, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
     for row in rows.chunks_exact(d.width()) {
-        let (t, v) = (row[d.nf], row[d.nf + 2]);
+        // A bracket's midpoint stands for its value.
+        let (_, t1, t2, _, v) = d.parts(row);
+        let t = 0.5 * (t1 + t2);
         if v > 0.0 {
             w += v;
             let dlt = t - m;
@@ -592,25 +729,28 @@ pub(super) fn leverage(
     let (mut s, mut s2) = (0.0_f64, 0.0_f64);
     let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, kind, v) = (&row[..d.nf], row[d.nf], row[d.nf + 1], row[d.nf + 2]);
+        let (x, t, t2, kind, v) = d.parts(row);
         s += v;
         s2 += v * v;
         if v <= 0.0 {
             continue;
         }
-        let Some(r) = read_row(d.zg(x, psi), theta, t, kind) else {
+        let Some(r) = read_any(d.zg(x, psi), theta, t, t2, kind) else {
             continue;
         };
         d.tilde(x, t, &mut wk.w);
-        for i in 0..np {
-            let mut acc = wk.w[i];
-            for m in 0..i {
-                acc -= l[at(i, m)] * wk.w[m];
-            }
-            wk.w[i] = acc / l[at(i, i)];
-        }
+        chol_fwd_in(&l, np, &mut wk.w);
         let quad: f64 = wk.w.iter().map(|u| u * u).sum();
         let mut h = v * r.c * quad;
+        if r.two {
+            // `tr(I_r I⁻¹)` with `u = L⁻¹w̃`, `u₂ = L⁻¹w̃₂`: `c u'u + c₂ u₂'u₂ +
+            // 2 c₁₂ u'u₂`.
+            d.tilde(x, t2, &mut wk.w2);
+            chol_fwd_in(&l, np, &mut wk.w2);
+            let q2: f64 = wk.w2.iter().map(|u| u * u).sum();
+            let q12: f64 = wk.w.iter().zip(&wk.w2).map(|(a, b)| a * b).sum();
+            h += v * (r.c2 * q2 + 2.0 * r.c12 * q12);
+        }
         if r.exact {
             h += v * inv_tt / (theta * theta);
         }

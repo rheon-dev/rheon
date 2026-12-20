@@ -45,6 +45,7 @@ FAMILIES: tuple[Family, ...] = (
             f"{_PO}.target",
             f"{_PO}.Target",
             f"{_PO}.FormulaTarget",
+            f"{_PO}.BracketTarget",
             f"{_PO}.ArrowStruct",
             f"{_PO}.thread_pool_size",
             f"{_PO}.native_version",

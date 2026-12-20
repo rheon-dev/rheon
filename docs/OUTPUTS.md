@@ -211,7 +211,7 @@ The fields of `rp.spec.ewridge("m", targets=["y"], features=["x0"], half_life=50
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -231,7 +231,7 @@ The fields of `rp.spec.rls("m", targets=["y"], features=["x0"], half_life=50.0)`
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -244,9 +244,9 @@ The fields of `rp.spec.lasso("m", targets=["y"], features=["x0"], half_life=50.0
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y__p0.1` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y__p0.1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y__p0.1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `pred_y__p0` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y__p0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y__p0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -260,7 +260,7 @@ The fields of `rp.spec.kalman("m", targets=["y"], features=["x0"], half_life=50.
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row (on the target's scale under EKF or UKF) | while withheld, on a target's first row (which has nothing to predict from), and under `"inverse"` or `"power"` link where the prior index is not positive | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -283,7 +283,7 @@ The fields of `rp.spec.huber("m", targets=["y"], features=["x0"], half_life=50.0
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -303,7 +303,7 @@ The fields of `rp.spec.quantile("m", targets=["y"], features=["x0"], half_life=5
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -317,7 +317,7 @@ The fields of `rp.spec.expectile("m", targets=["y"], features=["x0"], half_life=
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -330,7 +330,7 @@ The fields of `rp.spec.sgd("m", targets=["y"], features=["x0"], half_life=50.0, 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -343,7 +343,7 @@ The fields of `rp.spec.fm("m", targets=["y"], features=["x0"], half_life=50.0, n
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -356,7 +356,7 @@ The fields of `rp.spec.pa("m", targets=["y"], features=["x0"], half_life=50.0)`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -369,7 +369,7 @@ The fields of `rp.spec.ftrl("m", targets=["y"], features=["x0"], half_life=50.0)
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -382,7 +382,7 @@ The fields of `rp.spec.glm("m", targets=["y"], features=["x0"], half_life=50.0)`
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -401,7 +401,7 @@ The fields of `rp.spec.tobit("m", targets=["y"], features=["x0"], half_life=50.0
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the mean of `<t>` as recorded, held at its limits: the latent mean with the mass past each limit moved onto the limit, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a `tobit` start's own: `below_warm_rows` while a target's buffer has fewer learned rows than unknowns, `not_identified` while its rows do not identify the likelihood (its information matrix has no Cholesky factor at the fit, as for rows all at one fixed limit), `not_converged` while its Newton passes do not reach the optimum (as for exact rows on a line, whose noise goes to 0), and `above_max_state_bytes` for a buffer at its `max_state_bytes` with no start; then `above_max_error_inflation` while the fit's estimation error inflates the row's past `max_error_inflation`, and `outside_link_range` on a row whose lower limit is at or above its upper, which has no censored mean | where nothing was withheld | its row |
@@ -416,7 +416,7 @@ The fields of `rp.spec.isotonic("m", targets=["y"], features=["x0"], half_life=5
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -428,7 +428,7 @@ The fields of `rp.spec.holt("m", targets=["y"], half_life=50.0)`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, and on a target's first observation, which has nothing to predict from | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -448,7 +448,7 @@ The fields of `rp.spec.ar("m", targets=["y"], features=["x0"], half_life=50.0, l
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -461,7 +461,7 @@ The fields of `rp.spec.sarima("m", targets=["y"], features=["x0"], order=(1, 0, 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a `sarima` start's own: `not_converged` (a start whose fit did not reach its optimum), `above_max_state_bytes` (a buffer at its share of `max_state_bytes` below the count a start needs) and `on_bound` (a start on a stationarity or invertibility bound, or a factor of one coefficient within two standard errors of it, a unit root: difference the series, or add a constant feature for its mean). `below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a standard error past `max_se` or a factor pair the rows do not support | where nothing was withheld | its row |
@@ -474,7 +474,7 @@ The fields of `rp.spec.vector_ar("m", targets=["y"], features=["x0"], half_life=
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -493,7 +493,7 @@ The fields of `rp.spec.krls("m", targets=["y"], features=["x0"], half_life=50.0)
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, while opening feature scales warm up when `gamma` is unset, before the first learned row, and under `window_size` when every learned row has aged out of the window (`not_identified`), and where the solve keeps no digit (`ill_conditioned`) | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -511,7 +511,7 @@ The fields of `rp.spec.knn_regressor("m", targets=["y"], features=["x0"], half_l
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -523,7 +523,7 @@ The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -535,7 +535,7 @@ The fields of `rp.spec.amf_regressor("m", targets=["y"], features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -547,7 +547,7 @@ The fields of `rp.spec.hat_regressor("m", targets=["y"], features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -565,7 +565,7 @@ The fields of `rp.spec.sgt_regressor("m", targets=["y"], features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -577,7 +577,7 @@ The fields of `rp.spec.amrules("m", targets=["y"], features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -595,7 +595,7 @@ The fields of `rp.spec.arf_regressor("m", targets=["y"], features=["x0"])`:
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -613,11 +613,11 @@ The fields of `rp.spec.dynamic_factor("m", targets=["y", "x0", "x1"], factors=1)
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `pred_x0` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_x0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_x0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `pred_x1` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_x1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_x1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `factor0` | `f64` | the filtered value of common factor `<j>` after this row's update, read from the row's own series | while withheld | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
@@ -638,7 +638,7 @@ The fields of `rp.spec.online_bagging_regressor("m", targets=["y"], features=["x
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |

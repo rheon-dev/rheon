@@ -16,6 +16,13 @@
 //! the bank's window core resolves it when the window closes, and the row is
 //! learned from then, under the spec's `embargo`.
 //!
+//! A `tobit` target may also be a **bracket** (docs/PLAN.md task 853): a
+//! table with a `name`, a `lower_bound` and an `upper_bound`, each the
+//! name of a column, for a value known only to lie between the two
+//! (Stata's `intreg`, R's `Surv(type = "interval2")`). An open end is a
+//! null; equal ends are a value. The pair is the target, read at the row's
+//! known time and never in a prediction, as any target's value is.
+//!
 //! **Relative targets were removed** (docs/PLAN.md task 201). Task 107a let a
 //! table name a reference column of its own row, `relative_to`, and a way to
 //! take the target against it, `relative` (a difference, a ratio or a log
@@ -49,6 +56,9 @@ pub struct TargetDef {
     /// A formula over window operators, at least one looking ahead
     /// (docs/PLAN.md task 104); `None` for a column target.
     pub formula: Option<Node>,
+    /// A bracket's lower and upper end columns (docs/PLAN.md task 853);
+    /// `column` is then empty and never read.
+    pub bounds: Option<[String; 2]>,
 }
 
 impl TargetDef {
@@ -59,6 +69,21 @@ impl TargetDef {
             name: column.clone(),
             column,
             formula: None,
+            bounds: None,
+        }
+    }
+
+    /// A bracket under `name`, its ends read from `lower` and `upper`.
+    pub fn bracket(
+        name: impl Into<String>,
+        lower: impl Into<String>,
+        upper: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            column: String::new(),
+            formula: None,
+            bounds: Some([lower.into(), upper.into()]),
         }
     }
 
@@ -68,12 +93,19 @@ impl TargetDef {
             name: name.into(),
             column: String::new(),
             formula: Some(tree),
+            bounds: None,
         }
     }
 
     /// A column read as it is, under its own name: what a string target is.
     pub fn is_plain(&self) -> bool {
-        self.formula.is_none() && self.name == self.column
+        self.formula.is_none() && self.bounds.is_none() && self.name == self.column
+    }
+
+    /// Whether the target is a bracket, its value known only to lie
+    /// between two columns' values.
+    pub fn is_bracket(&self) -> bool {
+        self.bounds.is_some()
     }
 
     /// Whether the target is a formula of the row's future, resolved by the
@@ -85,20 +117,31 @@ impl TargetDef {
     /// The column the target's value is read from, at its own row: `None`
     /// for a formula target.
     pub fn value_column(&self) -> Option<&str> {
-        if self.formula.is_some() {
+        if self.formula.is_some() || self.bounds.is_some() {
             None
         } else {
             Some(self.column.as_str())
         }
     }
 
-    /// Every column the target reads: its own, or the columns of its
-    /// formula.
+    /// Every column the target reads: its own, the columns of its formula,
+    /// or a bracket's two ends.
     pub fn columns(&self) -> Vec<String> {
-        match &self.formula {
-            Some(tree) => tree.columns(),
-            None => vec![self.column.clone()],
+        match (&self.formula, &self.bounds) {
+            (Some(tree), _) => tree.columns(),
+            (None, Some(b)) => b.to_vec(),
+            (None, None) => vec![self.column.clone()],
         }
+    }
+
+    /// Whether the target reads column `c` at its row: its own column, or
+    /// either end of its bracket.
+    pub fn reads_at_row(&self, c: &str) -> bool {
+        self.value_column() == Some(c)
+            || self
+                .bounds
+                .as_ref()
+                .is_some_and(|b| b.iter().any(|e| e == c))
     }
 }
 
@@ -119,6 +162,17 @@ impl Targets {
     /// Whether any target is a formula of the row's future.
     pub fn any_formula(&self) -> bool {
         self.defs.iter().any(TargetDef::is_formula)
+    }
+
+    /// Whether any target is a bracket.
+    pub fn any_bracket(&self) -> bool {
+        self.defs.iter().any(TargetDef::is_bracket)
+    }
+
+    /// The values a row hands its model for the targets: one a target, then
+    /// a bracket's two ends after them, in target order.
+    pub fn values_len(&self) -> usize {
+        self.defs.len() + 2 * self.defs.iter().filter(|d| d.is_bracket()).count()
     }
 
     /// The positions of the formula targets, in `targets` order.
@@ -201,8 +255,9 @@ impl<'de> Deserialize<'de> for Written {
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str(
-                    "a column name, or a table with `column` and optionally `name`, or a table \
-                     with `name` and `formula`",
+                    "a column name, or a table with `column` and optionally `name`, a table \
+                     with `name` and `formula`, or a table with `name`, `lower_bound` and \
+                     `upper_bound`",
                 )
             }
 
@@ -232,6 +287,10 @@ struct Table {
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     formula: Option<Node>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lower_bound: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upper_bound: Option<String>,
     /// Task 107a's two keys, read only to be refused by name
     /// ([`RELATIVE_REMEDY`]) where `deny_unknown_fields` would say only
     /// "unknown field"; never written.
@@ -251,9 +310,12 @@ impl Serialize for Targets {
                     Written::Name(d.column.clone())
                 } else {
                     Written::Table(Box::new(Table {
-                        column: d.formula.is_none().then(|| d.column.clone()),
+                        column: (d.formula.is_none() && d.bounds.is_none())
+                            .then(|| d.column.clone()),
                         name: Some(d.name.clone()),
                         formula: d.formula.clone(),
+                        lower_bound: d.bounds.as_ref().map(|b| b[0].clone()),
+                        upper_bound: d.bounds.as_ref().map(|b| b[1].clone()),
                         relative_to: None,
                         relative: None,
                     }))
@@ -285,6 +347,37 @@ impl<'de> Deserialize<'de> for Targets {
                             "{target} sets {given}, but relative targets were removed. \
                              {RELATIVE_REMEDY}"
                         )));
+                    }
+                    // A bracket (docs/PLAN.md task 853): a name and its two
+                    // ends' columns, nothing else.
+                    if t.lower_bound.is_some() || t.upper_bound.is_some() {
+                        let Some(name) = t.name.filter(|n| !n.is_empty()) else {
+                            return Err(serde::de::Error::custom(
+                                "a target with lower_bound and upper_bound needs a name, which \
+                                 its output fields carry (pred_<name> and the rest): no one \
+                                 column names it",
+                            ));
+                        };
+                        let (Some(lo), Some(hi)) = (t.lower_bound, t.upper_bound) else {
+                            return Err(serde::de::Error::custom(format!(
+                                "target {name:?}: a bracket names both lower_bound and \
+                                 upper_bound, each a column; an open end is a null in its \
+                                 column"
+                            )));
+                        };
+                        if t.column.is_some() || t.formula.is_some() {
+                            return Err(serde::de::Error::custom(format!(
+                                "target {name:?}: a bracket has a name, a lower_bound and an \
+                                 upper_bound, and no column or formula"
+                            )));
+                        }
+                        if lo.is_empty() || hi.is_empty() {
+                            return Err(serde::de::Error::custom(format!(
+                                "target {name:?}: lower_bound and upper_bound must not be empty"
+                            )));
+                        }
+                        defs.push(TargetDef::bracket(name, lo, hi));
+                        continue;
                     }
                     // A formula target (docs/PLAN.md task 104): a name and
                     // the tree, nothing of a column target's.
@@ -388,6 +481,7 @@ impl<'de> Deserialize<'de> for Targets {
                         name: t.name.unwrap_or_else(|| column.clone()),
                         column,
                         formula: None,
+                        bounds: None,
                     }
                 }
             });
@@ -421,6 +515,7 @@ mod tests {
                 name: "price".into(),
                 column: "p".into(),
                 formula: None,
+                bounds: None,
             }
         );
         assert_eq!(named.defs()[1].columns(), ["p"]);
@@ -562,5 +657,65 @@ mod tests {
             )),
             "{err}"
         );
+    }
+
+    /// A bracket is a table of a name and two end columns, and writes back
+    /// as it was; one without a name, with one end, or with a column or a
+    /// formula beside its ends is refused, saying what a bracket is.
+    #[test]
+    fn a_bracket_is_a_name_and_two_ends() {
+        let t = json(r#"[{"name": "wage", "lower_bound": "lo", "upper_bound": "hi"}]"#).unwrap();
+        assert_eq!(t.as_slice(), ["wage"]);
+        assert_eq!(t.defs()[0], TargetDef::bracket("wage", "lo", "hi"));
+        assert!(t.any_bracket() && !t.defs()[0].is_plain());
+        assert_eq!(t.defs()[0].columns(), ["lo", "hi"]);
+        assert_eq!(t.defs()[0].value_column(), None);
+        assert!(t.defs()[0].reads_at_row("hi") && !t.defs()[0].reads_at_row("wage"));
+        assert_eq!(t.values_len(), 3);
+        let back = serde_json::to_string(&t).unwrap();
+        assert_eq!(
+            back,
+            r#"[{"name":"wage","lower_bound":"lo","upper_bound":"hi"}]"#
+        );
+        assert_eq!(json(&back).unwrap(), t);
+        // The same table in a TOML spec, beside a plain target.
+        let spec: crate::Spec = toml::from_str(
+            r#"
+name = "m"
+targets = ["y", { name = "wage", lower_bound = "lo", upper_bound = "hi" }]
+features = ["x"]
+half_life = 50.0
+[model]
+type = "tobit"
+left = 0.0
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            spec.targets.defs()[1],
+            TargetDef::bracket("wage", "lo", "hi")
+        );
+        assert_eq!(spec.targets.values_len(), 4);
+        for (bad, says) in [
+            (
+                r#"[{"lower_bound": "lo", "upper_bound": "hi"}]"#,
+                "needs a name",
+            ),
+            (
+                r#"[{"name": "w", "lower_bound": "lo"}]"#,
+                "both lower_bound and upper_bound",
+            ),
+            (
+                r#"[{"name": "w", "column": "c", "lower_bound": "lo", "upper_bound": "hi"}]"#,
+                "no column or formula",
+            ),
+            (
+                r#"[{"name": "w", "lower_bound": "", "upper_bound": "hi"}]"#,
+                "must not be empty",
+            ),
+        ] {
+            let err = json(bad).unwrap_err();
+            assert!(err.contains(says), "{bad}: {err}");
+        }
     }
 }

@@ -86,7 +86,7 @@ DESCRIBE_SCHEMA = {
     "spec": pl.String,
     "group": pl.String,
     "column": pl.String,
-    "role": pl.Enum(["feature", "target", "weight"]),
+    "role": pl.Enum(["feature", "target", "weight", "lower_bound", "upper_bound"]),
     "count": pl.Int64,
     "unusable_count": pl.Int64,
     "mean": pl.Float64,

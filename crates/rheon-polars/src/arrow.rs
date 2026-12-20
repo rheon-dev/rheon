@@ -1002,6 +1002,12 @@ fn wanted(specs: &[Spec]) -> Vec<(PlSmallStr, Want)> {
                     }
                     continue;
                 }
+                if let Some(ends) = &t.bounds {
+                    for c in ends {
+                        push(c, Want::Number);
+                    }
+                    continue;
+                }
                 let target_want = match &s.model {
                     m if m.is_classifier() => Want::Text,
                     ModelKind::Bandit(_) if ti == 1 => Want::Text,
@@ -1058,6 +1064,11 @@ fn spec_reads(s: &Spec) -> Vec<(&str, Want, &'static str)> {
                 for c in tree.columns_ref() {
                     reads.push((c, Want::Value, "formula target"));
                 }
+                continue;
+            }
+            if let Some([lo, hi]) = &t.bounds {
+                reads.push((lo.as_str(), Want::Number, "lower_bound"));
+                reads.push((hi.as_str(), Want::Number, "upper_bound"));
                 continue;
             }
             let (target_want, target_role) = match &s.model {
@@ -1645,13 +1656,16 @@ fn first_reader<'a>(specs: &'a [Spec], column: &str) -> Option<(&'a str, &'stati
                     } => "hazard",
                     _ => "target",
                 };
-                let formula: Vec<(&str, &'static str)> = match &t.formula {
-                    Some(tree) => tree
+                let formula: Vec<(&str, &'static str)> = match (&t.formula, &t.bounds) {
+                    (Some(tree), _) => tree
                         .columns_ref()
                         .into_iter()
                         .map(|c| (c, "formula target"))
                         .collect(),
-                    None => Vec::new(),
+                    (None, Some([lo, hi])) => {
+                        vec![(lo.as_str(), "lower_bound"), (hi.as_str(), "upper_bound")]
+                    }
+                    (None, None) => Vec::new(),
                 };
                 t.value_column()
                     .map(|c| (c, target_role))

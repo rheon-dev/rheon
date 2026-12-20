@@ -333,6 +333,11 @@ pub enum Role {
     Feature,
     Target,
     Weight,
+    /// A bracket's lower end (a `tobit` target known only to lie between
+    /// two columns' values).
+    LowerBound,
+    /// A bracket's upper end.
+    UpperBound,
 }
 
 impl Role {
@@ -341,6 +346,8 @@ impl Role {
             Role::Feature => "feature",
             Role::Target => "target",
             Role::Weight => "weight",
+            Role::LowerBound => "lower_bound",
+            Role::UpperBound => "upper_bound",
         }
     }
 }
@@ -381,14 +388,15 @@ pub struct DataSummary {
     /// state (`session_gap = "reset"`, a step back of at least
     /// `restart_after_step_back`).
     pub resets: u64,
-    /// Features, then targets, then the weight column when there is one.
+    /// Features, then targets, then each bracket's two ends, then the
+    /// weight column when there is one.
     pub columns: Vec<ColumnStats>,
 }
 
 impl DataSummary {
     /// Empty, laid out for `spec`'s columns.
     pub fn new(spec: &Spec) -> Self {
-        let n = spec.row_width() + spec.targets.len() + usize::from(spec.weight.is_some());
+        let n = spec.row_width() + spec.targets.values_len() + usize::from(spec.weight.is_some());
         Self {
             rows_fed: 0,
             rows_learned: 0,
@@ -408,6 +416,18 @@ impl DataSummary {
         spec.row_columns()
             .map(|c| (c, Role::Feature))
             .chain(spec.targets.iter().map(|c| (c.as_str(), Role::Target)))
+            .chain(
+                spec.targets
+                    .defs()
+                    .iter()
+                    .filter_map(|t| t.bounds.as_ref())
+                    .flat_map(|b| {
+                        [
+                            (b[0].as_str(), Role::LowerBound),
+                            (b[1].as_str(), Role::UpperBound),
+                        ]
+                    }),
+            )
             .chain(spec.weight.iter().map(|c| (c.as_str(), Role::Weight)))
             .collect()
     }
@@ -669,7 +689,8 @@ impl DataSummary {
                 spec.name
             ))
         };
-        let want = spec.row_width() + spec.targets.len() + usize::from(spec.weight.is_some());
+        let want =
+            spec.row_width() + spec.targets.values_len() + usize::from(spec.weight.is_some());
         if self.columns.len() != want {
             return fail(&format!(
                 "{} columns where the spec has {want}",
@@ -996,7 +1017,14 @@ pub fn describe_frame(
     }
     let height = group.len();
     // An `Enum` over the three roles, in their order (task 244).
-    let roles = [Role::Feature, Role::Target, Role::Weight].map(Role::as_str);
+    let roles = [
+        Role::Feature,
+        Role::Target,
+        Role::Weight,
+        Role::LowerBound,
+        Role::UpperBound,
+    ]
+    .map(Role::as_str);
     let role = Column::new("role".into(), role).cast(&DataType::from_frozen_categories(
         FrozenCategories::new(roles).expect("distinct names"),
     ))?;

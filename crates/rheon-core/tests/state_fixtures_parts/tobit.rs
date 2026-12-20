@@ -56,6 +56,7 @@ fn the_tobit_forms_are_written() {
         ("tobit_above_room", false, false, "above_room"),
         ("tobit_sliding", true, false, "warm"),
         ("tobit_gap", true, false, "warm"),
+        ("tobit_brackets", true, false, "warm"),
     ];
     for (name, started, done, waits) in forms {
         let v = decoded(name);
@@ -82,6 +83,10 @@ fn the_tobit_forms_are_written() {
         assert_eq!(rows > 0, !done, "{name}: the buffer");
         assert!(count(start(&v, 0, "learned")) > 0, "{name}: rows learned");
         assert!(held(model(&v, "w_target").unwrap()) > 0, "{name}: weights");
+        assert!(
+            held(model(&v, "kinds").unwrap()) > 0,
+            "{name}: rows by kind"
+        );
         // The harness's uneven weights from its third row: every case past
         // it writes its own size.
         assert_eq!(
@@ -114,6 +119,36 @@ fn the_tobit_forms_are_written() {
     assert!(start(&s, 0, "frozen_score").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_w").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_exact").is_some_and(|g| held(g) > 0));
+    // A bracket: its target's rows of every kind but crossed, and the
+    // buffer's rows a second end wide, a bracket's kind among them.
+    let br = decoded("tobit_brackets");
+    let kinds = at(model(&br, "kinds").unwrap(), &["1"]).unwrap();
+    for (k, what) in ["exact", "lower limit", "between ends"].iter().enumerate() {
+        let i = [0, 1, 3][k];
+        assert!(
+            at(kinds, &[&i.to_string()]).and_then(rmpv::Value::as_u64) > Some(0),
+            "brackets: rows {what}"
+        );
+    }
+    assert!(
+        at(model(&br, "cfg").unwrap(), &["brackets", "1"]).and_then(rmpv::Value::as_bool)
+            == Some(true),
+        "brackets: the second target's"
+    );
+    let rows = start(&br, 1, "rows").expect("the bracket's buffer");
+    let width = 2 + 4;
+    let flat: Vec<f64> = match rows {
+        rmpv::Value::Array(a) => a.iter().filter_map(rmpv::Value::as_f64).collect(),
+        _ => Vec::new(),
+    };
+    assert!(
+        flat.len().is_multiple_of(width) && !flat.is_empty(),
+        "brackets: row width"
+    );
+    assert!(
+        flat.chunks_exact(width).any(|r| r[width - 2] == 2.0),
+        "brackets: a bracket's row buffered"
+    );
     // Across a gap of sixty half-lives: rows with no factor of the sums.
     let g = decoded("tobit_gap");
     assert!(

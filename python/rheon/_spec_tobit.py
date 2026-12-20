@@ -30,9 +30,11 @@ def tobit(
 ) -> dict[str, Any]:
     """Censored regression: a linear fit to a target seen through limits.
 
-    Use it when a target is recorded only up to a limit: spending that is
+    Use it when a target is recorded only up to a limit (spending that is
     zero for those who buy nothing, a measurement below a detection limit, a
-    demand capped by the stock on hand, a test score at its ceiling. Each
+    demand capped by the stock on hand, a test score at its ceiling), or
+    only as a band holding it: interval regression, Stata's ``intreg``, R's
+    ``survreg`` on ``Surv(lo, hi, type = "interval2")``. Each
     target is a normal latent value ``x'beta + sigma * eps``, known only to
     lie at or past a limit where it reaches one, so a least-squares fit
     (:func:`ewridge`) is pulled toward the limit, and this fit, Tobin's, is
@@ -53,13 +55,18 @@ def tobit(
     estimation error inflates the row's by less than that (see the notes).
 
     ``targets``
-        One or more numeric target columns, each fitted on its own.
+        One or more numeric target columns, each fitted on its own, or
+        brackets, ``rp.target(lower_bound="lo", upper_bound="hi",
+        name="income")``: a value known only to lie between the two columns'
+        values, a null, NaN or infinite end open on its side, equal ends the
+        value itself (see the notes).
     ``features``
         One or more numeric feature columns.
     ``left``
         The lower limit, a finite number. With no limit of either kind
-        given, ``0``, the limit of R's ``AER::tobit``; otherwise ``None``,
-        no lower limit unless ``left_column`` gives one.
+        given and every target a plain column, ``0``, the limit of R's
+        ``AER::tobit``; otherwise ``None``, no lower limit unless
+        ``left_column`` gives one.
     ``right``
         The upper limit, a finite number above ``left``. Default ``None``.
     ``left_column``
@@ -88,7 +95,8 @@ def tobit(
     ``pred_<t>``, ``resid_<t>``
         Per target: the mean of the target as it is recorded, ``E[y | x]``,
         the latent value clamped to the limits, and ``y - pred_<t>`` when the
-        target is present.
+        target is present (for a bracket, where its ends, held to the
+        limits, meet).
     ``latent_mean_<t>``
         The latent value's mean, ``x'beta + o``, before the limits.
     ``p_censored_<t>``
@@ -129,8 +137,8 @@ def tobit(
     ``ValueError``
         For ``left`` beside ``left_column`` or ``right`` beside
         ``right_column``; a limit that is not finite; ``left`` at or above
-        ``right``; or a ``max_state_bytes`` with no room for the start's
-        first fit.
+        ``right``; a plain target beside a bracket with no limit given; or a
+        ``max_state_bytes`` with no room for the start's first fit.
 
     .. rubric:: Update equation
 
@@ -247,6 +255,22 @@ def tobit(
     limit a 90% interval covered 0.90 of the rows, 0.68 of those with
     ``p_censored`` under 0.2 and 0.99 of those with it at 0.8 or more.
 
+    **Brackets.** A bracket's row in ``[a, b]``, both ends finite and
+    apart, has ``l = ln(Phi(e_b) - Phi(e_a))``, ``e_a = theta * a - z'
+    gamma`` and ``e_b`` likewise, concave in ``psi``; its score ``g_a w_a +
+    g_b w_b`` and information ``c_a w_a w_a' + c_b w_b w_b' + c_ab (w_a w_b'
+    + w_b w_a')``, ``w_a = (z, -a)``, join the sums as a censored row's do.
+    One end open is a row at a limit, at its own end. The limits describe
+    how a value is recorded and the bracket what is known of it, so each
+    end is clamped into the limits and an end that lands on one is open
+    there; ``[y, y]`` is the plain target ``y`` to the bit. A bracket whose
+    lower end is above its upper teaches nothing (``check()`` counts it).
+    ``pred`` and ``p_censored`` are of the spec's limits, since a bracket is
+    known only with the target: with no limit ``pred`` is ``latent_mean``
+    and ``p_censored`` is 0. ``zscore`` is written on a row whose ends meet
+    strictly between the limits. The gate counts exact rows, so a stream
+    of brackets alone serves nothing under it.
+
     **Approximate.** The one-pass fit follows the maximum of the decayed
     likelihood, each censored row's expansion read at the fit before it; it
     is not the batch maximum to the bit.
@@ -254,12 +278,16 @@ def tobit(
     **State size.** With ``q`` the coefficients (the intercept included)
     and ``sigma``, each target keeps ``psi`` and the censored rows' score
     sums (``q`` numbers each), the packed sums ``G`` (``q (q + 1) / 2``),
-    the frozen sums of the same sizes and 21 counts: ``8 * (q (q + 1) + 3 q
-    + 21)`` bytes, and 32 bytes beside the targets. While its start
+    the frozen sums of the same sizes and 26 counts: ``8 * (q (q + 1) + 3 q
+    + 26)`` bytes, and 32 bytes beside the targets. While its start
     buffers, it holds ``8 * (p + 3)`` bytes a row and target, ``p`` the
-    features, at most ``max_state_bytes`` in all.
+    features (``8 * (p + 4)`` where a target is a bracket), at most
+    ``max_state_bytes`` in all.
     """
-    if left is None and right is None and left_column is None and right_column is None:
+    # A bracket carries its own censoring, so no limit is implied beside one.
+    plain = not any(isinstance(t, dict) and "lower_bound" in t for t in targets)
+    no_limit = left is None and right is None and left_column is None and right_column is None
+    if no_limit and plain:
         left = 0.0
     model: dict[str, Any] = {
         "type": "tobit",

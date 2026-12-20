@@ -2621,13 +2621,14 @@ class ModelBank:
         .. rubric:: Returns
 
         ``DataFrame`` with one row per ``(spec, group, input column)`` ordered
-        by spec, :meth:`groups`, then features, targets, and weight:
+        by spec, :meth:`groups`, then features, targets, a bracket's ends,
+        and weight:
 
         ``spec``, ``group``
             Spec name and group key as in :meth:`groups`.
         ``column``, ``role``
-            Column name and role (``"feature"``, ``"target"``, or
-            ``"weight"``).
+            Column name and role (``"feature"``, ``"target"``, ``"weight"``,
+            or a bracket's ``"lower_bound"`` and ``"upper_bound"``).
         ``count``, ``unusable_count``
             Usable values (finite and within ``1e100`` in magnitude) and
             unusable values (Polars null, NaN, infinite, or out of bound).
@@ -2637,7 +2638,8 @@ class ModelBank:
 
         ``ew_class`` ``label`` columns report counts only; two-spec
         ``seqtest`` specs summarize ``|resid_b| - |resid_a|`` as their target;
-        formula targets count values only as held rows mature and release.
+        formula targets count values only as held rows mature and release; a
+        ``tobit`` bracket's own row counts the rows whose ends meet, its value.
 
         .. rubric:: Raises
 

@@ -19,16 +19,20 @@ impl Tobit {
     /// Learn a row of target `j` of weight `w > 0`, `t` and its censoring:
     /// buffered until the commit, stepped by the recursion once a fit is
     /// taken, and a try where one is due.
-    pub(super) fn learn(&mut self, j: usize, f: &[f64], t: f64, kind: f64, w: f64) {
+    pub(super) fn learn(&mut self, j: usize, f: &[f64], t: f64, t2: f64, kind: f64, w: f64) {
         let d = self.cfg.design();
         if !self.start[j].done {
             let s = &mut self.start[j];
             s.rows.extend_from_slice(&f[..d.nf]);
-            s.rows.extend_from_slice(&[t, kind, w]);
+            if d.two {
+                s.rows.extend_from_slice(&[t, t2, kind, w]);
+            } else {
+                s.rows.extend_from_slice(&[t, kind, w]);
+            }
             s.learned = s.learned.saturating_add(1);
         }
         if self.started(j) {
-            self.recurse(j, f, t, kind, w);
+            self.recurse(j, f, (t, t2), kind, w);
         }
         if !self.start[j].done && self.due(j) {
             self.try_fit(j);
@@ -80,7 +84,7 @@ impl Tobit {
         }
         let unit = self.unit(j);
         let s = &self.start[j];
-        let held_w: f64 = s.rows.chunks_exact(d.width()).map(|r| r[d.nf + 2]).sum();
+        let held_w: f64 = s.rows.chunks_exact(d.width()).map(|r| d.parts(r).4).sum();
         let scale = (held_w + s.frozen_w).max(unit);
         let frozen = (s.frozen > 0).then(|| Frozen {
             gram: &s.frozen_gram,

@@ -51,6 +51,9 @@ CODES = frozenset(
         "conformal_delay",
         "not_checked",
         "past_limit",
+        "crossed_bracket",
+        "row_kinds",
+        "no_exact_rows",
         # read from an audit (task 223 (b))
         "sentinel",
         "frozen",
@@ -451,17 +454,26 @@ def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
 
 def _past_limit(spec: dict[str, Any], g: str | None, r: dict[str, Any], add: Any) -> None:
     """A ``tobit`` target seen strictly past a fixed limit: the model reads each
-    such row as censored at the limit, so the value it carries is lost."""
+    such row as censored at the limit, so the value it carries is lost. A
+    bracket's upper end below the lower limit, or its lower end above the
+    upper limit, puts the whole bracket past it, read the same way."""
     model = spec["model"]
-    col = r["column"]
-    for side, key, seen, past in (
-        ("left", "left", r["min"], lambda v, lim: v < lim),
-        ("right", "right", r["max"], lambda v, lim: v > lim),
-    ):
-        lim = model.get(key)
-        if lim is None or seen is None or not past(seen, lim):
+    col, role = r["column"], r["role"]
+    sides = {
+        "target": (("left", r["min"]), ("right", r["max"])),
+        "upper_bound": (("left", r["min"]),),
+        "lower_bound": (("right", r["max"]),),
+    }[role]
+    for side, seen in sides:
+        lim = model.get(side)
+        if lim is None or seen is None or not (seen < lim if side == "left" else seen > lim):
             continue
         word = "below" if side == "left" else "above"
+        what = (
+            f"target {col!r} is"
+            if role == "target"
+            else f"the {role} column {col!r} puts brackets wholly"
+        )
         add(
             "warning",
             "past_limit",
@@ -469,11 +481,71 @@ def _past_limit(spec: dict[str, Any], g: str | None, r: dict[str, Any], add: Any
             col,
             seen,
             lim,
-            f"target {col!r} is {word} its {side} limit {_fmt(lim)} on rows of {_who(g)} "
+            f"{what} {word} the {side} limit {_fmt(lim)} on rows of {_who(g)} "
             f"(as far as {_fmt(seen)}), and each such row is read as censored at "
             f"{_fmt(lim)}, its own value lost: give the limit the target is "
-            f"censored at in {key}, or use ewridge for a target that is not censored",
+            f"censored at in {side}, or use ewridge for a target that is not censored",
         )
+
+
+#: ``tobit``'s row kinds in the order its counts give them.
+_ROW_KINDS = ("exact", "at the lower limit", "at the upper limit", "between a bracket's ends")
+
+
+def _tobit_rows(
+    spec: dict[str, Any], g: str | None, kinds: list[list[int]] | None, add: Any
+) -> None:
+    """``tobit``'s rows by kind, per target: crossed brackets, the share of
+    each kind, and no exact row while the noise gate, which counts exact
+    rows, is on."""
+    if not kinds:
+        return
+    from rheon._spec import target_name
+
+    names = [target_name(t) for t in spec.get("targets") or []]
+    gate = spec.get("max_error_inflation")
+    gate_on = gate is None or math.isfinite(float(gate))
+    for name, k in zip(names, kinds, strict=False):
+        read = sum(k[:4])
+        if k[4]:
+            share = k[4] / (read + k[4])
+            add(
+                "warning",
+                "crossed_bracket",
+                g,
+                name,
+                share,
+                0.0,
+                f"target {name!r} has its lower_bound above its upper_bound on {k[4]} rows "
+                f"({share:.1%}) of {_who(g)}, and each such row teaches nothing: check the "
+                "two columns are not swapped",
+            )
+        if read == 0:
+            continue
+        shares = ", ".join(
+            f"{n / read:.1%} {what}" for n, what in zip(k[:4], _ROW_KINDS, strict=True) if n
+        )
+        add(
+            "info",
+            "row_kinds",
+            g,
+            name,
+            k[0] / read,
+            None,
+            f"target {name!r} was read from {read} rows of {_who(g)}: {shares}",
+        )
+        if k[0] == 0 and gate_on:
+            add(
+                "warning",
+                "no_exact_rows",
+                g,
+                name,
+                0.0,
+                0.0,
+                f"target {name!r} had no exact row in {_who(g)}, and the noise gate "
+                "(max_error_inflation) counts exact rows, so it serves no prediction: set "
+                'max_error_inflation=float("inf") to serve every fit',
+            )
 
 
 def _fmt(v: float) -> str:
@@ -599,6 +671,13 @@ def _spec_findings(
         cols_by_group.setdefault(row["group"], []).append(row)
     uncentred = _uncentred(spec)
     resolved = _resolved(bank, i)
+    brackets = {
+        t["name"] for t in spec.get("targets") or [] if isinstance(t, dict) and "lower_bound" in t
+    }
+    if kind == "tobit":
+        for key, k in bank._native.row_kinds()[i]:
+            if key in wanted:
+                _tobit_rows(spec, key, k, add)
     prior_limit = _rls_level_limits(summary, resolved) if kind == "rls" else {}
     for g, rows in cols_by_group.items():
         feats = []
@@ -621,7 +700,7 @@ def _spec_findings(
                     f"{share:.1%} of the rows fed to {_who(g)}, and each such row "
                     "is skipped: fill it upstream, or drop the column from the spec",
                 )
-            elif role == "target" and share >= MISSING_TARGET_SHARE:
+            elif role == "target" and share >= MISSING_TARGET_SHARE and col not in brackets:
                 add(
                     "info",
                     "missing",
@@ -634,10 +713,14 @@ def _spec_findings(
                     "which is right for sparse labels and a sign of a join gone "
                     "wrong otherwise",
                 )
-            if role == "target" and kind == "tobit":
+            if role in ("target", "lower_bound", "upper_bound") and kind == "tobit":
                 _past_limit(spec, g, r, add)
             std, mean = r["std"], r["mean"]
-            if std is None or mean is None or role == "weight":
+            # A bracket's ends are null on every row open on their side, and
+            # its own slot holds a value only where they meet.
+            if std is None or mean is None or role in ("weight", "lower_bound", "upper_bound"):
+                continue
+            if role == "target" and col in brackets:
                 continue
             if std == 0.0:
                 if role == "target":

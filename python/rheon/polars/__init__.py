@@ -108,7 +108,7 @@ from rheon._rheon import (
     native_version,
     schema_version,
 )
-from rheon._spec import FormulaTarget, Target, target
+from rheon._spec import BracketTarget, FormulaTarget, Target, target
 from rheon._threads import thread_pool_size
 from rheon._warnings import (
     ReadinessWarning,
@@ -176,6 +176,7 @@ __all__ = [
     "stream",
     "target",
     "FormulaTarget",
+    "BracketTarget",
     "Target",
     "thread_pool_size",
     "unnest",

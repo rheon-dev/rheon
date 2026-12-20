@@ -484,8 +484,8 @@ functions or window operators, outside the `Moves:` grammar.
   drifting stream the one pass lags the decayed likelihood's maximum (0.9
   of a standard error at a half-life of 1,500 rows, on a drift of 1.5
   noise deviations over 6,000 rows), as `glm`'s does. The state is
-  `8(q(q + 1) + 3q + 21)` bytes a target and 32 beside, `q` the unknowns
-  (the features, the intercept and `σ`): 4,776 bytes at 20 features; while
+  `8(q(q + 1) + 3q + 26)` bytes a target and 32 beside, `q` the unknowns
+  (the features, the intercept and `σ`): 4,816 bytes at 20 features; while
   the start buffers, `8(p + 3)` bytes a row and target, at most
   `max_state_bytes`, which the bank's `max_total_bytes` counts. A row costs
   `O(q³)`, a Cholesky of the sums: in the core, release build, about
@@ -496,6 +496,31 @@ functions or window operators, outside the `Moves:` grammar.
   taken, limit columns and an offset under Kish's floor, not identified,
   not converged, at its room, sliding with a frozen quarter, and after a
   gap that failed a factor (`solve_failures` non-zero), and in the bank's.
+  A target may also be a bracket (PLAN 853; interval regression, Stata's
+  `intreg`, R's `survreg` on `Surv(type = "interval2")`):
+  `rp.target(lower_bound=..., upper_bound=..., name=...)`, in TOML
+  `{ name, lower_bound, upper_bound }`, a value known only to lie between
+  the two columns' values, a null, NaN or infinite end open on its side,
+  equal ends the value itself, both open a null target. The limits
+  compose with it: each end is clamped into them and an end on a limit is
+  open, so `[y, y]` is the plain target `y` to the bit. A finite bracket's
+  row adds `ln(Φ(θb − z'γ) − Φ(θa − z'γ))`, concave, its rank-two
+  information joining the same sums; a crossed bracket teaches nothing.
+  `resid` is written where the ends meet, `zscore` on such a row between
+  the limits, and with no limit `pred` is the latent mean and
+  `p_censored` 0. The default `left = 0` applies only when every target is
+  a plain column; a plain target beside a bracket with no limit is
+  refused, and a bracket on any other kind. `check()` gives the ends roles
+  of their own (`lower_bound`, `upper_bound` in `describe()`) and adds
+  `crossed_bracket`, `row_kinds` and `no_exact_rows`. Held to scipy's
+  `stats.norm.fit` of `stats.CensoredData` within 0.008 of a standard
+  error with no features, and with features to the interval likelihood
+  written from its definition and maximized by scipy within 0.013, with no
+  limit and beside a lower limit of 0. The state's five counts a target
+  are the rows by kind, and a buffered row takes a number more where a
+  target is a bracket (`8(p + 4)`); the
+  fixtures are regenerated at schema 76, with `tobit_brackets` holding a
+  bracket's buffered rows and the bank's a bracket beside a plain target.
 
 - **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a

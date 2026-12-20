@@ -8,7 +8,9 @@
 //! (exact rows on a line, whose likelihood has no maximum), and at its
 //! room with rows dropped; a fit across a clock gap of sixty half-lives,
 //! whose next rows find no factor; and a start that slides at its room,
-//! its oldest rows frozen into sums. Kept apart from `cases/mod.rs` to hold that file
+//! its oldest rows frozen into sums; and a second target recorded as a
+//! bracket (PLAN 853), its rows between two ends, exact, open above, and
+//! clamped to the limit, buffered with a fit taken. Kept apart from `cases/mod.rs` to hold that file
 //! under the repository's source-size cap.
 
 use super::*;
@@ -30,6 +32,10 @@ enum Shape {
     /// made 600, sixty of the cases' half-lives: the sums fade below the
     /// next rows' and `G̃` has no factor until they number the fit's.
     Gap,
+    /// The second target recorded as a bracket: its slot empty, its ends
+    /// after the targets, the band `[⌊y⌋, ⌊y⌋ + 1]` that holds it, the value
+    /// itself where its fraction is under 0.2, and open above from 5.
+    Brackets,
 }
 
 struct Shaped(Tobit, Shape);
@@ -37,6 +43,15 @@ struct Shaped(Tobit, Shape);
 fn reshape(shape: Shape, r: &Row) -> (Vec<f64>, Vec<Option<f64>>) {
     match shape {
         Shape::Plain | Shape::Gap => (r.x.clone(), r.y.clone()),
+        Shape::Brackets => {
+            let ends = match r.y[1] {
+                None => [None, None],
+                Some(v) if v - v.floor() < 0.2 => [Some(v), Some(v)],
+                Some(v) if v >= 5.0 => [Some(v.floor()), None],
+                Some(v) => [Some(v.floor()), Some(v.floor() + 1.0)],
+            };
+            (r.x.clone(), vec![r.y[0], None, ends[0], ends[1]])
+        }
         Shape::Columns => {
             let o = 0.5 * r.x[0];
             let mut x = r.x.clone();
@@ -216,6 +231,19 @@ pub(super) fn cases() -> Vec<Case> {
             false,
             Targets::Linear(2),
             32
+        ),
+        // A plain target beside a bracket: rows of every kind, a fit taken,
+        // the buffer (its rows a second end wider) still held.
+        shaped!(
+            "tobit_brackets",
+            TobitCfg {
+                brackets: vec![false, true],
+                ..cfg()
+            },
+            Shape::Brackets,
+            false,
+            Targets::Linear(2),
+            24
         ),
     ]
 }

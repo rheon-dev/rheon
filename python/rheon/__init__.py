@@ -36,7 +36,7 @@ from rheon._rheon import (
     native_version,
     schema_version,
 )
-from rheon._spec import FormulaTarget, Target, target
+from rheon._spec import BracketTarget, FormulaTarget, Target, target
 from rheon._threads import thread_pool_size
 from rheon._warnings import (
     ReadinessWarning,
@@ -49,6 +49,7 @@ __version__ = "2.2.0"
 
 __all__ = [
     "ArrowStruct",
+    "BracketTarget",
     "ColumnNotFoundError",
     "FormulaTarget",
     "OutputColumnNotFoundError",

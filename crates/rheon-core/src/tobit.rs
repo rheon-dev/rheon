@@ -161,6 +161,31 @@
 //! nothing and has no censored mean: its prediction is withheld, named
 //! `outside_link_range`.
 //!
+//! **Brackets** (`TobitCfg::brackets`). A target may be a bracket `[a, b]`,
+//! its two ends handed after the targets: a value known only to lie
+//! between them (interval regression: Stata's `intreg`, R's `survreg` on
+//! `Surv(type = "interval2")`). An end that is not finite is open; equal
+//! ends are the value, read as a plain target is ([`bracket`]); otherwise
+//! each end is clamped into `[L, U]` and an end on a limit is open, since a
+//! value recorded at `L` says only `y* ≤ L`. One end open is a row at a
+//! limit at the row's own end; both open teaches nothing, as does a crossed
+//! bracket (`a > b`, counted in [`Tobit::row_kinds`]). A finite bracket's
+//! row has
+//!
+//! ```text
+//! ℓ = ln(Φ(e_b) − Φ(e_a)),   e_a = θa − z'γ,  e_b = θb − z'γ
+//! score = r_a w̃_a − r_b w̃_b,   r = φ(e)/P,  w̃_a = (z, −a), w̃_b = (z, −b)
+//! information = c_a w̃_a w̃_a' + c_b w̃_b w̃_b' − r_a r_b (w̃_a w̃_b' + w̃_b w̃_a')
+//! c_a = r_a² − e_a r_a,   c_b = r_b² + e_b r_b
+//! ```
+//!
+//! concave (`ln P` of a log-concave density over an interval whose ends are
+//! linear in `ψ`), so it joins `G̃` its information and `h` its `s + I ψᵢ`,
+//! as a censored row's does. With `b → ∞` it is the row at `L`, and with
+//! `a → −∞` the row at `U`. The buffer then keeps `t₂` beside `t` in every
+//! row. `pred` and `P(censored)` are of the limits alone, which are known
+//! before the target; the bracket is not.
+//!
 //! **Class: approximate.** The one-pass fit follows the decayed maximum of
 //! the likelihood, not to the bit: each censored row's expansion is taken
 //! at the fit before it.
@@ -173,8 +198,9 @@
 //!
 //! **State.** Per target `ψ`, `G̃`, `h` and `nₑ`, `8 ((k + 2)(k + 3)/2 + 2(k +
 //! 2) + 1)` bytes, the frozen sums' as many again while the buffer slides,
-//! the gate's three sums, and the buffer until the start commits: `8 (k +
-//! 3)` bytes a row, within the room `max_state_bytes` leaves.
+//! the gate's three sums, the rows by kind, and the buffer until the start
+//! commits: `8 (k + 3)` bytes a row (`8 (k + 4)` where a target is a
+//! bracket), within the room `max_state_bytes` leaves.
 
 use serde::{Deserialize, Serialize};
 
@@ -194,7 +220,10 @@ mod refit_tests;
 #[cfg(test)]
 mod sums_tests;
 
-use fit::{Design, EXACT, LEFT, RIGHT, at};
+#[cfg(test)]
+mod bracket_tests;
+
+use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT, at};
 
 /// The settings of a [`Tobit`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -226,6 +255,11 @@ pub struct TobitCfg {
     /// `None` is [`crate::DEFAULT_STATE_BYTES`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Per target, whether its rows are brackets `[lower, upper]` (the
+    /// module docs, *Brackets*), each such target's two ends handed after
+    /// the `n_targets` values, in target order; empty where none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brackets: Vec<bool>,
 }
 
 impl Default for TobitCfg {
@@ -242,6 +276,7 @@ impl Default for TobitCfg {
             offset: false,
             min_weight: 0.0,
             max_state_bytes: None,
+            brackets: Vec::new(),
         }
     }
 }
@@ -251,6 +286,77 @@ impl TobitCfg {
         Design {
             nf: self.n_features,
             icpt: self.fit_intercept,
+            two: self.brackets.iter().any(|&b| b),
+        }
+    }
+
+    /// Where target `j`'s bracket's lower end is among a row's values (its
+    /// upper end the next): `None` for a target read as one value.
+    pub fn bracket_slot(&self, j: usize) -> Option<usize> {
+        if !self.brackets.get(j).copied().unwrap_or(false) {
+            return None;
+        }
+        let before = self.brackets[..j].iter().filter(|&&b| b).count();
+        Some(self.n_targets + 2 * before)
+    }
+
+    /// Target `j`'s row as the model learns it, at offset `o` and the row's
+    /// limits: `(t, t₂, censoring)`, `t₂ = t` on a row that is not a
+    /// bracket's; `None` where the row teaches it nothing (a null target, a
+    /// crossed bracket, limits that cross).
+    fn target_row(
+        &self,
+        j: usize,
+        y: &[Option<f64>],
+        o: f64,
+        lo: Option<f64>,
+        hi: Option<f64>,
+    ) -> Option<(f64, f64, f64)> {
+        let Some(at) = self.bracket_slot(j) else {
+            let yj = y.get(j).copied().flatten().filter(|v| v.is_finite())?;
+            return classify(yj, o, lo, hi).map(|(t, kind)| (t, t, kind));
+        };
+        if !ordered(lo, hi) {
+            return None;
+        }
+        let end = |i: usize| y.get(i).copied().flatten().filter(|v| v.is_finite());
+        match bracket(end(at), end(at + 1), lo, hi) {
+            Bracket::Point(v) => classify(v, o, lo, hi).map(|(t, kind)| (t, t, kind)),
+            Bracket::Below(b) => Some((b - o, b - o, LEFT)),
+            Bracket::Above(a) => Some((a - o, a - o, RIGHT)),
+            Bracket::Between(a, b) => Some((a - o, b - o, INTERVAL)),
+            Bracket::Null | Bracket::Crossed => None,
+        }
+    }
+
+    /// Whether target `j`'s bracket on a row is crossed: its lower end above
+    /// its upper one.
+    fn crossed(&self, j: usize, y: &[Option<f64>]) -> bool {
+        self.bracket_slot(j).is_some_and(|at| {
+            let end = |i: usize| y.get(i).copied().flatten().filter(|v| v.is_finite());
+            matches!((end(at), end(at + 1)), (Some(a), Some(b)) if a > b)
+        })
+    }
+
+    /// Target `j`'s recorded value on a row, for its standardized residual:
+    /// the target, or a bracket's value where its ends meet once held to
+    /// the limits ([`bracket_point`]).
+    fn recorded(
+        &self,
+        j: usize,
+        y: &[Option<f64>],
+        lo: Option<f64>,
+        hi: Option<f64>,
+    ) -> Option<f64> {
+        let end = |i: usize| {
+            y.get(i)
+                .copied()
+                .flatten()
+                .filter(|v| crate::model::usable(*v))
+        };
+        match self.bracket_slot(j) {
+            None => end(j),
+            Some(at) => bracket_point(end(at), end(at + 1), lo, hi),
         }
     }
 
@@ -291,12 +397,12 @@ impl TobitCfg {
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
-        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 21 numbers of
+        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 26 numbers of
         // counts, weights and shares a target; 4 shared.
         let per = packed
             .checked_mul(2)?
             .checked_add(np.checked_mul(3)?)?
-            .checked_add(21)?;
+            .checked_add(26)?;
         (self.n_targets as u64)
             .checked_mul(per)?
             .checked_add(4)?
@@ -347,7 +453,17 @@ impl TobitCfg {
         }
         let has_left = self.left.is_some() || self.left_column;
         let has_right = self.right.is_some() || self.right_column;
-        if !has_left && !has_right {
+        if !self.brackets.is_empty() && self.brackets.len() != self.n_targets {
+            no.refuse(format!(
+                "tobit: brackets has {} entries but the model has {} targets. Give one a target.",
+                self.brackets.len(),
+                self.n_targets
+            ));
+        }
+        // A bracket carries its own censoring; a plain target with no limit
+        // has none.
+        let all_brackets = !self.brackets.is_empty() && self.brackets.iter().all(|&b| b);
+        if !has_left && !has_right && !all_brackets {
             no.refuse(
                 "tobit: it needs a limit, but has neither a left nor a right one: with none no \
                  row is censored, and the fit is a linear regression's. Give left or right (or \
@@ -546,6 +662,9 @@ pub struct Tobit {
     /// Rows whose step found no factor of `G̃`.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     solve_failures: u64,
+    /// Per target, the rows of weight above 0 it was read from, by kind
+    /// ([`Kinds`]), for `check()`.
+    kinds: Vec<[u64; 5]>,
     /// The first target whose buffer reached its room, not yet said.
     #[serde(skip)]
     room_notice: Option<usize>,
@@ -600,6 +719,7 @@ impl PartialEq for Tobit {
             && self.kish == o.kish
             && self.own_size == o.own_size
             && self.solve_failures == o.solve_failures
+            && self.kinds == o.kinds
     }
 }
 
@@ -623,6 +743,86 @@ fn classify(y: f64, o: f64, lo: Option<f64>, hi: Option<f64>) -> Option<(f64, f6
         return Some((u - o, RIGHT));
     }
     Some((y - o, EXACT))
+}
+
+/// What a row's bracket `[lower, upper]` says of the latent value, held to
+/// the row's limits `[L, U]` (the module docs, *Brackets*).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Bracket {
+    /// Both ends open (or open once held to the limits): nothing is known.
+    Null,
+    /// `lower > upper`: the row teaches nothing.
+    Crossed,
+    /// The ends meet once held to the limits: a value as a plain target's.
+    Point(f64),
+    /// At most this (the lower end open, or at `L`).
+    Below(f64),
+    /// At least this (the upper end open, or at `U`).
+    Above(f64),
+    /// Between two finite ends.
+    Between(f64, f64),
+}
+
+/// A row's bracket `[lower, upper]`, `None` an open end, held to the row's
+/// limits: equal ends are the value itself, read as a plain target is
+/// (past a limit, censored there), so `[y, y]` is the plain target `y` to
+/// the bit; otherwise each end is clamped into `[L, U]`, and an end that
+/// lands on a limit is open there (a value recorded at `L` says only that
+/// the latent one is at most `L`).
+pub fn bracket(
+    lower: Option<f64>,
+    upper: Option<f64>,
+    left: Option<f64>,
+    right: Option<f64>,
+) -> Bracket {
+    if lower.is_none() && upper.is_none() {
+        return Bracket::Null;
+    }
+    if let (Some(a), Some(b)) = (lower, upper) {
+        if a > b {
+            return Bracket::Crossed;
+        }
+        if a == b {
+            return Bracket::Point(a);
+        }
+    }
+    let clamp = |v: f64| {
+        let v = left.map_or(v, |l| v.max(l));
+        right.map_or(v, |u| v.min(u))
+    };
+    // The ends held to the limits: an open end is the limit on its side,
+    // where there is one.
+    let a = lower.map(clamp).or(left);
+    let b = upper.map(clamp).or(right);
+    if let (Some(a), Some(b)) = (a, b)
+        && a == b
+    {
+        return Bracket::Point(a);
+    }
+    let a_open = a.is_none_or(|a| left.is_some_and(|l| a <= l));
+    let b_open = b.is_none_or(|b| right.is_some_and(|u| b >= u));
+    match (a, b, a_open, b_open) {
+        (_, _, true, true) => Bracket::Null,
+        (_, Some(b), true, false) => Bracket::Below(b),
+        (Some(a), _, false, true) => Bracket::Above(a),
+        (Some(a), Some(b), false, false) => Bracket::Between(a, b),
+        _ => Bracket::Null,
+    }
+}
+
+/// The value a bracket records once held to the limits, where its ends
+/// meet ([`bracket`]): what `resid` reads; `None` for a bracket that is a
+/// set.
+pub fn bracket_point(
+    lower: Option<f64>,
+    upper: Option<f64>,
+    left: Option<f64>,
+    right: Option<f64>,
+) -> Option<f64> {
+    match bracket(lower, upper, left, right) {
+        Bracket::Point(v) => Some(v),
+        _ => None,
+    }
 }
 
 /// Whether a row's limits are ordered, so it can be read and learned.
@@ -652,6 +852,7 @@ impl Tobit {
             kish: Default::default(),
             own_size: Vec::new(),
             solve_failures: 0,
+            kinds: vec![[0; 5]; m],
             room_notice: None,
             work: Work::default(),
             #[cfg(test)]
@@ -665,7 +866,7 @@ impl Tobit {
     fn ensure_work(&mut self) {
         let np = self.cfg.n_params();
         let m = self.cfg.n_targets;
-        self.work.w.resize(np, 0.0);
+        self.work.w.resize(2 * np, 0.0);
         self.work.a.resize(np, 0.0);
         self.work.fac.resize(m, Vec::new());
         self.work.fac_ok.resize(m, false);
@@ -732,6 +933,15 @@ impl Tobit {
 
     pub fn solve_failures(&self) -> u64 {
         self.solve_failures
+    }
+
+    /// Per target, the rows of weight above 0 read for it, by kind: exact,
+    /// at or below its lower limit, at or above its upper one, between a
+    /// bracket's two ends, and a bracket whose lower end is above its upper
+    /// one, which teaches nothing. A null target, or a bracket open at both
+    /// ends, is none of them.
+    pub fn row_kinds(&self) -> &[[u64; 5]] {
+        &self.kinds
     }
 
     /// How each target's start stands, in the words every refit reports.
@@ -830,11 +1040,7 @@ impl Tobit {
             extra[j] = mu;
             extra[m + j] = prob;
             extra[2 * m + j] = sigma;
-            if let Some(yj) = y
-                .get(j)
-                .copied()
-                .flatten()
-                .filter(|v| crate::model::usable(*v))
+            if let Some(yj) = self.cfg.recorded(j, y, lo, hi)
                 && classify(yj, o, lo, hi).is_some_and(|(_, kind)| kind == EXACT)
             {
                 extra[3 * m + j] = (yj - mu) / sigma;
@@ -882,16 +1088,29 @@ impl Tobit {
     /// One recursion step of target `j` on a row (the module docs, *The
     /// recursion*): the row's terms read at `ψ` added to the sums, and `ψ`
     /// their maximum.
-    fn recurse(&mut self, j: usize, f: &[f64], t: f64, kind: f64, w: f64) {
+    fn recurse(&mut self, j: usize, f: &[f64], (t, t2): (f64, f64), kind: f64, w: f64) {
         let d = self.cfg.design();
         let np = d.np();
         let psi = &self.psi[j];
-        let Some(r) = fit::read_row(d.zg(f, psi), psi[d.p()], t, kind) else {
+        let Some(r) = fit::read_any(d.zg(f, psi), psi[d.p()], t, t2, kind) else {
             return;
         };
-        let wk = &mut self.work;
-        d.tilde(f, t, &mut wk.w);
-        fit::add_row(np, &r, w, psi, &wk.w, &mut self.gram[j], &mut self.score[j]);
+        let (w1, w2) = self.work.w.split_at_mut(np);
+        d.tilde(f, t, w1);
+        if r.two {
+            d.tilde(f, t2, &mut w2[..np]);
+        }
+        let w2 = if r.two { &w2[..np] } else { &[] };
+        fit::add_row(
+            np,
+            &r,
+            w,
+            psi,
+            w1,
+            w2,
+            &mut self.gram[j],
+            &mut self.score[j],
+        );
         if r.exact {
             self.exact[j] += w;
         }
@@ -1001,6 +1220,7 @@ impl Tobit {
             && self.exact_w.len() == m
             && self.exact_w2.len() == m
             && self.w2.len() == m
+            && self.kinds.len() == m
             && self.kish.fits(m)
             && crate::own_size::fits(&self.own_size, m)
             && (0..m).all(|j| {
@@ -1028,7 +1248,8 @@ impl Tobit {
         let kinds = |s: &Start| {
             s.rows.chunks_exact(width).all(|r| {
                 r.iter().all(finite)
-                    && [EXACT, LEFT, RIGHT].contains(&r[width - 2])
+                    && ([EXACT, LEFT, RIGHT].contains(&r[width - 2])
+                        || (d.two && r[width - 2] == INTERVAL && r[d.nf] < r[d.nf + 1]))
                     && r[width - 1] >= 0.0
             })
         };
@@ -1176,17 +1397,27 @@ impl OnlineModel for Tobit {
         }
         let (f, o, lo, hi) = self.cfg.split(x);
         let row_ordered = ordered(lo, hi);
-        for (j, yj) in y.iter().enumerate().take(m) {
+        for j in 0..m {
             self.age(j, lam);
-            let Some(yj) = yj.filter(|v| v.is_finite()) else {
-                continue;
-            };
             if weight <= 0.0 {
                 continue;
             }
-            let Some((t, kind)) = classify(yj, o, lo, hi) else {
+            let Some((t, t2, kind)) = self.cfg.target_row(j, y, o, lo, hi) else {
+                if self.cfg.crossed(j, y) {
+                    self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
+                }
                 continue;
             };
+            let k = if kind == EXACT {
+                0
+            } else if kind == LEFT {
+                1
+            } else if kind == RIGHT {
+                2
+            } else {
+                3
+            };
+            self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
             crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
             let w2 = weight * weight;
             if kind == EXACT {
@@ -1194,10 +1425,11 @@ impl OnlineModel for Tobit {
                 self.exact_w2[j] += w2;
             }
             self.w2[j] += w2;
-            self.learn(j, f, t, kind, weight);
+            self.learn(j, f, t, t2, kind, weight);
         }
         self.w_sum = lam * self.w_sum + weight;
-        let carried = |j: usize| row_ordered && y[j].is_some_and(f64::is_finite);
+        let cfg = &self.cfg;
+        let carried = |j: usize| row_ordered && cfg.target_row(j, y, o, lo, hi).is_some();
         crate::model::age_target_weights(&mut self.w_target, carried, lam, weight);
         if self.kish.is_on() {
             self.kish.age(carried, lam, weight);

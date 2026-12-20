@@ -555,8 +555,9 @@ ALSO_NULL: dict[str, str] = {
     ),
     "pred_<f>": WITHHELD,
     "resid_<t>": (
-        "while withheld; where the target is null; and on every row of a target that is a "
-        "formula target, whose value is not known at its row"
+        "while withheld; where the target is null; on every row of a target that is a "
+        "formula target, whose value is not known at its row; and on a row of a `tobit` "
+        "bracket whose ends, held to the limits, do not meet"
     ),
     "weight_sum": "never",
     "coef": (

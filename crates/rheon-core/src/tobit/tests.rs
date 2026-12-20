@@ -97,7 +97,11 @@ pub(super) fn buffer(rows: &[(Vec<f64>, f64)], lo: Option<f64>, hi: Option<f64>)
 /// ones (`e` from −40 to 8).
 #[test]
 fn a_rows_score_and_information_are_its_likelihoods_derivatives() {
-    let d = Design { nf: 2, icpt: true };
+    let d = Design {
+        nf: 2,
+        icpt: true,
+        two: false,
+    };
     let x = [0.7, -1.3];
     let ll =
         |psi: &[f64], t: f64, kind: f64| fit::read_row(d.zg(&x, psi), psi[3], t, kind).unwrap().ll;
@@ -258,7 +262,11 @@ fn the_batch_fit_meets_its_optimality_conditions() {
     let (lo, hi) = (Some(0.0), Some(3.0));
     let rows = stream(2, 300, 3, lo, hi);
     let buf = buffer(&rows, lo, hi);
-    let d = Design { nf: 2, icpt: true };
+    let d = Design {
+        nf: 2,
+        icpt: true,
+        two: false,
+    };
     let mut wk = fit::Work::default();
     let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, None, 300.0, &mut wk) else {
         panic!("no fit");
@@ -320,7 +328,11 @@ fn the_batch_fit_meets_its_optimality_conditions() {
 /// identified.
 #[test]
 fn a_fit_with_no_maximum_or_no_information_is_named() {
-    let d = Design { nf: 1, icpt: true };
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: false,
+    };
     let mut wk = fit::Work::default();
     let mut s = 5u64;
     let on_a_line: Vec<f64> = (0..40)

@@ -750,6 +750,13 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// The rows per target by kind where the model counts them
+    /// ([`AnyModel::row_kinds`]): the first instance's, since every
+    /// instance reads the same rows.
+    pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {
+        self.models.first().and_then(|(_, m)| m.row_kinds())
+    }
+
     /// The solves `solve_failures` is drawn from, summed over the
     /// instances, where the model counts them ([`AnyModel::solve_attempts`]).
     pub fn solve_attempts(&self) -> Option<u64> {
@@ -1558,7 +1565,7 @@ impl Stream {
         // (task 176): every row a stream holds has one.
         // Under a column `coef_prior` a row carries its own prior after its
         // features (task 626).
-        let (nf, nt) = (spec.row_width(), spec.targets.len());
+        let (nf, nt) = (spec.row_width(), spec.targets.values_len());
         let width = nf + spec.held_prior_width();
         if p.pending
             .iter()

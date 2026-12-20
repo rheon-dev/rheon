@@ -498,18 +498,24 @@ def _spec_targets(spec: dict, df: pl.DataFrame, who: str) -> dict[str, tuple[str
     return {
         r["field"]: (
             r["target"],
-            _target_value(who, r["field"], tables.get(r["target"]), r["target"], df),
+            _target_value(
+                who, r["field"], tables.get(r["target"]), r["target"], df, spec.get("model")
+            ),
         )
         for r in idx.iter_rows(named=True)
         if r["target"] is not None
     }
 
 
-def _target_value(who: str, slot: str, table: Any, name: str, df: pl.DataFrame) -> pl.Expr:
+def _target_value(
+    who: str, slot: str, table: Any, name: str, df: pl.DataFrame, model: Any = None
+) -> pl.Expr:
     """A target's value on the frame as the bank reads it: its column, or
     for a formula target the column of its own name that
-    :func:`rheon.polars.stream.with_windows` writes. A value the bank
-    would not learn from is dropped by :func:`_scored`."""
+    :func:`rheon.polars.stream.with_windows` writes, or for a ``tobit``
+    bracket the value where its ends meet (equal, or once held to the
+    spec's limits), null where it is a band. A value the bank would not
+    learn from is dropped by :func:`_scored`."""
 
     def column(c: str) -> pl.Expr:
         if c not in df.columns:
@@ -532,7 +538,37 @@ def _target_value(who: str, slot: str, table: Any, name: str, df: pl.DataFrame) 
             )
             raise ColumnNotFoundError(msg)
         return pl.col(name)
+    if "lower_bound" in table:
+        return _bracket_value(column(table["lower_bound"]), column(table["upper_bound"]), model)
     return column(table["column"])  # a column renamed
+
+
+def _bracket_value(lo: pl.Expr, hi: pl.Expr, model: Any) -> pl.Expr:
+    """A bracket's value as the bank reads it: its ends where they are equal;
+    else where they meet once each is clamped into the spec's limits (an
+    open end, null or not finite, taking the limit on its side); else
+    null."""
+    model = model or {}
+
+    def limit(key: str) -> pl.Expr | None:
+        if model.get(f"{key}_column") is not None:
+            return pl.col(model[f"{key}_column"])
+        return None if model.get(key) is None else pl.lit(float(model[key]))
+
+    def end(e: pl.Expr) -> pl.Expr:
+        return pl.when(e.is_finite()).then(e)
+
+    left, right = limit("left"), limit("right")
+    a, b = end(lo), end(hi)
+    a_c = a if left is None else pl.max_horizontal(a, left)
+    b_c = b if right is None else pl.min_horizontal(b, right)
+    a_c = a_c if right is None else pl.min_horizontal(a_c, right)
+    b_c = b_c if left is None else pl.max_horizontal(b_c, left)
+    if left is not None:
+        a_c = pl.when(a.is_null()).then(left).otherwise(a_c)
+    if right is not None:
+        b_c = pl.when(b.is_null()).then(right).otherwise(b_c)
+    return pl.when(a == b).then(a).when(a_c == b_c).then(a_c)
 
 
 def _target_of(who: str, slot: str, df: pl.DataFrame, targets: Sequence[str] | None) -> str:

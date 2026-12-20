@@ -73,6 +73,11 @@ pub fn tobit_cfg(spec: &Spec, decay: Decay) -> Result<TobitCfg, String> {
         offset: t.offset.is_some(),
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
+        brackets: if spec.targets.any_bracket() {
+            spec.targets.defs().iter().map(|t| t.is_bracket()).collect()
+        } else {
+            Vec::new()
+        },
     };
     cfg.validate()?;
     Ok(cfg)

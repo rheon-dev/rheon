@@ -4203,12 +4203,9 @@ impl Spec {
         // A formula target's columns may be features (docs/PLAN.md task 104,
         // reviewed): a window over `mid` looking ahead is not the row's
         // `mid`, and `closed` decides whether the row's own value is in it.
-        let is_target = |f: &str| {
-            self.targets
-                .defs()
-                .iter()
-                .any(|t| t.value_column() == Some(f))
-        };
+        // A bracket's two ends are its target's columns (docs/PLAN.md task
+        // 853).
+        let is_target = |f: &str| self.targets.defs().iter().any(|t| t.reads_at_row(f));
         if !unsupervised {
             // `ew_class` names its target with `label` (task 278, batch
             // 29); the glossary keeps the word for that name alone.
@@ -4304,6 +4301,19 @@ impl Spec {
                     self.model.kind_name()
                 ));
             }
+        }
+        // A bracket (docs/PLAN.md task 853) is a value known only to lie
+        // between two columns' values, which only a censored likelihood
+        // reads.
+        if self.targets.any_bracket() && !matches!(self.model, ModelKind::Tobit(_)) {
+            let t = self.targets.defs().iter().find(|t| t.is_bracket());
+            no.refuse(format!(
+                "spec {name:?}: target {:?} is a bracket (lower_bound and upper_bound), which \
+                 only tobit reads: its likelihood is of a value known to lie between them, and \
+                 {} fits a value. Use tobit, or name one column as the target.",
+                t.map_or("", |t| t.name.as_str()),
+                self.model.kind_name()
+            ));
         }
         // A formula target is resolved by the bank's window core, which
         // needs the stream's clock and runs the spec's clock policy

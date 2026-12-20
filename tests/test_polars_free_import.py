@@ -82,7 +82,8 @@ def test_import_rheon_works_without_polars() -> None:
 
         assert "polars" not in sys.modules
         names = {
-            "spec", "target", "Target", "FormulaTarget", "corr", "gram", "ArrowStruct",
+            "spec", "target", "Target", "FormulaTarget", "BracketTarget", "corr", "gram",
+            "ArrowStruct",
             "ColumnNotFoundError", "OutputColumnNotFoundError", "RefusedValueError",
             "WrongTypeError", "RheonWarning", "RheonDeprecationWarning",
             "UnstableWarning", "ReadinessWarning", "native_version", "schema_version",

@@ -1066,6 +1066,15 @@ impl AnyModel {
         }
     }
 
+    /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
+    /// for `check()`; `None` for every other model.
+    pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {
+        match self {
+            AnyModel::Tobit(m) => Some(m.row_kinds().to_vec()),
+            _ => None,
+        }
+    }
+
     pub fn solve_failures(&self) -> u64 {
         match self {
             AnyModel::EwRidge(m) => m.solve_failures,
