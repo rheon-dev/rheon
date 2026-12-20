@@ -706,7 +706,14 @@ CASES: list[Case] = [
         "tobit",
         "tobit",
         without(
-            full(**CLOSE, left=0.0, right=2.5, max_state_bytes=100_000, max_error_inflation=3.0),
+            full(
+                **CLOSE,
+                left=0.0,
+                right=2.5,
+                max_state_bytes=100_000,
+                max_error_inflation=3.0,
+                emit_error_inflation=True,
+            ),
             NOT_TOBIT,
         ),
     ),

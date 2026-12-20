@@ -266,7 +266,7 @@ for guided examples.
     residual folding because the prior stabilizes early solves.
 ``emit_error_inflation``
     Write ``error_inflation_<slot>`` per row in ``ewridge``, ``rls``,
-    ``kalman``, and ``glm``, giving the row-specific error-inflation factor
+    ``kalman``, ``glm``, and ``tobit``, giving the row-specific error-inflation factor
     ``sqrt(1 + h(x))``. Defaults to ``False`` because each row requires an extra
     triangular solve or quadratic form. Refused on ``lasso``.
 ``coef_every``, ``max_rows_between_coefs``

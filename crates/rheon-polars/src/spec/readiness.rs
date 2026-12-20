@@ -142,12 +142,14 @@ impl Spec {
     /// Whether this spec's model reads the statistic for one row's
     /// features ([`rheon_core::OnlineModel::row_error_inflation_into`]),
     /// the field `emit_error_inflation` writes: `ewridge`, `rls`, and `glm`
-    /// from the factor their fit keeps, and linear-Gaussian `kalman` from its
-    /// `P`. Not `lasso`, which keeps no factor.
+    /// from the factor their fit keeps, `tobit` from its sums' information
+    /// (its gate's row form, the latent mean's estimation variance over
+    /// `σ²`), and linear-Gaussian `kalman` from its `P`. Not `lasso`, which
+    /// keeps no factor.
     pub fn has_row_error_inflation(&self) -> bool {
         match self.model {
             ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
-            ModelKind::Rls { .. } | ModelKind::Glm { .. } => true,
+            ModelKind::Rls { .. } | ModelKind::Glm { .. } | ModelKind::Tobit(_) => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,
         }
@@ -259,6 +261,12 @@ impl Spec {
             }
             ModelKind::Lasso { .. } => {
                 "it keeps no inverse of its Gram to read one row's leverage from"
+            }
+            ModelKind::Tobit(_) => {
+                "its information is of its scaled parameters (the slopes over sigma, and one \
+                 over sigma), with each censored row's term expanded at the fit, so no \
+                 least-squares leverage of a row on its target holds; emit_error_inflation \
+                 reads the estimation variance of a row's latent mean"
             }
             ModelKind::Huber { .. } | ModelKind::Quantile { .. } => {
                 "a robust fit is not linear in its targets, so a least-squares leverage does \

@@ -258,7 +258,7 @@ impl Spec {
         if self.emit_error_inflation && !self.has_row_error_inflation() {
             no.refuse(format!(
                 "spec {name:?}: emit_error_inflation needs a model that reads one row's \
-                 leverage, as ewridge, rls, kalman and glm do, but {} does not: {}. Leave out \
+                 leverage, as ewridge, rls, kalman, glm and tobit do, but {} does not: {}. Leave out \
                  emit_error_inflation, or use one of those models.",
                 self.model.kind_name(),
                 self.no_leverage()

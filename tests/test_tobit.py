@@ -585,6 +585,60 @@ def test_the_noise_gate_shuts_on_a_fit_of_few_rows_and_opens_by_itself():
     assert open_["coef"].shift(1).is_not_null().equals(open_["pred_y"].is_not_null())
 
 
+def test_the_gate_withholds_a_group_that_stays_at_its_limit_until_exact_rows_return():
+    """Under a half-life of 100 rows, a latent mean 10 noise deviations
+    below the limit for 2,000 rows: every row of the first four half-lives
+    of the stretch is served, while the fit is still learning where the
+    group went; from five or six half-lives on none is, until the exact rows
+    return, and every row is served again 100 rows after they do (measured
+    on seeds 2 to 7: last served row 5.3 to 5.7 half-lives in, served again
+    15 to 45 rows after the return). Rows at the limit tell the fit only
+    that the latent mean is far below it, so its estimation variance grows
+    as the old exact rows fade, and the gate, which reads the latent mean's
+    error, shuts,
+    although ``pred`` (the limit) and ``p_censored`` (1) are then right.
+    This test pins that pattern, so a change of it is a decision. With the
+    gate off every row of the stretch is served."""
+    rng = np.random.default_rng(3)
+    n = 4_100
+    x = rng.standard_normal((n, 2))
+    i = np.arange(n)
+    level = np.where((i >= 1_500) & (i < 3_500), -10.5, -0.5)
+    y = np.maximum(0.0, level + x @ np.array([1.0, -0.7]) + rng.standard_normal(n))
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y, "t": i.astype(float)})
+    with pytest.warns(rp.ReadinessWarning, match="max_error_inflation"):
+        out = rp.ModelBank([_spec(half_life=100.0)]).fit_predict(df).unnest("m")
+    served = out["pred_y"].is_not_null().to_numpy()
+    assert served[1_500:1_900].all()
+    first_shut = 1_500 + int(np.argmin(served[1_500:]))
+    assert 1_850 <= first_shut <= 2_000, first_shut
+    assert not served[2_100:3_500].any()
+    reasons = set(out["withheld_reason"].slice(2_100, 1_400).to_list())
+    assert reasons == {"above_max_error_inflation"}, reasons
+    assert served[3_600:].all()
+    free = _spec(half_life=100.0, max_error_inflation=float("inf"))
+    open_ = rp.ModelBank([free]).fit_predict(df).unnest("m")
+    assert open_["pred_y"].slice(1_500, 2_000).null_count() == 0
+
+
+def test_emit_error_inflation_is_the_gates_row_form():
+    """``emit_error_inflation`` writes the gate's row form, ``sqrt(1 + u
+    a'I^-1 a)``: no served row reads above the default ``sqrt(2)``, and every
+    row that reads above it is withheld by the gate (whose bound on the
+    exact rows' count can shut it besides)."""
+    df = _with_clock(_censored(3_000, 11), 1_500, 20 * 200.0)
+    spec = _spec(half_life=200.0, gap_cap=1e12, emit_error_inflation=True)
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    infl = out["error_inflation_y"].to_numpy().astype(float)
+    served = out["pred_y"].is_not_null().to_numpy()
+    assert served.sum() > 2_000
+    assert (infl[served] <= math.sqrt(2.0)).all()
+    over = np.nan_to_num(infl, nan=0.0) > math.sqrt(2.0)
+    assert over.sum() > 0
+    reason = np.array(out["withheld_reason"].to_list(), dtype=object)
+    assert (reason[over] == "above_max_error_inflation").all()
+
+
 def test_metrics_and_conformal_read_the_censored_mean():
     """``pred`` is the target's own mean, so the residual metrics and the
     conformal interval are taken as for any regression: the mean absolute

@@ -62,6 +62,27 @@ fn a_stream_with_no_maximum_waits_and_drops_at_its_room() {
     assert_eq!(m.own_reason(), Reason::AboveMaxStateBytes);
     assert!(m.start[0].dropped > 0);
     assert!(m.state_bytes() <= m.cfg.cap());
+    // The gate's exact count is of the rows still held: the dropped ones
+    // are no longer there to read a fit from.
+    let w = m.cfg.design().width();
+    let held: f64 = m.start[0]
+        .rows
+        .chunks_exact(w)
+        .filter(|r| r[w - 2] == fit::EXACT)
+        .map(|r| r[w - 1])
+        .sum();
+    assert!(
+        (m.exact_w[0] - held).abs() <= 1e-9 * held,
+        "{} {held}",
+        m.exact_w[0]
+    );
+    let held2: f64 = m.start[0]
+        .rows
+        .chunks_exact(w)
+        .filter(|r| r[w - 2] == fit::EXACT)
+        .map(|r| r[w - 1] * r[w - 1])
+        .sum();
+    assert!((m.exact_w2[0] - held2).abs() <= 1e-9 * held2);
     for (x, y) in stream(1, 200, 45, Some(-1.0), None) {
         m.step(&x, &[Some(y)], 1.0, 1.0);
     }

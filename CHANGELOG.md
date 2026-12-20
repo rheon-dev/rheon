@@ -454,10 +454,16 @@ functions or window operators, outside the `Moves:` grammar.
   estimation variance: at three features 85% of the first 150 rows with a
   fit are served at 0.04 nats a row of log score lost against the truth,
   where serving every fit lost 0.25 (its worst row 87), and in the 150
-  rows after a gap of 20 half-lives 81% at 0.03 against 86. Default
-  `min_weight` 0. `pred_<t>` is the censored mean `E[y | x]`, the target's
-  own mean as recorded, so `resid`, `emit_metrics` and `conformal` read it
-  as any regression's; `latent_mean_<t>` is `x'β + o`, `p_censored_<t>`
+  rows after a gap of 20 half-lives 81% at 0.03 against 86.
+  `emit_error_inflation` writes the row form. The gate reads the latent
+  mean's error, so a group all at its limit under a half-life is withheld
+  from five or six half-lives into the stretch until exact rows return,
+  though `pred` is then the limit and right, and under limit columns with
+  no exact row it is never served; `max_error_inflation=float("inf")`
+  serves both. Default `min_weight` 0. `pred_<t>` is the censored mean
+  `E[y | x]`, the target's own mean as recorded, so `resid`,
+  `emit_metrics` and `conformal` read it as any regression's (the
+  conformal coverage marginal over the stream, not by row); `latent_mean_<t>` is `x'β + o`, `p_censored_<t>`
   the probability of a limit, `sigma_<t>` the fit's own `σ` and
   `zscore_<t>` `(y − μ)/σ` on rows between the limits (null at a limit);
   `coef` is the intercept, the slopes and `σ`. The checks of a constant,

@@ -119,7 +119,8 @@
 //! ```
 //!
 //! with `q = k + 2` the fit's numbers, `n_e` the Kish count `(Σw)²/Σw²` of
-//! the exact rows (which alone carry `σ`; infinite at `n_e ≤ q + 1`), `a =
+//! the exact rows (under fixed limits they alone carry `σ`; infinite at
+//! `n_e ≤ q + 1`), `a =
 //! (z, −z'γ/θ)`, so that `a'I⁻¹a/θ²` is the estimation variance of the
 //! row's latent mean, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
 //! at `ψ`, and `u = Σw²/Σw` of the rows learned. The first is the bound a
@@ -129,7 +130,17 @@
 //! rows in hand, so it opens again by itself; under a half-life short
 //! enough that the exact rows never number `2q + 1`, it never opens. A
 //! target with no fit reads not a number and is withheld for the start's
-//! own reason.
+//! own reason. `row_error_inflation_into` is the row form alone.
+//!
+//! It reads the latent mean's error, where `pred` is the recorded target's
+//! mean, and the two part where a target sits at its limit. Rows there say
+//! only that the latent mean is far past it, so as the exact rows before
+//! them fade its error grows: a group all at its limit under a half-life is
+//! served for its first four half-lives or so and withheld from five or six
+//! on until exact rows return, though `pred` (the limit) is then right.
+//! Under limit columns the limits' own spread carries `σ` as well, but the
+//! bound still counts exact rows, so a stream with few opens late and one
+//! with none never does.
 //!
 //! **What a row reports.** Per target, before the row: `pred`, the
 //! censored mean `E[y | x]`, the mean of the target as it is seen, clamped
@@ -900,14 +911,19 @@ impl Tobit {
             return;
         }
         wk.fac_ok[j] = true;
-        fit::root(
+        // No root (no exact weight and a score that does not push `θ` up,
+        // or a non-finite step): the fit stands, counted as the failed
+        // factor is.
+        if !fit::root(
             l,
             np,
             &self.score[j],
             self.exact[j],
             &mut wk.a,
             &mut self.psi[j],
-        );
+        ) {
+            self.solve_failures += 1;
+        }
     }
 
     /// The gate's bound for target `j`: `q / (n_e − q − 1)`, `n_e` the Kish
@@ -1105,6 +1121,22 @@ impl OnlineModel for Tobit {
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.w_target);
+        true
+    }
+
+    /// Per target `√(1 + u a'I⁻¹a)`, the gate's row form alone (the module
+    /// docs, *The gate*): the estimation variance of the row's latent mean
+    /// over `σ²`. NaN with no fit.
+    fn row_error_inflation_into(&self, x: &[f64], _d_clock: f64, out: &mut Vec<f64>) -> bool {
+        let (f, ..) = self.cfg.split(x);
+        out.clear();
+        out.extend((0..self.cfg.n_targets).map(|j| {
+            if self.started(j) {
+                (1.0 + self.gate_row(j, f)).sqrt()
+            } else {
+                f64::NAN
+            }
+        }));
         true
     }
 

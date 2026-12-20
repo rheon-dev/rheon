@@ -205,7 +205,7 @@ WITH_FEATURES = ALL - NO_FEATURES
 
 #: Each switch's kinds. A knob is taken where its switch is.
 TAKES: dict[str, frozenset[str]] = {
-    "emit_error_inflation": LEVERAGE | {"glm"},
+    "emit_error_inflation": LEVERAGE | {"glm", "tobit"},
     # And `ar`, whose fits are ewridge's, and `vector_ar`, statsmodels'.
     "emit_se_coef": LEVERAGE | {"ar", "vector_ar"},
     "emit_influence": LEVERAGE,

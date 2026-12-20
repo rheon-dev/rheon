@@ -229,3 +229,22 @@ fn the_gate_shuts_on_the_first_rows_and_after_a_gap() {
     }
     assert!(gate(&m) < 1.2, "400 rows after the gap {}", gate(&m));
 }
+
+/// Where the root has no solution (no exact weight and a score that does
+/// not push `θ` up), the fit stands and the solve is counted as failed, as
+/// a factor that fails is.
+#[test]
+fn a_solve_with_no_root_keeps_the_fit_and_is_counted() {
+    let mut m = Tobit::new(cfg(2, Some(0.0), None)).unwrap();
+    let mut s = 7u64;
+    while !m.started(0) {
+        let (x, y) = draw(2, &mut s, 0.0);
+        m.step(&x, &[Some(y.max(0.0))], 1.0, 1.0);
+    }
+    let (psi, failures) = (m.psi[0].clone(), m.solve_failures());
+    m.exact[0] = 0.0;
+    m.score[0].iter_mut().for_each(|v| *v = 0.0);
+    m.solve(0);
+    assert_eq!(m.psi[0], psi);
+    assert_eq!(m.solve_failures(), failures + 1);
+}

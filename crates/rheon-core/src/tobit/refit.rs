@@ -166,27 +166,41 @@ impl Tobit {
                 };
                 if at_room {
                     let block = crate::refit_rule::slide_block(room) as usize;
-                    let n = block.min(s.rows.len() / d.width());
-                    s.rows.drain(..n * d.width());
-                    s.dropped = s.dropped.saturating_add(n as u32);
-                    s.wait = Wait::AboveRoom;
+                    self.drop_oldest(j, &d, block);
                 }
             }
         }
         // A state loaded under a smaller room sheds blocks until it fits.
         while self.start[j].held(d.width()) > room && !self.start[j].done {
             if self.psi[j].is_empty() {
-                let s = &mut self.start[j];
-                let n =
-                    (crate::refit_rule::slide_block(room) as usize).min(s.rows.len() / d.width());
-                s.rows.drain(..n * d.width());
-                s.dropped = s.dropped.saturating_add(n as u32);
-                s.wait = Wait::AboveRoom;
+                self.drop_oldest(j, &d, crate::refit_rule::slide_block(room) as usize);
             } else {
                 let b = self.psi[j].clone();
                 self.slide(j, &d, &b);
             }
         }
+    }
+
+    /// With no fit, the buffer's oldest `block` rows dropped at the room,
+    /// and their exact weight taken out of the gate's count `n_e`, which
+    /// counts the exact rows the fit can be read from (each buffered row's
+    /// weight is decayed to now, as the count is).
+    fn drop_oldest(&mut self, j: usize, d: &Design, block: usize) {
+        let width = d.width();
+        let s = &mut self.start[j];
+        let n = block.min(s.rows.len() / width);
+        let (mut w, mut w2) = (0.0, 0.0);
+        for r in s.rows[..n * width].chunks_exact(width) {
+            if r[width - 2] == fit::EXACT {
+                w += r[width - 1];
+                w2 += r[width - 1] * r[width - 1];
+            }
+        }
+        s.rows.drain(..n * width);
+        s.dropped = s.dropped.saturating_add(n as u32);
+        s.wait = Wait::AboveRoom;
+        self.exact_w[j] = (self.exact_w[j] - w).max(0.0);
+        self.exact_w2[j] = (self.exact_w2[j] - w2).max(0.0);
     }
 
     /// The buffer at the room with no commit: latched once, and said once.

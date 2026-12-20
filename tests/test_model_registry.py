@@ -480,8 +480,9 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     # exact rows' Kish count and its sums' information. Its information is of
     # Olsen's (gamma, theta), not of the reported (beta, sigma), and its
     # leverages are the refit's own: no reading of the least-squares
-    # diagnostics applies (PLAN 812).
-    "tobit": {"max_error_inflation"},
+    # diagnostics applies (PLAN 812); `emit_error_inflation` writes the
+    # gate's row form.
+    "tobit": {"max_error_inflation", "emit_error_inflation"},
     **{
         name: set()
         for name in (

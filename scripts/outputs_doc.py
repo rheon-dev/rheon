@@ -1181,7 +1181,7 @@ OPTIONAL: list[tuple[str, str]] = [
         "one of them is 0",
     ),
     (
-        "`emit_error_inflation` (`ewridge`'s, `rls`'s, `kalman`'s and `glm`'s) and "
+        "`emit_error_inflation` (`ewridge`'s, `rls`'s, `kalman`'s, `glm`'s and `tobit`'s) and "
         "`emit_se_coef` (`ewridge`'s, `rls`'s and `kalman`'s)",
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),

@@ -161,7 +161,7 @@ def tobit(
     concave in ``psi``, so the likelihood of any rows has at most one
     maximum. An exact row's is held exactly by the sums; a censored row's is
     its second-order expansion at the fit before it, and ``psi`` is the
-    maximum of ``h' psi - G psi' psi / 2 + n_e ln theta``, the root above.
+    maximum of ``h' psi - psi' G psi / 2 + n_e ln theta``, the root above.
     With no censored row it is the decayed least-squares fit.
 
     .. rubric:: Examples
@@ -215,16 +215,37 @@ def tobit(
 
     **The gate.** A fit is served where ``sqrt(1 + max(q / (n - q - 1), u
     a' I^(-1) a))`` is at most ``max_error_inflation``: ``n`` the Kish count
-    of the exact rows, which alone carry ``sigma`` (the bound is infinite at
-    ``n <= q + 1``); ``a = (z, -z' gamma / theta)``, so that ``a' I^(-1) a /
+    of the exact rows, which under fixed limits alone carry ``sigma`` (the
+    bound is infinite at ``n <= q + 1``); ``a = (z, -z' gamma / theta)``, so
+    that ``a' I^(-1) a /
     theta^2`` is the variance of the row's latent mean; ``I = G + (n_e /
     theta^2) e_theta e_theta'``, the sums' information; and ``u`` the rows'
     ``sum w^2 / sum w``. The first is the bound a linear fit of ``q``
-    numbers reads on its rows, the second the row's own. It reads the rows
-    in hand, so it shuts on a fit of a few rows after a gap and opens again
-    by itself. Under a half-life so short that the exact rows never number
-    ``2 q + 1`` it never opens: set ``max_error_inflation=float("inf")`` to
-    serve every fit.
+    numbers reads on its rows, the second the row's own, which
+    ``emit_error_inflation`` writes. It reads the rows in hand, so it shuts
+    on a fit of a few rows after a gap and opens again by itself.
+
+    **What the gate withholds.** It reads the latent mean's error, where
+    ``pred`` is the recorded target's mean, and the two part where a target
+    sits at its limit. Rows there say only that the latent mean is far past
+    the limit, so as the exact rows before them fade its error grows. A
+    group whose rows all sit at the limit under a half-life is served for
+    its first four half-lives or so, and withheld from five or six on until
+    exact rows return, though ``pred`` (the limit) and ``p_censored`` (1)
+    are then right (measured at a half-life of 100 rows, the latent mean 10
+    noise deviations below the limit). Under ``left_column`` or
+    ``right_column`` the limits' own spread carries ``sigma`` too, but the
+    bound still counts exact rows, so a stream with few exact rows opens
+    late and one with none is never served. Under a half-life so short that
+    the exact rows never number ``2 q + 1`` it never opens. In each case
+    ``max_error_inflation=float("inf")`` serves every fit.
+
+    **Conformal coverage is marginal.** ``conformal`` covers its share of the
+    rows over the stream, not of each row: the residual about ``pred`` is
+    narrow where the target is likely at its limit and wide where it is not,
+    and the interval's width is the same on both. On a stream 45% at its
+    limit a 90% interval covered 0.90 of the rows, 0.68 of those with
+    ``p_censored`` under 0.2 and 0.99 of those with it at 0.8 or more.
 
     **Approximate.** The one-pass fit follows the maximum of the decayed
     likelihood, each censored row's expansion read at the fit before it; it
