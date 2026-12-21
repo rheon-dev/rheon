@@ -34,6 +34,55 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`tobit` narrow-bracket continuity, start buffer decay/eviction/sliding,
+  conformal clamping, and bracket `rows_learned`** (PLAN 858, PLAN 856,
+  PLAN 851, PLAN 852, PLAN 828 (`tobit`), PLAN 855, PLAN 857).
+  - **Narrow-bracket `O(d²)` continuity (PLAN 858):** `read_bracket` now
+    adds the second-order midpoint term `ln(1 + (m² − 1) d²/24)` with exact
+    analytic derivatives and a PSD-preserving `(alpha, c2, c12, hm, ht)`
+    split across `evaluate`, `sums`, `add_row`, `leverage`, and `recurse`
+    (keeping `G̃` PSD for `|m| > 1` without `O(m)` cancellation in `h`), and
+    forms `(a, b) = m ± width/2` for `width ≤ 0.1` just above `NARROW =
+    2e-4`. Continuity across `NARROW` tightens from `O(d²)` to `O(d⁴)`,
+    eliminating constant-width crossing batch-fit stalls (0/451 and
+    0/1,050 across 50 seeds vs 18/41 and 11/1,050 before).
+  - **All-one-sided runaway start guard verified (PLAN 856):** `fit::informed`
+    blocks runaway starts on all-left / all-right / near-all-censored streams
+    across fixed limits, limit columns, and one-sided brackets; pinned with
+    regression tests.
+  - **Start-buffer eviction, wait reason, drop accounting, and retry lag
+    (PLAN 851):** under decay, buffered rows with `w < ε Σw` are freed via an
+    amortized `O(1)` probe so an all-at-limit group holds `~half_life · 52`
+    rows instead of filling `max_state_bytes`; `Wait::AboveRoom` is removed
+    so unidentified/unconverged groups keep `not_identified` / `not_converged`
+    past the room; `drop_oldest` rebuilds `w_target`, `w2`, `kish`, `exact_w`,
+    and `exact_w2` from surviving rows; leaving a one-sided limit resets the
+    retry cadence so the first fit is taken within `≤ first_check` rows.
+  - **Exact-first sliding (PLAN 852):** `Tobit::slide` freezes exact rows
+    (represented exactly by `(G̃_f, h_f, n_f)` at every `ψ`) ahead of
+    censored/bracket rows, retaining censored rows roughly twice as long
+    before freezing any censored expansion, with no state-layout change.
+  - **`O(1)` running buffer decay factor (PLAN 828, `tobit`):** `Start::decay`
+    ages buffered row weights in `O(1)` (`decay *= lam`, rescaling at
+    `< 1e-150` or arrival `w / decay > 1e300`), cutting all-at-limit cost
+    from ~2.8 µs/row to ~0.31 µs/row (`k = 4`) and making decayed buffering
+    match undecayed speed (`0.59` vs `0.58 µs/row` at `k = 20`).
+  - **Conformal interval clamping (PLAN 855):** emitted conformal bounds
+    (`lo`, `hi`) and interval scores (`width`, `winkler`) are clamped to each
+    row's ordered finite censoring limits `[L, U]` across legacy, multi-level,
+    asymmetric, fixed-limit, column-limit, embargo, and `predict` paths
+    (preserving marginal coverage bit-for-bit while shortening mean width by
+    25.0% overall and 47.2% where `p_censored ≥ 0.8` on a 20,000-row 45%-censored
+    stream).
+  - **No-op brackets excluded from `rows_learned` and `last_learned`
+    (PLAN 857):** crossed brackets, `[L, U]`-covering brackets, both-null
+    brackets, and crossed-limit rows no longer increment
+    `summary().rows_learned` or advance `learned_clock`/`last_learned` (direct
+    or under `embargo`/`drain`), while leaving `describe()` and `weight_sum`
+    unchanged and adding zero instructions to non-bracket specs.
+  Moves: `tobit.*` (unreleased schema-76 fixtures regenerated; zero released
+  `v61..v75` fixtures touched).
+
 - **`ordinal` batch fit uses observed Newton curvature and its solve matrix
   damps at uniform `1/C` class shares** (PLAN 876, PLAN 845). The batch
   fit now solves Newton steps on the objective's observed curvature

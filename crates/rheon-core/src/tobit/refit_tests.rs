@@ -209,7 +209,10 @@ fn all_one_sided_streams_never_take_a_runaway_start() {
             // Target sits at the limit, so every row is one-sided on that side.
             let step = m.step(&x, &[Some(lim)], 1.0, 1.0);
             assert!(step.pred[0].is_nan(), "nf={nf} left={is_left} row {i}");
-            assert!(!m.started(0), "runaway start at nf={nf} left={is_left} row {i}");
+            assert!(
+                !m.started(0),
+                "runaway start at nf={nf} left={is_left} row {i}"
+            );
         }
         assert_eq!(
             m.own_reason(),
@@ -299,7 +302,10 @@ fn all_one_sided_streams_never_take_a_runaway_start() {
         }
         let mut infl = Vec::new();
         m2.error_inflation_into(&mut infl);
-        assert!(infl[0].is_infinite(), "1 exact row must stay gated: {infl:?}");
+        assert!(
+            infl[0].is_infinite(),
+            "1 exact row must stay gated: {infl:?}"
+        );
     }
 
     // 5. No-intercept ray cases (`x > 0` with `L ~ N(0,1)`, or `x ~ N(0,1)`
@@ -511,7 +517,10 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
         .filter(|r| r[width - 2] == fit::EXACT)
         .count();
     let cens_before = 120 - exact_before;
-    assert!(exact_before >= 40 && cens_before >= 30, "{exact_before}/{cens_before}");
+    assert!(
+        exact_before >= 40 && cens_before >= 30,
+        "{exact_before}/{cens_before}"
+    );
 
     // Exact full-buffer batch MLE before sliding.
     let mut wk = fit::Work::default();
@@ -531,7 +540,11 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
     assert_eq!(s.held(width), 90);
     // Every frozen row was exact -> `frozen_score` is all zeros and zero
     // censored rows were touched.
-    assert!(s.frozen_score.iter().all(|&v| v == 0.0), "{:?}", s.frozen_score);
+    assert!(
+        s.frozen_score.iter().all(|&v| v == 0.0),
+        "{:?}",
+        s.frozen_score
+    );
     assert_eq!(s.frozen_exact, 30.0);
     assert_eq!(s.frozen_w, 30.0);
     let cens_after = s
@@ -539,7 +552,10 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
         .chunks_exact(width)
         .filter(|r| r[width - 2] != fit::EXACT)
         .count();
-    assert_eq!(cens_after, cens_before, "no censored row should be frozen yet");
+    assert_eq!(
+        cens_after, cens_before,
+        "no censored row should be frozen yet"
+    );
 
     // Refitting remaining rows + frozen sums recovers `full_psi` to machine precision.
     let fz = fit::Frozen {
@@ -553,7 +569,10 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
         panic!("slid buffer did not converge");
     };
     for (a, b) in full_psi.iter().zip(&slid_psi) {
-        assert!((a - b).abs() < 1e-11 * (1.0 + a.abs()), "{full_psi:?} vs {slid_psi:?}");
+        assert!(
+            (a - b).abs() < 1e-11 * (1.0 + a.abs()),
+            "{full_psi:?} vs {slid_psi:?}"
+        );
     }
 
     // Slide again until exact rows are exhausted: then oldest censored rows

@@ -146,7 +146,11 @@ impl Tobit {
             return;
         }
         let decay = s.decay;
-        let held_w: f64 = s.rows.chunks_exact(width).map(|r| r[width - 1] * decay).sum();
+        let held_w: f64 = s
+            .rows
+            .chunks_exact(width)
+            .map(|r| r[width - 1] * decay)
+            .sum();
         let total = held_w.max(self.w_target[j]) + s.frozen_w;
         let cut = f64::EPSILON * total;
         let n = s.rows.len() / width;

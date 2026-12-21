@@ -482,7 +482,14 @@ impl Stream {
     ) {
         match learnable {
             None => self.update_last_learned_inner::<false>(
-                spec, plans, targets, label, released, fired, out, &[],
+                spec,
+                plans,
+                targets,
+                label,
+                released,
+                fired,
+                out,
+                &[],
             ),
             Some(flags) => self.update_last_learned_inner::<true>(
                 spec, plans, targets, label, released, fired, out, flags,

@@ -268,7 +268,8 @@ fn the_batch_fit_meets_its_optimality_conditions() {
         two: false,
     };
     let mut wk = fit::Work::default();
-    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, 1.0, None, 300.0, &mut wk) else {
+    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, 1.0, None, 300.0, &mut wk)
+    else {
         panic!("no fit");
     };
     let f = |q: &[f64]| {

@@ -82,12 +82,7 @@ pub(super) fn fill(
     };
     let open = |v: f64| usable(v).then_some(v);
     let limits_ok: Vec<bool> = (0..n)
-        .map(|i| {
-            ordered_limits(
-                lo_lim.as_ref().map(|v| v[i]),
-                hi_lim.as_ref().map(|v| v[i]),
-            )
-        })
+        .map(|i| ordered_limits(lo_lim.as_ref().map(|v| v[i]), hi_lim.as_ref().map(|v| v[i])))
         .collect();
     let mut learnable = vec![false; n];
     for (j, t) in spec.targets.defs().iter().enumerate() {

@@ -2086,12 +2086,24 @@ fn bracket_rows_that_teach_nothing_do_not_count_as_learned() {
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
     let out = bank.fit_predict(&df).unwrap();
     let sum = bank.summary(0, None).unwrap();
-    assert_eq!(sum.column("rows_fed").unwrap().i64().unwrap().get(0), Some(10));
-    assert_eq!(sum.column("rows_processed").unwrap().i64().unwrap().get(0), Some(10));
+    assert_eq!(
+        sum.column("rows_fed").unwrap().i64().unwrap().get(0),
+        Some(10)
+    );
+    assert_eq!(
+        sum.column("rows_processed").unwrap().i64().unwrap().get(0),
+        Some(10)
+    );
     // Only rows 0, 6, 7, 8 teach the model.
-    assert_eq!(sum.column("rows_learned").unwrap().i64().unwrap().get(0), Some(4));
+    assert_eq!(
+        sum.column("rows_learned").unwrap().i64().unwrap().get(0),
+        Some(4)
+    );
     // weight_sum still counts all 10 accepted rows (library convention).
-    assert_eq!(sum.column("weight_sum").unwrap().f64().unwrap().get(0), Some(10.0));
+    assert_eq!(
+        sum.column("weight_sum").unwrap().f64().unwrap().get(0),
+        Some(10.0)
+    );
 
     // `learned_clock` before each row: None before row 0; 1.0 across no-op rows
     // 1..=6 (never advances on rows 1..=5!); then 7.0 at row 7, 8.0 at row 8,
@@ -2175,8 +2187,14 @@ fn bracket_rows_that_teach_nothing_do_not_count_as_learned() {
         .clone()
         .lazy()
         .with_columns([
-            when(col("t").eq(lit(10.0))).then(lit(2.0)).otherwise(col("lo")).alias("lo"),
-            when(col("t").eq(lit(10.0))).then(lit(4.0)).otherwise(col("hi")).alias("hi"),
+            when(col("t").eq(lit(10.0)))
+                .then(lit(2.0))
+                .otherwise(col("lo"))
+                .alias("lo"),
+            when(col("t").eq(lit(10.0)))
+                .then(lit(4.0))
+                .otherwise(col("hi"))
+                .alias("hi"),
         ])
         .collect()
         .unwrap();

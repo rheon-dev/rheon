@@ -451,3 +451,62 @@ def test_a_narrow_bracket_is_the_exact_row_at_its_midpoint(half_width, share):
     _, se = _mle(x, y, y)
     assert np.abs((fit - exact_fit) / se).max() < 1e-3, (fit, exact_fit)
     assert failures == exact_failures
+
+
+def test_no_op_brackets_do_not_increment_rows_learned_or_last_learned():
+    """Crossed brackets, brackets covering ``[L, U]``, both-null brackets, and
+    crossed column limits teach ``tobit`` nothing: they must not increment
+    ``summary()['rows_learned']`` or advance ``learned_clock`` (direct or
+    under ``embargo`` + ``drain()``), while leaving ``describe()`` and
+    ``weight_sum`` untouched."""
+    df = pl.DataFrame(
+        {
+            "t": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+            "x0": [0.1 * i for i in range(10)],
+            "lo": [2.0, 5.0, -1.0, None, -2.0, None, 3.0, None, 6.0, 8.0],
+            "hi": [4.0, 3.0, 11.0, 12.0, None, None, 3.0, 4.0, None, 2.0],
+        }
+    )
+    spec = rp.spec.tobit(
+        "m",
+        targets=[_bracket()],
+        features=["x0"],
+        left=0.0,
+        right=10.0,
+        clock="t",
+        gap_cap=100.0,
+        half_life=float("inf"),
+        emit_clocks=True,
+    )
+    bank = rp.ModelBank([spec], threads=1)
+    out = bank.fit_predict(df).unnest("m")
+    summary = bank.summary().row(0, named=True)
+    assert summary["rows_fed"] == 10
+    assert summary["rows_processed"] == 10
+    assert summary["rows_learned"] == 4
+    assert summary["weight_sum"] == pytest.approx(10.0)
+    assert out["learned_clock"].to_list() == [None, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 7.0, 8.0, 9.0]
+
+    desc = {r["column"]: (r["role"], r["count"]) for r in bank.describe().iter_rows(named=True)}
+    assert desc["lo"] == ("lower_bound", 7)
+    assert desc["hi"] == ("upper_bound", 7)
+    assert desc["y"] == ("target", 1)
+
+    # Under embargo + drain_to(), delayed no-op rows also never advance learned_clock.
+    emb = rp.ModelBank([{**spec, "embargo": 2.0}], threads=1)
+    out_emb = emb.fit_predict(df).unnest("m")
+    assert out_emb["learned_clock"].to_list() == [
+        None,
+        None,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        7.0,
+        8.0,
+    ]
+    assert emb.drain_to(100.0) == 2
+    probe = pl.DataFrame({"t": [11.0], "x0": [0.0], "lo": [2.0], "hi": [4.0]})
+    assert emb.predict(probe).unnest("m")["learned_clock"][0] == 9.0

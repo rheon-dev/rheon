@@ -547,7 +547,8 @@ fn extract(
         refuse_exposure(chunk, spec)?;
         feature_cols(chunk, spec, layout, par, par_transpose)
     };
-    let targets = || -> PolarsResult<(Vec<Vec<f64>>, Option<Vec<bool>>)> {
+    type ExtractedTargets = (Vec<Vec<f64>>, Option<Vec<bool>>);
+    let targets = || -> PolarsResult<ExtractedTargets> {
         // A comparison's targets are residual fields of two other specs'
         // output, which the bank fills in once those have run
         // (`compare_targets`); the frame is not read for them.

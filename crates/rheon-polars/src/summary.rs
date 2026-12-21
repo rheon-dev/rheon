@@ -582,8 +582,9 @@ impl DataSummary {
             None => {
                 self.feed_rows_inner::<false>(min_run, rows, features, targets, weight, clock, &[])
             }
-            Some(flags) => self
-                .feed_rows_inner::<true>(min_run, rows, features, targets, weight, clock, flags),
+            Some(flags) => {
+                self.feed_rows_inner::<true>(min_run, rows, features, targets, weight, clock, flags)
+            }
         }
     }
 

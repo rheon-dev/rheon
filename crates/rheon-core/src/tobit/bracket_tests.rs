@@ -344,6 +344,7 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
     // 2b. Verify `mid2` at `0.999999 * NARROW` against 60-digit exact values
     //     of `ln(Φ(m + d/2) − Φ(m − d/2))` and its `(m, θ)` derivatives at
     //     `t_mid = 0, θ = 1.1` (error `O(d⁴)`, < 1e-13 across `m = 0..60`).
+    #[allow(clippy::excessive_precision)]
     let ref60 = [
         (
             0.0_f64,
@@ -390,7 +391,10 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         let h = 0.5 * d_val / theta;
         let r = fit::read_bracket(-m, theta, -h, h).unwrap();
         assert!(r.mid, "m={m}");
-        assert!((r.ll - ll_ref).abs() < 1e-12 * (1.0 + ll_ref.abs()), "m={m} ll");
+        assert!(
+            (r.ll - ll_ref).abs() < 1e-12 * (1.0 + ll_ref.abs()),
+            "m={m} ll"
+        );
         assert!((r.g - g_ref).abs() < 1e-13 * (1.0 + g_ref.abs()), "m={m} g");
         let gt_got = r.g2 + r.alpha / theta;
         assert!((gt_got - gt_ref).abs() < 1e-13, "m={m} gt");
@@ -412,7 +416,8 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         rows.extend_from_slice(&[x1, x2, y - half, y + half, fit::INTERVAL, 1.0]);
     }
     let mut wk = fit::Work::default();
-    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &rows, 1.0, None, 24.0, &mut wk) else {
+    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &rows, 1.0, None, 24.0, &mut wk)
+    else {
         panic!("expected narrow-bracket buffer to converge");
     };
     let lev = fit::leverage(&d, &rows, 1.0, &psi, &info, &mut wk).unwrap();
