@@ -296,13 +296,15 @@
 //! weight alike moves neither a count nor an error, so a stationary stream
 //! once served stays served, but for a row far out on its features.
 //!
-//! **The batch fit**: Fisher scoring in `θ` on the penalized log-likelihood
-//! `Σ_i v_i ln p_{y_i} + π`, its matrix the rows' information and `P_o`,
-//! the objective's own (the solve's damping in it would converge only
-//! linearly and stall at the objective's rounding, a few `10⁻⁸` from the
-//! optimum), each step mapped as above and halved until the
-//! objective does not fall, from the last try's fit, or at the first try
-//! from `β = 0` and the thresholds at the classes' cumulative shares,
+//! **The batch fit**: Newton's method in `θ` on the penalized
+//! log-likelihood `Σ_i v_i ln p_{y_i} + π`, its Hessian the rows' observed
+//! curvature `Σ_i v_i O_{y_i} + G_f` plus `P_o`, the objective's own
+//! curvature (each `ln p_c` is concave in `(θ, η)`, so `H_obs` is positive
+//! semi-definite; if a narrow threshold gap makes `H_obs` fail Cholesky's
+//! pivot floor, the pass falls back to expected Fisher information `H_F`),
+//! each step mapped as above and halved until the objective does not fall,
+//! from the last try's fit, or at the first try from `β = 0` and the
+//! thresholds at the classes' cumulative shares,
 //! `θ_c = F⁻¹(N_{≤c}/N) + ō`, each class's weight floored at its `R m/C`
 //! pseudo-rows. Its top-up is the rows' (a class holding `R m/C` of a row
 //! has none) and its ridge whole. It stops at
@@ -316,13 +318,12 @@
 //! judged by the objective's slope along it instead, which the gradient
 //! resolves to `10⁻³²` of the weight: it does not fall where `ℓ'(0) +
 //! ℓ'(t) > 0`, the trapezoid of the slope, exact for the quadratic the
-//! objective is that near its optimum. The expected information is not
-//! the objective's curvature, so the scoring converges only linearly, the
-//! decrement falling by about 25 a pass; judged by the sums, a fit stopped
-//! `10⁻¹⁷` to `10⁻¹⁹` of its weight short, `10⁻⁹` from its optimum, at a
-//! pass the last bits chose (a comparison at the rounding that decides a
-//! discrete outcome), and the platform's `exp` and the features' order
-//! each moved every served number by that much.
+//! objective is that near its optimum. Using the observed curvature gives
+//! quadratic convergence (hard cloglog fits that contracted linearly at
+//! 0.74–0.80 a pass under Fisher scoring now converge in under 10 passes).
+//! After the loop, `Fitted.gram` is filled with the rows' expected Fisher
+//! information `Σ_i v_i I + G_f` at the fit it stopped at, which the
+//! recursion and the commit rules read.
 //!
 //! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
 //! squares' sum and `d` by `λ²`), the buffered rows' weights, a slide's

@@ -995,3 +995,367 @@ fn the_gates_factor_is_the_states() {
         assert!(checked > 500, "{link:?}: {checked}");
     }
 }
+
+/// Hard cloglog batch fits converge quadratically under observed Newton:
+/// under Fisher scoring the spectral radius of `I - H_F⁻¹ H_obs` reaches
+/// 0.74 to 0.80 (eigenvalues of `H_F⁻¹ H_obs` near 1.8) and fits run to
+/// the 100-pass cap. With observed curvature on every pass, every problem
+/// converges in at most 20 passes with zero cap hits, and `Fitted.gram`
+/// remains the expected Fisher information.
+#[test]
+fn hard_cloglog_batch_fits_converge_quadratically() {
+    let mut max_passes = 0u32;
+    let mut total_passes = 0u64;
+    let mut n_cases = 0u64;
+    let regimes: &[(usize, f64, [f64; 3], f64, u64)] = &[
+        (16, 2.5, [-1.0, 0.0, 1.0], f64::INFINITY, 30),
+        (24, 4.0, [-2.0, 0.5, 2.5], 10.0, 30),
+        (24, 6.0, [-2.0, 0.5, 2.5], 10.0, 30),
+    ];
+    for &(n, bsc, cuts, hl, seeds) in regimes {
+        for seed in 0..seeds {
+            let mut s = 50_000 + seed + (bsc as u64) * 100 + (n as u64) * 1_000;
+            let beta: Vec<f64> = (0..3)
+                .map(|_| normal(&mut s) * bsc / (3.0f64).sqrt())
+                .collect();
+            let data: Vec<(Vec<f64>, usize)> = (0..n)
+                .map(|_| {
+                    let x: Vec<f64> = (0..3).map(|_| normal(&mut s)).collect();
+                    let y = draw(&mut s, OrdinalLink::Cloglog, &beta, &cuts, &x, 0.0);
+                    (x, y)
+                })
+                .collect();
+            let v: Vec<f64> = (0..n)
+                .map(|i| {
+                    if hl.is_finite() {
+                        0.5f64.powf((n - 1 - i) as f64 / hl)
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
+            let w_tot: f64 = v.iter().sum();
+            let unit: f64 = v.iter().map(|&vi| vi * vi).sum::<f64>() / w_tot;
+            let mut mean = vec![0.0; 4];
+            for ((x, _), &vi) in data.iter().zip(&v) {
+                for j in 0..3 {
+                    mean[j] += vi * x[j] / w_tot;
+                }
+            }
+            let mut spread = vec![0.0; 3];
+            for ((x, _), &vi) in data.iter().zip(&v) {
+                for j in 0..3 {
+                    spread[j] += vi * (x[j] - mean[j]).powi(2) / w_tot;
+                }
+            }
+            let c = cfg(3, 4, OrdinalLink::Cloglog);
+            let mut ridge = Vec::new();
+            Ordinal::ridge_into(&c, unit, &mean, &spread, &mut ridge);
+            let mut cw = vec![0.0; 4];
+            for ((_, y), &vi) in data.iter().zip(&v) {
+                cw[*y] += vi;
+            }
+            let mut kappa = Vec::new();
+            Ordinal::kappa_into(&c, unit, &cw, 1.0, &mut kappa);
+            let rows_buf = buffer(&data, false);
+            let prob = Problem {
+                link: OrdinalLink::Cloglog,
+                q: 3,
+                k: 3,
+                offset: false,
+                rows: &rows_buf,
+                width: c.buffer_width(),
+                v: &v,
+                prior: Prior {
+                    kappa: &kappa,
+                    rows: Ordinal::prior_rows(&c, unit),
+                    mean: &mean[..3],
+                    offset: 0.0,
+                    ridge: &ridge,
+                    age: 1.0,
+                },
+                frozen: None,
+            };
+            // Cold start from class shares floored at R*unit/C.
+            let each = Ordinal::prior_rows(&c, unit) / 4.0;
+            let by: Vec<f64> = cw.iter().map(|&w| w.max(each)).collect();
+            let tot: f64 = by.iter().sum();
+            let mut start = vec![0.0; 6];
+            let (mut cum, mut prev) = (0.0, 0.0);
+            for j in 0..3 {
+                cum += by[j];
+                let t = OrdinalLink::Cloglog.quantile(cum / tot);
+                start[j] = if j == 0 { t } else { (t - prev).ln() };
+                prev = t;
+            }
+            let fitted = prob.fit(&start);
+            max_passes = max_passes.max(fitted.passes);
+            total_passes += u64::from(fitted.passes);
+            n_cases += 1;
+            assert!(
+                fitted.converged && fitted.passes <= 15,
+                "n={n} bsc={bsc} seed={seed}: converged={} passes={}",
+                fitted.converged,
+                fitted.passes
+            );
+            let dec = prob.decrement(&fitted.params);
+            assert!(
+                dec <= fit::DECREMENT_STOP,
+                "n={n} bsc={bsc} seed={seed}: dec={dec:e}"
+            );
+            // Verify `Fitted.gram` is still the expected Fisher information.
+            let (mut th, mut cats, mut g, mut expected_gram) =
+                (Vec::new(), Cats::default(), Vec::new(), Vec::new());
+            prob.grad_info(
+                &fitted.params,
+                &mut th,
+                &mut cats,
+                &mut g,
+                &mut expected_gram,
+            );
+            assert_eq!(fitted.gram, expected_gram);
+        }
+    }
+    assert!(n_cases == 90 && max_passes <= 15 && total_passes > 0);
+}
+
+/// Tail-stable observed curvature `O_c = −∇² ln p_c`: keeps its digits in
+/// extreme tails and narrow intervals where `A² + r A` cancels.
+#[test]
+fn observed_curvature_keeps_its_digits_in_the_tails() {
+    let eval_obs = |link: OrdinalLink, theta: &[f64], eta: f64, c: usize| -> Vec<f64> {
+        let q = theta.len();
+        let m = q + 1;
+        let mut kappa = vec![0.0; q + 1];
+        kappa[c] = 1.0;
+        let prior = Prior {
+            kappa: &kappa,
+            rows: 1.0,
+            mean: &[1.0],
+            offset: eta,
+            ridge: &[0.0],
+            age: 1.0,
+        };
+        let mut cats = Cats::default();
+        let mut h = vec![0.0; m * (m + 1) / 2];
+        prior.objective_info_into(link, theta, &[0.0], &mut cats, &mut h);
+        h
+    };
+    // Probit extreme lower tail y = 0 at u = -1e5: exact beta = 1 - 1/u^2 + 3/u^4.
+    let h = eval_obs(OrdinalLink::Probit, &[-1e5], 0.0, 0);
+    let want = 1.0 - 1e-10;
+    assert!(
+        (h[fit::at(0, 0)] - want).abs() < 1e-12,
+        "probit y=0 u=-1e5: got {}, want {want}",
+        h[fit::at(0, 0)]
+    );
+    // Probit narrow middle class: d = 1e-6 at u = -1, O_hh = 1 - Var(Z|a<Z<b) = 1 - d^2/12.
+    let h = eval_obs(OrdinalLink::Probit, &[-1.0, -1.0 + 1e-6], 0.0, 1);
+    let o_hh = h[fit::at(2, 2)];
+    assert!(
+        (o_hh - 1.0).abs() < 1e-10,
+        "probit narrow middle O_hh: got {o_hh}, want ~1.0"
+    );
+    // Cloglog extreme lower tail y = 0 at u = -40: exact beta ~ exp(-40)/2.
+    let h = eval_obs(OrdinalLink::Cloglog, &[-40.0], 0.0, 0);
+    let want = 0.5 * (-40.0f64).exp();
+    assert!(
+        (h[fit::at(0, 0)] - want).abs() < 1e-12 * want,
+        "cloglog y=0 u=-40: got {:e}, want {:e}",
+        h[fit::at(0, 0)],
+        want
+    );
+    // Cloglog overflow upper tail y = 0 at u = 800: x = inf, B = 0 -> must be 0, never NaN.
+    let h = eval_obs(OrdinalLink::Cloglog, &[800.0], 0.0, 0);
+    assert_eq!(h[fit::at(0, 0)], 0.0, "cloglog y=0 u=800: {:?}", h);
+    // Logit narrow middle class: O_hh = f(u_a) + f(u_b) exactly.
+    let h = eval_obs(OrdinalLink::Logit, &[-2.0, -2.0 + 1e-6], 0.0, 1);
+    let want = OrdinalLink::Logit.logs(-2.0).2.exp() + OrdinalLink::Logit.logs(-2.0 + 1e-6).2.exp();
+    assert!(
+        (h[fit::at(2, 2)] - want).abs() < 1e-12 * want,
+        "logit narrow middle O_hh: got {:e}, want {:e}",
+        h[fit::at(2, 2)],
+        want
+    );
+    // Cloglog middle class across all delta regimes: delta < 1 (series),
+    // 1 <= delta < 40, delta >= 40, delta = inf, and ex = 0 with u_b finite.
+    let mut cats = Cats::default();
+    for &(ua, ub) in &[
+        (-20.0, -19.0),
+        (-10.0, -9.9999),
+        (-1.0, 0.5),
+        (0.0, 2.0),
+        (2.0, 4.0),
+        (6.0, 6.0 + 1e-6),
+        (-800.0, 0.0),
+        (-800.0, -20.0),
+        (-720.0, 0.0),
+        (5.0, 800.0),
+    ] {
+        cats.eval(OrdinalLink::Cloglog, &[ua, ub], 0.0);
+        let (al, be, ab) = fit::observed(OrdinalLink::Cloglog, &[ua, ub], 0.0, &cats, 1);
+        assert!(
+            al.is_finite()
+                && be.is_finite()
+                && ab.is_finite()
+                && al >= 0.0
+                && be >= 0.0
+                && ab >= 0.0,
+            "cloglog ({ua}, {ub}): ({al:e}, {be:e}, {ab:e})"
+        );
+    }
+    // Check (-800.0, 0.0) reduces to c = 0 at u_b = 0.0.
+    cats.eval(OrdinalLink::Cloglog, &[-800.0, 0.0], 0.0);
+    let (al, be, ab) = fit::observed(OrdinalLink::Cloglog, &[-800.0, 0.0], 0.0, &cats, 1);
+    let mut cats0 = Cats::default();
+    cats0.eval(OrdinalLink::Cloglog, &[0.0], 0.0);
+    let (_, be0, _) = fit::observed(OrdinalLink::Cloglog, &[0.0], 0.0, &cats0, 0);
+    assert_eq!(al, 0.0);
+    assert_eq!(ab, 0.0);
+    assert!((be - be0).abs() <= 1e-14 * be0, "{be:e} vs {be0:e}");
+    // Cloglog y = q at u = 6.0: exact alpha = exp(6).
+    cats.eval(OrdinalLink::Cloglog, &[6.0], 0.0);
+    let (al, be, ab) = fit::observed(OrdinalLink::Cloglog, &[6.0], 0.0, &cats, 1);
+    assert_eq!((be, ab), (0.0, 0.0));
+    assert!((al - 6.0f64.exp()).abs() <= 1e-14 * 6.0f64.exp());
+    // Probit upper tail symmetry: (alpha, beta, ab) at (u_a, u_b) == (beta, alpha, ab) at (-u_b, -u_a).
+    for &(ua, ub) in &[(9.0, 9.5), (50.0, 50.5), (50.0, 50.0001), (100.0, 100.02)] {
+        let mut c1 = Cats::default();
+        let mut c2 = Cats::default();
+        c1.eval(OrdinalLink::Probit, &[ua, ub], 0.0);
+        c2.eval(OrdinalLink::Probit, &[-ub, -ua], 0.0);
+        let (al1, be1, ab1) = fit::observed(OrdinalLink::Probit, &[ua, ub], 0.0, &c1, 1);
+        let (al2, be2, ab2) = fit::observed(OrdinalLink::Probit, &[-ub, -ua], 0.0, &c2, 1);
+        assert!(al1 > 0.0 && be1 > 0.0 && ab1 >= 0.0);
+        assert!(
+            (al1 - be2).abs() <= 1e-13 * (1.0 + al1),
+            "({ua},{ub}): {al1:e} vs {be2:e}"
+        );
+        assert!(
+            (be1 - al2).abs() <= 1e-13 * (1.0 + be1),
+            "({ua},{ub}): {be1:e} vs {al2:e}"
+        );
+        assert!(
+            (ab1 - ab2).abs() <= 1e-13 * (1.0 + ab1),
+            "({ua},{ub}): {ab1:e} vs {ab2:e}"
+        );
+    }
+    // Unscored category returns (0, 0, 0).
+    cats.eval(OrdinalLink::Logit, &[0.5, 0.5], 0.0);
+    assert_eq!(
+        fit::observed(OrdinalLink::Logit, &[0.5, 0.5], 0.0, &cats, 1),
+        (0.0, 0.0, 0.0)
+    );
+}
+
+/// `add_observed_row` and `observed_along` match the negative Hessian of
+/// `ln p_c` by central finite differences across all three links and all
+/// classes, and agree with each other to machine precision.
+#[test]
+fn observed_hessian_matches_finite_differences() {
+    let theta = [-1.4, -0.1, 1.2];
+    let beta = [0.7, -0.4];
+    let x = [1.2, -0.8];
+    let eta: f64 = x.iter().zip(&beta).map(|(a, b)| a * b).sum();
+    let d_vec = [0.3, -0.5, 0.7, -0.2, 0.9];
+    let deta: f64 = x.iter().zip(&d_vec[3..]).map(|(a, b)| a * b).sum();
+    let m = 5;
+    let eps = 1e-4;
+    for link in LINKS {
+        let mut cats = Cats::default();
+        cats.eval(link, &theta, eta);
+        for y in 0..=3 {
+            let mut h = vec![0.0; m * (m + 1) / 2];
+            fit::add_observed_row(link, &theta, eta, &cats, y, &x, 1.0, &mut h);
+            let mat = dense(&h, m);
+            // `observed_along` matches `d' O_y d` from the assembled matrix.
+            let along = fit::observed_along(link, &theta, eta, &cats, y, deta, &d_vec);
+            let qf = fit::quad(&h, &d_vec);
+            assert!(
+                (along - qf).abs() <= 1e-13 * (1.0 + qf.abs()),
+                "{link:?} y={y}: along={along:e}, quad={qf:e}"
+            );
+            // Compare every entry of `mat` against second-order finite differences of `-ln p_y`.
+            let f = |p: &[f64]| -> f64 {
+                let mut c = Cats::default();
+                let e: f64 = x.iter().zip(&p[3..]).map(|(a, b)| a * b).sum();
+                c.eval(link, &p[..3], e);
+                -c.logp[y]
+            };
+            let p0 = [theta[0], theta[1], theta[2], beta[0], beta[1]];
+            for i in 0..m {
+                for j in 0..=i {
+                    let fd = if i == j {
+                        let (mut up, mut dn) = (p0, p0);
+                        up[i] += eps;
+                        dn[i] -= eps;
+                        (f(&up) - 2.0 * f(&p0) + f(&dn)) / (eps * eps)
+                    } else {
+                        let (mut pp, mut pm, mut mp, mut mm) = (p0, p0, p0, p0);
+                        pp[i] += eps;
+                        pp[j] += eps;
+                        pm[i] += eps;
+                        pm[j] -= eps;
+                        mp[i] -= eps;
+                        mp[j] += eps;
+                        mm[i] -= eps;
+                        mm[j] -= eps;
+                        (f(&pp) - f(&pm) - f(&mp) + f(&mm)) / (4.0 * eps * eps)
+                    };
+                    let got = mat[i * m + j];
+                    assert!(
+                        (got - fd).abs() <= 1e-6 * (1.0 + fd.abs()),
+                        "{link:?} y={y} ({i},{j}): got={got:e}, fd={fd:e}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// When a start has an extremely narrow threshold gap (`d = 1e-6`), the
+/// middle class's `ab ~ 1/d² = 1e12` makes `H_obs` fail Cholesky's pivot
+/// floor (`1e-12` of diagonal) while expected Fisher `H_F` still factors.
+/// `Problem::fit` falls back to `H_F` for that pass and converges to the
+/// optimum.
+#[test]
+fn narrow_gap_falls_back_to_expected_fisher() {
+    let data = vec![
+        (vec![0.0], 0),
+        (vec![1.0], 1),
+        (vec![-1.0], 2),
+        (vec![0.5], 0),
+        (vec![-0.5], 2),
+        (vec![0.2], 1),
+    ];
+    batch_with(&data, OrdinalLink::Logit, 1, 3, false, |prob| {
+        let start = [0.0, (1e-6f64).ln(), 0.1];
+        let m = prob.m();
+        let (mut th, mut cats, mut g, mut h, mut l) = (
+            Vec::new(),
+            Cats::default(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        // Proof the fallback condition actually fires at `start`:
+        prob.grad_observed(&start, &mut th, &mut cats, &mut g, &mut h);
+        prob.prior
+            .objective_info_into(prob.link, &th, &start[prob.q..], &mut cats, &mut h);
+        assert!(
+            !fit::factor(&h, m, &mut l),
+            "expected H_obs to fail Cholesky at d=1e-6"
+        );
+        prob.grad_info(&start, &mut th, &mut cats, &mut g, &mut h);
+        prob.prior
+            .objective_info_into(prob.link, &th, &start[prob.q..], &mut cats, &mut h);
+        assert!(
+            fit::factor(&h, m, &mut l),
+            "expected H_F to succeed at d=1e-6"
+        );
+        let fitted = prob.fit(&start);
+        assert!(fitted.converged, "passes={}", fitted.passes);
+        let dec = prob.decrement(&fitted.params);
+        assert!(dec <= fit::DECREMENT_STOP, "dec={dec:e}");
+    });
+}

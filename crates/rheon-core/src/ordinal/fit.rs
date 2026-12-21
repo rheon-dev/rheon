@@ -323,9 +323,11 @@ impl Prior<'_> {
         h: &mut [f64],
     ) {
         let q = theta.len();
-        let eta = self.eta(beta);
-        cats.eval(link, theta, eta);
-        self.add_observed(link, theta, eta, cats, h);
+        if self.top_up() > 0.0 {
+            let eta = self.eta(beta);
+            cats.eval(link, theta, eta);
+            self.add_observed(link, theta, eta, cats, h);
+        }
         for (i, &r) in self.ridge.iter().enumerate() {
             h[at(q + i, q + i)] += self.age * r;
         }
@@ -369,66 +371,292 @@ impl Prior<'_> {
     /// `Σ κ_c O_c` at the mean row (`cats` evaluated there, at `eta`),
     /// added into the packed `h`.
     fn add_observed(&self, link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats, h: &mut [f64]) {
-        let q = theta.len();
-        let m = q + self.mean.len();
         for (c, &k) in self.kappa.iter().enumerate() {
-            if k <= 0.0 {
-                continue;
-            }
-            let (caa, cbb, cab) = observed(link, theta, eta, cats, c);
-            // `j_a = e_{c−1} − x̄` and `j_b = e_c − x̄` on `(θ, β)`.
-            let j = |side: Option<usize>, i: usize| -> f64 {
-                match side {
-                    None => 0.0,
-                    Some(t) if i < q => f64::from(u8::from(i == t)),
-                    Some(_) => -self.mean[i - q],
-                }
-            };
-            let (sa, sb) = ((c > 0).then(|| c - 1), (c < q).then_some(c));
-            for i in 0..m {
-                let (ai, bi) = (j(sa, i), j(sb, i));
-                if ai == 0.0 && bi == 0.0 {
-                    continue;
-                }
-                for l in 0..=i {
-                    let (al, bl) = (j(sa, l), j(sb, l));
-                    h[at(i, l)] += k * (caa * ai * al + cbb * bi * bl + cab * (ai * bl + bi * al));
-                }
+            if k > 0.0 {
+                add_observed_row(link, theta, eta, cats, c, self.mean, k, h);
             }
         }
     }
 }
 
+/// For the probit's lower tail `u <= -8.0` (`z = -u >= 8.0`): returns
+/// `(b0, cf, b0 * cf)` where `b0 = φ(u)/Φ(u) = z + cf` and
+/// `b0 * (b0 + u) = b0 * cf` (strictly positive, zero cancellation),
+/// using Laplace's continued fraction for the Mills ratio
+/// `Φ(-z)/φ(z) = 1 / (z + 1/(z + 2/(z + ...)))`.
+#[inline]
+fn inv_mills_neg(u: f64) -> (f64, f64, f64) {
+    let z = -u;
+    if z > 1e8 {
+        return (z, 1.0 / z, 1.0);
+    }
+    let mut cf = 0.0;
+    for k in (1..=20).rev() {
+        cf = k as f64 / (z + cf);
+    }
+    let b0 = z + cf;
+    (b0, cf, b0 * cf)
+}
+
+/// Probit middle-class `(alpha, beta, ab)` in the lower tail `u_a < u_b < -8.0`
+/// with `d * |mid| >= 1.0` (`delta = 0.5 * d * (u_a + u_b) <= -1.0`), free of
+/// `z²` cancellation.
+#[inline]
+fn probit_observed_lower_tail(u_a: f64, u_b: f64) -> (f64, f64, f64) {
+    let d = u_b - u_a;
+    let (a0, cf_a, _) = inv_mills_neg(u_a);
+    let (b0, _, b0_d) = inv_mills_neg(u_b);
+    let delta = 0.5 * d * (u_a + u_b);
+    let ed = delta.exp();
+    if ed == 0.0 {
+        return (0.0, b0_d, 0.0);
+    }
+    // `q = Φ(u_a)/Φ(u_b) = (φ(u_a)/φ(u_b)) * (b0 / a0) = e^delta * (b0 / a0)`.
+    let dlf = delta + (b0 / a0).ln();
+    let q = dlf.exp();
+    let omq = -dlf.exp_m1();
+    let inv_omq2 = 1.0 / (omq * omq);
+    let alpha = ed * (b0 * d - b0_d + q * (b0 * cf_a)) * inv_omq2;
+    let beta = (b0_d - q * (b0 * d + b0 * cf_a)) * inv_omq2;
+    let b = b0 / omq;
+    let a = ed * b;
+    (alpha, beta, a * b)
+}
+
+/// Probit middle-class `(alpha, beta, ab)` for `0 < c < q` across narrow
+/// intervals, both tails, and the middle.
+fn probit_observed_mid(u_a: f64, u_b: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let d = u_b - u_a;
+    if d <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let mid = 0.5 * (u_a + u_b);
+    if d * mid.abs().max(1.0) < 1.0 {
+        // 8-point Gauss-Legendre on `[-1, 1]` (4 symmetric positive pairs):
+        // `I_0 = ∫ g(s) ds`, `I_± = ∫ (1 ± s) g(s) ds` with
+        // `g(s) = exp(-mid * h * s - h² s² / 2)`, `h = d / 2`.
+        // Strictly positive integrands, zero cancellation for arbitrarily small `d`.
+        const GL8: [(f64, f64); 4] = [
+            (0.183_434_642_495_649_8, 0.362_683_783_378_362),
+            (0.525_532_409_916_329, 0.313_706_645_877_887_3),
+            (0.796_666_477_413_626_7, 0.222_381_034_453_374_48),
+            (0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
+        ];
+        let h = 0.5 * d;
+        let (mut i0, mut ip, mut im) = (0.0, 0.0, 0.0);
+        for &(s, wt) in &GL8 {
+            let hs = h * s;
+            let q2 = -0.5 * hs * hs;
+            let mh = mid * hs;
+            let gp = wt * (-mh + q2).exp();
+            let gm = wt * (mh + q2).exp();
+            i0 += gp + gm;
+            ip += gp * (1.0 + s) + gm * (1.0 - s);
+            im += gp * (1.0 - s) + gm * (1.0 + s);
+        }
+        let mh = mid * h;
+        let h2 = -0.5 * h * h;
+        let ea = (mh + h2).exp();
+        let eb = (-mh + h2).exp();
+        let inv = 1.0 / (i0 * i0);
+        let hi0 = h * i0;
+        return (ea * ip * inv, eb * im * inv, (-h * h).exp() / (hi0 * hi0));
+    }
+    if u_b < -8.0 {
+        return probit_observed_lower_tail(u_a, u_b);
+    }
+    if u_a > 8.0 {
+        let (beta, alpha, ab) = probit_observed_lower_tail(-u_b, -u_a);
+        return (alpha, beta, ab);
+    }
+    let ab = a * b;
+    let alpha = if a > 0.0 { a * (a - u_a) - ab } else { 0.0 };
+    let beta = if b > 0.0 { b * (b + u_b) - ab } else { 0.0 };
+    (alpha, beta, ab)
+}
+
 /// Class `c`'s own curvature at a row, `O_c = −∇² ln p_c` on `(θ, β)`
-/// (`cats` at the row's `eta`), as the coefficients `(c_aa, c_bb, c_ab)` of
-/// `O_c = c_aa j_a j_a' + c_bb j_b j_b' + c_ab (j_a j_b' + j_b j_a')`, `j_a`
-/// and `j_b` the gradients of its lower and upper cut values `θ − η`:
+/// (`cats` at the row's `eta`), as the strictly positive cancellation-free
+/// decomposition `(alpha, beta, ab)` of
 ///
 /// ```text
-/// c_aa = A² + r(a) A,   c_bb = B² − r(b) B,   c_ab = −A B,   r = f'/f
+/// O_c = alpha j_a j_a' + beta j_b j_b' + ab (j_b − j_a)(j_b − j_a)'
 /// ```
 ///
-/// with `A = f(a)/p_c`, `B = f(b)/p_c` ([`Cats`]); a side the class does not
-/// have reads 0. Positive semi-definite for a log-concave `f` (Pratt 1981).
-fn observed(link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats, c: usize) -> (f64, f64, f64) {
+/// where `j_a = e_{c−1} − x`, `j_b = e_c − x` (`j_b − j_a = e_c − e_{c−1}`),
+/// `alpha = A (A − B + r(u_a)) > 0` (`c > 0`), `beta = B (B − A − r(u_b)) > 0`
+/// (`c < q`), and `ab = A B` (`0 < c < q`), with `A = f(u_a)/p_c`,
+/// `B = f(u_b)/p_c` ([`Cats`]) and `r = f'/f`; a side the class does not have,
+/// or an unscored class (`!logp.is_finite()`), reads 0. Positive semi-definite
+/// for a log-concave `f` (Pratt 1981), and free of catastrophic cancellation
+/// in every tail and narrow interval.
+pub(super) fn observed(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    c: usize,
+) -> (f64, f64, f64) {
+    if !cats.logp[c].is_finite() {
+        return (0.0, 0.0, 0.0);
+    }
     let q = theta.len();
     let (a, b) = (cats.a[c], cats.b[c]);
-    let caa = if c > 0 {
-        a * a + link.dlnf(theta[c - 1] - eta) * a
-    } else {
-        0.0
-    };
-    let cbb = if c < q {
-        b * b - link.dlnf(theta[c] - eta) * b
-    } else {
-        0.0
-    };
-    (caa, cbb, -a * b)
+    match link {
+        OrdinalLink::Logit => {
+            let alpha = if c > 0 {
+                link.logs(theta[c - 1] - eta).2.exp()
+            } else {
+                0.0
+            };
+            let beta = if c < q {
+                link.logs(theta[c] - eta).2.exp()
+            } else {
+                0.0
+            };
+            let ab = if c > 0 && c < q { a * b } else { 0.0 };
+            (alpha, beta, ab)
+        }
+        OrdinalLink::Cloglog => {
+            if c == q {
+                ((theta[q - 1] - eta).exp(), 0.0, 0.0)
+            } else if c == 0 {
+                let x = (theta[0] - eta).exp();
+                if x == 0.0 || !x.is_finite() {
+                    return (0.0, 0.0, 0.0);
+                }
+                let beta = if x >= 1.0 {
+                    b * (b + (x - 1.0))
+                } else {
+                    let b_dir = x / x.exp_m1();
+                    let (mut s, mut term) = (0.0, 1.0);
+                    for n in 0..25 {
+                        let d = (n + 2) as f64;
+                        let add = (n + 1) as f64 * term / d;
+                        s += add;
+                        if add <= 1e-17 * s {
+                            break;
+                        }
+                        term *= x / d;
+                    }
+                    b_dir * ((x * b_dir) * s)
+                };
+                (0.0, beta, 0.0)
+            } else {
+                let u_a = theta[c - 1] - eta;
+                let u_b = theta[c] - eta;
+                let ex = u_a.exp();
+                let delta = if u_b - u_a < 1.0 {
+                    ex * (u_b - u_a).exp_m1()
+                } else {
+                    u_b.exp() - ex
+                };
+                if delta == 0.0 {
+                    return (0.0, 0.0, 0.0);
+                }
+                if !delta.is_finite() || delta >= 40.0 {
+                    let beta = if delta.is_finite() {
+                        b * (delta - 1.0)
+                    } else {
+                        0.0
+                    };
+                    (a, beta, a * b)
+                } else if delta >= 1.0 {
+                    let qm = 1.0 / delta.exp_m1();
+                    let phi1 = 1.0 - delta * qm;
+                    let phi2 = delta * (1.0 + qm) - 1.0;
+                    (a * phi1, b * phi2, a * b)
+                } else {
+                    let em = delta.exp_m1();
+                    let a_dir = ex / (-(-delta).exp_m1());
+                    let b_dir = u_b.exp() / em;
+                    let scale = delta * (delta / em);
+                    let (mut s1, mut s2, mut term) = (0.0, 0.0, 1.0);
+                    for n in 0..25 {
+                        let d = (n + 2) as f64;
+                        let c1 = term / d;
+                        let c2 = (n + 1) as f64 * c1;
+                        s1 += c1;
+                        s2 += c2;
+                        if c2 <= 1e-17 * s2 {
+                            break;
+                        }
+                        term *= delta / d;
+                    }
+                    (a_dir * scale * s1, b_dir * scale * s2, a_dir * b_dir)
+                }
+            }
+        }
+        OrdinalLink::Probit => {
+            if c == 0 {
+                let u_b = theta[0] - eta;
+                let beta = if u_b < -8.0 {
+                    inv_mills_neg(u_b).2
+                } else {
+                    b * (b + u_b)
+                };
+                (0.0, beta, 0.0)
+            } else if c == q {
+                let u_a = theta[q - 1] - eta;
+                let alpha = if u_a > 8.0 {
+                    inv_mills_neg(-u_a).2
+                } else {
+                    a * (a - u_a)
+                };
+                (alpha, 0.0, 0.0)
+            } else {
+                probit_observed_mid(theta[c - 1] - eta, theta[c] - eta, a, b)
+            }
+        }
+    }
+}
+
+/// Add `w O_c` ([`observed`]) for class `c` at features `x` into the packed
+/// lower triangle `h` in `O(k²)` operations.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn add_observed_row(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    c: usize,
+    x: &[f64],
+    w: f64,
+    h: &mut [f64],
+) {
+    let q = theta.len();
+    let (alpha, beta, ab) = observed(link, theta, eta, cats, c);
+    if c > 0 {
+        h[at(c - 1, c - 1)] += w * (alpha + ab);
+        let wa = w * alpha;
+        for (i, &xi) in x.iter().enumerate() {
+            h[at(q + i, c - 1)] -= wa * xi;
+        }
+    }
+    if c < q {
+        h[at(c, c)] += w * (beta + ab);
+        let wb = w * beta;
+        for (i, &xi) in x.iter().enumerate() {
+            h[at(q + i, c)] -= wb * xi;
+        }
+    }
+    if c > 0 && c < q {
+        h[at(c, c - 1)] -= w * ab;
+    }
+    let we = w * (alpha + beta);
+    for (i, &xi) in x.iter().enumerate() {
+        let wx = we * xi;
+        let row = at(q + i, q);
+        for (l, &xl) in x[..=i].iter().enumerate() {
+            h[row + l] += wx * xl;
+        }
+    }
 }
 
 /// `d'O_c d` ([`observed`]), the slopes' part of `d` moving the row's index
-/// by `deta`.
-fn observed_along(
+/// by `deta`: `alpha da² + beta db² + ab (d_c − d_{c−1})²`, a sum of three
+/// non-negative squares.
+pub(super) fn observed_along(
     link: OrdinalLink,
     theta: &[f64],
     eta: f64,
@@ -438,10 +666,11 @@ fn observed_along(
     d: &[f64],
 ) -> f64 {
     let q = theta.len();
-    let (caa, cbb, cab) = observed(link, theta, eta, cats, c);
+    let (alpha, beta, ab) = observed(link, theta, eta, cats, c);
     let da = if c > 0 { d[c - 1] - deta } else { 0.0 };
     let db = if c < q { d[c] - deta } else { 0.0 };
-    caa * da * da + cbb * db * db + 2.0 * cab * da * db
+    let dg = if c > 0 && c < q { d[c] - d[c - 1] } else { 0.0 };
+    alpha * da * da + beta * db * db + ab * dg * dg
 }
 
 /// A step `t Δ` solved in `θ`, mapped to the stored parameters (the module
@@ -663,11 +892,11 @@ impl Problem<'_> {
         s + self.prior.log(self.link, theta, beta, cats)
     }
 
-    /// The gradient (rows and prior) into `g` and the rows' information
-    /// into `gram`, at `params`. A row observed in a class of probability 0
-    /// in the doubles cannot be scored there and is passed over here
-    /// ([`Cats::scored`]); the objective is `−∞` there, so a step is taken
-    /// only to a point where every row scores.
+    /// The gradient (rows and prior) into `g` and the rows' expected
+    /// information into `gram`, at `params`. A row observed in a class of
+    /// probability 0 in the doubles cannot be scored there and is passed over
+    /// here ([`Cats::scored`]); the objective is `−∞` there, so a step is
+    /// taken only to a point where every row scores.
     pub(crate) fn grad_info(
         &self,
         params: &[f64],
@@ -676,24 +905,38 @@ impl Problem<'_> {
         g: &mut Vec<f64>,
         gram: &mut Vec<f64>,
     ) {
-        self.gradient(params, theta, cats, g, Some(gram));
+        self.gradient(params, theta, cats, g, Some((gram, false)));
     }
 
-    /// [`Self::grad_info`]'s gradient into `g`, and the rows' information
-    /// into `gram` where one is given; `false` where a row passed over
-    /// could not be scored (the objective is `−∞` at `params`).
+    /// The gradient (rows and prior) into `g` and the rows' observed
+    /// curvature `Σ v O_y + G_f` into `h`, at `params`.
+    pub(super) fn grad_observed(
+        &self,
+        params: &[f64],
+        theta: &mut Vec<f64>,
+        cats: &mut Cats,
+        g: &mut Vec<f64>,
+        h: &mut Vec<f64>,
+    ) {
+        self.gradient(params, theta, cats, g, Some((h, true)));
+    }
+
+    /// [`Self::grad_info`]'s gradient into `g`, and the rows' expected
+    /// information (`observed == false`) or observed curvature
+    /// (`observed == true`) into `gram` where given; `false` where a row
+    /// passed over could not be scored (the objective is `−∞` at `params`).
     fn gradient(
         &self,
         params: &[f64],
         theta: &mut Vec<f64>,
         cats: &mut Cats,
         g: &mut Vec<f64>,
-        mut gram: Option<&mut Vec<f64>>,
+        mut gram: Option<(&mut Vec<f64>, bool)>,
     ) -> bool {
         let m = self.m();
         g.clear();
         g.resize(m, 0.0);
-        if let Some(gram) = gram.as_deref_mut() {
+        if let Some((gram, _)) = gram.as_mut() {
             gram.clear();
             gram.resize(m * (m + 1) / 2, 0.0);
         }
@@ -715,15 +958,19 @@ impl Problem<'_> {
             for (gi, &xi) in g[self.q..].iter_mut().zip(x) {
                 *gi += se * xi;
             }
-            if let Some(gram) = gram.as_deref_mut() {
-                add_info(cats, x, v, gram);
+            if let Some((gram, obs)) = gram.as_mut() {
+                if *obs {
+                    add_observed_row(self.link, theta, eta, cats, y, x, v, gram);
+                } else {
+                    add_info(cats, x, v, gram);
+                }
             }
         }
         if let Some(f) = &self.frozen {
             let mut phi = theta.clone();
             phi.extend_from_slice(beta);
             f.grad_into(&phi, g);
-            if let Some(gram) = gram {
+            if let Some((gram, _)) = gram {
                 for (a, b) in gram.iter_mut().zip(f.gram) {
                     *a += b;
                 }
@@ -791,7 +1038,8 @@ impl Problem<'_> {
     }
 
     /// The Newton decrement `g'H⁻¹g` at `params` per unit of the fit's
-    /// weight, as [`Self::fit`] reads it.
+    /// weight, as [`Self::fit`] reads it (observed curvature, falling back to
+    /// expected Fisher information if Cholesky refuses a narrow gap).
     #[cfg(test)]
     pub(crate) fn decrement(&self, params: &[f64]) -> f64 {
         let m = self.m();
@@ -803,26 +1051,34 @@ impl Problem<'_> {
             Vec::new(),
             Vec::new(),
         );
-        self.grad_info(params, &mut theta, &mut cats, &mut g, &mut h);
+        self.grad_observed(params, &mut theta, &mut cats, &mut g, &mut h);
         self.prior
             .objective_info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
-        assert!(
-            factor(&h, m, &mut l),
-            "the objective's matrix has no factor"
-        );
+        if !factor(&h, m, &mut l) {
+            self.grad_info(params, &mut theta, &mut cats, &mut g, &mut h);
+            self.prior
+                .objective_info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
+            assert!(
+                factor(&h, m, &mut l),
+                "the objective's matrix has no factor"
+            );
+        }
         let mut d = g.clone();
         solve(&l, &mut d);
         g.iter().zip(&d).map(|(a, b)| a * b).sum::<f64>() / scale
     }
 
-    /// The penalized maximum likelihood fit from `start` by Fisher scoring
-    /// in `θ`, each step mapped to the stored parameters
-    /// ([`apply_step`]) and halved until the objective does not fall,
-    /// judged below a decrement of [`DECREMENT_CONVERGED`] of the fit's
-    /// weight by the objective's slope along the step ([`Self::slope_at`]);
-    /// it stops at a Newton decrement below [`DECREMENT_STOP`] of the
-    /// weight, and is converged there, or where its step no longer moves
-    /// it at a decrement below [`DECREMENT_CONVERGED`] of it.
+    /// The penalized maximum likelihood fit from `start` by Newton's method
+    /// in `θ` on the objective's observed curvature `H_obs = Σ v O_y + G_f +
+    /// P_o` (falling back for a pass to expected Fisher information `H_F` if
+    /// Cholesky refuses a narrow threshold gap), each step mapped to the
+    /// stored parameters ([`apply_step`]) and halved until the objective does
+    /// not fall, judged below a decrement of [`DECREMENT_CONVERGED`] of the
+    /// fit's weight by the objective's slope along the step
+    /// ([`Self::slope_at`]); it stops at a Newton decrement below
+    /// [`DECREMENT_STOP`] of the weight, and is converged there, or where its
+    /// step no longer moves it at a decrement below [`DECREMENT_CONVERGED`]
+    /// of it.
     pub(crate) fn fit(&self, start: &[f64]) -> Fitted {
         let m = self.m();
         let scale = self.v.iter().sum::<f64>() + self.prior.rows;
@@ -841,19 +1097,30 @@ impl Problem<'_> {
         let mut passes = 0;
         while passes < FIT_PASSES {
             passes += 1;
-            self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut gram);
-            // The objective's own curvature: the rows' information and the
-            // prior's part of the objective (its pseudo-rows by their own
-            // curvature, the ridge at its age). The rest of the solve's
-            // matrix, `(R m − K) I(x̄)`, damps the one pass and is in no
-            // objective; here it would make the scoring converge only
-            // linearly, stalling at the objective's rounding with the fit a
-            // few `1e-8` from its optimum, where the features' order moves it.
-            h.clone_from(&gram);
+            // The objective's own curvature: the rows' observed curvature
+            // `Σ v O_y + G_f` and the prior's part of the objective (its
+            // pseudo-rows by their own curvature, the ridge at its age).
+            // Each `ln p_c` is concave in `(θ, η)`, so `H_obs` is PSD and
+            // Newton converges quadratically instead of stalling at
+            // Fisher scoring's linear contraction on hard cloglog fits.
+            // If a narrow threshold gap makes `H_obs` fail Cholesky's pivot
+            // floor (`ab ~ 1/d²`), fall back for this pass to expected
+            // Fisher `H_F`.
+            self.grad_observed(&params, &mut theta, &mut cats, &mut g, &mut h);
             self.prior
                 .objective_info_into(self.link, &theta, &params[self.q..], &mut cats, &mut h);
             if !factor(&h, m, &mut l) {
-                break;
+                self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut h);
+                self.prior.objective_info_into(
+                    self.link,
+                    &theta,
+                    &params[self.q..],
+                    &mut cats,
+                    &mut h,
+                );
+                if !factor(&h, m, &mut l) {
+                    break;
+                }
             }
             d.clone_from(&g);
             solve(&l, &mut d);
@@ -912,7 +1179,7 @@ impl Problem<'_> {
             }
             std::mem::swap(&mut params, &mut cand);
         }
-        // The rows' information at the fit it stopped at.
+        // The rows' expected information at the fit it stopped at.
         self.grad_info(&params, &mut theta, &mut cats, &mut g, &mut gram);
         Fitted {
             params,
