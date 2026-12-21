@@ -10,7 +10,6 @@ tools:
   - send_message
 subagent: true
 mainAgent: false
-model: inherit
 rules:
   - //AGENTS.md
 ---

@@ -112,9 +112,11 @@ budget = 32560979
 
 [instructions.fm]
 what = "fm, 20 features, 8 factors, squared loss, learning rate 0.01: AnyModel::step_into, into one kept Step"
+budget = 8853026
 
 [instructions.fm_ffm_adagrad]
 what = "fm, 20 features in 4 fields of 5, 8 factors, squared loss, AdaGrad at learning rate 0.05: AnyModel::step_into, into one kept Step"
+budget = 98399026
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
@@ -130,6 +132,7 @@ budget = 74504625
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.tobit_k20]
 what = "tobit, censored below at 0, 20 features, half-life 1000, the block after the start and its refits have committed (the setup asserts it): AnyModel::step_into, into one kept Step"
+budget = 42106248
 [instructions.expectile_k20]
 what = "expectile at 0.9, 20 features, half-life 1000, the block after the default adaptive refit has committed, at least 2,000 rows in (the setup asserts it): AnyModel::step_into, into one kept Step"
 
@@ -140,6 +143,7 @@ budget = 40491026
 what = "expectile_k20's model and rows, the block from the first row whose adaptive refit has reached its room with the replay not passed, sliding to its end (the setup and tests/workloads.rs assert it): AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+budget = 74932025
 [instructions.expectile_window]
 what = "expectile at 0.9, 5 features, a window of 500 rows refit exactly on every row, warm-started: AnyModel::step_into, into one kept Step"
 budget = 849639140
@@ -306,9 +310,11 @@ budget = 7843646
 
 [instructions.multinomial]
 what = "multinomial, 20 features, 3 classes, its start run: AnyModel::step_into, into one kept Step"
+budget = 267039575
 
 [instructions.ordinal]
 what = "ordinal, 20 features, 3 classes, logit link, its start run: AnyModel::step_into, into one kept Step"
+budget = 78798272
 
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
@@ -367,8 +373,10 @@ budget = 9933256
 what = "knn_regressor, five features over a window of 500 rows under a decay, five neighbors at the window's own scales: AnyModel::step_into, into one kept Step, two scans of the window and a selection of the neighbors a row; its budget is CI's first count"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+budget = 155807302
 [instructions.knn_regressor_rbf]
 what = "knn_regressor with aggregation rbf, five features over a window of 500 rows, a thin-plate spline of degree 1 through 16 neighbors: AnyModel::step_into, into one kept Step, the search and a 22 x 22 dense solve a row; its budget is CI's first count"
+budget = 268244614
 
 [instructions.ddsketch]
 what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
@@ -407,6 +415,7 @@ budget = 8640000
 
 [instructions.dynamic_factor]
 what = "dynamic_factor, 100 series on 1 factor of a VAR(2), smooth_lag 5, half-life 1,000, after its start: AnyModel::step_into, into one kept Step, the collapsed filter, the online M-step and the smoother a row"
+budget = 122257487
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"

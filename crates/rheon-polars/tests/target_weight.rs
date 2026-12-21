@@ -119,25 +119,10 @@ fn f64s(s: &Series) -> Vec<Option<f64>> {
     s.f64().unwrap().iter().collect()
 }
 
-/// One row of a column as text. A struct row prints its fields' values: its
-/// `AnyValue`'s debug form carries the whole `StructArray`, so printing it
-/// per row is quadratic in the rows.
-fn row_text(s: &Series, i: usize) -> String {
-    match s.dtype() {
-        DataType::Struct(_) => {
-            let fields = s.struct_().unwrap().fields_as_series();
-            let parts: Vec<String> = fields
-                .iter()
-                .map(|f| format!("{}={}", f.name(), row_text(f, i)))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        _ => format!("{:?}", s.get(i).unwrap()),
-    }
-}
-
 /// A series by its exact contents: a float by its bits, a list by its
-/// values' bits, anything else by its text.
+/// values' bits, a struct by its fields' `bits` (avoiding `AnyValue::Struct`'s
+/// quadratic debug form and recursing into nested `Categorical`/float/list
+/// fields), a categorical by its word, anything else by its text.
 fn bits(s: &Series) -> Vec<String> {
     // A reason by its word: a `Categorical` value's debug form carries the
     // process-wide mapping's size, which other tests grow.
@@ -158,7 +143,31 @@ fn bits(s: &Series) -> Vec<String> {
             })
             .collect();
     }
-    (0..s.len()).map(|i| row_text(s, i)).collect()
+    if let Ok(st) = s.struct_() {
+        let fields = st.fields_as_series();
+        let cols: Vec<(&str, Vec<String>)> = fields
+            .iter()
+            .map(|f| (f.name().as_str(), bits(f)))
+            .collect();
+        let nulls = st.is_null();
+        return nulls
+            .iter()
+            .enumerate()
+            .map(|(i, is_null)| {
+                if is_null.unwrap_or(false) {
+                    return "null".to_string();
+                }
+                let parts: Vec<String> = cols
+                    .iter()
+                    .map(|(name, col)| format!("{name}={}", col[i]))
+                    .collect();
+                format!("{{{}}}", parts.join(","))
+            })
+            .collect();
+    }
+    (0..s.len())
+        .map(|i| format!("{:?}", s.get(i).unwrap()))
+        .collect()
 }
 
 /// Each target's weight before each row, by its recursion over the rows:
@@ -484,4 +493,81 @@ fn a_model_with_no_target_refuses_the_switch_by_name() {
     )
     .unwrap();
     Bank::new(vec![s]).expect("a target called sum builds");
+}
+
+#[test]
+fn bits_handles_nested_categorical_and_float_bits_inside_struct() {
+    let cat_dtype = DataType::from_categories(Categories::global());
+    let mk = |sign: f64| {
+        let reason = Series::new(
+            "reason".into(),
+            &[Some("below_min_weight"), None, Some("masked_outer")],
+        )
+        .cast(&cat_dtype)
+        .unwrap();
+        let val = Series::new("val".into(), &[Some(sign), None, Some(sign)]);
+        let list = Series::new(
+            "xs".into(),
+            &[
+                Some(Series::new("".into(), &[sign, 1.0_f64])),
+                None::<Series>,
+                Some(Series::new("".into(), &[sign])),
+            ],
+        );
+        let empty = Series::new_null("empty".into(), 3);
+        assert_eq!(empty.dtype(), &DataType::Null);
+        let nested_cat = Series::new(
+            "tag".into(),
+            &[
+                Some("nested_reason"),
+                Some("masked_inner"),
+                Some("masked_outer_inner"),
+            ],
+        )
+        .cast(&cat_dtype)
+        .unwrap();
+        let nested = StructChunked::from_series("inner".into(), 3, [nested_cat].iter())
+            .unwrap()
+            .with_outer_validity(Some(polars_arrow::bitmap::Bitmap::from_iter([
+                true, false, true,
+            ])))
+            .into_series();
+        StructChunked::from_series("s".into(), 3, [reason, val, list, empty, nested].iter())
+            .unwrap()
+            .with_outer_validity(Some(polars_arrow::bitmap::Bitmap::from_iter([
+                true, true, false,
+            ])))
+            .into_series()
+    };
+    let before = bits(&mk(0.0));
+    // Growing the global categorical mapping must not change `bits()` on a struct,
+    // including a `Categorical` inside a nested `Struct`.
+    let _grow = Series::new("extra".into(), &["__target_weight_extra_cat_token__"])
+        .cast(&cat_dtype)
+        .unwrap();
+    let after = bits(&mk(0.0));
+    assert_eq!(before, after);
+    assert!(
+        before
+            .iter()
+            .all(|r| !r.contains("CategoricalMapping") && !r.contains("upper_bound")),
+        "nested categorical leaked mapping debug text: {before:?}"
+    );
+    assert!(before[0].contains("below_min_weight"), "{before:?}");
+    assert!(before[0].contains("empty=Null"), "{before:?}");
+    assert!(
+        before[0].contains(r#"inner={tag=String("nested_reason")}"#),
+        "{before:?}"
+    );
+    assert!(before[1].contains("empty=Null"), "{before:?}");
+    assert!(before[1].contains("inner=null"), "{before:?}");
+    assert!(!before[1].contains("masked_inner"), "{before:?}");
+    // A null outer struct row renders `"null"` regardless of underlying field values.
+    assert_eq!(before[2], "null");
+    // Nested floats and lists inside a struct compare by exact bits (-0.0 != +0.0),
+    // while a null struct row stays `"null"` even when underlying floats differ.
+    let neg_zero = bits(&mk(-0.0));
+    assert_ne!(before[0], neg_zero[0]);
+    assert_eq!(before[1], neg_zero[1]);
+    assert_eq!(neg_zero[2], "null");
 }
