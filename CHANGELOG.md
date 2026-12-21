@@ -1633,23 +1633,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **`multinomial` per-row solves use blocked SIMD `faer` Cholesky and
-  batched gate triangular solves** (PLAN 860). `multinomial` now unpacks
-  `G + P` into a lazily-sized dense `faer::Mat<f64>` factored sequentially
-  via `solve::cholesky_seq` with `CholWork` scratch reuse and the exact
-  `PIVOT_FLOOR` diagonal guard, batches `gate_passes` triangular solves,
-  hoists `taa`/`tbb`, and removes four per-row `Vec` allocations (no
-  saved-state layout change; `factor_bytes()` counts the dense factor and
-  scratch). Measured interleaved ABBA on arm64 (release wheels, `main`
-  `8f79eb24a` vs branch, `POLARS_MAX_THREADS=1`, load ~10, `k = 20`,
-  `half_life = 5000`, post-commit steady state; `glm` binomial `k = 20`
-  control `4.30 -> 4.31 µs/row`): median (best) per-row time dropped from
-  `2.91 (2.89)` to `2.00 (1.99) µs` at `C = 2` (1.45×, −31%), `11.55
-  (11.39)` to `5.26 (5.24) µs` at `C = 3` (2.20×, −54%), `69.85 (68.82)`
-  to `23.15 (22.97) µs` at `C = 5` (3.02×, −67%), and `774.12 (762.86)` to
-  `146.44 (145.53) µs` at `C = 10` (5.29×, −81%). Moves: `multinomial.*`
-  by at most 1 ulp from FMA ordering (7 unreleased schema-76 fixtures
-  regenerated; `oracle_hashes.toml`, `golden.rs`, and
+- **`multinomial` per-row solves use SIMD dense Cholesky and batched gate
+  triangular solves** (PLAN 860). `multinomial` now unpacks `G + P` into a
+  lazily-sized dense `faer::Mat<f64>` factored sequentially via
+  `solve::cholesky_multinomial` (zero-allocation SIMD `llt_lanes` up to
+  order 80, blocked `faer` with `CholWork` scratch reuse above, with the
+  exact `PIVOT_FLOOR` diagonal guard), batches `gate_passes` triangular
+  solves (column-stripped inside `nano_gemm` up to order 128 for zero
+  per-row heap allocations), hoists `taa`/`tbb`, and removes four per-row
+  `Vec` allocations (no saved-state layout change; `factor_bytes()` counts
+  the dense factor and scratch). Measured interleaved ABBA on arm64
+  (release wheels, `main` `8f79eb24a` vs branch, `POLARS_MAX_THREADS=1`,
+  load ~10, `k = 20`, `half_life = 5000`, post-commit steady state; `glm`
+  binomial `k = 20` control `4.30 -> 4.31 µs/row`): median (best) per-row
+  time dropped from `2.91 (2.89)` to `2.00 (1.99) µs` at `C = 2` (1.45×,
+  −31%), `11.55 (11.39)` to `5.26 (5.24) µs` at `C = 3` (2.20×, −54%),
+  `69.85 (68.82)` to `23.15 (22.97) µs` at `C = 5` (3.02×, −67%), and
+  `774.12 (762.86)` to `146.44 (145.53) µs` at `C = 10` (5.29×, −81%).
+  Moves: `multinomial.*` by at most 1 ulp from FMA ordering (7 unreleased
+  schema-76 fixtures regenerated; `oracle_hashes.toml`, `golden.rs`, and
   `test_golden_pipeline.py` held).
 
 - **`ordinal`'s `coef` is emitted on more rows** (PLAN 809): with its prior

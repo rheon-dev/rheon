@@ -267,9 +267,9 @@ pub(crate) fn solve(l: &[f64], v: &mut [f64]) {
 
 /// Unpack the packed lower triangle `info` (`f` coordinates), add the prior's
 /// frame information directly into the lower triangle of the lazily-sized
-/// dense `ld`, and factor in place by [`crate::solve::cholesky_seq`] with
-/// [`PIVOT_FLOOR`] enforced on every pivot against its own diagonal. Leaves
-/// `s.xt`, `s.z`, `s.p` holding the prior's mean-row evaluation.
+/// dense `ld`, and factor in place by [`crate::solve::cholesky_multinomial`]
+/// with [`PIVOT_FLOOR`] enforced on every pivot against its own diagonal.
+/// Leaves `s.xt`, `s.z`, `s.p` holding the prior's mean-row evaluation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn factor_dense(
     info: &[f64],
@@ -299,8 +299,8 @@ pub(crate) fn factor_dense(
 }
 
 /// Factor an assembled dense lower triangle `ld` in place via
-/// [`crate::solve::cholesky_seq`], holding every pivot to `PIVOT_FLOOR` of its
-/// own diagonal (matching [`factor_in_place`]'s conditioning guard).
+/// [`crate::solve::cholesky_multinomial`], holding every pivot to `PIVOT_FLOOR`
+/// of its own diagonal (matching [`factor_in_place`]'s conditioning guard).
 pub(crate) fn factor_dense_in_place(
     ld: &mut faer::Mat<f64>,
     diag: &mut Vec<f64>,
@@ -320,7 +320,7 @@ pub(crate) fn factor_dense_in_place(
     if !(top > 0.0 && top.is_finite()) {
         return false;
     }
-    if crate::solve::cholesky_seq(ld.as_mut(), Some(chol_work)).is_err() {
+    if crate::solve::cholesky_multinomial(ld.as_mut(), Some(chol_work)).is_err() {
         return false;
     }
     for (i, &d) in diag.iter().enumerate() {
@@ -331,6 +331,21 @@ pub(crate) fn factor_dense_in_place(
         }
     }
     true
+}
+
+/// Column strip width for `faer`'s sequential triangular solves on order `f`:
+/// up to `f = 128`, keeps every recursive matmul `(f/2)·strip·(f/2) ≤ 4096`
+/// inside `nano_gemm` (SIMD, zero heap allocations on arm64); above `128`,
+/// solves all `ncols` columns together via blocked GEMM.
+#[inline]
+pub(crate) fn tri_strip(f: usize, ncols: usize) -> usize {
+    let half = f.div_ceil(2);
+    let sq = half * half;
+    if sq <= 4096 {
+        (4096 / sq.max(1)).clamp(1, ncols)
+    } else {
+        ncols
+    }
 }
 
 /// `(L Lᵀ)⁻¹ v` in place from a dense lower Cholesky factor `l`, sequential.

@@ -401,10 +401,11 @@ fn the_frame_information_is_the_curvature() {
     }
 }
 
-/// Dense blocked Cholesky (`factor_dense_in_place` + `solve_dense`) matches
-/// `crate::oracle::solve` across all three `cholesky_seq` regimes (`small_llt`,
-/// `llt_lanes`, blocked `faer` at `f > 64`) and enforces the exact
-/// `PIVOT_FLOOR` conditioning guard on near-singular matrices.
+/// Dense SIMD Cholesky (`factor_dense_in_place` + `solve_dense`) matches
+/// `crate::oracle::solve` across all three `cholesky_multinomial` regimes
+/// (`small_llt`, zero-alloc `llt_lanes` up to `f = 80`, blocked `faer` above)
+/// and enforces the exact `PIVOT_FLOOR` conditioning guard on near-singular
+/// matrices.
 #[test]
 fn dense_factor_matches_oracle_and_guards_conditioning() {
     let mut seed = 101u64;
@@ -446,7 +447,7 @@ fn dense_factor_matches_oracle_and_guards_conditioning() {
             );
         }
         // Rank-deficient / near-singular matrix with pivot ratio `1e-13 < PIVOT_FLOOR`:
-        // `cholesky_seq` alone would succeed, but the post-check must refuse it.
+        // `cholesky_multinomial` alone would succeed, but the post-check must refuse it.
         let mut bad = faer::Mat::zeros(f, f);
         for i in 0..f {
             bad[(i, i)] = 1.0;

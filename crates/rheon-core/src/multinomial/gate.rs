@@ -82,7 +82,8 @@ impl Multinomial {
         let ncols = nc - 1;
         let icpt = self.cfg.fit_intercept;
         augment(icpt, xf, &mut w.xt);
-        // Batched `L⁻¹ V`, column `a` holding `v_a = e_a ⊗ x̃` (zero outside block `a`).
+        // Batched `L⁻¹ V`, column `a` holding `v_a = e_a ⊗ x̃` (zero outside block `a`),
+        // stripped to stay inside `nano_gemm` (zero allocations) up to `f = 128`.
         if w.rhs.nrows() != f || w.rhs.ncols() != ncols {
             w.rhs = faer::Mat::zeros(f, ncols);
         } else {
@@ -91,22 +92,33 @@ impl Multinomial {
         for a in 0..ncols {
             w.rhs.col_as_slice_mut(a)[a * kt..(a + 1) * kt].copy_from_slice(&w.xt);
         }
-        faer::linalg::triangular_solve::solve_lower_triangular_in_place(
-            l,
-            w.rhs.as_mut(),
-            faer::Par::Seq,
-        );
+        let strip = fit::tri_strip(f, ncols);
+        let mut c0 = 0;
+        while c0 < ncols {
+            let width = strip.min(ncols - c0);
+            faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+                l,
+                w.rhs.as_mut().subcols_mut(c0, width),
+                faer::Par::Seq,
+            );
+            c0 += width;
+        }
         if rho < 1.0 {
             // Batched `B = L⁻ᵀ U = H⁻¹ V` and `P B`, with diagonal `b_a' P b_a` hoisted.
             if w.gb.nrows() != f || w.gb.ncols() != ncols {
                 w.gb = faer::Mat::zeros(f, ncols);
             }
             w.gb.copy_from(&w.rhs);
-            faer::linalg::triangular_solve::solve_upper_triangular_in_place(
-                l.transpose(),
-                w.gb.as_mut(),
-                faer::Par::Seq,
-            );
+            let mut c0 = 0;
+            while c0 < ncols {
+                let width = strip.min(ncols - c0);
+                faer::linalg::triangular_solve::solve_upper_triangular_in_place(
+                    l.transpose(),
+                    w.gb.as_mut().subcols_mut(c0, width),
+                    faer::Par::Seq,
+                );
+                c0 += width;
+            }
             if w.gpb.nrows() != f || w.gpb.ncols() != ncols {
                 w.gpb = faer::Mat::zeros(f, ncols);
             }

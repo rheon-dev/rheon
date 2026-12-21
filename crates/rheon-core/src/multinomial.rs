@@ -676,7 +676,7 @@ struct Work {
     ld: faer::Mat<f64>,
     /// Original diagonal of `H = G + P` before factorization, for the pivot-floor check.
     diag: Vec<f64>,
-    /// Reusable faer Cholesky scratch for orders above 64.
+    /// Reusable faer Cholesky scratch for orders above 80.
     chol_work: crate::solve::CholWork,
     read_ok: bool,
     /// The gate's batched solves, lazily sized to `f × (C − 1)`:
@@ -966,10 +966,10 @@ impl Multinomial {
     pub fn factor_bytes(&self) -> u64 {
         if self.start.installed {
             // Dense `f × f` factor, `f`-element diagonal, the gate's three
-            // `f × (C − 1)` buffers, and faer's Cholesky scratch above order 64.
+            // `f × (C − 1)` buffers, and faer's Cholesky scratch above order 80.
             let f = self.cfg.n_frame();
             let nums = f * f + f + 3 * (self.cfg.n_classes - 1) * f;
-            8 * nums as u64 + crate::solve::cholesky_seq_scratch_bytes(f) as u64
+            8 * nums as u64 + crate::solve::cholesky_multinomial_scratch_bytes(f) as u64
         } else {
             0
         }
