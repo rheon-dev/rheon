@@ -345,7 +345,8 @@ fn the_frame_information_is_the_curvature() {
             .flat_map(|b| b[usize::from(!icpt)..].to_vec())
             .collect();
         let mut s = Scratch::default();
-        let mut info = prob.full_info(&params, &mut s);
+        let info_rows = prob.full_info(&params, &mut s);
+        let mut info = info_rows.clone();
         prob.prior
             .full_info_into(icpt, &params, kt, &mut s, &mut info);
         let h = dense(&info, f);
@@ -366,7 +367,8 @@ fn the_frame_information_is_the_curvature() {
                 "{nc} {icpt}: {got} {want}"
             );
         }
-        // And its solve is the dense Newton step's, by faer's LU.
+        // And its solve is the dense Newton step's, by faer's LU, for both
+        // the packed factor and the blocked dense faer factor.
         let mut l = Vec::new();
         assert!(fit::factor(&info, f, &mut l));
         let g: Vec<f64> = (0..f).map(|_| normal(&mut seed)).collect();
@@ -376,6 +378,84 @@ fn the_frame_information_is_the_curvature() {
         for (a, b) in x.iter().zip(&want) {
             assert!((a - b).abs() < 1e-9 * (1.0 + b.abs()), "{a} {b}");
         }
+        let mut ld = faer::Mat::zeros(f, f);
+        let mut diag = Vec::new();
+        let mut chol_work = crate::solve::CholWork::default();
+        assert!(fit::factor_dense(
+            &info_rows,
+            &prob.prior,
+            icpt,
+            &params,
+            kt,
+            f,
+            &mut s,
+            &mut ld,
+            &mut diag,
+            &mut chol_work,
+        ));
+        let mut xd = g.clone();
+        fit::solve_dense(ld.as_ref(), &mut xd);
+        for (a, b) in xd.iter().zip(&want) {
+            assert!((a - b).abs() < 1e-9 * (1.0 + b.abs()), "{a} {b}");
+        }
+    }
+}
+
+/// Dense blocked Cholesky (`factor_dense_in_place` + `solve_dense`) matches
+/// `crate::oracle::solve` across all three `cholesky_seq` regimes (`small_llt`,
+/// `llt_lanes`, blocked `faer` at `f > 64`) and enforces the exact
+/// `PIVOT_FLOOR` conditioning guard on near-singular matrices.
+#[test]
+fn dense_factor_matches_oracle_and_guards_conditioning() {
+    let mut seed = 101u64;
+    for f in [2usize, 8, 21, 42, 84] {
+        // SPD matrix `A = R' R + I` via random factors.
+        let mut a = vec![0.0; f * f];
+        let r: Vec<f64> = (0..f * f).map(|_| normal(&mut seed)).collect();
+        for i in 0..f {
+            for j in 0..=i {
+                let mut v = if i == j { 1.0 } else { 0.0 };
+                for k in 0..f {
+                    v += r[k * f + i] * r[k * f + j];
+                }
+                a[i * f + j] = v;
+                a[j * f + i] = v;
+            }
+        }
+        let mut ld = faer::Mat::zeros(f, f);
+        for j in 0..f {
+            for i in j..f {
+                ld[(i, j)] = a[i * f + j];
+            }
+        }
+        let mut diag = Vec::new();
+        let mut chol_work = crate::solve::CholWork::default();
+        assert!(fit::factor_dense_in_place(
+            &mut ld,
+            &mut diag,
+            &mut chol_work
+        ));
+        let rhs: Vec<f64> = (0..f).map(|_| normal(&mut seed)).collect();
+        let mut got = rhs.clone();
+        fit::solve_dense(ld.as_ref(), &mut got);
+        let want = oracle::solve(&a, &rhs);
+        for (x, y) in got.iter().zip(&want) {
+            assert!(
+                (x - y).abs() <= 1e-11 * (1.0 + y.abs()),
+                "f={f}: {x:e} vs {y:e}"
+            );
+        }
+        // Rank-deficient / near-singular matrix with pivot ratio `1e-13 < PIVOT_FLOOR`:
+        // `cholesky_seq` alone would succeed, but the post-check must refuse it.
+        let mut bad = faer::Mat::zeros(f, f);
+        for i in 0..f {
+            bad[(i, i)] = 1.0;
+        }
+        bad[(f - 1, 0)] = (1.0 - 1e-13_f64).sqrt();
+        assert!(
+            !fit::factor_dense_in_place(&mut bad, &mut diag, &mut chol_work),
+            "f={f}: expected pivot-floor refusal"
+        );
     }
 }
 

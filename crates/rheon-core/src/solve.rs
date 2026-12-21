@@ -1208,7 +1208,7 @@ fn cols_cold(
 /// [`COLS`] by [`llt_cols`] where `a`'s columns are contiguous (an x86-64
 /// CPU with AVX2 takes faer's call from 9 to 12, where it was the faster),
 /// through [`cols_cold`].
-fn cholesky_seq(
+pub(crate) fn cholesky_seq(
     mut a: MatMut<'_, f64>,
     work: Option<&mut CholWork>,
 ) -> Result<(), llt::factor::LltError> {
@@ -1233,6 +1233,17 @@ fn cholesky_seq(
     };
     llt::factor::cholesky_in_place(a, Default::default(), Par::Seq, stack, Default::default())
         .map(|_| ())
+}
+
+/// Scratch bytes [`cholesky_seq`] keeps in [`CholWork`] at order `n`: 0 up to
+/// [`COLS`], where [`small_llt`] and [`llt_cols`] allocate none, and faer's
+/// `cholesky_in_place_scratch` above it.
+pub(crate) fn cholesky_seq_scratch_bytes(n: usize) -> usize {
+    if n <= COLS {
+        0
+    } else {
+        llt::factor::cholesky_in_place_scratch::<f64>(n, Par::Seq, Default::default()).size_bytes()
+    }
 }
 
 /// `X ← A⁻¹ X` from the lower factor `L` of `A`: the two triangular solves

@@ -265,6 +265,90 @@ pub(crate) fn solve(l: &[f64], v: &mut [f64]) {
     backward(l, v);
 }
 
+/// Unpack the packed lower triangle `info` (`f` coordinates), add the prior's
+/// frame information directly into the lower triangle of the lazily-sized
+/// dense `ld`, and factor in place by [`crate::solve::cholesky_seq`] with
+/// [`PIVOT_FLOOR`] enforced on every pivot against its own diagonal. Leaves
+/// `s.xt`, `s.z`, `s.p` holding the prior's mean-row evaluation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn factor_dense(
+    info: &[f64],
+    prior: &Prior<'_>,
+    icpt: bool,
+    params: &[f64],
+    kt: usize,
+    f: usize,
+    s: &mut Scratch,
+    ld: &mut faer::Mat<f64>,
+    diag: &mut Vec<f64>,
+    chol_work: &mut crate::solve::CholWork,
+) -> bool {
+    if ld.nrows() != f || ld.ncols() != f {
+        *ld = faer::Mat::zeros(f, f);
+    }
+    for j in 0..f {
+        let col = ld.col_as_slice_mut(j);
+        let mut idx = at(j, j);
+        for (i, dst) in (j..f).zip(&mut col[j..]) {
+            *dst = info[idx];
+            idx += i + 1;
+        }
+    }
+    prior.full_info_dense_into(icpt, params, kt, s, ld);
+    factor_dense_in_place(ld, diag, chol_work)
+}
+
+/// Factor an assembled dense lower triangle `ld` in place via
+/// [`crate::solve::cholesky_seq`], holding every pivot to `PIVOT_FLOOR` of its
+/// own diagonal (matching [`factor_in_place`]'s conditioning guard).
+pub(crate) fn factor_dense_in_place(
+    ld: &mut faer::Mat<f64>,
+    diag: &mut Vec<f64>,
+    chol_work: &mut crate::solve::CholWork,
+) -> bool {
+    let f = ld.nrows();
+    diag.clear();
+    let mut top = 0.0_f64;
+    for i in 0..f {
+        let d = ld[(i, i)];
+        if !(d > 0.0 && d.is_finite()) {
+            return false;
+        }
+        diag.push(d);
+        top = top.max(d);
+    }
+    if !(top > 0.0 && top.is_finite()) {
+        return false;
+    }
+    if crate::solve::cholesky_seq(ld.as_mut(), Some(chol_work)).is_err() {
+        return false;
+    }
+    for (i, &d) in diag.iter().enumerate() {
+        let li = ld[(i, i)];
+        let s = li * li;
+        if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `(L Lᵀ)⁻¹ v` in place from a dense lower Cholesky factor `l`, sequential.
+pub(crate) fn solve_dense(l: faer::MatRef<'_, f64>, v: &mut [f64]) {
+    let f = v.len();
+    let mut rhs = faer::MatMut::from_column_major_slice_mut(v, f, 1);
+    faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+        l,
+        rhs.as_mut(),
+        faer::Par::Seq,
+    );
+    faer::linalg::triangular_solve::solve_upper_triangular_in_place(
+        l.transpose(),
+        rhs.as_mut(),
+        faer::Par::Seq,
+    );
+}
+
 /// The prior (the module docs, *The prior*): its pseudo-rows at the
 /// learned rows' mean row `(mean, off)`, `kappa[c]` of class `c` in the
 /// objective and its gradient (the top-up), and the ridge `age ·
@@ -306,7 +390,7 @@ impl Prior<'_> {
 
     /// The mean row's probabilities `q` into `s.p` (and `x̄̃` into `s.xt`),
     /// its log normalizer returned.
-    fn at_mean(&self, icpt: bool, params: &[f64], kt: usize, s: &mut Scratch) -> f64 {
+    pub(crate) fn at_mean(&self, icpt: bool, params: &[f64], kt: usize, s: &mut Scratch) -> f64 {
         augment(icpt, self.mean, &mut s.xt);
         softmax(params, kt, &s.xt, self.off, &mut s.z, &mut s.p)
     }
@@ -415,18 +499,74 @@ impl Prior<'_> {
         }
     }
 
-    /// The prior's information times `b` (first class's frame) into `out`,
-    /// in that frame: [`Prior::full_info_into`]'s matrix, never formed.
-    pub(crate) fn frame_mul(
+    /// Add the prior's information in the first class's frame directly into
+    /// the lower triangle of the column-major dense `ld`: [`Self::full_info_into`]
+    /// without an intermediate packed buffer. Leaves `s.xt`, `s.z`, `s.p`
+    /// holding the mean row's evaluation.
+    pub(crate) fn full_info_dense_into(
         &self,
         icpt: bool,
         params: &[f64],
         kt: usize,
-        b: &[f64],
         s: &mut Scratch,
-        out: &mut Vec<f64>,
+        ld: &mut faer::Mat<f64>,
     ) {
         self.at_mean(icpt, params, kt, s);
+        let nc = s.p.len();
+        let p = &s.p;
+        let xt = &s.xt;
+        let w = self.weight;
+        for b in 1..nc {
+            let col_base = (b - 1) * kt;
+            let pb = p[b];
+            for (j, &xj) in xt.iter().enumerate() {
+                let col = ld.col_as_slice_mut(col_base + j);
+                // Diagonal block `(b, b)`, rows `j..kt`.
+                let c_diag = w * pb * (1.0 - pb) * xj;
+                if c_diag != 0.0 {
+                    for (dst, &xi) in col[col_base + j..col_base + kt].iter_mut().zip(&xt[j..]) {
+                        *dst += c_diag * xi;
+                    }
+                }
+                // Strictly lower blocks `(a, b)` for `a > b`, all `0..kt`.
+                for (a, &pa) in p.iter().enumerate().skip(b + 1) {
+                    let c_off = -w * pa * pb * xj;
+                    if c_off == 0.0 {
+                        continue;
+                    }
+                    let row_base = (a - 1) * kt;
+                    for (dst, &xi) in col[row_base..row_base + kt].iter_mut().zip(xt) {
+                        *dst += c_off * xi;
+                    }
+                }
+            }
+        }
+        let off = usize::from(icpt);
+        let share = 1.0 / nc as f64;
+        for b in 1..nc {
+            for (i, &r) in self.ridge.iter().enumerate() {
+                let gj = (b - 1) * kt + off + i;
+                let col = ld.col_as_slice_mut(gj);
+                col[gj] += (1.0 - share) * r;
+                let neg = -share * r;
+                for a in (b + 1)..nc {
+                    col[(a - 1) * kt + off + i] += neg;
+                }
+            }
+        }
+    }
+
+    /// The prior's information times `b` (first class's frame) into `out`
+    /// (length `b.len()`), reading `s.xt` and `s.p` already filled by
+    /// [`Self::at_mean`].
+    pub(crate) fn frame_mul_at(
+        &self,
+        icpt: bool,
+        kt: usize,
+        b: &[f64],
+        s: &mut Scratch,
+        out: &mut [f64],
+    ) {
         let nc = s.p.len();
         // `u_c = x̄̃'b_c` with `b_0 = 0`, then `w q_a (u_a − q·u) x̄̃`.
         s.u.clear();
@@ -435,8 +575,7 @@ impl Prior<'_> {
             s.u.push(bc.iter().zip(&s.xt).map(|(a, x)| a * x).sum::<f64>());
         }
         let m: f64 = s.p.iter().zip(&s.u).map(|(a, b)| a * b).sum();
-        out.clear();
-        out.resize(b.len(), 0.0);
+        out.fill(0.0);
         for a in 1..nc {
             let r = self.weight * s.p[a] * (s.u[a] - m);
             for (o, &x) in out[(a - 1) * kt..a * kt].iter_mut().zip(&s.xt) {
