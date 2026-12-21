@@ -253,6 +253,23 @@ fn batch(
     offset: bool,
     start: &[f64],
 ) -> (fit::Fitted, Vec<f64>) {
+    batch_with(data, link, k, nc, offset, |prob| {
+        let fitted = prob.fit(start);
+        let (h, _) = Ordinal::info_at(prob, &fitted);
+        let m = nc - 1 + k;
+        (fitted, dense(&h, m))
+    })
+}
+
+/// `f` of the batch problem at unit weights and the default prior.
+fn batch_with<R>(
+    data: &[(Vec<f64>, usize)],
+    link: OrdinalLink,
+    k: usize,
+    nc: usize,
+    offset: bool,
+    f: impl FnOnce(&Problem<'_>) -> R,
+) -> R {
     let (mean, spread) = moments(data, k, offset);
     let c = OrdinalCfg {
         offset,
@@ -281,10 +298,72 @@ fn batch(
         },
         frozen: None,
     };
-    let fitted = prob.fit(start);
-    let (h, _) = Ordinal::info_at(&prob, &fitted);
-    let m = nc - 1 + k;
-    (fitted, dense(&h, m))
+    f(&prob)
+}
+
+/// The batch fit stops on its gradient, never on its objective's
+/// rounding. Fisher scoring converges only linearly here (the expected
+/// information is not the objective's curvature: the decrement falls by
+/// about 25 a pass), and a fit that stopped where the summed objective no
+/// longer rose ended `1e-17` to `1e-19` of its weight short, `1e-9` from
+/// its optimum, at a pass the last bits chose: the platform's `exp` and
+/// the features' order moved every served number by that much. Each fit
+/// here, of 16 to 400 rows, ends under the decrement's own stop.
+#[test]
+fn the_batch_fit_stops_on_its_gradient() {
+    for link in LINKS {
+        for (seed, n) in [(3, 16), (7, 40), (11, 400)] {
+            let data = rows(seed, n, link, &[0.8, -0.4], &[-0.7, 0.6, 1.5], false);
+            batch_with(&data, link, 2, 4, false, |prob| {
+                let fitted = prob.fit(&[0.0; 5]);
+                assert!(fitted.converged, "{link:?} {n}: {}", fitted.passes);
+                let dec = prob.decrement(&fitted.params);
+                assert!(
+                    dec <= fit::DECREMENT_STOP,
+                    "{link:?} {n}: stopped at a decrement of {dec:e} of its weight"
+                );
+            });
+        }
+    }
+}
+
+/// The slope a step near the optimum is judged by is the objective's own
+/// along the step as [`fit::apply_step`] maps it, a gap that closes
+/// (its barrier's factor `e^(tδ/g)`) and one that opens: central
+/// differences of the objective alone agree with it.
+#[test]
+fn the_step_is_judged_by_the_objectives_own_slope() {
+    for link in LINKS {
+        let data = rows(5, 200, link, &[0.8, -0.4], &[-0.7, 0.6, 1.5], false);
+        batch_with(&data, link, 2, 4, false, |prob| {
+            let params = prob.fit(&[0.0; 5]).params;
+            // The first gap closes by more than itself at `t = 1`, the
+            // second opens.
+            let d = [0.3, -1.5, 0.2, 0.4, -0.3];
+            let (mut th, mut cats, mut g, mut vel, mut cand) = (
+                Vec::new(),
+                Cats::default(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            );
+            let along = |t: f64| {
+                let (mut cand, mut th, mut cats) = (Vec::new(), Vec::new(), Cats::default());
+                fit::apply_step(&params, &d, 3, t, &mut cand);
+                prob.objective(&cand, &mut th, &mut cats)
+            };
+            for t in [0.0, 0.25, 0.8] {
+                let h = 1e-5;
+                let fd = (along(t + h) - along(t - h)) / (2.0 * h);
+                fit::apply_step(&params, &d, 3, t, &mut cand);
+                let s = prob.slope_at(&params, &cand, &d, &mut th, &mut cats, &mut g, &mut vel);
+                assert!(
+                    (s - fd).abs() <= 1e-6 * (1.0 + fd.abs()),
+                    "{link:?} t {t}: slope {s} against {fd}"
+                );
+            }
+        });
+    }
 }
 
 /// The batch fit is the penalized optimum: the objective's gradient in

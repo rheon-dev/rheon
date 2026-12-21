@@ -652,7 +652,13 @@ functions or window operators, outside the `Moves:` grammar.
   cloglog at a half-life of 50 rows lost its gap in one step, and the
   dead fit was served at a log loss of `inf`). The start's recursion keeps
   the ridge whole between its batch fits, as they do, so a start of strong
-  slopes no longer ran to its room with a false notice.
+  slopes no longer ran to its room with a false notice. The batch fit's
+  last passes are judged by the objective's slope along the step, not its
+  value: the scoring converges only linearly here, and a fit stopped where
+  the summed objective no longer rose ended 1e-9 from its optimum at a
+  pass the platform's `exp` and the features' order chose (Windows and
+  Linux served numbers 3e-12 to 2.6e-10 from macOS's); each now runs on
+  to its decrement stop, the same fit on every platform to its last bits.
   Its start holds the first rows and fits them in a batch at each
   doubling, and ends once they determine the fit (every threshold placed
   to a quarter of a standard error, no row's leverage or the prior's share

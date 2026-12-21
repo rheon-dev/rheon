@@ -310,6 +310,18 @@
 //! its step no longer moves it or raises its objective at a decrement
 //! below `10⁻¹⁰` of it (converged), or after 100 passes (not converged,
 //! counted in `solve_failures`, and tried again at the next doubling).
+//! Below that `10⁻¹⁰` a step raises the objective by `g'H⁻¹g/2`, under
+//! the rounding of the objective's sum over the rows, so there a step is
+//! judged by the objective's slope along it instead, which the gradient
+//! resolves to `10⁻³²` of the weight: it does not fall where `ℓ'(0) +
+//! ℓ'(t) > 0`, the trapezoid of the slope, exact for the quadratic the
+//! objective is that near its optimum. The expected information is not
+//! the objective's curvature, so the scoring converges only linearly, the
+//! decrement falling by about 25 a pass; judged by the sums, a fit stopped
+//! `10⁻¹⁷` to `10⁻¹⁹` of its weight short, `10⁻⁹` from its optimum, at a
+//! pass the last bits chose (a comparison at the rounding that decides a
+//! discrete outcome), and the platform's `exp` and the features' order
+//! each moved every served number by that much.
 //!
 //! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
 //! squares' sum and `d` by `λ²`), the buffered rows' weights, a slide's
@@ -375,7 +387,10 @@
 //!
 //! **Math library.** The platform's `exp`, `ln`, `ln_1p` and `exp_m1`; the
 //! probit's `Φ` is `crate::special`'s, a special function with no platform
-//! counterpart (`ordinal/link.rs`).
+//! counterpart (`ordinal/link.rs`). The one comparison at the rounding
+//! that decides a discrete outcome, the batch fit's stop, is judged by the
+//! gradient rather than the objective's last bits (*The batch fit*), so
+//! the platform's library moves the fit by its last bits alone.
 
 use serde::{Deserialize, Serialize};
 
