@@ -180,27 +180,30 @@ impl Multinomial {
         }
         let mut keep_recursion = false;
         if !commit && room {
-            if self.start.replayed && finite {
-                // The replay passed: the recursion follows the rows, and the
-                // room commits whatever the other rules read.
+            if self.start.replayed && ok {
+                // The replay passed and this fit converged: the recursion
+                // follows the rows, and the room commits whatever the other
+                // rules read.
                 commit = true;
             } else {
                 self.reach_room();
                 if ok && self.can_slide() {
                     self.slide(&fitted.params, &v);
                     return;
-                } else if finite {
-                    // No converged fit to freeze at, or no room for the
-                    // frozen sums: the room commits the batch fit as it
-                    // stands, said and counted.
+                } else if ok {
+                    // Converged, with no room for the frozen sums beside a
+                    // first try's rows: commit the converged batch fit.
                     commit = true;
                 } else if self.start.installed {
+                    // This try did not converge (or was not finite): commit
+                    // the last converged recursion fit rather than installing
+                    // an unconverged one.
                     commit = true;
                     keep_recursion = true;
                 } else {
-                    // Nothing to commit or freeze at: the oldest rows go,
-                    // as the decay forgets them, so the buffer keeps its
-                    // room.
+                    // Nothing converged to commit or freeze at: the oldest
+                    // rows go, as the decay forgets them, so the buffer keeps
+                    // its room while the model withholds.
                     let n = self.slide_rows();
                     self.start.rows.drain(..n * self.cfg.buffer_width());
                     return;

@@ -312,8 +312,10 @@
 //! Newton decrement `g'H⁻¹g` below `10⁻²⁰` of the rows' weight, or where
 //! its step no longer moves it at a decrement below `10⁻¹⁰` of it
 //! (converged), or after 100 passes (not converged, counted in
-//! `solve_failures`, and tried again at the next doubling; at the room the
-//! fit as it stands is committed, said and counted).
+//! `solve_failures`, and tried again at the next doubling; at the room an
+//! unconverged try is never installed — the last converged recursion fit is
+//! committed if one exists, otherwise the oldest buffered rows are dropped
+//! while the model withholds).
 //!
 //! **Decay** is `glm`'s: the information, the weights, the class weights
 //! (their squares' sum and `d` by `λ²`), the buffered rows' weights, a
@@ -1029,6 +1031,20 @@ impl Multinomial {
     /// `pred` from the fit as it stands, or NaN where it is withheld:
     /// `false` where the gate withheld it ([`Multinomial::gate_passes`]).
     fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) -> bool {
+        self.read_with_factor(x, floor, pred, None, w)
+    }
+
+    /// [`Self::read`] borrowing a cached dense factor `cached` immutably when
+    /// available (so [`OnlineModel::predict`] never reallocates or re-factors
+    /// `H` while `self.work.read_ok` holds).
+    fn read_with_factor(
+        &self,
+        x: &[f64],
+        floor: f64,
+        pred: &mut Vec<f64>,
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
@@ -1036,7 +1052,7 @@ impl Multinomial {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
-        if !self.gate_passes(xf, w) {
+        if !self.gate_passes_with_factor(xf, cached, w) {
             return false;
         }
         augment(self.cfg.fit_intercept, xf, &mut w.xt);
@@ -1478,13 +1494,27 @@ impl OnlineModel for Multinomial {
     fn predict_with_floor(
         &mut self,
         x: &[f64],
-        y: &[Option<f64>],
+        _y: &[Option<f64>],
         d_clock: f64,
         floor: f64,
     ) -> Step {
-        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = OnlineModel::predict_with(self, x, y, d_clock);
-        self.cfg.min_weight = floor;
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            refused
+        } else {
+            let mut pred = Vec::new();
+            let mut out = Step::default();
+            let mut work = std::mem::take(&mut self.work);
+            let gated = !self.read(x, floor, &mut pred, &mut work);
+            self.work = work;
+            if gated {
+                out.withhold(Reason::NotIdentified);
+            }
+            out.pred = pred;
+            out.n_eff = self.w_sum;
+            out
+        };
+        self.cfg.min_weight = saved;
         out
     }
 
@@ -1494,7 +1524,9 @@ impl OnlineModel for Multinomial {
         }
         let mut pred = Vec::new();
         let mut out = Step::default();
-        if !self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default()) {
+        let cached = self.work.read_ok.then(|| self.work.ld.as_ref());
+        let mut scratch = Work::default();
+        if !self.read_with_factor(x, self.cfg.min_weight, &mut pred, cached, &mut scratch) {
             out.withhold(Reason::NotIdentified);
         }
         out.pred = pred;

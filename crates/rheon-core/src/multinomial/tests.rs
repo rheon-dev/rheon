@@ -983,3 +983,126 @@ fn the_state_is_its_shape() {
     assert_eq!(m.info.len(), 6 * 7 / 2);
     assert_eq!(m.params.len(), 9);
 }
+
+/// PLAN 866(a): An unconverged batch fit at the room is never installed.
+/// When no converged fit has been installed yet, the room drains the oldest
+/// rows and stays withheld until a try converges; when a converged fit is
+/// already installed (even if the prior doubling's replay passed), the room
+/// commits the recursion's converged fit rather than the unconverged batch
+/// fit.
+#[test]
+fn unconverged_room_refit_never_installs_unconverged_fit() {
+    let data = rows(77, 400, &truth3());
+    let c = MultinomialCfg {
+        max_state_bytes: Some(8 * 5 * 64),
+        ..cfg(2, 3)
+    };
+    assert_eq!(c.room_rows(), 64);
+
+    // Case 1: never converged before room -> drains while withholding, never commits.
+    let mut m = Multinomial::new(c.clone()).unwrap();
+    m.work.hook.unconverged = true;
+    for (x, y) in &data[..80] {
+        let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(s.pred[1..].iter().all(|v| v.is_nan()));
+    }
+    assert!(!m.started() && !m.start.installed && !m.reports());
+    assert!(m.refit_status()[0].at_room);
+    assert!(m.solve_failures() > 0);
+    assert!(m.buffered() < 64);
+    // Once convergence returns, the model recovers and serves.
+    m.work.hook.unconverged = false;
+    for (x, y) in &data[80..250] {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+    }
+    assert!(m.start.installed && m.reports());
+
+    // Case 2: a converged fit was installed at an earlier doubling, then the
+    // room try fails to converge (both with `replayed == false` and `true`).
+    // Must commit the recursion's fit (`keep_recursion`), not the unconverged try.
+    for force_replayed in [false, true] {
+        let mut m = Multinomial::new(c.clone()).unwrap();
+        // First doubling is at `first_check(9, u32::MAX) = 18` rows, second at 36.
+        for (x, y) in &data[..63] {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        }
+        assert!(
+            m.start.installed && !m.started(),
+            "replayed={force_replayed}"
+        );
+        m.start.replayed = force_replayed;
+        m.work.hook.unconverged = true;
+        // Take one more step to fill the 64-row room: capture what the
+        // recursion alone (without installing the room's batch fit) produces.
+        let mut twin = m.clone();
+        twin.start.done = true; // recursion step only, no room try
+        let (x, y) = &data[63];
+        twin.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        let before_fail = m.solve_failures();
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(m.started(), "replayed={force_replayed}");
+        assert_eq!(m.solve_failures(), before_fail + 1);
+        assert_eq!(
+            m.params(),
+            twin.params(),
+            "replayed={force_replayed}: committed unconverged batch fit instead of recursion"
+        );
+    }
+}
+
+/// PLAN 866(b): `predict(&self)` borrows the cached dense Cholesky factor `L`
+/// when `self.work.read_ok` holds and `predict_with_floor(&mut self, ...)`
+/// reuses `self.work`, matching `step_row_into` predictions to the bit with
+/// zero extra factorizations.
+#[test]
+fn predict_and_predict_with_floor_reuse_cached_factor() {
+    let data = rows(88, 600, &truth3());
+    for decay in [Decay::Halflife(f64::INFINITY), Decay::Halflife(50.0)] {
+        let mut m = Multinomial::new(MultinomialCfg { decay, ..cfg(2, 3) }).unwrap();
+        for (x, y) in &data[..500] {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        }
+        assert!(m.reports() && m.work.read_ok, "{decay:?}");
+        let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+        for probe in [&data[500].0[..], &[40.0, -60.0]] {
+            // Ground truth from `step_row_into` on a clone.
+            let mut step_out = Step::default();
+            m.clone()
+                .step_row_into(probe, &[None], 1.0, 0.0, &mut step_out);
+            gate::FACTOR_FORMED_CALLS.with(|c| c.set(0));
+            let p = m.predict(probe, 1.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                0,
+                "{decay:?}: predict(&self) re-factored despite read_ok"
+            );
+            assert_eq!(bits(&p.pred), bits(&step_out.pred), "{decay:?}");
+            assert_eq!(p.withheld, step_out.withheld, "{decay:?}");
+
+            // `predict_with_floor(&mut self, ...)` reuses `self.work` with zero factorizations.
+            let pf = m.predict_with_floor(probe, &[None], 1.0, 0.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                0,
+                "{decay:?}: predict_with_floor re-factored despite read_ok"
+            );
+            assert!(m.work.read_ok);
+            assert_eq!(bits(&pf.pred), bits(&step_out.pred), "{decay:?}");
+            assert_eq!(pf.withheld, step_out.withheld, "{decay:?}");
+
+            // Restored state from msgpack (`read_ok == false`) forms the factor once and gives identical bits.
+            let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+            let restored = Multinomial::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            assert!(!restored.work.read_ok);
+            gate::FACTOR_FORMED_CALLS.with(|c| c.set(0));
+            let pr = restored.predict(probe, 1.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                1,
+                "{decay:?}: restored predict should form factor once"
+            );
+            assert_eq!(bits(&pr.pred), bits(&p.pred), "{decay:?}");
+            assert_eq!(pr.withheld, p.withheld, "{decay:?}");
+        }
+    }
+}

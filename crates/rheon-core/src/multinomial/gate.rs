@@ -4,6 +4,11 @@
 
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FACTOR_FORMED_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Multinomial {
     /// `glm`'s gate at the row (the module docs, *Serving*): every class
     /// contrast `z_a − z_b`'s standard error at `x`, read from the fit's
@@ -19,7 +24,30 @@ impl Multinomial {
     /// feature of no spread over the learned rows, whose slope has no
     /// scale (its ridge `R m s_i` is 0 in the limit, so such a row reads
     /// `∞`).
+    #[cfg(test)]
     pub(super) fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
+        self.gate_passes_inner(xf, None, w)
+    }
+
+    /// [`Self::gate_passes`] borrowing a cached dense Cholesky factor `cached`
+    /// immutably when available (used by [`OnlineModel::predict`] when
+    /// `self.work.read_ok` holds, avoiding both allocating an `f × f` matrix
+    /// and re-factoring `H`).
+    pub(super) fn gate_passes_with_factor(
+        &self,
+        xf: &[f64],
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
+        self.gate_passes_inner(xf, cached, w)
+    }
+
+    fn gate_passes_inner(
+        &self,
+        xf: &[f64],
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
         let cut = self.cfg.max_se;
         if cut == f64::INFINITY {
             return true;
@@ -41,9 +69,15 @@ impl Multinomial {
         }
         let rho = (d / total).min(1.0);
         let u = sq / d;
-        if !w.read_ok && !self.form_factor(w) {
-            return false;
-        }
+        let l = match cached {
+            Some(l) => l,
+            None => {
+                if !w.read_ok && !self.form_factor(w) {
+                    return false;
+                }
+                w.ld.as_ref()
+            }
+        };
         let (kt, nc, f) = (self.cfg.kt(), self.cfg.n_classes, self.cfg.n_frame());
         let ncols = nc - 1;
         let icpt = self.cfg.fit_intercept;
@@ -58,7 +92,7 @@ impl Multinomial {
             w.rhs.col_as_slice_mut(a)[a * kt..(a + 1) * kt].copy_from_slice(&w.xt);
         }
         faer::linalg::triangular_solve::solve_lower_triangular_in_place(
-            w.ld.as_ref(),
+            l,
             w.rhs.as_mut(),
             faer::Par::Seq,
         );
@@ -69,7 +103,7 @@ impl Multinomial {
             }
             w.gb.copy_from(&w.rhs);
             faer::linalg::triangular_solve::solve_upper_triangular_in_place(
-                w.ld.as_ref().transpose(),
+                l.transpose(),
                 w.gb.as_mut(),
                 faer::Par::Seq,
             );
@@ -141,6 +175,8 @@ impl Multinomial {
     /// the last step factored, to the bit, while no row has aged the state
     /// since; `false` where it has no factor.
     pub(super) fn form_factor(&self, w: &mut Work) -> bool {
+        #[cfg(test)]
+        FACTOR_FORMED_CALLS.with(|c| c.set(c.get() + 1));
         if self.step_at.is_empty() {
             return false;
         }
