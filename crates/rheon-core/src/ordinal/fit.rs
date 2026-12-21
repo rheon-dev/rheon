@@ -184,7 +184,9 @@ pub(super) fn b_minus_a(link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats,
         }
         OrdinalLink::Cloglog => {
             let mid = 0.5 * (u_a + u_b);
-            if d < 0.1 && mid < 10.0 {
+            // `mid < 700.0` keeps `mid.exp()` finite while `em * h < 1.0`
+            // preserves 1e-15 accuracy on `logp`-finite sub-underflow rows.
+            if d < 0.1 && mid < 700.0 {
                 let em = mid.exp();
                 let h = 0.5 * d;
                 if em * h < 1.0 {
@@ -1302,8 +1304,8 @@ impl Problem<'_> {
     }
 
     /// The penalized maximum likelihood fit from `start` by Newton's method
-    /// in `θ` on the objective's observed curvature `H_obs = Σ v O_y + G_f +
-    /// P_o` (falling back for a pass to expected Fisher information `H_F` if
+    /// in linear gap coordinates `γ` on the objective's observed curvature
+    /// `H_obs = Σ v O_y + G_f + P_o` (falling back for a pass to expected Fisher information `H_F` if
     /// Cholesky refuses a narrow threshold gap), each step mapped to the
     /// stored parameters ([`apply_step`]) and halved until the objective does
     /// not fall, judged below a decrement of [`DECREMENT_CONVERGED`] of the

@@ -56,16 +56,20 @@ functions or window operators, outside the `Moves:` grammar.
   target, any learned row whose Fisher step would move `η` by more than
   `1.0` (`WAITING_CAP`) now solves the clip-bounded 1D exact proximal root
   `u − η_clip − w q · score(u, y) = 0` for raw `y ∈ [0, 1]` and
-  `q = q' / (1 − c q')`, still respecting `max_step` and leaving `G`
-  unchanged. Informed stationary streams never exceed `|δ| = 1` (0
-  triggers across 10,800 rows, bit-exact match with zero released-state
-  fixture movement and zero overhead on arm64), while post-gap 50-row mean
-  excess log loss after 6 to 8 half-life gaps (`H = 200`, below the
-  restart line) falls from `+0.127..+0.370` to `+0.060..+0.077` (logit),
-  `+2.028..+3.529` to `+0.078..+0.083` (probit), and `+8.778..+17.736` to
-  `+0.070..+0.079` (cloglog). Moves: `glm.*` on low-information binomial
-  rows with `|δ| > 1`; informed streams and every released saved state
-  continue bit-identically.
+  `q = q' / (1 − c q')`, shrinking the step to `max((u − η_clip) / moved, 0)`
+  only when tighter than the capped Fisher multiplier (never enlarging a
+  concordant Fisher step past `max_step` or flipping its sign under Logit
+  `second_order`), leaving `G` unchanged. Informed stationary streams never
+  exceed `|δ| = 1` (0 triggers across 10,800 rows, bit-exact match with
+  zero released-state fixture movement and zero overhead on arm64: `glm`
+  binomial `k = 20` `3.97 -> 3.97 µs/row`, `1.000×`, identical-binary
+  control `0.970–1.024`), while post-gap 50-row mean excess log loss after
+  6 to 8 half-life gaps (`H = 200`, below the restart line) falls from
+  `+0.127..+0.370` to `+0.061..+0.077` (logit), `+2.028..+3.529` to
+  `+0.078..+0.084` (probit), and `+8.778..+17.736` to `+0.070..+0.081`
+  (cloglog). Moves: `glm.*` on low-information binomial rows with
+  `|δ| > 1`; informed streams and every released saved state continue
+  bit-identically.
 
 - **`ordinal` batch fit uses observed Newton curvature and its solve matrix
   damps at uniform `1/C` class shares** (PLAN 876, PLAN 845). The batch
@@ -1643,14 +1647,18 @@ functions or window operators, outside the `Moves:` grammar.
   per-row heap allocations), hoists `taa`/`tbb`, and removes four per-row
   `Vec` allocations (no saved-state layout change; `factor_bytes()` counts
   the dense factor and scratch). Measured interleaved ABBA on arm64
-  (release wheels, `main` `8f79eb24a` vs branch, `POLARS_MAX_THREADS=1`,
-  load ~10, `k = 20`, `half_life = 5000`, post-commit steady state; `glm`
-  binomial `k = 20` control `4.30 -> 4.31 µs/row`): median (best) per-row
-  time dropped from `2.91 (2.89)` to `2.00 (1.99) µs` at `C = 2` (1.45×,
-  −31%), `11.55 (11.39)` to `5.26 (5.24) µs` at `C = 3` (2.20×, −54%),
-  `69.85 (68.82)` to `23.15 (22.97) µs` at `C = 5` (3.02×, −67%), and
-  `774.12 (762.86)` to `146.44 (145.53) µs` at `C = 10` (5.29×, −81%).
-  Moves: `multinomial.*` by at most 1 ulp from FMA ordering (7 unreleased
+  (release wheels, `main` `8f79eb24a` vs final commit, `POLARS_MAX_THREADS=1`,
+  load `3.5–8.2`, median `4.3`, 8 runs each across 2 symmetric rounds,
+  identical-binary control `0.970–1.024` `main` / `0.977–1.026` branch,
+  median `1.001`, `k = 20`, `half_life = 5000`, post-commit steady state;
+  `glm` binomial `k = 20` control `3.97 -> 3.97 µs/row`, `1.000×`, inside
+  control spread; x86-64 timing pending x86 runner): median (best) per-row
+  time on arm64 dropped from `2.69 (2.68)` to `1.88 (1.87) µs` at `C = 2`
+  (1.43×, −30%), `10.66 (10.50)` to `4.99 (4.94) µs` at `C = 3` (2.14×,
+  −53%), `63.82 (63.21)` to `24.07 (23.93) µs` at `C = 5` (2.65×, −62%),
+  and `696.89 (693.46)` to `138.51 (137.81) µs` at `C = 10` (5.03×, −80%,
+  34.9× `glm`; approximate/PCG follow-up tracked in PLAN 878). Moves:
+  `multinomial.*` by at most 1 ulp from FMA ordering (7 unreleased
   schema-76 fixtures regenerated; `oracle_hashes.toml`, `golden.rs`, and
   `test_golden_pipeline.py` held).
 

@@ -252,7 +252,7 @@ impl super::Glm {
         #[cfg(test)]
         let guard = guard.filter(|_| !self.work.unguarded);
         if let Some(g) = guard.filter(|_| !waiting)
-            && let Some(next_scale) = g.scale(moved, cap, capped, scale, qp, c)
+            && let Some(next_scale) = g.scale(moved, capped, scale, qp, c)
         {
             scale = next_scale;
             self.work.guarded += 1;

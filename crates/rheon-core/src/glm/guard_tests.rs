@@ -881,3 +881,202 @@ fn binomial_guard_bounds_low_info_gap_excess_logloss() {
         );
     }
 }
+
+/// **Concordant low-information binomial rows are never amplified past the
+/// expected-Fisher step, `max_step` is never breached, and a Logit
+/// second-order sign opposition never flips the step backwards.**
+#[test]
+fn binomial_guard_never_amplifies_concordant_rows_or_breaches_max_step() {
+    // Part 1: Direct `RowGuard::scale` checks on concordant rows (both `y = 1`
+    // with `μ ≥ 0.5` and `y = 0` with `μ ≤ 0.5`) across all three links where
+    // `1 < |moved| <= max_step < |delta|`, plus the Logit `second_order`
+    // opposite-sign case.
+    let cap = 2.0;
+    let concordant_cases: [(GlmLink, f64, f64, f64); 6] = [
+        // (link, eta, y, q): `μ >= 0.5` for `y = 1`, `μ <= 0.5` for `y = 0`.
+        (GlmLink::Logit, 0.1, 1.0, 100.0),
+        (GlmLink::Logit, -0.1, 0.0, 100.0),
+        (GlmLink::Probit, 0.05, 1.0, 200.0),
+        (GlmLink::Probit, -0.05, 0.0, 200.0),
+        (GlmLink::CLogLog, -0.25, 1.0, 200.0),
+        (GlmLink::CLogLog, -0.5, 0.0, 200.0),
+    ];
+    for (link, eta, y, q) in concordant_cases {
+        let fam = Family::new("t", GlmFamily::Binomial, link, 1.5).unwrap();
+        let wk = fam.working(eta, y).unwrap();
+        let c = wk.w;
+        let qp = q / (1.0 + c * q);
+        let moved = wk.score * qp;
+        let (u, _) = binomial_prox_root(link, wk.eta, q, y);
+        let delta = u - wk.eta;
+        // Activation proof: Fisher step is in `(1, cap]` while the 1D proximal
+        // root overshoots both `|moved|` and `cap`.
+        assert!(
+            moved.abs() > WAITING_CAP && moved.abs() <= cap && delta.abs() > cap,
+            "{link:?} eta={eta} y={y}: moved={moved} delta={delta} cap={cap}"
+        );
+        let g = RowGuard::Binomial {
+            link,
+            eta: wk.eta,
+            y,
+            w: 1.0,
+        };
+        assert_eq!(
+            g.scale(moved, false, 1.0, qp, c),
+            None,
+            "{link:?} eta={eta} y={y}: concordant step must not be amplified"
+        );
+        // Also when `max_step` itself caps the Fisher step (`capped = true`).
+        let tight = 1.1;
+        let cap_scale = tight / moved.abs();
+        assert_eq!(
+            g.scale(moved, true, cap_scale, qp, c),
+            None,
+            "{link:?} eta={eta} y={y}: capped concordant step must stay at cap"
+        );
+    }
+
+    // Surprising tail row (`|delta| < |moved|`): guard fires when tighter than
+    // `scale`, and defers (`None`) when `max_step` is tighter than `|delta|`.
+    {
+        let link = GlmLink::Logit;
+        let (eta, y, q) = (3.5_f64, 0.0_f64, 5.0_f64);
+        let fam = Family::new("t", GlmFamily::Binomial, link, 1.5).unwrap();
+        let wk = fam.working(eta, y).unwrap();
+        let qp = q / (1.0 + wk.w * q);
+        let moved = wk.score * qp;
+        let (u, _) = binomial_prox_root(link, wk.eta, q, y);
+        let delta = u - wk.eta;
+        assert!(moved.abs() > WAITING_CAP && delta.abs() < moved.abs() && delta * moved > 0.0);
+        let g = RowGuard::Binomial {
+            link,
+            eta: wk.eta,
+            y,
+            w: 1.0,
+        };
+        // Guard tighter than cap (`|delta| < cap < |moved|`).
+        let loose_cap = 0.5 * (delta.abs() + moved.abs());
+        let got = g.scale(moved, true, loose_cap / moved.abs(), qp, wk.w);
+        assert_eq!(got, Some(delta / moved));
+        // Cap tighter than guard (`cap < |delta| < |moved|`).
+        let tight_cap = 0.5 * delta.abs();
+        assert_eq!(
+            g.scale(moved, true, tight_cap / moved.abs(), qp, wk.w),
+            None
+        );
+    }
+
+    // Opposite-sign Logit `second_order` edge case: raw score `y - μ > 0`
+    // (`delta > 0`) while bias-corrected `moved < -1.0`. Must return `Some(0.0)`
+    // (no backward sign flip, and no overshoot).
+    {
+        let link = GlmLink::Logit;
+        let eta = -1.0_f64;
+        let mu = 1.0 / (1.0 + (-eta).exp());
+        let y = mu + 0.001;
+        let fam = Family::new("t", GlmFamily::Binomial, link, 1.5).unwrap();
+        let wk = fam.working(eta, y).unwrap();
+        let q = 200.0;
+        let qp = q / (1.0 + wk.w * q);
+        let moved = -1.5; // bias-corrected Fisher move opposing `y - mu > 0`
+        let (u, _) = binomial_prox_root(link, wk.eta, q, y);
+        assert!(u > wk.eta, "expected delta > 0 opposing moved < 0");
+        let g = RowGuard::Binomial {
+            link,
+            eta: wk.eta,
+            y,
+            w: 1.0,
+        };
+        assert_eq!(
+            g.scale(moved, false, 1.0, qp, wk.w),
+            Some(0.0),
+            "opposite-sign moved vs prox delta must clamp to 0, never flip sign"
+        );
+    }
+
+    // Part 2: End-to-end `Glm::step` on concordant post-gap rows (`y = 1` with
+    // `μ >= 0.5` and `y = 0` with `μ <= 0.5`) with `max_step = 2.0`:
+    // `1 < |moved| <= max_step < |delta|` (`capped == false`), yet `|Δη| <= max_step`,
+    // `guarded_rows()` does not increment, and coefficients match the unguarded
+    // Fisher step to the bit.
+    for link in BINOMIAL_LINKS {
+        let (b0_pos, b0_neg) = match link {
+            GlmLink::Logit => (0.25, -0.25),
+            GlmLink::Probit => (0.10, -0.10),
+            GlmLink::CLogLog => (-0.22, -0.50),
+            _ => unreachable!(),
+        };
+        for (b0, y) in [(b0_pos, 1.0), (b0_neg, 0.0)] {
+            let mut c = binomial_spec(link, 200.0);
+            c.adaptive_refit = false;
+            c.refit_rows = 400;
+            c.ridge = 0.02;
+            c.standardize = Some(false);
+            c.max_step = cap;
+            let fam = c.family();
+            let rows = binomial_stream(link, [b0, 0.0, 0.0, 0.0], 1200, 17);
+            let mut m = Glm::new(c).unwrap();
+            for (x, yr) in &rows {
+                m.step(x, &[Some(*yr)], 1.0, 1.0);
+            }
+            assert!(m.refit_status()[0].done);
+            // Choose `x` orthogonal to the fitted slopes so `η = β_0` stays
+            // concordant with `y` while `‖x‖² = 196` produces high leverage `q`.
+            let (b1, b2) = (m.beta[0][1], m.beta[0][2]);
+            let norm = (b1 * b1 + b2 * b2).sqrt();
+            let x = if norm > 1e-12 {
+                [-14.0 * b2 / norm, 14.0 * b1 / norm, 0.0]
+            } else {
+                [0.0, 0.0, 14.0]
+            };
+            let xt = aug(&x);
+            let d_clock = 1.0 + 7.5 * 200.0;
+            let lam = m.cfg.decay.factor(d_clock);
+            let mut off = m.clone();
+            off.work.unguarded = true;
+            let eta_before = dot_aug(&m.beta[0], &x, true);
+            let (eta_clip, mu_before) = fam.mean(eta_before).unwrap();
+            assert!(
+                (y == 1.0 && mu_before >= 0.5) || (y == 0.0 && mu_before <= 0.5),
+                "{link:?} y={y}: pre-row not concordant: mu={mu_before} (eta={eta_before})"
+            );
+            // Activation proof: exact proximal root overshoots `max_step`.
+            let g_dec: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
+            let pen = vec![0.0, m.cfg.ridge, m.cfg.ridge, m.cfg.ridge];
+            let q = oracle::quad_form(&full(&g_dec, 4, &pen), &xt);
+            let (u, _) = binomial_prox_root(link, eta_clip, q, y);
+            let prox_delta = (u - eta_clip).abs();
+            assert!(
+                prox_delta > cap,
+                "{link:?} y={y}: prox delta {prox_delta} did not exceed cap {cap}"
+            );
+            let before_fires = m.guarded_rows();
+            m.step(&x, &[Some(y)], d_clock, 1.0);
+            off.step(&x, &[Some(y)], d_clock, 1.0);
+            assert_eq!(m.restarts(), 0, "{link:?} y={y}: unexpected restart");
+            let step_on = dot_aug(&m.beta[0], &x, true) - eta_before;
+            let step_off = dot_aug(&off.beta[0], &x, true) - eta_before;
+            assert!(
+                step_off.abs() > WAITING_CAP && step_off.abs() <= cap,
+                "{link:?} y={y}: Fisher step {step_off} not in (1, {cap}]"
+            );
+            assert!(
+                step_on.abs() <= cap + 1e-9,
+                "{link:?} y={y}: max_step={cap} breached: |step|={} (Fisher {step_off})",
+                step_on.abs()
+            );
+            assert_eq!(
+                m.guarded_rows(),
+                before_fires,
+                "{link:?} y={y}: concordant row falsely incremented guarded_rows"
+            );
+            assert!(
+                m.beta[0]
+                    .iter()
+                    .zip(&off.beta[0])
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{link:?} y={y}: concordant row departed from Fisher step: on={step_on} off={step_off}"
+            );
+        }
+    }
+}

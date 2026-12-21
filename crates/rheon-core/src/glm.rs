@@ -325,9 +325,11 @@
 //! seeds under 10 where the cap held all 40). Under the binomial family
 //! (logit, probit and complementary log-log), once the start's cap no
 //! longer holds the target, any row whose Fisher step would move `η` by
-//! more than [`WAITING_CAP`] (1) lands instead on the clip-bounded 1D
-//! proximal root `u − η − w q · score(u, y) = 0` for raw `y ∈ [0, 1]`
-//! (`q = q'/(1 − c q')`), still held to `max_step`, leaving `G` unchanged.
+//! more than [`WAITING_CAP`] (1) is shrunk to the clip-bounded 1D proximal
+//! root `u − η − w q · score(u, y) = 0` for raw `y ∈ [0, 1]`
+//! (`q = q'/(1 − c q')`) whenever that root is tighter than the capped
+//! Fisher step (never enlarging a concordant step past `max_step` or
+//! flipping its sign), leaving `G` unchanged.
 //! On informed streams every row stays inside `|δ| ≤ 1`, so the Fisher
 //! step stands bit-exact; after a low-information gap of 6 to 8 half-lives
 //! (short of the restart threshold), the proximal root cuts the post-gap
@@ -3129,12 +3131,12 @@ impl Glm {
         // The exact row step on rows the start's cap does not hold: under the
         // log link an upward row lands on its proximal root (at a variance
         // power above 2, only one whose step would pass `ln y`); under the
-        // binomial family any row whose Fisher step exceeds `WAITING_CAP`
-        // lands on its clip-bounded proximal root, still held to the cap.
+        // binomial family any row whose Fisher step exceeds `WAITING_CAP` is
+        // shrunk to its clip-bounded proximal root when tighter than `scale`.
         #[cfg(test)]
         let guard = guard.filter(|_| !work.unguarded);
         if let Some(g) = guard.filter(|_| !waiting)
-            && let Some(next_scale) = g.scale(moved, cap, capped, scale, qp, c)
+            && let Some(next_scale) = g.scale(moved, capped, scale, qp, c)
         {
             scale = next_scale;
             work.guarded += 1;
@@ -3657,7 +3659,7 @@ impl RowGuard {
     }
 
     /// Replacement step multiplier `scale` when the guard fires, else `None`.
-    fn scale(self, moved: f64, cap: f64, capped: bool, scale: f64, qp: f64, c: f64) -> Option<f64> {
+    fn scale(self, moved: f64, capped: bool, scale: f64, qp: f64, c: f64) -> Option<f64> {
         match self {
             Self::LogPower(t) if moved > 0.0 => {
                 let delta = t.exact(scale * moved, qp, c)?;
@@ -3668,12 +3670,8 @@ impl RowGuard {
                 let q = qp / (1.0 - c * qp);
                 let (u, _) = binomial_prox_root(link, eta, w * q, y);
                 let delta = u - eta;
-                let delta = if capped {
-                    delta.clamp(-cap, cap)
-                } else {
-                    delta
-                };
-                Some(delta / moved)
+                let exact = (delta / moved).max(0.0);
+                (exact < scale).then_some(exact)
             }
             _ => None,
         }
