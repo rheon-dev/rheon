@@ -1251,8 +1251,9 @@ class TestMutationTesting:
 
     def test_push_passes_queue_one_at_a_time_and_lose_no_diff(self):
         """Every push to main shares one group, and nothing cancels a running
-        pass: at most one push pass runs, in at most twelve runners, so eight
-        of the account's twenty jobs stay for CI (2026-12-21; several passes
+        pass: at most one push pass runs, in at most eight runners, and the
+        whole-crate pass takes at most eight, so four of the account's twenty
+        jobs stay for CI even on the 1st (2026-12-21; several passes
         at once held every runner for a day). GitHub keeps one pending run a
         group and cancels an older pending one; that loses nothing, because a
         push's pass tests the diff since the last clean pass
@@ -1280,8 +1281,10 @@ class TestMutationTesting:
         assert dispatch == f"mutants-workflow_dispatch-{main}-selection"
         assert dispatch != self._group("workflow_dispatch", main, "f6" * 20, tests="full")
 
-    def test_the_changed_lines_pass_takes_at_most_twelve_runners(self):
-        assert self.MUT["jobs"]["changed"]["strategy"]["max-parallel"] <= 12
+    def test_mutants_never_holds_more_than_sixteen_runners(self):
+        push = self.MUT["jobs"]["changed"]["strategy"]["max-parallel"]
+        whole = self.MUT["jobs"]["weekly"]["strategy"]["max-parallel"]
+        assert push <= 8 and whole <= 8 and push + whole <= 16, (push, whole)
 
     def test_the_diff_starts_at_the_last_clean_push_pass(self):
         """The listing picks the base once (a push: `refs/mutants/tested`
