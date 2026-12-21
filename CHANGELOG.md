@@ -51,7 +51,7 @@ functions or window operators, outside the `Moves:` grammar.
   10`, 24 streams) dropped from 262 to 0 and mean log loss improved at
   every half-life. Moves: `ordinal.*` (unreleased schema-76 fixtures,
   goldens, and `oracle_hashes.toml` regenerated; 7 of 17 oracle-grid
-  bounds tightened by over 2% on arm64).
+  measured errors improved by over 2% on arm64).
 
 - **`glm` follows the decayed maximum-likelihood fit under a drifting
   level** (PLAN 871). Under the log link of the Poisson, the Tweedie and

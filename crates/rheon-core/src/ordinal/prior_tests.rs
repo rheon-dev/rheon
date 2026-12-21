@@ -421,7 +421,7 @@ fn a_separated_stream_stays_finite() {
         assert!(m.params.iter().all(|v| v.is_finite()));
         // The contrary row pulls the separated fit back toward 0 by a bounded
         // step (logit ~1.55; cloglog ~10.05, shrinking `theta_2` from 26.7 to
-        // 16.7, every coordinate strictly closer to 0 than before).
+        // 16.7, reducing `max_abs` strictly below its pre-row value).
         let max_abs = |v: &[f64]| v.iter().map(|a| a.abs()).fold(0.0, f64::max);
         assert!(
             moved > 0.0 && moved < 20.0 && max_abs(&after) < max_abs(&before),
