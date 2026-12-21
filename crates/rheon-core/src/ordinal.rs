@@ -128,21 +128,25 @@
 //! *The solve's matrix keeps the prior whole*, as `glm`'s does:
 //!
 //! ```text
-//! P = Σ_c κ_c O_c(x̄) + (R m − Σ_c κ_c) I(x̄) + diag(R m s_i)
-//! O_c = (A² + r(a) A) j_a j_a' + (B² − r(b) B) j_b j_b' − A B (j_a j_b' + j_b j_a')
+//! P = Σ_c κ_c O_c(x̄) + (R m − Σ_c κ_c) I_0(x̄) + diag(R m s_i)
+//! O_c = α j_a j_a' + β j_b j_b' + A B (j_b − j_a)(j_b − j_a)'
 //! ```
 //!
-//! `O_c = −∇² ln p_c` the top-up's own curvature, `a`, `b` the class's
-//! lower and upper cut values `θ − η̄` with gradients `j_a`, `j_b`, and `r =
-//! f'/f` (`−tanh(u/2)`, `−u`, `1 − e^u`); positive semi-definite for a
-//! log-concave `f`. What fades is the gradient, which decides where the fit
-//! goes; the matrix decides how far one row moves it and what the gate
-//! reads, and with `R m I(x̄)` and the ridge in it is never singular in a
-//! direction the rows have left. Read by the expected information instead,
-//! a pseudo-row of an empty class carries almost none of its own
-//! curvature (`p_c` near 0), and without decay the class's gap closed
-//! decades under the objective's optimum (`10⁻⁶` at the mean row against
-//! `10⁻⁴` after 3,000 rows); by `O_c` it stays within a decade.
+//! `O_c = −∇² ln p_c` the top-up's own curvature (`α = A(A − B + r(a))`,
+//! `β = B(B − A − r(b))`, `a`, `b` the class's lower and upper cut values
+//! `θ − η̄` with gradients `j_a`, `j_b`, and `r = f'/f`, positive
+//! semi-definite for a log-concave `f`), and `I_0(x̄)` the expected
+//! information at the prior's own uniform `1/C` class shares
+//! (`θ_j = F⁻¹((j + 1)/C)`, `f_j = f(θ_j)`). What fades is the gradient,
+//! which decides where the fit goes; the matrix decides how far one row
+//! moves it and what the gate reads, and with `I_0(x̄)` and the ridge in it
+//! stays strictly positive definite even when the fit is extreme at the
+//! mean row (where `I(x̄)` evaluated at the fit vanishes). Read by the
+//! expected information instead, a pseudo-row of an empty class carries
+//! almost none of its own curvature (`p_c` near 0), and without decay the
+//! class's gap closed decades under the objective's optimum (`10⁻⁶` at the
+//! mean row against `10⁻⁴` after 3,000 rows); by `O_c` it stays within a
+//! decade.
 //!
 //! Under a half-life a fixed prior never becomes small, the rows' weight
 //! being bounded at `1/(1 − λ)`, and either part alone held the fit off
@@ -1227,8 +1231,11 @@ impl Ordinal {
         fit::solve(&w.l, &mut w.d);
         // The exact step (the module docs, *The exact row step*): the row
         // and the top-up read exactly along `Δ`, the rest of `H` as a
-        // quadratic.
-        w.cats.eval(link, &w.theta, eta);
+        // quadratic. `prior.info_into` only touches `w.cats` when a top-up
+        // is present.
+        if prior.top_up() > 0.0 {
+            w.cats.eval(link, &w.theta, eta);
+        }
         let deta: f64 = x.iter().zip(&w.d[q..]).map(|(a, b)| a * b).sum();
         let row: f64 = (0..=q)
             .filter(|&c| w.cats.p[c] > 0.0)

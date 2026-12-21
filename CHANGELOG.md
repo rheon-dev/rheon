@@ -34,6 +34,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ordinal` batch fit uses observed Newton curvature and its solve matrix
+  damps at uniform `1/C` class shares** (PLAN 876, PLAN 845). The batch
+  fit now solves Newton steps on the objective's observed curvature
+  `H_obs = sum v O_y + G_f + P_o` (each `O_y = -grad^2 ln p_y` formed in a
+  strictly positive cancellation-free `(alpha, beta, ab)` decomposition
+  across all three links, with narrow-gap Cholesky fallback to expected
+  Fisher `H_F`, while `Fitted.gram` stays expected Fisher): hard cloglog
+  starts that contracted linearly and hit the 100-pass cap now converge
+  quadratically in 7 to 8 passes (90 cases, 0 cap hits). In the one-pass
+  solve matrix `P`, the `(R m - K)` pseudo-rows above the top-up are now
+  evaluated at uniform `1/C` class shares (`I_0(x_bar)`) rather than at
+  the current fit, so damping stays strictly positive definite when the
+  fit is extreme at the mean row and `cats.eval` is skipped when no top-up
+  is active: failed steps on short-half-life cloglog streams (`h = 3, 5,
+  10`, 24 streams) dropped from 262 to 0 and mean log loss improved at
+  every half-life. Moves: `ordinal.*` (unreleased schema-76 fixtures,
+  goldens, and `oracle_hashes.toml` regenerated; 7 of 17 oracle-grid
+  bounds tightened by over 2% on arm64).
+
 - **`glm` follows the decayed maximum-likelihood fit under a drifting
   level** (PLAN 871). Under the log link of the Poisson, the Tweedie and
   the inverse Gaussian, whose Fisher weight is a power of the mean, each

@@ -1359,3 +1359,116 @@ fn narrow_gap_falls_back_to_expected_fisher() {
         assert!(dec <= fit::DECREMENT_STOP, "dec={dec:e}");
     });
 }
+
+/// The solve's damping matrix `P` evaluates its `(R m − K)` pseudo-rows above
+/// the top-up at uniform `1/C` class shares rather than at the current fit:
+/// even at extreme `(θ, β)` where every class probability at `x̄` underflows
+/// (so `I(x̄)` at the fit vanishes), `P` stays strictly positive definite,
+/// `Prior::quad` agrees with `Prior::info_into`, and neither evaluates `cats`
+/// when `top_up() == 0`.
+#[test]
+fn prior_damping_stays_positive_definite_at_extreme_parameters() {
+    let theta = [-1.0, 0.0, 1.0];
+    let beta = [30.0, -30.0];
+    let mean = [1.0, -1.0];
+    let ridge = [1.0, 1.0];
+    let kappa = [0.0; 4];
+    let prior = Prior {
+        kappa: &kappa,
+        rows: 1.0,
+        mean: &mean,
+        offset: 0.0,
+        ridge: &ridge,
+        age: 1.0,
+    };
+    let m = 5;
+    let b = [0.4, -0.7, 0.2, 0.5, -0.3];
+    for link in LINKS {
+        let mut cats = Cats::default();
+        let mut h = vec![0.0; m * (m + 1) / 2];
+        prior.info_into(link, &theta, &beta, &mut cats, &mut h);
+        // `top_up() == 0`: `cats.eval` must be skipped completely.
+        assert!(
+            cats.p.is_empty(),
+            "{link:?}: info_into evaluated cats when top_up() == 0"
+        );
+        let mut l = Vec::new();
+        assert!(
+            fit::factor(&h, m, &mut l),
+            "{link:?}: P failed Cholesky at extreme (theta, beta)"
+        );
+        let q_prior = prior.quad(link, &theta, &beta, &mut cats, &b);
+        assert!(
+            cats.p.is_empty(),
+            "{link:?}: quad evaluated cats when top_up() == 0"
+        );
+        let q_mat = fit::quad(&h, &b);
+        assert!(
+            (q_prior - q_mat).abs() <= 1e-13 * (1.0 + q_mat.abs()),
+            "{link:?}: prior.quad={q_prior:e} vs mat={q_mat:e}"
+        );
+    }
+}
+
+/// `add_uniform_info` and `uniform_quad` equal `add_info` and `quad`
+/// evaluated at the uniform-share thresholds `θ_j = F⁻¹((j + 1)/C)` (`η = 0`)
+/// across all three links and `C = 2, 3, 4, 5, 7`, and `Prior::quad` agrees
+/// with `Prior::info_into` with and without a top-up.
+#[test]
+fn uniform_info_matches_expected_info_at_uniform_thresholds() {
+    let x = [0.7, -1.1, 0.3];
+    let w = 2.25;
+    for link in LINKS {
+        for nc in [2usize, 3, 4, 5, 7] {
+            let q = nc - 1;
+            let m = q + x.len();
+            let theta0: Vec<f64> = (0..q)
+                .map(|j| link.quantile((j + 1) as f64 / nc as f64))
+                .collect();
+            let mut cats = Cats::default();
+            cats.eval(link, &theta0, 0.0);
+            let mut want = vec![0.0; m * (m + 1) / 2];
+            fit::add_info(&cats, &x, w, &mut want);
+            let mut got = vec![0.0; m * (m + 1) / 2];
+            fit::add_uniform_info(link, q, &x, w, &mut got);
+            for (idx, (a, b)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    (a - b).abs() <= 1e-13 * (1.0 + b.abs()),
+                    "{link:?} C={nc} idx={idx}: got={a:e}, want={b:e}"
+                );
+            }
+            let b_vec: Vec<f64> = (0..m).map(|i| 0.3 * (i as f64 + 1.0) - 0.7).collect();
+            let deta: f64 = x.iter().zip(&b_vec[q..]).map(|(a, b)| a * b).sum();
+            let q_got = w * fit::uniform_quad(link, q, deta, &b_vec);
+            let q_want = fit::quad(&want, &b_vec);
+            assert!(
+                (q_got - q_want).abs() <= 1e-13 * (1.0 + q_want.abs()),
+                "{link:?} C={nc}: uniform_quad={q_got:e} vs quad={q_want:e}"
+            );
+            // Also check `Prior::quad` vs `Prior::info_into` with partial top-up.
+            let mut kappa = vec![0.0; nc];
+            kappa[0] = 0.2;
+            if nc > 2 {
+                kappa[nc - 1] = 0.15;
+            }
+            let ridge = [0.8, 1.2, 0.5];
+            let prior = Prior {
+                kappa: &kappa,
+                rows: 1.0,
+                mean: &x,
+                offset: 0.25,
+                ridge: &ridge,
+                age: 0.7,
+            };
+            let beta = [0.4, -0.3, 0.2];
+            let mut p_mat = vec![0.0; m * (m + 1) / 2];
+            prior.info_into(link, &theta0, &beta, &mut cats, &mut p_mat);
+            let pq = prior.quad(link, &theta0, &beta, &mut cats, &b_vec);
+            let mq = fit::quad(&p_mat, &b_vec);
+            assert!(
+                (pq - mq).abs() <= 1e-13 * (1.0 + mq.abs()),
+                "{link:?} C={nc} top-up: prior.quad={pq:e} vs mat={mq:e}"
+            );
+        }
+    }
+}

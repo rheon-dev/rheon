@@ -101,6 +101,20 @@ impl OrdinalLink {
             Self::Cloglog => (-(-p).ln_1p()).ln(),
         }
     }
+
+    /// `f(F⁻¹(p))` for `p` in `(0, 1)`: the latent density at the `p`-quantile,
+    /// used by the solve's damping matrix at uniform `1/C` class shares.
+    #[inline]
+    pub(crate) fn uniform_density(self, p: f64) -> f64 {
+        match self {
+            Self::Logit => p * (1.0 - p),
+            Self::Probit => {
+                let u = crate::special::ndtri(p);
+                (-0.5 * u * u - LN_SQRT_2PI).exp()
+            }
+            Self::Cloglog => -(1.0 - p) * (-p).ln_1p(),
+        }
+    }
 }
 
 /// `ln(1 + e^z)`, with no `exp` of a large positive number.
@@ -158,10 +172,14 @@ mod tests {
                     "{link:?} {u}: {d} {}",
                     ld.exp()
                 );
-                // The quantile where `F(u)` keeps the digits to invert.
+                // The quantile and density-at-quantile where `F(u)` keeps the digits to invert.
                 if ls > -20.0 {
                     let p = lf.exp();
                     assert!((link.quantile(p) - u).abs() < 1e-7, "{link:?} {u}");
+                    assert!(
+                        (link.uniform_density(p) - ld.exp()).abs() < 1e-7,
+                        "{link:?} {u}"
+                    );
                 }
             }
         }

@@ -171,7 +171,7 @@ def ordinal(
     overshoot. A row's score grows without bound as its class lies further
     in a tail under ``"probit"`` and ``"cloglog"``.
 
-    The start holds its first rows and fits them in a batch (Fisher scoring
+    The start holds its first rows and fits them in a batch (Newton's method
     with step halving) at each doubling of their count. It ends once the
     rows determine the fit: every threshold's level is placed to a quarter
     of a standard error, no row decides the fit (each row's leverage, and

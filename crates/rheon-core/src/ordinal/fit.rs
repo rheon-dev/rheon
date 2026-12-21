@@ -166,6 +166,67 @@ pub(crate) fn add_info(cats: &Cats, x: &[f64], w: f64, gram: &mut [f64]) {
     }
 }
 
+/// Expected information `I_0` of one row at uniform `1/C` class shares
+/// (`p_j = (j + 1) / C`, `f_j = f(F⁻¹(p_j))`, `f_{-1} = f_q = 0`), added at
+/// weight `w` into the packed lower triangle `gram` of `q + k` coordinates
+/// without heap allocations:
+///
+/// ```text
+/// E_θθ[j, j]   = 2 C f_j²
+/// E_θθ[j+1, j] = −C f_j f_{j+1}
+/// E_θη[j]      = C f_j (f_{j−1} − 2 f_j + f_{j+1})
+/// E_ηη         = C Σ_{c=0}^{C−1} (f_{c−1} − f_c)²
+/// ```
+pub(super) fn add_uniform_info(link: OrdinalLink, q: usize, x: &[f64], w: f64, gram: &mut [f64]) {
+    let c_f = (q + 1) as f64;
+    let wc = w * c_f;
+    let f_at = |j: usize| link.uniform_density((j + 1) as f64 / c_f);
+    let mut f_prev = 0.0;
+    let mut f_cur = if q > 0 { f_at(0) } else { 0.0 };
+    let mut e_hh = f_cur * f_cur;
+    for j in 0..q {
+        let f_next = if j + 1 < q { f_at(j + 1) } else { 0.0 };
+        gram[at(j, j)] += 2.0 * wc * f_cur * f_cur;
+        if j + 1 < q {
+            gram[at(j + 1, j)] -= wc * f_cur * f_next;
+        }
+        let we = wc * f_cur * (f_prev - 2.0 * f_cur + f_next);
+        for (i, &xi) in x.iter().enumerate() {
+            gram[at(q + i, j)] += we * xi;
+        }
+        let df = f_cur - f_next;
+        e_hh += df * df;
+        f_prev = f_cur;
+        f_cur = f_next;
+    }
+    let we = wc * e_hh;
+    for (i, &xi) in x.iter().enumerate() {
+        let wx = we * xi;
+        let row = at(q + i, q);
+        for (l, &xl) in x[..=i].iter().enumerate() {
+            gram[row + l] += wx * xl;
+        }
+    }
+}
+
+/// `b' I_0 b` for the uniform-share expected information [`add_uniform_info`]:
+/// `C Σ_{c=0}^{C−1} (f_c (b[c] − deta) − f_{c−1} (b[c−1] − deta))²` with
+/// `f_{-1} = f_q = 0`, streamed in stack locals with zero allocations.
+pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b: &[f64]) -> f64 {
+    let c_f = (q + 1) as f64;
+    let mut prev = 0.0;
+    let mut sum = 0.0;
+    for (j, &bj) in b[..q].iter().enumerate() {
+        let f_j = link.uniform_density((j + 1) as f64 / c_f);
+        let cur = f_j * (bj - deta);
+        let d = cur - prev;
+        sum += d * d;
+        prev = cur;
+    }
+    sum += prev * prev;
+    c_f * sum
+}
+
 /// Category `c`'s full score on `(θ, β)` at its row's features `x`, into
 /// `out` (`q + k`).
 pub(crate) fn full_score(cats: &Cats, c: usize, x: &[f64], out: &mut Vec<f64>) {
@@ -184,7 +245,8 @@ pub(crate) fn full_score(cats: &Cats, c: usize, x: &[f64], out: &mut Vec<f64>) {
 /// class's own weight) and the slopes' ridge `age · ridge_i β_i²/2`; in the
 /// solve's matrix `P`, `rows` pseudo-rows in all at the mean row, the
 /// top-up's by their own curvature `O_c` and the rest, `rows − Σ κ_c`, by
-/// their expected information, and the ridge whole.
+/// their expected information `I_0` at uniform `1/C` class shares, and the
+/// ridge whole.
 pub(crate) struct Prior<'a> {
     pub kappa: &'a [f64],
     pub rows: f64,
@@ -287,8 +349,9 @@ impl Prior<'_> {
 
     /// The solve's matrix `P`, added into the packed `h`: the top-up's
     /// pseudo-rows by their own curvature `O_c` at the mean row, the rest
-    /// of the `rows` by their expected information there, and the ridge's
-    /// diagonal whole.
+    /// of the `rows` by their expected information `I_0` at uniform `1/C`
+    /// class shares (so the damping never vanishes when the fit is extreme at
+    /// `x̄`), and the ridge's diagonal whole.
     pub(crate) fn info_into(
         &self,
         link: OrdinalLink,
@@ -298,13 +361,16 @@ impl Prior<'_> {
         h: &mut [f64],
     ) {
         let q = theta.len();
-        let eta = self.eta(beta);
-        cats.eval(link, theta, eta);
-        let rest = self.rows - self.top_up();
+        let top = self.top_up();
+        let rest = self.rows - top;
         if rest > 0.0 {
-            add_info(cats, self.mean, rest, h);
+            add_uniform_info(link, q, self.mean, rest, h);
         }
-        self.add_observed(link, theta, eta, cats, h);
+        if top > 0.0 {
+            let eta = self.eta(beta);
+            cats.eval(link, theta, eta);
+            self.add_observed(link, theta, eta, cats, h);
+        }
         for (i, &r) in self.ridge.iter().enumerate() {
             h[at(q + i, q + i)] += r;
         }
@@ -344,22 +410,21 @@ impl Prior<'_> {
         b: &[f64],
     ) -> f64 {
         let q = theta.len();
-        let eta = self.eta(beta);
-        cats.eval(link, theta, eta);
         let deta: f64 = self.mean.iter().zip(&b[q..]).map(|(m, v)| m * v).sum();
-        let rest = self.rows - self.top_up();
-        let mut s = 0.0;
-        if rest > 0.0 {
-            for c in 0..=q {
-                if cats.p[c] > 0.0 {
-                    let v = along(cats, c, q, deta, b);
-                    s += rest * cats.p[c] * v * v;
+        let top = self.top_up();
+        let rest = self.rows - top;
+        let mut s = if rest > 0.0 {
+            rest * uniform_quad(link, q, deta, b)
+        } else {
+            0.0
+        };
+        if top > 0.0 {
+            let eta = self.eta(beta);
+            cats.eval(link, theta, eta);
+            for (c, &k) in self.kappa.iter().enumerate() {
+                if k > 0.0 {
+                    s += k * observed_along(link, theta, eta, cats, c, deta, b);
                 }
-            }
-        }
-        for (c, &k) in self.kappa.iter().enumerate() {
-            if k > 0.0 {
-                s += k * observed_along(link, theta, eta, cats, c, deta, b);
             }
         }
         for (i, &r) in self.ridge.iter().enumerate() {
