@@ -439,10 +439,17 @@ impl Stream {
 
         // Update `last_learned` identically to `process_chunk`.
         let has_targets = !spec.targets.is_empty();
+        let any_bracket = spec.targets.any_bracket();
         let mut fired = fired.into_iter().peekable();
         for (pi, plan) in plans.iter().enumerate() {
             let restarted_here = fired.next_if_eq(&pi).is_some();
-            let has_target = !has_targets || released[plan.pending].ys.iter().any(Option::is_some);
+            let has_target = !has_targets
+                || if any_bracket {
+                    let row = &released[plan.pending];
+                    crate::bank::brackets::bracket_row_learnable(spec, &row.xs, &row.ys)
+                } else {
+                    released[plan.pending].ys.iter().any(Option::is_some)
+                };
             if plan.accept && plan.learn && plan.w > 0.0 && (restarted_here || has_target) {
                 self.persisted.last_learned = if restarted_here {
                     None
@@ -453,5 +460,100 @@ impl Stream {
         }
 
         released.len() as u64
+    }
+
+    /// Update `out.{scored,known,learned}_clock` and `self.persisted.last_learned`
+    /// across `plans` after the model instances have stepped and recorded which
+    /// plans triggered a drift reset.
+    ///
+    /// Branched outside the per-row loop via a `const` generic so non-bracket
+    /// specs (`learnable.is_none()`) execute zero extra checks.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn update_last_learned(
+        &mut self,
+        spec: &Spec,
+        plans: &[RowPlan],
+        targets: &[Vec<f64>],
+        label: Option<&LabelTimes>,
+        released: &[PendingRow],
+        fired: Vec<usize>,
+        out: &mut ChunkOut,
+        learnable: Option<&[bool]>,
+    ) {
+        match learnable {
+            None => self.update_last_learned_inner::<false>(
+                spec, plans, targets, label, released, fired, out, &[],
+            ),
+            Some(flags) => self.update_last_learned_inner::<true>(
+                spec, plans, targets, label, released, fired, out, flags,
+            ),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_last_learned_inner<const MARKED: bool>(
+        &mut self,
+        spec: &Spec,
+        plans: &[RowPlan],
+        targets: &[Vec<f64>],
+        label: Option<&LabelTimes>,
+        released: &[PendingRow],
+        fired: Vec<usize>,
+        out: &mut ChunkOut,
+        learnable: &[bool],
+    ) {
+        let mut fired = fired.into_iter().peekable();
+        for (pi, plan) in plans.iter().enumerate() {
+            if plan.reset {
+                self.persisted.last_learned = None;
+            }
+            if spec.emit_clocks && plan.emit && plan.accept {
+                out.scored_clock[plan.ri] = plan.clock;
+                out.known_clock[plan.ri] =
+                    self.known_clock(spec, plan.clock, label.and_then(|l| l.at(plan.i)));
+                // A row a fresh stream scores reads a fresh stream's clock
+                // of rows learned: none (review 2026-11-23, STRM-2).
+                out.learned_clock[plan.ri] = if plan.zero == Weightless::Fresh {
+                    None
+                } else {
+                    self.persisted.last_learned
+                };
+            }
+            let restarted_here = fired.next_if_eq(&pi).is_some();
+            // A row learned from has a target to learn: one whose every
+            // target is null (or, for a bracketed spec, crossed / covering
+            // `[L, U]` / under crossed limits) is only predicted, as the
+            // summary counts it. A model without targets learns every row.
+            let has_target = || {
+                targets.is_empty()
+                    || if MARKED {
+                        if plan.direct() {
+                            learnable[plan.i]
+                        } else {
+                            let row = &released[plan.pending];
+                            crate::bank::brackets::bracket_row_learnable(spec, &row.xs, &row.ys)
+                        }
+                    } else if plan.direct() {
+                        targets.iter().any(|t| usable(t[plan.i]))
+                    } else {
+                        released[plan.pending].ys.iter().any(Option::is_some)
+                    }
+            };
+            if plan.accept && plan.learn && plan.w > 0.0 && (restarted_here || has_target()) {
+                self.persisted.last_learned = if restarted_here {
+                    None
+                } else if plan.direct() {
+                    plan.clock
+                } else {
+                    let row = released[plan.pending].clock;
+                    match (self.persisted.last_learned, row) {
+                        (Some(newest), Some(at)) if plan.label > 0.0 && at.is_before(newest) => {
+                            Some(newest)
+                        }
+                        _ => row,
+                    }
+                };
+            }
+        }
     }
 }

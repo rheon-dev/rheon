@@ -2299,7 +2299,7 @@ impl Stream {
     ) -> Result<(), ClockRefusal> {
         self.process_chunk_with_prior(
             spec, cfg, features, targets, clock, label, session, weight, rows, base, out, coef_at,
-            formulas, None, None,
+            formulas, None, None, None,
         )
     }
 
@@ -2324,6 +2324,7 @@ impl Stream {
         formulas: Option<FormulaTargets<'_>>,
         prior_in: Option<PriorView<'_>>,
         mut capture: Option<&mut ParentCapture>,
+        learnable: Option<&[bool]>,
     ) -> Result<(), ClockRefusal> {
         let n_rows = rows.len();
         out.rows.extend_from_slice(rows);
@@ -2403,6 +2404,7 @@ impl Stream {
                 targets,
                 weight,
                 clock,
+                learnable,
             );
         }
 
@@ -2657,61 +2659,9 @@ impl Stream {
         // and shows (review round 10, S7-2 and S7-8: the flags of every
         // slot at the output row were read for each plan, and nulled the
         // rows released after the one that fired too).
-        let mut fired = fired.into_iter().peekable();
-        for (pi, plan) in plans.iter().enumerate() {
-            if plan.reset {
-                self.persisted.last_learned = None;
-            }
-            if spec.emit_clocks && plan.emit && plan.accept {
-                out.scored_clock[plan.ri] = plan.clock;
-                out.known_clock[plan.ri] =
-                    self.known_clock(spec, plan.clock, label.and_then(|l| l.at(plan.i)));
-                // A row a fresh stream scores reads a fresh stream's clock
-                // of rows learned: none (review 2026-11-23, STRM-2).
-                out.learned_clock[plan.ri] = if plan.zero == Weightless::Fresh {
-                    None
-                } else {
-                    self.persisted.last_learned
-                };
-            }
-            let restarted_here = fired.next_if_eq(&pi).is_some();
-            // A row learned from has a target to learn: one whose every
-            // target is null is only predicted, as the summary counts it,
-            // and moved the clock of rows learned (review 2026-11-23,
-            // STRM-4). A model without targets learns every row. Read only
-            // where the rest of the test has not already decided it.
-            let has_target = || {
-                targets.is_empty()
-                    || if plan.direct() {
-                        targets.iter().any(|t| usable(t[plan.i]))
-                    } else {
-                        released[plan.pending].ys.iter().any(Option::is_some)
-                    }
-            };
-            if plan.accept && plan.learn && plan.w > 0.0 && (restarted_here || has_target()) {
-                self.persisted.last_learned = if restarted_here {
-                    None
-                } else if plan.direct() {
-                    plan.clock
-                } else {
-                    // A late label's row older than the newest row learned
-                    // (`label_clock` released out of arrival order) leaves
-                    // the newest in place: the field is the clock of the
-                    // newest row the models have learned, and it read the
-                    // overtaken row's earlier clock (review 2026-12-05,
-                    // THY-07 (3)). `ModelBank.skip_learned` reads the
-                    // clock state, which is not this field, so its rows do
-                    // not move.
-                    let row = released[plan.pending].clock;
-                    match (self.persisted.last_learned, row) {
-                        (Some(newest), Some(at)) if plan.label > 0.0 && at.is_before(newest) => {
-                            Some(newest)
-                        }
-                        _ => row,
-                    }
-                };
-            }
-        }
+        self.update_last_learned(
+            spec, &plans, targets, label, &released, fired, out, learnable,
+        );
         // The released rows' vectors go to the next rows held (task 659).
         self.persisted.pending.recycle(released);
         keep_plans(plans);

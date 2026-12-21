@@ -315,6 +315,10 @@ fn nudged(h: u64) -> u64 {
 struct SpecColumns {
     features: FeatureCols,
     targets: Vec<Vec<f64>>,
+    /// For specs with bracket targets (`tobit`), per-row flag indicating
+    /// whether at least one target teaches the model (`None` for all other
+    /// specs so non-bracket paths pay zero overhead).
+    learnable: Option<Vec<bool>>,
     /// The clock, the session's hashes and the weight are shared by the
     /// specs of one partition that read the same column ([`SharedCols`]).
     clock: Option<Arc<ClockCol>>,
@@ -543,12 +547,12 @@ fn extract(
         refuse_exposure(chunk, spec)?;
         feature_cols(chunk, spec, layout, par, par_transpose)
     };
-    let targets = || -> PolarsResult<Vec<Vec<f64>>> {
+    let targets = || -> PolarsResult<(Vec<Vec<f64>>, Option<Vec<bool>>)> {
         // A comparison's targets are residual fields of two other specs'
         // output, which the bank fills in once those have run
         // (`compare_targets`); the frame is not read for them.
         if spec.model.compares().is_some() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
         let defs = spec.targets.defs();
         let mut cols = map_maybe_par::<_, _, PolarsResult<Vec<Vec<f64>>>>(defs, par, |t| {
@@ -638,10 +642,12 @@ fn extract(
                 Ok(v)
             }
         })?;
-        if spec.targets.any_bracket() {
-            brackets::fill(chunk, spec, layout, &optional, &mut cols)?;
-        }
-        Ok(cols)
+        let learnable = if spec.targets.any_bracket() {
+            Some(brackets::fill(chunk, spec, layout, &optional, &mut cols)?)
+        } else {
+            None
+        };
+        Ok((cols, learnable))
     };
     let clock = || -> PolarsResult<Option<Arc<ClockCol>>> {
         match shared.clock.get(&(part, spec.clock.clone())) {
@@ -746,7 +752,7 @@ fn extract(
         || join_maybe_par(par, clock, || join_maybe_par(par, session, weight)),
     );
     let (session, session_str) = session?;
-    let (targets, weight) = (targets?, weight?);
+    let ((targets, learnable), weight) = (targets?, weight?);
     if !scoring {
         refusals::check_dist_fit_support(spec, &targets, weight.as_deref(), chunk, layout)?;
     }
@@ -762,6 +768,7 @@ fn extract(
     Ok(SpecColumns {
         features: features?,
         targets,
+        learnable,
         clock: clock?,
         label,
         session,
@@ -1131,6 +1138,7 @@ fn process<'s>(
                             formula_targets,
                             prior_in,
                             cap,
+                            sc.learnable.as_deref(),
                         )
                     };
                     // The run before this one is copied into its sink on
@@ -1438,7 +1446,7 @@ mod closes;
 mod spans;
 pub(crate) use closes::{CloseBound, OrdClock};
 use spans::{check_monotone, segments, starts};
-mod brackets;
+pub(crate) mod brackets;
 mod drain;
 mod drop_before;
 mod inline;

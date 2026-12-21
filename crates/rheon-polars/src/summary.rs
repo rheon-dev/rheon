@@ -314,6 +314,24 @@ impl RunCounts {
         }
     }
 
+    /// Row `r` with precomputed per-row learnability flags (for bracketed
+    /// targets whose raw end columns may be usable even when the bracket is
+    /// crossed or covers `[L, U]` and teaches nothing).
+    #[inline]
+    fn add_marked(&mut self, r: &Fed, learnable: &[bool]) {
+        self.session_changes += u64::from(r.session_changed);
+        self.clock_backwards += u64::from(r.backwards);
+        self.resets += u64::from(r.reset);
+        if r.accept {
+            self.weight_sum += r.w;
+            if r.w == 0.0 {
+                self.zero_weight += 1;
+            } else if learnable[r.i] {
+                self.learned += 1;
+            }
+        }
+    }
+
     fn write(self, s: &mut DataSummary) {
         s.session_changes = s.session_changes.saturating_add(self.session_changes);
         s.clock_backwards = s.clock_backwards.saturating_add(self.clock_backwards);
@@ -535,7 +553,7 @@ impl DataSummary {
         weight: Option<&[f64]>,
         clock: Option<&ClockCol>,
     ) -> usize {
-        self.feed_rows_over(0, rows, features, targets, weight, clock)
+        self.feed_rows_over(0, rows, features, targets, weight, clock, None)
     }
 
     /// [`Self::feed_rows`], with the path across the columns taken only by a
@@ -544,6 +562,12 @@ impl DataSummary {
     /// value a feature that are made and freed for each run, which a run of
     /// a group's few rows does not earn back. The bits are the same on
     /// either path.
+    ///
+    /// When `learnable` is `Some(flags)` (bracketed `tobit` specs), `rows_learned`
+    /// reads `flags[r.i]` instead of checking whether any raw target column is
+    /// usable; branching outside the loop via a `const` generic guarantees zero
+    /// extra instructions for non-bracket specs (`learnable.is_none()`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn feed_rows_over(
         &mut self,
         min_run: usize,
@@ -552,6 +576,27 @@ impl DataSummary {
         targets: &[Vec<f64>],
         weight: Option<&[f64]>,
         clock: Option<&ClockCol>,
+        learnable: Option<&[bool]>,
+    ) -> usize {
+        match learnable {
+            None => {
+                self.feed_rows_inner::<false>(min_run, rows, features, targets, weight, clock, &[])
+            }
+            Some(flags) => self
+                .feed_rows_inner::<true>(min_run, rows, features, targets, weight, clock, flags),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn feed_rows_inner<const MARKED: bool>(
+        &mut self,
+        min_run: usize,
+        rows: impl IntoIterator<Item = Fed>,
+        features: &FeatureRows,
+        targets: &[Vec<f64>],
+        weight: Option<&[f64]>,
+        clock: Option<&ClockCol>,
+        learnable: &[bool],
     ) -> usize {
         let mut rows = rows.into_iter();
         let nf = features.k();
@@ -593,7 +638,11 @@ impl DataSummary {
                 if let Some(c) = clock {
                     (lo, hi) = Self::range_with(lo, hi, c.at(i));
                 }
-                counts.add(&r, targets);
+                if MARKED {
+                    counts.add_marked(&r, learnable);
+                } else {
+                    counts.add(&r, targets);
+                }
                 across += 1;
             }
             (self.clock_min, self.clock_max) = (lo, hi);
@@ -608,7 +657,11 @@ impl DataSummary {
                 clock.map(|c| c.at(i)),
                 i,
             );
-            counts.add(&r, targets);
+            if MARKED {
+                counts.add_marked(&r, learnable);
+            } else {
+                counts.add(&r, targets);
+            }
         }
         counts.write(self);
         across
@@ -1406,6 +1459,7 @@ mod tests {
                         &r.targets,
                         Some(&r.weight),
                         Some(&r.clock),
+                        None,
                     )
                 })
                 .collect();
