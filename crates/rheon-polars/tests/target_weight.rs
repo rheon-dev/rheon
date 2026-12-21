@@ -149,9 +149,12 @@ fn bits(s: &Series) -> Vec<String> {
             .iter()
             .map(|f| (f.name().as_str(), bits(f)))
             .collect();
-        return (0..s.len())
-            .map(|i| {
-                if st.is_null().get(i).unwrap_or(false) {
+        let nulls = st.is_null();
+        return nulls
+            .iter()
+            .enumerate()
+            .map(|(i, is_null)| {
+                if is_null.unwrap_or(false) {
                     return "null".to_string();
                 }
                 let parts: Vec<String> = cols
@@ -496,23 +499,49 @@ fn a_model_with_no_target_refuses_the_switch_by_name() {
 fn bits_handles_nested_categorical_and_float_bits_inside_struct() {
     let cat_dtype = DataType::from_categories(Categories::global());
     let mk = |sign: f64| {
-        let reason = Series::new("reason".into(), &[Some("below_min_weight"), None])
-            .cast(&cat_dtype)
-            .unwrap();
-        let val = Series::new("val".into(), &[Some(sign), None]);
+        let reason = Series::new(
+            "reason".into(),
+            &[Some("below_min_weight"), None, Some("masked_outer")],
+        )
+        .cast(&cat_dtype)
+        .unwrap();
+        let val = Series::new("val".into(), &[Some(sign), None, Some(sign)]);
         let list = Series::new(
             "xs".into(),
             &[
                 Some(Series::new("".into(), &[sign, 1.0_f64])),
                 None::<Series>,
+                Some(Series::new("".into(), &[sign])),
             ],
         );
-        StructChunked::from_series("s".into(), 2, [reason, val, list].iter())
+        let empty = Series::new_null("empty".into(), 3);
+        assert_eq!(empty.dtype(), &DataType::Null);
+        let nested_cat = Series::new(
+            "tag".into(),
+            &[
+                Some("nested_reason"),
+                Some("masked_inner"),
+                Some("masked_outer_inner"),
+            ],
+        )
+        .cast(&cat_dtype)
+        .unwrap();
+        let nested = StructChunked::from_series("inner".into(), 3, [nested_cat].iter())
             .unwrap()
+            .with_outer_validity(Some(polars_arrow::bitmap::Bitmap::from_iter([
+                true, false, true,
+            ])))
+            .into_series();
+        StructChunked::from_series("s".into(), 3, [reason, val, list, empty, nested].iter())
+            .unwrap()
+            .with_outer_validity(Some(polars_arrow::bitmap::Bitmap::from_iter([
+                true, true, false,
+            ])))
             .into_series()
     };
     let before = bits(&mk(0.0));
-    // Growing the global categorical mapping must not change `bits()` on a struct.
+    // Growing the global categorical mapping must not change `bits()` on a struct,
+    // including a `Categorical` inside a nested `Struct`.
     let _grow = Series::new("extra".into(), &["__target_weight_extra_cat_token__"])
         .cast(&cat_dtype)
         .unwrap();
@@ -525,8 +554,20 @@ fn bits_handles_nested_categorical_and_float_bits_inside_struct() {
         "nested categorical leaked mapping debug text: {before:?}"
     );
     assert!(before[0].contains("below_min_weight"), "{before:?}");
-    // Nested floats and lists inside a struct compare by exact bits (-0.0 != +0.0).
+    assert!(before[0].contains("empty=Null"), "{before:?}");
+    assert!(
+        before[0].contains(r#"inner={tag=String("nested_reason")}"#),
+        "{before:?}"
+    );
+    assert!(before[1].contains("empty=Null"), "{before:?}");
+    assert!(before[1].contains("inner=null"), "{before:?}");
+    assert!(!before[1].contains("masked_inner"), "{before:?}");
+    // A null outer struct row renders `"null"` regardless of underlying field values.
+    assert_eq!(before[2], "null");
+    // Nested floats and lists inside a struct compare by exact bits (-0.0 != +0.0),
+    // while a null struct row stays `"null"` even when underlying floats differ.
     let neg_zero = bits(&mk(-0.0));
     assert_ne!(before[0], neg_zero[0]);
     assert_eq!(before[1], neg_zero[1]);
+    assert_eq!(neg_zero[2], "null");
 }
