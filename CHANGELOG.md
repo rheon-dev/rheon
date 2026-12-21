@@ -1063,7 +1063,7 @@ functions or window operators, outside the `Moves:` grammar.
 ### Fixed
 
 - **`tobit` no longer takes a start fit where its rows carry no
-  information** (PLAN 876). Brackets that a line threads, none of them
+  information** (PLAN 877). Brackets that a line threads, none of them
   exact, have a likelihood that rises as `σ → 0` with no maximum; the batch
   fit's score and information both fade there, so its decrement fell under
   the convergence cut and the fit was taken with an information about

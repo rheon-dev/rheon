@@ -353,7 +353,7 @@ fn interval_rows_alone_find_the_truth() {
 /// information of `1e-15` of what its rows carry: from there the one-pass
 /// recursion solved sums whose pivots were at the rounding, and a last-bit
 /// difference in the platform's `exp` moved `ψ` by `1e-4` (CI run
-/// 50703428111's Windows legs, PLAN 876). Brackets that no line threads,
+/// 50703428111's Windows legs, PLAN 877). Brackets that no line threads,
 /// every other one a unit higher, have a maximum, and it is taken.
 #[test]
 fn brackets_a_line_threads_have_no_maximum() {
