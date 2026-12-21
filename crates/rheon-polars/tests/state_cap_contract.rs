@@ -2148,14 +2148,16 @@ fn a_bank_of_grown_forests_is_held_to_its_total() {
 
 /// Ten groups of `tobit` whose every row is at the left limit: no fit is
 /// identified, so each start buffers its rows toward its room, and the
-/// bank's total counts the buffers as they fill. The chunk after they hold
-/// 240 KB is refused under `max_total_bytes` of 100 KB, the bank as it was
-/// (the first build counted a group at its fixed bytes, 500, and learned
-/// on past the total; PLAN 812's review, D4).
+/// bank's total counts the buffers as they fill. Without decay, the chunk
+/// after they hold 240 KB is refused under `max_total_bytes` of 100 KB, the
+/// bank as it was (the first build counted a group at its fixed bytes, 500,
+/// and learned on past the total; PLAN 812's review, D4). Under a half-life
+/// of 50 (`d_clock = 10` per group row), PLAN 851 evicts negligible-weight
+/// buffered rows so the ten groups stabilize near ~113 KB (`< 150 KB`) while
+/// remaining counted against `max_total_bytes`.
 #[test]
 fn a_bank_of_tobit_starts_is_held_to_its_total() {
     let model = r#"{"type": "tobit", "left": 0.0}"#;
-    let s = spec(model, r#""clock": "t", "gap_cap": 1e9, "group": "g", "#).unwrap();
     let ten = |from: usize, n: usize| {
         let mut f = kind_frame(model, from, n);
         let g: Vec<String> = (from..from + n).map(|i| format!("k{}", i % 10)).collect();
@@ -2164,11 +2166,43 @@ fn a_bank_of_tobit_starts_is_held_to_its_total() {
             .unwrap();
         f
     };
-    let mut bank = Bank::new(vec![s]).unwrap();
+
+    // Undecayed: all 6,000 rows buffer (> 200 KB) and exceed max_total_bytes.
+    let s_inf: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "tobit", "left": 0.0},
+            "targets": ["y"], "features": ["x0", "x1"],
+            "clock": "t", "gap_cap": 1e9, "group": "g", "half_life": "inf"}"#,
+    )
+    .unwrap();
+    let mut bank_inf = Bank::new(vec![s_inf]).unwrap();
+    bank_inf.set_max_total_bytes(Some(1e5)).unwrap();
+    bank_inf.fit_predict(&ten(0, 6000)).unwrap();
+    let held_inf = bank_inf.total_bytes();
+    assert!(held_inf > 200_000, "{held_inf}");
+    let before_inf = bank_inf.save_bytes().unwrap();
+    let e_inf = bank_inf
+        .fit_predict(&ten(6000, 100))
+        .unwrap_err()
+        .to_string();
+    assert!(e_inf.contains("above max_total_bytes of 100000"), "{e_inf}");
+    assert_eq!(
+        bank_inf.save_bytes().unwrap(),
+        before_inf,
+        "the bank is as it was"
+    );
+
+    // Decayed (half_life = 50): PLAN 851 evicts negligible-weight rows so the
+    // ten groups stay well below the undecayed 240 KB (~113 KB), yet are still
+    // counted in `total_bytes()` and refused past `max_total_bytes` of 100 KB.
+    let s_dec = spec(model, r#""clock": "t", "gap_cap": 1e9, "group": "g", "#).unwrap();
+    let mut bank = Bank::new(vec![s_dec]).unwrap();
     bank.set_max_total_bytes(Some(1e5)).unwrap();
     bank.fit_predict(&ten(0, 6000)).unwrap();
     let held = bank.total_bytes();
-    assert!(held > 200_000, "{held}");
+    assert!(
+        held > 100_000 && held < 150_000,
+        "decayed eviction should keep held near ~113 KB, got {held}"
+    );
     let before = bank.save_bytes().unwrap();
     let e = bank.fit_predict(&ten(6000, 100)).unwrap_err().to_string();
     assert!(e.contains("above max_total_bytes of 100000"), "{e}");
