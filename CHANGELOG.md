@@ -1544,6 +1544,15 @@ functions or window operators, outside the `Moves:` grammar.
   fading from a fit whose rows place it, the memory budget's stream serves
   95.8% of its rows' coefficients where it served 85.8%, so the field holds
   31.1 bytes a row where it held 28.7; a row's list is the same size.
+- **A bank task's buffers no longer cost more for each model added**:
+  every (spec, group) task asks `is_classifier` several times to size its
+  buffers, and through the classes' lists it cost 7 instructions more, and
+  `predicts_no_target` 21 more, once `multinomial` and `ordinal` joined that
+  match. The query now names the kinds. On arm64 (instructions retired,
+  minimum of 60 runs) a block of 1,000 groups, one row each, under `ewridge`
+  with five features fell from 18.25 to 18.07 million, and under `seqtest`
+  from 11.46 to 11.31 million, against 18.05 and 11.19 million before the
+  three models; no output moves.
 - **`glm`'s curvature re-read** (PLAN 871) costs a divide, a `pow`
   beside the Poisson, `k(k+1)/2` multiplies on `G` and `k` on the step a
   learned row under the log link of the Poisson, the Tweedie and the
