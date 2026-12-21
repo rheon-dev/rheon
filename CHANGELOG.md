@@ -34,6 +34,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ordinal` stores its Gram and solves in linear gap coordinates** (PLAN
+  846). `Ordinal.gram`, `Start.frozen_gram`, and `Start.frozen_score` are
+  now stored in linear gap coordinates `γ = (θ_0, d_1, …, d_{q-1}, β)`
+  with zero extra state bytes (`params` and `step_at` stay in statsmodels'
+  `[θ_0, ln d_1, …, ln d_{q-1}, β]` form), using cancellation-free
+  `b_minus_a` across logit, probit and cloglog and zero-allocation
+  suffix-sum expected/observed information assembly. A narrow rare-class
+  gap now concentrates its `O(1/d)` curvature strictly onto its own
+  diagonal entry (`cond(H_γ) < 500` after Jacobi scaling down to
+  `d = 1e-13`), eliminating the residual Cholesky refusals on rare-class
+  cloglog streams (`h = 50`, 6 seeds × 20,000 rows: failed steps dropped
+  from `[0, 0, 0, 41, 100, 138]` to `[0, 0, 0, 0, 0, 0]`, served log loss
+  `0.4965..0.5343` to `0.4965..0.5313`). Moves: `ordinal.*` (5 unreleased
+  schema-76 `ordinal*` fixtures regenerated; `oracle_hashes.toml`,
+  `GOLDEN_ORDINAL`, and `test_golden_pipeline.py` held).
+
+- **`glm` guards low-information binomial row steps with a clip-bounded 1D
+  proximal root** (PLAN 872). Under the binomial family (`logit`,
+  `probit`, and `cloglog`), once the start's cap no longer holds the
+  target, any learned row whose Fisher step would move `η` by more than
+  `1.0` (`WAITING_CAP`) now solves the clip-bounded 1D exact proximal root
+  `u − η_clip − w q · score(u, y) = 0` for raw `y ∈ [0, 1]` and
+  `q = q' / (1 − c q')`, still respecting `max_step` and leaving `G`
+  unchanged. Informed stationary streams never exceed `|δ| = 1` (0
+  triggers across 10,800 rows, bit-exact match with zero released-state
+  fixture movement and zero overhead on arm64), while post-gap 50-row mean
+  excess log loss after 6 to 8 half-life gaps (`H = 200`, below the
+  restart line) falls from `+0.127..+0.370` to `+0.060..+0.077` (logit),
+  `+2.028..+3.529` to `+0.078..+0.083` (probit), and `+8.778..+17.736` to
+  `+0.070..+0.079` (cloglog). Moves: `glm.*` on low-information binomial
+  rows with `|δ| > 1`; informed streams and every released saved state
+  continue bit-identically.
+
 - **`ordinal` batch fit uses observed Newton curvature and its solve matrix
   damps at uniform `1/C` class shares** (PLAN 876, PLAN 845). The batch
   fit now solves Newton steps on the objective's observed curvature
@@ -1081,6 +1114,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`multinomial` refuses to install an unconverged room refit and reuses
+  its cached Cholesky factor in `predict`** (PLAN 866). When a start at
+  the byte room cannot slide and the batch fit fails to converge, the
+  model now keeps the last converged installed fit or drains while staying
+  withheld instead of silently committing an unconverged fit.
+  `predict_with_floor` now reuses `self.work`, and `predict(&self)`
+  borrows the cached dense Cholesky factor immutably whenever `read_ok`
+  holds, eliminating per-call factor allocation and re-factorization while
+  matching `step_into` bit-for-bit. `multinomial` is new since 2.2.0, so
+  no released output moves.
+
 - **`tobit` no longer takes a start fit where its rows carry no
   information** (PLAN 877). Brackets that a line threads, none of them
   exact, have a likelihood that rises as `σ → 0` with no maximum; the batch
@@ -1588,6 +1632,25 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`multinomial` per-row solves use blocked SIMD `faer` Cholesky and
+  batched gate triangular solves** (PLAN 860). `multinomial` now unpacks
+  `G + P` into a lazily-sized dense `faer::Mat<f64>` factored sequentially
+  via `solve::cholesky_seq` with `CholWork` scratch reuse and the exact
+  `PIVOT_FLOOR` diagonal guard, batches `gate_passes` triangular solves,
+  hoists `taa`/`tbb`, and removes four per-row `Vec` allocations (no
+  saved-state layout change; `factor_bytes()` counts the dense factor and
+  scratch). Measured interleaved ABBA on arm64 (release wheels, `main`
+  `8f79eb24a` vs branch, `POLARS_MAX_THREADS=1`, load ~10, `k = 20`,
+  `half_life = 5000`, post-commit steady state; `glm` binomial `k = 20`
+  control `4.30 -> 4.31 µs/row`): median (best) per-row time dropped from
+  `2.91 (2.89)` to `2.00 (1.99) µs` at `C = 2` (1.45×, −31%), `11.55
+  (11.39)` to `5.26 (5.24) µs` at `C = 3` (2.20×, −54%), `69.85 (68.82)`
+  to `23.15 (22.97) µs` at `C = 5` (3.02×, −67%), and `774.12 (762.86)` to
+  `146.44 (145.53) µs` at `C = 10` (5.29×, −81%). Moves: `multinomial.*`
+  by at most 1 ulp from FMA ordering (7 unreleased schema-76 fixtures
+  regenerated; `oracle_hashes.toml`, `golden.rs`, and
+  `test_golden_pipeline.py` held).
 
 - **`ordinal`'s `coef` is emitted on more rows** (PLAN 809): with its prior
   fading from a fit whose rows place it, the memory budget's stream serves
