@@ -563,7 +563,7 @@ never rides on the essentials, whatever they said.
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
 | before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
-| on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; the mutants selection against each mutant of all of `rheon-core`, weekly, and every Rust test, the ignored ones included, monthly and on a dispatch that asks for it |
+| on their schedules | `polars-canary.yml`; `mutants.yml`'s monthly pass | every test but the soak tests, the oracle grids and the `pins` tests; every Rust test, the ignored ones included, against each mutant of all of `rheon-core`, monthly, and the mutants selection or the full set on a dispatch |
 
 **A test is in the essentials unless it is slow, reaches the network, or
 sweeps.** The essentials cover every hard rule, every golden, the contract
@@ -704,9 +704,10 @@ a 200 to 300 s build, measured on run 47731520965) to roughly 4.5 minutes.
 `mutants.yml` sets `CARGO_INCREMENTAL=1`, because the cache action's 0
 would otherwise override the profile.
 
-**The weekly pass runs the selection over all of `rheon-core` in 96
-shards.** The full set runs monthly and on manual dispatch (`-f
-tests=full`) in 192 shards. At opt-level 1 the full set takes roughly 5.5
+**A dispatched pass runs the selection over all of `rheon-core` in 96
+shards; it has no schedule** (pushes already mutate their changed lines, and a
+weekly pass held the account's twenty runners for a day). The full set runs
+monthly and on dispatch (`-f tests=full`) in 192 shards. At opt-level 1 the full set takes roughly 5.5
 runner hours per shard at 96 shards, right against the 325-minute stop.
 
 **Gate and CI Rust tests build at opt-level 1 as well.** The cargo profile
@@ -1052,7 +1053,7 @@ on its own schedule:
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
 | every release | `release.yml` | the whole of `ci.yml`, of `budgets.yml` and of `oracles.yml` (with the ledger's release sign-off); a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
-| weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core` (the selection weekly, every test monthly), as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
+| weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core` (every test, monthly; the selection on a dispatch), as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
 | monthly | `polars-canary.yml` | the suite on the floor of the Polars range, the version `pyproject.toml` declares |
 
 **The canary and the release's Polars and NumPy legs leave out the tests
@@ -1079,7 +1080,7 @@ fourteen classes, counted on 2026-12-04:
 | `TestDocOnlyPushesAreFree` | CI has no paths filter on a push or a pull request; the benchmark, which reports and never gates, skips doc-only pushes |
 | `TestPythonVersions` | every Python the package declares runs on Linux, and the floor and the newest on every OS; the release comparison reports once and never gates; the coverage comes from the floor Linux leg's own shards, combined in a job that reports and never fails; the API reference is built and published once |
 | `TestTheSuiteIsSplitIntoParts` | each OS and Python's work runs in parts: the Rust tests once per OS, at the floor Python, and pytest in shards, four on macOS, three on Windows and two on Linux; the matrix, expanded as GitHub expands it, gives every OS and Python every shard; each step runs in its parts alone, and no `uv run` syncs; each shard runs its tests in processes and its `serial` ones alone after them; each shard's memory measurements reach the release's baseline |
-| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. Each shard stops at 300 minutes, three times the slowest shard measured (98). Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Each push's pass has a concurrency group of its own, so no later push cancels or replaces it. A pull request's newer commit cancels its older. The weekly pass (the selection; every test monthly and on dispatch) runs only while public or by hand, and reports its survivors. Every run skips the doctests, stops a mutant at ten times the baseline, stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
+| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. Each shard stops at 300 minutes, three times the slowest shard measured (98). Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Push passes share one concurrency group that cancels nothing, so one runs at a time in at most twelve runners (eight of the account's twenty jobs stay for CI), and a waiting run replaced by a newer push loses nothing: each push's pass tests the diff since the last clean one, which a job moves `refs/mutants/tested` to on success. A pull request's newer commit cancels its older. The whole-crate pass (every test monthly; the selection or the full set on dispatch) runs on its schedule only while public, and reports its survivors. Every run skips the doctests, stops a mutant at ten times the baseline, stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
 | `TestTheRustTestsLinkNoPython` | every workflow and the local test gate leave `rheon-py` out of `cargo test`, so no test binary links libpython |
 | `TestTheLinuxPrepIsOneAction` | the step that frees the disk and swaps in `lld` is one composite action, called after the checkout and on Linux alone |
 | `TestActionsArePinnedToCommits` | every external action is pinned to a commit, with the version it names in a comment |
@@ -1793,7 +1794,7 @@ Two runs are worth doing outside the test gate:
 
 | run | when | what to watch for |
 |---|---|---|
-| **`./scripts/mutants.sh --in-diff <(git diff main...)`** | on a fix to a survivor, over that fix's diff alone, holding `.claude/coord/mutants.lock`; the pass over all of `rheon-core` is `mutants.yml`'s weekly run ([Mutation survivors](#mutation-survivors)) | a cluster of survivors in one function, which almost always means its only oracle lives in the Python suite. |
+| **`./scripts/mutants.sh --in-diff <(git diff main...)`** | on a fix to a survivor, over that fix's diff alone, holding `.claude/coord/mutants.lock`; the pass over all of `rheon-core` is `mutants.yml`'s monthly run or a dispatch ([Mutation survivors](#mutation-survivors)) | a cluster of survivors in one function, which almost always means its only oracle lives in the Python suite. |
 | **`./scripts/coverage.sh`** | periodically | reported and never gating |
 
 ### Measured coverage
@@ -1804,7 +1805,7 @@ of the Rust workspace. It
 is reported, never gating, and Rust's figure is not in CI. It sees
 `cargo test` alone, so it would read `rheon-py` at 0%, and it would add an
 instrumented build to every run. The mutation jobs, on every push to `main`,
-every pull request and weekly, are the sharper measure of the same thing.
+every pull request and monthly, are the sharper measure of the same thing.
 
 **The Rust figure understates reality.** `cargo llvm-cov` only sees what
 `cargo test` runs. `rheon-py` (0%) and much of `rheon-polars` are exercised
@@ -1822,9 +1823,9 @@ every pull request. It fails on a survivor that
 `scripts/mutants_equivalent.toml` does not list. That file holds 499
 entries (2026-12-18), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
-the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
-2026-10-03, reports its survivors without failing on them: the selection
-weekly, every test monthly ([Mutation runs test a
+the original. The pass over all of `rheon-core`, 11,138 mutants on
+2026-10-03, reports its survivors without failing on them: every test
+monthly, the selection on a dispatch ([Mutation runs test a
 selection](#mutation-runs-test-a-selection)).
 
 The rest of `rheon-polars/src/` sits in the changed-lines scope as well,
