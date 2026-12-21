@@ -411,12 +411,12 @@ impl TobitCfg {
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
-        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 26 numbers of
+        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 27 numbers of
         // counts, weights and shares a target; 4 shared.
         let per = packed
             .checked_mul(2)?
             .checked_add(np.checked_mul(3)?)?
-            .checked_add(26)?;
+            .checked_add(27)?;
         (self.n_targets as u64)
             .checked_mul(per)?
             .checked_add(4)?
@@ -574,9 +574,16 @@ fn one() -> f64 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Start {
     /// The rows held, [`Design::width`] numbers each: features, `t`, the
-    /// censoring, the weight decayed to now. Empty once committed.
+    /// censoring, and the stored weight (current decayed weight is
+    /// `stored_weight * decay`). Empty once committed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rows: Vec<f64>,
+    /// Running decay factor applied to every row weight stored in `rows`:
+    /// aged in O(1) by `decay *= lam` and rescaled back to `1.0` when it
+    /// drops below `1e-150` or a new arrival's `w / decay` would exceed
+    /// `1e300`.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    decay: f64,
     /// Learned rows since the stream began, until the commit.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     learned: u32,
@@ -633,6 +640,7 @@ impl Start {
     fn new() -> Self {
         Self {
             rows: Vec::new(),
+            decay: 1.0,
             learned: 0,
             tried: 0,
             kept: 1.0,
@@ -1097,9 +1105,6 @@ impl Tobit {
         if s.done {
             return;
         }
-        for row in s.rows.chunks_exact_mut(width) {
-            row[width - 1] *= lam;
-        }
         for v in s.frozen_gram.iter_mut().chain(s.frozen_score.iter_mut()) {
             *v *= lam;
         }
@@ -1111,13 +1116,28 @@ impl Tobit {
                 s.kept_mid *= lam;
             }
         }
+        // O(1) running decay factor on buffered row weights: only scan the
+        // buffer when `decay * lam` drops below `1e-150` (renormalizing back
+        // to `1.0` without premature underflow).
+        if !s.rows.is_empty() {
+            let next = s.decay * lam;
+            if next >= 1e-150 && next.is_finite() {
+                s.decay = next;
+            } else {
+                let dropped = self.renormalize_buffer(j, lam);
+                if dropped && !self.started(j) {
+                    self.recompute_exact_weights(j);
+                }
+            }
+        }
         // Amortized O(1) probe: once an eighth of the buffer has faded below
         // `ε` of the buffer's total weight, compact out all negligible rows.
+        let s = &self.start[j];
         let held = s.held(width) as usize;
         if held > 0 {
             let probe = (held / 8).min(held - 1);
             let total = self.w_target[j] + s.frozen_w;
-            let probe_w = s.rows[probe * width + width - 1];
+            let probe_w = s.rows[probe * width + width - 1] * s.decay;
             if probe_w == 0.0 || probe_w < f64::EPSILON * total {
                 self.prune_negligible(j);
             }
@@ -1309,6 +1329,9 @@ impl Tobit {
                     && s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
                     && non_negative(&s.frozen_exact)
                     && non_negative(&s.frozen_w)
+                    && s.decay.is_finite()
+                    && s.decay > 0.0
+                    && s.decay <= 1.0
                     && (0.0..=1.0).contains(&s.kept)
                     && (0.0..=1.0).contains(&s.kept_mid)
                     && s.held_kinds <= 0x0f

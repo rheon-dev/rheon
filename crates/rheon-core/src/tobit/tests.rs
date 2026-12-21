@@ -268,10 +268,12 @@ fn the_batch_fit_meets_its_optimality_conditions() {
         two: false,
     };
     let mut wk = fit::Work::default();
-    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, None, 300.0, &mut wk) else {
+    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, 1.0, None, 300.0, &mut wk) else {
         panic!("no fit");
     };
-    let f = |q: &[f64]| fit::evaluate(&d, &buf, None, q, false, &mut fit::Work::default()).unwrap();
+    let f = |q: &[f64]| {
+        fit::evaluate(&d, &buf, 1.0, None, q, false, &mut fit::Work::default()).unwrap()
+    };
     let h = 1e-6;
     for i in 0..4 {
         let (mut a, mut b) = (psi.clone(), psi.clone());
@@ -302,7 +304,7 @@ fn the_batch_fit_meets_its_optimality_conditions() {
             );
         }
     }
-    let lev = fit::leverage(&d, &buf, &psi, &info, &mut wk).unwrap();
+    let lev = fit::leverage(&d, &buf, 1.0, &psi, &info, &mut wk).unwrap();
     assert!((lev.edf - 4.0).abs() < 1e-10, "{}", lev.edf);
     let mut h_max = 0.0_f64;
     for row in buf.chunks_exact(d.width()) {
@@ -342,21 +344,21 @@ fn a_fit_with_no_maximum_or_no_information_is_named() {
         })
         .collect();
     assert_eq!(
-        fit::fit(&d, &on_a_line, None, 40.0, &mut wk),
+        fit::fit(&d, &on_a_line, 1.0, None, 40.0, &mut wk),
         fit::Fit::NotConverged
     );
     let all_left: Vec<f64> = (0..40)
         .flat_map(|_| [normal(&mut s), -1.0, LEFT, 1.0])
         .collect();
     assert_eq!(
-        fit::fit(&d, &all_left, None, 40.0, &mut wk),
+        fit::fit(&d, &all_left, 1.0, None, 40.0, &mut wk),
         fit::Fit::NotIdentified
     );
     let constant: Vec<f64> = (0..40)
         .flat_map(|_| [2.0, normal(&mut s) + 3.0, EXACT, 1.0])
         .collect();
     assert_eq!(
-        fit::fit(&d, &constant, None, 40.0, &mut wk),
+        fit::fit(&d, &constant, 1.0, None, 40.0, &mut wk),
         fit::Fit::NotIdentified
     );
 }
@@ -380,7 +382,7 @@ fn the_one_pass_fit_follows_the_batch_fit() {
             let buf = buffer(&rows, lo, hi);
             let d = m.cfg.design();
             let fit::Fit::Converged { psi, info, .. } =
-                fit::fit(&d, &buf, None, 4000.0, &mut fit::Work::default())
+                fit::fit(&d, &buf, 1.0, None, 4000.0, &mut fit::Work::default())
             else {
                 panic!("no fit");
             };

@@ -464,6 +464,7 @@ impl Work {
 pub(super) fn evaluate(
     d: &Design,
     rows: &[f64],
+    decay: f64,
     frozen: Option<Frozen<'_>>,
     psi: &[f64],
     deriv: bool,
@@ -483,7 +484,8 @@ pub(super) fn evaluate(
     }
     let mut f = 0.0;
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let v = raw_v * decay;
         if v == 0.0 {
             continue;
         }
@@ -560,6 +562,7 @@ pub(super) fn evaluate(
 pub(super) fn sums(
     d: &Design,
     rows: &[f64],
+    decay: f64,
     b: &[f64],
     gram: &mut [f64],
     score: &mut [f64],
@@ -569,7 +572,8 @@ pub(super) fn sums(
     let theta = b[d.p()];
     let (mut exact, mut all) = (0.0, 0.0);
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let v = raw_v * decay;
         if v == 0.0 {
             continue;
         }
@@ -794,11 +798,12 @@ pub(super) enum Fit {
 /// The start of a batch fit: `θ = 1/s` and the intercept `m/s`, `m` and
 /// `s` the weighted mean and spread of the rows' `t` (the other slopes 0);
 /// `s` of 1 where the rows have no spread.
-fn start(d: &Design, rows: &[f64]) -> Vec<f64> {
+fn start(d: &Design, rows: &[f64], decay: f64) -> Vec<f64> {
     let (mut w, mut m, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
     for row in rows.chunks_exact(d.width()) {
         // A bracket's midpoint stands for its value.
-        let (_, t1, t2, _, v) = d.parts(row);
+        let (_, t1, t2, _, raw_v) = d.parts(row);
+        let v = raw_v * decay;
         let t = 0.5 * (t1 + t2);
         if v > 0.0 {
             w += v;
@@ -825,17 +830,18 @@ fn start(d: &Design, rows: &[f64]) -> Vec<f64> {
 pub(super) fn fit(
     d: &Design,
     rows: &[f64],
+    decay: f64,
     frozen: Option<Frozen<'_>>,
     scale: f64,
     wk: &mut Work,
 ) -> Fit {
     let np = d.np();
     let p = d.p();
-    let mut psi = start(d, rows);
+    let mut psi = start(d, rows, decay);
     let tol = DECREMENT * scale;
     let mut l = Vec::new();
     for pass in 1..=PASSES {
-        let Some(f) = evaluate(d, rows, frozen, &psi, true, wk) else {
+        let Some(f) = evaluate(d, rows, decay, frozen, &psi, true, wk) else {
             return Fit::NotConverged;
         };
         if !factor(&wk.info, np, &mut l) || !informed(&l, &wk.yard, np) {
@@ -878,7 +884,7 @@ pub(super) fn fit(
             }
             if wk.trial[p] > 0.0 {
                 let trial = wk.trial.clone();
-                if let Some(ft) = evaluate(d, rows, frozen, &trial, false, wk)
+                if let Some(ft) = evaluate(d, rows, decay, frozen, &trial, false, wk)
                     && ft >= f - slack
                 {
                     psi = trial;
@@ -903,6 +909,7 @@ pub(super) fn fit(
 pub(super) fn leverage(
     d: &Design,
     rows: &[f64],
+    decay: f64,
     psi: &[f64],
     info: &[f64],
     wk: &mut Work,
@@ -921,7 +928,8 @@ pub(super) fn leverage(
     let (mut s, mut s2) = (0.0_f64, 0.0_f64);
     let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let v = raw_v * decay;
         s += v;
         s2 += v * v;
         if v <= 0.0 {

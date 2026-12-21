@@ -174,10 +174,10 @@ fn a_null_target_adds_no_row() {
     assert_eq!(m.start[1].rows.len(), 0);
     assert_eq!(m.start[0].held(4), 10);
     assert_eq!(m.w_target[1], 0.0);
-    let w0 = m.start[0].rows[3];
+    let w0 = m.start[0].rows[3] * m.start[0].decay;
     m.step(&[0.0], &[Some(1.0), Some(1.0)], 10.0, 0.0);
     assert_eq!(m.start[0].held(4), 10);
-    assert_eq!(m.start[0].rows[3], 0.5 * w0);
+    assert_eq!(m.start[0].rows[3] * m.start[0].decay, 0.5 * w0);
 }
 
 /// PLAN 856: an all-one-sided stream (every row left-censored at varying
@@ -316,14 +316,14 @@ fn all_one_sided_streams_never_take_a_runaway_start() {
             .flat_map(|_| [1.0 + lcg(&mut s), normal(&mut s), fit::LEFT, 1.0])
             .collect();
         assert_eq!(
-            fit::fit(&d, &rows_pos_x, None, 100.0, &mut wk),
+            fit::fit(&d, &rows_pos_x, 1.0, None, 100.0, &mut wk),
             fit::Fit::NotConverged
         );
         let rows_pos_l: Vec<f64> = (0..100)
             .flat_map(|_| [normal(&mut s), 1.0 + lcg(&mut s), fit::LEFT, 1.0])
             .collect();
         assert_eq!(
-            fit::fit(&d, &rows_pos_l, None, 100.0, &mut wk),
+            fit::fit(&d, &rows_pos_l, 1.0, None, 100.0, &mut wk),
             fit::Fit::NotConverged
         );
     }
@@ -516,7 +516,7 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
     // Exact full-buffer batch MLE before sliding.
     let mut wk = fit::Work::default();
     let fit::Fit::Converged { psi: full_psi, .. } =
-        fit::fit(&d, &full_rows, None, 120.0, &mut wk)
+        fit::fit(&d, &full_rows, 1.0, None, 120.0, &mut wk)
     else {
         panic!("full buffer did not converge");
     };
@@ -548,7 +548,7 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
         exact: s.frozen_exact,
     };
     let fit::Fit::Converged { psi: slid_psi, .. } =
-        fit::fit(&d, &s.rows, Some(fz), 120.0, &mut wk)
+        fit::fit(&d, &s.rows, s.decay, Some(fz), 120.0, &mut wk)
     else {
         panic!("slid buffer did not converge");
     };
@@ -565,4 +565,164 @@ fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
         m.start[0].frozen_score.iter().any(|&v| v != 0.0),
         "once exact rows are exhausted, censored rows are frozen into frozen_score"
     );
+}
+
+/// PLAN 828: O(1) running decay factor on `tobit`'s refit buffer:
+/// (1) matches direct per-row decay to machine rounding on buffered fits,
+/// (2) renormalizes cleanly across `decay < 1e-150` stretches and huge gaps,
+/// (3) guards extreme arrivals (`w / decay > 1e300`) via renormalization
+///     without corrupting `exact_w`/`exact_w2`, and
+/// (4) continues bit-for-bit across save/restore mid-decay.
+#[test]
+fn buffer_decay_factor_renormalizes_guards_bounds_and_round_trips() {
+    // 1. Direct equivalence against explicitly decayed weights + save/restore
+    //    continuity mid-decay (while `s.decay < 1.0`).
+    let half_life = 20.0;
+    let c = TobitCfg {
+        decay: Decay::Halflife(half_life),
+        ..cfg(2, Some(0.0), None)
+    };
+    let rows = stream(2, 120, 828, Some(0.0), None);
+    let mut m = Tobit::new(c.clone()).unwrap();
+    for (x, y) in &rows[..15] {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    assert!(!m.start[0].done);
+    assert!(
+        m.start[0].decay > 0.0 && m.start[0].decay < 1.0,
+        "expected active running decay factor while buffering, got {}",
+        m.start[0].decay
+    );
+
+    // Build explicit manually decayed buffer for the first 15 rows and compare
+    // every row's effective weight `stored_w * decay` against `0.5^(age/h)`.
+    let d = m.cfg.design();
+    let width = d.width();
+    let decay = m.start[0].decay;
+    let mut explicit = Vec::new();
+    for (i, (x, y)) in rows[..15].iter().enumerate() {
+        let age = (14 - i) as f64;
+        let w_exp = 0.5_f64.powf(age / half_life);
+        let row = &m.start[0].rows[i * width..(i + 1) * width];
+        let w_got = row[width - 1] * decay;
+        assert!(
+            (w_got - w_exp).abs() < 1e-13 * w_exp,
+            "row {i}: got={w_got} exp={w_exp}"
+        );
+        let (t, kind) = if *y <= 0.0 {
+            (0.0, fit::LEFT)
+        } else {
+            (*y, fit::EXACT)
+        };
+        explicit.extend_from_slice(x);
+        explicit.extend_from_slice(&[t, kind, w_exp]);
+    }
+    let mut wk = fit::Work::default();
+    let fit::Fit::Converged { psi: psi_got, .. } =
+        fit::fit(&d, &m.start[0].rows, decay, None, m.w_target[0], &mut wk)
+    else {
+        panic!("buffered fit did not converge");
+    };
+    let fit::Fit::Converged { psi: psi_exp, .. } =
+        fit::fit(&d, &explicit, 1.0, None, m.w_target[0], &mut wk)
+    else {
+        panic!("explicit fit did not converge");
+    };
+    for (a, b) in psi_got.iter().zip(&psi_exp) {
+        assert!(
+            (a - b).abs() < 1e-12 * (1.0 + a.abs()),
+            "{psi_got:?} vs {psi_exp:?}"
+        );
+    }
+
+    // Save/restore mid-decay must continue bit-for-bit identically.
+    let saved = m.state();
+    let mut restored = Tobit::restore(&saved).unwrap();
+    assert_eq!(
+        restored.start[0].decay.to_bits(),
+        m.start[0].decay.to_bits()
+    );
+    for (x, y) in &rows[15..] {
+        let s1 = m.step(x, &[Some(*y)], 1.0, 1.0);
+        let s2 = restored.step(x, &[Some(*y)], 1.0, 1.0);
+        assert_eq!(s1.pred[0].to_bits(), s2.pred[0].to_bits());
+    }
+    assert_eq!(
+        m.coefficients()[0]
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        restored.coefficients()[0]
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+
+    // 2. Long decay stretch crossing `1e-150` multiple times (650 steps at
+    //    `half_life = 1.0` -> `0.5^500 ≈ 3e-151`), plus a single huge gap where
+    //    `lam == 0.0`: `decay` stays in `[1e-150, 1.0]`, all weights finite,
+    //    and recovery succeeds once exact rows arrive.
+    let mut long = Tobit::new(TobitCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg(1, Some(0.0), None)
+    })
+    .unwrap();
+    let mut seed = 8281_u64;
+    let mut renorms = 0usize;
+    let mut prev_decay = 1.0;
+    for _ in 0..650 {
+        let x = normal(&mut seed);
+        long.step(&[x], &[Some(0.0)], 1.0, 1.0);
+        let d_cur = long.start[0].decay;
+        assert!(
+            (1e-150..=1.0).contains(&d_cur) && d_cur.is_finite(),
+            "decay out of bounds: {d_cur}"
+        );
+        if d_cur > prev_decay {
+            renorms += 1;
+        }
+        prev_decay = d_cur;
+        for r in long.start[0].rows.chunks_exact(long.cfg.design().width()) {
+            assert!(r[r.len() - 1].is_finite() && r[r.len() - 1] > 0.0);
+        }
+    }
+    assert!(
+        renorms >= 1,
+        "expected at least one renormalization across 650 half-lives"
+    );
+
+    // Huge gap (`d_clock = 2000` at `half_life = 1.0` -> `lam == 0.0`) clears
+    // faded buffer cleanly and resets `decay = 1.0`.
+    long.step(&[0.5], &[Some(0.0)], 2_000.0, 1.0);
+    assert_eq!(long.start[0].decay, 1.0);
+    assert_eq!(long.start[0].held(long.cfg.design().width()), 1);
+
+    // 3. Extreme weight guard (`w / decay > 1e300` or `!is_finite()`):
+    //    simulate a state whose `decay = 1e-250` with an old row whose weight
+    //    underflows on renorm (`1e-100 * 1e-250 == 0`) plus a surviving row,
+    //    then feed an exact row with `w = 1e80` (within `INPUT_BOUND = 1e100`,
+    //    but `w / decay = 1e330` overflows). Renormalization triggers, `decay`
+    //    resets to `1.0`, stored weights stay finite, and `exact_w` preserves
+    //    the newly arrived exact row's weight.
+    let mut extreme = Tobit::new(TobitCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg(1, Some(0.0), None)
+    })
+    .unwrap();
+    extreme.step(&[0.2], &[Some(1.5)], 1.0, 1e-100);
+    extreme.step(&[0.4], &[Some(1.8)], 0.0, 1.0);
+    extreme.start[0].decay = 1e-250;
+    extreme.step(&[-0.5], &[Some(2.0)], 0.0, 1e80);
+    assert_eq!(extreme.start[0].decay, 1.0);
+    assert_eq!(extreme.exact_w[0], 1e80);
+    assert_eq!(extreme.start[0].held(extreme.cfg.design().width()), 2);
+    assert!(extreme.start[0].rows.iter().all(|v| v.is_finite()));
+    // Check restored validation refuses damaged `decay`.
+    let mut bad = extreme.clone();
+    bad.start[0].decay = 0.0;
+    assert!(Tobit::restore(&bad.state()).is_err());
+    bad.start[0].decay = 2.0;
+    assert!(Tobit::restore(&bad.state()).is_err());
+    bad.start[0].decay = f64::NAN;
+    assert!(Tobit::restore(&bad.state()).is_err());
 }

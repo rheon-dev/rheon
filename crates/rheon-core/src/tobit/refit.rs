@@ -36,6 +36,21 @@ impl Tobit {
         let d = self.cfg.design();
         if !self.start[j].done {
             let started = self.started(j);
+            let mut dropped_on_renorm = false;
+            let stored_w = {
+                let decay = self.start[j].decay;
+                if decay == 1.0 {
+                    w
+                } else {
+                    let v = w / decay;
+                    if v.is_finite() && v <= 1e300 {
+                        v
+                    } else {
+                        dropped_on_renorm = self.renormalize_buffer(j, 1.0);
+                        w
+                    }
+                }
+            };
             let s = &mut self.start[j];
             let bit = kind_bit(kind);
             let was_one_sided = s.held_kinds == 2 || s.held_kinds == 4;
@@ -45,11 +60,14 @@ impl Tobit {
             s.held_kinds |= bit;
             s.rows.extend_from_slice(&f[..d.nf]);
             if d.two {
-                s.rows.extend_from_slice(&[t, t2, kind, w]);
+                s.rows.extend_from_slice(&[t, t2, kind, stored_w]);
             } else {
-                s.rows.extend_from_slice(&[t, kind, w]);
+                s.rows.extend_from_slice(&[t, kind, stored_w]);
             }
             s.learned = s.learned.saturating_add(1);
+            if dropped_on_renorm && !started {
+                self.recompute_exact_weights(j);
+            }
         }
         if self.started(j) {
             self.recurse(j, f, (t, t2), kind, w);
@@ -64,6 +82,57 @@ impl Tobit {
         }
     }
 
+    /// Rescale every buffered row's stored weight by `s.decay * lam` and reset
+    /// `s.decay = 1.0`, dropping rows whose rescaled weight underflows to zero
+    /// or is not finite. Returns whether any row was dropped.
+    pub(super) fn renormalize_buffer(&mut self, j: usize, lam: f64) -> bool {
+        let d = self.cfg.design();
+        let width = d.width();
+        let s = &mut self.start[j];
+        let old_decay = s.decay;
+        let n = s.rows.len() / width;
+        let mut dst = 0usize;
+        let mut kept_kinds = 0u8;
+        let mut dropped_any = false;
+        for src in 0..n {
+            let off = src * width;
+            let rw = (s.rows[off + width - 1] * old_decay) * lam;
+            if rw > 0.0 && rw.is_finite() {
+                kept_kinds |= kind_bit(s.rows[off + width - 2]);
+                if dst != src {
+                    s.rows.copy_within(off..off + width, dst * width);
+                }
+                s.rows[dst * width + width - 1] = rw;
+                dst += 1;
+            } else {
+                dropped_any = true;
+            }
+        }
+        s.rows.truncate(dst * width);
+        s.held_kinds = kept_kinds;
+        s.decay = 1.0;
+        dropped_any
+    }
+
+    /// Recompute `exact_w[j]` and `exact_w2[j]` from surviving buffered exact
+    /// rows (used before a target has taken its first fit after rows are
+    /// evicted or underflow).
+    pub(super) fn recompute_exact_weights(&mut self, j: usize) {
+        let width = self.cfg.design().width();
+        let s = &self.start[j];
+        let decay = s.decay;
+        let (mut ex_w, mut ex_w2) = (0.0, 0.0);
+        for r in s.rows.chunks_exact(width) {
+            if r[width - 2] == fit::EXACT {
+                let rw = r[width - 1] * decay;
+                ex_w += rw;
+                ex_w2 += rw * rw;
+            }
+        }
+        self.exact_w[j] = ex_w;
+        self.exact_w2[j] = ex_w2;
+    }
+
     /// Under decay, free buffered rows whose decayed weight has fallen below
     /// the rounding of the buffer's total (`w < ε Σw`), which no refit can
     /// read. While no fit has been taken, keep `exact_w`/`exact_w2` aligned
@@ -76,7 +145,8 @@ impl Tobit {
         if s.done || s.rows.is_empty() {
             return;
         }
-        let held_w: f64 = s.rows.chunks_exact(width).map(|r| r[width - 1]).sum();
+        let decay = s.decay;
+        let held_w: f64 = s.rows.chunks_exact(width).map(|r| r[width - 1] * decay).sum();
         let total = held_w.max(self.w_target[j]) + s.frozen_w;
         let cut = f64::EPSILON * total;
         let n = s.rows.len() / width;
@@ -85,7 +155,7 @@ impl Tobit {
         let mut dropped_any = false;
         for src in 0..n {
             let off = src * width;
-            let rw = s.rows[off + width - 1];
+            let rw = s.rows[off + width - 1] * decay;
             if rw > 0.0 && rw >= cut {
                 kept_kinds |= kind_bit(s.rows[off + width - 2]);
                 if dst != src {
@@ -101,17 +171,11 @@ impl Tobit {
         }
         s.rows.truncate(dst * width);
         s.held_kinds = kept_kinds;
+        if dst == 0 {
+            s.decay = 1.0;
+        }
         if !started {
-            let (mut ex_w, mut ex_w2) = (0.0, 0.0);
-            for r in s.rows.chunks_exact(width) {
-                if r[width - 2] == fit::EXACT {
-                    let rw = r[width - 1];
-                    ex_w += rw;
-                    ex_w2 += rw * rw;
-                }
-            }
-            self.exact_w[j] = ex_w;
-            self.exact_w2[j] = ex_w2;
+            self.recompute_exact_weights(j);
         }
     }
 
@@ -176,14 +240,19 @@ impl Tobit {
         }
         let unit = self.unit(j);
         let s = &self.start[j];
-        let held_w: f64 = s.rows.chunks_exact(d.width()).map(|r| d.parts(r).4).sum();
+        let decay = s.decay;
+        let held_w: f64 = s
+            .rows
+            .chunks_exact(d.width())
+            .map(|r| d.parts(r).4 * decay)
+            .sum();
         let scale = (held_w + s.frozen_w).max(unit);
         let frozen = (s.frozen > 0).then(|| Frozen {
             gram: &s.frozen_gram,
             score: &s.frozen_score,
             exact: s.frozen_exact,
         });
-        let result = fit::fit(&d, &s.rows, frozen, scale, &mut self.work.fit);
+        let result = fit::fit(&d, &s.rows, decay, frozen, scale, &mut self.work.fit);
         let at_room = self.start[j].held(d.width()) >= room;
         match result {
             Fit::Converged { psi, info, passes } => {
@@ -194,7 +263,7 @@ impl Tobit {
                     true
                 } else {
                     let n = s.held(d.width()) as usize;
-                    fit::leverage(&d, &s.rows, &psi, &info, &mut self.work.fit)
+                    fit::leverage(&d, &s.rows, s.decay, &psi, &info, &mut self.work.fit)
                         .is_some_and(|lev| lev.settled(n))
                 };
                 let replay = if had {
@@ -283,8 +352,12 @@ impl Tobit {
     fn drop_oldest(&mut self, j: usize, d: &Design, block: usize) {
         let width = d.width();
         let s = &mut self.start[j];
+        let decay = s.decay;
         let n = block.min(s.rows.len() / width);
         s.rows.drain(..n * width);
+        if s.rows.is_empty() {
+            s.decay = 1.0;
+        }
         s.dropped = s.dropped.saturating_add(n as u32);
         let (mut ex_w, mut ex_w2, mut all_w, mut all_w2) = (0.0, 0.0, 0.0, 0.0);
         let mut kept_kinds = 0u8;
@@ -292,7 +365,7 @@ impl Tobit {
             self.kish.clear(j);
         }
         for r in s.rows.chunks_exact(width) {
-            let rw = r[width - 1];
+            let rw = r[width - 1] * decay;
             all_w += rw;
             all_w2 += rw * rw;
             kept_kinds |= kind_bit(r[width - 2]);
@@ -333,7 +406,15 @@ impl Tobit {
         let mut score = s.frozen_score.clone();
         gram.resize(np * (np + 1) / 2, 0.0);
         score.resize(np, 0.0);
-        let (exact, _) = fit::sums(d, &s.rows, &b, &mut gram, &mut score, &mut self.work.w);
+        let (exact, _) = fit::sums(
+            d,
+            &s.rows,
+            s.decay,
+            &b,
+            &mut gram,
+            &mut score,
+            &mut self.work.w,
+        );
         self.exact[j] = exact + s.frozen_exact;
         self.gram[j] = gram;
         self.score[j] = score;
@@ -362,6 +443,7 @@ impl Tobit {
             s.frozen_gram = vec![0.0; np * (np + 1) / 2];
             s.frozen_score = vec![0.0; np];
         }
+        let decay = s.decay;
         let exact_avail = s
             .rows
             .chunks_exact(width)
@@ -391,6 +473,7 @@ impl Tobit {
                 let (exact, all) = fit::sums(
                     d,
                     &s.rows[off..off + width],
+                    decay,
                     b,
                     &mut s.frozen_gram,
                     &mut s.frozen_score,
@@ -408,6 +491,9 @@ impl Tobit {
         }
         s.rows.truncate(dst * width);
         s.held_kinds = kept_kinds;
+        if dst == 0 {
+            s.decay = 1.0;
+        }
         s.frozen = s.frozen.saturating_add(n as u32);
     }
 }

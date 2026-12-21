@@ -412,10 +412,10 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         rows.extend_from_slice(&[x1, x2, y - half, y + half, fit::INTERVAL, 1.0]);
     }
     let mut wk = fit::Work::default();
-    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &rows, None, 24.0, &mut wk) else {
+    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &rows, 1.0, None, 24.0, &mut wk) else {
         panic!("expected narrow-bracket buffer to converge");
     };
-    let lev = fit::leverage(&d, &rows, &psi, &info, &mut wk).unwrap();
+    let lev = fit::leverage(&d, &rows, 1.0, &psi, &info, &mut wk).unwrap();
     // Sum of leverages equals `np` (4) for an unpenalized converged fit.
     assert!(
         (lev.edf - np as f64).abs() < 1e-11,
@@ -495,7 +495,7 @@ fn a_batch_fit_crossing_the_narrow_bracket_cut_converges() {
             .zip(&ys)
             .flat_map(|(&x, &y)| [x, y - 0.5 * delta, y + 0.5 * delta, fit::INTERVAL, 1.0])
             .collect();
-        let got = fit::fit(&d, &rows, None, 40.0, &mut wk);
+        let got = fit::fit(&d, &rows, 1.0, None, 40.0, &mut wk);
         assert!(
             matches!(got, fit::Fit::Converged { .. }),
             "all-|m|<=1 ratio={ratio:.9}: {got:?}"
@@ -537,7 +537,7 @@ fn a_batch_fit_crossing_the_narrow_bracket_cut_converges() {
                     .zip(&ys)
                     .flat_map(|(&x, &y)| [x, y - 0.5 * delta, y + 0.5 * delta, fit::INTERVAL, 1.0])
                     .collect();
-                let got = fit::fit(&d, &rows, None, 40.0, &mut wk);
+                let got = fit::fit(&d, &rows, 1.0, None, 40.0, &mut wk);
                 assert!(
                     matches!(got, fit::Fit::Converged { .. }),
                     "y_off={y_off} seed={s_idx} ratio={ratio:.7}: {got:?}"
@@ -758,12 +758,12 @@ fn brackets_a_line_threads_have_no_maximum() {
                 .collect()
         };
         assert_eq!(
-            fit::fit(&d, &rows(false), None, n as f64, &mut wk),
+            fit::fit(&d, &rows(false), 1.0, None, n as f64, &mut wk),
             fit::Fit::NotConverged,
             "{n} rows"
         );
         if n >= 4 {
-            let got = fit::fit(&d, &rows(true), None, n as f64, &mut wk);
+            let got = fit::fit(&d, &rows(true), 1.0, None, n as f64, &mut wk);
             assert!(
                 matches!(got, fit::Fit::Converged { .. }),
                 "{n} rows: {got:?}"
