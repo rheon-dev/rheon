@@ -345,3 +345,46 @@ fn interval_rows_alone_find_the_truth() {
         assert!((c - w).abs() < 0.05, "{coef:?}");
     }
 }
+
+/// Brackets a line threads have a likelihood that rises as `σ → 0` and
+/// no maximum: every row ends deep inside its bracket, where its score and
+/// its information both fade, so the decrement falls under its cut long
+/// before `θ` stops. The fit is named not converged, not taken at an
+/// information of `1e-15` of what its rows carry: from there the one-pass
+/// recursion solved sums whose pivots were at the rounding, and a last-bit
+/// difference in the platform's `exp` moved `ψ` by `1e-4` (CI run
+/// 50703428111's Windows legs, PLAN 876). Brackets that no line threads,
+/// every other one a unit higher, have a maximum, and it is taken.
+#[test]
+fn brackets_a_line_threads_have_no_maximum() {
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: true,
+    };
+    let mut wk = fit::Work::default();
+    for n in [3usize, 4, 6, 10, 40] {
+        let rows = |zigzag: bool| -> Vec<f64> {
+            (0..n)
+                .flat_map(|i| {
+                    let x = i as f64 * 0.7 - 1.0;
+                    let up = if zigzag && i % 2 == 1 { 1.0 } else { 0.0 };
+                    let lo = x - 0.4 + 0.05 * (i % 3) as f64 + up;
+                    [x, lo, x + 0.6 + up, fit::INTERVAL, 1.0]
+                })
+                .collect()
+        };
+        assert_eq!(
+            fit::fit(&d, &rows(false), None, n as f64, &mut wk),
+            fit::Fit::NotConverged,
+            "{n} rows"
+        );
+        if n >= 4 {
+            let got = fit::fit(&d, &rows(true), None, n as f64, &mut wk);
+            assert!(
+                matches!(got, fit::Fit::Converged { .. }),
+                "{n} rows: {got:?}"
+            );
+        }
+    }
+}
