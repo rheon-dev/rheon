@@ -207,6 +207,26 @@ impl Prior<'_> {
         self.kappa.iter().sum()
     }
 
+    /// Whether every class the top-up holds has a probability at the mean
+    /// row under `(θ, β)`: where one has none [`Self::log`] is `−∞`, and
+    /// [`Self::grad_into`] passes the class over.
+    pub(crate) fn scored(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+    ) -> bool {
+        if self.top_up() <= 0.0 {
+            return true;
+        }
+        cats.eval(link, theta, self.eta(beta));
+        self.kappa
+            .iter()
+            .enumerate()
+            .all(|(c, &k)| k <= 0.0 || cats.scored(c))
+    }
+
     /// The prior's log density, up to a constant: `−∞` where a class the
     /// top-up holds has no probability at the mean row.
     pub(crate) fn log(
@@ -499,14 +519,19 @@ pub(crate) const FIT_PASSES: u32 = 100;
 const HALVINGS: u32 = 40;
 
 /// The Newton decrement `g'H⁻¹g`, per unit of the fit's weight, at which a
-/// fit stops: below the rounding of a gradient summed over its rows
-/// (`1e-32` of their weight).
+/// fit stops: above the rounding of a gradient summed over its rows
+/// (`1e-32` of their weight). The stop is itself a comparison of a
+/// rounded value: the decrement there carries about `1e-5` of relative
+/// noise between platforms, so a fit within that of the line (about `4e-6`
+/// of fits, the decrement falling some 25 a pass) can stop a pass apart,
+/// about `1e-10` relative in the fit.
 pub(crate) const DECREMENT_STOP: f64 = 1e-20;
 
-/// The decrement per unit of weight at which a fit whose step no longer
-/// moves it, or no longer raises its objective, is converged: a standard
-/// error's `1e-5` in every direction. Below it a step is judged by the
-/// objective's slope, not its value ([`Problem::fit`]).
+/// The decrement per unit of weight below which a fit whose step no longer
+/// moves it, or whose every halving lets its objective fall, is converged:
+/// a standard error's `1e-5` in every direction. Below it a step is judged
+/// by the objective's slope, not its value ([`Problem::fit`]); the
+/// objective's own rounding bites from about `1e-15`, five decades below.
 const DECREMENT_CONVERGED: f64 = 1e-10;
 
 /// A buffer's rows, each `[x (k), o (where offset), y, w, D]`, read at the
@@ -712,7 +737,8 @@ impl Problem<'_> {
     /// Δ` from `params` mapped as [`apply_step`] maps it: the gradient at
     /// `cand` against the step's velocity in `θ`, `Δθ_0` and `Δβ` and each
     /// increment's `δ` (opening) or `δ e^(tδ/g)` (closing), so `ℓ'(0) =
-    /// g'Δ`. `−∞` where a row has no probability at `cand`.
+    /// g'Δ`. `−∞` where a row, or a class the top-up holds at the mean
+    /// row, has no probability at `cand` (the objective is `−∞` there).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn slope_at(
         &self,
@@ -724,7 +750,9 @@ impl Problem<'_> {
         g: &mut Vec<f64>,
         vel: &mut Vec<f64>,
     ) -> f64 {
-        if !self.gradient(cand, theta, cats, g, None) {
+        if !self.gradient(cand, theta, cats, g, None)
+            || !self.prior.scored(self.link, theta, &cand[self.q..], cats)
+        {
             return f64::NEG_INFINITY;
         }
         let q = self.q;
@@ -741,6 +769,25 @@ impl Problem<'_> {
             vel[j] = vel[j - 1] + gap;
         }
         g.iter().zip(vel.iter()).map(|(a, b)| a * b).sum()
+    }
+
+    /// Whether the objective does not fall along a step near the optimum,
+    /// `params` to `cand` along `Δ = d` ([`Self::fit`]): `ℓ'(0) + ℓ'(t) > 0`,
+    /// `ℓ'(0) = g'Δ = dec`, the trapezoid of its slope, exact for the
+    /// quadratic the objective is there.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn near_step_holds(
+        &self,
+        params: &[f64],
+        cand: &[f64],
+        d: &[f64],
+        dec: f64,
+        theta: &mut Vec<f64>,
+        cats: &mut Cats,
+        g: &mut Vec<f64>,
+        vel: &mut Vec<f64>,
+    ) -> bool {
+        dec + self.slope_at(params, cand, d, theta, cats, g, vel) > 0.0
     }
 
     /// The Newton decrement `g'H⁻¹g` at `params` per unit of the fit's
@@ -819,11 +866,13 @@ impl Problem<'_> {
                 break;
             }
             // Near the optimum the objective's own rounding (that of a sum
-            // over the rows, a few `1e-16` of it) is past what a step can
-            // raise it by, `dec/2`, so a comparison of the two sums decided
-            // at its last bits where the fit stopped, `1e-9` from its
-            // optimum, and the platform's `exp` or the features' order
-            // moved it. There the step is judged by its slopes instead,
+            // over the rows, a few `1e-16` of it) passes what a step can
+            // raise it by, `dec/2`, from a decrement of about `1e-15` of the
+            // weight, so a comparison of the two sums decided at its last
+            // bits where the fit stopped, `1e-9` from its optimum, and the
+            // platform's `exp` or the features' order moved it. From
+            // `DECREMENT_CONVERGED`, five decades above, the step is judged
+            // by its slopes instead,
             // which the gradient resolves to `1e-32` of the weight: the
             // objective `ℓ` does not fall along it where `ℓ'(0) + ℓ'(t) >
             // 0`, `ℓ'(0) = dec`, the trapezoid of its slope, exact for the
@@ -840,9 +889,9 @@ impl Problem<'_> {
                 apply_step(&params, &d, self.q, t, &mut cand);
                 if cand.iter().all(|v| v.is_finite()) {
                     let up = if near {
-                        let s = self
-                            .slope_at(&params, &cand, &d, &mut theta, &mut cats, &mut gs, &mut vel);
-                        dec + s > 0.0
+                        self.near_step_holds(
+                            &params, &cand, &d, dec, &mut theta, &mut cats, &mut gs, &mut vel,
+                        )
                     } else {
                         self.objective(&cand, &mut theta, &mut cats) >= l0
                     };

@@ -658,7 +658,14 @@ functions or window operators, outside the `Moves:` grammar.
   the summed objective no longer rose ended 1e-9 from its optimum at a
   pass the platform's `exp` and the features' order chose (Windows and
   Linux served numbers 3e-12 to 2.6e-10 from macOS's); each now runs on
-  to its decrement stop, the same fit on every platform to its last bits.
+  to its decrement stop, the same fit on every platform but where a
+  platform's last bits put the decrement within 1e-5 of that stop (about
+  4 fits in a million), a pass apart, about 1e-10 relative. A fit the old
+  test called converged at the rounding after 77 to 95 passes (three
+  cloglog fits in 7,560 short streams) now runs to the 100-pass cap, is
+  counted in `solve_failures` and is not installed at that try (15 of
+  those streams count more failures, none fewer); no committed start
+  moved.
   Its start holds the first rows and fits them in a batch at each
   doubling, and ends once they determine the fit (every threshold placed
   to a quarter of a standard error, no row's leverage or the prior's share

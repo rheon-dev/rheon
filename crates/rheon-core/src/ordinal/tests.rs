@@ -327,6 +327,79 @@ fn the_batch_fit_stops_on_its_gradient() {
     }
 }
 
+/// The near band's test holds a step on the objective's side of the
+/// trapezoid: from `ε` short of the optimum along one slope, a step of `m
+/// ε` raises the objective for `m < 2` and lowers it past, and the test
+/// says so on both sides of 2 (two classes: the step maps linearly).
+#[test]
+fn a_step_past_the_optimum_is_refused_near_it() {
+    for link in LINKS {
+        let data = rows(9, 300, link, &[0.7], &[0.2], false);
+        batch_with(&data, link, 1, 2, false, |prob| {
+            let opt = prob.fit(&[0.0; 2]).params;
+            let eps = 1e-4;
+            let p0 = [opt[0], opt[1] - eps];
+            let (mut th, mut cats, mut g, mut vel) =
+                (Vec::new(), Cats::default(), Vec::new(), Vec::new());
+            for (m, holds) in [(1.0, true), (1.9, true), (2.1, false), (3.0, false)] {
+                let d = [0.0, m * eps];
+                let dec = prob.slope_at(&p0, &p0, &d, &mut th, &mut cats, &mut g, &mut vel);
+                assert!(dec > 0.0, "{link:?} {m}: an ascent direction");
+                let cand = [p0[0], p0[1] + d[1]];
+                let got =
+                    prob.near_step_holds(&p0, &cand, &d, dec, &mut th, &mut cats, &mut g, &mut vel);
+                assert_eq!(got, holds, "{link:?}: a step of {m} ε");
+            }
+        });
+    }
+}
+
+/// A candidate where the objective is `−∞` has no slope: a row the
+/// model cannot score there, or a class the top-up holds with no
+/// probability at the mean row (each cloglog, `θ − η` past 709 for the
+/// top class), refuses the step.
+#[test]
+fn a_step_to_where_the_objective_is_minus_infinity_is_refused() {
+    let link = OrdinalLink::Cloglog;
+    let (mut th, mut cats, mut g, mut vel) = (Vec::new(), Cats::default(), Vec::new(), Vec::new());
+    // A row in the top class, its index pushed far down.
+    let data = rows(9, 300, link, &[0.7], &[0.2], false);
+    let (r, x) = data
+        .iter()
+        .enumerate()
+        .find(|(_, (x, y))| *y == 1 && x[0].abs() > 0.5)
+        .map(|(i, (x, _))| (i, x[0]))
+        .unwrap();
+    batch_with(&data, link, 1, 2, false, |prob| {
+        let params = [0.0, 0.0];
+        let cand = [0.0, -2e3 * x.signum()];
+        let d = cand;
+        let s = prob.slope_at(&params, &cand, &d, &mut th, &mut cats, &mut g, &mut vel);
+        assert_eq!(s, f64::NEG_INFINITY, "row {r}");
+    });
+    // Every row in the lowest class, the top class the top-up's alone.
+    let mut seed = 4;
+    let data: Vec<(Vec<f64>, usize)> = (0..200)
+        .map(|_| (vec![1.0 + 0.1 * normal(&mut seed)], 0))
+        .collect();
+    batch_with(&data, link, 1, 2, false, |prob| {
+        let params = [0.0, 0.0];
+        let cand = [0.0, -1e4];
+        let mut c = Cats::default();
+        let mut theta = Vec::new();
+        assert!(
+            data.iter().all(|(x, _)| {
+                fit::thresholds_into(&cand[..1], &mut theta);
+                c.eval(link, &theta, x[0] * cand[1]);
+                c.scored(0)
+            }),
+            "every row scores at the candidate"
+        );
+        let s = prob.slope_at(&params, &cand, &cand, &mut th, &mut cats, &mut g, &mut vel);
+        assert_eq!(s, f64::NEG_INFINITY);
+    });
+}
+
 /// The slope a step near the optimum is judged by is the objective's own
 /// along the step as [`fit::apply_step`] maps it, a gap that closes
 /// (its barrier's factor `e^(tδ/g)`) and one that opens: central
