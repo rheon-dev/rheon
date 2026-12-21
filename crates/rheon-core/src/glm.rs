@@ -322,19 +322,17 @@
 //! (in a simulation of the step at 21 coefficients and a mean near 55, the
 //! guard alone left the Poisson's 90th-percentile seed of 40 17 standard
 //! errors off where a cap of 1 left 3.3, and at `p = 3` it held 8 of 40
-//! seeds under 10 where the cap held all 40). The logit link takes no
-//! guard. Its score is `w (y − μ)`, so `|δ| ≤ q' w`, but `q'` is held by
-//! the ridge only on the slopes and only while their penalty stands: on the
-//! intercept, which carries none, and where the features' spreads have
-//! fallen to nothing, `q'` is bounded by `1/(w W)` alone, and a row scored
-//! near the link's clip (`W` near 0) moves its own `η` by up to about
-//! `1/G₀₀`. Over 960 seeded streams (3 and 21 coefficients, means down to
-//! `e^−7`, 0/1 and fractional targets) the Fisher step passed `|β|` 10 on
-//! none; the case that did is a row after a history of less than one row,
-//! which starts the target again (below). A surprising row after 6 to 8
-//! half-lives, short of that line, costs a transient: about 0.11 to 0.14
-//! excess log loss over the next 50 rows served, against 0.03 with the step
-//! held to 1.
+//! seeds under 10 where the cap held all 40). Under the binomial family
+//! (logit, probit and complementary log-log), once the start's cap no
+//! longer holds the target, any row whose Fisher step would move `η` by
+//! more than [`WAITING_CAP`] (1) lands instead on the clip-bounded 1D
+//! proximal root `u − η − w q · score(u, y) = 0` for raw `y ∈ [0, 1]`
+//! (`q = q'/(1 − c q')`), still held to `max_step`, leaving `G` unchanged.
+//! On informed streams every row stays inside `|δ| ≤ 1`, so the Fisher
+//! step stands bit-exact; after a low-information gap of 6 to 8 half-lives
+//! (short of the restart threshold), the proximal root cuts the post-gap
+//! excess log-loss transient across all three links without stalling
+//! recovery after a regime shift.
 //!
 //! **The curvature at the fit.** Under the log link of a family whose
 //! variance is `μᵖ`, once the start is over, each learned row re-reads the
@@ -3011,7 +3009,7 @@ impl Glm {
         j: usize,
         c: f64,
         s: f64,
-        target: Option<Target>,
+        guard: Option<RowGuard>,
         second: Option<SecondOrder>,
         curv: Option<f64>,
     ) -> bool {
@@ -3083,7 +3081,7 @@ impl Glm {
         let along: f64 = x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
         // `mult` multiplies the solved step: 1 where it is the score's own,
         // `s'` where it is `a'`; `qp` is `q' = x̃'a'`.
-        let (mult, moved, qp, target) = match second {
+        let (mult, moved, qp, guard) = match second {
             Some(so) => {
                 let over = sigma.map(|s| work.soften(s));
                 let p0 = if was_held {
@@ -3097,13 +3095,15 @@ impl Glm {
                 }
                 let half = 0.5 * so.mu2 * v;
                 let s2 = s - so.w * half;
-                // The exact step reads the same row: its target is `y −
-                // Δ/w`, which only the step's root reads (it can be below
-                // 0, and the support was the raw target's).
-                let target = target.map(|t| Target { y: t.y - half, ..t });
-                (s2, s2 * along, along, target)
+                // Under the log link the exact step reads the same row: its
+                // target is `y − Δ/w`, which only the step's root reads (it
+                // can be below 0, and the support was the raw target's).
+                // Under the binomial family the proximal root reads raw
+                // `y ∈ [0, 1]`.
+                let guard = guard.map(|g| g.with_second_order(half));
+                (s2, s2 * along, along, guard)
             }
-            None => (1.0, along, along / s, target),
+            None => (1.0, along, along / s, guard),
         };
         // While the target's refit waits, its rows are held to the start's
         // cap as well: the refit replaces what they leave, and the
@@ -3126,17 +3126,17 @@ impl Glm {
             refit[j].cut_step = moved.abs() > WAITING_CAP;
         }
         let mut scale = if capped { cap / moved.abs() } else { 1.0 };
-        // The exact step under the log link, on the rows the start's cap
-        // does not hold: an upward row lands on its own proximal root (at
-        // a variance power above 2, only one whose step would pass `ln y`),
-        // still held to the cap.
+        // The exact row step on rows the start's cap does not hold: under the
+        // log link an upward row lands on its proximal root (at a variance
+        // power above 2, only one whose step would pass `ln y`); under the
+        // binomial family any row whose Fisher step exceeds `WAITING_CAP`
+        // lands on its clip-bounded proximal root, still held to the cap.
         #[cfg(test)]
-        let target = target.filter(|_| !work.unguarded);
-        if let Some(t) = target.filter(|_| !waiting && moved > 0.0)
-            && let Some(delta) = t.exact(scale * moved, qp, c)
+        let guard = guard.filter(|_| !work.unguarded);
+        if let Some(g) = guard.filter(|_| !waiting)
+            && let Some(next_scale) = g.scale(moved, cap, capped, scale, qp, c)
         {
-            let exact = delta / moved;
-            scale = if capped { exact.min(scale) } else { exact };
+            scale = next_scale;
             work.guarded += 1;
         }
         let scale = scale * mult;
@@ -3607,6 +3607,79 @@ fn row_variance(qp: f64, c: f64, a_after: &[f64], pen: &[f64], p0: f64, rho: f64
     v.min(ADAPTIVE_H_CUT)
 }
 
+/// A learned row's proximal step guard on the Fisher path: under the log
+/// link for power-variance families ([`Target`]), and under the binomial
+/// family on any row whose Fisher step exceeds [`WAITING_CAP`].
+#[derive(Debug, Clone, Copy)]
+enum RowGuard {
+    LogPower(Target),
+    Binomial {
+        link: GlmLink,
+        eta: f64,
+        y: f64,
+        w: f64,
+    },
+}
+
+impl RowGuard {
+    fn for_row(fam: &Family, wk: &Working, y: f64, w: f64, log_power: f64) -> Option<Self> {
+        if power_log_link(fam) {
+            Some(Self::LogPower(Target {
+                eta: wk.eta,
+                mu: wk.mu,
+                y,
+                w,
+                p: log_power,
+            }))
+        } else if fam.family == GlmFamily::Binomial
+            && matches!(
+                fam.link,
+                GlmLink::Logit | GlmLink::Probit | GlmLink::CLogLog
+            )
+        {
+            Some(Self::Binomial {
+                link: fam.link,
+                eta: wk.eta,
+                y,
+                w,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn with_second_order(self, half: f64) -> Self {
+        match self {
+            Self::LogPower(t) => Self::LogPower(Target { y: t.y - half, ..t }),
+            // Binomial proximal root solves against raw `y ∈ [0, 1]`.
+            Self::Binomial { .. } => self,
+        }
+    }
+
+    /// Replacement step multiplier `scale` when the guard fires, else `None`.
+    fn scale(self, moved: f64, cap: f64, capped: bool, scale: f64, qp: f64, c: f64) -> Option<f64> {
+        match self {
+            Self::LogPower(t) if moved > 0.0 => {
+                let delta = t.exact(scale * moved, qp, c)?;
+                let exact = delta / moved;
+                Some(if capped { exact.min(scale) } else { exact })
+            }
+            Self::Binomial { link, eta, y, w } if moved.abs() > WAITING_CAP => {
+                let q = qp / (1.0 - c * qp);
+                let (u, _) = binomial_prox_root(link, eta, w * q, y);
+                let delta = u - eta;
+                let delta = if capped {
+                    delta.clamp(-cap, cap)
+                } else {
+                    delta
+                };
+                Some(delta / moved)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// A learned row's own target under the log link, which the target guard
 /// reads (the module docs): `η` as the row was scored (clipped), its mean
 /// `μ = e^η`, the target `y`, the row's weight `w`, and the variance power
@@ -3746,6 +3819,226 @@ fn guard_root(eta: f64, wq: f64, p: f64, ln_y: f64) -> (f64, u32) {
         d = mid;
     }
     (d, passes)
+}
+
+/// The binomial family's log-likelihood score `∂ℓ(u; y)/∂u` for `y ∈ [0, 1]`
+/// at linear predictor `u`, evaluated directly from `u` so tails keep their
+/// digits.
+fn binomial_score(link: GlmLink, u: f64, y: f64) -> f64 {
+    const INV_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
+    match link {
+        GlmLink::Logit => {
+            if u.abs() < 1.0 {
+                let em = (-u).exp_m1();
+                ((2.0 * y - 1.0) + y * em) / (2.0 + em)
+            } else if u >= 0.0 {
+                let e = (-u).exp();
+                (y * e - (1.0 - y)) / (1.0 + e)
+            } else {
+                let e = u.exp();
+                (y - (1.0 - y) * e) / (1.0 + e)
+            }
+        }
+        GlmLink::Probit => {
+            let mills = |z: f64| -> f64 {
+                if z > -30.0 {
+                    let p = crate::special::norm_cdf(z);
+                    if p > 0.0 {
+                        return (-0.5 * z * z).exp() * INV_SQRT_2PI / p;
+                    }
+                }
+                let inv = 1.0 / z;
+                let inv2 = inv * inv;
+                -z - inv * (1.0 - 2.0 * inv2 * (1.0 - 5.0 * inv2))
+            };
+            let mut s = 0.0;
+            if y > 0.0 {
+                s += y * mills(u);
+            }
+            if y < 1.0 {
+                s -= (1.0 - y) * mills(-u);
+            }
+            s
+        }
+        GlmLink::CLogLog => {
+            let s1 = if u > 40.0 {
+                0.0
+            } else if u > 5.0 {
+                let eu = u.exp();
+                if eu < 700.0 { eu * (-eu).exp() } else { 0.0 }
+            } else {
+                let eu = u.exp();
+                if eu > 1e-16 { eu / eu.exp_m1() } else { 1.0 }
+            };
+            let s0 = if u < 700.0 { u.exp() } else { 1e300 };
+            let mut s = 0.0;
+            if y > 0.0 {
+                s += y * s1;
+            }
+            if y < 1.0 {
+                s -= (1.0 - y) * s0;
+            }
+            s
+        }
+        _ => 0.0,
+    }
+}
+
+/// The binomial family's observed information `−∂²ℓ(u; y)/∂u² ≥ 0` for
+/// `y ∈ [0, 1]` at linear predictor `u`.
+fn binomial_obs_info(link: GlmLink, u: f64, y: f64) -> f64 {
+    const INV_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
+    match link {
+        GlmLink::Logit => {
+            let e = (-u.abs()).exp();
+            let s = 1.0 + e;
+            e / (s * s)
+        }
+        GlmLink::Probit => {
+            let info1 = |z: f64| -> f64 {
+                if z > -30.0 {
+                    let p = crate::special::norm_cdf(z);
+                    if p > 0.0 {
+                        let lam = (-0.5 * z * z).exp() * INV_SQRT_2PI / p;
+                        return (lam * (z + lam)).max(0.0);
+                    }
+                }
+                let inv2 = 1.0 / (z * z);
+                (1.0 - inv2).max(0.0)
+            };
+            let mut res = 0.0;
+            if y > 0.0 {
+                res += y * info1(u);
+            }
+            if y < 1.0 {
+                res += (1.0 - y) * info1(-u);
+            }
+            res
+        }
+        GlmLink::CLogLog => {
+            let t = if u < 700.0 { u.exp() } else { 1e300 };
+            let i1 = if u > 40.0 || t > 300.0 {
+                0.0
+            } else if t < 1e-3 {
+                t * (0.5 - t * (1.0 / 6.0 - t * t / 180.0))
+            } else {
+                let em = t.exp_m1();
+                let et = t.exp();
+                (t * (1.0 + et * (t - 1.0)) / (em * em)).max(0.0)
+            };
+            let mut res = 0.0;
+            if y > 0.0 {
+                res += y * i1;
+            }
+            if y < 1.0 {
+                res += (1.0 - y) * t;
+            }
+            res
+        }
+        _ => 0.0,
+    }
+}
+
+/// The one root `u` in the link's clip `[lo, hi]` of the binomial row's
+/// proximal equation
+///
+/// ```text
+/// h(u) = (u − η) − wq · score(u, y) = 0,     wq = w q
+/// ```
+///
+/// clamped to `[lo, hi]` if the unconstrained root lies past either clip
+/// endpoint. Because every binomial link's log-likelihood is strictly
+/// concave in `u` for `y ∈ [0, 1]`, `h` is strictly increasing with slope
+/// `h'(u) = 1 + wq · obs_info(u, y) ≥ 1`. Where `wq` is not positive and
+/// finite (`1 − c q' ≤ 0` or overflow), the prior penalty has vanished and
+/// the root is the link of `y` clamped to `[lo, hi]`.
+fn binomial_prox_root(link: GlmLink, eta: f64, wq: f64, y: f64) -> (f64, u32) {
+    let (lo, hi) = link.clip();
+    if !(wq > 0.0 && wq.is_finite()) {
+        let lim = if y <= 0.0 {
+            lo
+        } else if y >= 1.0 {
+            hi
+        } else {
+            let g = match link {
+                GlmLink::Logit => (y / (1.0 - y)).ln(),
+                GlmLink::Probit => crate::special::ndtri(y),
+                GlmLink::CLogLog => (-(-y).ln_1p()).ln(),
+                _ => eta,
+            };
+            g.clamp(lo, hi)
+        };
+        return (lim, 0);
+    }
+    let s0 = binomial_score(link, eta, y);
+    if s0 == 0.0 || !s0.is_finite() {
+        return (eta, 0);
+    }
+    let (mut a, mut ha, mut b, mut hb) = if s0 > 0.0 {
+        if eta >= hi {
+            return (hi, 0);
+        }
+        let b = hi.min(eta + wq * s0);
+        let hb = (b - eta) - wq * binomial_score(link, b, y);
+        if hb <= 0.0 {
+            return (b, 1);
+        }
+        (eta, -wq * s0, b, hb)
+    } else {
+        if eta <= lo {
+            return (lo, 0);
+        }
+        let a = lo.max(eta + wq * s0);
+        let ha = (a - eta) - wq * binomial_score(link, a, y);
+        if ha >= 0.0 {
+            return (a, 1);
+        }
+        (a, ha, eta, -wq * s0)
+    };
+    let mut u = a + 0.5 * (b - a);
+    if !(u > a && u < b) {
+        return (u, 1);
+    }
+    let mut fell = false;
+    for pass in 1..=PROX_PASSES {
+        let h = (u - eta) - wq * binomial_score(link, u, y);
+        if h > 0.0 {
+            (b, hb) = (u, h);
+        } else if h < 0.0 {
+            (a, ha) = (u, h);
+        } else {
+            return (u, pass);
+        }
+        let eps_u = f64::EPSILON * (u.abs() + eta.abs());
+        if b - a <= eps_u {
+            return (u, pass);
+        }
+        let hp = 1.0 + wq * binomial_obs_info(link, u, y);
+        let next = u - h / hp;
+        if (next - u).abs() <= eps_u {
+            return (if next > a && next < b { next } else { u }, pass);
+        }
+        if next > a && next < b {
+            u = next;
+            fell = false;
+            continue;
+        }
+        if !fell && ha.is_finite() && hb.is_finite() && hb != ha {
+            fell = true;
+            let fp = a - ha * (b - a) / (hb - ha);
+            if fp > a && fp < b {
+                u = fp;
+                continue;
+            }
+        }
+        fell = false;
+        let mid = a + 0.5 * (b - a);
+        if !(mid > a && mid < b) {
+            return (mid, pass);
+        }
+        u = mid;
+    }
+    (u, PROX_PASSES)
 }
 
 /// The row's `η` where the pull to the fit before is the rows' alone
@@ -4343,18 +4636,12 @@ impl OnlineModel for Glm {
                 {
                     let c = weight * wk.w;
                     let score = weight * wk.score;
-                    // Under the log link the step is held to the row's own
-                    // target as well (the module docs, *The target guard*).
-                    let target = power_log_link(&fam).then_some(Target {
-                        eta: wk.eta,
-                        mu: wk.mu,
-                        y: t,
-                        w: weight,
-                        p: log_power,
-                    });
+                    // Under the log link and the binomial family the step is
+                    // guarded by the row's proximal root (the module docs).
+                    let guard = RowGuard::for_row(&fam, &wk, t, weight, log_power);
                     let second = self.second_order(j, &wk, weight, lam);
                     let curv = self.rereads(j);
-                    self.learn(j, c, score, target, second, curv);
+                    self.learn(j, c, score, guard, second, curv);
                 }
             }
             if let Some(due) = refit_due {

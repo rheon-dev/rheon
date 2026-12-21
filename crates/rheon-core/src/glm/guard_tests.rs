@@ -490,3 +490,394 @@ fn the_guard_ends_the_log_links_runaways_over_100_seeds() {
     hold_runaways(0..100, false, MEASURED_NO_REFIT_100);
     hold_runaways(0..100, true, MEASURED_DEFAULT_100);
 }
+
+const BINOMIAL_LINKS: [GlmLink; 3] = [GlmLink::Logit, GlmLink::Probit, GlmLink::CLogLog];
+
+fn binomial_bisect(link: GlmLink, eta: f64, wq: f64, y: f64) -> f64 {
+    let (lo, hi) = link.clip();
+    let h = |u: f64| (u - eta) - wq * binomial_score(link, u, y);
+    let s0 = binomial_score(link, eta, y);
+    if s0 == 0.0 {
+        return eta;
+    }
+    let (mut a, mut b) = if s0 > 0.0 {
+        if eta >= hi || h(hi) <= 0.0 {
+            return hi;
+        }
+        (eta, hi)
+    } else {
+        if eta <= lo || h(lo) >= 0.0 {
+            return lo;
+        }
+        (lo, eta)
+    };
+    loop {
+        let mid = a + 0.5 * (b - a);
+        if !(mid > a && mid < b) {
+            return mid;
+        }
+        if h(mid) > 0.0 {
+            b = mid;
+        } else {
+            a = mid;
+        }
+    }
+}
+
+/// **The binomial proximal root solves `u − η − wq · score(u, y) = 0` inside
+/// each link's clip `[lo, hi]` across logit, probit and cloglog.**
+#[test]
+fn the_binomial_prox_root_solves_its_equation() {
+    let mut most = 0u32;
+    let mut s = 0x872_u64;
+    for link in BINOMIAL_LINKS {
+        let (lo, hi) = link.clip();
+        let etas = [lo, 0.5 * lo, 0.0, 0.5 * hi, hi];
+        let ys = [0.0, 0.01, 0.5, 0.99, 1.0];
+        let wqs = [1e-10, 1e-4, 1e-1, 1.0, 10.0, 1e3, 1e6, 1e12, 1e18, 1e300];
+        for &eta in &etas {
+            for &y in &ys {
+                for &wq in &wqs {
+                    let (u, passes) = binomial_prox_root(link, eta, wq, y);
+                    most = most.max(passes);
+                    let what = format!("{link:?} eta={eta} y={y} wq={wq}: u={u} passes={passes}");
+                    assert!(u >= lo && u <= hi && u.is_finite(), "{what}");
+                    let b = binomial_bisect(link, eta, wq, y);
+                    let tol = 1e-11 * (1.0 + u.abs());
+                    assert!((u - b).abs() <= tol, "{what} vs bisect {b}");
+                    if u > lo && u < hi && wq <= 1e18 {
+                        let sc = binomial_score(link, u, y);
+                        let h = (u - eta) - wq * sc;
+                        let hp = 1.0 + wq * binomial_obs_info(link, u, y);
+                        let tol = 16.0
+                            * f64::EPSILON
+                            * (1.0 + u.abs() + eta.abs() + (wq * sc).abs() + hp * (1.0 + u.abs()));
+                        assert!(h.abs() <= tol, "{what}: h={h} tol={tol}");
+                    }
+                }
+                // Vanished prior penalty (`wq <= 0` or non-finite) returns the
+                // link of `y` clamped to `[lo, hi]`.
+                for wq in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+                    let (u, passes) = binomial_prox_root(link, eta, wq, y);
+                    assert_eq!(passes, 0);
+                    assert!(u >= lo && u <= hi && u.is_finite());
+                    if y == 0.0 {
+                        assert_eq!(u, lo);
+                    } else if y == 1.0 {
+                        assert_eq!(u, hi);
+                    }
+                }
+            }
+        }
+        // Random interior combinations across the clip.
+        for _ in 0..200 {
+            let eta = lo + (hi - lo) * lcg(&mut s);
+            let y = lcg(&mut s);
+            let wq = 10f64.powf(-8.0 + 20.0 * lcg(&mut s));
+            let (u, passes) = binomial_prox_root(link, eta, wq, y);
+            most = most.max(passes);
+            let b = binomial_bisect(link, eta, wq, y);
+            assert!(
+                (u - b).abs() <= 1e-11 * (1.0 + u.abs()),
+                "{link:?} eta={eta} y={y} wq={wq}: {u} vs {b}"
+            );
+        }
+    }
+    assert!(
+        most < PROX_PASSES,
+        "binomial_prox_root hit pass cap: {most}"
+    );
+}
+
+fn binomial_spec(link: GlmLink, half: f64) -> GlmCfg {
+    GlmCfg {
+        n_features: 3,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(half),
+        family: GlmFamily::Binomial,
+        link,
+        var_power: 1.5,
+        ridge: 1.0,
+        min_weight: 0.0,
+        refit_rows: 0,
+        refit_clock: None,
+        max_step: f64::INFINITY,
+        max_state_bytes: None,
+        adaptive_refit: true,
+        standardize: Some(true),
+        solve_every: None,
+        max_rows_between_solves: None,
+        dispersion_confidence: DEFAULT_GLM_DISPERSION_CONFIDENCE,
+        max_se: DEFAULT_GLM_MAX_SE,
+        emit_se_eta: false,
+        offset: false,
+        exposure: false,
+    }
+}
+
+fn binomial_stream(link: GlmLink, beta: [f64; 4], n: usize, seed: u64) -> Vec<([f64; 3], f64)> {
+    let fam = Family::new("t", GlmFamily::Binomial, link, 1.5).unwrap();
+    let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x0872_u64;
+    (0..n)
+        .map(|_| {
+            let x = [normal(&mut s), normal(&mut s), normal(&mut s)];
+            let eta = beta[0] + beta[1] * x[0] + beta[2] * x[1] + beta[3] * x[2];
+            let mu = fam.mean(eta).unwrap().1;
+            (x, f64::from(lcg(&mut s) < mu))
+        })
+        .collect()
+}
+
+fn binomial_logloss(fam: &Family, eta: f64, y: f64) -> f64 {
+    let mu = fam.mean(eta).unwrap().1;
+    -(y * mu.ln() + (1.0 - y) * (1.0 - mu).ln())
+}
+
+/// **On informed stationary streams across logit, probit and cloglog (balanced
+/// and rare probabilities), the binomial proximal guard fires on 0 rows and
+/// leaves every prediction, coefficient and Gram matrix bit-exact.**
+#[test]
+fn binomial_guard_leaves_informed_streams_to_the_bit() {
+    let mut total_rows = 0usize;
+    for link in BINOMIAL_LINKS {
+        let b0s: &[f64] = match link {
+            GlmLink::Logit => &[-0.2, -2.0, -4.0],
+            GlmLink::Probit => &[-0.2, -1.2, -2.2],
+            GlmLink::CLogLog => &[-0.2, -2.0, -3.0],
+            _ => unreachable!(),
+        };
+        for &b0 in b0s {
+            for seed in 0..4u64 {
+                let c = binomial_spec(link, 200.0);
+                let rows = binomial_stream(link, [b0, 0.5, -0.3, 0.4], 1500, seed);
+                let mut m = Glm::new(c.clone()).unwrap();
+                let mut u = Glm::new(c).unwrap();
+                u.work.unguarded = true;
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    let pm = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+                    let pu = u.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+                    assert_eq!(
+                        pm.to_bits(),
+                        pu.to_bits(),
+                        "{link:?} b0={b0} seed={seed} row={i}"
+                    );
+                    if i >= 1200 {
+                        total_rows += 1;
+                    }
+                }
+                assert_eq!(m.guarded_rows(), 0, "{link:?} b0={b0} seed={seed}");
+                assert!(
+                    m.beta[0]
+                        .iter()
+                        .zip(&u.beta[0])
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+                assert!(
+                    m.gram[0]
+                        .iter()
+                        .zip(&u.gram[0])
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+            }
+        }
+    }
+    assert_eq!(total_rows, 3 * 3 * 4 * 300);
+}
+
+/// **When a binomial row's Fisher step exceeds `WAITING_CAP`, the guarded step
+/// lands `η` on the clip-bounded proximal root along the Fisher direction,
+/// keeps `G` bit-identical to the unguarded update, and respects `max_step`.**
+#[test]
+fn binomial_guard_step_matches_oracle_proximal_root() {
+    for link in BINOMIAL_LINKS {
+        for w in [1.0, 2.5] {
+            let mut c = binomial_spec(link, 200.0);
+            c.adaptive_refit = false;
+            c.refit_rows = 400;
+            let fam = c.family();
+            let rows = binomial_stream(link, [2.0, 0.5, -0.3, 0.4], 1200, 7);
+            let mut m = Glm::new(c.clone()).unwrap();
+            for (x, y) in &rows {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert!(m.refit_status()[0].done);
+            // A 7 half-life gap keeps `w_target > 1` (no restart) while
+            // dropping `G` enough that a surprising `y = 0` row at `η ≈ 4`
+            // has `|moved| > 1.0`.
+            let d_clock = 1.0 + 7.0 * 200.0;
+            let lam = c.decay.factor(d_clock);
+            let x = [2.5, -1.5, 2.0];
+            let xt = aug(&x);
+            let y = 0.0;
+            let k = 4;
+            let mut g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
+            let mut e = m.clone();
+            e.ensure_work();
+            e.learn_scales(0, &x, lam, w);
+            let pen = e.work.pen.clone();
+            let was = full(&g, k, &e.work.pen_before);
+            let h: Vec<f64> = (0..k)
+                .map(|i| (0..k).map(|j| was[i * k + j] * m.beta[0][j]).sum())
+                .collect();
+            let before = oracle::solve(&full(&g, k, &pen), &h);
+            let eta = dot_aug(&before, &x, true);
+            let wk = fam.working(eta, y).unwrap();
+            let q = oracle::quad_form(&full(&g, k, &pen), &xt);
+            let u = binomial_bisect(link, wk.eta, w * q, y);
+            for i in 0..k {
+                for j in 0..=i {
+                    g[at(i, j)] += w * wk.w * xt[i] * xt[j];
+                }
+            }
+            let d = oracle::solve(&full(&g, k, &pen), &xt);
+            let qp: f64 = xt.iter().zip(&d).map(|(a, b)| a * b).sum();
+            let mut off = m.clone();
+            off.work.unguarded = true;
+            off.step(&x, &[Some(y)], d_clock, w);
+            let unguarded_move = (dot_aug(&off.beta[0], &x, true) - eta).abs();
+            assert!(
+                unguarded_move > WAITING_CAP,
+                "{link:?} w={w}: unguarded move {unguarded_move} <= {WAITING_CAP}"
+            );
+            let before_fires = m.guarded_rows();
+            let mut capped = m.clone();
+            capped.cfg.max_step = 0.5;
+            m.step(&x, &[Some(y)], d_clock, w);
+            assert_eq!(m.guarded_rows(), before_fires + 1, "{link:?} w={w}");
+            let delta = u - wk.eta;
+            let got_eta = dot_aug(&m.beta[0], &x, true);
+            assert!(
+                (got_eta - (eta + delta)).abs() <= 1e-9 * (1.0 + u.abs()),
+                "{link:?} w={w}: eta {got_eta} vs {}",
+                eta + delta
+            );
+            for i in 0..k {
+                let want = before[i] + delta / qp * d[i];
+                assert!(
+                    (m.beta[0][i] - want).abs() <= 1e-9 * (1.0 + want.abs()),
+                    "{link:?} w={w} coef {i}: {} vs {want}",
+                    m.beta[0][i]
+                );
+            }
+            // `G` is bit-for-bit identical to the unguarded update.
+            assert!(
+                m.gram[0]
+                    .iter()
+                    .zip(&off.gram[0])
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{link:?} w={w}: G differed"
+            );
+            // A tighter `max_step` still caps `|delta|`.
+            capped.step(&x, &[Some(y)], d_clock, w);
+            let cap_move = (dot_aug(&capped.beta[0], &x, true) - eta).abs();
+            assert!(
+                cap_move <= 0.5 + 1e-9,
+                "{link:?} w={w}: max_step 0.5 breached: {cap_move}"
+            );
+        }
+    }
+}
+
+/// **After 6 to 8 half-life gaps (below the restart threshold), the binomial
+/// proximal guard cuts post-gap excess log-loss dramatically across logit,
+/// probit and cloglog, and recovers cleanly under a post-gap regime shift.**
+#[test]
+fn binomial_guard_bounds_low_info_gap_excess_logloss() {
+    let h = 200.0;
+    for link in BINOMIAL_LINKS {
+        let fam = Family::new("t", GlmFamily::Binomial, link, 1.5).unwrap();
+        let (b_stat, b_shift) = match link {
+            GlmLink::Logit => (3.0, -1.0),
+            GlmLink::Probit => (2.0, -0.7),
+            GlmLink::CLogLog => (1.2, -1.0),
+            _ => unreachable!(),
+        };
+        for gap_hl in [6.0, 7.0, 8.0] {
+            let mut sum_off = 0.0;
+            let mut sum_on = 0.0;
+            let mut fires = 0u64;
+            let seeds = 15u64;
+            for seed in 0..seeds {
+                let mut c = binomial_spec(link, h);
+                c.adaptive_refit = false;
+                c.refit_rows = 1000;
+                let bt = [b_stat, 0.5, -0.3, 0.4];
+                let rows = binomial_stream(link, bt, 2060, 100 + seed);
+                let mut m = Glm::new(c).unwrap();
+                for (x, y) in &rows[..2000] {
+                    m.step(x, &[Some(*y)], 1.0, 1.0);
+                }
+                assert!(m.refit_status()[0].done);
+                let mut off = m.clone();
+                off.work.unguarded = true;
+                // Surprising row `y = 0` at a confident `x` right after the gap.
+                let x0 = [1.5, -1.0, 1.0];
+                let d_clock = 1.0 + gap_hl * h;
+                m.step(&x0, &[Some(0.0)], d_clock, 1.0);
+                off.step(&x0, &[Some(0.0)], d_clock, 1.0);
+                assert_eq!(m.restarts(), 0, "{link:?} gap={gap_hl}");
+                fires += m.guarded_rows();
+                let mut ex_on = 0.0;
+                let mut ex_off = 0.0;
+                for (x, y) in &rows[2001..2051] {
+                    let e_true = bt[0] + bt[1] * x[0] + bt[2] * x[1] + bt[3] * x[2];
+                    let ll_true = binomial_logloss(&fam, e_true, *y);
+                    ex_on += binomial_logloss(&fam, dot_aug(&m.beta[0], x, true), *y) - ll_true;
+                    ex_off += binomial_logloss(&fam, dot_aug(&off.beta[0], x, true), *y) - ll_true;
+                    m.step(x, &[Some(*y)], 1.0, 1.0);
+                    off.step(x, &[Some(*y)], 1.0, 1.0);
+                }
+                sum_on += ex_on / 50.0;
+                sum_off += ex_off / 50.0;
+            }
+            let mean_on = sum_on / seeds as f64;
+            let mean_off = sum_off / seeds as f64;
+            assert!(fires > 0, "{link:?} gap={gap_hl}: guard never fired");
+            assert!(
+                mean_on < mean_off && mean_on < 0.15,
+                "{link:?} gap={gap_hl}: guarded {mean_on:+.4} vs unguarded {mean_off:+.4}"
+            );
+        }
+
+        // Regime shift after 7 HL: intercept flips from `b_stat` to `b_shift`.
+        let mut shift_on = 0.0;
+        let mut shift_off = 0.0;
+        for seed in 0..10u64 {
+            let mut c = binomial_spec(link, h);
+            c.adaptive_refit = false;
+            c.refit_rows = 1000;
+            let bt_old = [b_stat, 0.5, -0.3, 0.4];
+            let bt_new = [b_shift, 0.5, -0.3, 0.4];
+            let pre = binomial_stream(link, bt_old, 2000, 200 + seed);
+            let post = binomial_stream(link, bt_new, 51, 300 + seed);
+            let mut m = Glm::new(c).unwrap();
+            for (x, y) in &pre {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert!(m.refit_status()[0].done);
+            let mut off = m.clone();
+            off.work.unguarded = true;
+            m.step(&post[0].0, &[Some(post[0].1)], 1.0 + 7.0 * h, 1.0);
+            off.step(&post[0].0, &[Some(post[0].1)], 1.0 + 7.0 * h, 1.0);
+            let mut ex_on = 0.0;
+            let mut ex_off = 0.0;
+            for (x, y) in &post[1..51] {
+                let e_true = bt_new[0] + bt_new[1] * x[0] + bt_new[2] * x[1] + bt_new[3] * x[2];
+                let ll_true = binomial_logloss(&fam, e_true, *y);
+                ex_on += binomial_logloss(&fam, dot_aug(&m.beta[0], x, true), *y) - ll_true;
+                ex_off += binomial_logloss(&fam, dot_aug(&off.beta[0], x, true), *y) - ll_true;
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+                off.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            shift_on += ex_on / 50.0;
+            shift_off += ex_off / 50.0;
+        }
+        let mean_on = shift_on / 10.0;
+        let mean_off = shift_off / 10.0;
+        assert!(
+            mean_on <= mean_off + 0.01 && mean_on < 0.25,
+            "{link:?} shift 7HL: guarded {mean_on:+.4} vs unguarded {mean_off:+.4}"
+        );
+    }
+}

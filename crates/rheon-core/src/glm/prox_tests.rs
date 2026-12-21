@@ -432,16 +432,10 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 e.rescale(0);
                 let eta = dot_aug(&e.beta[0], &x, true);
                 if let Some(wk) = fam.working(eta, y) {
-                    let target = (link == GlmLink::Log).then_some(Target {
-                        eta: wk.eta,
-                        mu: wk.mu,
-                        y,
-                        w: 1.0,
-                        p: variance_power(&fam),
-                    });
+                    let guard = RowGuard::for_row(&fam, &wk, y, 1.0, variance_power(&fam));
                     let second = e.second_order(0, &wk, 1.0, lam);
                     let curv = e.rereads(0);
-                    e.learn(0, wk.w, wk.score, target, second, curv);
+                    e.learn(0, wk.w, wk.score, guard, second, curv);
                 }
                 let what = format!("{family:?} {link:?} refit {refit} {give_up} cap {cap} row {i}");
                 assert_eq!(got.to_bits(), want.to_bits(), "{what}");

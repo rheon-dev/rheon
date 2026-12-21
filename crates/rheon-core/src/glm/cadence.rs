@@ -45,7 +45,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    RESCALE_MIN_G00, Target, WAITING_CAP, at, factor_ridged, intercept_hold, penalties_into,
+    RESCALE_MIN_G00, RowGuard, WAITING_CAP, at, factor_ridged, intercept_hold, penalties_into,
     row_variance, solve_held, solve_ridged,
 };
 use crate::since::Since;
@@ -229,25 +229,16 @@ impl super::Glm {
         let second = self.second_order(j, &wk, weight, lam);
         #[cfg(test)]
         let second = second.filter(|_| !self.work.first_order);
-        let target = super::power_log_link(&fam).then(|| Target {
-            eta: wk.eta,
-            mu: wk.mu,
-            y: t,
-            w: weight,
-            p: super::variance_power(&fam),
-        });
-        let (mult, target) = match second {
+        let guard = RowGuard::for_row(&fam, &wk, t, weight, super::variance_power(&fam));
+        let (mult, guard) = match second {
             Some(so) => {
                 let after: Vec<f64> = a.iter().map(|v| v / shrink).collect();
                 let p0 = held.pen[0];
                 let v = row_variance(qp, c, &after, &held.pen, p0, so.rho);
                 let half = 0.5 * so.mu2 * v;
-                (
-                    s - so.w * half,
-                    target.map(|t| Target { y: t.y - half, ..t }),
-                )
+                (s - so.w * half, guard.map(|g| g.with_second_order(half)))
             }
-            None => (s, target),
+            None => (s, guard),
         };
         let moved = mult * qp;
         let waiting = self.refit.get(j).is_some_and(|r| r.over_budget);
@@ -259,12 +250,11 @@ impl super::Glm {
         let capped = moved.abs() > cap;
         let mut scale = if capped { cap / moved.abs() } else { 1.0 };
         #[cfg(test)]
-        let target = target.filter(|_| !self.work.unguarded);
-        if let Some(tg) = target.filter(|_| !waiting && moved > 0.0)
-            && let Some(delta) = tg.exact(scale * moved, qp, c)
+        let guard = guard.filter(|_| !self.work.unguarded);
+        if let Some(g) = guard.filter(|_| !waiting)
+            && let Some(next_scale) = g.scale(moved, cap, capped, scale, qp, c)
         {
-            let exact = delta / moved;
-            scale = if capped { exact.min(scale) } else { exact };
+            scale = next_scale;
             self.work.guarded += 1;
         }
         let step = scale * mult;
