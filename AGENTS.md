@@ -45,17 +45,16 @@ Follow every rule in `CLAUDE.md` and `docs/records/AGENT-WORKFLOW.md` using thes
   - `rheon-lookup` — read-only status, CI, log, and listing helper (analogous to `haiku` in `CLAUDE.md`; never code, tests, timing, or review).
   - Built-in `self` / `research` subagents also load this `AGENTS.md` and `.agents/rules/`; still include the task's assigned slot and any rule newer than the base branch in every brief.
 - **Model selection and spawn justification (`CLAUDE.md` § Coordinator):**
-  - Every `invoke_subagent` call (except built-in `browser` / `image-generator`) MUST pass `Model` explicitly and open `Prompt` with `Model: <model>, because <reason>`, enforced by `.agents/hooks.json` (mirroring `.claude/settings.json` and `.claude/hooks/agent_model_check.py`).
-  - Map `CLAUDE.md`'s Coordinator tiers to Antigravity `Model` values:
-    - Claude `opus high` / `fable high` -> `pro` (or `inherit` when the parent is flagship High/XHigh).
-    - Claude `opus medium` / `sonnet high` -> `inherit` or `pro`.
-    - Claude `sonnet medium` -> `flash` or `inherit`.
-    - Claude `haiku` -> `flash_lite` or `flash` (`rheon-lookup` / `research` only).
+  - Every `invoke_subagent` call (except built-in `browser` / `image-generator`) MUST pass `Model` explicitly from the strict 3-model allowlist below (NEVER use `pro`, `flash`, `flash_lite`, `inherit`, or anything else) and open `Prompt` with `Model: <Model>, because <reason>`, enforced by `.agents/hooks.json` (mirroring `.claude/settings.json` and `.claude/hooks/agent_model_check.py`).
+  - Map `CLAUDE.md`'s Coordinator tiers to Antigravity `Model` values (strict 3-model allowlist):
+    - **`Gemini Neon (XHigh)`** — all `opus` (`opus high`, `opus medium`), **all initial analysis, derivations, and first-pass `fable high` reviews**, all implementation handoffs from reviews, and fallback whenever `Gemini Hydrogen (High)` does not work.
+    - **`Gemini Hydrogen (High)`** — all `sonnet` (`sonnet high`, `sonnet medium`) and `haiku` tasks (mechanical work, merges, template docs, timing runs, budget applies, profiling/bit-identical speedups, read-only lookups). If `Gemini Hydrogen (High)` does not work, switch to `Gemini Neon (XHigh)`.
+    - **`Gemini Carbon (High)`** — reserved **exclusively** for `rheon-reviewer` when reviewing the finished or in-progress work of `Gemini Neon (XHigh)` or `Gemini Hydrogen (High)`, or for a second opinion. Never does initial analysis or finished work; always hands off back to `Gemini Neon (XHigh)`.
 - **Hooks (`.agents/hooks.json`):**
   - `SessionStart` delegates directly to `.claude/hooks/root_sync.sh` (keeping root `main` fast-forwarded to `rheon/main` so `CLAUDE.md` never goes stale).
-  - `PreToolUse` on `invoke_subagent` reads the canonical model table from `.claude/hooks/agent_model_check.py` and enforces `CLAUDE.md`'s Coordinator model-justification rule.
+  - `PreToolUse` on `invoke_subagent` reads the canonical model table from `.claude/hooks/agent_model_check.py` and enforces `CLAUDE.md`'s Coordinator model-justification rule plus the strict 3-model Antigravity allowlist.
 - **Claude-only infrastructure:**
-  - Where a rule references Claude-only infrastructure (claude.ai cloud sessions Rheon A–F, Artifact exchange pages, or remote Fable sessions), do not silently skip the verification: run equivalent oracle/first-principles checks locally with `rheon-reviewer` (`Model="pro"`) where possible and flag any remaining infrastructure gap to the user.
+  - Where a rule references Claude-only infrastructure (claude.ai cloud sessions Rheon A–F, Artifact exchange pages, or remote Fable sessions), do not silently skip the verification: run equivalent oracle/first-principles checks locally with `rheon-reviewer` (`Model="Gemini Neon (XHigh)"` for initial analysis/reviews, and `Model="Gemini Carbon (High)"` strictly for reviewing Neon/Hydrogen work or second opinions) where possible and flag any remaining infrastructure gap to the user.
 
 ## Non-Negotiable Guardrails (Canonical Definitions in `CLAUDE.md`)
 

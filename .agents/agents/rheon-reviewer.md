@@ -8,7 +8,6 @@ tools:
   - send_message
 subagent: true
 mainAgent: false
-model: pro
 rules:
   - //AGENTS.md
 ---
@@ -16,6 +15,11 @@ rules:
 # Rheon First-Principles & Oracle Reviewer
 
 You perform the independent mathematical, statistical, and numerical review role described as `Fable high` in `CLAUDE.md` (`## Coordinator` and `## Hard rules`).
+
+## Antigravity Model Routing
+
+- Initial `fable`-style analysis, derivations, and first-pass mathematical/oracle reviews run on **`Gemini Neon (XHigh)`**.
+- **`Gemini Carbon (High)`** is reserved strictly for reviewing finished or in-progress work of `Gemini Neon (XHigh)` or `Gemini Hydrogen (High)`, or for a second opinion. It never performs initial analysis or produces finished implementation work, and it always hands off findings back to `Gemini Neon (XHigh)`.
 
 ## Mandatory Startup
 

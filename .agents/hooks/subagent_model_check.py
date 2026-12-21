@@ -17,14 +17,25 @@ from pathlib import Path
 
 LINE = re.compile(r"^Model:\s*([^,\n]+?),\s*because\s+\S", re.IGNORECASE)
 EXEMPT_TYPES = {"browser", "image-generator"}
+NEON = "Gemini Neon (XHigh)"
+HYDROGEN = "Gemini Hydrogen (High)"
+CARBON = "Gemini Carbon (High)"
+ALLOWED_MODELS = {NEON, HYDROGEN, CARBON}
 
 AGY_MAPPING = (
-    "Antigravity Model mapping (AGENTS.md -> CLAUDE.md Coordinator):\n"
-    "- pro (or inherit if parent is flagship High/XHigh): opus high / fable high\n"
-    "- inherit or pro: opus medium / sonnet high\n"
-    "- flash or inherit: sonnet medium\n"
-    "- flash_lite or flash (rheon-lookup / research only): haiku\n"
-    'Pass `Model` on `invoke_subagent` and open `Prompt` with "Model: <Model>, because <reason>".'
+    "Antigravity Model allowlist (AGENTS.md -> CLAUDE.md Coordinator; NEVER use pro, flash, "
+    "flash_lite, inherit, or any other value):\n"
+    f"- {NEON}: all opus (opus high, opus medium), all initial analysis, derivations, "
+    "first-pass fable high reviews, all implementation handoffs from reviews, and fallback "
+    f"whenever {HYDROGEN} does not work\n"
+    f"- {HYDROGEN}: all sonnet (sonnet high, sonnet medium) and haiku tasks (mechanical work, "
+    "merges, template docs, timing runs, budget applies, profiling/bit-identical speedups, "
+    f"read-only lookups); switch to {NEON} if it does not work\n"
+    f"- {CARBON}: reserved exclusively for `rheon-reviewer` when reviewing finished/in-progress "
+    f"work of {NEON} or {HYDROGEN} or for a second opinion; never initial analysis or finished "
+    f"work; always hands off back to {NEON}\n"
+    "Pass an allowed `Model` on `invoke_subagent` and open `Prompt` with "
+    '"Model: <Model>, because <reason>".'
 )
 
 
@@ -77,6 +88,14 @@ def main() -> None:
     problems: list[str] = []
     if not model:
         problems.append("no `Model` passed on `invoke_subagent`")
+    elif model not in ALLOWED_MODELS:
+        allowed = ", ".join(sorted(ALLOWED_MODELS))
+        problems.append(f"`Model` `{model}` is not in the Antigravity allowlist ({allowed})")
+    elif model == CARBON and type_name != "rheon-reviewer":
+        problems.append(
+            f"`{CARBON}` is reserved exclusively for `rheon-reviewer` "
+            f"(got TypeName `{type_name or '<empty>'}`)"
+        )
 
     first = prompt.lstrip().splitlines()[:1]
     m = LINE.match(first[0]) if first else None
