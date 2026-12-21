@@ -49,6 +49,38 @@ impl TobitSpec {
             .map(String::as_str)
             .collect()
     }
+
+    /// Row-specific censoring limits `(left, right)` extracted from a row's
+    /// `xs` slice (`k` features + optional offset + optional limit columns).
+    #[inline]
+    pub fn row_limits(&self, k: usize, xs: &[f64]) -> (Option<f64>, Option<f64>) {
+        let mut idx = k + usize::from(self.offset.is_some());
+        let lo = if self.left_column.is_some() {
+            let v = xs.get(idx).copied();
+            idx += 1;
+            v
+        } else {
+            self.left
+        };
+        let hi = if self.right_column.is_some() {
+            xs.get(idx).copied()
+        } else {
+            self.right
+        };
+        (lo, hi)
+    }
+}
+
+impl Spec {
+    /// For a `tobit` spec, extract this row's censoring limits `(left, right)`;
+    /// returns `None` for all other model kinds.
+    #[inline]
+    pub fn tobit_row_limits(&self, xs: &[f64]) -> Option<(Option<f64>, Option<f64>)> {
+        match &self.model {
+            ModelKind::Tobit(tb) => Some(tb.row_limits(self.k(), xs)),
+            _ => None,
+        }
+    }
 }
 
 /// A `tobit` spec's [`TobitCfg`] under `decay`. Every value is the model's

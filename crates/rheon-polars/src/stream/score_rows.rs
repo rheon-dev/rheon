@@ -299,6 +299,7 @@ pub(super) fn step_conformal_multi(
     shown_multi: Option<&[f64]>,
     (lam, w): (f64, f64),
     held: usize,
+    bounds: Option<(Option<f64>, Option<f64>)>,
 ) {
     let n_levels = cs.first().map_or(0, ConformalSlot::len);
     if n_levels == 0 {
@@ -331,6 +332,7 @@ pub(super) fn step_conformal_multi(
                 // agrees with `coverage_<slot>`.
                 let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
                 let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
+                let (lo, hi) = conformal_rows::clamp_bounds(lo, hi, bounds);
                 o_conformal[b] = lo;
                 o_conformal[b + at.block] = hi;
                 o_conformal[b + 2 * at.block] = c.coverage(li).unwrap_or(f64::NAN);
@@ -375,8 +377,9 @@ pub(super) fn step_conformal_multi(
             }
             if let Some(isc) = iscores.as_deref_mut() {
                 for li in 0..n_levels {
-                    let lo = p - sorted_lo[li];
-                    let hi = p + sorted_hi[li];
+                    let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
+                    let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
+                    let (lo, hi) = conformal_rows::clamp_bounds(lo, hi, bounds);
                     isc[slot].update_level(li, yj, lo, hi, lam, w);
                 }
             }
@@ -402,6 +405,7 @@ pub(super) fn step_interval_scores_legacy(
     (emit, learn): (bool, bool),
     shown_radius: Option<&[f64]>,
     (lam, w): (f64, f64),
+    bounds: Option<(Option<f64>, Option<f64>)>,
 ) {
     for (slot, (c, isc)) in cs.iter().zip(iscores.iter_mut()).enumerate() {
         if emit {
@@ -418,7 +422,8 @@ pub(super) fn step_interval_scores_legacy(
                     .unwrap_or(f64::NAN),
             };
             let yj = ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
-            isc.update_level(0, yj, p - q, p + q, lam, w);
+            let (lo, hi) = conformal_rows::clamp_bounds(p - q, p + q, bounds);
+            isc.update_level(0, yj, lo, hi, lam, w);
         }
     }
 }

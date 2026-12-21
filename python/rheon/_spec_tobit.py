@@ -247,12 +247,14 @@ def tobit(
     the exact rows never number ``2 q + 1`` it never opens. In each case
     ``max_error_inflation=float("inf")`` serves every fit.
 
-    **Conformal coverage is marginal.** ``conformal`` covers its share of the
-    rows over the stream, not of each row: the residual about ``pred`` is
-    narrow where the target is likely at its limit and wide where it is not,
-    and the interval's width is the same on both. On a stream 45% at its
-    limit a 90% interval covered 0.90 of the rows, 0.68 of those with
-    ``p_censored`` under 0.2 and 0.99 of those with it at 0.8 or more.
+    **Conformal intervals and marginal coverage.** Conformal interval bounds
+    (``lo``, ``hi``) and interval scores (``width``, ``winkler``) are clamped
+    to the row's finite censoring limits ``[L, U]`` so an interval never
+    extends past a limit where no recorded target can lie. Because every
+    recorded target lies in ``[L, U]``, clamping preserves marginal coverage
+    while tightening width near the limits; ``conformal`` covers its target
+    share over the stream as a whole rather than conditional on each row's
+    censoring chance.
 
     **Brackets.** A bracket's row in ``[a, b]``, both ends finite and
     apart, has ``l = ln(Phi(e_b) - Phi(e_a))``, ``e_a = theta * a - z'

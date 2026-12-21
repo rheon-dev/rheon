@@ -5120,6 +5120,7 @@ fn run_instance(
             }
 
             if let Some(cs) = inst.conformal.as_deref_mut() {
+                let bounds = inst.spec.tobit_row_limits(xs);
                 let shown_r = shown_delay
                     .as_deref()
                     .and_then(|u| u.shown_radius.as_deref());
@@ -5134,6 +5135,7 @@ fn run_instance(
                         (emit, learn),
                         shown_r,
                         (lam, w),
+                        bounds,
                     );
                 }
                 let held = if inst.spec.conformal_rate_auto() {
@@ -5150,9 +5152,11 @@ fn run_instance(
                     shown_r,
                     (lam, w),
                     held,
+                    bounds,
                 );
             }
             if let Some(cs) = inst.conformal_multi.as_deref_mut() {
+                let bounds = inst.spec.tobit_row_limits(xs);
                 let held = if inst.spec.conformal_rate_auto() {
                     inst.score_pred.len()
                 } else {
@@ -5172,6 +5176,7 @@ fn run_instance(
                         .and_then(|u| u.shown_multi.as_deref()),
                     (lam, w),
                     held,
+                    bounds,
                 );
             }
             if let Some(rings) = inst.conformal_p.as_deref_mut() {
