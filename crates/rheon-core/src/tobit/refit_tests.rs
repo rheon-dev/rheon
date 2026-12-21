@@ -475,3 +475,94 @@ fn room_drop_keeps_reason_accounts_weights_and_recovers_without_block_lag() {
     let took = recovered_in.expect("expected prompt start after leaving limit");
     assert!(took <= 16, "recovery took {took} rows (expected <= 16)");
 }
+
+/// PLAN 852: `Tobit::slide` freezes exact rows before censored rows. When
+/// enough exact rows are buffered to cover a slide block, zero censored rows
+/// are frozen and refitting the remaining buffer beside the frozen sums
+/// recovers the exact full-buffer MLE to machine precision — even when the
+/// slide fit `b` was perturbed far from the optimum. Once exact rows run out,
+/// the oldest censored rows are frozen next.
+#[test]
+fn slide_freezes_exact_rows_before_censored_rows_with_exact_equivalence() {
+    let base = cfg(2, Some(0.0), None);
+    let d = base.design();
+    let width = d.width();
+    // Room of 120 rows -> slide block of 30 rows.
+    let cap = base.fixed_bytes().unwrap() + 120 * (width as u64) * 8;
+    let c = TobitCfg {
+        max_state_bytes: Some(cap),
+        ..base
+    };
+    let mut m = Tobit::new(c).unwrap();
+    // Build 120 rows with ~50% exact and ~50% left-censored, keeping a copy.
+    let rows = stream(2, 120, 852, Some(0.0), None);
+    for (x, y) in &rows {
+        let (t, kind) = if *y <= 0.0 {
+            (0.0, fit::LEFT)
+        } else {
+            (*y, fit::EXACT)
+        };
+        m.start[0].rows.extend_from_slice(x);
+        m.start[0].rows.extend_from_slice(&[t, kind, 1.0]);
+    }
+    let full_rows = m.start[0].rows.clone();
+    let exact_before = full_rows
+        .chunks_exact(width)
+        .filter(|r| r[width - 2] == fit::EXACT)
+        .count();
+    let cens_before = 120 - exact_before;
+    assert!(exact_before >= 40 && cens_before >= 30, "{exact_before}/{cens_before}");
+
+    // Exact full-buffer batch MLE before sliding.
+    let mut wk = fit::Work::default();
+    let fit::Fit::Converged { psi: full_psi, .. } =
+        fit::fit(&d, &full_rows, None, 120.0, &mut wk)
+    else {
+        panic!("full buffer did not converge");
+    };
+
+    // Slide one block (30 rows) at a deliberately perturbed `b` far from the
+    // MLE: because all 30 frozen rows are exact, `b` does not introduce any
+    // linearization error into the frozen sums!
+    let wrong_b = vec![-2.0, 3.0, -2.5, 0.25];
+    m.slide(0, &d, &wrong_b);
+    let s = &m.start[0];
+    assert_eq!(s.frozen, 30);
+    assert_eq!(s.held(width), 90);
+    // Every frozen row was exact -> `frozen_score` is all zeros and zero
+    // censored rows were touched.
+    assert!(s.frozen_score.iter().all(|&v| v == 0.0), "{:?}", s.frozen_score);
+    assert_eq!(s.frozen_exact, 30.0);
+    assert_eq!(s.frozen_w, 30.0);
+    let cens_after = s
+        .rows
+        .chunks_exact(width)
+        .filter(|r| r[width - 2] != fit::EXACT)
+        .count();
+    assert_eq!(cens_after, cens_before, "no censored row should be frozen yet");
+
+    // Refitting remaining rows + frozen sums recovers `full_psi` to machine precision.
+    let fz = fit::Frozen {
+        gram: &s.frozen_gram,
+        score: &s.frozen_score,
+        exact: s.frozen_exact,
+    };
+    let fit::Fit::Converged { psi: slid_psi, .. } =
+        fit::fit(&d, &s.rows, Some(fz), 120.0, &mut wk)
+    else {
+        panic!("slid buffer did not converge");
+    };
+    for (a, b) in full_psi.iter().zip(&slid_psi) {
+        assert!((a - b).abs() < 1e-11 * (1.0 + a.abs()), "{full_psi:?} vs {slid_psi:?}");
+    }
+
+    // Slide again until exact rows are exhausted: then oldest censored rows
+    // are frozen next and `frozen_score` becomes non-zero.
+    while m.start[0].held(width) > 30 {
+        m.slide(0, &d, &full_psi);
+    }
+    assert!(
+        m.start[0].frozen_score.iter().any(|&v| v != 0.0),
+        "once exact rows are exhausted, censored rows are frozen into frozen_score"
+    );
+}

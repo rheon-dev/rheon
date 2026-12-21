@@ -342,30 +342,72 @@ impl Tobit {
         self.work.fac_ok[j] = false;
     }
 
-    /// The slide: the buffer's oldest quarter of the room frozen at `b`,
-    /// its rows' sums at their weights ([`fit::sums`]) added to the frozen
-    /// ones, and freed.
-    fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
+    /// The slide: a quarter of the room frozen at `b` into the frozen sums
+    /// ([`fit::sums`]) and freed, freezing exact rows (oldest first) ahead of
+    /// censored/bracket rows. An exact row's log-likelihood is represented
+    /// exactly by `(G̃_f, h_f, n_f)` at every `ψ`, so freezing exact rows
+    /// first loses no accuracy and keeps censored rows live roughly twice as
+    /// long before any censored expansion is frozen.
+    pub(super) fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
         let np = d.np();
         let width = d.width();
         let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
         let s = &mut self.start[j];
-        let n = block.min(s.rows.len() / width);
+        let total = s.rows.len() / width;
+        let n = block.min(total);
+        if n == 0 {
+            return;
+        }
         if s.frozen == 0 {
             s.frozen_gram = vec![0.0; np * (np + 1) / 2];
             s.frozen_score = vec![0.0; np];
         }
-        let (exact, all) = fit::sums(
-            d,
-            &s.rows[..n * width],
-            b,
-            &mut s.frozen_gram,
-            &mut s.frozen_score,
-            &mut self.work.w,
-        );
-        s.frozen_exact += exact;
-        s.frozen_w += all;
-        s.rows.drain(..n * width);
+        let exact_avail = s
+            .rows
+            .chunks_exact(width)
+            .filter(|r| r[width - 2] == fit::EXACT)
+            .count();
+        let mut exact_left = n.min(exact_avail);
+        let mut other_left = n - exact_left;
+        let mut dst = 0usize;
+        let mut kept_kinds = 0u8;
+        for src in 0..total {
+            let off = src * width;
+            let kind = s.rows[off + width - 2];
+            let freeze = if kind == fit::EXACT {
+                if exact_left > 0 {
+                    exact_left -= 1;
+                    true
+                } else {
+                    false
+                }
+            } else if other_left > 0 {
+                other_left -= 1;
+                true
+            } else {
+                false
+            };
+            if freeze {
+                let (exact, all) = fit::sums(
+                    d,
+                    &s.rows[off..off + width],
+                    b,
+                    &mut s.frozen_gram,
+                    &mut s.frozen_score,
+                    &mut self.work.w,
+                );
+                s.frozen_exact += exact;
+                s.frozen_w += all;
+            } else {
+                kept_kinds |= kind_bit(kind);
+                if dst != src {
+                    s.rows.copy_within(off..off + width, dst * width);
+                }
+                dst += 1;
+            }
+        }
+        s.rows.truncate(dst * width);
+        s.held_kinds = kept_kinds;
         s.frozen = s.frozen.saturating_add(n as u32);
     }
 }

@@ -103,9 +103,10 @@
 //! rows' Kish count stops near 2.9 half-lives, so a short one would never
 //! meet the leverage rule. The first try does not commit. A commit sets `ψ
 //! = b`, the sums to its rows' at `b`, and frees the buffer. A buffer that
-//! fills the room `max_state_bytes` leaves it first slides: its oldest
-//! quarter is frozen at the try's fit into sums of the same form, `G̃_f`,
-//! `h_f` and `n_f`, that stand for those rows' log-likelihood as
+//! fills the room `max_state_bytes` leaves it first slides: a quarter of
+//! its room — exact rows before censored ones — is frozen at the try's fit
+//! into sums of the same form, `G̃_f`, `h_f` and `n_f`, that stand for those
+//! rows' log-likelihood as
 //!
 //! ```text
 //! ℓ_f(ψ) = h_f'ψ − ½ ψ'G̃_f ψ + n_f ln θ
