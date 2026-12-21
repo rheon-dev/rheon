@@ -1,0 +1,25 @@
+{
+  "rheon-root-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/root_sync_bridge.py",
+        "timeout": 30
+      }
+    ]
+  },
+  "rheon-subagent-model-check": {
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/subagent_model_check.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
