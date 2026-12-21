@@ -74,10 +74,16 @@
 //! `k + 2`, a feature constant over them, or every row censored at one
 //! fixed limit, where `θL` is not told from the intercept); where the
 //! passes run to where it has none, or to their cap, `not_converged` (exact
-//! rows on a line: `σ → 0`, no maximum). No row count
-//! gates it: the fit is tried at every learned row from `k + 2` until the
-//! first is taken or `max(2(k + 2), 16)` rows are held, then at each
-//! doubling of the rows, the places that bound the tries' cost.
+//! rows on a line, or brackets a line threads, every row then deep inside
+//! its bracket: `σ → 0`, no maximum). The rows carry none where a pivot
+//! falls below `√ε` of the information they would carry were each seen
+//! exactly, `Σ v w̃w̃' + (Σ v/θ²) e_θe_θ'` at each row's target or a
+//! bracket's midpoint: against its own diagonal alone the information is
+//! scale-free, and threaded rows, whose score fades with it, read as
+//! converged at an information `1e-15` of their own. No row count gates
+//! it: the fit is tried at every learned row from `k + 2` until the first
+//! is taken or `max(2(k + 2), 16)` rows are held, then at each doubling of
+//! the rows, the places that bound the tries' cost.
 //!
 //! **The refit** is `glm`'s adaptive refit ([`crate::refit_rule`]), with the
 //! information's leverages `h_i = v_i tr(I_i I⁻¹)`: a try that is taken and

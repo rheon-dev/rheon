@@ -1062,6 +1062,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`tobit` no longer takes a start fit where its rows carry no
+  information** (PLAN 876). Brackets that a line threads, none of them
+  exact, have a likelihood that rises as `σ → 0` with no maximum; the batch
+  fit's score and information both fade there, so its decrement fell under
+  the convergence cut and the fit was taken with an information about
+  `1e-15` of what its rows would carry seen exactly. The one-pass recursion
+  from it then solved sums whose pivots were at the rounding (`3e-12` of
+  their diagonal), so a last-bit difference in the platform's `exp` moved
+  the fit by `1e-4` and the residual spread by `3e-8` (Windows against
+  macOS). A start fit is now taken only where every pivot of its
+  information is at least `√ε` of that yardstick, else named
+  `not_converged`, and the target starts at a later try. In the
+  `tobit_brackets` fixture the bracket target starts later and its
+  residual spread is that of a fit, not of the threaded one (0.0336 to
+  0.0024); its continuation's outputs are the same to the bit. `tobit`
+  is new since the last release, so no released output moves.
+
 - **`glm` serves again after a long gap** (PLAN 870). A target whose rows,
   aged by the decay of the row about to teach it, weigh less than one of
   their own (`lam * w_target < m`, `m` the rows' decayed mean weight) now

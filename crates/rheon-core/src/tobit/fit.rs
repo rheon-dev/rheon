@@ -379,6 +379,9 @@ pub(super) struct Work {
     pub info: Vec<f64>,
     pub d: Vec<f64>,
     pub trial: Vec<f64>,
+    /// The diagonal of the information the rows would carry were each
+    /// seen exactly ([`evaluate`]), the yardstick of [`informed`].
+    pub yard: Vec<f64>,
 }
 
 impl Work {
@@ -390,13 +393,17 @@ impl Work {
         self.info.resize(packed, 0.0);
         self.d.resize(np, 0.0);
         self.trial.resize(np, 0.0);
+        self.yard.resize(np, 0.0);
     }
 }
 
 /// The log-likelihood of the rows held and the frozen rows at `psi`, and
-/// with `deriv` its gradient into `wk.grad` and its information (minus its
-/// Hessian) into `wk.info`; `None` where `θ` is not above 0 or a number is
-/// not finite.
+/// with `deriv` its gradient into `wk.grad`, its information (minus its
+/// Hessian) into `wk.info` and into `wk.yard` the diagonal of the
+/// information the rows would carry were each seen exactly, at its target
+/// or a bracket's midpoint (`Σ v w̃_m w̃_m' + (Σ v/θ²) e_θe_θ'`, the frozen
+/// rows' own information beside it); `None` where `θ` is not above 0 or a
+/// number is not finite.
 pub(super) fn evaluate(
     d: &Design,
     rows: &[f64],
@@ -415,6 +422,7 @@ pub(super) fn evaluate(
     if deriv {
         wk.grad.fill(0.0);
         wk.info.fill(0.0);
+        wk.yard.fill(0.0);
     }
     let mut f = 0.0;
     for row in rows.chunks_exact(d.width()) {
@@ -442,6 +450,12 @@ pub(super) fn evaluate(
                 wk.grad[p] += v / theta;
                 wk.info[at(p, p)] += v / (theta * theta);
             }
+            // `w̃_m = (z, −(t + t₂)/2)`: `z` is `w̃`'s, whichever end it was built at.
+            for i in 0..p {
+                wk.yard[i] += v * wk.w[i] * wk.w[i];
+            }
+            let mid = midpoint(t, t2);
+            wk.yard[p] += v * (mid * mid + 1.0 / (theta * theta));
         }
     }
     if let Some(fz) = frozen {
@@ -451,6 +465,7 @@ pub(super) fn evaluate(
         if deriv {
             wk.grad[p] += fz.exact / theta;
             wk.info[at(p, p)] += fz.exact / (theta * theta);
+            wk.yard[p] += fz.exact / (theta * theta);
         }
         for i in 0..np {
             let mut gi = 0.0;
@@ -464,6 +479,7 @@ pub(super) fn evaluate(
                 for m in 0..=i {
                     wk.info[at(i, m)] += fz.gram[at(i, m)];
                 }
+                wk.yard[i] += fz.gram[at(i, i)];
             }
         }
     }
@@ -653,6 +669,32 @@ pub(super) fn factor(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
     crate::expectile::chol_factor_floor::<true>(a, k, l)
 }
 
+/// The share of the information the rows would carry were each seen
+/// exactly ([`Work::yard`]) below which a fit's pivot says the rows carry
+/// none: `√ε`, `2^-26`. A row's curvature in `e` is 1 seen exactly and a
+/// normal tail's past its limit or inside a bracket, `e φ(e)` and less, so
+/// the rows' information falls under this share only where nearly all of
+/// their weight is some six standard deviations deep: a likelihood that
+/// still rises as `σ → 0`. Read against the pivot's own diagonal alone the
+/// information is scale-free, and one of size `1e-15` of the rows' passed;
+/// the one-pass recursion's first row after it then outweighed it by
+/// `1e15` and solved its sums at pivots of `3e-12`, where a last-bit
+/// difference in the platform's `exp` moved `ψ` by `1e-4`. At this share
+/// the recursion's sums keep a pivot of about `√ε` at the least, and its
+/// solve half its digits.
+const INFORMED: f64 = 1.490_116_119_384_765_6e-8;
+
+/// Whether every pivot of the factor `l` of a fit's information is at least
+/// [`INFORMED`] of the same coefficient's information were each row seen
+/// exactly (`yard`): its rows carry information that the coefficients
+/// before it do not explain.
+fn informed(l: &[f64], yard: &[f64], np: usize) -> bool {
+    (0..np).all(|i| {
+        let piv = l[at(i, i)];
+        piv * piv >= INFORMED * yard[i]
+    })
+}
+
 /// What a batch fit of the rows came to.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Fit {
@@ -719,11 +761,15 @@ pub(super) fn fit(
         let Some(f) = evaluate(d, rows, frozen, &psi, true, wk) else {
             return Fit::NotConverged;
         };
-        if !factor(&wk.info, np, &mut l) {
+        if !factor(&wk.info, np, &mut l) || !informed(&l, &wk.yard, np) {
             // Where the start's information factored and a later pass's
             // does not, the passes have run to where the rows carry no
             // information: the likelihood rises toward a maximum at
-            // infinity, as where every row is censored on one side.
+            // infinity, as where every row is censored on one side, or
+            // every row sits deep inside its bracket or past its limit
+            // (`σ → 0` through rows a line threads), where the score
+            // fades with the information and the decrement alone would
+            // read the fit as converged.
             return if pass == 1 {
                 Fit::NotIdentified
             } else {
