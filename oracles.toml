@@ -5741,14 +5741,14 @@ dataset = ""
 [case."convergence.glm.break_level_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.00116317
-p95 = 0.000898004
+worst = 0.000905636
+p95 = 0.000744229
 
 [case."convergence.glm.break_regime_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.0246889
-p95 = 0.0184337
+worst = 0.0111712
+p95 = 0.00844232
 
 [case."convergence.glm.break_slope_at_12"]
 ideal = 0.0
@@ -5759,38 +5759,38 @@ p95 = 0.00151075
 [case."convergence.glm.consistency_at_2000"]
 ideal = 0.0
 n = 50
-worst = 0.00305155
-p95 = 0.00120001
+worst = 0.00173294
+p95 = 0.000966428
 
 [case."convergence.glm.consistency_at_32000"]
 ideal = 0.0
 n = 50
-worst = 0.000379723
-p95 = 0.000174993
+worst = 0.000201318
+p95 = 8.73868e-05
 
 [case."convergence.glm.consistency_at_500"]
 ideal = 0.0
 n = 50
 worst = 0.00403481
-p95 = 0.00321036
+p95 = 0.00313293
 
 [case."convergence.glm.consistency_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.00116478
+worst = 0.000602732
 p95 = 0.000316235
 
 [case."convergence.glm.start_200_at_3200"]
 ideal = 0.0
 n = 50
 worst = 0.00362162
-p95 = 0.00290891
+p95 = 0.00218275
 
 [case."convergence.glm.start_inf_at_32000"]
 ideal = 0.0
 n = 50
-worst = 0.0345249
-p95 = 0.0336872
+worst = 0.0279598
+p95 = 0.0248419
 
 [group."convergence.expectile"]
 tests = [
@@ -6631,26 +6631,26 @@ p95 = 0.0
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.0576416
-p95 = 0.0576416
+worst = 0.0557286
+p95 = 0.0557286
 
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.0568711
-p95 = 0.0568711
+worst = 0.0549581
+p95 = 0.0549581
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.148759
-p95 = 0.148759
+worst = 0.11913
+p95 = 0.11913
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.145282
-p95 = 0.145282
+worst = 0.119038
+p95 = 0.119038
 
 [case."second_opinion_glm.glum_twenty.poisson_100000_to_glum"]
 ideal = 0.0
@@ -6667,38 +6667,38 @@ p95 = 0.0233462
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.100279
-p95 = 0.100279
+worst = 0.0956551
+p95 = 0.0956551
 
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.101776
-p95 = 0.101776
+worst = 0.0971517
+p95 = 0.0971517
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.0580941
-p95 = 0.0580941
+worst = 0.0402082
+p95 = 0.0402082
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.0582592
-p95 = 0.0582592
+worst = 0.0404313
+p95 = 0.0404313
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.105033
-p95 = 0.105033
+worst = 0.08177
+p95 = 0.08177
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.105942
-p95 = 0.105942
+worst = 0.0812599
+p95 = 0.0812599
 
 [group."second_opinion_glm_canonical.canonical_links"]
 tests = [
@@ -6740,7 +6740,7 @@ p95 = 64.0
 ideal = 0.0
 n = 20
 worst = 0.468249
-p95 = 0.344817
+p95 = 0.2553
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
@@ -6805,7 +6805,7 @@ p95 = 64.0
 ideal = 0.0
 n = 20
 worst = 0.165812
-p95 = 0.0920463
+p95 = 0.0944052
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted"]
 ideal = 0.0
@@ -6960,8 +6960,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.poisson"]
 ideal = 0.0
 n = 100
-worst = 0.828113
-p95 = 0.398694
+worst = 0.584532
+p95 = 0.284755
 
 [case."second_opinion_glm.log_link_guard.poisson_runaways"]
 ideal = 0.0
@@ -6974,7 +6974,7 @@ p95 = 0.0
 ideal = 0.0
 n = 100
 worst = 0.677689
-p95 = 0.468099
+p95 = 0.453264
 
 [case."second_opinion_glm.log_link_guard.tweedie_1_2_runaways"]
 ideal = 0.0
@@ -6987,7 +6987,7 @@ p95 = 0.0
 ideal = 0.0
 n = 100
 worst = 0.788526
-p95 = 0.53515
+p95 = 0.507529
 
 [case."second_opinion_glm.log_link_guard.tweedie_1_5_runaways"]
 ideal = 0.0
@@ -7013,7 +7013,7 @@ p95 = 0.0
 ideal = 0.0
 n = 100
 worst = 2.57824
-p95 = 1.58234
+p95 = 1.55063
 
 [case."second_opinion_glm.log_link_guard.tweedie_2_5_runaways"]
 ideal = 0.0
@@ -7025,8 +7025,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_3_0"]
 ideal = 0.0
 n = 100
-worst = 3.74724
-p95 = 2.22975
+worst = 3.52292
+p95 = 2.14103
 
 [case."second_opinion_glm.log_link_guard.tweedie_3_0_runaways"]
 ideal = 0.0
@@ -8694,7 +8694,7 @@ p95 = 0.00932776
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0268593
+worst = 0.0276477
 p95 = 0.0187242
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift"]
@@ -9401,26 +9401,38 @@ dataset = ""
 [case."second_opinion_garch_decay.decay_grids.h1000_d2"]
 ideal = 0.0
 n = 40
+worst = 0.693908
+p95 = 0.383556
 
 [case."second_opinion_garch_decay.decay_grids.h1000_gap_sd"]
 ideal = 0.0
 n = 40
+worst = 0.729419
+p95 = 0.614571
 
 [case."second_opinion_garch_decay.decay_grids.h250_d2"]
 ideal = 0.0
 n = 40
+worst = 2.80936
+p95 = 1.73591
 
 [case."second_opinion_garch_decay.decay_grids.h250_gap_sd"]
 ideal = 0.0
 n = 40
+worst = 1.09037
+p95 = 0.982103
 
 [case."second_opinion_garch_decay.decay_grids.h4000_d2"]
 ideal = 0.0
 n = 40
+worst = 0.281086
+p95 = 0.223054
 
 [case."second_opinion_garch_decay.decay_grids.h4000_gap_sd"]
 ideal = 0.0
 n = 40
+worst = 0.457417
+p95 = 0.411412
 
 [group."second_opinion_sarima_decay.decay_grids"]
 tests = [
@@ -9435,102 +9447,152 @@ dataset = ""
 [case."second_opinion_sarima_decay.decay_grids.change_h300_gap_se"]
 ideal = 0.0
 n = 40
+worst = 1.27028
+p95 = 0.8531
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_arma_05_04_d2"]
 ideal = 0.0
 n = 40
+worst = 0.0177933
+p95 = 0.00778776
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_arma_05_04_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.133545
+p95 = 0.0895887
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_arma_09_m06_d2"]
 ideal = 0.0
 n = 40
+worst = 0.0452297
+p95 = 0.0330755
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_arma_09_m06_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.197788
+p95 = 0.157377
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_ma_m09_d2"]
 ideal = 0.0
 n = 40
+worst = 0.483025
+p95 = 0.0343606
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_ma_m09_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.638772
+p95 = 0.198115
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_seasonal_d2"]
 ideal = 0.0
 n = 40
+worst = 0.0107956
+p95 = 0.00361621
 
 [case."second_opinion_sarima_decay.decay_grids.h1000_seasonal_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.100074
+p95 = 0.0595474
 
 [case."second_opinion_sarima_decay.decay_grids.h250_arma_05_04_d2"]
 ideal = 0.0
 n = 40
+worst = 0.134331
+p95 = 0.0795012
 
 [case."second_opinion_sarima_decay.decay_grids.h250_arma_05_04_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.387406
+p95 = 0.275108
 
 [case."second_opinion_sarima_decay.decay_grids.h250_arma_09_m06_d2"]
 ideal = 0.0
 n = 40
+worst = 0.116677
+p95 = 0.0988613
 
 [case."second_opinion_sarima_decay.decay_grids.h250_arma_09_m06_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.329475
+p95 = 0.255295
 
 [case."second_opinion_sarima_decay.decay_grids.h250_ma_m09_d2"]
 ideal = 0.0
 n = 40
+worst = 0.541903
+p95 = 0.265034
 
 [case."second_opinion_sarima_decay.decay_grids.h250_ma_m09_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.673031
+p95 = 0.445759
 
 [case."second_opinion_sarima_decay.decay_grids.h250_seasonal_d2"]
 ideal = 0.0
 n = 40
+worst = 0.0623662
+p95 = 0.0161723
 
 [case."second_opinion_sarima_decay.decay_grids.h250_seasonal_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.231242
+p95 = 0.0936767
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_arma_05_04_d2"]
 ideal = 0.0
 n = 40
+worst = 0.00474561
+p95 = 0.00238862
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_arma_05_04_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.0680716
+p95 = 0.0500019
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_arma_09_m06_d2"]
 ideal = 0.0
 n = 40
+worst = 0.018683
+p95 = 0.00837676
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_arma_09_m06_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.133523
+p95 = 0.088323
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_ma_m09_d2"]
 ideal = 0.0
 n = 40
+worst = 0.0103954
+p95 = 0.00675633
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_ma_m09_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.104085
+p95 = 0.0823865
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_seasonal_d2"]
 ideal = 0.0
 n = 40
+worst = 0.00207108
+p95 = 0.00170578
 
 [case."second_opinion_sarima_decay.decay_grids.h4000_seasonal_gap_se"]
 ideal = 0.0
 n = 40
+worst = 0.0420249
+p95 = 0.0397224
 
 [group."hat_classifier.river_parity"]
 tests = [
@@ -9549,10 +9611,14 @@ dataset = ""
 [case."hat_classifier.river_parity.tail_accuracy_minus_rivers"]
 ideal = 0.0
 n = 50
+worst = -0.004
+p95 = 0.003
 
 [case."hat_regressor.river_parity.tail_mae_relative_to_rivers"]
 ideal = 0.0
 n = 50
+worst = -0.763809
+p95 = -0.738575
 
 [group."sgt_classifier.rule"]
 tests = [
@@ -9571,10 +9637,14 @@ dataset = ""
 [case."sgt_classifier.rule.tail_accuracy_below_the_rules"]
 ideal = 0.0
 n = 50
+worst = 0.0706667
+p95 = 0.0626667
 
 [case."sgt_regressor.river_parity.tail_mae_relative_to_rivers"]
 ideal = 0.0
 n = 50
+worst = -0.486856
+p95 = -0.35758
 
 [group."amrules.pieces"]
 tests = [
@@ -9586,6 +9656,8 @@ dataset = ""
 [case."amrules.pieces.tail_mae_above_the_noise"]
 ideal = 0.0
 n = 50
+worst = 0.522817
+p95 = 0.495356
 
 [group."arf_classifier.flip"]
 tests = [
@@ -9604,10 +9676,14 @@ dataset = ""
 [case."arf_classifier.flip.tail_error_after_a_change"]
 ideal = 0.0
 n = 50
+worst = 0.0728571
+p95 = 0.0614286
 
 [case."arf_regressor.flip.tail_mae_above_the_noise"]
 ideal = 0.0
 n = 50
+worst = 0.310257
+p95 = 0.294717
 
 [group."online_bagging_classifier.flip"]
 tests = [
@@ -9633,14 +9709,20 @@ dataset = ""
 [case."online_bagging_classifier.flip.tail_error_after_a_change"]
 ideal = 0.0
 n = 50
+worst = 0.0985714
+p95 = 0.07
 
 [case."online_bagging_regressor.flip.tail_mae_above_the_noise"]
 ideal = 0.0
 n = 50
+worst = 0.206837
+p95 = 0.190879
 
 [case."online_boosting_classifier.curve.tail_error"]
 ideal = 0.0
 n = 50
+worst = 0.05
+p95 = 0.047
 
 [group."second_opinion_ordinal.ordered_model"]
 tests = [
@@ -9657,26 +9739,38 @@ dataset = ""
 [case."second_opinion_ordinal.ordered_model.cloglog_2000"]
 ideal = 0.0
 n = 10
+worst = 0.184833
+p95 = 0.184833
 
 [case."second_opinion_ordinal.ordered_model.cloglog_20000"]
 ideal = 0.0
 n = 10
+worst = 0.178286
+p95 = 0.178286
 
 [case."second_opinion_ordinal.ordered_model.logit_2000"]
 ideal = 0.0
 n = 10
+worst = 0.242064
+p95 = 0.242064
 
 [case."second_opinion_ordinal.ordered_model.logit_20000"]
 ideal = 0.0
 n = 10
+worst = 0.19951
+p95 = 0.19951
 
 [case."second_opinion_ordinal.ordered_model.probit_2000"]
 ideal = 0.0
 n = 10
+worst = 0.375604
+p95 = 0.375604
 
 [case."second_opinion_ordinal.ordered_model.probit_20000"]
 ideal = 0.0
 n = 10
+worst = 0.165301
+p95 = 0.165301
 
 [group."second_opinion_ordinal.penalized"]
 tests = [
@@ -9698,46 +9792,68 @@ dataset = ""
 [case."second_opinion_ordinal.penalized.cloglog_20000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.165693
+p95 = 0.165693
 
 [case."second_opinion_ordinal.penalized.cloglog_2000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.11131
+p95 = 0.11131
 
 [case."second_opinion_ordinal.penalized.cloglog_8000_x2_k3"]
 ideal = 0.0
 n = 10
+worst = 0.428876
+p95 = 0.428876
 
 [case."second_opinion_ordinal.penalized.logit_20000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.175624
+p95 = 0.175624
 
 [case."second_opinion_ordinal.penalized.logit_20000_x1_k30"]
 ideal = 0.0
 n = 10
+worst = 0.268672
+p95 = 0.268672
 
 [case."second_opinion_ordinal.penalized.logit_2000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.220492
+p95 = 0.220492
 
 [case."second_opinion_ordinal.penalized.logit_5000_x1_k30"]
 ideal = 0.0
 n = 10
+worst = 0.236773
+p95 = 0.236773
 
 [case."second_opinion_ordinal.penalized.logit_8000_x2_k3"]
 ideal = 0.0
 n = 10
+worst = 0.185685
+p95 = 0.185685
 
 [case."second_opinion_ordinal.penalized.probit_20000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.14628
+p95 = 0.14628
 
 [case."second_opinion_ordinal.penalized.probit_2000_x1_k3"]
 ideal = 0.0
 n = 10
+worst = 0.33026
+p95 = 0.33026
 
 [case."second_opinion_ordinal.penalized.probit_8000_x2_k3"]
 ideal = 0.0
 n = 10
+worst = 0.332041
+p95 = 0.332041
 
 [group."dynamic_factor.panel"]
 tests = [
@@ -9749,6 +9865,8 @@ dataset = ""
 [case."dynamic_factor.panel.excess_mse_over_the_truth"]
 ideal = 0.0
 n = 50
+worst = 0.0090714
+p95 = 0.00882069
 
 [group."second_opinion_multinomial.mnlogit"]
 tests = [
@@ -9763,18 +9881,26 @@ dataset = ""
 [case."second_opinion_multinomial.mnlogit.c3_2000"]
 ideal = 0.0
 n = 10
+worst = 0.216245
+p95 = 0.216245
 
 [case."second_opinion_multinomial.mnlogit.c3_20000"]
 ideal = 0.0
 n = 10
+worst = 0.211873
+p95 = 0.211873
 
 [case."second_opinion_multinomial.mnlogit.c5_2000"]
 ideal = 0.0
 n = 10
+worst = 0.151152
+p95 = 0.151152
 
 [case."second_opinion_multinomial.mnlogit.c5_20000"]
 ideal = 0.0
 n = 10
+worst = 0.168039
+p95 = 0.168039
 
 [group."tobit.truth"]
 tests = [
@@ -9786,14 +9912,20 @@ dataset = ""
 [case."tobit.truth.gap_to_scipy_in_se"]
 ideal = 0.0
 n = 30
+worst = 0.0617739
+p95 = 0.0577087
 
 [case."tobit.truth.mean_signed_gap_to_truth_in_se"]
 ideal = 0.0
 n = 4
+worst = -0.167382
+p95 = -0.167382
 
 [case."tobit.truth.rms_gap_to_truth_in_se"]
 ideal = 1.0
 n = 4
+worst = 0.859922
+p95 = 0.859922
 
 # --- raises
 
@@ -14554,3 +14686,19 @@ to = 0.000316235
 date = 2026-12-20
 reason = "PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
 changelog = "`glm` follows the decayed maximum-likelihood fit under a drifting"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.heavy_noise.p95"
+from = 0.0920463
+to = 0.0944052
+date = 2026-12-21
+reason = "PLAN 815: glm's adaptive check commits only where its replay passes (L <= 1/4), so a commit moves one or two doublings later on rows noisier than the family says, where the recursion lags more. Of heavy_noise's 20 seeds only seed 9 moved (0.0728 -> 0.0944 SE, the nearest-rank p95 seed); the worst seed did not move. Measured on CI's linux-x86_64 (Oracles run 50703428159, main 2cf5e7df2) and reproduced on darwin-arm64 to 1e-12 against the pre-815 build (bf1a4bd74, the ledger's numbers to the digit); the same change tightened the grid's covariate_order p95 0.345 -> 0.255 and glum_twenty's gamma and tweedie cells 3% to 30%"
+changelog = "An adaptive refit commits only where the one-pass fit would follow it"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift.worst"
+from = 0.0268593
+to = 0.0276477
+date = 2026-12-21
+reason = "PLAN 815: glm's adaptive check commits only where its replay passes (L <= 1/4). On the stream sorted by a feature 15 of 20 seeds moved, the coefficient gap shrinking on 12 (p95 0.345 -> 0.255 SE, seed 14 0.150 -> 0.037); the prediction drift's worst seed (8) rose from |ln| 0.02686 to 0.02765 of the median prediction (2.72% to 2.80%) while its coefficient gap fell 0.048 -> 0.017 SE. Measured on CI's linux-x86_64 (Oracles run 50703428159, main 2cf5e7df2) and reproduced on darwin-arm64 to 1e-12 against the pre-815 build (bf1a4bd74)"
+changelog = "An adaptive refit commits only where the one-pass fit would follow it"
