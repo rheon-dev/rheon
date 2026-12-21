@@ -175,3 +175,183 @@ fn a_null_target_adds_no_row() {
     assert_eq!(m.start[0].held(4), 10);
     assert_eq!(m.start[0].rows[3], 0.5 * w0);
 }
+
+/// PLAN 856: an all-one-sided stream (every row left-censored at varying
+/// `left_column` or open-below brackets, or all right-censored at varying
+/// `right_column` or open-above brackets) has no finite maximum (`β₀ → ∓∞`,
+/// `σ → ∞`): `fit::informed` blocks any runaway start (`!started`,
+/// `NotConverged` for varying limits and `NotIdentified` for a constant
+/// limit), including no-intercept ray cases, while a stream that later
+/// receives exact rows starts cleanly and recovers the fit.
+#[test]
+fn all_one_sided_streams_never_take_a_runaway_start() {
+    // 1. Varying `left_column` (nf = 1 and 2) and varying `right_column`:
+    //    never takes a fit across 400 rows, waits named `not_converged`.
+    for (nf, is_left) in [(1, true), (2, true), (1, false), (2, false)] {
+        let c = TobitCfg {
+            n_features: nf,
+            left: None,
+            right: None,
+            left_column: is_left,
+            right_column: !is_left,
+            ..cfg(nf, None, None)
+        };
+        let mut m = Tobit::new(c).unwrap();
+        let mut s = 856_u64 + (nf as u64) * 17 + u64::from(is_left);
+        for i in 0..400 {
+            let mut x: Vec<f64> = (0..nf).map(|_| normal(&mut s)).collect();
+            let lim = normal(&mut s) + if nf == 2 { 0.5 * x[0] } else { 0.0 };
+            x.push(lim);
+            // Target sits at the limit, so every row is one-sided on that side.
+            let step = m.step(&x, &[Some(lim)], 1.0, 1.0);
+            assert!(step.pred[0].is_nan(), "nf={nf} left={is_left} row {i}");
+            assert!(!m.started(0), "runaway start at nf={nf} left={is_left} row {i}");
+        }
+        assert_eq!(
+            m.own_reason(),
+            Reason::NotConverged,
+            "nf={nf} left={is_left}"
+        );
+    }
+
+    // 2. Brackets all open below `(None, b_i)` or all open above `(a_i, None)`:
+    //    never takes a fit across 400 rows; once interior brackets arrive, it starts.
+    for open_below in [true, false] {
+        let c = TobitCfg {
+            left: None,
+            right: None,
+            brackets: vec![true],
+            ..cfg(2, None, None)
+        };
+        let mut m = Tobit::new(c).unwrap();
+        let mut s = if open_below { 8561_u64 } else { 8562_u64 };
+        for i in 0..400 {
+            let x = [normal(&mut s), normal(&mut s)];
+            let end = normal(&mut s);
+            let y = if open_below {
+                [None, None, Some(end)]
+            } else {
+                [None, Some(end), None]
+            };
+            let step = m.step(&x, &y, 1.0, 1.0);
+            assert!(step.pred[0].is_nan());
+            assert!(!m.started(0), "open_below={open_below} row {i}");
+        }
+        assert_eq!(m.own_reason(), Reason::NotConverged);
+        // Once finite brackets around the true line arrive, the start succeeds.
+        for _ in 0..300 {
+            let x = [normal(&mut s), normal(&mut s)];
+            let y = 1.0 + 0.5 * x[0] - 0.3 * x[1] + 1.2 * normal(&mut s);
+            let lo = y.floor();
+            m.step(&x, &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+        }
+        assert!(m.started(0));
+    }
+
+    // 3. Constant fixed limit: rank-deficient on pass 1 (`NotIdentified`).
+    {
+        let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+        let mut s = 8563_u64;
+        for _ in 0..100 {
+            let x = [normal(&mut s)];
+            m.step(&x, &[Some(0.0)], 1.0, 1.0);
+            assert!(!m.started(0));
+        }
+        assert_eq!(m.own_reason(), Reason::NotIdentified);
+    }
+
+    // 4. Near-all-censored with separation: 199 LEFT rows at `x <= 0` plus
+    //    one exact row at `x = 2, y = 2` has no maximum (`σ → 0` fits the
+    //    exact row while pushing every censored row's `Φ → 1`): refused.
+    //    Without separation, 1 exact row + 199 varying `left_column` rows has
+    //    a finite MLE, and the noise gate withholds it (`n_e = 1 ≤ q + 1`).
+    {
+        let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+        let mut s = 8564_u64;
+        for i in 0..200 {
+            let (x, y) = if i == 10 {
+                (2.0, 2.0)
+            } else {
+                (-lcg(&mut s) * 2.0, 0.0)
+            };
+            m.step(&[x], &[Some(y)], 1.0, 1.0);
+            assert!(!m.started(0), "separated row {i}");
+        }
+        assert_eq!(m.own_reason(), Reason::NotConverged);
+
+        let c = TobitCfg {
+            n_features: 1,
+            left: None,
+            left_column: true,
+            ..cfg(1, None, None)
+        };
+        let mut m2 = Tobit::new(c).unwrap();
+        let mut s2 = 8564_u64;
+        for i in 0..200 {
+            let x = normal(&mut s2);
+            let lim = normal(&mut s2);
+            let y = if i == 10 { lim + 2.0 } else { lim };
+            m2.step(&[x, lim], &[Some(y)], 1.0, 1.0);
+        }
+        let mut infl = Vec::new();
+        m2.error_inflation_into(&mut infl);
+        assert!(infl[0].is_infinite(), "1 exact row must stay gated: {infl:?}");
+    }
+
+    // 5. No-intercept ray cases (`x > 0` with `L ~ N(0,1)`, or `x ~ N(0,1)`
+    //    with `L > 0`): likelihood rises along a ray and `fit::fit` refuses.
+    {
+        let d = fit::Design {
+            nf: 1,
+            icpt: false,
+            two: false,
+        };
+        let mut wk = fit::Work::default();
+        let mut s = 8565_u64;
+        let rows_pos_x: Vec<f64> = (0..100)
+            .flat_map(|_| [1.0 + lcg(&mut s), normal(&mut s), fit::LEFT, 1.0])
+            .collect();
+        assert_eq!(
+            fit::fit(&d, &rows_pos_x, None, 100.0, &mut wk),
+            fit::Fit::NotConverged
+        );
+        let rows_pos_l: Vec<f64> = (0..100)
+            .flat_map(|_| [normal(&mut s), 1.0 + lcg(&mut s), fit::LEFT, 1.0])
+            .collect();
+        assert_eq!(
+            fit::fit(&d, &rows_pos_l, None, 100.0, &mut wk),
+            fit::Fit::NotConverged
+        );
+    }
+
+    // 6. Post-fit recursion under a long one-sided open-below bracket stretch:
+    //    `sigma` and intercept remain finite and bounded (no runaway).
+    {
+        let c = TobitCfg {
+            left: None,
+            right: None,
+            decay: Decay::Halflife(50.0),
+            brackets: vec![true],
+            ..cfg(1, None, None)
+        };
+        let mut m = Tobit::new(c).unwrap();
+        let mut s = 8566_u64;
+        for _ in 0..300 {
+            let x = normal(&mut s);
+            let y = 1.0 + 0.5 * x + 1.2 * normal(&mut s);
+            let lo = y.floor();
+            m.step(&[x], &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+        }
+        assert!(m.started(0));
+        for _ in 0..500 {
+            let x = normal(&mut s);
+            let end = normal(&mut s);
+            m.step(&[x], &[None, None, Some(end)], 1.0, 1.0);
+            let coef = &m.coefficients()[0];
+            assert!(
+                coef.iter().all(|v| v.is_finite()) && coef[2] > 0.0 && coef[2] < 50.0,
+                "post-fit runaway: {coef:?}"
+            );
+        }
+    }
+}
