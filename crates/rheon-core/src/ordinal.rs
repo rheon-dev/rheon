@@ -307,9 +307,22 @@
 //! pseudo-rows. Its top-up is the rows' (a class holding `R m/C` of a row
 //! has none) and its ridge whole. It stops at
 //! a Newton decrement `g'H⁻¹g` below `10⁻²⁰` of the rows' weight, or where
-//! its step no longer moves it or raises its objective at a decrement
+//! its step no longer moves it, or no halving of it holds, at a decrement
 //! below `10⁻¹⁰` of it (converged), or after 100 passes (not converged,
 //! counted in `solve_failures`, and tried again at the next doubling).
+//! From about `10⁻¹⁵` a step raises the objective by `g'H⁻¹g/2`, under
+//! the rounding of the objective's sum over the rows, so from `10⁻¹⁰`, five
+//! decades above, a step is
+//! judged by the objective's slope along it instead, which the gradient
+//! resolves to `10⁻³²` of the weight: it does not fall where `ℓ'(0) +
+//! ℓ'(t) > 0`, the trapezoid of the slope, exact for the quadratic the
+//! objective is that near its optimum. The expected information is not
+//! the objective's curvature, so the scoring converges only linearly, the
+//! decrement falling by about 25 a pass; judged by the sums, a fit stopped
+//! `10⁻¹⁷` to `10⁻¹⁹` of its weight short, `10⁻⁹` from its optimum, at a
+//! pass the last bits chose (a comparison at the rounding that decides a
+//! discrete outcome), and the platform's `exp` and the features' order
+//! each moved every served number by that much.
 //!
 //! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
 //! squares' sum and `d` by `λ²`), the buffered rows' weights, a slide's
@@ -375,7 +388,13 @@
 //!
 //! **Math library.** The platform's `exp`, `ln`, `ln_1p` and `exp_m1`; the
 //! probit's `Φ` is `crate::special`'s, a special function with no platform
-//! counterpart (`ordinal/link.rs`).
+//! counterpart (`ordinal/link.rs`). The batch fit's steps near its
+//! optimum, a comparison at the rounding that decided a discrete outcome,
+//! are judged by the gradient rather than the objective's last bits (*The
+//! batch fit*). Its stop at `10⁻²⁰` is still a comparison of a value that
+//! carries about `10⁻⁵` of relative noise between platforms: a fit within
+//! that of the line (about `4·10⁻⁶` of fits) can stop a pass apart, about
+//! `10⁻¹⁰` relative in its numbers.
 
 use serde::{Deserialize, Serialize};
 
