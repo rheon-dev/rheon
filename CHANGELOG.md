@@ -64,16 +64,18 @@ functions or window operators, outside the `Moves:` grammar.
     before freezing any censored expansion, with no state-layout change.
   - **`O(1)` running buffer decay factor (PLAN 828, `tobit`):** `Start::decay`
     ages buffered row weights in `O(1)` (`decay *= lam`, rescaling at
-    `< 1e-150` or arrival `w / decay > 1e300`), cutting all-at-limit cost
-    from ~2.8 µs/row to ~0.31 µs/row (`k = 4`) and making decayed buffering
-    match undecayed speed (`0.59` vs `0.58 µs/row` at `k = 20`).
+    `< 1e-150` or arrival `w / decay > 1e300`), replacing the `O(held)`
+    per-row buffer scan under decay (cutting all-at-limit cost from ~2.8 to
+    ~0.31 µs/row at `k = 4` and matching undecayed buffering at `0.59` vs
+    `0.58 µs/row` at `k = 20`, on arm64).
   - **Conformal interval clamping (PLAN 855):** emitted conformal bounds
-    (`lo`, `hi`) and interval scores (`width`, `winkler`) are clamped to each
-    row's ordered finite censoring limits `[L, U]` across legacy, multi-level,
-    asymmetric, fixed-limit, column-limit, embargo, and `predict` paths
-    (preserving marginal coverage bit-for-bit while shortening mean width by
-    25.0% overall and 47.2% where `p_censored ≥ 0.8` on a 20,000-row 45%-censored
-    stream).
+    (`lo`, `hi`), realized `coverage`, and interval scores (`width`,
+    `winkler`) are clamped or scored against each row's ordered finite
+    censoring limits `[L, U]` across legacy, multi-level, asymmetric,
+    fixed-limit, column-limit, embargo, and `predict` paths while keeping each
+    tracker's quantile multiplier step unclamped (preserving marginal coverage
+    on recorded targets while shortening mean width by 25.0% overall and 47.2%
+    where `p_censored ≥ 0.8` on a 20,000-row 45%-censored stream).
   - **No-op brackets excluded from `rows_learned` and `last_learned`
     (PLAN 857):** crossed brackets, `[L, U]`-covering brackets, both-null
     brackets, and crossed-limit rows no longer increment

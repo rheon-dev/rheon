@@ -248,13 +248,13 @@ def tobit(
     ``max_error_inflation=float("inf")`` serves every fit.
 
     **Conformal intervals and marginal coverage.** Conformal interval bounds
-    (``lo``, ``hi``) and interval scores (``width``, ``winkler``) are clamped
-    to the row's finite censoring limits ``[L, U]`` so an interval never
-    extends past a limit where no recorded target can lie. Because every
-    recorded target lies in ``[L, U]``, clamping preserves marginal coverage
-    while tightening width near the limits; ``conformal`` covers its target
-    share over the stream as a whole rather than conditional on each row's
-    censoring chance.
+    (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,
+    ``winkler``) are clamped or scored against the row's finite censoring
+    limits ``[L, U]`` so an interval never extends past a limit where no
+    recorded target can lie. Because every recorded target lies in ``[L, U]``,
+    clamping preserves marginal coverage while tightening width near the
+    limits; ``conformal`` covers its target share over the stream as a whole
+    rather than conditional on each row's censoring chance.
 
     **Brackets.** A bracket's row in ``[a, b]``, both ends finite and
     apart, has ``l = ln(Phi(e_b) - Phi(e_a))``, ``e_a = theta * a - z'
@@ -279,8 +279,8 @@ def tobit(
     **State size.** With ``q`` the coefficients (the intercept included)
     and ``sigma``, each target keeps ``psi`` and the censored rows' score
     sums (``q`` numbers each), the packed sums ``G`` (``q (q + 1) / 2``),
-    the frozen sums of the same sizes and 26 counts: ``8 * (q (q + 1) + 3 q
-    + 26)`` bytes, and 32 bytes beside the targets. While its start
+    the frozen sums of the same sizes and 27 counts: ``8 * (q (q + 1) + 3 q
+    + 27)`` bytes, and 32 bytes beside the targets. While its start
     buffers, it holds ``8 * (p + 3)`` bytes a row and target, ``p`` the
     features (``8 * (p + 4)`` where a target is a bracket), at most
     ``max_state_bytes`` in all.

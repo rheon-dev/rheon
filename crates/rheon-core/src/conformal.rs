@@ -465,6 +465,33 @@ impl Conformal {
             self.update_against(resid, sigma, lam, w, shown, held);
             return;
         };
+        let hit = (eq_lo.is_finite() && eq_hi.is_finite()).then(|| {
+            let l_off = (-eq_lo).min(eq_hi);
+            let u_off = (-eq_lo).max(eq_hi);
+            resid >= l_off && resid <= u_off
+        });
+        self.update_against_hit(resid, sigma, lam, w, shown, hit, held);
+    }
+
+    /// Like [`Self::update_against`], but scores realized coverage from a
+    /// caller-supplied `hit` (`Some(b)` for a finite emitted interval and
+    /// target, `None` to age coverage without folding) while stepping `m`
+    /// against the tracker's own unclamped `shown` (or `m · σ`) radius.
+    ///
+    /// Used when emitted interval bounds are clamped to censoring limits
+    /// (such as `tobit`), so `coverage` matches `lo <= y <= hi` on the clamped
+    /// interval while `m`'s quantile recursion stays untouched.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_against_hit(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<f64>,
+        hit: Option<bool>,
+        held: usize,
+    ) {
         if !(resid.is_finite() && w > 0.0 && w.is_finite()) {
             self.cov_w *= lam;
             self.w_rows *= lam;
@@ -497,18 +524,14 @@ impl Conformal {
             self.cov_w *= lam;
             return;
         }
-        // Realized coverage against the un-crossed emitted interval.
-        if eq_lo.is_finite() && eq_hi.is_finite() {
-            let l_off = (-eq_lo).min(eq_hi);
-            let u_off = (-eq_lo).max(eq_hi);
-            let hit = resid >= l_off && resid <= u_off;
+        if let Some(hit) = hit {
             let cw = lam * self.cov_w + w;
             self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
             self.cov_w = cw;
         } else {
             self.cov_w *= lam;
         }
-        // Independent tracker step against its own radius `against`.
+        // Independent tracker step against its own unclamped radius `against`.
         let miss = resid.abs() > against;
         let mut eta = self.rate;
         if self.held_mean > 0.0 {
@@ -1616,5 +1639,39 @@ mod tests {
         c.update(3.0, f64::NAN, 1.0, 1.0);
         assert_eq!(c.coverage(), Some(2.0 / 3.0));
         assert_eq!(c.multiplier(), None, "no error scale, no conversion");
+    }
+
+    #[test]
+    fn update_against_hit_decouples_clamped_coverage_from_multiplier_step() {
+        let mut clamped = Conformal::new(0.9, 0.05).unwrap();
+        let mut raw = Conformal::new(0.9, 0.05).unwrap();
+        // First row initializes both multipliers to z.
+        clamped.update_against_hit(0.1, 1.0, 1.0, 1.0, None, Some(true), 0);
+        raw.update_against(0.1, 1.0, 1.0, 1.0, None, 0);
+        assert_eq!(clamped.multiplier(), raw.multiplier());
+        assert_eq!(clamped.coverage(), None);
+
+        // Residual 0.5 is within unclamped z (~1.645), so m steps identically,
+        // but clamped hit=false (e.g., past_limit y < L) records a miss in cov.
+        clamped.update_against_hit(0.5, 1.0, 1.0, 1.0, None, Some(false), 0);
+        raw.update_against(0.5, 1.0, 1.0, 1.0, None, 0);
+        assert_eq!(clamped.multiplier(), raw.multiplier());
+        assert_eq!(clamped.coverage(), Some(0.0));
+        assert_eq!(raw.coverage(), Some(1.0));
+
+        // Residual 3.0 misses unclamped radius, so m steps up identically,
+        // while clamped hit=true records a hit -> cov = 0.5.
+        clamped.update_against_hit(3.0, 1.0, 1.0, 1.0, None, Some(true), 0);
+        raw.update_against(3.0, 1.0, 1.0, 1.0, None, 0);
+        assert_eq!(clamped.multiplier(), raw.multiplier());
+        assert_eq!(clamped.coverage(), Some(0.5));
+        assert_eq!(raw.coverage(), Some(0.5));
+
+        // hit = None ages cov_w without moving cov, still stepping m.
+        let before_cov = clamped.coverage();
+        clamped.update_against_hit(0.1, 1.0, 0.5, 1.0, None, None, 0);
+        raw.update_against(0.1, 1.0, 0.5, 1.0, None, 0);
+        assert_eq!(clamped.multiplier(), raw.multiplier());
+        assert_eq!(clamped.coverage(), before_cov);
     }
 }

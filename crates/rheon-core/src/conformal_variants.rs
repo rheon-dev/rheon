@@ -343,6 +343,40 @@ impl SignedConformal {
         emitted: Option<(f64, f64)>,
         held: usize,
     ) {
+        self.update_against_inner(resid, sigma, lam, w, shown, emitted, None, held);
+    }
+
+    /// Like [`Self::update_against`], but scores realized coverage from a
+    /// caller-supplied `hit` (`Some(b)` for a finite emitted interval and
+    /// target, `None` to age coverage without folding) while stepping
+    /// `(m_lo, m_hi)` against the tracker's own unclamped `shown` / current
+    /// offsets.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_against_hit(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<(f64, f64)>,
+        hit: Option<bool>,
+        held: usize,
+    ) {
+        self.update_against_inner(resid, sigma, lam, w, shown, None, Some(hit), held);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_inner(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<(f64, f64)>,
+        emitted: Option<(f64, f64)>,
+        hit_override: Option<Option<bool>>,
+        held: usize,
+    ) {
         if !(resid.is_finite() && w > 0.0 && w.is_finite()) {
             self.cov_w *= lam;
             self.w_rows *= lam;
@@ -372,12 +406,20 @@ impl SignedConformal {
             self.cov_w *= lam;
             return;
         }
-        // Realized coverage uses un-crossed bounds of the emitted interval.
-        let (eq_lo, eq_hi) = emitted.unwrap_or((q_lo, q_hi));
-        if eq_lo.is_finite() && eq_hi.is_finite() {
-            let l_off = (-eq_lo).min(eq_hi);
-            let u_off = (-eq_lo).max(eq_hi);
-            let hit = resid >= l_off && resid <= u_off;
+        // Realized coverage uses either caller-supplied clamped hit or
+        // un-crossed bounds of the emitted interval.
+        let hit = match hit_override {
+            Some(h) => h,
+            None => {
+                let (eq_lo, eq_hi) = emitted.unwrap_or((q_lo, q_hi));
+                (eq_lo.is_finite() && eq_hi.is_finite()).then(|| {
+                    let l_off = (-eq_lo).min(eq_hi);
+                    let u_off = (-eq_lo).max(eq_hi);
+                    resid >= l_off && resid <= u_off
+                })
+            }
+        };
+        if let Some(hit) = hit {
             let cw = lam * self.cov_w + w;
             self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
             self.cov_w = cw;
@@ -542,6 +584,37 @@ impl ConformalSlot {
                     let s_pair = shown.map(|s| (s[2 * li], s[2 * li + 1]));
                     let e_pair = emitted.map(|(lo, hi)| (lo[li], hi[li]));
                     c.update_against(resid, sigma, lam, w, s_pair, e_pair, held);
+                }
+            }
+        }
+    }
+
+    /// Update every level's tracker, scoring realized coverage from
+    /// caller-supplied per-level `hits` (for clamped bounds such as `tobit`)
+    /// while stepping each level's quantile multiplier against its own
+    /// unclamped `shown` / current offsets.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_against_hits(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<&[f64]>,
+        hits: &[Option<bool>],
+        held: usize,
+    ) {
+        match self {
+            Self::Symmetric(v) => {
+                for (li, c) in v.iter_mut().enumerate() {
+                    let s_rad = shown.map(|s| s[2 * li]);
+                    c.update_against_hit(resid, sigma, lam, w, s_rad, hits[li], held);
+                }
+            }
+            Self::Asymmetric(v) => {
+                for (li, c) in v.iter_mut().enumerate() {
+                    let s_pair = shown.map(|s| (s[2 * li], s[2 * li + 1]));
+                    c.update_against_hit(resid, sigma, lam, w, s_pair, hits[li], held);
                 }
             }
         }
@@ -1325,5 +1398,32 @@ mod tests {
             ),
             DEFAULT_CONFORMAL_P_WINDOW_ROWS
         );
+    }
+
+    #[test]
+    fn slot_update_against_hits_decouples_clamped_coverage_from_multipliers() {
+        for symmetric in [true, false] {
+            let mut clamped = ConformalSlot::new(&[0.8, 0.95], 0.05, symmetric).unwrap();
+            let mut raw = ConformalSlot::new(&[0.8, 0.95], 0.05, symmetric).unwrap();
+            // Warmup row initializes multipliers.
+            clamped.update_against_hits(0.2, 1.0, 1.0, 1.0, None, &[Some(true), Some(true)], 0);
+            raw.update_against(0.2, 1.0, 1.0, 1.0, None, None, 0);
+
+            // Step with clamped hits differing from raw unclamped intervals.
+            clamped.update_against_hits(0.2, 1.0, 1.0, 1.0, None, &[Some(false), Some(true)], 0);
+            raw.update_against(0.2, 1.0, 1.0, 1.0, None, None, 0);
+            assert_eq!(clamped.coverage(0), Some(0.0));
+            assert_eq!(clamped.coverage(1), Some(1.0));
+            assert_eq!(raw.coverage(0), Some(1.0));
+            assert_eq!(raw.coverage(1), Some(1.0));
+
+            // Offsets (multipliers) match raw unclamped recursion bit-for-bit.
+            let (mut c_lo, mut c_hi, mut r_lo, mut r_hi) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            clamped.raw_offsets(1.0, &mut c_lo, &mut c_hi);
+            raw.raw_offsets(1.0, &mut r_lo, &mut r_hi);
+            assert_eq!(c_lo, r_lo);
+            assert_eq!(c_hi, r_hi);
+        }
     }
 }

@@ -309,6 +309,7 @@ pub(super) fn step_conformal_multi(
     let mut raw_hi = Vec::with_capacity(n_levels);
     let mut sorted_lo = vec![f64::NAN; n_levels];
     let mut sorted_hi = vec![f64::NAN; n_levels];
+    let mut hits = Vec::with_capacity(if bounds.is_some() { n_levels } else { 0 });
 
     for (slot, c) in cs.iter_mut().enumerate() {
         let p = pred[slot];
@@ -348,39 +349,46 @@ pub(super) fn step_conformal_multi(
 
         if learn {
             let yj = ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
-            if let Some(sm) = shown_multi {
+            let shown_slice = shown_multi.map(|sm| {
                 let slice = &sm[slot * 2 * n_levels..(slot + 1) * 2 * n_levels];
                 for li in 0..n_levels {
                     sorted_lo[li] = slice[2 * li];
                     sorted_hi[li] = slice[2 * li + 1];
                 }
                 sort_offsets_non_crossing(&mut sorted_lo, &mut sorted_hi);
-                c.update_against(
-                    resid[slot],
-                    s,
-                    lam,
-                    w,
-                    Some(slice),
-                    Some((&sorted_lo, &sorted_hi)),
-                    held,
-                );
+                slice
+            });
+            if bounds.is_some() {
+                hits.clear();
+                for li in 0..n_levels {
+                    let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
+                    let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
+                    let (lo, hi) = conformal_rows::clamp_bounds(lo, hi, bounds);
+                    hits.push(
+                        (lo.is_finite() && hi.is_finite() && yj.is_finite())
+                            .then_some(lo <= yj && yj <= hi),
+                    );
+                    if let Some(isc) = iscores.as_deref_mut() {
+                        isc[slot].update_level(li, yj, lo, hi, lam, w);
+                    }
+                }
+                c.update_against_hits(resid[slot], s, lam, w, shown_slice, &hits, held);
             } else {
                 c.update_against(
                     resid[slot],
                     s,
                     lam,
                     w,
-                    None,
+                    shown_slice,
                     Some((&sorted_lo, &sorted_hi)),
                     held,
                 );
-            }
-            if let Some(isc) = iscores.as_deref_mut() {
-                for li in 0..n_levels {
-                    let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
-                    let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
-                    let (lo, hi) = conformal_rows::clamp_bounds(lo, hi, bounds);
-                    isc[slot].update_level(li, yj, lo, hi, lam, w);
+                if let Some(isc) = iscores.as_deref_mut() {
+                    for li in 0..n_levels {
+                        let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
+                        let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
+                        isc[slot].update_level(li, yj, lo, hi, lam, w);
+                    }
                 }
             }
         }

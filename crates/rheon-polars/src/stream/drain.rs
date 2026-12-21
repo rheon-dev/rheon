@@ -225,19 +225,26 @@ impl Stream {
         // that matured during this drain.
         if let (Some(summary), Some(slots)) = (self.persisted.summary.as_mut(), formula_slots) {
             let n_features = spec.row_width();
+            let any_bracket = spec.targets.any_bracket();
             for plan in &plans {
-                let ys = &released[plan.pending].ys;
+                let row = &released[plan.pending];
+                let ys = &row.ys;
                 for &k in slots {
                     if let Some(y) = ys[k] {
                         summary.resolved(n_features, k, y);
                     }
                 }
-                let plain = ys
-                    .iter()
-                    .enumerate()
-                    .any(|(k, y)| !slots.contains(&k) && y.is_some());
-                let formula = slots.iter().any(|&k| ys[k].is_some());
-                if plan.w > 0.0 && !plain && formula {
+                let late = if any_bracket {
+                    crate::bank::brackets::bracket_row_learned_late(spec, &row.xs, ys, slots)
+                } else {
+                    let plain = ys
+                        .iter()
+                        .enumerate()
+                        .any(|(k, y)| !slots.contains(&k) && y.is_some());
+                    let formula = slots.iter().any(|&k| ys[k].is_some());
+                    !plain && formula
+                };
+                if plan.w > 0.0 && late {
                     summary.learned_late();
                 }
             }

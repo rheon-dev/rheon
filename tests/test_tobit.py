@@ -718,6 +718,10 @@ def test_conformal_bounds_and_interval_scores_clamp_to_limits():
     assert 0.86 < cov_clamped < 0.94
     assert (hi - lo).mean() < (2.0 * q).mean() - 0.3
     assert served["width_y"][-1] == pytest.approx((hi - lo).mean(), rel=0.05)
+    # Streaming coverage agrees to the bit with empirical clamped hits on previous rows.
+    assert served["coverage_y"][-1] == pytest.approx(
+        ((lo[:-1] <= y[:-1]) & (y[:-1] <= hi[:-1])).mean(), abs=1e-12
+    )
 
     # `predict` matches the next row of `fit_predict` bit-for-bit on clamped bounds.
     tail = df.slice(2_900, 1)
@@ -735,7 +739,7 @@ def test_conformal_bounds_and_interval_scores_clamp_to_limits():
         right=2.0,
         conformal=[0.8, 0.95],
         conformal_symmetric=False,
-        emit_metrics=["width", "winkler"],
+        emit_metrics=["coverage", "width", "winkler"],
     )
     out2 = rp.ModelBank([spec_multi], threads=1).fit_predict(df2).unnest("m")
     for lvl in ("c0.8", "c0.95"):
@@ -743,10 +747,14 @@ def test_conformal_bounds_and_interval_scores_clamp_to_limits():
         assert s2.height > 1_500
         lo2 = s2[f"lo_{lvl}_y"].to_numpy()
         hi2 = s2[f"hi_{lvl}_y"].to_numpy()
+        y2 = s2["y"].to_numpy()
         assert (lo2 >= 0.0).all(), (lvl, lo2.min())
         assert (hi2 <= 2.0).all(), (lvl, hi2.max())
         assert (hi2 >= lo2).all()
         assert s2[f"width_{lvl}_y"][-1] <= 2.0 + 1e-12
+        assert s2[f"coverage_{lvl}_y"][-1] == pytest.approx(
+            ((lo2[:-1] <= y2[:-1]) & (y2[:-1] <= hi2[:-1])).mean(), abs=1e-12
+        )
 
     # 3. Per-row `left_column` and `right_column` with `embargo=5`.
     rng = np.random.default_rng(8552)
@@ -771,7 +779,7 @@ def test_conformal_bounds_and_interval_scores_clamp_to_limits():
         embargo=5.0,
         half_life=float("inf"),
         conformal=0.9,
-        emit_metrics=["width", "winkler"],
+        emit_metrics=["coverage", "width", "winkler"],
     )
     bank_col = rp.ModelBank([spec_col], threads=1)
     out_col = bank_col.fit_predict(df_col).unnest("m")
@@ -783,3 +791,87 @@ def test_conformal_bounds_and_interval_scores_clamp_to_limits():
     # Clamping actually fired on both sides.
     assert (sc["lo_y"].to_numpy() == sc["L"].to_numpy()).any()
     assert (sc["hi_y"].to_numpy() == sc["U"].to_numpy()).any()
+    # Under embargo=5, final coverage matches released rows' clamped hits.
+    n_rel = sc.height - 5
+    lo_c = sc["lo_y"].to_numpy()[:n_rel]
+    hi_c = sc["hi_y"].to_numpy()[:n_rel]
+    y_c = sc["y"].to_numpy()[:n_rel]
+    assert sc["coverage_y"][-1] == pytest.approx(((lo_c <= y_c) & (y_c <= hi_c)).mean(), abs=1e-12)
+
+
+def test_conformal_coverage_scores_against_clamped_bounds_in_asymmetric_and_past_limit():
+    """Realized ``coverage`` always equals the EW mean of ``lo <= y <= hi`` on
+    the emitted clamped interval, even when (a) asymmetric conformal sends raw
+    ``p + q_hi < L`` on a heavily censored clean stream (so clamped ``[L, L]``
+    covers ``y = L`` while unclamped misses), or (b) raw targets include
+    ``past_limit`` values ``y < L`` (where clamped ``[L, hi]`` misses while
+    unclamped ``p +- q`` would hit). Chunking stays bit-identical."""
+    rng = np.random.default_rng(12345)
+    n = 3_000
+    x0 = rng.standard_normal(n)
+
+    # (a) Clean heavily censored Tobit stream (~90-95% at L = 0.0), asymmetric conformal.
+    y_clean = np.maximum(-1.8 + 0.5 * x0 + rng.standard_normal(n), 0.0)
+    assert (y_clean == 0.0).mean() > 0.85
+    df_asym = pl.DataFrame({"x0": x0, "y": y_clean})
+    spec_asym = rp.spec.tobit(
+        "m",
+        targets=["y"],
+        features=["x0"],
+        left=0.0,
+        half_life=float("inf"),
+        conformal=[0.8],
+        conformal_symmetric=False,
+        emit_metrics=["coverage", "width", "winkler"],
+    )
+    out_asym = rp.ModelBank([spec_asym], threads=1).fit_predict(df_asym).unnest("m")
+    lo_a = out_asym["lo_c0.8_y"].to_numpy()
+    hi_a = out_asym["hi_c0.8_y"].to_numpy()
+    cov_a = out_asym["coverage_c0.8_y"].to_numpy()
+    valid_a = np.flatnonzero(np.isfinite(lo_a) & np.isfinite(hi_a))
+    assert valid_a.size > 1_000
+    # Confirm clamping collapsed upper bounds onto L = 0.0 on some rows.
+    assert (hi_a[valid_a] == 0.0).any()
+    prev_a, last_a = valid_a[:-1], int(valid_a[-1])
+    emp_cov_a = float(
+        np.mean((lo_a[prev_a] <= y_clean[prev_a]) & (y_clean[prev_a] <= hi_a[prev_a]))
+    )
+    assert float(cov_a[last_a]) == pytest.approx(emp_cov_a, abs=1e-12)
+
+    # (b) Raw targets below L = 0.0 (past_limit): both legacy symmetric and multi-level.
+    y_past = -0.5 + 0.8 * x0 + rng.standard_normal(n)
+    assert (y_past < 0.0).mean() > 0.5
+    df_past = pl.DataFrame({"x0": x0, "y": y_past})
+    for conformal_arg, symmetric, suf in [
+        (0.9, True, "y"),
+        ([0.8, 0.9], True, "c0.9_y"),
+        ([0.8, 0.9], False, "c0.9_y"),
+    ]:
+        spec_past = rp.spec.tobit(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            left=0.0,
+            half_life=float("inf"),
+            conformal=conformal_arg,
+            conformal_symmetric=symmetric,
+            emit_metrics=["coverage", "width", "winkler"],
+        )
+        out_p = rp.ModelBank([spec_past], threads=1).fit_predict(df_past).unnest("m")
+        lo_p = out_p[f"lo_{suf}"].to_numpy()
+        hi_p = out_p[f"hi_{suf}"].to_numpy()
+        cov_p = out_p[f"coverage_{suf}"].to_numpy()
+        valid_p = np.flatnonzero(np.isfinite(lo_p) & np.isfinite(hi_p))
+        assert valid_p.size > 1_000
+        prev_p, last_p = valid_p[:-1], int(valid_p[-1])
+        emp_cov_p = float(
+            np.mean((lo_p[prev_p] <= y_past[prev_p]) & (y_past[prev_p] <= hi_p[prev_p]))
+        )
+        assert emp_cov_p < 0.6, "past_limit rows must miss clamped [0, hi]"
+        assert float(cov_p[last_p]) == pytest.approx(emp_cov_p, abs=1e-12)
+
+    # Chunk invariance on the asymmetric high-censoring stream.
+    bank_c = rp.ModelBank([spec_asym], threads=1)
+    parts = [bank_c.fit_predict(df_asym.slice(i, 137)) for i in range(0, n, 137)]
+    chunked = pl.concat(parts).unnest("m")
+    assert chunked["coverage_c0.8_y"].equals(out_asym["coverage_c0.8_y"])

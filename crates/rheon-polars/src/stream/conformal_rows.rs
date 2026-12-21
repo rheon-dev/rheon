@@ -79,7 +79,8 @@ pub(super) fn step_conformal(
     cs: &mut [Conformal],
     out: &mut [f64],
     at: At,
-    (pred, resid, sig): (&[f64], &[f64], &[f64]),
+    (pred, resid, sig, ys): score_rows::ScoreRowSlices<'_>,
+    nc: usize,
     (emit, learn): (bool, bool),
     shown_radius: Option<&[f64]>,
     (lam, w): (f64, f64),
@@ -100,7 +101,22 @@ pub(super) fn step_conformal(
         }
         if learn {
             let shown = shown_radius.map(|q| q[slot]);
-            c.update_against(resid[slot], sig[slot], lam, w, shown, held);
+            if bounds.is_some() {
+                let p = pred[slot];
+                let q = match shown {
+                    Some(a) => a,
+                    None => c
+                        .radius(sig.get(slot).copied().unwrap_or(f64::NAN))
+                        .unwrap_or(f64::NAN),
+                };
+                let (lo, hi) = clamp_bounds(p - q, p + q, bounds);
+                let yj = ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
+                let hit = (lo.is_finite() && hi.is_finite() && yj.is_finite())
+                    .then_some(lo <= yj && yj <= hi);
+                c.update_against_hit(resid[slot], sig[slot], lam, w, shown, hit, held);
+            } else {
+                c.update_against(resid[slot], sig[slot], lam, w, shown, held);
+            }
         }
     }
 }

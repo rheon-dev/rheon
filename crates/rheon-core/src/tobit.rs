@@ -1136,7 +1136,7 @@ impl Tobit {
         let held = s.held(width) as usize;
         if held > 0 {
             let probe = (held / 8).min(held - 1);
-            let total = self.w_target[j] + s.frozen_w;
+            let total = self.w_target[j].max(s.frozen_w);
             let probe_w = s.rows[probe * width + width - 1] * s.decay;
             if probe_w == 0.0 || probe_w < f64::EPSILON * total {
                 self.prune_negligible(j);

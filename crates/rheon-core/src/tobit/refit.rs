@@ -151,7 +151,7 @@ impl Tobit {
             .chunks_exact(width)
             .map(|r| r[width - 1] * decay)
             .sum();
-        let total = held_w.max(self.w_target[j]) + s.frozen_w;
+        let total = (held_w + s.frozen_w).max(self.w_target[j]);
         let cut = f64::EPSILON * total;
         let n = s.rows.len() / width;
         let mut dst = 0usize;

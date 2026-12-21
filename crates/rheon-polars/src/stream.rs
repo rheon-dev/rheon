@@ -2464,19 +2464,26 @@ impl Stream {
         // PA9).
         if let (Some(summary), Some(f)) = (self.persisted.summary.as_mut(), formulas) {
             let n_features = spec.row_width();
+            let any_bracket = spec.targets.any_bracket();
             for plan in plans.iter().filter(|p| !p.direct()) {
-                let ys = &released[plan.pending].ys;
+                let row = &released[plan.pending];
+                let ys = &row.ys;
                 for &k in f.slots {
                     if let Some(y) = ys[k] {
                         summary.resolved(n_features, k, y);
                     }
                 }
-                let plain = ys
-                    .iter()
-                    .enumerate()
-                    .any(|(k, y)| !f.slots.contains(&k) && y.is_some());
-                let formula = f.slots.iter().any(|&k| ys[k].is_some());
-                if plan.w > 0.0 && !plain && formula {
+                let late = if any_bracket {
+                    crate::bank::brackets::bracket_row_learned_late(spec, &row.xs, ys, f.slots)
+                } else {
+                    let plain = ys
+                        .iter()
+                        .enumerate()
+                        .any(|(k, y)| !f.slots.contains(&k) && y.is_some());
+                    let formula = f.slots.iter().any(|&k| ys[k].is_some());
+                    !plain && formula
+                };
+                if plan.w > 0.0 && late {
                     summary.learned_late();
                 }
             }
@@ -5097,7 +5104,8 @@ fn run_instance(
                     cs,
                     inst.o_conformal,
                     conformal_rows::At { ri, n_rows, block },
-                    (&step.pred, &sc.r, &sc.sig),
+                    (&step.pred, &sc.r, &sc.sig, &sc.ys),
+                    nc,
                     (emit, learn),
                     shown_r,
                     (lam, w),

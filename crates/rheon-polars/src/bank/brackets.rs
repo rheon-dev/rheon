@@ -45,6 +45,46 @@ pub(crate) fn bracket_row_learnable(spec: &Spec, xs: &[f64], ys: &[Option<f64>])
     false
 }
 
+/// Whether a released held row of a bracketed `tobit` spec became learnable
+/// only once its look-ahead formula target(s) resolved: limits are ordered,
+/// no non-formula target (plain or bracket) was learnable at arrival, and at
+/// least one formula target resolved with a usable value.
+pub(crate) fn bracket_row_learned_late(
+    spec: &Spec,
+    xs: &[f64],
+    ys: &[Option<f64>],
+    formula_slots: &[usize],
+) -> bool {
+    let Some((l, u)) = spec.tobit_row_limits(xs) else {
+        return false;
+    };
+    if !ordered_limits(l, u) {
+        return false;
+    }
+    let mut b_off = spec.m();
+    let mut formula = false;
+    for (j, t) in spec.targets.defs().iter().enumerate() {
+        if t.bounds.is_some() {
+            let lo = ys.get(b_off).copied().flatten().filter(|v| usable(*v));
+            let hi = ys.get(b_off + 1).copied().flatten().filter(|v| usable(*v));
+            b_off += 2;
+            if !matches!(
+                rheon_core::bracket(lo, hi, l, u),
+                rheon_core::Bracket::Null | rheon_core::Bracket::Crossed
+            ) {
+                return false;
+            }
+        } else if formula_slots.contains(&j) {
+            if ys.get(j).copied().flatten().is_some_and(usable) {
+                formula = true;
+            }
+        } else if ys.get(j).copied().flatten().is_some_and(usable) {
+            return false;
+        }
+    }
+    formula
+}
+
 /// A `tobit` spec's brackets (docs/PLAN.md task 853): each bracket's two
 /// ends appended after the targets, in target order, as the model reads
 /// them, and its own slot filled with the value it records where its ends
