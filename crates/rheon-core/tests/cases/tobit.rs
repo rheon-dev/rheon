@@ -222,14 +222,18 @@ pub(super) fn cases() -> Vec<Case> {
             40
         ),
         // A realistic stream at its room before its leverages settle: the
-        // oldest rows frozen into sums, the buffer sliding (it commits at
-        // its next try, a few rows on).
+        // buffer slides (exact rows frozen first, then censored ones once
+        // exact rows in the slide block are exhausted), freezing both exact
+        // weight and non-zero `frozen_score`.
         shaped!(
             "tobit_sliding",
-            tight(),
+            TobitCfg {
+                left: Some(3.0),
+                ..tight()
+            },
             Shape::Plain,
             false,
-            Targets::Linear(2),
+            Targets::HeavyTailed(2),
             32
         ),
         // A plain target beside a bracket: rows of every kind, a fit taken,
