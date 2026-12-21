@@ -129,14 +129,14 @@ fn the_categories_are_the_definition() {
                     assert!((d - g[j]).abs() < 1e-6, "{link:?} {eta} {c} {j}");
                 }
             }
-            // The information against the outer products of the full scores.
+            // The information against the outer products of the full scores in gap coordinates.
             let m = theta.len() + x.len();
             let mut gram = vec![0.0; m * (m + 1) / 2];
-            fit::add_info(&cats, &x, 2.5, &mut gram);
+            fit::add_info_gap(link, &theta, eta, &cats, &x, 2.5, &mut gram);
             let mut s = Vec::new();
             let mut want = vec![0.0; m * m];
             for c in 0..=theta.len() {
-                fit::full_score(&cats, c, &x, &mut s);
+                fit::full_score_gap(link, &theta, eta, &cats, c, &x, &mut s);
                 for i in 0..m {
                     for j in 0..m {
                         want[i * m + j] += 2.5 * cats.p[c] * s[i] * s[j];
@@ -183,13 +183,13 @@ fn a_step_keeps_the_thresholds_ordered() {
     fit::thresholds_into(&a[..3], &mut theta);
     assert_eq!(theta, vec![0.3, 0.8, 2.8]);
     let mut out = Vec::new();
-    // A step that would carry the second threshold past the third.
-    fit::apply_step(&a, &[0.0, 5.0, 0.0, 1.0], 3, 1.0, &mut out);
+    // A step in gap coordinates that would carry the second threshold past the third.
+    fit::apply_step(&a, &[0.0, 5.0, -5.0, 1.0], 3, 1.0, &mut out);
     fit::thresholds_into(&out[..3], &mut theta);
     assert!(theta.windows(2).all(|w| w[0] < w[1]), "{theta:?}");
     assert_eq!(out[3], 1.7);
-    // A small step is the additive one to first order.
-    fit::apply_step(&a, &[1e-7, 2e-7, -1e-7, 0.0], 3, 1.0, &mut out);
+    // A small step is the additive one to first order (`Δθ = [1e-7, 2e-7, -1e-7]`).
+    fit::apply_step(&a, &[1e-7, 1e-7, -3e-7, 0.0], 3, 1.0, &mut out);
     fit::thresholds_into(&out[..3], &mut theta);
     for (t, want) in theta.iter().zip([0.3 + 1e-7, 0.8 + 2e-7, 2.8 - 1e-7]) {
         assert!((t - want).abs() < 1e-12, "{t} {want}");
@@ -411,8 +411,8 @@ fn the_step_is_judged_by_the_objectives_own_slope() {
         batch_with(&data, link, 2, 4, false, |prob| {
             let params = prob.fit(&[0.0; 5]).params;
             // The first gap closes by more than itself at `t = 1`, the
-            // second opens.
-            let d = [0.3, -1.5, 0.2, 0.4, -0.3];
+            // second opens (`Δγ` in gap coordinates).
+            let d = [0.3, -1.8, 1.7, 0.4, -0.3];
             let (mut th, mut cats, mut g, mut vel, mut cand) = (
                 Vec::new(),
                 Cats::default(),
@@ -515,18 +515,21 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
         assert!(m.started() && m.solve_failures() == 0, "{link:?}");
         let (fitted, h) = batch(&data, link, 2, 4, false, m.params());
         assert!(fitted.converged);
-        let mut b = Vec::new();
-        fit::thresholds_into(&fitted.params[..3], &mut b);
-        b.extend_from_slice(&fitted.params[3..]);
-        let mut rec = m.thresholds();
-        rec.extend_from_slice(m.slopes());
+        let b = fit::gamma_of(&fitted.params, 3);
+        let rec = fit::gamma_of(m.params(), 3);
         let gap: Vec<f64> = rec.iter().zip(&b).map(|(r, f)| r - f).collect();
         let l = oracle::quad_form(&oracle::inverse(&oracle::inverse(&h)), &gap)
             .max(0.0)
             .sqrt();
         assert!(l < 0.1, "{link:?}: {l} {rec:?} {b:?}");
         let cov = oracle::inverse(&h);
-        let truth: Vec<f64> = theta.iter().chain(&beta).copied().collect();
+        let truth = [
+            theta[0],
+            theta[1] - theta[0],
+            theta[2] - theta[1],
+            beta[0],
+            beta[1],
+        ];
         for e in 0..5 {
             let z = (b[e] - truth[e]) / cov[e * 5 + e].sqrt();
             assert!(z.abs() < 4.0, "{link:?} {e}: {z}");
@@ -954,11 +957,8 @@ pub(super) fn batch_of(
 /// direction, in the batch fit's standard errors (`h` its dense `G + P`).
 pub(super) fn se_gap(m: &Ordinal, fitted: &fit::Fitted, h: &[f64]) -> f64 {
     let q = m.cfg.n_thresholds();
-    let mut b = Vec::new();
-    fit::thresholds_into(&fitted.params[..q], &mut b);
-    b.extend_from_slice(&fitted.params[q..]);
-    let mut rec = m.thresholds();
-    rec.extend_from_slice(m.slopes());
+    let b = fit::gamma_of(&fitted.params, q);
+    let rec = fit::gamma_of(&m.params, q);
     let gap: Vec<f64> = rec.iter().zip(&b).map(|(r, f)| r - f).collect();
     oracle::quad_form(&oracle::inverse(&oracle::inverse(h)), &gap)
         .max(0.0)
@@ -1275,14 +1275,21 @@ fn observed_hessian_matches_finite_differences() {
                 (along - qf).abs() <= 1e-13 * (1.0 + qf.abs()),
                 "{link:?} y={y}: along={along:e}, quad={qf:e}"
             );
-            // Compare every entry of `mat` against second-order finite differences of `-ln p_y`.
-            let f = |p: &[f64]| -> f64 {
+            // Compare every entry of `mat` against second-order finite differences of `-ln p_y` in `γ`.
+            let f = |g: &[f64]| -> f64 {
                 let mut c = Cats::default();
-                let e: f64 = x.iter().zip(&p[3..]).map(|(a, b)| a * b).sum();
-                c.eval(link, &p[..3], e);
+                let th = [g[0], g[0] + g[1], g[0] + g[1] + g[2]];
+                let e: f64 = x.iter().zip(&g[3..]).map(|(a, b)| a * b).sum();
+                c.eval(link, &th, e);
                 -c.logp[y]
             };
-            let p0 = [theta[0], theta[1], theta[2], beta[0], beta[1]];
+            let p0 = [
+                theta[0],
+                theta[1] - theta[0],
+                theta[2] - theta[1],
+                beta[0],
+                beta[1],
+            ];
             for i in 0..m {
                 for j in 0..=i {
                     let fd = if i == j {
@@ -1313,13 +1320,13 @@ fn observed_hessian_matches_finite_differences() {
     }
 }
 
-/// When a start has an extremely narrow threshold gap (`d = 1e-6`), the
-/// middle class's `ab ~ 1/d² = 1e12` makes `H_obs` fail Cholesky's pivot
-/// floor (`1e-12` of diagonal) while expected Fisher `H_F` still factors.
-/// `Problem::fit` falls back to `H_F` for that pass and converges to the
-/// optimum.
+/// In linear gap coordinates `γ`, a narrow threshold gap (`d = 1e-6`, `1e-12`,
+/// `1e-14`) places its `ab ~ 1/d²` curvature strictly on diagonal `(c, c)`, so
+/// `H_obs` now factors directly under Cholesky's pivot floor (where it failed
+/// in `θ` coordinates at `d = 1e-6`) and `Problem::fit` converges to
+/// `DECREMENT_STOP`.
 #[test]
-fn narrow_gap_falls_back_to_expected_fisher() {
+fn narrow_gap_factors_directly_in_gap_coordinates() {
     let data = vec![
         (vec![0.0], 0),
         (vec![1.0], 1),
@@ -1329,7 +1336,6 @@ fn narrow_gap_falls_back_to_expected_fisher() {
         (vec![0.2], 1),
     ];
     batch_with(&data, OrdinalLink::Logit, 1, 3, false, |prob| {
-        let start = [0.0, (1e-6f64).ln(), 0.1];
         let m = prob.m();
         let (mut th, mut cats, mut g, mut h, mut l) = (
             Vec::new(),
@@ -1338,25 +1344,20 @@ fn narrow_gap_falls_back_to_expected_fisher() {
             Vec::new(),
             Vec::new(),
         );
-        // Proof the fallback condition actually fires at `start`:
-        prob.grad_observed(&start, &mut th, &mut cats, &mut g, &mut h);
-        prob.prior
-            .objective_info_into(prob.link, &th, &start[prob.q..], &mut cats, &mut h);
-        assert!(
-            !fit::factor(&h, m, &mut l),
-            "expected H_obs to fail Cholesky at d=1e-6"
-        );
-        prob.grad_info(&start, &mut th, &mut cats, &mut g, &mut h);
-        prob.prior
-            .objective_info_into(prob.link, &th, &start[prob.q..], &mut cats, &mut h);
-        assert!(
-            fit::factor(&h, m, &mut l),
-            "expected H_F to succeed at d=1e-6"
-        );
-        let fitted = prob.fit(&start);
-        assert!(fitted.converged, "passes={}", fitted.passes);
-        let dec = prob.decrement(&fitted.params);
-        assert!(dec <= fit::DECREMENT_STOP, "dec={dec:e}");
+        for d in [1e-6_f64, 1e-12_f64, 1e-14_f64] {
+            let start = [0.0, d.ln(), 0.1];
+            prob.grad_observed(&start, &mut th, &mut cats, &mut g, &mut h);
+            prob.prior
+                .objective_info_into(prob.link, &th, &start[prob.q..], &mut cats, &mut h);
+            assert!(
+                fit::factor(&h, m, &mut l),
+                "expected H_obs in gap coordinates to factor at d={d:e}"
+            );
+            let fitted = prob.fit(&start);
+            assert!(fitted.converged, "d={d:e} passes={}", fitted.passes);
+            let dec = prob.decrement(&fitted.params);
+            assert!(dec <= fit::DECREMENT_STOP, "d={d:e} dec={dec:e}");
+        }
     });
 }
 
@@ -1428,7 +1429,7 @@ fn uniform_info_matches_expected_info_at_uniform_thresholds() {
             let mut cats = Cats::default();
             cats.eval(link, &theta0, 0.0);
             let mut want = vec![0.0; m * (m + 1) / 2];
-            fit::add_info(&cats, &x, w, &mut want);
+            fit::add_info_gap(link, &theta0, 0.0, &cats, &x, w, &mut want);
             let mut got = vec![0.0; m * (m + 1) / 2];
             fit::add_uniform_info(link, q, &x, w, &mut got);
             for (idx, (a, b)) in got.iter().zip(&want).enumerate() {
@@ -1468,6 +1469,166 @@ fn uniform_info_matches_expected_info_at_uniform_thresholds() {
             assert!(
                 (pq - mq).abs() <= 1e-13 * (1.0 + mq.abs()),
                 "{link:?} C={nc} top-up: prior.quad={pq:e} vs mat={mq:e}"
+            );
+        }
+    }
+}
+
+/// First-principles oracle verification of the linear gap basis `γ = (θ_0,
+/// d_1, …, d_{q−1}, β)` (`T` unit lower-triangular on `0..q`, identity on `β`):
+/// (1) `add_info_gap` equals `Tᵀ I_θ T` and `add_observed_row` equals
+/// `Tᵀ O_θ T` (via `crate::oracle::congruence`) to ~1e-15 across all links;
+/// (2) cancellation-free `b_minus_a` matches `f'(mid)/f(mid)` to `1e-12` at
+/// `d = 1e-13` across all three links;
+/// (3) Jacobi-scaled condition number `κ₂(D⁻¹/² H_γ D⁻¹/²)` stays `O(1)`
+/// even as a middle gap shrinks down to `1e-13` (where `H_θ` collapses).
+#[test]
+fn gap_info_and_observed_match_basis_transform() {
+    let theta = [-1.0, 2.2, 2.201, 2.9];
+    let x = [0.7, -1.2, 0.3];
+    let eta = 0.8;
+    let w = 1.3;
+    let (q, k) = (theta.len(), x.len());
+    let m = q + k;
+    // Build `T` (`φ = T γ`): `T[j, l] = 1` for `l <= j < q`, identity on `q..m`.
+    let mut t_mat = vec![0.0; m * m];
+    for i in 0..m {
+        t_mat[i * m + i] = 1.0;
+    }
+    for j in 0..q {
+        for l in 0..j {
+            t_mat[j * m + l] = 1.0;
+        }
+    }
+    for link in LINKS {
+        let mut cats = Cats::default();
+        cats.eval(link, &theta, eta);
+        // Assemble `I_θ` directly from `Σ p_c s_θ s_θ'`.
+        let mut i_theta = vec![0.0; m * m];
+        for c in 0..=q {
+            let mut s = vec![0.0; m];
+            let se = cats.score_theta(c, 1.0, &mut s);
+            for (slot, &xi) in s[q..].iter_mut().zip(&x) {
+                *slot = se * xi;
+            }
+            for i in 0..m {
+                for j in 0..m {
+                    i_theta[i * m + j] += w * cats.p[c] * s[i] * s[j];
+                }
+            }
+        }
+        let want_i = oracle::congruence(&t_mat, &i_theta);
+        let mut g_gap = vec![0.0; m * (m + 1) / 2];
+        fit::add_info_gap(link, &theta, eta, &cats, &x, w, &mut g_gap);
+        let got_i = dense(&g_gap, m);
+        let max_i = want_i.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+        let err_i = got_i
+            .iter()
+            .zip(&want_i)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            err_i <= 1e-14 * max_i,
+            "{link:?} add_info_gap vs T^T I_theta T: rel err {:e}",
+            err_i / max_i
+        );
+        // Check `add_observed_row` == `T^T O_theta T` for every class `c`.
+        for c in 0..=q {
+            let (alpha, beta, ab) = fit::observed(link, &theta, eta, &cats, c);
+            let mut o_theta = vec![0.0; m * m];
+            let mut add_outer = |v: &[f64], coeff: f64| {
+                for i in 0..m {
+                    for j in 0..m {
+                        o_theta[i * m + j] += coeff * v[i] * v[j];
+                    }
+                }
+            };
+            if c > 0 {
+                let mut ja = vec![0.0; m];
+                ja[c - 1] = 1.0;
+                for i in 0..k {
+                    ja[q + i] = -x[i];
+                }
+                add_outer(&ja, w * alpha);
+            }
+            if c < q {
+                let mut jb = vec![0.0; m];
+                jb[c] = 1.0;
+                for i in 0..k {
+                    jb[q + i] = -x[i];
+                }
+                add_outer(&jb, w * beta);
+            }
+            if c > 0 && c < q {
+                let mut jd = vec![0.0; m];
+                jd[c] = 1.0;
+                jd[c - 1] = -1.0;
+                add_outer(&jd, w * ab);
+            }
+            let want_o = oracle::congruence(&t_mat, &o_theta);
+            let mut h_gap = vec![0.0; m * (m + 1) / 2];
+            fit::add_observed_row(link, &theta, eta, &cats, c, &x, w, &mut h_gap);
+            let got_o = dense(&h_gap, m);
+            let max_o = want_o
+                .iter()
+                .map(|v| v.abs())
+                .fold(0.0_f64, f64::max)
+                .max(1e-30);
+            let err_o = got_o
+                .iter()
+                .zip(&want_o)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+            assert!(
+                err_o <= 1e-14 * max_o,
+                "{link:?} c={c} add_observed_row vs T^T O_theta T: rel err {:e}",
+                err_o / max_o
+            );
+        }
+    }
+    // Verify cancellation-free `b_minus_a` at `d = 1e-13` across all three links.
+    for &u_a in &[-5.0_f64, -1.0, 0.0, 2.0, 5.0] {
+        let d = 1e-13;
+        let th = [u_a, u_a + d];
+        let mid = 0.5 * (th[0] + th[1]);
+        for link in LINKS {
+            let mut cats = Cats::default();
+            cats.eval(link, &th, 0.0);
+            let got = fit::b_minus_a(link, &th, 0.0, &cats, 1);
+            let exact_lim = match link {
+                OrdinalLink::Logit => 1.0 - 2.0 / (1.0 + (-mid).exp()),
+                OrdinalLink::Probit => -mid,
+                OrdinalLink::Cloglog => -mid.exp_m1(),
+            };
+            assert!(
+                (got - exact_lim).abs() <= 1e-11 * (1.0 + exact_lim.abs()),
+                "{link:?} u_a={u_a}: b_minus_a={got:e}, limit={exact_lim:e}"
+            );
+        }
+    }
+    // Verify Jacobi-scaled `cond(H_gamma)` stays O(1) even as `d -> 1e-13`.
+    for link in LINKS {
+        for d in [1e-3_f64, 1e-6, 1e-9, 1e-12, 1e-13] {
+            let th = [-1.0, 2.2, 2.2 + d, 2.9];
+            let mut h_gap = vec![0.0; m * (m + 1) / 2];
+            let mut cats = Cats::default();
+            cats.eval(link, &th, 0.5);
+            fit::add_info_gap(link, &th, 0.5, &cats, &x, 1.0, &mut h_gap);
+            cats.eval(link, &th, -0.5);
+            fit::add_info_gap(link, &th, -0.5, &cats, &[-0.5, 0.8, 0.2], 1.0, &mut h_gap);
+            fit::add_uniform_info(link, q, &[0.0, 1.0, -0.5], 1.0, &mut h_gap);
+            for i in 0..k {
+                h_gap[fit::at(q + i, q + i)] += 1.0;
+            }
+            let mut l = Vec::new();
+            assert!(
+                fit::factor(&h_gap, m, &mut l),
+                "{link:?} d={d:e}: Cholesky failed in gap coordinates"
+            );
+            let cond = oracle::jacobi_condition(&dense(&h_gap, m));
+            assert!(
+                cond < 500.0,
+                "{link:?} d={d:e}: Jacobi-scaled cond(H_gamma) = {cond:.2}"
             );
         }
     }

@@ -1,14 +1,19 @@
 //! The arithmetic of a cumulative-link row, and the penalized batch fit of
 //! a refit's buffer (`ordinal`'s module docs state both).
 //!
-//! Coordinates: the thresholds `θ_0 < … < θ_{q−1}` (`q = C − 1`), then the
-//! slopes `β_0 … β_{k−1}`; a Gram is packed lower, row by row, in these
-//! coordinates. The parameters are stored as statsmodels stores them, `a_0
-//! = θ_0` and `a_j = ln(θ_j − θ_{j−1})`, then `β`, so a threshold can never
-//! pass the next: a step solved in `θ` moves each increment by a factor
-//! `exp(Δ(θ_j − θ_{j−1}) / (θ_j − θ_{j−1}))` ([`apply_step`]), the first
-//! order of the additive move, which a gap that would close shrinks rather
-//! than crosses.
+//! Coordinates: the stored parameters are statsmodels' `a_0 = θ_0` and
+//! `a_j = ln(θ_j − θ_{j−1})` (`q = C − 1`), then the slopes `β_0 … β_{k−1}`,
+//! so a threshold can never pass the next. Gradients, expected and observed
+//! information matrices (`gram`, `G_f`), and Newton steps are formed and
+//! solved in linear gap coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)` where
+//! `d_j = θ_j − θ_{j−1}` and `φ = (θ, β) = T γ` (`T` the unit lower-triangular
+//! prefix-sum matrix on `0..q`, identity on `β`). In `γ`, a narrow threshold
+//! gap `d_c → 0` isolates its `O(1/d_c)` (Fisher) and `O(1/d_c²)` (observed)
+//! curvature onto the single diagonal entry `(c, c)` while off-diagonal entries
+//! stay `O(1)`, keeping the Jacobi-scaled information matrix well-conditioned
+//! for arbitrarily small `d_c`. A step `Δγ` moves each increment by a factor
+//! `exp(Δd_j / d_j)` on the closing side and linearly on the opening side
+//! ([`apply_step_gap`]).
 
 use super::link::OrdinalLink;
 
@@ -109,10 +114,116 @@ impl Cats {
     pub(crate) fn scored(&self, c: usize) -> bool {
         self.logp[c].is_finite() && self.a[c].is_finite() && self.b[c].is_finite()
     }
+}
 
-    /// The score of category `c` on `(θ, η)`, added at `scale` into `g`'s
-    /// thresholds and returned for `η`: `∂ ln p_c/∂θ_c = B_c`, `∂ ln
-    /// p_c/∂θ_{c−1} = −A_c`, `∂ ln p_c/∂η = A_c − B_c`.
+/// 8-point Gauss-Legendre nodes and weights on `[0, 1]` (the 4 symmetric
+/// positive pairs on `[-1, 1]`), shared by [`probit_observed_mid`] and
+/// [`b_minus_a`].
+const GL8: [(f64, f64); 4] = [
+    (0.183_434_642_495_649_8, 0.362_683_783_378_362),
+    (0.525_532_409_916_329, 0.313_706_645_877_887_3),
+    (0.796_666_477_413_626_7, 0.222_381_034_453_374_48),
+    (0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
+];
+
+/// Cancellation-free `B_c − A_c = (f(u_b) − f(u_a)) / p_c` for category `c`:
+/// `B_0` for `c == 0`, `−A_q` for `c == q`, and for a middle class `0 < c < q`
+/// evaluated directly without subtracting two `O(1/d)` terms when the gap
+/// `d = u_b − u_a` is narrow.
+pub(super) fn b_minus_a(link: OrdinalLink, theta: &[f64], eta: f64, cats: &Cats, c: usize) -> f64 {
+    let q = theta.len();
+    if !cats.logp[c].is_finite() {
+        return 0.0;
+    }
+    if c == 0 {
+        return cats.b[0];
+    }
+    if c == q {
+        return -cats.a[q];
+    }
+    let u_a = theta[c - 1] - eta;
+    let u_b = theta[c] - eta;
+    let d = u_b - u_a;
+    if d <= 0.0 {
+        return 0.0;
+    }
+    match link {
+        OrdinalLink::Logit => {
+            // Exact identity: `(f(u_b) − f(u_a)) / (F(u_b) − F(u_a)) = 1 − F(u_a) − F(u_b)
+            // = S(u_a) S(u_b) (1 − e^{u_a + u_b}) = −F(u_a) F(u_b) (1 − e^{−(u_a + u_b)})`.
+            let s = u_a + u_b;
+            if s <= 0.0 {
+                (cats.ls[c - 1] + cats.ls[c]).exp() * (-s.exp_m1())
+            } else {
+                (cats.lf[c - 1] + cats.lf[c]).exp() * (-s).exp_m1()
+            }
+        }
+        OrdinalLink::Probit => {
+            let mid = 0.5 * (u_a + u_b);
+            if d * mid.abs().max(1.0) < 1.0 {
+                let h = 0.5 * d;
+                let mut i0 = 0.0;
+                for &(s, wt) in &GL8 {
+                    let hs = h * s;
+                    let q2 = -0.5 * hs * hs;
+                    let mh = mid * hs;
+                    i0 += wt * ((-mh + q2).exp() + (mh + q2).exp());
+                }
+                let amh = (mid * h).abs();
+                let h2 = -0.5 * h * h;
+                // `f(u_b) − f(u_a) = f(mid) e^{−h²/2} (e^{−mid·h} − e^{mid·h})`
+                // `= −sign(mid) f(mid) e^{|mid|·h − h²/2} (1 − e^{−2|mid|·h})`.
+                let mag = (amh + h2).exp() * (-(-2.0 * amh).exp_m1());
+                let num = if mid > 0.0 { -mag } else { mag };
+                let den = h * i0;
+                if den > 0.0 && den.is_finite() {
+                    return num / den;
+                }
+            }
+            cats.b[c] - cats.a[c]
+        }
+        OrdinalLink::Cloglog => {
+            let mid = 0.5 * (u_a + u_b);
+            if d < 0.1 && mid < 10.0 {
+                let em = mid.exp();
+                let h = 0.5 * d;
+                if em * h < 1.0 {
+                    let phi = |t: f64| t - em * t.exp_m1();
+                    let p_hi = phi(h);
+                    let p_lo = phi(-h);
+                    // `p_hi − p_lo = 2h − 2 e^mid sinh(h)`
+                    // `= −2h (expm1(mid) + e^mid (sinh(h) − h) / h)`,
+                    // cancellation-free even near `mid = 0`.
+                    let h2 = h * h;
+                    let sinh_rem = h2
+                        * (1.0 / 6.0 + h2 * (1.0 / 120.0 + h2 * (1.0 / 5_040.0 + h2 / 362_880.0)));
+                    let dp = -2.0 * h * (mid.exp_m1() + em * sinh_rem);
+                    let num = if dp <= 0.0 {
+                        p_lo.exp() * dp.exp_m1()
+                    } else {
+                        -p_hi.exp() * (-dp).exp_m1()
+                    };
+                    let mut i0 = 0.0;
+                    for &(s, wt) in &GL8 {
+                        let hs = h * s;
+                        i0 += wt * (phi(hs).exp() + phi(-hs).exp());
+                    }
+                    let den = h * i0;
+                    if den > 0.0 && den.is_finite() {
+                        return num / den;
+                    }
+                }
+            }
+            cats.b[c] - cats.a[c]
+        }
+    }
+}
+
+/// The score of category `c` on `(θ, η)`, added at `scale` into `g`'s
+/// thresholds and returned for `η`: `∂ ln p_c/∂θ_c = B_c`, `∂ ln
+/// p_c/∂θ_{c−1} = −A_c`, `∂ ln p_c/∂η = A_c − B_c`.
+#[cfg(test)]
+impl Cats {
     #[inline]
     pub(crate) fn score_theta(&self, c: usize, scale: f64, g: &mut [f64]) -> f64 {
         let q = self.p.len() - 1;
@@ -126,37 +237,80 @@ impl Cats {
     }
 }
 
-/// The expected information of one row on `(θ, η)` from its categories
-/// ([`Cats`]), added at weight `w` into the packed Gram `gram` of `q + k`
-/// coordinates, `η = x'β + o` mapping `η` onto the slopes:
+/// The score of category `c` in linear gap coordinates `γ = (θ_0, d_1, …,
+/// d_{q−1}, β)`, added at `scale` into `g[..q]` and returned for `η`
+/// (`A_c − B_c = −u_c`, cancellation-free via [`b_minus_a`]):
+/// `s_γ[l] = u_c` for `l < c`, `s_γ[c] = B_c` (`c < q`), `0` for `l > c`.
+#[inline]
+pub(crate) fn score_gap(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    c: usize,
+    scale: f64,
+    g: &mut [f64],
+) -> f64 {
+    let q = theta.len();
+    let u = b_minus_a(link, theta, eta, cats, c);
+    let su = scale * u;
+    for gl in &mut g[..c] {
+        *gl += su;
+    }
+    if c < q {
+        g[c] += scale * cats.b[c];
+    }
+    -u
+}
+
+/// The expected information of one row in linear gap coordinates
+/// `γ = (θ_0, d_1, …, d_{q−1}, β)` (`Tᵀ I_θ T`), added at weight `w` into the
+/// packed lower triangle `gram` of `q + k` coordinates with zero heap
+/// allocations via the backward suffix sum `S2[j] = Σ_{c > j} p_c u_c²`
+/// (`u_c = B_c − A_c`, cancellation-free via [`b_minus_a`]):
 ///
 /// ```text
-/// E_θθ[j, j]   = p_j B_j² + p_{j+1} A_{j+1}²
-/// E_θθ[j, j+1] = −p_{j+1} A_{j+1} B_{j+1}
-/// E_θη[j]      = p_j B_j (A_j − B_j) − p_{j+1} A_{j+1} (A_{j+1} − B_{j+1})
-/// E_ηη         = Σ_c p_c (A_c − B_c)²
-/// I            = [E_θθ, E_θη x'; x E_ηθ, E_ηη x x']
+/// I_γ[j, j]     = S2[j] + p_j B_j²
+/// I_γ[j, l]     = S2[j] + p_j B_j u_j          (l < j < q)
+/// I_γ[q + i, j] = −(S2[j] + p_j B_j u_j) x_i
+/// I_γ[q + i, q + l] = (Σ_c p_c u_c²) x_i x_l
 /// ```
-pub(crate) fn add_info(cats: &Cats, x: &[f64], w: f64, gram: &mut [f64]) {
-    let q = cats.p.len() - 1;
+///
+/// A narrow threshold gap `d_c → 0` places its `O(1/d_c)` term `p_c B_c²`
+/// strictly on diagonal `(c, c)` while every off-diagonal entry stays `O(1)`.
+pub(crate) fn add_info_gap(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    x: &[f64],
+    w: f64,
+    gram: &mut [f64],
+) {
+    let q = theta.len();
     let (p, a, b) = (&cats.p, &cats.a, &cats.b);
-    let mut e_hh = 0.0;
-    for c in 0..=q {
-        let d = a[c] - b[c];
-        e_hh += p[c] * d * d;
-    }
-    for j in 0..q {
-        gram[at(j, j)] += w * (p[j] * b[j] * b[j] + p[j + 1] * a[j + 1] * a[j + 1]);
-        if j + 1 < q {
-            gram[at(j + 1, j)] -= w * (p[j + 1] * a[j + 1] * b[j + 1]);
+    let mut s2 = (p[q] * a[q]) * a[q];
+    for j in (0..q).rev() {
+        let pj = p[j];
+        let uj = if pj > 0.0 {
+            b_minus_a(link, theta, eta, cats, j)
+        } else {
+            0.0
+        };
+        let pj_bj = pj * b[j];
+        gram[at(j, j)] += w * (s2 + pj_bj * b[j]);
+        let off = w * (s2 + pj_bj * uj);
+        let row = at(j, 0);
+        for g in &mut gram[row..row + j] {
+            *g += off;
         }
-        let e_th = p[j] * b[j] * (a[j] - b[j]) - p[j + 1] * a[j + 1] * (a[j + 1] - b[j + 1]);
-        let we = w * e_th;
+        let we = -off;
         for (i, &xi) in x.iter().enumerate() {
             gram[at(q + i, j)] += we * xi;
         }
+        s2 += (pj * uj) * uj;
     }
-    let we = w * e_hh;
+    let we = w * s2;
     for (i, &xi) in x.iter().enumerate() {
         let wx = we * xi;
         let row = at(q + i, q);
@@ -166,40 +320,34 @@ pub(crate) fn add_info(cats: &Cats, x: &[f64], w: f64, gram: &mut [f64]) {
     }
 }
 
-/// Expected information `I_0` of one row at uniform `1/C` class shares
-/// (`p_j = (j + 1) / C`, `f_j = f(F⁻¹(p_j))`, `f_{-1} = f_q = 0`), added at
-/// weight `w` into the packed lower triangle `gram` of `q + k` coordinates
-/// without heap allocations:
-///
-/// ```text
-/// E_θθ[j, j]   = 2 C f_j²
-/// E_θθ[j+1, j] = −C f_j f_{j+1}
-/// E_θη[j]      = C f_j (f_{j−1} − 2 f_j + f_{j+1})
-/// E_ηη         = C Σ_{c=0}^{C−1} (f_{c−1} − f_c)²
-/// ```
+/// Expected information `Tᵀ I_0 T` of one row at uniform `1/C` class shares
+/// (`p_j = (j + 1) / C`, `f_j = f(F⁻¹(p_j))`, `f_{-1} = f_q = 0`) in linear
+/// gap coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)`, added at weight `w` into
+/// the packed lower triangle `gram` of `q + k` coordinates without heap
+/// allocations via the backward suffix sum `S2[j] = Σ_{c > j} (f_c − f_{c−1})²`.
 pub(super) fn add_uniform_info(link: OrdinalLink, q: usize, x: &[f64], w: f64, gram: &mut [f64]) {
     let c_f = (q + 1) as f64;
     let wc = w * c_f;
     let f_at = |j: usize| link.uniform_density((j + 1) as f64 / c_f);
-    let mut f_prev = 0.0;
-    let mut f_cur = if q > 0 { f_at(0) } else { 0.0 };
-    let mut e_hh = f_cur * f_cur;
-    for j in 0..q {
-        let f_next = if j + 1 < q { f_at(j + 1) } else { 0.0 };
-        gram[at(j, j)] += 2.0 * wc * f_cur * f_cur;
-        if j + 1 < q {
-            gram[at(j + 1, j)] -= wc * f_cur * f_next;
+    let mut f_cur = if q > 0 { f_at(q - 1) } else { 0.0 };
+    let mut s2 = f_cur * f_cur;
+    for j in (0..q).rev() {
+        let f_prev = if j > 0 { f_at(j - 1) } else { 0.0 };
+        let df = f_cur - f_prev;
+        gram[at(j, j)] += wc * (s2 + f_cur * f_cur);
+        let off = wc * (s2 + f_cur * df);
+        let row = at(j, 0);
+        for g in &mut gram[row..row + j] {
+            *g += off;
         }
-        let we = wc * f_cur * (f_prev - 2.0 * f_cur + f_next);
+        let we = -off;
         for (i, &xi) in x.iter().enumerate() {
             gram[at(q + i, j)] += we * xi;
         }
-        let df = f_cur - f_next;
-        e_hh += df * df;
-        f_prev = f_cur;
-        f_cur = f_next;
+        s2 += df * df;
+        f_cur = f_prev;
     }
-    let we = wc * e_hh;
+    let we = wc * s2;
     for (i, &xi) in x.iter().enumerate() {
         let wx = we * xi;
         let row = at(q + i, q);
@@ -209,16 +357,19 @@ pub(super) fn add_uniform_info(link: OrdinalLink, q: usize, x: &[f64], w: f64, g
     }
 }
 
-/// `b' I_0 b` for the uniform-share expected information [`add_uniform_info`]:
-/// `C Σ_{c=0}^{C−1} (f_c (b[c] − deta) − f_{c−1} (b[c−1] − deta))²` with
-/// `f_{-1} = f_q = 0`, streamed in stack locals with zero allocations.
-pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b: &[f64]) -> f64 {
+/// `b' (Tᵀ I_0 T) b` for `b` in gap coordinates `γ` ([`add_uniform_info`]):
+/// `C Σ_{c=0}^{C−1} (f_c (b_θ[c] − deta) − f_{c−1} (b_θ[c−1] − deta))²` with
+/// `b_θ = T b` streamed as a prefix sum and `f_{-1} = f_q = 0`, zero heap
+/// allocations.
+pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b_gamma: &[f64]) -> f64 {
     let c_f = (q + 1) as f64;
     let mut prev = 0.0;
+    let mut b_theta = 0.0;
     let mut sum = 0.0;
-    for (j, &bj) in b[..q].iter().enumerate() {
+    for (j, &bg) in b_gamma[..q].iter().enumerate() {
+        b_theta += bg;
         let f_j = link.uniform_density((j + 1) as f64 / c_f);
-        let cur = f_j * (bj - deta);
+        let cur = f_j * (b_theta - deta);
         let d = cur - prev;
         sum += d * d;
         prev = cur;
@@ -227,13 +378,21 @@ pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b: &[f64]) ->
     c_f * sum
 }
 
-/// Category `c`'s full score on `(θ, β)` at its row's features `x`, into
-/// `out` (`q + k`).
-pub(crate) fn full_score(cats: &Cats, c: usize, x: &[f64], out: &mut Vec<f64>) {
-    let q = cats.p.len() - 1;
+/// Category `c`'s full score in gap coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)`
+/// at its row's features `x`, into `out` (`q + k`).
+pub(crate) fn full_score_gap(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    c: usize,
+    x: &[f64],
+    out: &mut Vec<f64>,
+) {
+    let q = theta.len();
     out.clear();
     out.resize(q + x.len(), 0.0);
-    let se = cats.score_theta(c, 1.0, out);
+    let se = score_gap(link, theta, eta, cats, c, 1.0, out);
     for (o, &xi) in out[q..].iter_mut().zip(x) {
         *o = se * xi;
     }
@@ -314,7 +473,8 @@ impl Prior<'_> {
         s - 0.5 * self.age * r
     }
 
-    /// The prior's gradient on `(θ, β)`, added at `scale` into `g`.
+    /// The prior's gradient in linear gap coordinates `γ = (θ_0, d_1, …,
+    /// d_{q−1}, β)`, added at `scale` into `g`.
     pub(crate) fn grad_into(
         &self,
         link: OrdinalLink,
@@ -330,10 +490,11 @@ impl Prior<'_> {
         let q = theta.len();
         let mut se = 0.0;
         if self.top_up() > 0.0 {
-            cats.eval(link, theta, self.eta(beta));
+            let eta = self.eta(beta);
+            cats.eval(link, theta, eta);
             for (c, &k) in self.kappa.iter().enumerate() {
                 if k > 0.0 {
-                    se += scale * k * cats.score_theta(c, scale * k, g);
+                    se += scale * k * score_gap(link, theta, eta, cats, c, scale * k, g);
                 }
             }
         }
@@ -501,12 +662,6 @@ fn probit_observed_mid(u_a: f64, u_b: f64, a: f64, b: f64) -> (f64, f64, f64) {
         // `I_0 = ∫ g(s) ds`, `I_± = ∫ (1 ± s) g(s) ds` with
         // `g(s) = exp(-mid * h * s - h² s² / 2)`, `h = d / 2`.
         // Strictly positive integrands, zero cancellation for arbitrarily small `d`.
-        const GL8: [(f64, f64); 4] = [
-            (0.183_434_642_495_649_8, 0.362_683_783_378_362),
-            (0.525_532_409_916_329, 0.313_706_645_877_887_3),
-            (0.796_666_477_413_626_7, 0.222_381_034_453_374_48),
-            (0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
-        ];
         let h = 0.5 * d;
         let (mut i0, mut ip, mut im) = (0.0, 0.0, 0.0);
         for &(s, wt) in &GL8 {
@@ -676,8 +831,13 @@ pub(super) fn observed(
     }
 }
 
-/// Add `w O_c` ([`observed`]) for class `c` at features `x` into the packed
-/// lower triangle `h` in `O(k²)` operations.
+/// Add `w Tᵀ O_c T` ([`observed`]) in linear gap coordinates
+/// `γ = (θ_0, d_1, …, d_{q−1}, β)` for class `c` at features `x` into the
+/// packed lower triangle `h` in `O(q² + q k + k²)` operations.
+///
+/// Since `Tᵀ j_a = (1_{0..c}, −x)`, `Tᵀ j_b = (1_{0..=c}, −x)`, and
+/// `Tᵀ (j_b − j_a) = e_c`, the gap-curvature term `w · ab` lands strictly on
+/// the diagonal entry `(c, c)` for `0 < c < q`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn add_observed_row(
     link: OrdinalLink,
@@ -691,22 +851,21 @@ pub(super) fn add_observed_row(
 ) {
     let q = theta.len();
     let (alpha, beta, ab) = observed(link, theta, eta, cats, c);
-    if c > 0 {
-        h[at(c - 1, c - 1)] += w * (alpha + ab);
-        let wa = w * alpha;
-        for (i, &xi) in x.iter().enumerate() {
-            h[at(q + i, c - 1)] -= wa * xi;
-        }
-    }
-    if c < q {
-        h[at(c, c)] += w * (beta + ab);
-        let wb = w * beta;
-        for (i, &xi) in x.iter().enumerate() {
-            h[at(q + i, c)] -= wb * xi;
-        }
-    }
     if c > 0 && c < q {
-        h[at(c, c - 1)] -= w * ab;
+        h[at(c, c)] += w * ab;
+    }
+    for j in 0..q {
+        let c_row = (if j < c { alpha } else { 0.0 }) + (if c < q && j <= c { beta } else { 0.0 });
+        if c_row != 0.0 {
+            let wc = w * c_row;
+            let row = at(j, 0);
+            for hi in &mut h[row..=row + j] {
+                *hi += wc;
+            }
+            for (i, &xi) in x.iter().enumerate() {
+                h[at(q + i, j)] -= wc * xi;
+            }
+        }
     }
     let we = w * (alpha + beta);
     for (i, &xi) in x.iter().enumerate() {
@@ -718,9 +877,9 @@ pub(super) fn add_observed_row(
     }
 }
 
-/// `d'O_c d` ([`observed`]), the slopes' part of `d` moving the row's index
-/// by `deta`: `alpha da² + beta db² + ab (d_c − d_{c−1})²`, a sum of three
-/// non-negative squares.
+/// `d' (Tᵀ O_c T) d` ([`observed`]) for `d` in linear gap coordinates `γ`,
+/// with the slopes' part of `d` moving the row's index by `deta`:
+/// `alpha da² + beta db² + ab d_c²`, a sum of three non-negative squares.
 pub(super) fn observed_along(
     link: OrdinalLink,
     theta: &[f64],
@@ -728,41 +887,44 @@ pub(super) fn observed_along(
     cats: &Cats,
     c: usize,
     deta: f64,
-    d: &[f64],
+    d_gamma: &[f64],
 ) -> f64 {
     let q = theta.len();
     let (alpha, beta, ab) = observed(link, theta, eta, cats, c);
-    let da = if c > 0 { d[c - 1] - deta } else { 0.0 };
-    let db = if c < q { d[c] - deta } else { 0.0 };
-    let dg = if c > 0 && c < q { d[c] - d[c - 1] } else { 0.0 };
+    let d_lo: f64 = d_gamma[..c.min(q)].iter().sum();
+    let da = if c > 0 { d_lo - deta } else { 0.0 };
+    let db = if c < q { d_lo + d_gamma[c] - deta } else { 0.0 };
+    let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };
     alpha * da * da + beta * db * db + ab * dg * dg
 }
 
-/// A step `t Δ` solved in `θ`, mapped to the stored parameters (the module
-/// docs): the first threshold moved by `t Δθ_0`, the slopes by `t Δβ`, and
-/// each increment `g = e^{a_j}` asked to move by `δ = t (Δθ_j − Δθ_{j−1})`
+/// A step `t Δγ` solved in linear gap coordinates `γ = (θ_0, d_1, …, d_{q−1},
+/// β)`, mapped to the stored parameters (the module docs): the first threshold
+/// moved by `t Δθ_0`, the slopes by `t Δβ`, and each increment `g = e^{a_j}`
+/// asked to move by `δ = t Δd_j`
 ///
 /// ```text
 /// g' = g + δ             δ ≥ 0     (the move itself)
 /// g' = g exp(δ / g)      δ < 0     (a barrier: it shrinks, never crosses)
 /// ```
 ///
-/// which is C¹ at `δ = 0`. The barrier on the opening side would grow a gap
-/// by `e^(δ/g)`: a gap of 0.01 asked to open by 0.5 became `0.01 e^50`, and
-/// a fit whose information had faded under a short half-life, or over a
-/// long clock gap, sent its thresholds to `inf`.
-pub(crate) fn apply_step(params: &[f64], d: &[f64], q: usize, t: f64, out: &mut Vec<f64>) {
+/// which is C¹ at `δ = 0`. Passing `Δd_j` directly avoids losing precision to
+/// `Δθ_j − Δθ_{j−1}` when a gap is narrow. The barrier on the opening side
+/// would grow a gap by `e^(δ/g)`: a gap of 0.01 asked to open by 0.5 became
+/// `0.01 e^50`, and a fit whose information had faded under a short half-life,
+/// or over a long clock gap, sent its thresholds to `inf`.
+pub(crate) fn apply_step(params: &[f64], d_gamma: &[f64], q: usize, t: f64, out: &mut Vec<f64>) {
     out.clear();
     out.extend_from_slice(params);
     if q > 0 {
-        out[0] += t * d[0];
+        out[0] += t * d_gamma[0];
     }
     for j in 1..q {
-        let delta = t * (d[j] - d[j - 1]);
+        let delta = t * d_gamma[j];
         let ratio = delta / params[j].exp();
         out[j] += if ratio >= 0.0 { ratio.ln_1p() } else { ratio };
     }
-    for (o, di) in out[q..].iter_mut().zip(&d[q..]) {
+    for (o, di) in out[q..].iter_mut().zip(&d_gamma[q..]) {
         *o += t * di;
     }
 }
@@ -844,9 +1006,9 @@ pub(crate) struct Problem<'a> {
 }
 
 /// A sliding buffer's frozen rows (`ordinal`'s module docs, *The slide*):
-/// their information `G_f`, packed lower in `φ = (θ, β)`, and `h_f`, which
-/// stand for their log-likelihood as the quadratic `h_f'φ − ½ φ'G_f φ`
-/// beside the rows held, its gradient `h_f − G_f φ`.
+/// their information `G_f`, packed lower in `γ = (θ_0, d_1, …, d_{q−1}, β)`,
+/// and `h_f`, which stand for their log-likelihood as the quadratic
+/// `h_f'γ − ½ γ'G_f γ` beside the rows held, its gradient `h_f − G_f γ`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Frozen<'a> {
     pub gram: &'a [f64],
@@ -854,16 +1016,16 @@ pub(crate) struct Frozen<'a> {
 }
 
 impl Frozen<'_> {
-    /// `h_f'φ − ½ φ'G_f φ`.
-    pub(crate) fn value(&self, phi: &[f64]) -> f64 {
-        let lin: f64 = self.score.iter().zip(phi).map(|(h, p)| h * p).sum();
-        lin - 0.5 * quad(self.gram, phi)
+    /// `h_f'γ − ½ γ'G_f γ`.
+    pub(crate) fn value(&self, gamma: &[f64]) -> f64 {
+        let lin: f64 = self.score.iter().zip(gamma).map(|(h, g)| h * g).sum();
+        lin - 0.5 * quad(self.gram, gamma)
     }
 
-    /// `h_f − G_f φ`, added into `g`.
-    pub(crate) fn grad_into(&self, phi: &[f64], g: &mut [f64]) {
+    /// `h_f − G_f γ`, added into `g`.
+    pub(crate) fn grad_into(&self, gamma: &[f64], g: &mut [f64]) {
         for (i, gi) in g.iter_mut().enumerate() {
-            *gi += self.score[i] - sym_row(self.gram, i, phi);
+            *gi += self.score[i] - sym_row(self.gram, i, gamma);
         }
     }
 }
@@ -889,7 +1051,18 @@ pub(crate) fn quad(s: &[f64], v: &[f64]) -> f64 {
     q
 }
 
+/// The linear gap coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)` of `params`.
+pub(crate) fn gamma_of(params: &[f64], q: usize) -> Vec<f64> {
+    let mut gamma = Vec::with_capacity(params.len());
+    for (j, &p) in params[..q].iter().enumerate() {
+        gamma.push(if j == 0 { p } else { p.exp() });
+    }
+    gamma.extend_from_slice(&params[q..]);
+    gamma
+}
+
 /// The thresholds of `params` beside its slopes: `φ = (θ, β)`.
+#[cfg(test)]
 pub(crate) fn phi_of(params: &[f64], q: usize) -> Vec<f64> {
     let mut phi = Vec::with_capacity(params.len());
     thresholds_into(&params[..q], &mut phi);
@@ -950,9 +1123,8 @@ impl Problem<'_> {
             s += self.v[i] * cats.logp[y];
         }
         if let Some(f) = &self.frozen {
-            let mut phi = theta.clone();
-            phi.extend_from_slice(beta);
-            s += f.value(&phi);
+            let gamma = gamma_of(params, self.q);
+            s += f.value(&gamma);
         }
         s + self.prior.log(self.link, theta, beta, cats)
     }
@@ -1019,7 +1191,7 @@ impl Problem<'_> {
                 scored = false;
                 continue;
             }
-            let se = v * cats.score_theta(y, v, g);
+            let se = v * score_gap(self.link, theta, eta, cats, y, v, g);
             for (gi, &xi) in g[self.q..].iter_mut().zip(x) {
                 *gi += se * xi;
             }
@@ -1027,14 +1199,13 @@ impl Problem<'_> {
                 if *obs {
                     add_observed_row(self.link, theta, eta, cats, y, x, v, gram);
                 } else {
-                    add_info(cats, x, v, gram);
+                    add_info_gap(self.link, theta, eta, cats, x, v, gram);
                 }
             }
         }
         if let Some(f) = &self.frozen {
-            let mut phi = theta.clone();
-            phi.extend_from_slice(beta);
-            f.grad_into(&phi, g);
+            let gamma = gamma_of(params, self.q);
+            f.grad_into(&gamma, g);
             if let Some((gram, _)) = gram {
                 for (a, b) in gram.iter_mut().zip(f.gram) {
                     *a += b;
@@ -1045,18 +1216,18 @@ impl Problem<'_> {
         scored
     }
 
-    /// The objective's slope `ℓ'(t)` along a step at `cand`, the step `t
-    /// Δ` from `params` mapped as [`apply_step`] maps it: the gradient at
-    /// `cand` against the step's velocity in `θ`, `Δθ_0` and `Δβ` and each
+    /// The objective's slope `ℓ'(t)` along a step `t Δγ` at `cand`, mapped
+    /// from `params` as [`apply_step`] maps it: the gradient `g_γ` at `cand`
+    /// against the step's velocity in `γ`, `Δθ_0` and `Δβ` and each
     /// increment's `δ` (opening) or `δ e^(tδ/g)` (closing), so `ℓ'(0) =
-    /// g'Δ`. `−∞` where a row, or a class the top-up holds at the mean
+    /// g_γ'Δγ`. `−∞` where a row, or a class the top-up holds at the mean
     /// row, has no probability at `cand` (the objective is `−∞` there).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn slope_at(
         &self,
         params: &[f64],
         cand: &[f64],
-        d: &[f64],
+        d_gamma: &[f64],
         theta: &mut Vec<f64>,
         cats: &mut Cats,
         g: &mut Vec<f64>,
@@ -1069,16 +1240,13 @@ impl Problem<'_> {
         }
         let q = self.q;
         vel.clear();
-        vel.extend_from_slice(d);
+        vel.extend_from_slice(d_gamma);
         for j in 1..q {
-            let delta = d[j] - d[j - 1];
+            let delta = d_gamma[j];
             // `e^(tδ/g)` on the closing side, the gap's own ratio.
-            let gap = if delta < 0.0 {
-                delta * (cand[j] - params[j]).exp()
-            } else {
-                delta
-            };
-            vel[j] = vel[j - 1] + gap;
+            if delta < 0.0 {
+                vel[j] = delta * (cand[j] - params[j]).exp();
+            }
         }
         g.iter().zip(vel.iter()).map(|(a, b)| a * b).sum()
     }
@@ -1255,22 +1423,34 @@ impl Problem<'_> {
     }
 }
 
-/// `s_k'Δ` for category `k` of `c`: the move of `ln p_k` along `Δ`, whose
-/// thresholds are `d[..q]` and whose linear index moves by `deta`.
+/// `s_k'Δ` for category `k` of `c` along a gap-coordinate step `d_gamma`:
+/// the move of `ln p_k` along `Δ`, whose linear index moves by `deta`,
+/// evaluated cancellation-free via [`b_minus_a`].
 #[inline]
-pub(crate) fn along(c: &Cats, k: usize, q: usize, deta: f64, d: &[f64]) -> f64 {
-    let mut v = (c.a[k] - c.b[k]) * deta;
-    if k < q {
-        v += c.b[k] * d[k];
-    }
+pub(crate) fn along(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    c: &Cats,
+    k: usize,
+    deta: f64,
+    d_gamma: &[f64],
+) -> f64 {
+    let q = theta.len();
+    let u = b_minus_a(link, theta, eta, c, k);
+    let mut v = -u * deta;
     if k > 0 {
-        v -= c.a[k] * d[k - 1];
+        let d_lo: f64 = d_gamma[..k].iter().sum();
+        v += u * d_lo;
+    }
+    if k < q {
+        v += c.b[k] * d_gamma[k];
     }
     v
 }
 
 impl Prior<'_> {
-    /// The top-up's slope along `Δ` at `(θ, β) + t Δ`, `θ_t` in `th`:
+    /// The top-up's slope along `Δγ` at `(θ, β) + t Δ`, `θ_t` in `th`:
     /// `Σ_c κ_c s_c(x̄)'Δ`, `−∞` where a class it holds has no probability at
     /// the mean row there (`ln p_c` is `−∞`: the root lies before). `eta0`
     /// and `deta` the mean row's index at `t = 0` and its move along `Δ`.
@@ -1282,11 +1462,11 @@ impl Prior<'_> {
         t: f64,
         eta0: f64,
         deta: f64,
-        d: &[f64],
+        d_gamma: &[f64],
         c: &mut Cats,
     ) -> f64 {
-        let q = th.len();
-        c.eval(link, th, eta0 + t * deta);
+        let et = eta0 + t * deta;
+        c.eval(link, th, et);
         let mut s = 0.0;
         for (k, &w) in self.kappa.iter().enumerate() {
             if w <= 0.0 {
@@ -1295,13 +1475,13 @@ impl Prior<'_> {
             if !c.scored(k) {
                 return f64::NEG_INFINITY;
             }
-            s += w * along(c, k, q, deta, d);
+            s += w * along(link, th, et, c, k, deta, d_gamma);
         }
         s
     }
 }
 
-/// The exact step's scale along the Fisher direction `Δ` (`ordinal`'s
+/// The exact step's scale along the Fisher direction `Δγ` (`ordinal`'s
 /// module docs, *The exact row step*): the `t` in `(0, 1]` that maximizes
 /// the row's own log-likelihood and the top-up's pseudo-rows, each read
 /// exactly, beside the quadratic that stands for the rest of `H` (the past
@@ -1312,13 +1492,13 @@ impl Prior<'_> {
 ///        + t (g − w s_y − Σ_c κ_c s_c(x̄))'Δ − ½ t² Δ'(H − w I − Σ_c κ_c O_c)Δ
 /// ```
 ///
-/// `cats` the row's categories at `φ` (`θ`, `η`, `β`), `g` the step's whole
-/// gradient, `row_info` the row's own `Δ'IΔ` at weight 1, `w` the row's
-/// weight and `y` its class; `Δ'HΔ = g'Δ`, `Δ = H⁻¹g`. `ψ` is concave (each
-/// `ln p_c` is in `(θ, η)` for a log-concave `F`, Pratt 1981), and `ψ'(0) =
-/// g'Δ > 0`, so `t` is 1 where `ψ'(1) ≥ 0`, which is the Fisher step to the
-/// bit, and otherwise the root of `ψ'` in `(0, 1)`, found by regula falsi
-/// (the Illinois form) within its bracket.
+/// `cats` the row's categories at `φ` (`θ`, `η`, `β`), `gd = g_γ'Δγ =
+/// Δγ'H_γ Δγ`, `row_info` the row's own `Δ'IΔ` at weight 1, `w` the row's
+/// weight and `y` its class. `ψ` is concave (each `ln p_c` is in `(θ, η)` for
+/// a log-concave `F`, Pratt 1981), and `ψ'(0) = g'Δ > 0`, so `t` is 1 where
+/// `ψ'(1) ≥ 0`, which is the Fisher step to the bit, and otherwise the root
+/// of `ψ'` in `(0, 1)`, found by regula falsi (the Illinois form) within its
+/// bracket.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn exact_scale(
     link: OrdinalLink,
@@ -1327,8 +1507,8 @@ pub(crate) fn exact_scale(
     beta: &[f64],
     eta: f64,
     x: &[f64],
-    d: &[f64],
-    g: &[f64],
+    d_gamma: &[f64],
+    gd: f64,
     row_info: f64,
     w: f64,
     y: usize,
@@ -1336,14 +1516,18 @@ pub(crate) fn exact_scale(
     scratch: &mut (Vec<f64>, Cats, Cats),
 ) -> f64 {
     let q = theta.len();
-    let deta: f64 = x.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
-    let gd: f64 = g.iter().zip(d).map(|(a, b)| a * b).sum();
+    let deta: f64 = x.iter().zip(&d_gamma[q..]).map(|(a, b)| a * b).sum();
     if !(gd > 0.0 && gd.is_finite()) {
         return 1.0;
     }
     let (th, c, cp) = scratch;
     let eta_p = prior.eta(beta);
-    let deta_p: f64 = prior.mean.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
+    let deta_p: f64 = prior
+        .mean
+        .iter()
+        .zip(&d_gamma[q..])
+        .map(|(a, b)| a * b)
+        .sum();
     let held = prior.top_up() > 0.0;
     let (k0, ko) = if held {
         cp.eval(link, theta, eta_p);
@@ -1352,10 +1536,10 @@ pub(crate) fn exact_scale(
             .iter()
             .enumerate()
             .filter(|&(_, &k)| k > 0.0)
-            .map(|(cl, &k)| k * observed_along(link, theta, eta_p, cp, cl, deta_p, d))
+            .map(|(cl, &k)| k * observed_along(link, theta, eta_p, cp, cl, deta_p, d_gamma))
             .sum();
         (
-            prior.top_up_slope(link, theta, 0.0, eta_p, deta_p, d, cp),
+            prior.top_up_slope(link, theta, 0.0, eta_p, deta_p, d_gamma, cp),
             ko,
         )
     } else {
@@ -1366,7 +1550,7 @@ pub(crate) fn exact_scale(
     }
     // The rest of `H`'s curvature, never below 0: `ψ` stays concave.
     let h0 = (gd - w * row_info - ko).max(0.0);
-    let rest = gd - w * along(cats, y, q, deta, d) - k0;
+    let rest = gd - w * along(link, theta, eta, cats, y, deta, d_gamma) - k0;
     // `ψ'(t)`, `−∞` where the thresholds are not strictly increasing (a
     // gap closed past 0), or where the row's class, or a class the top-up
     // holds at the mean row, has no probability: the root lies before, so
@@ -1376,20 +1560,25 @@ pub(crate) fn exact_scale(
     // in the doubles, after which no step was finite.
     let mut slope = |t: f64| {
         th.clear();
-        th.extend(theta.iter().zip(d).map(|(a, b)| a + t * b));
+        let mut acc = 0.0;
+        for (&tj, &dg) in theta.iter().zip(d_gamma) {
+            acc += dg;
+            th.push(tj + t * acc);
+        }
         if th.windows(2).any(|p| p[0] >= p[1]) {
             return f64::NEG_INFINITY;
         }
-        c.eval(link, th, eta + t * deta);
+        let et = eta + t * deta;
+        c.eval(link, th, et);
         if !c.scored(y) {
             return f64::NEG_INFINITY;
         }
         let k = if held {
-            prior.top_up_slope(link, th, t, eta_p, deta_p, d, cp)
+            prior.top_up_slope(link, th, t, eta_p, deta_p, d_gamma, cp)
         } else {
             0.0
         };
-        w * along(c, y, q, deta, d) + k - t * h0 + rest
+        w * along(link, th, et, c, y, deta, d_gamma) + k - t * h0 + rest
     };
     let f1 = slope(1.0);
     if f1 >= 0.0 || f1.is_nan() {

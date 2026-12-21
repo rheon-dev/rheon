@@ -82,6 +82,30 @@ pub(crate) fn quad_form(a: &[f64], u: &[f64]) -> f64 {
     u.iter().zip(solve(a, u)).map(|(ui, xi)| ui * xi).sum()
 }
 
+/// `Tᵀ A T`, row-major, for square `n x n` matrices `T` and `A`, computed by
+/// faer's matrix multiplication.
+pub(crate) fn congruence(t: &[f64], a: &[f64]) -> Vec<f64> {
+    let n = order(a.len());
+    let tm = dense(t, n);
+    let am = dense(a, n);
+    let prod = tm.transpose() * &am * &tm;
+    (0..n * n).map(|ij| prod[(ij / n, ij % n)]).collect()
+}
+
+/// The 2-norm condition number of the Jacobi-scaled symmetric positive
+/// definite matrix `D⁻¹/² A D⁻¹/²`, `D = diag(A)`, via [`condition`].
+pub(crate) fn jacobi_condition(a: &[f64]) -> f64 {
+    let n = order(a.len());
+    let inv: Vec<f64> = (0..n).map(|i| 1.0 / a[i * n + i].sqrt()).collect();
+    let mut s = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            s[i * n + j] = a[i * n + j] * inv[i] * inv[j];
+        }
+    }
+    condition(&s)
+}
+
 /// `argmin (y − x)ᵀ M (y − x)` over `{y : A y ≥ b}` (`A` row-major with
 /// `x.len()` columns, `M` positive definite), by its optimality conditions
 /// alone: every set `S` of at most `n` constraints is tried as the active
