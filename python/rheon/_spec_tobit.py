@@ -111,8 +111,7 @@ def tobit(
         ``"below_warm_rows"`` before the start's first try, ``"not_identified"``
         while its rows do not determine the fit, ``"not_converged"`` while
         its likelihood has no maximum the passes reach,
-        ``"above_max_state_bytes"`` once its buffer dropped rows with no
-        fit taken, ``"above_max_error_inflation"`` while the fit's error
+        ``"above_max_error_inflation"`` while the fit's error
         inflates the row's past ``max_error_inflation``, and
         ``"outside_link_range"`` on a row whose limits cross.
     ``coef``

@@ -198,8 +198,8 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Linear(2),
             30
         ),
-        // The same past its room: its oldest rows dropped, held
-        // `above_max_state_bytes`.
+        // The same past its room: its oldest rows dropped, keeping
+        // `not_converged`.
         shaped!(
             "tobit_above_room",
             TobitCfg {

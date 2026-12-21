@@ -53,7 +53,7 @@ fn the_tobit_forms_are_written() {
         ("tobit_columns", true, false, "warm"),
         ("tobit_not_identified", false, false, "not_identified"),
         ("tobit_not_converged", false, false, "not_converged"),
-        ("tobit_above_room", false, false, "above_room"),
+        ("tobit_above_room", false, false, "not_converged"),
         ("tobit_sliding", true, false, "warm"),
         ("tobit_gap", true, false, "warm"),
         ("tobit_brackets", true, false, "warm"),

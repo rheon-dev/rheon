@@ -114,7 +114,10 @@
 //! (exactly for the exact rows), decayed as the rows' weights are, and
 //! every later try fits the rows held beside it, committing where its
 //! replay passes or the plateau holds. A room reached with no fit taken
-//! drops its oldest quarter, named `above_max_state_bytes`.
+//! drops its oldest quarter, keeping `not_identified` or `not_converged`
+//! while the rows held do not identify or converge a fit. Under decay,
+//! buffered rows whose weight falls below `ε` of the buffer's total are
+//! freed so a group stuck at its limit holds only live rows.
 //!
 //! **The gate.** A fit is served where its estimation error inflates the
 //! row's error over the noise by at most `max_error_inflation` (√2 by
@@ -536,12 +539,14 @@ enum Wait {
     NotIdentified,
     /// The last try's likelihood still rose when its passes ran out.
     NotConverged,
-    /// The buffer reached its room with no fit taken, and dropped rows.
-    AboveRoom,
 }
 
 fn is_warm(w: &Wait) -> bool {
     *w == Wait::Warm
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -611,6 +616,16 @@ struct Start {
     /// Why there is no fit, while there is none.
     #[serde(default, skip_serializing_if = "is_warm")]
     wait: Wait,
+    /// Bitmask of censoring kinds present in `rows` (`1` exact, `2` left,
+    /// `4` right, `8` interval), so a stream leaving a one-sided limit
+    /// retries promptly without waiting for a doubling or the room.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    held_kinds: u8,
+    /// `learned` at which an unidentified one-sided buffer first saw another
+    /// row kind; retries run on every row for `first_check` rows after it,
+    /// then double from there.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    retry_from: u32,
 }
 
 impl Start {
@@ -631,6 +646,8 @@ impl Start {
             passes: 0,
             at_room: false,
             wait: Wait::Warm,
+            held_kinds: 0,
+            retry_from: 0,
         }
     }
 
@@ -1093,6 +1110,17 @@ impl Tobit {
                 s.kept_mid *= lam;
             }
         }
+        // Amortized O(1) probe: once an eighth of the buffer has faded below
+        // `ε` of the buffer's total weight, compact out all negligible rows.
+        let held = s.held(width) as usize;
+        if held > 0 {
+            let probe = (held / 8).min(held - 1);
+            let total = self.w_target[j] + s.frozen_w;
+            let probe_w = s.rows[probe * width + width - 1];
+            if probe_w == 0.0 || probe_w < f64::EPSILON * total {
+                self.prune_negligible(j);
+            }
+        }
     }
 
     /// One recursion step of target `j` on a row (the module docs, *The
@@ -1282,6 +1310,8 @@ impl Tobit {
                     && non_negative(&s.frozen_w)
                     && (0.0..=1.0).contains(&s.kept)
                     && (0.0..=1.0).contains(&s.kept_mid)
+                    && s.held_kinds <= 0x0f
+                    && s.retry_from <= s.learned
             })
         {
             return Err(crate::model::damaged(
@@ -1306,7 +1336,6 @@ impl OnlineModel for Tobit {
                     Wait::Warm => Reason::WarmRows,
                     Wait::NotIdentified => Reason::NotIdentified,
                     Wait::NotConverged => Reason::NotConverged,
-                    Wait::AboveRoom => Reason::AboveMaxStateBytes,
                 };
             }
         }
@@ -1408,42 +1437,49 @@ impl OnlineModel for Tobit {
         let (f, o, lo, hi) = self.cfg.split(x);
         let row_ordered = ordered(lo, hi);
         for j in 0..m {
-            self.age(j, lam);
-            if weight <= 0.0 {
-                continue;
-            }
-            let Some((t, t2, kind)) = self.cfg.target_row(j, y, o, lo, hi) else {
-                if self.cfg.crossed(j, y) {
-                    self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
+            let row_info = if weight > 0.0 {
+                if let Some(info) = self.cfg.target_row(j, y, o, lo, hi) {
+                    Some(info)
+                } else {
+                    if self.cfg.crossed(j, y) {
+                        self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
+                    }
+                    None
                 }
-                continue;
-            };
-            let k = if kind == EXACT {
-                0
-            } else if kind == LEFT {
-                1
-            } else if kind == RIGHT {
-                2
             } else {
-                3
+                None
             };
-            self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
-            crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
-            let w2 = weight * weight;
-            if kind == EXACT {
-                self.exact_w[j] += weight;
-                self.exact_w2[j] += w2;
+            let carried = row_ordered && row_info.is_some();
+            let w_j = if carried { weight } else { 0.0 };
+            if carried {
+                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
             }
-            self.w2[j] += w2;
-            self.learn(j, f, t, t2, kind, weight);
+            self.w_target[j] = lam * self.w_target[j] + w_j;
+            if self.kish.is_on() {
+                self.kish.add_to(j, lam, w_j);
+            }
+            self.age(j, lam);
+            if let Some((t, t2, kind)) = row_info {
+                let k = if kind == EXACT {
+                    0
+                } else if kind == LEFT {
+                    1
+                } else if kind == RIGHT {
+                    2
+                } else {
+                    3
+                };
+                self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
+                let w2 = weight * weight;
+                if kind == EXACT {
+                    self.exact_w[j] += weight;
+                    self.exact_w2[j] += w2;
+                }
+                self.w2[j] += w2;
+                self.learn(j, f, t, t2, kind, weight);
+            }
         }
         self.w_sum = lam * self.w_sum + weight;
-        let cfg = &self.cfg;
-        let carried = |j: usize| row_ordered && cfg.target_row(j, y, o, lo, hi).is_some();
-        crate::model::age_target_weights(&mut self.w_target, carried, lam, weight);
-        if self.kish.is_on() {
-            self.kish.age(carried, lam, weight);
-        }
         out.n_eff = n_eff;
         match &mut out.extra {
             Some(crate::model::Extra::Tobit { values }) => {

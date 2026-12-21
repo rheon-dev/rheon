@@ -37,8 +37,10 @@ fn the_start_takes_its_first_fit_as_soon_as_the_rows_identify_it() {
 }
 
 /// A stream whose exact rows lie on a line has no maximum (`σ → 0`): it
-/// waits named `not_converged`, at the room drops its oldest rows, named
-/// `above_max_state_bytes`, and once noisy rows come takes a fit.
+/// waits named `not_converged`, at the room drops its oldest rows while
+/// keeping `not_converged` (the cap is not why it has no fit) and keeping
+/// `w_target`/`w2`/`exact_w`/`exact_w2` aligned with the rows still held,
+/// and once noisy rows come takes a fit.
 #[test]
 fn a_stream_with_no_maximum_waits_and_drops_at_its_room() {
     let c = TobitCfg {
@@ -59,11 +61,11 @@ fn a_stream_with_no_maximum_waits_and_drops_at_its_room() {
         let x = normal(&mut s);
         m.step(&[x], &[Some(3.0 + 0.5 * x)], 1.0, 1.0);
     }
-    assert_eq!(m.own_reason(), Reason::AboveMaxStateBytes);
+    assert_eq!(m.own_reason(), Reason::NotConverged);
     assert!(m.start[0].dropped > 0);
     assert!(m.state_bytes() <= m.cfg.cap());
-    // The gate's exact count is of the rows still held: the dropped ones
-    // are no longer there to read a fit from.
+    // The gate's counts and `w_target`/`w2` are of the rows still held:
+    // the dropped ones are no longer there to read a fit from.
     let w = m.cfg.design().width();
     let held: f64 = m.start[0]
         .rows
@@ -83,6 +85,8 @@ fn a_stream_with_no_maximum_waits_and_drops_at_its_room() {
         .map(|r| r[w - 1] * r[w - 1])
         .sum();
     assert!((m.exact_w2[0] - held2).abs() <= 1e-9 * held2);
+    assert!((m.w_target[0] - held).abs() <= 1e-9 * held);
+    assert!((m.w2[0] - held2).abs() <= 1e-9 * held2);
     for (x, y) in stream(1, 200, 45, Some(-1.0), None) {
         m.step(&x, &[Some(y)], 1.0, 1.0);
     }
@@ -354,4 +358,120 @@ fn all_one_sided_streams_never_take_a_runaway_start() {
             );
         }
     }
+}
+
+/// PLAN 851: under decay, a group stuck at its limit frees buffered rows
+/// whose weight has fallen below `ε Σw` (staying near `half_life · log₂(1/ε)`
+/// rows instead of filling `max_state_bytes`), keeps `NotIdentified`, and
+/// starts promptly when the stream finally leaves its limit.
+#[test]
+fn decayed_start_buffer_evicts_negligible_rows_and_recovers_promptly() {
+    let mut c = cfg(2, Some(0.0), None);
+    c.decay = Decay::Halflife(20.0);
+    let mut m = Tobit::new(c).unwrap();
+    let room = m.cfg.room_rows();
+    let width = m.cfg.design().width();
+    let mut s = 851_u64;
+    for _ in 0..10_000 {
+        let x = [normal(&mut s), normal(&mut s)];
+        m.step(&x, &[Some(0.0)], 1.0, 1.0);
+    }
+    let held = m.start[0].held(width);
+    assert!(
+        held < room / 2 && held < 1_300,
+        "decayed all-at-limit buffer should evict dead rows: held={held} room={room}"
+    );
+    assert_eq!(m.start[0].dropped, 0);
+    assert_eq!(m.own_reason(), Reason::NotIdentified);
+
+    // Leaving the limit after 10,000 rows starts promptly (within `first_check`
+    // rows, not waiting until the next power-of-two doubling at 16,384).
+    let mut recovered_in = None;
+    for (i, (x, y)) in stream(2, 60, 8511, Some(0.0), None).into_iter().enumerate() {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        if m.started(0) {
+            recovered_in = Some(i + 1);
+            break;
+        }
+    }
+    let took = recovered_in.expect("expected prompt start after leaving limit");
+    assert!(took <= 16, "recovery took {took} rows (expected <= 16)");
+}
+
+/// PLAN 851: a group all at its limit past `room_rows` keeps `NotIdentified`
+/// (not `AboveMaxStateBytes`), keeps `w_target`/`w2`/`exact_w`/`exact_w2`/Kish
+/// aligned with the surviving buffer after each drop, and starts promptly once
+/// rows leave the limit instead of waiting up to a `slide_block`.
+#[test]
+fn room_drop_keeps_reason_accounts_weights_and_recovers_without_block_lag() {
+    let base = cfg(3, Some(0.0), None);
+    let width = base.design().width();
+    // Room of 400 rows (block = 100 rows): large enough that waiting for a
+    // block would take up to 100 rows.
+    let cap = base.fixed_bytes().unwrap() + 400 * (width as u64) * 8;
+    let c = TobitCfg {
+        max_state_bytes: Some(cap),
+        ..base
+    };
+    let mut m = Tobit::new(c).unwrap();
+    m.set_min_weight_kish(true);
+    let mut s = 8512_u64;
+    // Feed 520 rows all at the limit with uneven weights so the room drops
+    // rows at least once (`520 > 400`, leaving ~320 rows held, 80 rows away
+    // from the next room trigger).
+    for i in 0..520 {
+        let x = [normal(&mut s), normal(&mut s), normal(&mut s)];
+        let w = 0.5 + (i % 3) as f64;
+        m.step(&x, &[Some(0.0)], 1.0, w);
+    }
+    assert!(!m.started(0));
+    assert!(m.start[0].dropped > 0);
+    assert_eq!(m.own_reason(), Reason::NotIdentified);
+    assert!(m.state_bytes() <= m.cfg.cap());
+
+    // Verify `w_target`, `w2`, `exact_w`, `exact_w2`, and `kish` all match
+    // the rows actually retained in the buffer.
+    let held_w: f64 = m.start[0]
+        .rows
+        .chunks_exact(width)
+        .map(|r| r[width - 1])
+        .sum();
+    let held_w2: f64 = m.start[0]
+        .rows
+        .chunks_exact(width)
+        .map(|r| r[width - 1] * r[width - 1])
+        .sum();
+    assert!(
+        (m.w_target[0] - held_w).abs() <= 1e-10 * held_w,
+        "w_target={} held_w={held_w}",
+        m.w_target[0]
+    );
+    assert!(
+        (m.w2[0] - held_w2).abs() <= 1e-10 * held_w2,
+        "w2={} held_w2={held_w2}",
+        m.w2[0]
+    );
+    assert_eq!(m.exact_w[0], 0.0);
+    assert_eq!(m.exact_w2[0], 0.0);
+    let mut kish = Vec::new();
+    assert!(m.target_kish_into(&mut kish));
+    let want_kish = held_w * held_w / held_w2;
+    assert!(
+        (kish[0] - want_kish).abs() <= 1e-10 * want_kish,
+        "kish={} want={want_kish}",
+        kish[0]
+    );
+
+    // Leave the limit: the buffer is ~80 rows below `room`, yet recovery
+    // happens within `<= 16` rows instead of waiting ~80 rows for the room.
+    let mut recovered_in = None;
+    for (i, (x, y)) in stream(3, 50, 8513, Some(0.0), None).into_iter().enumerate() {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        if m.started(0) {
+            recovered_in = Some(i + 1);
+            break;
+        }
+    }
+    let took = recovered_in.expect("expected prompt start after leaving limit");
+    assert!(took <= 16, "recovery took {took} rows (expected <= 16)");
 }
