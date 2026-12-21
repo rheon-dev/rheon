@@ -10,12 +10,12 @@ name: Mutants
 # its report fails on a survivor that scripts/mutants_equivalent.toml does not
 # name: new code should come with a test that would notice it breaking. A
 # first job, `changed-list`, lists its mutants and sizes it, so every mutant
-# a push lists is tested however large the push (task 219). `weekly` runs
-# all of rheon-core, and its report lists the survivors without failing on
-# them.
+# a push lists is tested however large the push (task 219). `weekly` (its
+# jobs keep the name) runs all of rheon-core, monthly and by hand, and its
+# report lists the survivors without failing on them.
 #
 # Which tests a mutant runs (2026-12-07, docs/TESTING.md, "Mutation tests"):
-# the pushes' pass and the weekly one run the SELECTION, nextest's `mutants`
+# the pushes' pass and the by-hand one run the SELECTION, nextest's `mutants`
 # profile in .config/nextest.toml, which leaves out about 65 tests: grids and
 # studies that no mutant needs (each reaches no code that the others miss,
 # and in the 1,257 caught mutants of seven runs none was caught by these
@@ -121,37 +121,62 @@ name: Mutants
 # `span.rs`, pinned by its own tests, fails as rheon-core does). A dispatch
 # with `base` at the last release sizes it. rheon-py has no Rust tests.
 #
-# COST POLICY (ci.yml): the weekly pass is ninety-six shards of up to six
-# hours, and the monthly one a hundred and ninety-two, so each runs on its
-# schedule only while the repo is public, and by hand.
+# COST POLICY (ci.yml): the selection pass over all of rheon-core is
+# ninety-six shards of up to six hours, and the monthly full one a hundred
+# and ninety-two. The selection pass has no schedule (2026-12-21, the user):
+# every push already mutates its changed lines, so a weekly pass over the
+# whole crate re-tested what the pushes had, and on the free plan's twenty
+# concurrent jobs it held the account for a day beside the pushes' passes.
+# The monthly full pass runs on its schedule only while the repo is public;
+# either runs by hand.
+#
+# THE PUSH PASSES ARE CAPPED (2026-12-21). On a free account's twenty jobs,
+# several pushes' passes at once (44 to 192 shards each) queued ~470 jobs and
+# held every runner for about a day, so CI and Oracles of new pushes waited
+# hours. Now at most one push pass is active, in at most 8 runners at a time,
+# and the whole-crate pass takes at most 8 too, so all Mutants together hold
+# at most 16 and 4 stay free for CI even on the 1st of the month (12 normally). A concurrency group keeps one
+# pending run and cancels an older pending one, which once lost that push's
+# diff (the group used to carry the commit for that reason). So a push pass
+# tests the diff from the last commit a push pass COMPLETED to its own head,
+# not from `github.event.before`: the ref `refs/mutants/tested` names that
+# commit, and the `mark-tested` job moves it after a clean report. A pending
+# run cancelled by a newer push loses nothing, since the newer run's diff
+# starts at the same commit and covers both. The ref moves only on a push
+# pass whose report succeeded, so a pass with a survivor or an untested
+# mutant leaves it, and the next push's pass tests those lines again (a fix
+# plus its new test then clears them). It moves only forward (runs
+# serialise, and the job refuses a commit that does not descend from the
+# ref). If the ref is missing, or no longer an ancestor of the head (a
+# force-push), the pass falls back to `github.event.before`. The ref is under
+# refs/mutants/, not a tag, so it starts no tag-triggered workflow
+# (release.yml) and no branch protection covers it.
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
-    # Sundays: the selection, over all of rheon-core.
-    - cron: "41 3 * * 0"
-    # The first of the month: the full set, in twice the shards. (The first
-    # is sometimes a Sunday: the run's concurrency group names the schedule,
-    # so the two do not cancel one another.)
+    # The first of the month: the full set, in twice the shards. (The
+    # selection over all of rheon-core has no schedule; by hand only.)
     - cron: "41 5 1 * *"
-  # By hand: the weekly pass, or, given a base, the changed-lines pass over
+  # By hand: the pass over all of rheon-core, or, given a base, the changed-lines pass over
   # the diff from that commit to the dispatched ref's head. A failed push's
   # pass cannot be rerun with a fixed workflow (a rerun keeps the run's own
-  # workflow file), and the next push lists only its own diff, so this is
-  # how its lines are tested again: `gh workflow run mutants.yml --ref main
+  # workflow file), and the next push lists only the diff since the last
+  # clean pass (a report that failed leaves the ref where it was, so its
+  # lines return in the next push's pass); this tests them at once: `gh workflow run mutants.yml --ref main
   # -f base=<the commit the push moved main from>`.
   workflow_dispatch:
     inputs:
       base:
         description: >-
           A commit: run the changed-lines pass over the diff from it to the
-          ref's head instead of the weekly pass. Empty runs the weekly pass.
+          ref's head instead of the whole-crate pass. Empty runs the whole-crate pass.
         required: false
         default: ""
       tests:
         description: >-
-          The weekly pass's tests: the selection, or the full set (twice the
+          The whole-crate pass's tests: the selection, or the full set (twice the
           shards). The changed-lines pass runs the selection.
         required: false
         type: choice
@@ -161,19 +186,17 @@ on:
 permissions: {}
 
 concurrency:
-  # The event is in the group, so a push cannot cancel the weekly pass. A
-  # push's group also takes its commit, so no later push cancels its pass,
-  # or replaces it while it waits: the next push's pass lists only its own
-  # diff, so nothing else would test these lines, and minutes are free (the
-  # user, 2026-10-08). `cancel-in-progress: false` would not do it: GitHub
-  # keeps one pending run a group and cancels an older pending one, so of
-  # three quick pushes the middle one's pass would be lost. A pull request
-  # keeps one group, and its newer commit cancels the older, since it lists
-  # the whole pull request's diff again (task 219).
+  # Every push shares one group and `cancel-in-progress: false`: the running
+  # pass finishes, one run waits, and a newer push replaces the waiting one.
+  # That loses nothing, since a push's pass tests the diff since the last
+  # completed pass, not its own push's (the top of this file). The event is
+  # in every other group, so a push cannot cancel a whole-crate pass. A pull
+  # request keeps one group, and its newer commit cancels the older, since it
+  # lists the whole pull request's diff again (task 219).
   # The schedule, or the dispatch's choice of tests, ends the group, so a
-  # monthly full pass on a Sunday does not cancel that day's selection.
-  group: mutants-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ github.event.schedule || inputs.tests }}
-  cancel-in-progress: true
+  # monthly full pass does not cancel a dispatched selection.
+  group: ${{ github.event_name == 'push' && format('mutants-push-{0}', github.ref) || format('mutants-{0}-{1}-{2}', github.event_name, github.ref, github.event.schedule || inputs.tests) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -238,19 +261,35 @@ jobs:
     outputs:
       shards: ${{ steps.size.outputs.shards }}
       matrix: ${{ steps.size.outputs.matrix }}
+      base: ${{ steps.diff.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: the diff this run examines
+        id: diff
         env:
-          # A pull request's base, the commit a push moved the branch from,
-          # or the base a dispatch names.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          # A pull request's base, the base a dispatch names, or, on a push,
+          # the last commit a push pass completed (below), else the commit the
+          # push moved the branch from.
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
         run: |
-          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tested=$(git ls-remote origin refs/mutants/tested | cut -f1)
+            if [ -n "$tested" ] && git cat-file -e "$tested^{commit}" 2>/dev/null \
+               && git merge-base --is-ancestor "$tested" HEAD; then
+              BASE="$tested"
+              echo "the last clean push pass ended at $tested"
+            else
+              echo "no usable refs/mutants/tested ('$tested'); the push's own before"
+            fi
+          fi
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             BASE=HEAD~1
           fi
+          # The shards read this one, so the ref moving meanwhile cannot make
+          # the count and the deal drift apart.
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
           git diff "$BASE" HEAD -- crates/ > changed.diff
           echo "$(grep -c '^+[^+]' changed.diff || true) added lines under crates/ since $BASE"
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
@@ -285,12 +324,15 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Four at a time: several pushes' passes run at once (each push keeps its
-      # own group, so none cancels another), and on 2026-12-12 three of them
-      # held twelve of the account's twenty jobs while a push's CI waited four
-      # hours in the queue. Four a pass leaves CI room beside two passes; a pass
-      # takes longer, which costs nothing, while CI's wait holds the next push.
-      max-parallel: 4
+      # Eight at a time, and one push pass at a time (the concurrency group);
+      # the whole-crate pass below takes eight as well, so Mutants holds at
+      # most sixteen of the account's twenty jobs, and twelve stay for CI,
+      # Oracles and Budgets while no whole-crate pass runs.
+      # On 2026-12-12 three passes at four each held twelve while a push's CI
+      # waited four hours, and a day of passes plus the weekly one queued ~470
+      # jobs. A pull request's pass can overlap a push's; it is rarer and a
+      # PR's own group holds only one. A pass takes longer, which costs nothing.
+      max-parallel: 8
       matrix:
         # A shard for every thirty of the change's mutants, so every one is
         # tested: the repo is public, and GitHub's runners cost it nothing
@@ -316,13 +358,9 @@ jobs:
           fetch-depth: 0
       - name: the diff this run examines
         env:
-          # A pull request's base, the commit a push moved the branch from,
-          # or the base a dispatch names.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          # The listing job's choice (it reads the ref once for every shard).
+          BASE: ${{ needs.changed-list.outputs.base }}
         run: |
-          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
-            BASE=HEAD~1
-          fi
           git diff "$BASE" HEAD -- crates/ > changed.diff
           echo "$(grep -c '^+[^+]' changed.diff || true) added lines under crates/ since $BASE"
       # rheon-polars pulls in Polars, whose build does not fit the runner's
@@ -415,6 +453,34 @@ jobs:
           python3 scripts/mutants_report.py shards/* --expect-runs ${{ needs.changed-list.outputs.shards }}
           --fail-on-missed --fail-on-incomplete
 
+  # Moves refs/mutants/tested to this push's head once its pass is clean, so
+  # the next push's pass starts from here (the top of this file). The only job
+  # with write access, and only to this ref: a push of a branch or a tag
+  # cannot come from it. A job cancelled or failed leaves the ref, so the
+  # lines are tested again, never skipped. Runs serialise (one push group), so
+  # it moves forward; the ancestor check refuses a move backward anyway.
+  mark-tested:
+    name: mutants on the changed lines, mark the commit tested
+    needs: [changed-report]
+    if: github.event_name == 'push' && needs.changed-report.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: move the ref
+        run: |
+          old=$(git ls-remote origin refs/mutants/tested | cut -f1)
+          if [ -n "$old" ] && git cat-file -e "$old^{commit}" 2>/dev/null \
+             && ! git merge-base --is-ancestor "$old" HEAD; then
+            echo "refs/mutants/tested at $old is not behind $GITHUB_SHA; left alone"
+            exit 0
+          fi
+          git push --force origin "$GITHUB_SHA:refs/mutants/tested"
+
   # The weekly pass's tests and its size: the selection (the nextest `mutants`
   # profile) in ninety-six shards on the weekly schedule and on a dispatch,
   # the full set (`mutants-full`) in a hundred and ninety-two on the monthly
@@ -457,9 +523,10 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Sixteen at a time leaves four of the account's twenty concurrent jobs
-      # for CI on a push that lands while the pass runs.
-      max-parallel: 16
+      # Eight at a time, beside a push pass's eight, leaves four of the
+      # account's twenty concurrent jobs for CI. (Now monthly or by
+      # hand only, so it can overlap a push pass: dispatch it when none runs.)
+      max-parallel: 8
       matrix:
         # 11,138 mutants on 2026-10-03, about 116 a shard at ninety-six,
         # dealt round-robin so no shard takes one slow file whole. The first

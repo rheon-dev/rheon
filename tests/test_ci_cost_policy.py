@@ -143,7 +143,7 @@ class TestEveryJobIsBounded:
         """Without one, pushing twice in a minute pays for both runs."""
         assert "concurrency" in ALL[name], f"{name} has no concurrency group"
 
-    @pytest.mark.parametrize("name", sorted(set(ALL) - {"release.yml"}))
+    @pytest.mark.parametrize("name", sorted(set(ALL) - {"release.yml", "mutants.yml"}))
     def test_superseded_runs_are_cancelled(self, name):
         assert ALL[name]["concurrency"].get("cancel-in-progress") is True
 
@@ -997,12 +997,19 @@ class TestMutationTesting:
         assert base["required"] is False and base["default"] == ""
         weekly = " ".join(self.MUT["jobs"]["weekly"]["if"].split())
         assert "(github.event_name == 'workflow_dispatch' && inputs.base == '')" in weekly
+        # The listing picks the base (a dispatch's `inputs.base` outranks a
+        # push's `before`, and no push logic runs on a dispatch); the shards
+        # read the listing's choice.
         for job in (self.LISTING, "changed"):
             step = next(
                 s for s in self.MUT["jobs"][job]["steps"] if "changed.diff" in str(s.get("run", ""))
             )
-            assert step["env"]["BASE"].endswith("|| inputs.base }}"), job
             assert 'git diff "$BASE" HEAD -- crates/ > changed.diff' in step["run"], job
+        listing_step = next(
+            s for s in self.MUT["jobs"][self.LISTING]["steps"] if s.get("id") == "diff"
+        )
+        assert "|| inputs.base ||" in listing_step["env"]["BASE"]
+        assert '[ "${{ github.event_name }}" = "push" ]' in listing_step["run"]
 
     def test_the_changed_lines_are_sharded_as_the_weekly_pass_is(self):
         """A shard deals round-robin, as the weekly pass does, so no shard
@@ -1051,6 +1058,7 @@ class TestMutationTesting:
         assert listing["outputs"] == {
             "shards": f"${{{{ steps.{step['id']}.outputs.shards }}}}",
             "matrix": f"${{{{ steps.{step['id']}.outputs.matrix }}}}",
+            "base": "${{ steps.diff.outputs.base }}",
         }
         changed = self.MUT["jobs"]["changed"]
         assert changed["strategy"]["matrix"] == {"shard": self.MATRIX}
@@ -1061,7 +1069,8 @@ class TestMutationTesting:
     def test_the_listing_and_its_shards_list_the_same_mutants(self):
         """The listing's count sizes the pass and the shards deal it, so the
         two must list the same mutants: the same diff, from the same step in
-        both jobs, and one scope, the workflow's `CHANGED_SCOPE`, which each
+        both jobs (the shards read the listing's `base` output, so the diff
+        is the same text), and one scope, the workflow's `CHANGED_SCOPE`, which each
         job reads with `read -ra` (it splits on spaces and expands no glob,
         so `**` reaches cargo-mutants as written)."""
         listing, changed = self.MUT["jobs"][self.LISTING], self.MUT["jobs"]["changed"]
@@ -1075,7 +1084,11 @@ class TestMutationTesting:
             [s for s in job["steps"] if s.get("name") == "the diff this run examines"]
             for job in (listing, changed)
         ]
-        assert diffs[0] == diffs[1] and len(diffs[0]) == 1, diffs
+        assert all(len(d) == 1 for d in diffs), diffs
+        gen = 'git diff "$BASE" HEAD -- crates/ > changed.diff\n'
+        assert diffs[0][0]["run"].endswith(gen + diffs[0][0]["run"].split(gen)[1])
+        assert diffs[1][0]["run"].startswith(gen)
+        assert diffs[0][0]["run"].split(gen)[1] == diffs[1][0]["run"].split(gen)[1], diffs
         scope = self.MUT["env"]["CHANGED_SCOPE"]
         assert "--shard" not in scope and "--list" not in scope, scope
         for job in (listing, changed):
@@ -1152,21 +1165,25 @@ class TestMutationTesting:
             assert f"--expect-runs {self._count(job)}" in report, report_job
             assert "--fail-on-incomplete" in report, report_job
 
-    #: The weekly schedule (the selection) and the monthly (the full set).
-    CRONS = ("41 3 * * 0", "41 5 1 * *")
+    #: The monthly schedule (the full set). The weekly one (the selection)
+    #: was dropped on 2026-12-21: every push mutates its changed lines, and
+    #: the weekly pass beside several pushes' passes held all twenty runners
+    #: of the free plan for a day.
+    CRONS = ("41 5 1 * *",)
 
-    def test_the_schedules_are_the_weeks_selection_and_the_months_full_set(self):
-        """Decision of 2026-12-07: the selection weekly over all of
-        rheon-core, the full set monthly and on a dispatch that asks for it.
-        The full set is about 5.5 hours of runner at ninety-six shards, at
-        the 325-minute stop, so it takes twice the shards."""
+    def test_the_only_schedule_is_the_months_full_set(self):
+        """Decision of 2026-12-07, changed 2026-12-21: the full set monthly
+        and on a dispatch that asks for it; the selection over all of
+        rheon-core only on a dispatch. The full set is about 5.5 hours of
+        runner at ninety-six shards, at the 325-minute stop, so it takes
+        twice the shards."""
         crons = tuple(entry["cron"] for entry in self.MUT["on"]["schedule"])
         assert crons == self.CRONS, crons
         tests = self.MUT["on"]["workflow_dispatch"]["inputs"]["tests"]
         assert tests["options"] == ["selection", "full"] and tests["default"] == "selection"
         listing = self.MUT["jobs"][self.WEEKLY_LISTING]
         (size,) = [s for s in listing["steps"] if s.get("id") == "size"]
-        assert f"github.event.schedule == '{self.CRONS[1]}'" in size["env"]["FULL"]
+        assert f"github.event.schedule == '{self.CRONS[0]}'" in size["env"]["FULL"]
         assert "inputs.tests == 'full'" in size["env"]["FULL"]
         assert "tests=full; shards=192; else tests=selection; shards=96" in size["run"]
         assert " ".join(listing["if"].split()) == " ".join(self.MUT["jobs"]["weekly"]["if"].split())
@@ -1216,8 +1233,8 @@ class TestMutationTesting:
 
     def _group(self, event: str, ref: str, sha: str, schedule: str = "", tests: str = "") -> str:
         """The concurrency group mutants.yml gives a run, its expressions
-        evaluated. They use only contexts, quoted strings, `==`, `!=`, `&&`
-        and `||`, which mean what Python's `==`, `!=`, `and` and `or` mean,
+        evaluated. They use only contexts, quoted strings, `format`, `==`, `!=`,
+        `&&` and `||`, which mean what Python's `==`, `!=`, `and` and `or` mean,
         values and precedence alike."""
         github = SimpleNamespace(
             event_name=event, ref=ref, sha=sha, event=SimpleNamespace(schedule=schedule)
@@ -1226,43 +1243,73 @@ class TestMutationTesting:
 
         def value(m: re.Match[str]) -> str:
             expr = m.group(1).replace("&&", " and ").replace("||", " or ")
-            assert re.fullmatch(r"[\w.' =!()-]+", expr), expr
-            return str(eval(expr, {"__builtins__": {}}, {"github": github, "inputs": inputs}))
+            assert re.fullmatch(r"[\w.' =!(),{}-]+", expr), expr
+            names = {"github": github, "inputs": inputs, "format": lambda f, *a: f.format(*a)}
+            return str(eval(expr, {"__builtins__": {}}, names))
 
         return re.sub(r"\$\{\{(.*?)\}\}", value, self.MUT["concurrency"]["group"])
 
-    def test_no_push_to_main_cancels_or_replaces_another_pushs_pass(self):
-        """A push's changed-lines pass tests the lines it moved, and no
-        later pass tests them again: the next push lists only its own diff.
-        So no later push may cancel it, or replace it while it waits, and
-        minutes are free (the user, 2026-10-08). `cancel-in-progress: false`
-        would not do: GitHub keeps one pending run a group and cancels an
-        older pending one, so of three quick pushes the middle one's pass
-        would be lost. Each push has a group of its own, by its commit. A
-        pull request's runs share one group and the newer commit cancels the
-        older, since it lists the whole pull request's diff again; the
-        weekly schedule and a dispatch keep one group each (task 219)."""
+    def test_push_passes_queue_one_at_a_time_and_lose_no_diff(self):
+        """Every push to main shares one group, and nothing cancels a running
+        pass: at most one push pass runs, in at most eight runners, and the
+        whole-crate pass takes at most eight, so four of the account's twenty
+        jobs stay for CI even on the 1st (2026-12-21; several passes
+        at once held every runner for a day). GitHub keeps one pending run a
+        group and cancels an older pending one; that loses nothing, because a
+        push's pass tests the diff since the last clean pass
+        (`refs/mutants/tested`), not its own push's. A pull request's runs
+        share one group and the newer commit cancels the older, since it
+        lists the whole pull request's diff again (task 219); the schedule
+        and a dispatch keep one group each."""
         main = "refs/heads/main"
         shas = ("a1" * 20, "b2" * 20, "c3" * 20)
-        pushes = [self._group("push", main, sha) for sha in shas]
-        assert len(set(pushes)) == 3, pushes
-        assert all(sha in group for sha, group in zip(shas, pushes, strict=True)), pushes
+        pushes = {self._group("push", main, sha) for sha in shas}
+        assert pushes == {f"mutants-push-{main}"}, pushes
         pr = "refs/pull/7/merge"
         prs = {self._group("pull_request", pr, sha) for sha in ("d4" * 20, "e5" * 20)}
         assert len(prs) == 1, prs
-        assert self.MUT["concurrency"]["cancel-in-progress"] is True
+        cancel = self.MUT["concurrency"]["cancel-in-progress"]
+        assert cancel == "${{ github.event_name != 'push' }}", cancel
         others = {
             self._group(event, main, "f6" * 20)
             for event in ("schedule", "workflow_dispatch", "pull_request")
         }
-        assert not others & set(pushes), (others, pushes)
-        weekly, monthly = (self._group("schedule", main, "f6" * 20, cron) for cron in self.CRONS)
-        assert weekly == f"mutants-schedule-{main}-{self.CRONS[0]}"
-        # The first of a month that is a Sunday starts both: neither cancels the other.
-        assert weekly != monthly
+        assert not others & pushes, (others, pushes)
+        (monthly,) = (self._group("schedule", main, "f6" * 20, cron) for cron in self.CRONS)
+        assert monthly == f"mutants-schedule-{main}-{self.CRONS[0]}"
         dispatch = self._group("workflow_dispatch", main, "f6" * 20, tests="selection")
         assert dispatch == f"mutants-workflow_dispatch-{main}-selection"
         assert dispatch != self._group("workflow_dispatch", main, "f6" * 20, tests="full")
+
+    def test_mutants_never_holds_more_than_sixteen_runners(self):
+        push = self.MUT["jobs"]["changed"]["strategy"]["max-parallel"]
+        whole = self.MUT["jobs"]["weekly"]["strategy"]["max-parallel"]
+        assert push <= 8 and whole <= 8 and push + whole <= 16, (push, whole)
+
+    def test_the_diff_starts_at_the_last_clean_push_pass(self):
+        """The listing picks the base once (a push: `refs/mutants/tested`
+        when it is an ancestor of the head, else the push's own `before`),
+        every shard reads it from the listing, and only a push pass whose
+        report succeeded moves the ref, in the one job that can write."""
+        listing = self.MUT["jobs"]["changed-list"]
+        assert listing["outputs"]["base"] == "${{ steps.diff.outputs.base }}"
+        (step,) = [s for s in listing["steps"] if s.get("id") == "diff"]
+        assert "refs/mutants/tested" in step["run"] and "--is-ancestor" in step["run"]
+        shard = self.MUT["jobs"]["changed"]
+        (diff,) = [s for s in shard["steps"] if s.get("name") == "the diff this run examines"]
+        assert diff["env"]["BASE"] == "${{ needs.changed-list.outputs.base }}"
+        mark = self.MUT["jobs"]["mark-tested"]
+        assert mark["needs"] == ["changed-report"]
+        assert "github.event_name == 'push'" in mark["if"]
+        assert "needs.changed-report.result == 'success'" in mark["if"]
+        assert mark["permissions"] == {"contents": "write"}
+        assert "refs/mutants/tested" in self._runs(mark)
+        writers = [
+            n
+            for n, j in self.MUT["jobs"].items()
+            if j.get("permissions", {}).get("contents") == "write"
+        ]
+        assert writers == ["mark-tested"], writers
 
 
 class TestTheRustTestsLinkNoPython:
