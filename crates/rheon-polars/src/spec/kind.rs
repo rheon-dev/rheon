@@ -755,8 +755,30 @@ impl ModelKind {
 
     /// Whether the spec classifies a column of classes
     /// ([`ModelKind::classes`]).
+    ///
+    /// Read by the bank's every (spec, group) task to size its buffers, so it
+    /// names the kinds `classes` does and reads no payload: through
+    /// `classes()`, which finds each kind's list at its own offset, the
+    /// query cost 7 instructions more once `multinomial` and `ordinal`
+    /// joined its arms, and `predicts_no_target` 21 more. A debug build
+    /// holds the two lists to each other.
     pub fn is_classifier(&self) -> bool {
-        self.classes().is_some()
+        let is = matches!(
+            self,
+            ModelKind::EwClass { .. }
+                | ModelKind::HoeffdingTreeClassifier(_)
+                | ModelKind::AmfClassifier(_)
+                | ModelKind::HatClassifier(_)
+                | ModelKind::ArfClassifier(_)
+                | ModelKind::OnlineBaggingClassifier(_)
+                | ModelKind::OnlineBoostingClassifier(_)
+                | ModelKind::SgtClassifier(_)
+                | ModelKind::KnnClassifier(_)
+                | ModelKind::Multinomial(_)
+                | ModelKind::Ordinal(_)
+        );
+        debug_assert_eq!(is, self.classes().is_some());
+        is
     }
 
     /// True for the models that predict no target as a number: the

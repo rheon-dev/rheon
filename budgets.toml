@@ -125,7 +125,7 @@ budget = 2171070
 what = "glm, Poisson, 20 features, ridge 1, the block after the default adaptive refit has committed (the setup asserts it): AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 72847844
+budget = 74504625
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.tobit_k20]
@@ -5380,6 +5380,14 @@ to = 8640000
 date = 2026-12-18
 reason = "PLAN 767's decayed step and PLAN 787's projected step put a dispatch, a region check and a gate's plumbing on the undecayed row's path: +2.7% on arm64 (7,609,783 at 401b10bd3 to 7,816,806, instructions retired for the block, minimum of ten runs, the same checksum), about +200 instructions a row, the split of one function into several and the new per-row reads (PLAN 785 adds none); CI's first count at fcdaee681 (run 50243831932) was 8,817,370, +4.63%, of which the eager `buffer_slots` per row (-168,000 on arm64) is recovered; the figure is that count scaled by the arm64 ratio, to be tightened to CI's next count"
 changelog = "`sarima` costs about 200 instructions a row more on its undecayed path"
+
+[[raised]]
+key = "instructions.glm_k20"
+from = 72847844
+to = 74504625
+date = 2026-12-21
+reason = "PLAN 871's re-read of the past curvature at each step's fit under the log link (a divide and a pow beside the Poisson, k(k+1)/2 multiplies on G and k on the step, a learned row): the Poisson's glm_k20 block +1.58% (CI Linux x86-64 Callgrind, Budgets run 50703428150 at 2cf5e7df2: 74,504,625 against 73,345,919 at 6dc594b1c, run 50651502217). Traced on arm64 by instructions retired for the block (macOS proc_pid_rusage, minimum of 15 runs, the same checksum): 71,314,629 at 6dc594b1c, 71,357,629 at 584592c22 (multinomial, tobit, ordinal: +0.06%), 71,392,232 at 835047a8c (glm-gap-restart, PLAN 870: +0.05%), 72,379,789 at 2cf5e7df2 (glm-drift-871, whose diff from 835047a8c is glm.rs, glm/curvature.rs and glm/cadence.rs and the bank's seqtest helpers moved to bank/compare.rs: +1.38%), so the rise is glm's own code; the CHANGELOG entry measured the re-read at 1% to 3% a row at twenty features. Set at CI's count"
+changelog = "`glm`'s curvature re-read"
 
 [[signoff]]
 key = "instructions.micro"
