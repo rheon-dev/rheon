@@ -229,9 +229,11 @@ fn the_objective_is_the_decayed_likelihood_once_the_ridge_has_aged() {
 /// its slopes' projection on the maximum's at least 0.95 at a half-life
 /// of 100 rows and 0.975 at 300, at the true slopes and at twice them
 /// (the prior that did not decay: 0.75 to 0.90 and 0.88 to 0.96).
-/// Checkpoints 8 half-lives apart from the 12th, two seeds.
+/// Checkpoints 8 half-lives apart from the 16th (once the start has
+/// committed at 1,024 rows under `n_frame` doublings and the ridge has
+/// aged), two seeds.
 #[test]
-#[ignore = "extended: four streams of up to 8,400 rows, each checkpoint a batch fit"]
+#[ignore = "extended: four streams of up to 9,600 rows, each checkpoint a batch fit"]
 fn the_recursion_follows_the_decayed_likelihood() {
     for (h, floor) in [(100.0, 0.95), (300.0, 0.975)] {
         for scale in [1.0, 2.0] {
@@ -241,7 +243,7 @@ fn the_recursion_follows_the_decayed_likelihood() {
                 let mut s = seed;
                 let mut rows = Vec::new();
                 let checks: Vec<usize> = (0..3)
-                    .map(|i| (12.0 * h + 8.0 * h * i as f64) as usize)
+                    .map(|i| (16.0 * h + 8.0 * h * i as f64) as usize)
                     .collect();
                 for t in 1..=*checks.last().unwrap() {
                     let (x, c) = draw(&mut s, scale, None);
