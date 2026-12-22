@@ -144,23 +144,39 @@
 //! bounds the variance over `σ²` from above: one forward substitution
 //! against the kept factor, `O(k²)`, the opt-in row field. This is
 //! `ewridge`'s `x' Σ̂⁻¹ x / n_kish` in sum form: `Σ̂ = A / s₁`,
-//! `n_kish = s₁² / s₂`. The noise gate reads the stream's statistic, `O(1)`,
-//! at `edf = k_total`: the effective degrees of freedom under `delta`'s
-//! fading prior, `tr(G A⁻¹)`, are at most `k_total` -- conservative, and
-//! exact once the prior has faded. A spec's model reads `ewridge`'s bound
+//! `n_kish = s₁² / s₂`. A spec's model reads `ewridge`'s bound
 //! ([`crate::InflationForm::Bound`]), a row the fit has not seen,
 //!
 //! ```text
-//! error_inflation = sqrt(1 + k_total / (n_kish - k_total - 1))
+//! error_inflation = sqrt(1 + e / (n_kish - e - 1))
 //! ```
 //!
-//! infinite while `n_kish <= k_total + 1`: the mean of an inverse Wishart
+//! infinite while `n_kish <= e + 1`: the mean of an inverse Wishart
 //! matrix at equal weights, which bounds every weight profile
 //! (`crate::inflation`), so the default gate at `√2` opens once
-//! `n_kish > 2 k_total + 1`. The rows already fitted average `h` to
-//! `edf / n_kish`, the form a state saved before schema 76 goes on reading
+//! `n_kish > 2 e + 1`. Here `e` is the effective coefficient count the
+//! rows have determined, crediting the fading prior `α I` (`α = δ T sized`,
+//! `sized` the mean weight the factor's prior was sized at, `T` =
+//! [`Rls::faded`]). For an unconstrained fit (`A = G + α I`, `tr(A) =
+//! ‖R‖²_F`), Cauchy-Schwarz gives `tr(A⁻¹) >= k² / tr(A)`, so
+//!
+//! ```text
+//! e = k (1 - k α / ‖R‖²_F)    clamped to [0, k]
+//! ```
+//!
+//! is the least upper bound on the hat trace `tr(G A⁻¹) = k - α tr(A⁻¹)`
+//! from `tr(A)` alone, exact when `A ∝ I`, scale-free across weight
+//! scalings (both `α` and `‖R‖²_F` scale with `sized`), and `k` once the
+//! prior fades (`T -> 0`) or in a state without `faded`. Under linear
+//! equality constraints (`q > 0`), `e = k - q`: scaling `k - q` by
+//! `1 - k α / ‖R‖²_F` can under-count the constrained hat trace when a
+//! constrained direction is unexcited. Since `e <= k - q`, the gate checks
+//! the `O(1)` count ratio first and scans `R` (`O(k²)`) only on rows the
+//! count would withhold. It takes the prior at its word and does not detect
+//! a misspecified prior. The rows already fitted average `h` to
+//! `(k - q) / n_kish`, the form a state saved before schema 76 goes on reading
 //! ([`crate::InflationForm::InSample`]): at `√2` it opens at
-//! `n_kish > k_total`, where an unseen row's error is still well above the
+//! `n_kish > k - q`, where an unseen row's error is still well above the
 //! noise. Measured against a simulation's true mean (400 streams, unit
 //! weights, five features), the three rows the in-sample form served first
 //! carried an estimation error of 1.26 times the noise variance, the
@@ -1171,6 +1187,69 @@ impl Rls {
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
         crate::sqsum::per_weight(s1, self.s2, self.s2_scale)
     }
+
+    /// Effective coefficient count `e` the rows have determined under
+    /// [`crate::InflationForm::Bound`] (the module doc): for an unconstrained
+    /// fit, `k * (1 - k * alpha / ||R||_F^2)` clamped to `[0, k]`, where
+    /// `alpha = delta * faded * sized` (`sized` the mean weight the factor's
+    /// prior was sized at) and `||R||_F^2 = tr(A)`. Under linear equality
+    /// constraints (`q > 0`), returns the conservative free count `k - q`:
+    /// scaling `k - q` by `1 - k * alpha / ||R||_F^2` can under-count the
+    /// constrained hat trace when a constrained direction is unexcited.
+    /// Returns `k` if `faded` is absent or any term is non-positive or
+    /// non-finite.
+    pub(crate) fn gate_count(&self) -> f64 {
+        let k = self.cfg.k_total();
+        if let Some(lc) = self.cfg.constraints.as_ref() {
+            return k.saturating_sub(lc.n_constraints()) as f64;
+        }
+        let kf = k as f64;
+        let Some(faded) = self.faded else {
+            return kf;
+        };
+        let (_, m_ref) = self.prior_unit();
+        let alpha = self.cfg.delta * faded * m_ref;
+        if !(alpha > 0.0 && alpha.is_finite()) {
+            return kf;
+        }
+        let norm2: f64 = self.r.iter().map(|v| v * v).sum();
+        if !(norm2 > 0.0 && norm2.is_finite()) {
+            return kf;
+        }
+        let e = kf * (1.0 - kf * alpha / norm2);
+        if e.is_finite() { e.clamp(0.0, kf) } else { kf }
+    }
+
+    /// Gate statistic per target into `out` for a gate at `limit`: under
+    /// [`crate::InflationForm::Bound`], checks the `O(1)` count bound first
+    /// and computes `gate_count()` (`O(k^2)`) only when `by_count >= limit`;
+    /// `limit = f64::NEG_INFINITY` always reads `gate_count()`.
+    fn inflation_at_limit(&self, out: &mut Vec<f64>, limit: f64) -> bool {
+        let q = self
+            .cfg
+            .constraints
+            .as_ref()
+            .map_or(0, LinearConstraints::n_constraints);
+        let d_free = self.cfg.k_total().saturating_sub(q) as f64;
+        let s1 = self.w_target.first().copied().unwrap_or(0.0);
+        let ratio = if self.inflation_form.is_bound() {
+            let n = crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0);
+            let by_count = crate::bound_ratio(d_free, n);
+            if by_count < limit {
+                by_count
+            } else {
+                crate::bound_ratio(self.gate_count(), n)
+            }
+        } else {
+            match self.kish_ratio() {
+                Some(r) => (1.0 + d_free * r / s1).sqrt(),
+                None => f64::INFINITY,
+            }
+        };
+        out.clear();
+        out.resize(self.cfg.n_targets, ratio);
+        true
+    }
 }
 
 impl OnlineModel for Rls {
@@ -1204,33 +1283,30 @@ impl OnlineModel for Rls {
         }
     }
 
-    /// The gate's statistic at `edf = k_total` (less the constraints) and
-    /// `n_kish = s₁² / s₂` (the module doc), the same for every target, as
+    /// The gate's statistic at `e` (the effective coefficient count the rows
+    /// have determined under [`crate::InflationForm::Bound`], crediting the
+    /// fading prior; `k_total - q` under constraints or [`crate::InflationForm::InSample`])
+    /// and `n_kish = s₁² / s₂` (the module doc), the same for every target, as
     /// the fit learns every target on the same rows: under
-    /// [`crate::InflationForm::Bound`] `sqrt(1 + edf / (n_kish - edf - 1))`,
-    /// a row the fit has not seen, infinite while `n_kish <= edf + 1`; under
+    /// [`crate::InflationForm::Bound`] `sqrt(1 + e / (n_kish - e - 1))`,
+    /// a row the fit has not seen, infinite while `n_kish <= e + 1`; under
     /// [`crate::InflationForm::InSample`], a state's saved before schema 76,
-    /// `sqrt(1 + edf / n_kish)`. Infinite before the fit has learned a row.
+    /// `sqrt(1 + (k_total - q) / n_kish)`. Infinite before the fit has learned a row.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
-        let q = self
-            .cfg
-            .constraints
-            .as_ref()
-            .map_or(0, LinearConstraints::n_constraints);
-        let k = self.cfg.k_total().saturating_sub(q) as f64;
-        let s1 = self.w_target.first().copied().unwrap_or(0.0);
-        let ratio = if self.inflation_form.is_bound() {
-            let n = crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0);
-            crate::bound_ratio(k, n)
-        } else {
-            match self.kish_ratio() {
-                Some(r) => (1.0 + k * r / s1).sqrt(),
-                None => f64::INFINITY,
-            }
-        };
-        out.clear();
-        out.resize(self.cfg.n_targets, ratio);
-        true
+        self.inflation_at_limit(out, f64::NEG_INFINITY)
+    }
+
+    /// Under the bound, fast-paths `O(1)` when the count's ratio is already
+    /// below `limit`, reading `gate_count()` (`O(k²)`) only on rows the count
+    /// would withhold.
+    fn error_inflation_gate_into(
+        &self,
+        _x: &[f64],
+        _d_clock: f64,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        self.inflation_at_limit(out, limit)
     }
 
     fn set_inflation_form(&mut self, form: crate::InflationForm) {
