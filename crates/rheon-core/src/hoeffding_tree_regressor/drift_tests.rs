@@ -593,3 +593,137 @@ fn a_prune_restarts_the_watch_and_a_falling_flag_drops_the_alternate() {
         ErrorRise::default()
     );
 }
+
+/// A 1-row leaf (`n_kish == 1`) must never emit `Some(0.0)` when IEEE-754
+/// `(w * w) / w` rounds 1 ulp below `w`, and uneven-weight streams must be
+/// invariant to both dyadic (`×4`) and non-dyadic (`×1e-3`, `×1e3`) weight
+/// rescaling (PLAN 784).
+#[test]
+fn single_row_leaf_never_triggers_watch_and_weights_are_scale_invariant() {
+    let base_w = 3.644_275_789_659_627_f64;
+    let witness_w = base_w * 1_000.0;
+    assert!(
+        witness_w - (witness_w * witness_w) / witness_w > 0.0,
+        "witness weight must round 1 ulp below itself"
+    );
+
+    // 2-row check across scales for Mean leaves.
+    for scale in [1e-3, 1.0, 1e3] {
+        let mut c = cfg(1, Some(AlternateCfg::with_share(0.3)));
+        c.leaf_prediction = RegLeafPrediction::Mean;
+        let mut m = HoeffdingTreeRegressor::new(c).unwrap();
+        m.step(&[0.1], &[Some(1.0)], 1.0, base_w * scale);
+        assert_eq!(
+            m.trees[0].watch_scale_at(0),
+            None,
+            "1-row leaf must return None at scale {scale}"
+        );
+        m.step(&[0.2], &[Some(2.0)], 1.0, 1.0 * scale);
+        assert_eq!(
+            m.trees[0].leaf_watches[0].rise,
+            ErrorRise::default(),
+            "2nd row after 1-row leaf must not feed watch at scale {scale}"
+        );
+        assert!(
+            m.trees[0].watch_scale_at(0).is_some_and(|s| s > 0.0),
+            "2-row leaf must expose positive scale at scale {scale}"
+        );
+    }
+
+    // Noiseless 2-row leaf still yields `Some(0.0)` on row 2 while returning
+    // `None` on row 1 at the rounding witness weight.
+    let mut c = cfg(1, Some(AlternateCfg::with_share(0.3)));
+    c.leaf_prediction = RegLeafPrediction::Mean;
+    let mut noiseless = HoeffdingTreeRegressor::new(c).unwrap();
+    noiseless.step(&[0.1], &[Some(1.0)], 1.0, witness_w);
+    assert_eq!(noiseless.trees[0].watch_scale_at(0), None);
+    noiseless.step(&[0.2], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(
+        noiseless.trees[0].leaf_watches[0].rise,
+        ErrorRise::default()
+    );
+    assert_eq!(noiseless.trees[0].watch_scale_at(0), Some(0.0));
+
+    // Linear leaves (`residual_scale_or_zero`) also return `None` after 1
+    // residual row at the rounding witness weight.
+    for kind in [LeafLinearKind::Perceptron, LeafLinearKind::Ridge] {
+        let mut c = cfg(1, Some(AlternateCfg::with_share(0.3)));
+        c.leaf_prediction = RegLeafPrediction::Model;
+        c.leaf_model = LeafLinearCfg {
+            kind,
+            ..Default::default()
+        };
+        let mut m = HoeffdingTreeRegressor::new(c).unwrap();
+        m.step(&[0.1], &[Some(1.0)], 1.0, witness_w);
+        assert_eq!(m.trees[0].watch_scale_at(0), None);
+        assert_eq!(m.trees[0].leaf_models[0].residual_scale_or_zero(), None);
+        // Row 1 logs the 1st residual with weight `witness_w`.
+        m.step(&[0.2], &[Some(2.0)], 1.0, witness_w);
+        assert_eq!(m.trees[0].leaf_watches[0].rise, ErrorRise::default());
+        assert_eq!(
+            m.trees[0].leaf_models[0].residual_scale_or_zero(),
+            None,
+            "{kind:?}: 1-row residual scale must be None at witness weight"
+        );
+        // Row 2 logs the 2nd residual -> scale is now available.
+        m.step(&[0.3], &[Some(3.0)], 1.0, witness_w);
+        assert!(
+            m.trees[0].leaf_models[0].residual_scale_or_zero().is_some(),
+            "{kind:?}: 2-row residual scale must be Some"
+        );
+    }
+
+    // Uneven-weight shifting streams with small `min_child_weight` create
+    // 1-row leaves frequently; predictions and replacement counts must stay
+    // invariant under exact dyadic (`×4`) and non-dyadic (`×1e-3`, `×1e3`)
+    // weight scaling.
+    for seed in [20u64, 38u64] {
+        let rows = shift_stream(seed, 600, 3, 250, 0.4);
+        let mut wrng = SplitMix64::new(seed + 9_000);
+        let weights: Vec<f64> = (0..rows.len())
+            .map(|i| {
+                if i == 0 {
+                    base_w
+                } else {
+                    0.5 + 4.0 * wrng.uniform()
+                }
+            })
+            .collect();
+        let run = |scale: f64| -> (Vec<f64>, (u64, u64, u64)) {
+            let mut c = cfg(3, Some(AlternateCfg::with_share(0.35)));
+            c.grace_period = 15.0;
+            c.min_child_weight = 1.0;
+            c.leaf_prediction = RegLeafPrediction::Mean;
+            let mut m = HoeffdingTreeRegressor::new(c).unwrap();
+            let preds = rows
+                .iter()
+                .zip(&weights)
+                .map(|((x, y), &w)| m.step(x, &[Some(*y)], 1.0, w * scale).pred[0])
+                .collect();
+            (preds, m.alternate_counts(0))
+        };
+        let (base_p, base_c) = run(1.0);
+        let (p4, c4) = run(4.0);
+        assert_eq!(c4, base_c, "seed {seed}: ×4 counts");
+        for (i, (&a, &b)) in base_p.iter().zip(&p4).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "seed {seed} row {i}: ×4 bits");
+        }
+        for scale in [1e-3, 1e3] {
+            let (ps, cs) = run(scale);
+            assert_eq!(cs, base_c, "seed {seed} scale {scale}: counts");
+            for (i, (&a, &b)) in base_p.iter().zip(&ps).enumerate() {
+                if a.is_nan() {
+                    assert!(
+                        b.is_nan(),
+                        "seed {seed} scale {scale} row {i}: NaN mismatch"
+                    );
+                } else {
+                    assert!(
+                        (a - b).abs() <= 1e-10 * (1.0 + a.abs()),
+                        "seed {seed} scale {scale} row {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -271,11 +271,12 @@ impl RegTree {
     pub(super) fn watch_scale_at(&self, li: usize) -> Option<f64> {
         let leaf_scale = || {
             let lf = &self.leaves[li];
-            if lf.stats.n <= 0.0 {
+            let n = lf.stats.n;
+            if n <= 0.0 {
                 return None;
             }
-            let denom = lf.stats.n - lf.stats_w2 / lf.stats.n;
-            if denom > 0.0 && denom.is_finite() {
+            let denom = n - lf.stats_w2 / n;
+            if denom > 8.0 * f64::EPSILON * n && denom.is_finite() {
                 let v = (lf.stats.s / denom).max(0.0);
                 v.is_finite().then(|| v.sqrt())
             } else {

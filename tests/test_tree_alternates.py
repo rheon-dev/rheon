@@ -240,10 +240,39 @@ def test_regressor_chunks_save_load_zero_weights_scale_and_emit_n_replaced(tmp_p
 
     # Exact power-of-two weight scale invariance under leaf_prediction="mean".
     out_4 = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * 4.0))["m"]
+    assert whole.struct.field("pred_y").equals(out_4.struct.field("pred_y"), null_equal=True)
     a = whole.struct.field("pred_y").fill_null(np.nan).to_numpy()
     b = out_4.struct.field("pred_y").fill_null(np.nan).to_numpy()
-    np.testing.assert_allclose(a[1:], b[1:], rtol=1e-11, atol=1e-11)
+    assert np.array_equal(a.view(np.uint64), b.view(np.uint64))
     assert whole.struct.field("n_replaced_y").equals(out_4.struct.field("n_replaced_y"))
+
+    # Non-dyadic weight scale invariance (guards 1-row 1-ulp denom rounding).
+    out_1e3 = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * 1e3))["m"]
+    c = out_1e3.struct.field("pred_y").fill_null(np.nan).to_numpy()
+    np.testing.assert_allclose(a[1:], c[1:], rtol=1e-11, atol=1e-11)
+    assert whole.struct.field("n_replaced_y").equals(out_1e3.struct.field("n_replaced_y"))
+
+    # Small min_child_weight frequently creates 1-row leaves where (w*w)/w can
+    # round 1 ulp below w under non-dyadic rescaling (seed 20 diverged by 1.38
+    # prior to guarding `denom > 8 * eps * n`).
+    df_s = _reg_shift_stream(20, 400, weighted=True)
+    spec_s = rp.spec.hoeffding_tree_regressor(
+        "m",
+        targets=["y"],
+        features=["x0", "x1", "x2"],
+        weight="w",
+        grace_period=15.0,
+        min_child_weight=1.0,
+        leaf_prediction="mean",
+        alternate_share=0.35,
+        emit_n_replaced=True,
+    )
+    o1 = rp.ModelBank([spec_s]).fit_predict(df_s)["m"]
+    o3 = rp.ModelBank([spec_s]).fit_predict(df_s.with_columns(pl.col("w") * 1e3))["m"]
+    p1 = o1.struct.field("pred_y").fill_null(np.nan).to_numpy()
+    p3 = o3.struct.field("pred_y").fill_null(np.nan).to_numpy()
+    np.testing.assert_allclose(p1[1:], p3[1:], rtol=1e-11, atol=1e-11)
+    assert o1.struct.field("n_replaced_y").equals(o3.struct.field("n_replaced_y"))
 
 
 N = 20_000
