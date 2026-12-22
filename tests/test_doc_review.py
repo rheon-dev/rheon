@@ -47,8 +47,7 @@ def test_a_bold_lead_holding_a_code_span_with_a_star_is_split_too():
 
 
 def test_the_counts_find_the_faults_they_were_written_for():
-    """Each phrase is one the user reported in a README pass
-    (docs/README-ITERATIONS.md: W1, W11, W12, W13)."""
+    """Each phrase is one the user reported in a README pass."""
     text = (
         "## Targets\n\n"
         "The examples from here on read two frames.\n\n"
@@ -85,8 +84,8 @@ def test_count_11_finds_exception_and_raise_in_their_everyday_sense_only():
 
 
 def test_count_10_finds_a_call_walked_through_in_prose_and_not_one_its_code_shows():
-    """The shape of the `po.target` paragraph the user asked to be an example
-    (docs/README-ITERATIONS.md, C12), in small: a call and its keyword
+    """The shape of the `po.target` paragraph the user asked to be an example,
+    in small: a call and its keyword
     values in prose, under a heading whose code shows none of them. The
     call is a window operator's since task 201 removed `po.target`'s
     `relative=`, whose words the paragraph walked through."""

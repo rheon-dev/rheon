@@ -108,7 +108,7 @@ def test_past_the_budget_the_chunk_is_refused_whole_and_the_bank_goes_on():
 
 
 def test_a_broken_bank_names_itself_before_a_bad_column(tmp_path):
-    """docs/REVIEW-2026-09-17.md S3 moved the broken-bank refusal ahead of
+    """Review 2026-09-17, S3, moved the broken-bank refusal ahead of
     the frame's columns in both polars entry points, and left the order
     untested. A frame that is itself bad -- here missing the feature --
     still gets the bank's refusal, which is the one that says what to do;

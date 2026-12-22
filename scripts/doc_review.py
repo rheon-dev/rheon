@@ -366,8 +366,7 @@ def described_not_shown(lines: list[str]) -> list[tuple[int, str]]:
     """Count 10: paragraphs that name three or more of the library's names
     that no python block under the same heading shows, highest score first.
     A name written as code in the prose (``x=...``, ``f(...)``) scores twice.
-    It ranked the `rp.target` paragraph third of 25 on the README of I7
-    (docs/README-ITERATIONS.md, V3)."""
+    It ranked the `rp.target` paragraph third of 25 on the README of I7."""
     sections: list[dict[str, Any]] = [{"paras": [], "code": []}]
     buf: list[str] = []
     start, fence, code = 0, None, []

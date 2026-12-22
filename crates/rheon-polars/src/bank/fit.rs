@@ -299,7 +299,7 @@ impl Bank {
         self.refuse_if_broken()?;
         self.refuse_name_clash(chunk.names())?;
         // Independent per spec, and each is a full pass over its columns, so
-        // they run in parallel with each other (docs/records/PERFORMANCE-LOG.md P3). The
+        // they run in parallel with each other. The
         // groups come first because they decide the layout the columns are
         // extracted in (P9).
         let (partitions, part_of) = groups::shared_group_indices(chunk, &self.specs)?;
@@ -310,7 +310,7 @@ impl Bank {
         // the clock check below (E54). The order is the group column's form
         // (N22), which a mark is read in too: a column of another form, under
         // which `"9" > "10"` would let a closed group reopen, is refused
-        // before here by `key_forms` (docs/REVIEW-E54-E64.md G1).
+        // before here by `key_forms`.
         let integer_keys: Vec<bool> = key_dtypes.iter().map(integer_form).collect();
         for (si, spec) in self.specs.iter().enumerate() {
             if spec.closes_monotone() {
@@ -500,8 +500,8 @@ impl Bank {
             }
         }
 
-        // One flat task pool over (spec x group), not a loop of per-spec pools
-        // (docs/records/PERFORMANCE-LOG.md P2). A bank of N single-group specs used to run
+        // One flat task pool over (spec x group), not a loop of per-spec pools.
+        // A bank of N single-group specs used to run
         // on one core at a time; now every stream in the bank is one task.
         let specs = &self.specs;
         let derived = &self.derived;

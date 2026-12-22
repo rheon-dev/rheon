@@ -1,7 +1,7 @@
 # Huber regression in a stream: the analysis and the plan (2026-10-23)
 
-A record, not a guide: it cites the plan and the review that prompted it.
-Review round 9 found (PLAN §23, C-1) that `sgd(loss="huber")` on a target
+A record, not a guide.
+Review round 9 found that `sgd(loss="huber")` on a target
 with a level and no decay is squared loss under another name, because the
 scale its cut is drawn in is the plain root mean square of every residual,
 and the first residuals, the level's size, set it for good. The user then

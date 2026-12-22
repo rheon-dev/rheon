@@ -997,7 +997,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         constraints: Option<rheon_core::LinearConstraints>,
     },
-    /// Exponentially weighted k-means (docs/CLUSTERING.md §6.2; PLAN §11a,
+    /// Exponentially weighted k-means (docs/CLUSTERING.md §6.2; PLAN
     /// task 23). No targets: every column of interest goes in `features`, and
     /// the outputs are the nearest centre's index and two distances, read
     /// before the row is learned.
@@ -1086,7 +1086,7 @@ pub enum ModelKind {
         emit_radius: bool,
     },
     /// DenStream-style micro-clusters with a linkage macro step
-    /// (docs/CLUSTERING.md §6.5; PLAN §11a, task 24). No targets: the
+    /// (docs/CLUSTERING.md §6.5; PLAN task 24). No targets: the
     /// outputs are the nearest cluster's label and distance, the
     /// micro-cluster id the row goes to, an outlier flag and two counts,
     /// read before the row is learned; the potential summaries ride in
@@ -1130,7 +1130,7 @@ pub enum ModelKind {
         scale_floor: Option<f64>,
     },
     /// Class-conditional Gaussian classifier on exponentially weighted
-    /// class moments (docs/ENHANCEMENTS.md E39; PLAN §11a, task 27). The
+    /// class moments (docs/ENHANCEMENTS.md E39; PLAN task 27). The
     /// one target is the label column, which names its class by value; the
     /// outputs are the most probable class and one posterior per class,
     /// read before the row is learned, and `coef` holds the class means.
@@ -1219,7 +1219,7 @@ pub enum ModelKind {
         n_categories: Option<Vec<usize>>,
     },
     /// Sequential test of a sign by betting (docs/ENHANCEMENTS.md E42;
-    /// PLAN §11a, task 30): per target, two e-processes, one for "positive"
+    /// PLAN task 30): per target, two e-processes, one for "positive"
     /// and one for "negative", each a Kelly bettor with a
     /// Krichevsky–Trofimov stake on the sign counts so far. The outputs are
     /// the two log e-values and the two counts, read before the row is
@@ -1253,7 +1253,7 @@ pub enum ModelKind {
         b_suffix: Option<String>,
     },
     /// Exponentially weighted moments of every feature against every target,
-    /// one pair at a time (docs/ENHANCEMENTS.md E44; PLAN §11a, task 37):
+    /// one pair at a time (docs/ENHANCEMENTS.md E44; PLAN task 37):
     /// per (target, feature) the two means, the two variances, the
     /// covariance, and the target's `Σw` and `Σw²` -- `O(p·T)` state where
     /// an `ew_cov` over the same columns keeps `O((p+T)²)`. It emits nothing

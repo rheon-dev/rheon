@@ -109,6 +109,5 @@ zone again.
     a slower `fit_predict` reads ahead (848 MB at 4M rows, against 279 MB
     for the same model in a loop over the bare scan), and this library's
     own sources hand Polars slices of at most 1 MiB so that two stages in
-    series stay bounded. The loop is the remedy for a Polars scan;
-    `docs/PERFORMANCE.md` §47 measures both.
+    series stay bounded. The loop is the remedy for a Polars scan.
     `ModelBank` alone works from 1.28.1.

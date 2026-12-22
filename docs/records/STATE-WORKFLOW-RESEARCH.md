@@ -66,8 +66,8 @@ naturally in the polars-native syntax, `lf.online.*`.
 Every step already existed on the `ModelBank`, `po.run` and CLI surfaces,
 and steps (1), (3) and the load half of (4) exist on the plan surface. The
 one thing the plan surface cannot do is **let state out**:
-`lf.online.fit_predict` was made *pure* on purpose (ENHANCEMENTS E33, PLAN
-§11a), with a fresh bank per execution and nothing saved. The research
+`lf.online.fit_predict` was made *pure* on purpose (ENHANCEMENTS E33),
+with a fresh bank per execution and nothing saved. The research
 question was therefore narrow: *is there a way for a plan to carry state
 out that survives the way polars actually executes a Python source?* The
 measurements say yes, with exactly one way: **`save_state=`, the runner's
@@ -327,7 +327,7 @@ unobservable before: `predict(path)`'s read time (R3), and `coef` on a
 which takes milliseconds: the state is O(specs × groups × p²). R3 holds the
 state bytes in the plan for its lifetime, the same order as one bank. R4
 does strictly less work for a `head(n)`. Nothing on the per-row path moves,
-so the 12M-row numbers in `docs/records/PERFORMANCE-LOG.md` §11 are unaffected.
+so the measured 12M-row numbers are unaffected.
 
 **Stability.** The design depends on none of the version-specific facts. It
 is correct whether the source runs once or twice (R2), and whether polars
@@ -388,7 +388,7 @@ temporary's name changes (R2). That would be a
 | `crates/online-polars/src/atomic.rs` | decision 4 |
 | `tests/test_frame.py` | C1–C8b as the E35 tests, `predict(save_state=)` refused, the R3 snapshot, the same-path double use |
 | `README.md` | "As a plan": the keyword, purity as what makes the write safe, the R6 note and the dated-file recommendation. *Since then* the section is *As a query: `lf.online.fit_predict`*, and the dated-file advice is in the docstring alone |
-| `docs/PLAN.md` §11a, `docs/ENHANCEMENTS.md` (E35), `CHANGELOG.md`, `tests/api_surface.txt` | the decision, the enhancement entry, the release note and the public API's snapshot |
+| `docs/PLAN.md`, `docs/ENHANCEMENTS.md` (E35), `CHANGELOG.md`, `tests/api_surface.txt` | the decision, the enhancement entry, the release note and the public API's snapshot |
 
 ## 9. Reproduce
 

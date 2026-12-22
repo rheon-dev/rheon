@@ -569,7 +569,7 @@ def _doc_blocks(rel: str, fence: str = "python") -> list[tuple[str, int, str]]:
     return out
 
 
-#: The pages the README's longest sections moved to (README-ITERATIONS, I8),
+#: The pages the README's longest sections moved to,
 #: each with the README heading that now points to it. A reader reaches a
 #: page from there, so its blocks run as the README's did when they stood at
 #: that point: on what the README built before it, and on what the page's
@@ -658,8 +658,8 @@ README_ONLY = sorted(
 )
 
 #: The README's recipes: each python block whose output a ```text block shows
-#: under it, held to what it prints in the namespace *Example data* builds
-#: (README-ITERATIONS, I8's V5). The rest of its blocks only have to run.
+#: under it, held to what it prints in the namespace *Example data* builds.
+#: The rest of its blocks only have to run.
 README_RECIPES = shown_outputs(REPO / "README.md")
 
 #: Every recipe among ``README_BLOCKS``, as (path, line): the README's, held
@@ -836,7 +836,7 @@ def _readme_namespace(tmp_path: Path) -> dict[str, object]:
     something not here fails with a `NameError`. That finds a name missing
     from this namespace, not one the README never built: every block here
     gets `df` ready-made, so a README that only described `df` passed for
-    four rewrites (README-ITERATIONS, C11).
+    four rewrites.
     `test_every_name_a_readme_example_reads_was_built_by_an_earlier_one`
     checks the README itself."""
     data = _example_data(tmp_path)
@@ -997,8 +997,8 @@ class TestReadmeExamples:
 
     def test_a_readme_recipe_prints_what_it_shows(self, tmp_path, monkeypatch):
         """A recipe is complete: it reads what *Example data* builds and
-        nothing else, and the ```text block under it is what it prints
-        (README-ITERATIONS, I8's V5). So each runs alone, in a directory of
+        nothing else, and the ```text block under it is what it prints.
+        So each runs alone, in a directory of
         its own, in the namespace *Example data*'s block builds
         there -- not `_readme_namespace`'s, which also hands out the specs,
         banks and outputs other sections built -- and what it prints is held
@@ -1222,8 +1222,8 @@ class TestReadmeExamples:
         namespace above hands each block `df` and the rest ready-made, so a
         block that reads a frame the README only describes still runs there.
         I7's *The examples from here on read two frames* described `df` that
-        way for four rewrites before a reader found it out of context
-        (README-ITERATIONS, C11). So each block is parsed, not run, and every
+        way for four rewrites before a reader found it out of context.
+        So each block is parsed, not run, and every
         name it reads must be one that a block before it, or the block itself,
         assigns, imports or defines. A page a README section moved to is read
         where the README points to it (`MOVED_PAGES`)."""
@@ -1242,8 +1242,8 @@ class TestReadmeExamples:
 
     def test_an_example_on_the_example_data_says_so_just_above_it(self):
         """The user, 2026-10-05: when a code block reads the example data, the
-        line of prose just above it says so, with a link to *Example data*
-        (README-ITERATIONS, C15). A block reads it when it reads a name
+        line of prose just above it says so, with a link to *Example data*.
+        A block reads it when it reads a name
         *Example data* builds without assigning that name itself, or a file
         *Example data* writes. The pages README sections moved to are held
         to it too. Since task 383 *Example data* is a page of its own, so

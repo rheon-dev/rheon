@@ -446,7 +446,7 @@ def test_a_zero_weight_row_is_not_a_row_of_the_span():
         ),
         ({"half_life": 100.0}, "half_life applies to corrchange only under scalar=True"),
         ({"emit_sigma": True}, "does not apply to corrchange"),
-        # docs/REVIEW-E54-E64.md CC1 and CC3: a critical value that never
+        # A critical value that never
         # flags or always does, and the permutation knobs.
         ({"kind": "window", "crit": float("nan")}, "crit must be a number, but it is NaN"),
         ({"kind": "window", "crit": 0.0}, "crit must be finite and above 0, but it is 0"),

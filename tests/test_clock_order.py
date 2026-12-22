@@ -276,7 +276,7 @@ def test_a_declared_session_change_may_step_the_clock_back():
 
 
 def test_a_step_back_at_a_session_change_with_no_session_gap():
-    """REVIEW-2026-09-18 V14: with `group_close = "session"` a session change
+    """With `group_close = "session"` a session change
     needs no `session_gap`, and a step back there is neither refused nor a
     step: the group closes and the new session starts fresh."""
     a = frame(30, seed=0, start=0.0)

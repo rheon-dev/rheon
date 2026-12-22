@@ -107,8 +107,8 @@ def test_the_filter_is_the_longhand_hamilton_recursion():
 
 
 def test_a_given_transition_is_the_prior_mean():
-    """`docs/PLAN.md` §11a said the *counts* start at `tau*K*Pi_0`; that
-    gives `(K Pi_0 + 1)/(2K)`, not `Pi_0`. The shape belongs in the prior,
+    """Counts that start at `tau*K*Pi_0` would give `(K Pi_0 + 1)/(2K)`,
+    not `Pi_0`. The shape belongs in the prior,
     and then a given matrix is exactly what `Pi` reads before any row."""
     df = blobs(n=200, run=20, seed=4)
     pi = [0.9, 0.1, 0.3, 0.7]
@@ -299,8 +299,7 @@ def test_min_periods_gates_the_report_not_the_update():
     """`min_weight` withholds output and nothing else, as it does in every
     other model here. It used to withhold the row from the *filter* too, so
     a warm-up row was never learned from -- and under decay an `weight_sum` that
-    plateaued below it meant a filter that never learned at all
-    (docs/REVIEW-E54-E64.md H1)."""
+    plateaued below it meant a filter that never learned at all."""
     df = blobs(n=600, run=50, seed=12)
     base = run(df, min_weight=0.0)
     gated = run(df, min_weight=200.0)
@@ -328,8 +327,7 @@ def test_min_periods_gates_the_report_not_the_update():
 def test_predict_reads_the_exogenous_column():
     """`exog_tvtp` rides in the targets slot, which `predict` sees too: the
     transition matrix is a function of it, so `predict` must give the step's
-    answer for that row and not the one for `z = 0`
-    (docs/REVIEW-E54-E64.md H2, C1)."""
+    answer for that row and not the one for `z = 0`."""
     rng = np.random.default_rng(3)
     df = blobs(n=400, run=40, seed=13).with_columns(z=rng.standard_normal(400) * 3.0)
     kw = dict(
@@ -384,7 +382,7 @@ def test_a_missing_exogenous_value_is_the_base_transition():
             "tvtp_coef must hold finite numbers, but one of its values is infinite",
         ),
         ({"emit_sigma": True}, "does not apply to hmm"),
-        # docs/REVIEW-E54-E64.md H4: given states that cannot be filtered
+        # Given states that cannot be filtered
         # with. Every row would be a solve failure and every output a null.
         (
             {

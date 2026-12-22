@@ -350,7 +350,7 @@ def test_a_bad_call_is_refused_by_name(kw, message):
 def test_a_row_that_only_just_sums_to_one_still_draws():
     """`np.allclose` accepts a row summing to `1 + 1e-6`; numpy's own
     `rng.choice` does not, and used to raise from inside the draw with
-    nothing to say which row (docs/REVIEW-E54-E64.md S1)."""
+    nothing to say which row."""
     out = sim.regimes(
         2,
         states=[0.0, 0.5],

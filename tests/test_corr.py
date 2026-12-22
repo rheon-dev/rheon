@@ -377,8 +377,7 @@ def test_nearest_refuses_what_it_cannot_answer():
     """A NaN used to propagate through the eigendecomposition and come back
     as a matrix of NaNs with a NaN distance -- an answer, and a wrong one.
     ``max_iter = 0`` used to return the input unprojected with a distance of
-    0, which reads as "already a correlation matrix"
-    (docs/REVIEW-E54-E64.md K1)."""
+    0, which reads as "already a correlation matrix"."""
     with pytest.raises(ValueError, match="must be finite"):
         corr.nearest(np.array([[1.0, np.nan], [np.nan, 1.0]]))
     with pytest.raises(ValueError, match="must be finite"):
@@ -389,8 +388,7 @@ def test_nearest_refuses_what_it_cannot_answer():
 
 def test_shrink_needs_two_rows_to_estimate_an_intensity():
     """A fourth moment of one row is not one; it used to give `alpha = 0`
-    in silence, and no rows at all a bare ZeroDivisionError
-    (docs/REVIEW-E54-E64.md K2)."""
+    in silence, and no rows at all a bare ZeroDivisionError."""
     r = np.eye(2)
     for t in (0, 1):
         with pytest.raises(ValueError, match="at least 2 rows"):
@@ -771,7 +769,7 @@ def test_epps_invert_reads_every_form_of_a_gram(dtype, layout):
 
 def test_epps_invert_at_l_one_is_the_plain_correlation():
     """The identity the docstring promises, and the boundary of the lag
-    requirement: `L = 1` needs no lags at all (docs/REVIEW-E54-E64.md K3)."""
+    requirement: `L = 1` needs no lags at all."""
     x = sample(n=400, k=3, rho=0.4, seed=21)
     df = pl.DataFrame({f"x{i}": x[:, i] for i in range(3)})
     spec = rp.spec.ew_cov("c", features=["x0", "x1", "x2"], lam=1.0, stats=[])

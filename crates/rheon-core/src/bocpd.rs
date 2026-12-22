@@ -266,9 +266,8 @@ use ln_prod::{PARTIAL_FLOOR, ln_sum_prod, ln_sum_prod_from_floor};
 /// ```
 ///
 /// and the normalised mass at `r = 0` is **exactly `H`, on every row,
-/// whatever the data**. `PLAN` §11a called that quantity `p_r0` and
-/// expected it to spike; it cannot. What can move is `r = 1`: the run that
-/// started on the changepoint row is evaluated against the *prior*
+/// whatever the data**, so it cannot spike at a break. What can
+/// move is `r = 1`: the run that started on the changepoint row is evaluated against the *prior*
 /// predictive there, and if the row is better explained that way than by
 /// the run in progress, the mass goes to it. `p_change = P(rₜ ≤ 1)` is
 /// therefore what is reported.
@@ -1346,7 +1345,7 @@ pub struct Bocpd {
     /// Rows whose predictive could not be evaluated -- a scale matrix that
     /// would not factorize, or a non-finite value reaching the emission.
     /// The row reports nulls and the posterior does not move; without a
-    /// count that is silent (docs/REVIEW-E54-E64.md B1).
+    /// count that is silent.
     ///
     /// Skipped when zero, so a state that never hit one writes the bytes it
     /// always did and no schema bump is owed (see [`crate::SCHEMA_VERSION`],
@@ -2296,8 +2295,7 @@ impl Bocpd {
     /// into the state made a bank saved on one OS continue differently on
     /// another: `state_schema5.rs`'s frozen file stopped reproducing on
     /// Linux, having been written on macOS. The drift it would have fixed is
-    /// about 1.4 nats a row, so it costs nothing until well past 1e9 rows
-    /// (docs/REVIEW-E54-E64.md B4, reverted 2026-09-06).
+    /// about 1.4 nats a row, so it costs nothing until well past 1e9 rows.
     fn prune(&mut self, z: Option<f64>) {
         // `read`'s, where it took it of this joint: the same function of
         // the same values.
@@ -3592,8 +3590,8 @@ mod tests {
     }
 
     /// A stationary stream keeps its run vector at `max_run`, and a shift
-    /// after it is still found at once (REVIEW-2026-09-18 §6; PLAN
-    /// task 112). Pruning at `1e-6` bounds little here: one regime makes
+    /// after it is still found at once (PLAN task 112).
+    /// Pruning at `1e-6` bounds little here: one regime makes
     /// every "it began `j` rows ago" hypothesis about as likely as the next,
     /// so the posterior spreads over thousands of run lengths (measured
     /// under the spec's defaults: 2,001 runs after 2,000 rows, 7,036 at most

@@ -28,8 +28,8 @@ Outcome, measured rather than asserted:
 
 **S5 — declined.** Its own entry says it "is a simplification only if it also
 reads better", and taking `&mut Vec<f64>` scratch through `solve_spd` makes the
-signature worse, not better, for allocations that `docs/records/PERFORMANCE-LOG.md` §5
-already measured as noise beside the O(k³) factorization.
+signature worse, not better, for allocations that
+measured as noise beside the O(k³) factorization.
 
 **S6 — still deferred**, on its own terms: it changes the state file layout and
 so needs a `SCHEMA_VERSION` bump plus a second frozen fixture. Worth doing the
@@ -194,7 +194,7 @@ expensive — but the default `solve_every = halflife/50` already amortizes it t
 within 1.5× of never-solving. The allocations are a small share of a solve
 that is dominated by the O(k³) factorization. **This is a simplification only
 if it also reads better**; as a performance change it is not worth the
-argument, and `docs/records/PERFORMANCE-LOG.md` §5 already rejects micro-optimizing here.
+argument.
 
 **Risk.** Low. **Expected:** marginal. Do it last or not at all.
 

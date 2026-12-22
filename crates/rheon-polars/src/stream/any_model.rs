@@ -405,8 +405,7 @@ impl AnyModel {
     /// ([`OnlineModel::predict_with`]). `y` is passed because two models
     /// read a number out of the targets slot -- `bocpd`'s hazard column and
     /// `hmm`'s exogenous column -- and their answer depends on it; every
-    /// other model ignores it, which is what makes `predict` out of sample
-    /// (docs/REVIEW-E54-E64.md C1).
+    /// other model ignores it, which is what makes `predict` out of sample.
     pub fn predict(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> rheon_core::Step {
         dispatch!(self, m => m.predict_with(x, y, d_clock))
     }

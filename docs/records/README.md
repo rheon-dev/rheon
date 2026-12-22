@@ -1,27 +1,15 @@
 <!-- kind: record -->
 # Historical records
 
-Records are frozen historical notes that are not rewritten as the code evolves. Most open with a dated status line noting what happened next, and where a record lacks a current status line, its row states what became of it. For active user guides, see [docs/README.md](../README.md); for active contributor guides, see [docs/contributing/README.md](../contributing/README.md).
+Records hold the plan and the reason behind each design as it was built: the final state, not the discussion that led there. Discussion, reviews and logs of work in progress stay in `.claude/coord/`, which is not in the repository. A design changed since says so in its status line, or its row here does. For active user guides, see [docs/README.md](../README.md); for active contributor guides, see [docs/contributing/README.md](../contributing/README.md).
+
+A comment or a test may carry a label such as `review 584, X1-10`, `T-D4` or `PERF P9`. It names a review's finding or a log's entry that is no longer kept; the comment states the reason itself.
 
 | document | what it records |
 |---|---|
 | **The plan** | |
-| [PLAN.md](PLAN.md) | the design and the task list — the source of truth. §1–§10 are the original design. §11 is the task list, ticked as each task lands, and §11a holds the decisions taken while building. §11b–§11h hold one summary per follow-on document below, §12 the questions the design left open and their answers, §13 `window_size`, an exponentially weighted sum with a hard cutoff, and §14 the nine review rounds of the window operators on 2026-10-03, each finding with the test that pins it. From §15 on, each section records one later review or decision, dated in its heading. The first three are the review of the 53 commits after v0.13.0 (§15), the whole-project review of 2026-10-05 (§16), and the parameters counted in rows where a clock would fit (§17). Finished task stubs live in `PLAN-INDEX.md`, linking the archive below |
-| [PLAN-INDEX.md](PLAN-INDEX.md) | one-line index of every finished task moved out of `PLAN.md` (`- [x] N.`), grouped by section and linking directly to its verbatim entry (`PLAN-ARCHIVE-K.md#task-N`) |
-| [PLAN-ARCHIVE-1.md](PLAN-ARCHIVE-1.md) | the plan's finished work, word for word, in fourteen parts (PLAN-ARCHIVE-1.md to PLAN-ARCHIVE-14.md): the full entry of each finished task, anchored `#task-N`, and the text of each closed section, anchored `#sNN`, in the order they stood in PLAN.md; `PLAN-INDEX.md` keeps one line per finished task and `PLAN.md` keeps every section heading, each linking here. Moved out of PLAN.md on 2026-11-14 when it passed 1.7 MB. Part 1 holds the entries from task 1 through task 103 in the plan's order, from §11 |
-| [PLAN-ARCHIVE-2.md](PLAN-ARCHIVE-2.md) | part 2 of the plan's finished work: the entries from task 104 through task 154 in the plan's order, in §11 |
-| [PLAN-ARCHIVE-3.md](PLAN-ARCHIVE-3.md) | part 3 of the plan's finished work: the entries from task 155 through task 250 in the plan's order, in §11 |
-| [PLAN-ARCHIVE-4.md](PLAN-ARCHIVE-4.md) | part 4 of the plan's finished work: the entries from task 251 through task 248 in the plan's order, in §11 to §11a |
-| [PLAN-ARCHIVE-5.md](PLAN-ARCHIVE-5.md) | part 5 of the plan's finished work: the entries from task 232 through task 282 in the plan's order, in §11a to §25 |
-| [PLAN-ARCHIVE-6.md](PLAN-ARCHIVE-6.md) | part 6 of the plan's finished work: the entries from task 283 through task 337 in the plan's order, in §25 to §26 |
-| [PLAN-ARCHIVE-7.md](PLAN-ARCHIVE-7.md) | part 7 of the plan's finished work: the entries from task 338 through task 365e in the plan's order, in §26 |
-| [PLAN-ARCHIVE-8.md](PLAN-ARCHIVE-8.md) | part 8 of the plan's finished work: the entries from task 367 through task 399 in the plan's order, in §26 |
-| [PLAN-ARCHIVE-9.md](PLAN-ARCHIVE-9.md) | part 9 of the plan's finished work: entries from task 390 through task 462 in the plan's order, in §26, moved on 2026-12-12 when the plan neared its 920 KB cap |
-| [PLAN-ARCHIVE-10.md](PLAN-ARCHIVE-10.md) | part 10 of the plan's finished work: the entries of tasks 464 through 469 in the plan's order, in §26, moved on 2026-12-19 to make room for tasks 803-813 |
-| [PLAN-ARCHIVE-11.md](PLAN-ARCHIVE-11.md) | part 11 of the plan's finished work: the entries of tasks 615, 616, 619 and 620 (the tree and forest models wired end to end) in the plan's order, moved on 2026-12-19 when a merge put the plan over its 920 KB cap |
-| [PLAN-ARCHIVE-12.md](PLAN-ARCHIVE-12.md) | part 12 of the plan's finished work: the entries from task 273 through task 528 (plus verbatim continuations of tasks 443 and 452) in the plan's order, completed on 2026-12-21 |
-| [PLAN-ARCHIVE-13.md](PLAN-ARCHIVE-13.md) | part 13 of the plan's finished work: the entries from task 529 through task 751 in the plan's order, moved on 2026-12-21 |
-| [PLAN-ARCHIVE-14.md](PLAN-ARCHIVE-14.md) | part 14 of the plan's finished work: the entries from task 753 through task 540 in the plan's order, moved on 2026-12-21 |
+| [PLAN.md](PLAN.md) | what is in force: the design (§1–§10, §12, §13), every open task whole (§11, §25–§27), the decisions that bind new work and the proposals measured and left out (§11a, §11b), and where each closed section's result is |
+| [PLAN-INDEX.md](PLAN-INDEX.md) | one line for each finished task, its number and title, so that "task 143" in code, a test or the CHANGELOG still says what it was |
 | [ENHANCEMENTS.md](ENHANCEMENTS.md) | every model and feature after the first seven (E1–E75): what was proposed, what was measured, what was built and what was declined |
 | **Designs, as built** | |
 | [ANSWERS-E54-E64.md](ANSWERS-E54-E64.md) | the formulae and constants for the correlation and regime models, read from the papers before they were built |
@@ -89,20 +77,8 @@ Records are frozen historical notes that are not rewritten as the code evolves. 
 | [VM-CHECKS.md](VM-CHECKS.md) | the workflow that builds the x86-64 VMs' branch and base wheels on a runner (default, aligned and x86-64-v3 layouts), and optionally compares their outputs and runs a package's tests natively and under qemu as another CPU: what it does and leaves out, the artifact names, and how a VM downloads them with `gh` or with curl |
 | [STATE-CONTINUATION.md](STATE-CONTINUATION.md) | the forty-four cases, each the user's decision, where a saved state of an earlier schema continues within a stated tolerance or form rather than to the bit, numbered as code comments cite them, moved verbatim out of CLAUDE.md |
 | [LINKING.md](LINKING.md) | the evidence that decided static linking of Polars, and each interface a change can ride on with its stability and the read-ahead measurements, moved verbatim out of CLAUDE.md |
-| **Logs of measurements, tests and releases** | |
-| [PERFORMANCE-LOG.md](PERFORMANCE-LOG.md) | every dated measurement of speed and memory from 2026-08-30 to 2026-11-06, §1 to §47 by topic, moved out of PERFORMANCE.md with its section numbers, which code comments and records cite |
-| [TESTING-LOG.md](TESTING-LOG.md) | what the suite found and when, the hardening rounds, the mutation runs and the crash-safety audit, and the improvement entries by ID (sections A to E, such as T-D4), moved out of TESTING.md |
+| **The history of the releases** | |
 | [RELEASE-HISTORY.md](RELEASE-HISTORY.md) | how the release workflow, the Polars range, the API and the public repository came to be as they are, moved out of RELEASE-READINESS.md: the workflow's faults, Polars 2.0 measured, the two copies of Polars, CI cost while private, and going public |
-| **Logs of the documentation** | |
-| [README-ITERATIONS.md](README-ITERATIONS.md) | every pass over the README, with its prompt verbatim, its counts and its verdict, and every idea the reviews brought up with its status |
-| **Reviews, oldest first** | |
+| **Reviews of the design, as decided** | |
 | [SIMPLIFICATION.md](SIMPLIFICATION.md) | what complexity was removed after the performance work, and what was kept on purpose |
 | [IMPROVEMENTS.md](IMPROVEMENTS.md) | the pre-release review by axis — correctness, performance, usability, extensibility, testing — with the decision on each item |
-| [REVIEW-E54-E64.md](REVIEW-E54-E64.md) | the code review of the correlation and regime models, E54–E64: 29 items, all resolved |
-| [REVIEW-2026-09-12.md](REVIEW-2026-09-12.md) | a review by reading the code, in nine passes, each finding with the test that would confirm it. It has no status line and is left as the reviewer wrote it; the progress file below says what was done about each finding |
-| [REVIEW-2026-09-12-PROGRESS.md](REVIEW-2026-09-12-PROGRESS.md) | what was done about each finding of the 2026-09-12 review, taking first the fixes an independent library could test |
-| [REVIEW-2026-09-15.md](REVIEW-2026-09-15.md) | the eleven commits that answered the 2026-09-12 review, re-derived from first principles: three findings survived, and were fixed in batch 7 |
-| [REVIEW-2026-09-17.md](REVIEW-2026-09-17.md) | the changes since 0.6.0 (the removal of the expression plugin, the Arrow output and the 0.7.0 release), every finding reproduced by running the code; all were applied except A2, which is recorded |
-| [REVIEW-2026-09-18.md](REVIEW-2026-09-18.md) | a review of every code file, kept as its working state. Its opening still reads as in progress, but its four batches of fixes are on `main` and were released in 0.8.0 |
-| [REVIEW-2026-11-23.md](REVIEW-2026-11-23.md) | two-pass whole-repository code and theory audit at schema 72 (214 verified findings across crates, Python modules, tests, and docs); REVIEW-2026-11-23-OUTCOMES.md records what was done about each |
-| [REVIEW-2026-11-23-OUTCOMES.md](REVIEW-2026-11-23-OUTCOMES.md) | what was done about each finding of the 2026-11-23 whole-project review, batch by batch: each one tested first and found confirmed and fixed, not reproduced, or a decision for the user, with its test and commit |

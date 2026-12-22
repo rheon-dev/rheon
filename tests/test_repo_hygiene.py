@@ -69,16 +69,13 @@ MAX_SOURCE_BYTES = 260_000
 
 #: Prose gets more room: `docs/PLAN.md` was the design log and passed 200 KB
 #: when tasks 45-56 were prepared (2026-09-05), and 1 MB with tasks 221-231
-#: (2026-10-09). Task 398 (2026-11-14) moved its finished work, word for
-#: word, to `docs/records/PLAN-ARCHIVE-N.md` (each under 240 KB) and left the
-#: plan at about 145 KB. The cap fell from 2 MB to 650 KB: the plan's size
-#: plus 300 KB would be 450 KB, but CHANGELOG.md (579 KB, the largest prose
-#: file now) is one file by its nature, so the cap is its size with some
-#: room. A plan that grows past 450 KB wants another archive, not a larger
-#: cap (`tests/test_plan_references.py` holds the archives' own cap). Its
-#: sections are still cited by number (PLAN §18 D1 in CLAUDE.md), and each
-#: keeps its heading. A data file renamed `.md` would still be caught by the
-#: cap below, only later. Raised to 700 KB on 2026-11-20 (review C1): the
+#: (2026-10-09). Task 398 (2026-11-14) moved its finished work out, and the
+#: cap fell from 2 MB to 650 KB: CHANGELOG.md (579 KB, the largest prose
+#: file then) is one file by its nature, so the cap was its size with some
+#: room. The plan now holds open tasks and decisions in force only, and
+#: `tests/test_plan_references.py` holds what may be in it. A data file
+#: renamed `.md` would still be caught by the cap below,
+#: only later. Raised to 700 KB on 2026-11-20 (review C1): the
 #: CHANGELOG reached 649 KB with 2.0.0's unreleased fixes, the same reading
 #: of "its size with some room". Raised to 750 KB on 2026-11-22: the CHANGELOG
 #: reached 711 KB with wave W13's seven branches' entries. Raised to 800 KB

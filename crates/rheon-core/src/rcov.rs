@@ -1104,8 +1104,7 @@ impl Rcov {
             // Which phase of the stretch this return is in is carried by
             // `head`, not by a count against `n`: a break in the clock
             // (`clear_lags`) starts a new stretch part-way through the
-            // group, and the phases have to restart with it
-            // (docs/REVIEW-E54-E64.md R2).
+            // group, and the phases have to restart with it.
             if self.head.len() < m {
                 // The leading jitter: the first `m` returns of the stretch
                 // make one effective return between them and nothing else.
@@ -1617,8 +1616,7 @@ impl crate::OnlineModel for Rcov {
         // emitted against the returns it *is* adjacent to -- and the next
         // return starts a new stretch, leading jitter and all. Dropping the
         // tail instead lost the `m` returns in it and then re-emitted the
-        // first return after the break `m + 1` times
-        // (docs/REVIEW-E54-E64.md R2).
+        // first return after the break `m + 1` times.
         if self.cfg.kind == RcovKind::Kernel && self.tail.len() == self.cfg.jitter {
             let y = self.trail();
             self.emit(y);
@@ -1665,7 +1663,7 @@ impl crate::OnlineModel for Rcov {
                 // now holds exactly the unemitted `m`, and a longer one
                 // would never reach the emission test again -- so drop the
                 // extra from the front, which is the entry that had already
-                // gone (docs/REVIEW-E54-E64.md R2).
+                // gone.
                 while m.tail.len() > m.cfg.jitter {
                     m.tail.pop_front();
                 }
@@ -2784,7 +2782,7 @@ mod tests {
     /// The tail used to be dropped rather than closed: the `m` returns in it
     /// were lost and the first return after the break was re-emitted until
     /// the ring refilled, which at `m = 1` moved the estimate by
-    /// `−x_10 x_10' + x_11 x_11'` (docs/REVIEW-E54-E64.md R2).
+    /// `−x_10 x_10' + x_11 x_11'`.
     #[test]
     fn a_break_splits_the_group_into_stretches() {
         let rows = returns(20, 2, 77, 0.1);

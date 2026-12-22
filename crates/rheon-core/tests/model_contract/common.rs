@@ -190,7 +190,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     let continued = row(&mut restored, &mut s2, 1.0);
     // Every slot, not only `n_eff`: a state that restores its weights but
     // loses a ring reports the same `n_eff` and a different row (the
-    // `ew_cov` lag ring did exactly that, docs/REVIEW-E54-E64.md L1).
+    // `ew_cov` lag ring did exactly that).
     let roundtrips = (continued.n_eff - undecayed.n_eff).abs() < 1e-12
         && continued.pred.len() == undecayed.pred.len()
         && continued
@@ -252,7 +252,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     // A state saved with an *empty* ring must resume like the model it was
     // copied from. Read a ring's depth from a container's capacity instead
     // of from the configuration and it never refills after this copy, which
-    // is what `ew_cov`'s lags did (docs/REVIEW-E54-E64.md L1).
+    // is what `ew_cov`'s lags did.
     let mut after_clear =
         M::restore(&rheon_testkit::decode_state(&rmp_serde::to_vec_named(&m.state()).unwrap()).unwrap())
             .unwrap();

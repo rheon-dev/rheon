@@ -1,5 +1,5 @@
 //! Class-conditional Gaussian classifier on exponentially weighted class
-//! moments (docs/ENHANCEMENTS.md E39; docs/PLAN.md §11a, task 27). One
+//! moments (docs/ENHANCEMENTS.md E39; docs/PLAN.md task 27). One
 //! [`EwCov`] accumulator per class holds the EW mean and centered co-moments
 //! of the rows labelled with it, and a row is scored — before it is learned —
 //! by the posterior of every class under a Gaussian with those moments, in
@@ -385,7 +385,7 @@ impl EwClassCfg {
 /// matrix bit for bit -- [`EwCov::decay`] moves neither the co-moments nor
 /// the precision scale -- so its factor is reused and only the class the row
 /// belongs to is refactorized: one O(k³) factorization per learned row
-/// instead of one per class (docs/records/PERFORMANCE-LOG.md §13). `Failed` is kept
+/// instead of one per class. `Failed` is kept
 /// too, so a matrix no jitter could factorize is not retried on every row.
 #[derive(Debug, Clone)]
 enum Cached {
@@ -4288,8 +4288,8 @@ mod tests {
         }
     }
 
-    /// The `full` shape keeps the factor of every class a row did not move
-    /// (docs/records/PERFORMANCE-LOG.md §13), ready for the next row and for `predict`,
+    /// The `full` shape keeps the factor of every class a row did not move,
+    /// ready for the next row and for `predict`,
     /// which reads it rather than factorizing again; the class the row
     /// taught is stale until it is next scored.
     #[test]

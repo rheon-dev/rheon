@@ -289,10 +289,9 @@ class TestNothingLeaksAcrossTheBoundary:
 
     def test_many_tiny_groups(self):
         """Fifty groups of thirty rows: the shape whose per-call fan-out once
-        doubled the RSS wobble and set `PAR_MIN_ROWS` (docs/records/PERFORMANCE-LOG.md, the
-        row floor). It was `test_plugin_over_groups` until the plugin went with
-        task 85; the bank's own group column feeds the same shape (review
-        2026-09-17, T1)."""
+        doubled the RSS wobble and set `PAR_MIN_ROWS`, the row floor. It was
+        `test_plugin_over_groups` until the plugin went with task 85; the bank's own
+        group column feeds the same shape (review 2026-09-17, T1)."""
         n, groups = 1500, 50
         rng = np.random.default_rng(0)
         df = pl.DataFrame(

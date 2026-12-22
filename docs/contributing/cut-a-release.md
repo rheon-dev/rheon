@@ -104,12 +104,13 @@ Nothing leaves your checkout before step 13.
       `docs/PERFORMANCE.md`.
    3. Set its `runs` row's date, commit and load, as
       ``measured on YYYY-MM-DD at commit `<sha>` ``.
-   4. Add a dated section to the performance log, which `docs/README.md`
-      lists among the records. Its `###` heading ends in `(YYYY-MM-DD)`,
-      and its text names the commit in backticks.
+   4. Add a row at the head of the table *Each release's throughput
+      table* in the release history, which `docs/README.md` files among
+      the records. It starts with the date and the commit in backticks,
+      and says how the runs were made and which rows moved.
 
    A test holds the table's date to no older than the previous release,
-   and the commit to the dated section.
+   and the date and commit to that row.
 4. **Sign off each instruction count that moved more than 10%.** The
    `Budgets` run of the last push reports each count's drift since the
    last release, read from that release's measurements. Add a

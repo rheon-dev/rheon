@@ -202,7 +202,7 @@ Maintainer and contributor documentation lives in [docs/contributing/README.md](
 
 ## Records
 
-Historical design notes, measurement logs, plans, and code reviews are archived in [docs/records/README.md](records/README.md) (96 frozen records). Records are kept for provenance and are not rewritten as the code evolves.
+The plan, the design notes with their reasons, and the release history are indexed in [docs/records/README.md](records/README.md). A record holds a design's final state and why it is so, and not the discussion that led there.
 
 ## At the top of the repository
 
@@ -218,4 +218,4 @@ Five repository-level files sit at the project root alongside the README.
 
 ## Section numbers
 
-**Sections keep their original numbers even when a file is reorganized.** Code comments and records cite performance-log sections by number (such as `docs/records/PERFORMANCE-LOG.md §11`) and testing-log entries by ID (such as `T-D4`). Other records are similarly cited by section and entry ID, including `docs/PLAN.md §4.4`, `E56`, and `C5`.
+**Sections keep their original numbers even when a file is reorganized.** Code comments and records cite a record by section or entry ID, such as `docs/PLAN.md §4.4`, `E56`, and `C5`, so a number is never reused.

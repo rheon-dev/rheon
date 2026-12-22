@@ -476,8 +476,7 @@ impl HmmCfg {
                     } else {
                         // A state covariance that will not factorize has no
                         // density, so every row would be a solve failure and
-                        // every output a null, with nothing said
-                        // (docs/REVIEW-E54-E64.md H4).
+                        // every output a null, with nothing said.
                         for s in 0..k {
                             let block = &c[s * d * d..(s + 1) * d * d];
                             let asymmetric = (0..d)
@@ -652,7 +651,7 @@ pub(super) struct RowWork {
 /// Per-state Cholesky factors for the `full` shape: built on demand and
 /// dropped whenever a state changes. Derived state -- a pure function of the
 /// accumulators -- so it is neither serialized (rebuilt after a load) nor
-/// compared. The same cache `ew_class` keeps (docs/records/PERFORMANCE-LOG.md §13); the
+/// compared. The same cache `ew_class` keeps; the
 /// win is the `learn = false` scorer, which never changes a state and so
 /// factorizes each state once rather than on every row (review 2026-09-18).
 ///
@@ -1365,10 +1364,10 @@ impl Hmm {
     ///
     /// A flat `τ` when no `transition` was given, and `τ·K·Π₀[r][c]` when
     /// one was: the row's prior mass is `τ·K` either way, and with no
-    /// counts yet `Π` is exactly `Π₀`. (`docs/PLAN.md` §11a said the
-    /// *counts* start at `τ·K·Π₀`; that gives `(K·Π₀ + 1)/(2K)`, not `Π₀`,
-    /// and a cell of `Π₀` below `1/K` would need a negative count. Putting
-    /// the shape in the prior is the same idea with the arithmetic right.)
+    /// counts yet `Π` is exactly `Π₀`. Starting the
+    /// *counts* at `τ·K·Π₀` instead would give `(K·Π₀ + 1)/(2K)`, not `Π₀`,
+    /// and a cell of `Π₀` below `1/K` would need a negative count, so the
+    /// shape is in the prior.
     fn prior(&self, r: usize, c: usize) -> f64 {
         let (k, tau) = (self.cfg.k, self.cfg.transition_prior);
         match &self.cfg.transition {
@@ -1874,8 +1873,7 @@ impl Hmm {
         // gated row still moves the filter, as it does in every other model
         // here. Returning `None` instead withheld the row from the update
         // and counted it as a solve failure, so under decay a filter whose
-        // `n_eff` plateaued below `min_weight` never learned at all
-        // (docs/REVIEW-E54-E64.md H1).
+        // `n_eff` plateaued below `min_weight` never learned at all.
         if self.n_eff < self.cfg.min_weight {
             nan(out);
         }
@@ -3090,7 +3088,7 @@ impl crate::OnlineModel for Hmm {
 
     /// The exogenous value rides in `y[0]` under `tvtp`, and `Π(t)` is a
     /// function of it, so the answer depends on it exactly as the step's
-    /// does (docs/REVIEW-E54-E64.md C1/H2): absent where it is not usable,
+    /// does: absent where it is not usable,
     /// as the step reads it.
     fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict_with(self, x, y, d_clock) {
@@ -4403,7 +4401,7 @@ mod tests {
             },
             "warm_rows must be at least n_components",
         );
-        // docs/REVIEW-E54-E64.md H4: given states that cannot be filtered
+        // Given states that cannot be filtered
         // with. Two 2x2 blocks, the first one wrong in each case.
         let given = |c: Vec<f64>| HmmCfg {
             means: Some(vec![-1.0, -1.0, 1.0, 1.0]),

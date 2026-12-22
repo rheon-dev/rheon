@@ -262,8 +262,8 @@ impl<'c> Groups<'c> {
     /// reads its rows as one contiguous run instead of gathering every
     /// column at a stride, twice per row; with many groups interleaved row by
     /// row that stride is a cache line per value, and cost 14% of `process` on
-    /// one thread and 38% on fourteen at k=20 (docs/records/PERFORMANCE-LOG.md
-    /// P9). The gather is one pass per column, and runs per column in parallel.
+    /// one thread and 38% on fourteen at k=20.
+    /// The gather is one pass per column, and runs per column in parallel.
     ///
     /// The flat list itself, not a copy of it.
     pub(crate) fn layout(&self) -> Option<&[usize]> {
@@ -315,7 +315,7 @@ pub(crate) fn shared_group_indices<'c>(
 ///
 /// Keyed on a 64-bit hash of the string value rather than on the string
 /// itself, so the per-row cost is a hash rather than a `String` allocation and
-/// two more clones (docs/records/PERFORMANCE-LOG.md P3). The key is read from
+/// two more clones. The key is read from
 /// the chunk, and its `GroupKey` built only for a group the bank has not
 /// seen -- it is still the *value* that is stored and serialized, so state
 /// files are unaffected. Two keys whose hashes collide are still two groups:
@@ -329,7 +329,7 @@ pub(crate) fn group_indices<'c>(chunk: &'c ArrowChunk, spec: &Spec) -> PolarsRes
             // String cast would produce (`integer_group_keys_match_the_
             // string_cast` in tests/bank.rs pins the two paths to the same
             // keys and output), so the value itself is the bucket: no cast, no
-            // hash, and no collision to document (docs/records/PERFORMANCE-LOG.md P11).
+            // hash, and no collision to document.
             // Which form a key arrives in is the chunk's choice, not this
             // function's (`crate::arrow`).
             match chunk.key(spec, "group", g)? {

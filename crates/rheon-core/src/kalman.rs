@@ -493,7 +493,7 @@
 //! the form before, `P` is per target because the Riccati recursion depends
 //! on `R_j`. With `share_p` the filter
 //! keeps one `P` driven by the mean `sigma^2` over the targets that have one
-//! (docs/PLAN.md §4.4 [validate]), as it stands when the row arrives, summed
+//! (docs/PLAN.md §4.4), as it stands when the row arrives, summed
 //! in ascending order. A target with no residual variance yet has no
 //! estimate of the noise, not a noise of 0: counted in the mean, a target
 //! null for its first rows halved the noise the others were weighed against,
@@ -1165,7 +1165,7 @@ pub struct Kalman {
     #[serde(skip)]
     gbuf: Vec<f64>,
     /// This row's process-noise variances, kept between rows so a step
-    /// allocates nothing for them (docs/records/PERFORMANCE-LOG.md §13).
+    /// allocates nothing for them.
     #[serde(skip)]
     qbuf: Vec<f64>,
     /// `share_p`'s noises, sorted to be summed in ascending order.

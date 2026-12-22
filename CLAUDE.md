@@ -8,7 +8,7 @@ the expression plugin was removed in task 85 because polars hands a stateful
 user expression its whole column, which is the opposite of the point.
 
 **Read `docs/records/PLAN.md` before doing anything.** It is the source of truth for the
-design and the task list. Tick tasks off there as they are completed; add
+design and the task list. A finished task moves to `PLAN-INDEX.md` as one line; add
 decisions there, not in chat. Workers should `grep` their task numbers and read
 only the relevant task entries and decision sections in `PLAN.md` (checking
 `docs/records/PLAN-INDEX.md` only when tracing a cited completed task) rather
@@ -397,11 +397,14 @@ extension, and the `#[global_allocator] static ALLOC: PolarsAllocator` line in
   should reference the plan, everything should be explained from first
   principals"). The README, every guide in `docs/README.md`'s Guides table,
   CONTRIBUTING, `llms.txt`, every public docstring and every error message
-  cite no `docs/records/PLAN.md` section, task number, review or record (REVIEW-*,
-  ENHANCEMENTS, the records under `docs/records/`, and the rest that
+  cite no `docs/records/PLAN.md` section, task number, review or record
+  (ENHANCEMENTS, the records under `docs/records/`, and the rest that
   `docs/README.md` files as records). State the reason itself: the mechanism,
   the measurement and how it was made, the trade-off. A link to another guide
   that explains the point is fine; a link to a record is not. Code comments,
   tests, the CHANGELOG and the records themselves may keep task numbers.
   `tests/test_no_plan_references.py` holds it, and its file list grows as
   each doc is rewritten.
+- **Records hold the final design and its reason; discussion stays in
+  `.claude/coord/`, and a finished task leaves `PLAN.md` as one line in
+  `PLAN-INDEX.md`** (the user, 2026-12-22).

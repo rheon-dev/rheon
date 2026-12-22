@@ -341,8 +341,7 @@ def nearest(
     x = _matrix(a, "rheon.corr.nearest", "a")
     k = x.shape[0]
     # A NaN propagates through the eigendecomposition and comes back as a
-    # matrix of NaNs with a NaN distance -- an answer, and a wrong one
-    # (docs/REVIEW-E54-E64.md K1).
+    # matrix of NaNs with a NaN distance -- an answer, and a wrong one.
     if not np.all(np.isfinite(x)):
         msg = (
             "rheon.corr.nearest: every entry of a must be finite, but one is NaN or infinite. "

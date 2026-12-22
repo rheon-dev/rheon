@@ -1273,7 +1273,7 @@ def formula_target(who: str, expr: pl.Expr) -> Target | FormulaTarget:
     if not _formula.looks_ahead(tree):
         # Name the call that makes the column: with_windows for a formula over
         # operators looking back, Polars' with_columns for one of the row alone,
-        # which with_windows refuses in turn (README-ITERATIONS, E11).
+        # which with_windows refuses in turn.
         if _formula.operators(tree):
             raise ValueError(
                 f"{who}: target {quoted(name)} holds no window operator looking ahead (ewm_mean, "

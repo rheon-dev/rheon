@@ -529,7 +529,7 @@ impl CorrChangeCfg {
         no.take(self.decay.check().map_err(|e| format!("corrchange: {e}")));
         if let Some(c) = self.crit {
             // A NaN never flags and a non-positive one flags every row, both
-            // in silence (docs/REVIEW-E54-E64.md CC1).
+            // in silence.
             if !(c > 0.0 && c.is_finite()) {
                 no.refuse(format!(
                     "corrchange: crit must be finite and above 0, but it is {c}. Set crit to the \
@@ -3193,7 +3193,7 @@ impl CorrChange {
     /// reported as if it would be, and then does not enter the ring, does
     /// not advance `since` for the rows after it and does not reset it if
     /// it flags. That is the reading `predict` has to give too, since
-    /// `predict` does not know the weight (docs/REVIEW-E54-E64.md CC2).
+    /// `predict` does not know the weight.
     /// Under a clock form `key` is the row's place on the clock, read as a
     /// row that counts.
     fn read(&self, x: &[f64], key: Option<Stamp>) -> Vec<f64> {
@@ -3669,7 +3669,7 @@ impl crate::OnlineModel for CorrChange {
         if weight <= 0.0 {
             // Hard rule 8: `n_eff` is the accumulated weight before the
             // row's update and before its own decay, and a zero-weight row
-            // still decays it (docs/REVIEW-E54-E64.md H3).
+            // still decays it.
             self.n_eff *= lam;
             if self.cfg.scalar {
                 self.diag.update(x, lam, 0.0);

@@ -1,5 +1,4 @@
-"""Determinism and cross-platform concerns testable without a Windows runner
-(docs/records/TESTING-LOG.md sections D and E).
+"""Determinism and cross-platform concerns testable without a Windows runner.
 
 The parts that genuinely need Windows run elsewhere: T-W1, T-W7 and T-W8 in
 `ci.yml` at every push, and T-W2, the cross-OS state hand-off, in
@@ -92,10 +91,9 @@ def _bank_specs():
 class TestThreadDeterminism:
     """T-D3: the bank fans out over (spec x group) on its own pool, sized by
     `RHEON_MAX_THREADS`, and from 4096 rows a chunk's columns are
-    also laid out, read and assembled in parallel (`PAR_MIN_ROWS`,
-    docs/records/PERFORMANCE-LOG.md P9-P11). Work within one stream is serial, so thread
-    count must not change a single number -- in any field, on either side
-    of that threshold."""
+    also laid out, read and assembled in parallel (`PAR_MIN_ROWS`). Work within one
+    stream is serial, so thread count must not change a single number -- in any field,
+    on either side of that threshold."""
 
     SNIPPET = """
 import sys, numpy as np, polars as pl

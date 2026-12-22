@@ -1071,8 +1071,7 @@ def _source(
                 # drain to its writer as it comes (review 2026-09-12, P5).
                 # So the sidecar's rows -- one per closed (group, instance)
                 # -- are held until then: bounded by the number of closes,
-                # not by the input, and empty drains cost nothing
-                # (docs/REVIEW-E54-E64.md G3).
+                # not by the input, and empty drains cost nothing.
                 drained = bank.closed_groups()
                 if drained.height:
                     closed.append(drained)

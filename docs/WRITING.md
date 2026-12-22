@@ -136,9 +136,8 @@ structure is designed first, as a map, and only then written.
 
 **Plan the whole map before rewriting a sentence.** List every section and
 subsection, and say where each piece of the current text lands, before
-touching the prose. Record the map beside the pass's prompt in the log of
-README passes, which [docs/README.md](README.md#records) lists under *Logs
-of the documentation*, with `←` marking what moved. A map catches
+touching the prose. Write the map down beside the pass's prompt, in the
+pass's own folder under `.claude/coord/`, with `←` marking what moved. A map catches
 what a sentence-by-sentence pass cannot. The README's map caught these:
 
 | what the map showed | where it went |
@@ -698,7 +697,7 @@ on rereading:
 | step | what to do | how it is checked |
 |---|---|---|
 | 1. measure | count the prose before touching it | the counts below, with `scripts/doc_review.py measure` and `counts` |
-| 2. map | plan every section, and where each piece of the current text lands (§2) | the map is in the log of README passes before any prose changes, and gives each section's opener and the subsections its kinds become |
+| 2. map | plan every section, and where each piece of the current text lands (§2) | the map is in the pass's folder before any prose changes, and gives each section's opener and the subsections its kinds become |
 | 3. draft | rewrite one section at a time | each section's code blocks run as it is finished |
 | 4. account | lose nothing | every number, backticked name and link target in the old text is in the new, or in the document it moved to: a diff, not a reading. `uv run python scripts/doc_review.py account OLD.md NEW.md [--also DOC.md ...]` lists what was lost |
 | 5. structure | break nothing | every table row has its header's cell count; every in-page link lands on a heading; every anchor another file uses survives; a link to moved text points where it went. `uv run python scripts/doc_structure.py [FILE.md ...]` runs all four as GitHub renders the file, and reports a table GitHub shows as code or text |
@@ -760,16 +759,16 @@ mechanism, equations, units, defaults, and refusals:
 | 7, render | Sphinx with `-W`, which the test gate runs: a docstring that is not valid reStructuredText fails there |
 | 8, test gate | the doc tests, and the tests that pin a docstring's text. `tests/test_temporal_clock.py` wants each clock parameter's entry to say "clock units" on one line, and `tests/test_weight_scale.py` pins whole phrases, line wraps included. Grep the tests for `__doc__` before a batch, and run them |
 
-**Record every pass over the README in the log of README passes**, which
-[docs/README.md](README.md#records) lists under *Logs of the
-documentation*. Its prompt goes in verbatim before the pass starts, with
-the ideas it takes on and the counts of step 1. The counts of step 6 and
-the user's verdict follow, so the record shows which prompts produced a
-better document.
+**Keep notes on every pass over the README in a folder of its own under
+`.claude/coord/`, outside the repository.** Its prompt goes in verbatim
+before the pass starts, with the ideas it takes on and the counts of step
+1. The counts of step 6 and the user's verdict follow, so the notes show
+which prompts produced a better document. A rule that outlives the pass is
+written here.
 
 **Keep the report verbatim.** When a reader names a problem, or confirms
-an approach, the log of phrasing reports beside the log of README passes
-keeps their words unedited and the interpretation separate. The rule drawn
+an approach, the pass's notes keep their words unedited and the
+interpretation separate. The rule drawn
 from it can then be checked against what was actually said.
 
 ## 7. Tables, not bullet lists
@@ -898,9 +897,8 @@ read all four. The split, and what belongs in each kind:
 **Keep each page to one kind.** Where a page needs another kind's content,
 it links to the page that holds it. Three document roles sit outside the
 four kinds: the README landing page, the index maps (`llms.txt`,
-`docs/README.md`, and `docs/contributing/README.md`), and the historical
-records (indexed from [docs/README.md](README.md#records) and left frozen
-beyond spelling fixes). A few pages hold a second kind on purpose:
+`docs/README.md`, and `docs/contributing/README.md`), and the records
+(indexed from [docs/README.md](README.md#records)). A few pages hold a second kind on purpose:
 
 | page | its second kind | why |
 |---|---|---|

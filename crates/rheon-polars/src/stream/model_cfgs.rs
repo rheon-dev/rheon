@@ -1761,8 +1761,7 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
         None => Vec::new(),
         Some(named) if named.is_empty() => {
             // An empty list is not "one block of everything" and not the
-            // unblocked form either; whichever was meant, say which
-            // (docs/REVIEW-E54-E64.md D1).
+            // unblocked form either; whichever was meant, say which.
             no.refuse(
                 "deco: blocks must name at least one block, but it names none. Leave blocks \
                  out for one correlation shared by every pair of features, or name at least one \

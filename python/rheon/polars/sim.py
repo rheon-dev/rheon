@@ -159,7 +159,7 @@ def _chain(
     # `np.allclose` accepts a row summing to `1 + 1e-6`; `rng.choice` does
     # not, and raises from inside numpy with nothing to say which row. The
     # rows are a valid distribution by the test above, so normalise them and
-    # draw from that (docs/REVIEW-E54-E64.md S1).
+    # draw from that.
     p = p / p.sum(axis=1, keepdims=True)
     if durations is None:
         out = [0]

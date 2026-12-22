@@ -559,7 +559,7 @@ def test_a_block_list_written_by_hand_is_checked_too():
     """The Python builder takes ``blocks`` as a dict, so it cannot express a
     duplicate name or an empty list -- but a TOML or JSON spec writes an
     array of pairs and can. Both are refused where the block list is read,
-    saying what is wrong with the list (docs/REVIEW-E54-E64.md D1)."""
+    saying what is wrong with the list."""
     base = rp.spec.deco(
         "d", features=cols(4), half_life=HALFLIFE, blocks={"a": ["x0", "x1"], "b": ["x2", "x3"]}
     )
@@ -574,11 +574,10 @@ def test_a_block_list_written_by_hand_is_checked_too():
 
 
 def test_label_delay_is_accepted_as_ew_cov_accepts_it():
-    """`docs/PLAN.md` §11a said the new no-target models should refuse
-    `embargo`, "nothing to hold back". `ew_cov` -- whose shape `deco`
-    copies -- accepts it today, and it does hold something back: the
-    accumulator update. Refusing it here and not there would be a surprise,
-    so it is accepted, and §11a records the departure.
+    """A model with no target could refuse `embargo` as having nothing to
+    hold back. `ew_cov` -- whose shape `deco` copies -- accepts it, and it
+    does hold something back: the accumulator update. Refusing it here and
+    not there would be a surprise, so it is accepted.
 
     What it holds back is checked, not only accepted (review 2026-10-05,
     TB12): the embargoed run differs from the plain one, and row ``i`` of it

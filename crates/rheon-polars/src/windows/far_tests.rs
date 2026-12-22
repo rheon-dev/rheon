@@ -772,7 +772,7 @@ fn extreme_half_lives_keep_large_values_rates_and_forward_means() {
 /// Scope boundary (option (c), not implemented here): at `h = f64::MAX`
 /// (`scale = 2^-513`), a windowed unbiased variance over steps under `1e-9`
 /// still returns null because `e = Σ m_i m_j ~ (1e-9 * 2^-513)^2` underflows
-/// `f64::MIN_SUBNORMAL` (`REVIEW-2026-11-23-OUTCOMES.md`, WIN-5).
+/// `f64::MIN_SUBNORMAL` (review 2026-11-23, WIN-5).
 #[test]
 fn small_steps_at_huge_half_lives_weigh_accurately_and_document_var_floor() {
     let dt = 1e-12;

@@ -4977,7 +4977,7 @@ const GOLDEN_CORRCHANGE: &[f64] = &[0.6469993250907099, 0.6637003325160533, 0.50
 // Re-frozen 2026-09-06: `hmm`'s `min_weight` used to withhold a row from
 // the *update* as well as from the report, so the first rows of this stream
 // (`min_weight = 3`) never reached the filter. It now gates the report
-// alone, as it does in every other model (docs/REVIEW-E54-E64.md H1).
+// alone, as it does in every other model.
 // Re-pinned 2026-10-08 (docs/PLAN.md task 214): a row reads the transition
 // matrix from counts its clock has aged, `(λA + τ)/Σ`, where it read `(A +
 // τ)/Σ`, so a zero-weight row is clock alone (hard rule 9). A replica written

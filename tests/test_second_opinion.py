@@ -2,8 +2,7 @@
 
 ``tests/test_river.py`` holds the models to river where the two implement
 the same recursion. This file does the same for the fixes that came out of
-the code review of 2026-09-12 (``docs/REVIEW-2026-09-12.md``; what has been
-done about each finding is ``docs/REVIEW-2026-09-12-PROGRESS.md``): every
+the code review of 2026-09-12, and names its findings by ID: every
 test compares a number the bank reports with the same number computed from
 the raw rows by numpy, scipy or river, independently of this library's own
 arithmetic. Two tiers, as there: **exact**, where the library computes the
@@ -2830,7 +2829,7 @@ class TestQuantileIsQuantReg:
 
 
 class TestHuberAgainstScikitLearn:
-    """T-S4's huber half (``docs/REVIEW-2026-09-12.md``), with scikit-learn a
+    """T-S4's huber half, with scikit-learn a
     live oracle since task 121. Two tiers, as the review sets them. Exact: at
     ``huber_delta = 1e9`` no row is down-weighted, so the fit is least
     squares, and without an intercept and with ``standardize`` it is
@@ -3130,7 +3129,7 @@ class TestAlgorithmHOnAGramAgainstStatsmodels:
 
 
 class TestTheBinsAgainstScipyAndAStump:
-    """T-S12 (``docs/REVIEW-2026-09-12.md``). With given edges, ``half_life =
+    """T-S12. With given edges, ``half_life =
     inf`` and unit weights, ``marginal``'s bins are
     ``scipy.stats.binned_statistic``'s -- the count, the mean -- and each
     bin's population variance, exactly: the bins are half-open ``[a, b)``
@@ -3185,7 +3184,7 @@ class TestTheBinsAgainstScipyAndAStump:
 
 
 class TestAMeanRevertingKalmanIsFilterpy:
-    """T-S5 in full (``docs/REVIEW-2026-09-12.md``): with ``revert_half_life``
+    """T-S5 in full: with ``revert_half_life``
     finite the transition is ``F = diag(2^(-d / r_i))`` and the process noise
     is added after it, which is ``filterpy``'s ``predict`` with that ``F``; on
     a reverting slot the noise of a gap ``d`` is ``q_i ((1 - 2^(-d / r_i)) /

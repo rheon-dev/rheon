@@ -178,7 +178,7 @@ def longhand_gaussian(x, hazard, k0=1.0):
 def test_the_gaussian_emission_is_the_longhand_at_three_features():
     """The full normal-inverse-Wishart emission at ``d = 3`` against the
     textbook multivariate-t predictive in Algorithm 1, at every row, with the
-    truncation off (REVIEW-2026-09-18 §6; docs/PLAN.md task 112: it had a
+    truncation off (docs/PLAN.md task 112: it had a
     smoke test and a shift invariance, no oracle). The columns are
     correlated and shift together at row 60, so the covariance is what the
     predictive turns on: the diagonal emission's numbers differ here, which
@@ -523,7 +523,7 @@ def test_a_missing_hazard_column_is_called_the_hazard_column():
 def test_an_unusable_hazard_in_the_column_is_refused_naming_the_row():
     """A hazard is the expected rows between changepoints, so 1 or less is
     not one. Such a row used to report nulls and vanish from the posterior
-    with nothing said (docs/REVIEW-E54-E64.md B1); null still means "no
+    with nothing said; null still means "no
     value here" and falls back to the spec's own hazard."""
     x = normals(60, 21)
     h = np.full(60, 40.0)
@@ -555,7 +555,7 @@ def test_an_unusable_hazard_in_the_column_is_refused_naming_the_row():
 def test_predict_reads_the_hazard_column():
     """The hazard rides in the targets slot, which `predict` sees too: it
     must give the step's answer for that row, not the one for the spec's own
-    hazard (docs/REVIEW-E54-E64.md B3, C1)."""
+    hazard."""
     x = normals(200, 23)
     h = np.where(np.arange(200) % 2 == 0, 20.0, 500.0)
     df = pl.DataFrame({"x0": x, "h": h})
@@ -732,7 +732,7 @@ def test_chunks_and_a_reload_do_not_move_it():
         (dict(prune_below=1.0), "prune_below must be at least 0 and below 1, but it is 1"),
         (dict(max_run=0), "max_run"),
         (dict(robust_beta=-1.0), "robust_beta"),
-        # docs/REVIEW-E54-E64.md B2: priors that give a predictive with no
+        # Priors that give a predictive with no
         # density, so every row would report nulls with nothing said.
         (dict(covariance_prior=[0.0]), "covariance_prior, as one number, is the prior variance"),
         (dict(covariance_prior=[-1.0]), "covariance_prior, as one number, is the prior variance"),

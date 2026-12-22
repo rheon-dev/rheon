@@ -37,15 +37,20 @@ REPO = Path(__file__).resolve().parent.parent
 REFERENCE = REPO / "docs" / "reference"
 
 
+#: Logs that are no longer kept. The reviews have a pattern of their own.
+RETIRED = {"PERFORMANCE-LOG", "TESTING-LOG", "README-ITERATIONS", "PLAN-ARCHIVE"}
+
+
 def records() -> list[str]:
     """Each document ``docs/records/README.md`` lists, by its file name
     without the extension, the plan aside (it has a pattern of its own).
     Read from the table, so a record filed there is held at once (task 270,
-    review 9's R4-6: ``HUBER.md`` was filed and not held)."""
+    review 9's R4-6: ``HUBER.md`` was filed and not held). The logs that left
+    the records are held too: a guide may not cite what is gone."""
     text = (REPO / "docs" / "records" / "README.md").read_text(encoding="utf-8")
     names = re.findall(r"^\| \[([^\]]+)\]\(", text, flags=re.M)
     stems = {name.rsplit(".", 1)[0] for name in names}
-    return sorted(stems - {"PLAN"}, key=lambda s: (-len(s), s))
+    return sorted((stems | RETIRED) - {"PLAN"}, key=lambda s: (-len(s), s))
 
 
 #: What a reader-facing text may not cite, each with what it names. The

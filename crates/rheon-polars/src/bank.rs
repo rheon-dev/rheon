@@ -304,8 +304,8 @@ fn nudged(h: u64) -> u64 {
 
 /// Columns extracted once per (spec, chunk).
 ///
-/// Plain `f64` with **NaN for null**, not `Option<f64>` (docs/records/PERFORMANCE-LOG.md
-/// P3): half the bytes, no per-value branch, and a memcpy instead of an
+/// Plain `f64` with **NaN for null**, not `Option<f64>`:
+/// half the bytes, no per-value branch, and a memcpy instead of an
 /// element-wise walk for a null-free column. Sound because every consumer
 /// already collapses the two — a feature or weight is accepted only when it
 /// is `usable()` (finite, within `INPUT_BOUND`), so null and NaN both skip
@@ -363,8 +363,8 @@ fn f64_column(
     })
 }
 
-/// The spec's feature columns, as the chunk holds them (docs/records/PERFORMANCE-LOG.md
-/// §20, §42): each column itself, in its source's type, its nulls in its
+/// The spec's feature columns, as the chunk holds them:
+/// each column itself, in its source's type, its nulls in its
 /// validity -- nothing copied. A stream copies the rows of each run it learns into a buffer of its
 /// own just before it learns them ([`FeatureCols::rows_into`]), so the
 /// chunk is never written out in rows: as one block that was 160 MB at
@@ -443,7 +443,7 @@ fn transposes_in_parallel(specs: &[Spec]) -> bool {
 
 /// The order a spec's columns are extracted in: `None` is the frame's own
 /// order; `Some(perm)` puts row `perm[j]` at position `j`, which the bank uses
-/// to lay a chunk out group after group (docs/records/PERFORMANCE-LOG.md P9). Only ever
+/// to lay a chunk out group after group. Only ever
 /// a permutation of `0..height`, so every row appears exactly once.
 pub(crate) type Layout<'a> = Option<&'a [usize]>;
 
@@ -509,7 +509,7 @@ fn label_column(
 /// dozen rows each -- spreads their allocations over the pool's threads when
 /// they fan out. Measured as a doubled RSS wobble in
 /// `tests/test_ffi_memory.py` (±4.6 vs ±2 KB per call around a flat mean)
-/// with no change in speed (docs/records/PERFORMANCE-LOG.md §12). Public so that
+/// with no change in speed. Public so that
 /// `tests/chunk_plan.rs` can run the same frames on both sides of it.
 pub const PAR_MIN_ROWS: usize = 4096;
 
@@ -621,8 +621,8 @@ fn extract(
                 // posterior with nothing said. Null and a value that is not
                 // usable (NaN, ±inf, past `INPUT_BOUND`) mean "no value here"
                 // and fall back to `hazard`, as everywhere else; a usable one
-                // that is not a hazard is an error (docs/REVIEW-E54-E64.md
-                // B1; past the bound since task 278, D-WB). The
+                // that is not a hazard is an error (past the
+                // bound since task 278, D-WB). The
                 // `strict_binary` and Poisson checks above read the same way.
                 if matches!(
                     spec.model,
@@ -949,7 +949,7 @@ impl IntoIterator for Runs {
 /// Run one phase of a chunk through its streams, learning: every `(spec,
 /// group)` task in parallel, each in runs of [`ChunkOut::run_rows`] rows
 /// through its stream in order, one set of buffers per run. The runs are a
-/// cache-sizing device (docs/records/PERFORMANCE-LOG.md §13); chunk invariance makes them
+/// cache-sizing device; chunk invariance makes them
 /// the same computation as one, and `last` keeps the coefficient report on
 /// the chunk's final row.
 ///
@@ -1058,7 +1058,7 @@ fn process<'s>(
             );
             // The run's features as rows, copied from the columns just before
             // the run is learned and read from cache, one buffer reused run
-            // after run (docs/records/PERFORMANCE-LOG.md §42).
+            // after run.
             let mut rows = FeatureRows::pooled();
             // Each segment's first row: 0, then each boundary.
             let start_of = |seg: usize| if seg == 0 { 0 } else { bounds[seg - 1].pos };
@@ -1388,7 +1388,7 @@ fn score(
 }
 
 /// Assemble the structs of the specs `pick` selects, in parallel, into
-/// `out` (docs/records/PERFORMANCE-LOG.md P4).
+/// `out`.
 ///
 /// A spec its sink already assembled as its stream ran (`process`) is left
 /// as it is.
@@ -1979,8 +1979,7 @@ struct BankFile<S = FileStates> {
     /// reads, for the specs that have seen one (review round 4, N22). A
     /// resume refuses a column of another form, and orders an integer
     /// column's keys as numbers -- the high-water mark of a `"monotone"`
-    /// spec included, which `key_integer` kept alone before (E54,
-    /// docs/REVIEW-E54-E64.md G1). Skipped when empty.
+    /// spec included, which `key_integer` kept alone before (E54). Skipped when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     key_dtypes: Vec<(usize, [Option<KeyDtype>; 2])>,
     /// `(spec index, (group key, resolver state))` for the specs with a
@@ -2061,7 +2060,7 @@ pub struct Bank {
     /// in silence: [`Self::key_forms`] refuses it by name. An integer group
     /// column's keys are ordered as numbers ([`Self::integer_keys`]) -- in
     /// every frame, in the closed queue and against a `"monotone"` spec's
-    /// high-water mark (docs/REVIEW-E54-E64.md G1).
+    /// high-water mark.
     key_dtypes: Vec<[Option<KeyDtype>; 2]>,
     /// Why the bank refuses to go on, once a chunk was refused after some
     /// of its rows had been learned. A window past a refusing
@@ -3352,8 +3351,8 @@ impl Bank {
     }
 
     /// The groups that have closed and not been read (docs/ENHANCEMENTS.md
-    /// E54), oldest first, as one long frame; see [`ClosedRow`] and
-    /// `docs/PLAN.md` §11a for the schema. `spec` narrows it to one spec's
+    /// E54), oldest first, as one long frame; see [`ClosedRow`]
+    /// for the schema. `spec` narrows it to one spec's
     /// rows. `drop` removes what it returns from the queue -- the ordinary
     /// use, a drain per chunk -- and `false` peeks at it.
     ///

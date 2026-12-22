@@ -562,7 +562,7 @@ def test_the_block_survives_a_refresh_time_grid():
             'preavg_rows applies only under kind="preavg", but kind is "kernel"',
         ),
         ({"emit_sigma": True}, "does not apply to rcov"),
-        # docs/REVIEW-E54-E64.md R9: settings that used to be accepted and
+        # Settings that used to be accepted and
         # then quietly gave a block that never accumulates, or a kernel with
         # no lags in its ring.
         ({"kind": "preavg", "preavg_rows": 0}, "preavg_rows must be at least 2, but it is 0"),
@@ -580,7 +580,7 @@ def test_a_clock_break_splits_the_block_into_stretches():
     """A gap over ``gap_cap`` says the returns on either side of it are
     not adjacent, and a covariance of adjacent returns is the statistic. The
     block is then the two stretches added, and every return is still emitted
-    exactly once (docs/REVIEW-E54-E64.md R2).
+    exactly once.
 
     The tail used to be dropped instead: the returns waiting in the
     end-jitter ring were lost and the first return after the gap was emitted

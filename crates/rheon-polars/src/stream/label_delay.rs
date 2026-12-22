@@ -716,8 +716,8 @@ impl Stream {
     /// and `session_shrink`'s blend -- wait in the buffer with the row that
     /// raised them, or with the next accepted row when a skipped row raised
     /// them, and run when that row is learned: after every row before the
-    /// break, before every row after it, so no ring pairs rows across it
-    /// (docs/REVIEW-E54-E64.md L2). Applied when the row arrived, they had
+    /// break, before every row after it, so no ring pairs rows across it.
+    /// Applied when the row arrived, they had
     /// forced every held row out first, and a label shorter-lived than the
     /// delay was learned before it was known. The models run one delay
     /// behind, events included. Only a clock **reset** acts on arrival: it

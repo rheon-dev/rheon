@@ -382,7 +382,7 @@ class TestTheStreamContract:
         adjacent, and the models drop what is indexed by rows back. The clear
         waits with the row after the gap and runs when that row is learned,
         after every row before it (task 153), so no ring pairs rows across
-        the break (docs/REVIEW-E54-E64.md L2). The gap here is longer than
+        the break. The gap here is longer than
         the delay, so every held row matures at it.
 
         ``ew_cov`` with a lag is the model that shows it: the lagged
@@ -508,7 +508,7 @@ class TestBreaksCountElapsedTime:
         """The break's clear waits with its row and runs when that row is
         learned, after every row before the break: the lagged co-moments
         are the plain run's over the matured rows, with a gap and a session
-        change each shorter than the delay (docs/REVIEW-E54-E64.md L2)."""
+        change each shorter than the delay."""
         n = 90
         delay = 6.0
         rng = np.random.default_rng(25)

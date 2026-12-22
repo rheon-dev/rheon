@@ -1,4 +1,4 @@
-"""Run the docs/PLAN.md [validate] experiments and print a markdown report.
+"""Run the experiments that check the defaults, and print a markdown report.
 
 Usage: uv run python scripts/validate.py [--rows N]
 
@@ -329,7 +329,7 @@ def main() -> None:
         + " the default.",
     )
 
-    # ---- 3. elastic net l1_ratio [validate] ----
+    # ---- 3. elastic net l1_ratio ----
     # l1_ratio only bites where the penalty is nonzero, so the comparison is
     # made at the penalized path points, not at lambda = 0.
     path = [1e-2, 1e-3, 1e-4, 0.0]
@@ -369,7 +369,7 @@ def main() -> None:
         ),
     )
 
-    # ---- 4. share_p [validate] ----
+    # ---- 4. share_p ----
     # One spec holds both targets, so it takes the longer horizon's embargo.
     both = [e for e in (embargo[t] for t in targets) if e is not None]
     kal_multi = dict(

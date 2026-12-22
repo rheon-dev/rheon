@@ -478,8 +478,8 @@ def test_a_reset_keeps_a_target_window_whose_far_edge_is_the_last_row_before_it_
 def test_a_target_known_at_its_own_row_is_pointed_to_the_call_that_makes_its_column() -> None:
     """A formula that only looks back is a column `with_windows` makes; one of
     the row alone is Polars' own `with_columns`, which `with_windows` refuses.
-    The refusal used to send both to `with_windows` (docs/README-ITERATIONS.md,
-    E11), so following it failed for the second."""
+    The refusal used to send both to `with_windows`,
+    so following it failed for the second."""
     with pytest.raises(ValueError, match="rp.stream.with_windows"):
         spec((rp.ops.ewm_mean("mid", half_life=H) - pl.col("mid")).alias("back"))
     with pytest.raises(ValueError, match="with_columns") as plain:

@@ -369,8 +369,7 @@ impl FlatLoc {
 /// that arrives in blocks -- is copied as a select over three slices with no
 /// index indirection, its validity packed on the way (`F64Column::run`); the
 /// general path scatters through `rows`. Same values either way: a
-/// processed, finite value lands, anything else leaves the NaN prefill
-/// (docs/records/PERFORMANCE-LOG.md §13).
+/// processed, finite value lands, anything else leaves the NaN prefill.
 fn scatter(col: &mut F64Column, ch: &ChunkOut, all: bool, vals: &[f64]) {
     debug_assert_eq!(vals.len(), ch.rows.len());
     match ch.contiguous() {
@@ -500,8 +499,8 @@ impl<'a> Sink<'a> {
     }
 
     /// Runs in, every field: each run's `coef`-like buffers are taken, the
-    /// rest is read. One job per field from `PAR_MIN_ROWS` rows between them
-    /// (docs/records/PERFORMANCE-LOG.md P10): one spec with a grid of instances used to
+    /// rest is read. One job per field from `PAR_MIN_ROWS` rows between them:
+    /// one spec with a grid of instances used to
     /// assemble on a single thread.
     pub(super) fn absorb(&mut self, chunks: &mut [Box<ChunkOut>]) {
         #[cfg(test)]

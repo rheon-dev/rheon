@@ -49,9 +49,8 @@ def test_every_document_under_docs_has_a_row_in_the_index():
     """The three portals index `docs/`: `docs/README.md` indexes user-facing
     guides, `docs/contributing/README.md` indexes contributor and internal
     guides, and `docs/records/README.md` indexes frozen historical records.
-    Every Markdown file under `docs/` has a row in its portal, every row
-    links a file that exists, and the documentation log (README-ITERATIONS)
-    lives in `docs/records/README.md` (review 2026-10-06, DB14)."""
+    Every Markdown file under `docs/` has a row in its portal, and every
+    row links a file that exists (review 2026-10-06, DB14)."""
     docs = REPO / "docs"
     user_index = (docs / "README.md").read_text(encoding="utf-8")
     contrib_index = (docs / "contributing" / "README.md").read_text(encoding="utf-8")
@@ -106,17 +105,12 @@ def test_every_document_under_docs_has_a_row_in_the_index():
         "docs/records/*.md missing from docs/records/README.md"
     )
 
-    for log in ("README-ITERATIONS.md",):
-        assert re.search(rf"^\| \[{re.escape(log)}\]\({re.escape(log)}\)", record_index, re.M), log
-        assert log not in user_guides_section, log
-
 
 def test_the_pages_the_readme_moved_out_are_guides_to_using_it():
     """The README's model entries, its windows and `po.gbdt`'s section moved
-    to pages of their own (README-ITERATIONS, I8: C1 to C3). Each is a guide
-    a user reads, so `docs/README.md` lists it among the guides, where a
-    record's row would mislead, and the README's map links it. From 2.0 the
-    trees' helper is kept out of the public names (rheon's `_gbdt`), so its
+    to pages of their own. Each is a guide a user reads, so `docs/README.md` lists it
+    among the guides, where a record's row would mislead, and the README's map links it.
+    From 2.0 the trees' helper is kept out of the public names (rheon's `_gbdt`), so its
     page is a record, filed under docs/records/ and listed among them."""
     index = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
     guides = index.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]

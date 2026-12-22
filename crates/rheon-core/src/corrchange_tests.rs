@@ -1586,7 +1586,7 @@ fn a_zero_weight_row_is_not_a_row_of_the_span() {
 /// learned -- the row is always part of its own report, which is what
 /// makes the flag out of sample -- and then it leaves nothing behind.
 /// `since` does not advance across it and a flag on it does not reset
-/// the count (docs/REVIEW-E54-E64.md CC2).
+/// the count.
 #[test]
 fn a_zero_weight_row_reports_the_span_it_would_have_closed() {
     let mut n = Normals::new(41);
@@ -1957,8 +1957,7 @@ fn a_bad_configuration_is_refused_by_name() {
         },
         "scalar applies only under kind=\"monitor\" or \"sequential\", but kind is \"window\"",
     );
-    // docs/REVIEW-E54-E64.md CC1 and CC3: the cases `validate` refuses
-    // and nothing exercised.
+    // The cases `validate` refuses and nothing exercised.
     for c in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
         bad(
             CorrChangeCfg {

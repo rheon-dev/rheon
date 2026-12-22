@@ -30,7 +30,7 @@
 //! is the tiebreak the stream actually has -- and it is what makes the
 //! sampler chunk-invariant, since a point can be emitted the moment its last
 //! series ticks rather than held back until a strictly greater timestamp
-//! arrives (docs/REVIEW-E54-E64.md RT4). Sort the input by time *and* by the
+//! arrives. Sort the input by time *and* by the
 //! order you want within a timestamp.
 //!
 //! **The staleness caveat** (their §2.1) is worth stating, because the output
@@ -1593,8 +1593,8 @@ impl RefreshTime {
             // The keys are held as text, because that is what a group key
             // is here, but the column goes out as the input's own values at
             // the completing ticks, in the dtype they came in as, so the
-            // result joins to the input it came from (docs/REVIEW-E54-E64.md
-            // RT1). The text cast back made a Datetime(us), a Time or a
+            // result joins to the input it came from.
+            // The text cast back made a Datetime(us), a Time or a
             // Struct key null, and failed for a Boolean or a zoned Datetime
             // (task 160, PA4).
             out.push(df.column(b)?.take_slice(&idx)?.with_name(b.into()));

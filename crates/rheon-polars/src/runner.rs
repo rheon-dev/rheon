@@ -1279,7 +1279,7 @@ fn run_with(
     // long this thread waited for the reader, spent in the bank, and waited
     // for the writer, and how long the writer was busy. The waits are the
     // pipeline's slack -- a run that waits on the reader is read-bound, one
-    // that waits on the writer is write-bound (docs/records/PERFORMANCE-LOG.md §10).
+    // that waits on the writer is write-bound.
     let timing = crate::timing::timing_on();
     let t_start = Instant::now();
     let mut t_read_wait = Duration::ZERO;
@@ -2415,8 +2415,7 @@ fn ndjson_write<W: Write>(sink: &mut W, df: &DataFrame) -> PolarsResult<()> {
 /// what polars' own streaming sink does instead: encode and compress every
 /// leaf column to pages on polars' thread pool (`POLARS_MAX_THREADS`, like
 /// its readers; the bank's pool is separate), then hand the finished row
-/// group to the writer. Same pages, same file; measured in
-/// docs/records/PERFORMANCE-LOG.md §10.
+/// group to the writer. Same pages, same file.
 struct ParquetSink<W: Write> {
     writer: polars::io::parquet::write::BatchedWriter<W>,
     fields: Vec<polars_parquet::write::ParquetType>,

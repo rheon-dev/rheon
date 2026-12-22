@@ -1,5 +1,5 @@
-//! Exponentially weighted k-means (docs/CLUSTERING.md §6.2; docs/PLAN.md
-//! §11a, task 23): hard assignment to the nearest of `k` centres under a
+//! Exponentially weighted k-means (docs/CLUSTERING.md §6.2;
+//! task 23): hard assignment to the nearest of `k` centres under a
 //! diagonal metric read from the EW feature moments, mean-form centre
 //! updates through a batch summary merged every `update_every_rows` learned rows,
 //! and a split–merge check every `split_merge_every_rows` learned rows that frees the

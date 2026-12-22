@@ -775,7 +775,7 @@ class TestTheSuiteIsSplitIntoParts:
 
 
 class TestMutationTesting:
-    """mutants.yml (docs/records/TESTING-LOG.md T-D4): the changed lines on every push
+    """mutants.yml: the changed lines on every push
     and pull request, gating; all of rheon-core weekly, reporting."""
 
     MUT = ALL["mutants.yml"]

@@ -2,8 +2,8 @@
 
 Status as of 2026-09-06: **investigation complete, and two of its designs
 shipped — `kmeans` (task 23) and `micro` (task 24), `crates/rheon-core/src/cluster/`,
-`po.spec.kmeans` and `po.spec.micro`, with `docs/PLAN.md` §11h recording what
-the build changed from the prototypes.** The numbers below are the numpy
+`po.spec.kmeans` and `po.spec.micro`, whose module
+comments say what the build changed from the prototypes.** The numbers below are the numpy
 prototypes' and are kept as the record of why those two designs were chosen.
 They keep the names of their day too: since task 144 (2026-10-02)
 `halflife` is `half_life` and `min_periods` is `min_weight`, and
@@ -129,8 +129,7 @@ material stays out of the repo.
   inside the bar, batch DBSCAN over a retained sample, is unmeasured (§12).
 - **What was built.** §9 costed a Rust build, and the narrowest useful one
   — `kmeans` with the split–merge move and the seeding buffer, then `micro` on
-  the shared summary `kmeans` needs — is what shipped (tasks 23–24, `docs/PLAN.md`
-  §11h). This document was merged to `main` 2026-09-04 as documentation and
+  the shared summary `kmeans` needs — is what shipped (tasks 23–24). This document was merged to `main` 2026-09-04 as documentation and
   numpy prototypes; the models followed on the `clustering-build` branch.
 
 ---
@@ -774,8 +773,7 @@ not mixing components, it is splitting one component across several ids over
 time. That is inherent, and the fixed-`k` models are the ones to use when a
 stable label matters.
 
-**Built 2026-09-05 as `micro` (PLAN task 24; the decisions and the numbers
-are in PLAN §11a).** The derived threshold above is what shipped: 1.5× the
+**Built 2026-09-05 as `micro` (PLAN task 24).** The derived threshold above is what shipped: 1.5× the
 p90 nearest-neighbor spacing, never below `2·eps·√p`, with `macro_link` as
 the override. Three things the build settled that this section left open: a
 row of any weight is *admitted* as a unit row and *absorbed* with its weight,
@@ -1109,8 +1107,8 @@ decisive advantage.
 seeding artifact: the prototype's single k-means++ start had put two seeds in
 one blob, and the merge freed one of them. Seeded with `lloyd`'s restarts the
 plain model scores 1.000 1.000 0.926 1.000 on this stream with no move at all.
-The move's real case is a *stranded* center, and what it does there is
-measured in PLAN §11a (2026-09-05): a freed center lands on the new blob in
+The move's real case is a *stranded* center, and there (measured
+2026-09-05) a freed center lands on the new blob in
 one move, the freeing itself waits `log2(1/dead_frac)` halflives.
 
 **ODAC** on eight variables in three correlated blocks, with variable 7

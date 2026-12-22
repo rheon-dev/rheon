@@ -203,7 +203,7 @@ allocation coherent between the two copies of Polars, and a large part of
 why a statically linked plugin is safe rather than a latent double-free. We
 had been running on a second, independent heap. Installing it also
 **gained 5–43% throughput**, which was not the reason for doing it: +43% at
-k=5, +16% at k=20 and +5% at k=50 (`docs/PERFORMANCE.md` §6).
+k=5, +16% at k=20 and +5% at k=50.
 
 #### "Why not dynamically link Polars?"
 

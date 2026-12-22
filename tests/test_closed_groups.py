@@ -68,7 +68,7 @@ def test_a_closed_row_is_the_gram_read_at_the_same_point():
     assert np.array_equal(got["means"], g["means"])
     # The row packs the upper triangle; that half is bit-identical, and the
     # lower one is its mirror (the two differ in the last bit -- the products
-    # are added in the opposite order, docs/records/PERFORMANCE-LOG.md §14).
+    # are added in the opposite order).
     k = len(g["columns"])
     iu = np.triu_indices(k)
     assert np.array_equal(got["comoments"][iu], g["comoments"][iu])
@@ -341,7 +341,7 @@ def test_a_categorical_key_out_of_order_is_refused_and_a_sort_fixes_it():
     """Bytewise is the order for anything but an integer column. A
     ``Categorical`` once sorted by its *physical* order, the order its
     categories were first seen, so the refusal told the reader to cast it to
-    String before sorting (docs/REVIEW-E54-E64.md G2). Polars sorts it as
+    String before sorting. Polars sorts it as
     text from 1.34.0 on, the floor, so the refusal names the sort alone and
     sorting the Categorical column is enough (task 154)."""
     df = frame(["c", "a", "b"]).with_columns(pl.col("g").cast(pl.Categorical))
@@ -357,8 +357,8 @@ def test_a_categorical_key_out_of_order_is_refused_and_a_sort_fixes_it():
 def test_a_high_water_mark_read_under_the_wrong_dtype_is_refused_both_ways():
     """A mark and the keys have to be ordered the same way, or the mark lets
     through exactly the groups it exists to refuse: ``"10"`` comes after
-    ``"9"`` as an integer and before it as text
-    (docs/REVIEW-E54-E64.md G1). Since review round 4 (N22) the bank keeps
+    ``"9"`` as an integer and before it as text.
+    Since review round 4 (N22) the bank keeps
     every group column's form, and refuses a column of another form before
     the mark is read, for every spec and not for ``"monotone"`` alone."""
     spec = cov_spec(group_close="monotone")
@@ -611,7 +611,7 @@ def test_the_high_water_mark_and_the_queue_survive_a_save_and_load(tmp_path):
 
 def toml_config(tmp_path, **kw):
     """Paths written POSIX-style, as `run_online` writes them: a Windows path's
-    backslashes are escapes in a TOML basic string (docs/records/TESTING-LOG.md T-W3b)."""
+    backslashes are escapes in a TOML basic string."""
     lines = [
         f'input = "{(tmp_path / "in.parquet").as_posix()}"',
         f'output = "{(tmp_path / "out.parquet").as_posix()}"',

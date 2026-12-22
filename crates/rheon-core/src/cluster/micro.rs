@@ -1,5 +1,5 @@
 //! DenStream-style micro-clusters with a linkage macro step
-//! (docs/CLUSTERING.md §6.5; docs/PLAN.md §11a, task 24): a bounded set of
+//! (docs/CLUSTERING.md §6.5; docs/PLAN.md task 24): a bounded set of
 //! mean-form summaries, each absorbing a row only while its radius stays
 //! within `eps`, a new one opened where no summary can take the row, and a
 //! checkpoint every `prune_every` clock units, or every `max_rows_between_prunes`

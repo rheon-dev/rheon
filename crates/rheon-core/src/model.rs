@@ -916,8 +916,7 @@ pub fn usable_clock(t: f64) -> bool {
 
 /// [`usable`] over every value of a row. Not `Iterator::all`: its early
 /// exit is worth nothing on rows that are nearly always usable, and a plain
-/// fold over the compare vectorises where the exit does not
-/// (docs/records/PERFORMANCE-LOG.md §20).
+/// fold over the compare vectorises where the exit does not.
 #[inline]
 pub fn all_usable(row: &[f64]) -> bool {
     row.iter().fold(true, |ok, &v| ok & usable(v))
@@ -1351,7 +1350,7 @@ pub trait OnlineModel: Sized {
     /// and `hmm`'s exogenous column ride there, the way a label does, and
     /// `predict` alone cannot see them -- so it answered from the
     /// configured default and disagreed with the step on every row where
-    /// the column differed from it (docs/REVIEW-E54-E64.md C1).
+    /// the column differed from it.
     ///
     /// The default ignores `y`, which is right for every model that only
     /// regresses its targets: `predict` is out-of-sample precisely because

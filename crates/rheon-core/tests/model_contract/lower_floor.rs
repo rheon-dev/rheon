@@ -438,8 +438,7 @@ fn hmm_predict_is_the_step() {
 /// `bocpd`'s hazard and `hmm`'s exogenous value ride in the **targets**
 /// slot, which `predict` does not see: it answered from the configured
 /// default instead and disagreed with the step on every row where the
-/// column differed from it. `predict_with` is the one the plumbing calls
-/// (docs/REVIEW-E54-E64.md C1, B3, H2).
+/// column differed from it. `predict_with` is the one the plumbing calls.
 #[test]
 fn a_value_in_the_targets_slot_reaches_predict() {
     let mut s = 20260906u64;
@@ -553,8 +552,7 @@ fn hmm_recovers_from_bounded_extremes() {
     // state's mean moves to ~1e98. In mean form a state with zero
     // responsibility keeps its moments -- `EwCov::update` at weight 0 moves
     // nothing -- so a state that stops winning never forgets, and the
-    // mixture is left with one live state. `docs/PLAN.md` §11a records it
-    // with the mitigations. What must still hold is that the survivor
+    // mixture is left with one live state. What must still hold is that the survivor
     // tracks the data: fed a clean two-blob stream, the filter's `state`
     // output follows the blob it is in.
     let mut right = 0;

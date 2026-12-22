@@ -1,15 +1,16 @@
-# Answers to the open points in `docs/PLAN.md` §11a, *Preparing E54–E64 for implementation*
+# Answers to the points left open before E54–E64 were built
 
 *Status, 2026-11-08: a record. The answers from the papers that the change-detection and regime models (`bocpd`, `hmm`, `rcov` and their kin) were built on, as of 2026-09-05; the models' docstrings and docs/MODELS.md describe them as built.*
 
 Written 2026-09-05 against the papers themselves, before tasks 45–56 were
 built; the implementations followed these answers, and where a build
 departed from one — `bocpd`'s line 6, `hmm`'s two corrections, `rcov`'s
-window — `docs/PLAN.md` §11a says so under the task. Each answer says whether
+window — the model's row in [ENHANCEMENTS.md](ENHANCEMENTS.md) says so. Each answer says whether
 it comes from a full reading of the source (**verified**) or is a
 convention / memory item the implementer should still check (**check**).
-Nothing below changes a decision already taken in §11a; it supplies the
-numbers and formulae the block left to be confirmed.
+Nothing below changes a decision taken before; it supplies the
+numbers and formulae left to be confirmed. "§11a" below is the plan's
+block of 2026-09-05 on building these models, no longer kept.
 
 ---
 
@@ -30,7 +31,7 @@ with `⌊ln T⌋` as its default so the choice is visible.
 ### `D̂` exactly
 
 **Wrong in the first two entries of `D̂₃` as first written; corrected
-2026-09-19 (REVIEW-2026-09-18, S3).** They had `σ̂_y` where `σ̂_y^{−1}`
+2026-09-19 (review 2026-09-18, S3).** They had `σ̂_y` where `σ̂_y^{−1}`
 belongs, and the reverse, so the statistic moved with the data's units. As
 the code computes it (`corrchange.rs`): `D̂ = (F̂₁D̂₃,₁ + F̂₂D̂₃,₂ +
 F̂₃D̂₃,₃)^{−1/2}` where
@@ -235,10 +236,10 @@ that can make it non-PSD in finite samples; "increasing the pre-averaging
 window length slightly" gives a PSD estimator at a slower rate. **Check:**
 the exact exponent of that longer window and the bias-correction term are
 in the paper's §3, which was not read for this note — take both from
-there rather than from §11a's `δ = 0.1`. **Read 2026-09-28 (docs/PLAN.md
+there rather than from the plan's `δ = 0.1`. **Read 2026-09-28 (docs/PLAN.md
 task 114; arXiv 2602.19645, §3.4):** `k_n/n^{1/2+δ} = θ + o(n^{−1/4+δ/2})`
 for `0 < δ < 1/2` (Eq. 16), no bias term (Eq. 17), and `δ = 0.1` is the
-choice the paper calls optimal (Theorem 4 (ii), rate `n^{−1/5}`), so §11a's
+choice the paper calls optimal (Theorem 4 (ii), rate `n^{−1/5}`), so the plan's
 `δ = 0.1` stands.
 
 ### The kernel's bandwidth rule and end jitter

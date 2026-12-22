@@ -670,8 +670,7 @@ def test_the_api_snapshot_pins_every_models_output_fields():
     where the README's *Output field names* moved (task 338 stage 8), links
     that promise -- and the snapshot is where they are pinned, one
     `<model> minimal:` block each. The quotes are checked too: the one here
-    before named a sentence the README no longer had (README-ITERATIONS,
-    E15)."""
+    before named a sentence the README no longer had."""
     versions = " ".join((ROOT / "docs" / "VERSIONS.md").read_text(encoding="utf-8").split())
     assert "the [output field names](how-to/find-an-output-field.md)" in versions
     assert "`tests/test_api_surface.py` compares the stable parts with a snapshot" in versions

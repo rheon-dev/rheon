@@ -74,8 +74,8 @@ be stated plainly because they are the whole justification for §4's cost:
    (docs/VERSIONS.md, *The floor*).
 2. **One conversion instead of two.** Today a DuckDB chunk becomes a polars
    frame and then an `ArrowChunk`. Both hops are buffer-sharing, so the cost is
-   metadata and validity handling, not data — and §4 of
-   `docs/REVIEW-2026-09-17.md` measured a comparable extra hop at *nothing*
+   metadata and validity handling, not data — and
+   a comparable extra hop measured *nothing*
    (eight chunks ran at 0.93× one chunk). **Do not sell this on speed.**
 
 So the honest framing is: tier 0 is a documentation and testing job; tier 1 is

@@ -639,8 +639,7 @@ class TestLaggedComoments:
         which a clone or a msgpack round-trip shrinks to the length it holds:
         a bank saved after fewer than `max(lags)` rows -- a short stream, or
         one just past a session change or a capped gap -- then kept that
-        depth for ever and the deeper lags only decayed
-        (docs/REVIEW-E54-E64.md L1).
+        depth for ever and the deeper lags only decayed.
         """
         df = _df(n=60)
         spec = _spec(("x0", "x1"), lags=[1, 2, 3], half_life=1e9)

@@ -1,7 +1,6 @@
 //! The 2026-11-23 review's batch a (PLAN 578a), the GARCH family: one test
 //! or more a finding, named by its ID. Each failed on 51671e2e for the
-//! review's reason where the outcome says "confirmed"
-//! (`docs/records/REVIEW-2026-11-23-OUTCOMES.md`, "Batch a").
+//! review's reason, unless its comment says otherwise.
 
 use super::filter::Filter;
 use super::*;

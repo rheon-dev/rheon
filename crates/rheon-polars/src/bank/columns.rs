@@ -129,7 +129,7 @@ pub(super) fn clock_column(
     };
     // A temporal clock arrives as nanoseconds and a numeric one as
     // numbers: which, is a question about the source column, settled
-    // where the chunk is built (`crate::arrow`, docs/records/TESTING-LOG.md T-E10).
+    // where the chunk is built (`crate::arrow`).
     // A clock with no value has no defined delta either way, so a null
     // -- a NaN in the numeric form, with inf -- is refused by row. So is
     // a float past `1e100` in magnitude (`usable_clock`, task 657): the

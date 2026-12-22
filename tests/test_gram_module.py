@@ -578,7 +578,7 @@ class TestMerge:
             ), key
 
         # The docstring used to say `weight_sum` alone, and a sum of squared
-        # weights the Gram does not hold (docs/README-ITERATIONS.md, E12): that
+        # weights the Gram does not hold: that
         # leaves every target moment pooled with the early part over-weighted.
         weight_only = pg.merge([dict(early, weight_sum=early["weight_sum"] * decay), late])
         for key in ("target_weights", "means_by_target", "cross_centered"):

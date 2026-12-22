@@ -1182,13 +1182,10 @@ def test_the_throughput_table_postdates_the_previous_release():
     release's ``benchmark.py`` run into it; this holds the date the table
     states to no older than the release before the newest in the CHANGELOG,
     so a release can ship the table it measured during its own steps, but
-    the next cannot ship it again. The commit it names is the one the dated
-    section of the measurement log was measured at. The table sat in the
-    README until task 338 moved it to ``docs/PERFORMANCE.md``'s *Rows a
-    second for each model*; stage 9 moved the dated sections to
-    ``docs/records/PERFORMANCE-LOG.md``, which a guide may not link, so the
-    row states its date and commit and the log's section of that date holds
-    the commit."""
+    the next cannot ship it again. The date and commit it names head a row of
+    *Each release's throughput table* in ``docs/records/RELEASE-HISTORY.md``,
+    which says how the runs were made; a guide may not link a record, so the
+    row states both itself."""
     perf = (REPO / "docs" / "PERFORMANCE.md").read_text(encoding="utf-8")
     (row,) = [line for line in perf.splitlines() if line.startswith("| runs |")]
     ((when, sha),) = re.findall(
@@ -1203,14 +1200,10 @@ def test_the_throughput_table_postdates_the_previous_release():
         "(docs/contributing/cut-a-release.md, step 3)"
     )
     assert "](#" not in row and "records/" not in row, row
-    log_text = (REPO / "docs" / "records" / "PERFORMANCE-LOG.md").read_text(encoding="utf-8")
-    heading = next(
-        line
-        for line in log_text.splitlines()
-        if line.startswith("### ") and line.endswith(f"({when})")
-    )
-    section = log_text.split(heading, 1)[1].split("\n### ", 1)[0]
-    assert f"`{sha}`" in section, (sha, heading)
+    history = (REPO / "docs" / "records" / "RELEASE-HISTORY.md").read_text(encoding="utf-8")
+    table = history.split("\n### Each release's throughput table\n", 1)[1].split("\n### ", 1)[0]
+    rows = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \| `([0-9a-f]{7,40})` \| \S", table, flags=re.M)
+    assert (when, sha) in rows, (when, sha, rows)
 
 
 def test_publishing_with_entries_left_under_unreleased_is_refused(copy):

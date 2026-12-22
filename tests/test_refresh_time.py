@@ -276,8 +276,7 @@ def test_groups_keep_their_own_grids():
 def test_the_group_column_comes_back_in_the_dtype_it_went_in_as(dtype):
     """The keys are held as text inside, but the column goes back out in the
     dtype it came in as -- so the result joins to the frame it came from,
-    and matches the schema the lazy plan declared
-    (docs/REVIEW-E54-E64.md RT1)."""
+    and matches the schema the lazy plan declared."""
     labels = [0, 1] if dtype in (pl.Int64, pl.UInt32) else ["x", "y"]
     parts = [
         poisson_obs(n=60, seed=4 + i).with_columns(g=pl.lit(k).cast(dtype))
@@ -298,8 +297,7 @@ def test_a_tie_at_a_grid_point_belongs_to_the_next_interval():
     the same timestamp as the one that just closed a point, but later in the
     frame, starts the next interval. That is what lets a point be emitted
     where its last series ticks rather than held for a greater timestamp,
-    and it is what makes the result chunk-invariant
-    (docs/REVIEW-E54-E64.md RT4)."""
+    and it is what makes the result chunk-invariant."""
     df = pl.DataFrame(
         {
             "series": ["a", "b", "b", "a", "a", "b"],
